@@ -147,7 +147,8 @@ ANSI = {
 PROJECT, APP = "blog", "posts"
 ACCESS = '''"""Who may write posts."""
 
-from hinoki import Access, BearerAuth, Caller, Permission
+from hinoki import Access, Caller
+from hinoki.auth import BearerAuth, Permission
 
 
 class PostPermission(Permission):
@@ -179,7 +180,8 @@ class Post(Model):
 
 API = f"""from typing import Annotated
 
-from hinoki import Field, RouteGroup, Schema, derive
+from hinoki import Field, RouteGroup, Schema
+from hinoki.schema import derive
 
 from {PROJECT}.apps.posts.access import editors
 from {PROJECT}.apps.posts.models import Post
@@ -595,7 +597,7 @@ def new_keys(session: Session) -> list[Key]:
         Key(DOWN, 800),  # database: none -> sqlite
         Key(ENTER, 450),
         Key(ENTER, 700),  # server: kiso
-        *(Key(ENTER, 380) for _ in range(3)),  # agent files, skills, git
+        *(Key(ENTER, 380) for _ in range(4)),  # agent files, mcp, skills, git
         Key("n", 600),  # install: this checkout's hinoki is already on the PATH
         Key(ENTER, 350),
         Key(ENTER, 800, wait_for="Create an app now?"),  # yes: the default

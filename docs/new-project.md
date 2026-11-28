@@ -26,7 +26,8 @@ In a terminal, `hinoki new` asks for everything the command line leaves out:
 | Parent directory | any path | `.` (here) |
 | Database | `none`; `sqlite` (local file in `.hinoki/`); `postgresql` (also writes `.env.example`) | `none` |
 | Server | `kiso` (Hinoki's own Rust server: native handler lane, access log); `granian` (general-purpose ASGI server: runs any ASGI app) | `kiso` |
-| Agent instructions and MCP config? | yes / no | yes |
+| Agent instructions (AGENTS.md, CLAUDE.md)? | yes / no | yes |
+| Development MCP config (.mcp.json)? | yes / no | yes |
 | Agent skills? | yes / no | no |
 | Initialize a git repository? | yes / no | yes |
 | Install dependencies (uv sync)? | yes / no | yes |
@@ -56,7 +57,8 @@ uv run hinoki new notes --no-input --database sqlite --git --install
 | `--dir PATH` | parent directory; the project is `PATH/NAME` |
 | `--database none\|sqlite\|postgresql` | see [Choose a database](#choose-a-database) |
 | `--server kiso\|granian` | see [Choose a server](#choose-a-server) |
-| `--agent-files` / `--no-agent-files` | write `AGENTS.md`, `CLAUDE.md` and `.mcp.json` |
+| `--agent-files` / `--no-agent-files` | write `AGENTS.md` and `CLAUDE.md` |
+| `--mcp` / `--no-mcp` | write `.mcp.json` for the [development MCP server](dev-mcp.md) |
 | `--skills` / `--no-skills` | also write the [agent skills](cli.md#skills) under `.claude/skills` |
 | `--git` / `--no-git` | run `git init`; no commit is made. Without a prompt: off |
 | `--install` / `--no-install` | run `uv sync`. Without a prompt: off |
@@ -72,7 +74,8 @@ notes/
 ├── hinoki-rules.toml    rule waivers (an example, commented out)
 ├── pyproject.toml       dependencies, pytest, Ruff
 ├── README.md
-├── AGENTS.md            agent instructions (with CLAUDE.md and .mcp.json)
+├── AGENTS.md            agent instructions (with CLAUDE.md)
+├── .mcp.json            development MCP server config
 ├── notes/
 │   ├── main.py          the application
 │   ├── api.py           the health endpoint

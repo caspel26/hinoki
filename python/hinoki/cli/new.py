@@ -55,7 +55,13 @@ def add_arguments(new: argparse.ArgumentParser) -> None:
         "--agent-files",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="write AGENTS.md, CLAUDE.md and .mcp.json (default: yes)",
+        help="write AGENTS.md and CLAUDE.md (default: yes)",
+    )
+    new.add_argument(
+        "--mcp",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="write .mcp.json for the development MCP server (default: yes)",
     )
     new.add_argument(
         "--skills",
@@ -114,6 +120,7 @@ KEY_FILES = (
     ("hinoki.toml", "project registry: apps, models, migrations"),
     ("tests/", "pytest suite"),
     ("AGENTS.md", "agent instructions"),
+    (".mcp.json", "development MCP config"),
     (".env.example", "database URL template"),
 )
 
@@ -218,6 +225,15 @@ def interactive(args: argparse.Namespace) -> bool:
     return not args.no_input and sys.stdin.isatty() and sys.stdout.isatty()
 
 
+CONFIRMATIONS = (
+    ("agent_files", "Agent instructions (AGENTS.md, CLAUDE.md)?", "Agent files", True),
+    ("mcp", "Development MCP config (.mcp.json)?", "MCP", True),
+    ("skills", "Agent skills?", "Skills", False),
+    ("git", "Initialize a git repository?", "Git", True),
+    ("install", "Install dependencies (uv sync)?", "Install", True),
+)
+
+
 def fill(args: argparse.Namespace, questions: Questions) -> None:
     """Ask only for what the flags left unset."""
     if args.name is None:
@@ -232,18 +248,9 @@ def fill(args: argparse.Namespace, questions: Questions) -> None:
         )
     if args.server is None:
         args.server = questions.choice("Server", "Server", SERVER_OPTIONS, "kiso")
-    if args.agent_files is None:
-        args.agent_files = questions.confirm(
-            "Agent instructions and MCP config?", "Agent files", True
-        )
-    if args.skills is None:
-        args.skills = questions.confirm("Agent skills?", "Skills", False)
-    if args.git is None:
-        args.git = questions.confirm("Initialize a git repository?", "Git", True)
-    if args.install is None:
-        args.install = questions.confirm(
-            "Install dependencies (uv sync)?", "Install", True
-        )
+    for field, label, summary, default in CONFIRMATIONS:
+        if getattr(args, field) is None:
+            setattr(args, field, questions.confirm(label, summary, default))
     ask_app_name(args, questions)
 
 
@@ -465,6 +472,7 @@ def build_project(args: argparse.Namespace, style: Style) -> Path | None:
             database=args.database or "none",
             server=args.server or "kiso",
             agent_files=args.agent_files is not False,
+            mcp=args.mcp is not False,
             skills=args.skills is True,
         )
     except ScaffoldError as error:

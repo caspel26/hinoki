@@ -304,6 +304,7 @@ def new_args(**overrides: Any) -> Any:
         "database": None,
         "server": None,
         "agent_files": None,
+        "mcp": None,
         "skills": None,
         "git": None,
         "install": None,
@@ -316,9 +317,10 @@ def new_args(**overrides: Any) -> Any:
 
 def test_prompts_fill_only_what_the_flags_left_unset(tmp_path: Path) -> None:
     args = new_args(name="shop", dir=str(tmp_path), database="sqlite")
-    fill_from_prompts(args, answers("", "n", "", "", "n", "n"))
+    fill_from_prompts(args, answers("", "n", "n", "", "", "n", "n"))
     assert (args.name, args.database, args.server) == ("shop", "sqlite", "kiso")
-    assert (args.agent_files, args.skills, args.git, args.install) == (
+    assert (args.agent_files, args.mcp, args.skills, args.git, args.install) == (
+        False,
         False,
         False,
         True,
@@ -333,6 +335,7 @@ def test_the_skills_question_can_be_answered_yes() -> None:
         database="none",
         server="kiso",
         agent_files=True,
+        mcp=True,
         git=False,
         install=False,
     )
@@ -358,14 +361,23 @@ def test_prompts_repeat_until_the_answer_is_valid() -> None:
             "",
             "",
             "",
+            "",
             "n",
         ),
     )
-    assert (args.name, args.dir, args.database, args.server, args.agent_files) == (
+    assert (
+        args.name,
+        args.dir,
+        args.database,
+        args.server,
+        args.agent_files,
+        args.mcp,
+    ) == (
         "shop",
         ".",
         "sqlite",
         "granian",
+        True,
         True,
     )
 
@@ -378,6 +390,7 @@ def test_a_non_interactive_run_needs_a_name_and_keeps_old_defaults(
     assert main(["new", "shop", "--no-input", "--dir", str(tmp_path)]) == 0
     target = tmp_path / "shop"
     assert (target / "AGENTS.md").exists()
+    assert (target / ".mcp.json").exists()
     assert not (target / ".git").exists()
     assert "    database:" not in (target / "shop/settings.py").read_text()
     assert "after you add: database:" in (target / "shop/settings.py").read_text()
@@ -385,10 +398,55 @@ def test_a_non_interactive_run_needs_a_name_and_keeps_old_defaults(
 
 def test_agent_files_can_be_left_out(tmp_path: Path) -> None:
     target = create("shop", tmp_path, agent_files=False)
-    assert not any(
-        (target / n).exists() for n in ("AGENTS.md", "CLAUDE.md", ".mcp.json")
-    )
+    assert not any((target / n).exists() for n in ("AGENTS.md", "CLAUDE.md"))
+    assert (target / ".mcp.json").exists()
     assert (target / "hinoki-rules.toml").exists()
+
+
+def test_mcp_config_can_be_left_out(tmp_path: Path) -> None:
+    target = create("shop", tmp_path, mcp=False)
+    assert not (target / ".mcp.json").exists()
+    assert (target / "AGENTS.md").exists()
+    assert (target / "CLAUDE.md").exists()
+    agents = (target / "AGENTS.md").read_text()
+    assert ".mcp.json" not in agents
+    assert "## The development MCP" not in agents
+
+    assert (
+        main(
+            [
+                "new",
+                "cli_nomcp",
+                "--no-input",
+                "--no-mcp",
+                "--dir",
+                str(tmp_path),
+            ]
+        )
+        == 0
+    )
+    cli_target = tmp_path / "cli_nomcp"
+    assert not (cli_target / ".mcp.json").exists()
+    assert (cli_target / "AGENTS.md").exists()
+
+    assert (
+        main(
+            [
+                "new",
+                "cli_none",
+                "--no-input",
+                "--no-agent-files",
+                "--no-mcp",
+                "--dir",
+                str(tmp_path),
+            ]
+        )
+        == 0
+    )
+    none_target = tmp_path / "cli_none"
+    assert not any(
+        (none_target / n).exists() for n in ("AGENTS.md", "CLAUDE.md", ".mcp.json")
+    )
 
 
 def test_a_database_choice_declares_the_setting(tmp_path: Path) -> None:
@@ -633,6 +691,7 @@ def test_the_database_prompt_accepts_a_number_or_a_name(
         dir=".",
         server="kiso",
         agent_files=True,
+        mcp=True,
         skills=False,
         git=False,
         install=False,
@@ -646,6 +705,7 @@ def test_the_database_prompt_accepts_a_number_or_a_name(
         dir=".",
         server="kiso",
         agent_files=True,
+        mcp=True,
         skills=False,
         git=False,
         install=False,
@@ -662,7 +722,7 @@ def keyed(text: str) -> tuple[Prompter, io.StringIO]:
 
 def test_key_driven_prompts_settle_into_a_summary_line() -> None:
     prompter, out = keyed(
-        "Bad\r\x7f\x7f\x7fshop\r\r\x1b[B\x1b[B\x1b[A\r\x1b[B\rn\r\r\r\rn\r"
+        "Bad\r\x7f\x7f\x7fshop\r\r\x1b[B\x1b[B\x1b[A\r\x1b[B\rn\r\r\r\r\rn\r"
     )
     args = new_args()
     newcli.fill(args, prompter)
@@ -672,8 +732,9 @@ def test_key_driven_prompts_settle_into_a_summary_line() -> None:
         "sqlite",
         "granian",
     )
-    assert (args.agent_files, args.skills, args.git, args.install) == (
+    assert (args.agent_files, args.mcp, args.skills, args.git, args.install) == (
         False,
+        True,
         False,
         True,
         True,
@@ -681,6 +742,7 @@ def test_key_driven_prompts_settle_into_a_summary_line() -> None:
     shown = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", out.getvalue())
     assert "use lower-case letters, digits and single underscores" in shown
     assert "\u25c7  Name" in shown and "sqlite" in shown
+    assert "\u25c7  MCP" in shown
 
 
 def test_escape_cancels_a_key_driven_prompt() -> None:
@@ -730,6 +792,7 @@ def fill_app_question(*values: str, **overrides: Any) -> Any:
         database="none",
         server="kiso",
         agent_files=True,
+        mcp=True,
         skills=False,
         git=False,
         install=False,
@@ -761,7 +824,7 @@ def test_a_terminal_run_creates_the_app_named_at_the_prompt(
 ) -> None:
     monkeypatch.setattr(newcli, "interactive", lambda _args: True)
     args = new_args(dir=str(tmp_path))
-    prompts = answers("shop", "", "", "n", "n", "n", "n", "y", "posts")
+    prompts = answers("shop", "", "", "n", "n", "n", "n", "n", "y", "posts")
     assert newcli.run_new(args, prompts) == 0
     project = tmp_path / "shop"
     assert registered_apps(project) == ["posts"]
@@ -775,7 +838,7 @@ def test_declining_the_prompt_keeps_a_project_without_apps(
 ) -> None:
     monkeypatch.setattr(newcli, "interactive", lambda _args: True)
     args = new_args(dir=str(tmp_path))
-    prompts = answers("shop", "", "", "n", "n", "n", "n", "n")
+    prompts = answers("shop", "", "", "n", "n", "n", "n", "n", "n")
     assert newcli.run_new(args, prompts) == 0
     assert registered_apps(tmp_path / "shop") == []
     assert "hinoki app create" in capsys.readouterr().out
@@ -785,7 +848,7 @@ def test_end_of_input_at_the_app_question_creates_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(newcli, "interactive", lambda _args: True)
-    queue = iter(["shop", "", "", "n", "n", "n", "n"])
+    queue = iter(["shop", "", "", "n", "n", "n", "n", "n"])
 
     def ask(_prompt: str) -> str:
         try:
@@ -931,7 +994,7 @@ def test_key_prompts_run_on_a_terminal(
 ) -> None:
     @contextlib.contextmanager
     def typed(_out: Any) -> Iterator[Iterator[str]]:
-        yield tokens("shop\r\r\r\r\r\r\r\rn\r")
+        yield tokens("shop\r\r\r\r\r\r\r\r\rn\r")
 
     monkeypatch.setattr(newcli, "keys_available", lambda: True)
     monkeypatch.setattr(newcli, "raw_keys", typed)
