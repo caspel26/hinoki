@@ -16,8 +16,8 @@ from typing import Any, ClassVar
 
 import pytest
 
-from hinoki import Hinoki, Module, http
-from hinoki.modules import ModuleContext
+from hinoki import Hinoki, http
+from hinoki.modules import Module, ModuleContext
 from hinoki.wsgi import WSGIAdapter, WSGIStartupError, _read, _status
 from tests.runtime.harness import free_port, wait_ready
 from tests.runtime.wsgiapp import PROTECTED_UPLOAD_PARSER, create_app

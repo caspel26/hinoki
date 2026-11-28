@@ -6,8 +6,9 @@ from typing import Any
 import pytest
 from openapi_spec_validator import validate
 
-from hinoki import Hinoki, Query, Schema, http
+from hinoki import Hinoki, Schema, http
 from hinoki.errors import RegistrationError
+from hinoki.http import Query
 from tests.harness import Pool
 
 

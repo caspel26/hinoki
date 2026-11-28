@@ -4,7 +4,8 @@ import functools
 from collections.abc import Awaitable, Callable
 from uuid import UUID
 
-from hinoki import API, Access, Hinoki, Permission, RouteGroup, db, http
+from hinoki import API, Access, Hinoki, RouteGroup, db, http
+from hinoki.auth import Permission
 from hinoki.http.request import Request
 from tests.providers import TokenAuth
 

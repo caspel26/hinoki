@@ -15,14 +15,7 @@ from typing import Annotated, Any, ClassVar, cast
 
 import pytest
 
-from hinoki import (
-    Field,
-    Hinoki,
-    RouteGroup,
-    Schema,
-    computed_field,
-    core,
-)
+from hinoki import Field, Hinoki, RouteGroup, Schema, core
 from hinoki.cli.routes import lanes_of
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import FieldError, MultipleObjectsReturned
@@ -50,7 +43,7 @@ from hinoki.pagination import Page, PageNumberPagination, PageParams
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.runtime.pipeline import project_response
 from hinoki.runtime.responsecheck import compile_response_check
-from hinoki.schema import object_check
+from hinoki.schema import computed_field, object_check
 from hinoki.testing import ASGIClient
 from tests.kisoservertest import fetch
 

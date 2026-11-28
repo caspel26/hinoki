@@ -7,10 +7,11 @@ from uuid import UUID
 
 import pytest
 
-from hinoki import Hinoki, RuntimeConfig, Schema, core, http
+from hinoki import Hinoki, Schema, core, http
 from hinoki.http.request import Request
 from hinoki.parsers import BytesParser, FormParser, JSONParser, TextParser
 from hinoki.renderers import JSONRenderer
+from hinoki.runtime import RuntimeConfig
 from hinoki.runtime.pipeline import Pipeline
 from hinoki.runtime.servercore import (
     SENTINEL,

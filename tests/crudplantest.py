@@ -22,15 +22,11 @@ import pytest
 from hinoki import (
     API,
     Access,
-    BearerAuth,
     Caller,
-    CrudAccess,
     Field,
     Hinoki,
     Mount,
-    RuntimeConfig,
     Schema,
-    SchemaExtra,
     Unset,
     core,
     db,
@@ -38,6 +34,7 @@ from hinoki import (
 )
 from hinoki import resources as crud_module
 from hinoki.__main__ import main
+from hinoki.auth import BearerAuth
 from hinoki.crypto import ClaimsJWTAuth, JWTKey
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import Conflict
@@ -59,7 +56,8 @@ from hinoki.orm import (
 from hinoki.orm.migrations import create_table_sql, table_state
 from hinoki.orm.queryset import write_statement
 from hinoki.pagination import CursorPagination, PageNumberPagination
-from hinoki.resources import CrudBase, all_rows, caller_id, crud
+from hinoki.resources import CrudAccess, CrudBase, all_rows, caller_id, crud
+from hinoki.runtime import RuntimeConfig
 from hinoki.runtime import crudplan as crudplan_module
 from hinoki.runtime import servercore as servercore_module
 from hinoki.runtime.binding import Binding
@@ -68,6 +66,7 @@ from hinoki.runtime.kiso import KisoWorker, _drain_native_uninterruptibly
 from hinoki.runtime.pipeline import Pipeline
 from hinoki.runtime.responses import Response
 from hinoki.runtime.servercore import build_server_core
+from hinoki.schema import SchemaExtra
 from hinoki.settings import AppSettings, CorsSettings, ServerSettings
 from hinoki.testing import ASGIClient
 from hinoki.utils import utc_now

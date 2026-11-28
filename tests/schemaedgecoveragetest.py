@@ -13,16 +13,7 @@ from uuid import uuid4
 
 import pytest
 
-from hinoki import (
-    UNSET,
-    Field,
-    Invalid,
-    Schema,
-    Unset,
-    before_validate,
-    field_check,
-    field_normalize,
-)
+from hinoki import UNSET, Field, Schema, Unset
 from hinoki import schema as schema_module
 from hinoki.errors import RegistrationError, ValidationError
 from hinoki.fieldtypes import FieldType
@@ -31,13 +22,17 @@ from hinoki.schema import (
     _MAX_INSTANCE_DEPTH,
     _TRUSTED_CONSTRUCTOR,
     FieldSpec,
+    Invalid,
     _declared_annotations,
     _is_class_var,
     allocate_schema_instance,
     annotation_is_str,
+    before_validate,
     chosen_columns,
     encode,
     encode_items,
+    field_check,
+    field_normalize,
     fixed_instance_value,
     from_row,
     instance_error,

@@ -9,8 +9,9 @@ from collections.abc import AsyncIterator
 
 import pytest
 
-from hinoki import Hinoki, Request, http
+from hinoki import Hinoki, http
 from hinoki.db import Database, DatabaseModule
+from hinoki.http import Request
 from hinoki.orm import Model, field, use_database
 from hinoki.runtime.config import RuntimeConfig
 from hinoki.testing import ASGIClient

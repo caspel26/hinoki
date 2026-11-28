@@ -9,7 +9,9 @@ from uuid import UUID
 
 import pytest
 
-from hinoki import Hinoki, JSONRenderer, Request, XMLRenderer, http
+from hinoki import Hinoki, http
+from hinoki.http import Request
+from hinoki.renderers import JSONRenderer, XMLRenderer
 from hinoki.runtime.kiso import KisoWorker
 from tests.kisoservertest import fetch
 

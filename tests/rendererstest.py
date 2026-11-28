@@ -5,7 +5,9 @@ from typing import Any, cast
 import pytest
 from openapi_spec_validator import validate
 
-from hinoki import Hinoki, JSONRenderer, Renderer, Request, http
+from hinoki import Hinoki, http
+from hinoki.http import Request
+from hinoki.renderers import JSONRenderer, Renderer
 from tests.harness import Client, Pool
 
 

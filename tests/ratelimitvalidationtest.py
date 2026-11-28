@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from hinoki import Caller, RateLimit, RateLimitContext, core, errors
+from hinoki import Caller, core, errors
 from hinoki import ratelimit as module
 from hinoki.db import Database
-from hinoki.ratelimit import DatabaseLimits, MemoryLimits
+from hinoki.ratelimit import DatabaseLimits, MemoryLimits, RateLimit, RateLimitContext
 from hinoki.testing import ManualClock
 
 START = datetime(2030, 1, 1, tzinfo=UTC)

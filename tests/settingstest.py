@@ -14,9 +14,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from hinoki import Hinoki, Request, context, http
+from hinoki import Hinoki, context, http
 from hinoki.__main__ import main
 from hinoki.db import Database, DatabaseModule
+from hinoki.http import Request
 from hinoki.settings import (
     LOCAL_DATABASE_URL,
     AppSettings,

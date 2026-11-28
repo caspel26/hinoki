@@ -7,7 +7,9 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from hinoki import Hinoki, RateLimitContext, Request, http
+from hinoki import Hinoki, http
+from hinoki.http import Request
+from hinoki.ratelimit import RateLimitContext
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.settings import AppSettings, ServerSettings
 from tests.kisoservertest import fetch, record_lanes

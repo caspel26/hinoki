@@ -12,6 +12,15 @@ from hinoki import rules
 PACKAGES = (
     "hinoki",
     "hinoki.http",
+    "hinoki.schema",
+    "hinoki.auth",
+    "hinoki.parsers",
+    "hinoki.renderers",
+    "hinoki.resources",
+    "hinoki.routing",
+    "hinoki.ratelimit",
+    "hinoki.modules",
+    "hinoki.runtime",
     "hinoki.db",
     "hinoki.orm",
     "hinoki.admin",
@@ -20,6 +29,25 @@ PACKAGES = (
     "hinoki.sessions",
     "hinoki.storage",
 )
+TOP_LEVEL_EXPORTS = {
+    "API",
+    "UNSET",
+    "Access",
+    "Caller",
+    "Field",
+    "Hinoki",
+    "Includable",
+    "Mount",
+    "RouteGroup",
+    "Schema",
+    "Unset",
+    "__version__",
+    "crud",
+    "errors",
+    "http",
+    "rules",
+    "settings",
+}
 REGISTRATION_PATHS = (
     "hinoki.admin.users.models",
     "hinoki.admin.users.migrations",
@@ -44,6 +72,8 @@ def _resolve_target(target: str) -> object | None:
 
 
 def test_core_packages_export_all_declared_symbols_without_legacy_leaks() -> None:
+    assert set(hinoki.__all__) == TOP_LEVEL_EXPORTS
+    assert set(dir(hinoki)) >= TOP_LEVEL_EXPORTS
     for package_name in PACKAGES:
         module = importlib.import_module(package_name)
         exports = getattr(module, "__all__", ())

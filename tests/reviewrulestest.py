@@ -9,10 +9,11 @@ from typing import Annotated, Any
 
 import pytest
 
-from hinoki import Field, Hinoki, Request, Schema, computed_field, http
+from hinoki import Field, Hinoki, Schema, http
 from hinoki.__main__ import main
 from hinoki.ai import mcp
 from hinoki.ai.mcp import DevProject, Server, serve
+from hinoki.http import Request
 from hinoki.imports import imports_of
 from hinoki.rules import (
     Actions,
@@ -27,6 +28,7 @@ from hinoki.rules import (
     failing,
     qualified,
 )
+from hinoki.schema import computed_field
 from hinoki.waivers import WaiverError, apply_waivers, load_waivers
 from tests.projects.inherited import create_app
 from tests.projects.rulesapp import create_app as plain_app

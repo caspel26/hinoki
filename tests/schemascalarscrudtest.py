@@ -8,12 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from hinoki import API, Hinoki, Schema, crud, derive
+from hinoki import API, Hinoki, Schema, crud
 from hinoki.db import Database, DatabaseModule
 from hinoki.fieldtypes import MAX_BYTES_LENGTH
 from hinoki.orm import Model, field
 from hinoki.orm.migrations import create_table_sql, table_state
 from hinoki.runtime.kiso import KisoWorker
+from hinoki.schema import derive
 from hinoki.settings import AppSettings, ServerSettings
 from tests.crudnativewritetest import masked, request
 

@@ -4,17 +4,10 @@ from typing import Any
 
 import pytest
 
-from hinoki import (
-    FormParser,
-    Hinoki,
-    JSONRenderer,
-    MultiPartParser,
-    Renderer,
-    Request,
-    core,
-    http,
-)
-from hinoki.parsers import boundary_of
+from hinoki import Hinoki, core, http
+from hinoki.http import Request
+from hinoki.parsers import FormParser, MultiPartParser, boundary_of
+from hinoki.renderers import JSONRenderer, Renderer
 from tests.harness import Client, Pool
 
 

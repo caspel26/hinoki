@@ -7,9 +7,11 @@ from collections.abc import AsyncIterator
 
 import pytest
 
-from hinoki import Access, BearerAuth, Caller, Hinoki, Request, Schema, http
+from hinoki import Access, Caller, Hinoki, Schema, http
+from hinoki.auth import BearerAuth
 from hinoki.context import request_id
 from hinoki.db import Database, DatabaseModule
+from hinoki.http import Request
 from hinoki.orm import Model, field, use_database
 from hinoki.runtime.config import RuntimeConfig
 from hinoki.testing import ASGIClient, SyncClient

@@ -2,19 +2,10 @@ from typing import Annotated
 
 import pytest
 
-from hinoki import (
-    API,
-    Field,
-    Hinoki,
-    MultiPartParser,
-    Query,
-    Request,
-    Schema,
-    UploadedFile,
-    core,
-    http,
-)
+from hinoki import API, Field, Hinoki, Schema, core, http
 from hinoki.errors import RegistrationError, ValidationError
+from hinoki.http import Query, Request, UploadedFile
+from hinoki.parsers import MultiPartParser
 from hinoki.runtime.binding import (
     Param,
     RequestData,

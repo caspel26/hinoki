@@ -8,7 +8,8 @@ from typing import Any
 
 import pytest
 
-from hinoki import Hinoki, RuntimeConfig, http
+from hinoki import Hinoki, http
+from hinoki.runtime import RuntimeConfig
 from hinoki.runtime.inline import RequestDeadline, continue_coroutine, run_inline
 from tests.harness import Client, Pool
 

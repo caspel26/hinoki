@@ -9,9 +9,10 @@ from uuid import UUID
 
 import pytest
 
-from hinoki import Field, Hinoki, Invalid, Schema, field_check, http, object_check
+from hinoki import Field, Hinoki, Schema, http
 from hinoki import schema as schema_module
 from hinoki.errors import ValidationError
+from hinoki.schema import Invalid, field_check, object_check
 from hinoki.testing import ASGIClient
 
 child_checks: list[str] = []

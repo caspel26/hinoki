@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from openapi_spec_validator import validate
 
-from hinoki import Access, Caller, Hinoki, Mount, Response
+from hinoki import Access, Caller, Hinoki, Mount
 from hinoki.admin import (
     THEMES,
     Admin,
@@ -69,6 +69,7 @@ from hinoki.admin.views import (
 )
 from hinoki.db import Database, DatabaseError, DatabaseModule
 from hinoki.errors import ErrorDetail, ModelValidationError, RegistrationError
+from hinoki.http import Response
 from hinoki.orm import (
     Model,
     OnDelete,

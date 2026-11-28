@@ -3,10 +3,11 @@ Model columns."""
 
 import pytest
 
-from hinoki import Email, Schema, Slug, Url
+from hinoki import Schema
 from hinoki.errors import ModelValidationError, ValidationError
 from hinoki.orm import Model, field
 from hinoki.orm.migrations import table_state
+from hinoki.schema import Email, Slug, Url
 
 
 class Contact(Schema):

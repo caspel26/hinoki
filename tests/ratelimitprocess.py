@@ -5,9 +5,8 @@ import asyncio
 import sys
 from datetime import UTC, datetime
 
-from hinoki import RateLimit, RateLimitContext
 from hinoki.db import Database
-from hinoki.ratelimit import DatabaseLimits
+from hinoki.ratelimit import DatabaseLimits, RateLimit, RateLimitContext
 from hinoki.testing import ManualClock
 
 

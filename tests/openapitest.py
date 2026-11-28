@@ -7,8 +7,10 @@ from uuid import UUID
 import pytest
 from openapi_spec_validator import validate
 
-from hinoki import API, Access, Caller, HeaderAuth, Hinoki, Response, Schema, http
+from hinoki import API, Access, Caller, Hinoki, Schema, http
+from hinoki.auth import HeaderAuth
 from hinoki.errors import Conflict, Forbidden, RegistrationError
+from hinoki.http import Response
 from hinoki.http.request import Request
 from hinoki.openapi import OpenAPIBuilder
 from hinoki.pagination import Page, PageNumberPagination, PageParams

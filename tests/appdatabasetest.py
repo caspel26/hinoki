@@ -7,9 +7,10 @@ from typing import ClassVar
 
 import pytest
 
-from hinoki import Hinoki, Module, ModuleContext, Schema, http, settings
+from hinoki import Hinoki, Schema, http, settings
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import ModuleGraphError
+from hinoki.modules import Module, ModuleContext
 from hinoki.orm import current_database
 from hinoki.testing import ASGIClient
 

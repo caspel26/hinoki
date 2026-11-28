@@ -4,8 +4,9 @@ from typing import Any
 
 import pytest
 
-from hinoki import API, Hinoki, Request, Schema, core, http
+from hinoki import API, Hinoki, Schema, core, http
 from hinoki.errors import RegistrationError
+from hinoki.http import Request
 from hinoki.http.request import Headers
 from hinoki.request import Headers as LegacyHeaders
 from hinoki.request import Request as LegacyRequest

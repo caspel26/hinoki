@@ -5,8 +5,10 @@ from typing import Any
 
 import pytest
 
-from hinoki import XML, FormParser, Hinoki, Request, Schema, XMLParser, http
+from hinoki import Hinoki, Schema, http
 from hinoki.errors import RegistrationError
+from hinoki.http import XML, Request
+from hinoki.parsers import FormParser, XMLParser
 from tests.harness import Client, Pool
 
 XML_TYPE = "application/xml"

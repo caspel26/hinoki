@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from hinoki import Hinoki, Schema, computed_field, core, http
+from hinoki import Hinoki, Schema, core, http
+from hinoki.schema import computed_field
 from hinoki.testing import ASGIClient
 
 

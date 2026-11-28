@@ -8,8 +8,10 @@ from typing import Any, Generic, TypeVar
 
 import pytest
 
-from hinoki import Hinoki, Schema, XMLRenderer, computed_field, core
+from hinoki import Hinoki, Schema, core
+from hinoki.renderers import XMLRenderer
 from hinoki.routing import RouteGroup
+from hinoki.schema import computed_field
 from hinoki.testing import ASGIClient
 
 SECRET = "s3cret-generic"  # noqa: S105 - a marker, not a credential

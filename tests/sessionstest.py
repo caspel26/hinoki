@@ -11,11 +11,13 @@ from typing import Any
 
 import pytest
 
-from hinoki import Access, BearerAuth, Caller, Hinoki, ModuleContext, Secret, http
+from hinoki import Access, Caller, Hinoki, http
 from hinoki.ai.mcpapp import select
-from hinoki.auth import BaseAuth, Credentials
+from hinoki.auth import BaseAuth, BearerAuth, Credentials
 from hinoki.db import Database
 from hinoki.errors import RegistrationError, Unauthorized
+from hinoki.modules import ModuleContext
+from hinoki.schema import Secret
 from hinoki.sessions import (
     DatabaseSessionStore,
     MemorySessionStore,

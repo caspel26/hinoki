@@ -9,8 +9,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from hinoki import Hinoki, ModuleContext, __main__
+from hinoki import Hinoki, __main__
 from hinoki.errors import RegistrationError
+from hinoki.modules import ModuleContext
 from hinoki.settings import AppSettings
 
 

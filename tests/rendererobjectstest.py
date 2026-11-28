@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
-from hinoki import Hinoki, JSONRenderer, Schema
+from hinoki import Hinoki, Schema
 from hinoki.http.request import Request
-from hinoki.renderers import Renderer
+from hinoki.renderers import JSONRenderer, Renderer
 from hinoki.routing import RouteGroup
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.testing import ASGIClient

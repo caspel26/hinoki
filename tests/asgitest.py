@@ -9,9 +9,10 @@ from uuid import UUID
 
 import pytest
 
-from hinoki import API, Hinoki, RuntimeConfig, context, http
+from hinoki import API, Hinoki, context, http
 from hinoki.errors import RegistrationError
 from hinoki.http.request import Request
+from hinoki.runtime import RuntimeConfig
 from tests.harness import Client, Pool
 
 release = threading.Event()

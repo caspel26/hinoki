@@ -7,8 +7,10 @@ from typing import Any
 
 import pytest
 
-from hinoki import Access, BearerAuth, Caller, Hinoki, Response, http
+from hinoki import Access, Caller, Hinoki, http
 from hinoki.admin import Admin
+from hinoki.auth import BearerAuth
+from hinoki.http import Response
 from hinoki.settings import (
     AppSettings,
     CorsSettings,

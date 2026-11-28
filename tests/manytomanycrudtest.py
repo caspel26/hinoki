@@ -11,22 +11,10 @@ from uuid import UUID, uuid4
 import pytest
 from openapi_spec_validator import validate
 
-from hinoki import (
-    API,
-    UNSET,
-    Access,
-    BearerAuth,
-    Caller,
-    Field,
-    Hinoki,
-    Schema,
-    Unset,
-    all_rows,
-    crud,
-    derive,
-)
+from hinoki import API, UNSET, Access, Caller, Field, Hinoki, Schema, Unset, crud
 from hinoki.ai.mcp import describe_model
 from hinoki.ai.mcpapp import expose_as_mcp
+from hinoki.auth import BearerAuth
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import RegistrationError
 from hinoki.orm import (
@@ -39,8 +27,10 @@ from hinoki.orm import (
     use_database,
 )
 from hinoki.orm.migrations import plan
+from hinoki.resources import all_rows
 from hinoki.runtime.crudplan import select_crud_plan
 from hinoki.runtime.pipeline import Pipeline
+from hinoki.schema import derive
 from hinoki.testing import ASGIClient
 from tests.harness import Client, Pool
 

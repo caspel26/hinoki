@@ -8,13 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from hinoki import RateLimitContext, errors
+from hinoki import errors
 from hinoki.admin import users
 from hinoki.admin.users import AdminAccounts, limits
 from hinoki.admin.users.limits import DatabaseLoginWindow
 from hinoki.admin.users.models import AdminRateLimitRow
 from hinoki.db import Database
 from hinoki.orm import migrator, use_database
+from hinoki.ratelimit import RateLimitContext
 from hinoki.testing import ManualClock
 
 MIGRATIONS = Path(users.__file__).parent / "migrations"

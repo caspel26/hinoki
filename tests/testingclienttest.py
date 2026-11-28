@@ -4,8 +4,9 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from hinoki import Hinoki, Request, Schema, http
+from hinoki import Hinoki, Schema, http
 from hinoki.errors import Conflict
+from hinoki.http import Request
 from hinoki.modules import Module
 from hinoki.settings import AppSettings, CorsSettings
 from hinoki.testing import ASGIClient, ManualClock, SyncClient

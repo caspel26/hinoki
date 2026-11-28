@@ -8,17 +8,9 @@ from typing import Annotated, Any
 import pytest
 from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 
-from hinoki import (
-    UNSET,
-    Field,
-    Hinoki,
-    Schema,
-    SchemaConfig,
-    SchemaExtra,
-    Unset,
-    http,
-)
+from hinoki import UNSET, Field, Hinoki, Schema, Unset, http
 from hinoki.errors import RegistrationError, ValidationError
+from hinoki.schema import SchemaConfig, SchemaExtra
 from hinoki.testing import ASGIClient
 
 

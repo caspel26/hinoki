@@ -6,9 +6,11 @@ import time
 
 import pytest
 
-from hinoki import Access, BearerAuth, Caller, Hinoki, RateLimitContext, errors, http
+from hinoki import Access, Caller, Hinoki, errors, http
+from hinoki.auth import BearerAuth
 from hinoki.errors import EventRegistrationError
 from hinoki.events import AuthRejected, Handlers, RateLimited
+from hinoki.ratelimit import RateLimitContext
 from hinoki.runtime.asgi import ASGIAdapter
 from hinoki.settings import AppSettings, EventsSettings
 from hinoki.testing import ASGIClient

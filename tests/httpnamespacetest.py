@@ -22,6 +22,10 @@ HTTP_TYPES = {
     "EventStream",
     "Event",
     "File",
+    "Form",
+    "Query",
+    "UploadedFile",
+    "XML",
     "set_cookie",
 }
 WEBSOCKET = {"websocket", "WebSocket", "WebSocketClosed", "CloseCode"}
@@ -32,8 +36,9 @@ SOURCES = ("python", "tests", "examples", "benchmarks")
 def test_the_namespace_exports_exactly_the_verbs_and_types() -> None:
     assert set(http.__all__) == VERBS | HTTP_TYPES | WEBSOCKET
     assert all(callable(getattr(http, name)) for name in VERBS)
-    assert http.Request is hinoki.Request
-    assert http.Response is hinoki.Response
+    assert not hasattr(hinoki, "Request")
+    assert not hasattr(hinoki, "Response")
+    assert not hasattr(hinoki, "set_cookie")
 
 
 @pytest.mark.parametrize("name", sorted(VERBS))
@@ -90,15 +95,17 @@ def test_public_modules_export_what_applications_import_and_hide_internals() -> 
     import hinoki.db  # noqa: PLC0415 - the module objects are the subject
     import hinoki.http.middleware  # noqa: PLC0415
     import hinoki.orm  # noqa: PLC0415
+    import hinoki.parsers  # noqa: PLC0415
 
     assert {"DatabaseModule", "AtomicScope"} <= set(hinoki.db.__all__)
-    assert "TextParser" in hinoki.__all__
+    assert "TextParser" in hinoki.parsers.__all__
+    assert "TextParser" not in hinoki.__all__
     assert "check_middleware" not in hinoki.http.middleware.__all__
     internal = {"IN_CHUNK", "MARK", "OPERATORS", "SEPARATOR", "SNAPSHOT"}
     internal |= {"FieldMeta", "condition", "database_var", "fetch_in"}
     assert not internal & set(hinoki.orm.__all__)
     assert all(
         hasattr(module, name)
-        for module in (hinoki.db, hinoki.orm, hinoki)
+        for module in (hinoki.db, hinoki.orm, hinoki.parsers, hinoki)
         for name in module.__all__
     )

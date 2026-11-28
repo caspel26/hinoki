@@ -2,8 +2,9 @@
 
 import pytest
 
-from hinoki import API, Hinoki, Module, http
+from hinoki import API, Hinoki, http
 from hinoki.db import DatabaseModule
+from hinoki.modules import Module
 from hinoki.settings import AppSettings, DatabaseSettings
 
 

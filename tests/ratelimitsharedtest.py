@@ -11,11 +11,11 @@ from pathlib import Path
 
 import pytest
 
-from hinoki import RateLimit, RateLimitContext, core
+from hinoki import core
 from hinoki import ratelimit_store as store
 from hinoki.db import Database
 from hinoki.orm import migrator
-from hinoki.ratelimit import DatabaseLimits
+from hinoki.ratelimit import DatabaseLimits, RateLimit, RateLimitContext
 from hinoki.testing import ManualClock
 
 ROOT = Path(__file__).resolve().parent.parent

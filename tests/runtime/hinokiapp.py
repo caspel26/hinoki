@@ -9,8 +9,10 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from hinoki import Hinoki, Module, ModuleContext, RuntimeConfig, http
+from hinoki import Hinoki, http
 from hinoki.http.request import Request
+from hinoki.modules import Module, ModuleContext
+from hinoki.runtime import RuntimeConfig
 
 LOG = os.environ.get("EXP_LOG", os.devnull)
 FAIL = os.environ.get("EXP_FAIL", "")

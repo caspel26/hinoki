@@ -5,10 +5,10 @@ from typing import Annotated, Any
 import pytest
 from openapi_spec_validator import validate
 
-from hinoki import Hinoki, Schema, computed_field, http
+from hinoki import Hinoki, Schema, http
 from hinoki.errors import RegistrationError, ValidationError
 from hinoki.http.request import Request
-from hinoki.schema import Field
+from hinoki.schema import Field, computed_field
 from hinoki.testing import ASGIClient
 
 

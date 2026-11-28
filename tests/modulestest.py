@@ -1,9 +1,9 @@
 import pytest
 
-from hinoki import API, Hinoki, Module, http
+from hinoki import API, Hinoki, http
 from hinoki.errors import ModuleGraphError, RegistrationError
 from hinoki.http.request import Request
-from hinoki.modules import order_modules
+from hinoki.modules import Module, order_modules
 
 
 class A(Module):

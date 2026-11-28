@@ -11,8 +11,9 @@ from typing import Any
 
 import pytest
 
-from hinoki import Hinoki, Schema, XMLRenderer
+from hinoki import Hinoki, Schema
 from hinoki.errors import RegistrationError
+from hinoki.renderers import XMLRenderer
 from hinoki.routing import RouteGroup
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.testing import ASGIClient

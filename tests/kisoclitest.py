@@ -679,7 +679,7 @@ def test_resolver_and_bind_errors_that_are_not_oserrors_become_listen_errors(
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf")])
 def test_runtime_timeouts_must_be_finite(value: float) -> None:
-    from hinoki import RuntimeConfig  # noqa: PLC0415
+    from hinoki.runtime import RuntimeConfig  # noqa: PLC0415
 
     with pytest.raises(ValueError, match="finite"):
         RuntimeConfig(shutdown_timeout=value)

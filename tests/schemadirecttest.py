@@ -4,9 +4,9 @@ from typing import Any, ClassVar
 
 import pytest
 
-from hinoki import Schema, field_normalize
+from hinoki import Schema
 from hinoki.errors import ValidationError
-from hinoki.schema import direct_construction
+from hinoki.schema import direct_construction, field_normalize
 
 
 class Inner(Schema):

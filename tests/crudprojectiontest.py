@@ -10,11 +10,13 @@ from typing import Annotated, Any, ClassVar
 
 import pytest
 
-from hinoki import API, Access, Field, Hinoki, RowScope, RuntimeConfig, Schema, crud
+from hinoki import API, Access, Field, Hinoki, Schema, crud
 from hinoki.crypto import ClaimsJWTAuth, JWTKey
 from hinoki.db import Database, DatabaseModule
 from hinoki.modules import Module, ModuleContext
 from hinoki.orm import Model, field
+from hinoki.resources import RowScope
+from hinoki.runtime import RuntimeConfig
 from hinoki.testing import ASGIClient
 
 

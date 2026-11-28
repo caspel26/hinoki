@@ -3,10 +3,11 @@ default, ``Secret`` key material and ``FilterSet.apply``."""
 
 from typing import Annotated, ClassVar, assert_type
 
-from hinoki import Field, Schema, Secret, http
+from hinoki import Field, Schema, http
 from hinoki.crypto import JWTKey
 from hinoki.filters import FilterSet
 from hinoki.orm import ManyToMany, Model, QuerySet, field, many_to_many
+from hinoki.schema import Secret
 from hinoki.sessions import SessionSettings
 
 

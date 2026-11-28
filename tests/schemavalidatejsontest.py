@@ -11,8 +11,9 @@ from typing import Annotated
 
 import pytest
 
-from hinoki import Field, Invalid, Schema, core, field_check
+from hinoki import Field, Schema, core
 from hinoki.errors import RegistrationError, ValidationError
+from hinoki.schema import Invalid, field_check
 
 
 class Item(Schema):

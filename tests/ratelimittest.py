@@ -9,19 +9,10 @@ from typing import Any
 
 import pytest
 
-from hinoki import (
-    Access,
-    BearerAuth,
-    Caller,
-    Hinoki,
-    Module,
-    ModuleContext,
-    RateLimitContext,
-    RateLimitPolicy,
-    Schema,
-    errors,
-    http,
-)
+from hinoki import Access, Caller, Hinoki, Schema, errors, http
+from hinoki.auth import BearerAuth
+from hinoki.modules import Module, ModuleContext
+from hinoki.ratelimit import RateLimitContext, RateLimitPolicy
 from hinoki.runtime.executor import ExecutorSaturated
 from hinoki.runtime.pipeline import Pipeline
 from hinoki.runtime.servercore import native_handler_eligible
