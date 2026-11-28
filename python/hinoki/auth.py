@@ -273,7 +273,7 @@ class APIKeyAuth[T](HeaderAuth[T]):
 class BearerAuth[T](HeaderAuth[T]):
     """``Authorization: Bearer <token>``; subclasses implement ``resolve_token``."""
 
-    challenge = "Bearer"
+    challenge: str | None = "Bearer"
     _resolve_token_fn: ClassVar[object] = None
     _resolve_token_is_async: ClassVar[bool] = False
 

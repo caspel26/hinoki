@@ -26,9 +26,9 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, ClassVar, Self, cast
 
 from hinoki import core
-from hinoki.auth import BearerAuth, Caller
+from hinoki.auth import BearerAuth, Caller, Credentials
 from hinoki.blocking import call_hook, is_coroutine_hook
-from hinoki.errors import APIError
+from hinoki.errors import APIError, Unauthorized
 from hinoki.fields import Secret, secret_bytes
 
 log = logging.getLogger("hinoki.crypto")
@@ -262,6 +262,8 @@ class JWTAuth[T](BearerAuth[T]):
     audience: ClassVar[str | None] = None
     leeway: ClassVar[int] = 0
     require_exp: ClassVar[bool] = True
+    cookie: ClassVar[str | None] = None
+    challenge: str | None = "Bearer"
     _resolve_claims_fn: ClassVar[object] = None
     _resolve_claims_is_async: ClassVar[bool] = False
     _verifier_entry: tuple[tuple[JWTKey, ...], core._JWTVerifier] | None = None
@@ -270,6 +272,8 @@ class JWTAuth[T](BearerAuth[T]):
         super().__init_subclass__(**kwargs)
         cls._resolve_claims_fn = cls.resolve_claims
         cls._resolve_claims_is_async = is_coroutine_hook(cls.resolve_claims)
+        if cls.cookie is not None and "challenge" not in cls.__dict__:
+            cls.challenge = None
 
     def __init__(self) -> None:
         check_key_set(self.keys)
@@ -277,6 +281,12 @@ class JWTAuth[T](BearerAuth[T]):
             raise ValueError(
                 f"leeway must be between 0 and {MAX_LEEWAY} seconds, not {self.leeway}"
             )
+        if self.cookie is not None and (
+            not self.cookie
+            or not self.cookie.isascii()
+            or any(ch in ";= \t\r\n" for ch in self.cookie)
+        ):
+            raise ValueError(f"invalid cookie name: {self.cookie!r}")
 
     def _verifier(self) -> core._JWTVerifier:
         keys = self.keys
@@ -292,7 +302,21 @@ class JWTAuth[T](BearerAuth[T]):
         return verifier
 
     def openapi_scheme(self) -> dict[str, object] | None:
+        if self.cookie is not None:
+            return {"type": "apiKey", "in": "cookie", "name": self.cookie}
         return {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
+
+    async def authenticate(self, credentials: Credentials) -> Caller[T] | None:
+        if self.cookie is None:
+            return await super().authenticate(credentials)
+        header = credentials.headers.get("cookie", "")
+        token = core.extract_cookie(header, self.cookie) if header else None
+        if token is None:
+            return None
+        caller = await self.resolve_token(token)
+        if caller is None:
+            raise Unauthorized("Invalid credentials.")
+        return caller
 
     def now(self) -> int:
         """The clock (override in tests)."""
@@ -306,13 +330,25 @@ class JWTAuth[T](BearerAuth[T]):
         or plain ``def``."""
 
     async def resolve_token(self, token: str) -> Caller[T] | None:
-        rules = (self.now(), self.leeway, self.issuer, self.audience, self.require_exp)
+        cls = type(self)
+        verifier = self._verifier()
         try:
-            claims = self._verifier().verify_claims(token, rules)
+            if cls.now is JWTAuth.now and "now" not in self.__dict__:
+                claims = verifier.verify_claims_now(
+                    token, self.leeway, self.issuer, self.audience, self.require_exp
+                )
+            else:
+                rules = (
+                    self.now(),
+                    self.leeway,
+                    self.issuer,
+                    self.audience,
+                    self.require_exp,
+                )
+                claims = verifier.verify_claims(token, rules)
         except ValueError as reason:
             log.debug("token rejected: %s", reason)
             return None
-        cls = type(self)
         if (
             cls._resolve_claims_is_async
             and cls.resolve_claims is cls._resolve_claims_fn

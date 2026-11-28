@@ -43,11 +43,15 @@ _PLAN_FAST_CACHE: dict[_PlanFastKey, _PlanEntry] = {}
 _PLAN_CACHE_OWNERS: dict[int, list[_PlanFastKey]] = {}
 
 
+_MODEL_ONE_MAT_CACHE: dict[tuple[int, int], Callable[[core._ProjectedRows], Any]] = {}
+
+
 def _evict_plan_owner(owner_id: int) -> None:
     keys = _PLAN_CACHE_OWNERS.pop(owner_id, None)
     if keys is not None:
         for key in keys:
             _PLAN_FAST_CACHE.pop(key, None)
+            _MODEL_ONE_MAT_CACHE.pop((key[1], key[0]), None)
 
 
 def _plan_cache_put(
@@ -1080,10 +1084,19 @@ def compile_model_projection_plan(
     return compile_projection_plan(QuerySet(model), schema, dialect)
 
 
-def _materialize_model_one[S: Schema](
-    model: type[Model], schema: type[S], handle: core._ProjectedRows
-) -> S:
-    return schema.from_model(model.from_row(handle.rows()[0]))
+def _model_one_materializer[S: Schema](
+    model: type[Model], schema: type[S]
+) -> Callable[[core._ProjectedRows], S]:
+    key = (id(model), id(schema))
+    fn = _MODEL_ONE_MAT_CACHE.get(key)
+    if fn is None:
+
+        def _mat(handle: core._ProjectedRows) -> S:
+            return schema.from_model(model.from_row(handle.rows()[0]))
+
+        _MODEL_ONE_MAT_CACHE[key] = _mat
+        return _mat
+    return cast("Callable[[core._ProjectedRows], S]", fn)
 
 
 def _finish_model_one[S: Schema](
@@ -1099,13 +1112,13 @@ def _finish_model_one[S: Schema](
         raise model.NotFound(f"{model.__name__} not found")
     if result == "multiple":
         raise MultipleObjectsReturned(f"{model.__name__}: several rows match")
-    if isinstance(result, core._ProjectedRows):
+    if type(result) is core._ProjectedRows:
         return cast(
             "S",
             _ProjectedItem(
                 result,
                 schema,
-                lambda handle: _materialize_model_one(model, schema, handle),
+                _model_one_materializer(model, schema),
             ),
         )
     return schema.from_model(model.from_row(result[0]))
