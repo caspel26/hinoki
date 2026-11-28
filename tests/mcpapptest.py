@@ -6,9 +6,10 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from hinoki import Access, Caller, Hinoki, Request, Response, Schema, crud, http
+from hinoki import Access, Caller, Hinoki, Schema, crud, http
 from hinoki.ai.mcpapp import ExposureError, expose_as_mcp, place, select
 from hinoki.errors import Conflict
+from hinoki.http import Request, Response
 from hinoki.orm import Model, field
 from hinoki.rules import qualified
 from hinoki.testing import ASGIClient

@@ -2,7 +2,7 @@
 
 import pytest
 
-from hinoki import RateLimitContext, errors
+from hinoki import errors
 from hinoki.admin.users import limits
 from hinoki.admin.users.limits import (
     FREE_FAILURES,
@@ -10,6 +10,7 @@ from hinoki.admin.users.limits import (
     UserBackoff,
     window_key,
 )
+from hinoki.ratelimit import RateLimitContext
 
 
 class Clock:

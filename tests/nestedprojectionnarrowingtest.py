@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from hinoki import Hinoki, JSONRenderer, Schema, core
+from hinoki import Hinoki, Schema, core
 from hinoki.cli.routes import lanes_of
 from hinoki.core import Narrowed
 from hinoki.db import Database, DatabaseModule
@@ -18,6 +18,7 @@ from hinoki.http.request import Request
 from hinoki.orm import Model, pk, use_database
 from hinoki.orm.migrations import create_table_sql, table_state
 from hinoki.pagination import Page, PageParams
+from hinoki.renderers import JSONRenderer
 from hinoki.routing import RouteGroup
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.testing import ASGIClient

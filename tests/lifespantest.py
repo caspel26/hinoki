@@ -5,8 +5,9 @@ from typing import cast
 
 import pytest
 
-from hinoki import Module, ModuleContext, RuntimeConfig
 from hinoki.errors import ShutdownError, StartupError
+from hinoki.modules import Module, ModuleContext
+from hinoki.runtime import RuntimeConfig
 from hinoki.runtime.executor import SyncExecutor
 from hinoki.runtime.lifespan import Hook, Lifespan
 

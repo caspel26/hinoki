@@ -1,6 +1,7 @@
 """An application that deliberately breaks two rules, for the check CLI tests."""
 
-from hinoki import Hinoki, Request, http
+from hinoki import Hinoki, http
+from hinoki.http import Request
 from hinoki.rules import Actions, Diagnostic, Project, Rule, RuleSet, Transactions
 
 

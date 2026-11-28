@@ -8,10 +8,10 @@ from typing import Annotated, Any
 
 import pytest
 
-from hinoki import Field, Hinoki, Request, Schema, http
+from hinoki import Field, Hinoki, Schema, http
 from hinoki.db import UniqueViolation
 from hinoki.errors import Conflict
-from hinoki.http import Middleware, MiddlewareRequest, Next, Stream
+from hinoki.http import Middleware, MiddlewareRequest, Next, Request, Stream
 from hinoki.parsers import JSONParser
 from hinoki.runtime.executor import ExecutorSaturated
 from hinoki.runtime.inline import RequestDeadline

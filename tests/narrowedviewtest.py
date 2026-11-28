@@ -12,13 +12,14 @@ from typing import Any, TypedDict
 
 import pytest
 
-from hinoki import Hinoki, JSONRenderer, Schema, computed_field, derive
+from hinoki import Hinoki, Schema
 from hinoki.core import Narrowed
 from hinoki.http.request import Request
 from hinoki.orm import Model, pk
 from hinoki.pagination import Page
-from hinoki.renderers import Renderer
+from hinoki.renderers import JSONRenderer, Renderer
 from hinoki.routing import RouteGroup
+from hinoki.schema import computed_field, derive
 from hinoki.testing import ASGIClient
 
 SECRET = "s3cret-view"  # noqa: S105 - a marker, not a credential

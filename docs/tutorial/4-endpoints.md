@@ -21,7 +21,8 @@ members app, so every app reuses it:
 
 import hashlib
 
-from hinoki import Access, BearerAuth, Caller, Permission
+from hinoki import Access, Caller
+from hinoki.auth import BearerAuth, Permission
 
 from .models import Member
 

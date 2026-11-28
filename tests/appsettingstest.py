@@ -7,19 +7,11 @@ from typing import Any
 
 import pytest
 
-from hinoki import (
-    API,
-    Access,
-    BearerAuth,
-    Caller,
-    Hinoki,
-    Request,
-    Response,
-    errors,
-    http,
-)
+from hinoki import API, Access, Caller, Hinoki, errors, http
 from hinoki.__main__ import main
 from hinoki.admin import Admin
+from hinoki.auth import BearerAuth
+from hinoki.http import Request, Response
 from hinoki.runtime.config import RuntimeConfig
 from hinoki.runtime.origins import HostPolicy, host_name
 from hinoki.scenario import build_scope, drive

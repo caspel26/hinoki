@@ -1,6 +1,7 @@
 """Authentication providers used by tests."""
 
-from hinoki import BearerAuth, Caller
+from hinoki import Caller
+from hinoki.auth import BearerAuth
 
 EDITOR = Caller(id="u-editor", user="editor", permissions=frozenset({"posts:write"}))
 READER = Caller(id="u-reader", user="reader", permissions=frozenset())

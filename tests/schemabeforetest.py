@@ -6,8 +6,9 @@ from typing import Annotated, Any
 
 import pytest
 
-from hinoki import Field, Hinoki, Invalid, Schema, before_validate, http
+from hinoki import Field, Hinoki, Schema, http
 from hinoki.errors import RegistrationError, ValidationError
+from hinoki.schema import Invalid, before_validate
 from hinoki.testing import ASGIClient
 
 

@@ -11,13 +11,14 @@ from uuid import uuid4
 import pytest
 
 import hinoki.resources as crud_module
-from hinoki import API, Caller, Schema, crud, derive
+from hinoki import API, Caller, Schema, crud
 from hinoki.context import sync_runner
 from hinoki.errors import Forbidden, RegistrationError
 from hinoki.http.request import Request
 from hinoki.orm import Model, field
 from hinoki.pagination import PageParams
 from hinoki.resources import CrudBase
+from hinoki.schema import derive
 from tests.crudtest import Memo, MemoIn, MemoOut, MemoPatch, Memos
 
 

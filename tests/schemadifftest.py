@@ -11,9 +11,10 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from hinoki import UNSET, Field, Schema, SchemaConfig, SchemaExtra, Unset
+from hinoki import UNSET, Field, Schema, Unset
 from hinoki.errors import ErrorDetail, ValidationError
 from hinoki.fieldtypes import FieldType
+from hinoki.schema import SchemaConfig, SchemaExtra
 from tests.oracle.validation import INVALID, TooManyErrors, Validator
 
 

@@ -37,7 +37,8 @@ Per action, or for the whole application (an action's own choice wins):
 
 ```python
 # notes/main.py
-from hinoki import Hinoki, JSONRenderer
+from hinoki import Hinoki
+from hinoki.renderers import JSONRenderer
 from hinoki.renderers import TextRenderer
 
 from notes.rules import project_rules
@@ -52,7 +53,9 @@ app = Hinoki(
 
 ```python
 # notes/apps/billing/api.py (continued)
-from hinoki import JSONParser, JSONRenderer, Request
+from hinoki.http import Request
+from hinoki.parsers import JSONParser
+from hinoki.renderers import JSONRenderer
 from hinoki.parsers import TextParser
 
 
@@ -69,7 +72,7 @@ async def hook(request: Request) -> HookReceipt: ...  # request.data is a dict o
 `XMLRenderer` renders the handler's result as `application/xml; charset=utf-8` with an XML declaration. It is written by the Rust encoder, which accepts what the JSON encoder accepts: `dict`, `list`, `tuple`, `str`, `int`, `float`, `bool`, `None`, `Schema` instances, UUIDs, datetimes and `dump()` objects, at any depth. `date`, `time`, `timedelta`, `Decimal`, `bytes`, sets and frozensets, IP addresses and networks, `PurePath`, `Secret` (written masked) and enum members are written in their wire form at any depth, as in `JSONRenderer`: a `Decimal` as its text, `bytes` as base64, a set as a sorted list, an enum member as its value. A `JSONRenderer`'s own options (`default`, `prepare`, `sort_keys`) do not apply to it:
 
 ```python
-from hinoki import JSONRenderer, XMLRenderer
+from hinoki.renderers import JSONRenderer, XMLRenderer
 
 
 @http.get("/report", renderers=[JSONRenderer(), XMLRenderer(root="report")])
@@ -108,7 +111,8 @@ JSONRenderer(default=str)  # values outside a Schema the hook sees first
 
 ```python
 # notes/apps/billing/codecs.py
-from hinoki import JSONParser, JSONRenderer
+from hinoki.parsers import JSONParser
+from hinoki.renderers import JSONRenderer
 
 
 class Envelope(JSONRenderer):

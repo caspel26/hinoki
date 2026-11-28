@@ -5,13 +5,14 @@ from typing import Annotated, ClassVar
 
 import pytest
 
-from hinoki import Field, Hinoki, Invalid, Schema, Unset, field_check, fieldtypes, http
+from hinoki import Field, Hinoki, Schema, Unset, fieldtypes, http
 from hinoki.errors import RegistrationError, ValidationError
 from hinoki.fieldtypes import (
     ensure_variant_type,
     parse_annotation,
     validate_union_metadata,
 )
+from hinoki.schema import Invalid, field_check
 from hinoki.testing import ASGIClient
 
 variant_checks: list[str] = []

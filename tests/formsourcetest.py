@@ -6,8 +6,10 @@ from uuid import UUID
 
 import pytest
 
-from hinoki import Form, FormParser, Hinoki, JSONParser, Schema, http
+from hinoki import Hinoki, Schema, http
 from hinoki.errors import RegistrationError, ValidationError
+from hinoki.http import Form
+from hinoki.parsers import FormParser, JSONParser
 from tests.harness import Client, Pool
 
 FORM = "application/x-www-form-urlencoded"

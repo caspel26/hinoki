@@ -5,9 +5,10 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from hinoki import API, Hinoki, Module, ModuleContext, Resource, http
+from hinoki import API, Hinoki, http
 from hinoki.ai.mcpapp import select
 from hinoki.errors import RegistrationError
+from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.runtime.servercore import native_handler_eligible, route_spec
 from hinoki.testing import ASGIClient
 

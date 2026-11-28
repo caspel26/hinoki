@@ -6,10 +6,11 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
-from hinoki import Hinoki, RateLimit, Request, http
+from hinoki import Hinoki, http
 from hinoki.db import DatabaseModule
 from hinoki.events import Handlers
-from hinoki.ratelimit import DatabaseLimits, MemoryLimits
+from hinoki.http import Request
+from hinoki.ratelimit import DatabaseLimits, MemoryLimits, RateLimit
 from hinoki.settings import AppSettings
 
 

@@ -8,7 +8,9 @@ import datetime as dt
 from decimal import Decimal
 from typing import Any
 
-from hinoki import XML, Field, Form, Hinoki, Query, Schema, XMLParser, http
+from hinoki import Field, Hinoki, Schema, http
+from hinoki.http import XML, Form, Query
+from hinoki.parsers import XMLParser
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.testing import ASGIClient
 from tests.harness import Pool

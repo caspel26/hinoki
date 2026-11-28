@@ -7,8 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from hinoki import Hinoki, Request, http
+from hinoki import Hinoki, http
 from hinoki.docsui import STATIC, asset, redoc_html, swagger_html
+from hinoki.http import Request
 from tests.harness import Client, Pool
 
 

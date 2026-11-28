@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from hinoki import Schema, derive
+from hinoki import Schema
 from hinoki.admin import Admin
 from hinoki.db import Database, UniqueViolation
 from hinoki.errors import ModelError, RegistrationError
@@ -29,6 +29,7 @@ from hinoki.orm import (
 )
 from hinoki.orm.migrations import models_of, plan, state_of
 from hinoki.resources import _CrudConfig
+from hinoki.schema import derive
 from tests.modelmixins import Keyed, Priced, Ranked, Stamped, Tracked
 
 URL = os.environ.get("HINOKI_TEST_DATABASE_URL")

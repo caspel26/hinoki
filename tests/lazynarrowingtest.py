@@ -10,10 +10,11 @@ from typing import Any, TypedDict
 
 import pytest
 
-from hinoki import Hinoki, Schema, XMLRenderer
+from hinoki import Hinoki, Schema
 from hinoki.db import Database, DatabaseModule
 from hinoki.orm import Model, field, use_database
 from hinoki.orm.migrations import create_table_sql, table_state
+from hinoki.renderers import XMLRenderer
 from hinoki.routing import RouteGroup
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.testing import ASGIClient

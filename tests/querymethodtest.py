@@ -5,11 +5,12 @@ from typing import Any
 import pytest
 from openapi_spec_validator import validate
 
-from hinoki import API, Access, Hinoki, Request, RouteGroup, Schema, http
+from hinoki import API, Access, Hinoki, RouteGroup, Schema, http
 from hinoki.ai.mcp import DevProject, tool_explain_action
 from hinoki.ai.mcpapp import expose_as_mcp
 from hinoki.ai.samples import request_cases
 from hinoki.errors import RegistrationError
+from hinoki.http import Request
 from hinoki.rules import RuleSet
 from hinoki.scenario import ScenarioError, run_scenario
 from hinoki.settings import AppSettings, DocsSettings

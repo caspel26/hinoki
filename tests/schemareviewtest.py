@@ -5,10 +5,11 @@ from typing import Annotated, Any
 
 import pytest
 
-from hinoki import Field, Hinoki, Request, Schema, core, http
+from hinoki import Field, Hinoki, Schema, core, http
 from hinoki.errors import RegistrationError
 from hinoki.fields import FieldInfo
 from hinoki.fieldtypes import check_limits
+from hinoki.http import Request
 from tests.harness import Pool
 
 

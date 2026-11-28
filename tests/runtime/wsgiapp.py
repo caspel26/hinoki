@@ -1,7 +1,8 @@
 """An application served through the WSGI adapter."""
 
-from hinoki import Access, Hinoki, MultiPartParser, Request, Schema, UploadedFile, http
-from hinoki.parsers import Parsed
+from hinoki import Access, Hinoki, Schema, http
+from hinoki.http import Request, UploadedFile
+from hinoki.parsers import MultiPartParser, Parsed
 from hinoki.wsgi import WSGIAdapter
 from tests.providers import TokenAuth
 

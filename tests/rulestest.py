@@ -6,17 +6,9 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from hinoki import (
-    API,
-    Access,
-    Field,
-    Hinoki,
-    Request,
-    Schema,
-    db,
-    http,
-)
+from hinoki import API, Access, Field, Hinoki, Schema, db, http
 from hinoki.errors import RegistrationError
+from hinoki.http import Request
 from hinoki.orm import Model, OnDelete, field, foreign_key
 from hinoki.pagination import Page
 from hinoki.rules import (

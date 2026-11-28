@@ -4,26 +4,16 @@ import pytest
 from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 from openapi_spec_validator import validate
 
-from hinoki import (
-    API,
-    Access,
-    Form,
-    FormParser,
-    Hinoki,
-    Includable,
-    JSONParser,
-    MultiPartParser,
-    Request,
-    RouteGroup,
-    Schema,
-    UploadedFile,
-    http,
-)
+from hinoki import API, Access, Hinoki, Includable, RouteGroup, Schema, http
 from hinoki.errors import RegistrationError
+from hinoki.http import Form, Request, UploadedFile
 from hinoki.parsers import (
     DEFAULT_PARSERS,
     DEFAULT_PART_BYTES,
     DEFAULT_PARTS,
+    FormParser,
+    JSONParser,
+    MultiPartParser,
     Parsed,
 )
 from hinoki.routing import Mount, route_of

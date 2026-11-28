@@ -7,9 +7,10 @@ from typing import Annotated, Any
 
 import pytest
 
-from hinoki import Field, Invalid, Schema, field_normalize, object_check
+from hinoki import Field, Schema
 from hinoki import schema as schema_module
 from hinoki.errors import ErrorDetail, ValidationError
+from hinoki.schema import Invalid, field_normalize, object_check
 
 
 class Tiny(Schema):

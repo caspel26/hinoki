@@ -10,8 +10,9 @@ from urllib.parse import parse_qs
 
 import pytest
 
-from hinoki import Schema, Secret, core
+from hinoki import Schema, core
 from hinoki.http.request import Headers, Request
+from hinoki.schema import Secret
 
 
 @pytest.mark.parametrize(

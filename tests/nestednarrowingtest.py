@@ -9,13 +9,15 @@ from typing import Annotated, Any, Literal, TypedDict
 
 import pytest
 
-from hinoki import Field, Hinoki, Schema, XMLRenderer, computed_field, core
+from hinoki import Field, Hinoki, Schema, core
 from hinoki.cli.routes import lanes_of
 from hinoki.errors import RegistrationError
 from hinoki.pagination import Page
+from hinoki.renderers import XMLRenderer
 from hinoki.routing import RouteGroup
 from hinoki.runtime.binding import guide_spec
 from hinoki.runtime.kiso import KisoWorker
+from hinoki.schema import computed_field
 from hinoki.testing import ASGIClient
 from tests.kisoservertest import fetch
 

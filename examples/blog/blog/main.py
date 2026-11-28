@@ -16,8 +16,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from hinoki import Hinoki, Module
+from hinoki import Hinoki
 from hinoki.ai.mcpapp import expose_as_mcp
+from hinoki.modules import Module
 
 from .apps.blog.accounts import build_accounts
 from .apps.blog.security import editor

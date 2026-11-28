@@ -10,7 +10,8 @@ from typing import Any
 
 import pytest
 
-from hinoki import Hinoki, Request, core, http
+from hinoki import Hinoki, core, http
+from hinoki.http import Request
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.runtime.pipeline import Pipeline
 from hinoki.runtime.proxy import trusted_peer

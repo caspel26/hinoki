@@ -6,17 +6,9 @@ the measurement is the request path around it. It covers ``Form[...]``,
 ``Request`` parameter, which Hinoki serves through Python by API.
 """
 
-from hinoki import (
-    XML,
-    Form,
-    Hinoki,
-    HTMLRenderer,
-    Query,
-    Request,
-    Schema,
-    XMLRenderer,
-    http,
-)
+from hinoki import Hinoki, Schema, http
+from hinoki.http import XML, Form, Query, Request
+from hinoki.renderers import HTMLRenderer, XMLRenderer
 
 
 class TextItem(Schema):

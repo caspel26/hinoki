@@ -9,7 +9,8 @@ Run: ``uv run --locked python benchmarks/requestobjectbench.py``.
 import statistics
 import time
 
-from hinoki import Hinoki, Request, http
+from hinoki import Hinoki, http
+from hinoki.http import Request
 from hinoki.runtime.binding import bind
 from hinoki.runtime.requests import build_request, header_map
 

@@ -9,7 +9,7 @@ from uuid import UUID
 
 import pytest
 
-from hinoki import Hinoki, RuntimeConfig, http
+from hinoki import Hinoki, http
 from hinoki.ai.llms import render_llms, schema_name
 from hinoki.auth import BaseAuth, Caller, Credentials
 from hinoki.blocking import is_coroutine_hook
@@ -56,6 +56,7 @@ from hinoki.resources import (
     _coerce_uuid_scope,
     _concrete_types,
 )
+from hinoki.runtime import RuntimeConfig
 from hinoki.schema import Schema
 from hinoki.sessions import (
     DatabaseSessionStore,

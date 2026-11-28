@@ -30,7 +30,8 @@ class Private(Public):
 CARD = """
 from __future__ import annotations
 from typing import TYPE_CHECKING
-from hinoki import Schema, computed_field
+from hinoki import Schema
+from hinoki.schema import computed_field
 if TYPE_CHECKING:
     from fwd_models import Public
 

@@ -17,7 +17,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from hinoki import Access, Caller, Hinoki, Request, Secret, core, http
+from hinoki import Access, Caller, Hinoki, core, http
 from hinoki.crypto import (
     ClaimsJWTAuth,
     HashingBusy,
@@ -26,6 +26,8 @@ from hinoki.crypto import (
     PasswordHasher,
     random_token,
 )
+from hinoki.http import Request
+from hinoki.schema import Secret
 from tests.harness import Pool
 
 SEED = "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A"  # RFC 8037 A.4 private key

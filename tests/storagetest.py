@@ -8,8 +8,9 @@ from urllib.parse import urlencode
 
 import pytest
 
-from hinoki import Hinoki, ModuleContext, http
+from hinoki import Hinoki, http
 from hinoki.http.response import Response
+from hinoki.modules import ModuleContext
 from hinoki.parsers import UploadedFile
 from hinoki.storage import (
     FileStorage,

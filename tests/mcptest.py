@@ -13,10 +13,11 @@ from typing import Any
 
 import pytest
 
-from hinoki import API, Access, Hinoki, Request, http
+from hinoki import API, Access, Hinoki, http
 from hinoki.ai import mcp
 from hinoki.ai.mcp import DevProject, Server, serve
 from hinoki.ai.proposals import ProposalError, propose
+from hinoki.http import Request
 from hinoki.modules import Module, ModuleContext
 from hinoki.orm import Model, field
 from tests.projects import rulesapp

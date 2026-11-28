@@ -14,12 +14,12 @@ from pathlib import Path
 
 import pytest
 
-from hinoki import Hinoki, RateLimit, RateLimitContext, errors, events, http
+from hinoki import Hinoki, errors, events, http
 from hinoki import ratelimit_store as store
 from hinoki.db import Database
 from hinoki.events import RateLimited
 from hinoki.orm import migrator
-from hinoki.ratelimit import MemoryLimits
+from hinoki.ratelimit import MemoryLimits, RateLimit, RateLimitContext
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.runtime.listener import open_listener
 from hinoki.settings import AppSettings, MetricsSettings, ServerSettings

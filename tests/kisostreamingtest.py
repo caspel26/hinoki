@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from hinoki import Hinoki, Request, http
-from hinoki.http import Event, EventStream, File, Stream
+from hinoki import Hinoki, http
+from hinoki.http import Event, EventStream, File, Request, Stream
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.settings import AppSettings, ExecutionSettings
 

@@ -87,7 +87,8 @@ def test_persistent_mounted_and_unmounted_apps_in_same_project(
         encoding="utf-8",
     )
     (catalog_dir / "routes.py").write_text(
-        "from hinoki import Access, BearerAuth, Caller, Includable, Schema, http\n\n"
+        "from hinoki import Access, Caller, Includable, Schema, http\n"
+        "from hinoki.auth import BearerAuth\n\n"
         "class TokenAuth(BearerAuth[str]):\n"
         "    async def resolve_token(self, token: str) -> Caller[str]:\n"
         '        return Caller(id="u1", user=token, permissions={"catalog:read"})\n\n'
@@ -194,7 +195,8 @@ def test_api_only_app_and_transitive_persistence_dependency_ordering(
         encoding="utf-8",
     )
     (gateway_dir / "routes.py").write_text(
-        "from hinoki import Access, BearerAuth, Caller, Includable, Schema, http\n\n"
+        "from hinoki import Access, Caller, Includable, Schema, http\n"
+        "from hinoki.auth import BearerAuth\n\n"
         "class TokenAuth(BearerAuth[str]):\n"
         "    async def resolve_token(self, token: str) -> Caller[str]:\n"
         '        return Caller(id="u1", user=token, permissions={"gateway:read"})\n\n'

@@ -10,10 +10,20 @@ result and returns bytes. Error bodies are always JSON.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from hinoki import core
-from hinoki.http.request import Request
+
+if TYPE_CHECKING:
+    from hinoki.http.request import Request
+
+__all__ = [
+    "HTMLRenderer",
+    "JSONRenderer",
+    "Renderer",
+    "TextRenderer",
+    "XMLRenderer",
+]
 
 MAX_INDENT = 16
 

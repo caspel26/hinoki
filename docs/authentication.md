@@ -16,7 +16,8 @@ action needs. Write both once and name the policy on each private action.
 # blog/apps/blog/security.py
 import hashlib
 
-from hinoki import Access, BearerAuth, Caller, Permission
+from hinoki import Access, Caller
+from hinoki.auth import BearerAuth, Permission
 
 from .models import User
 
@@ -131,7 +132,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
-from hinoki import Module, Resource
+from hinoki.modules import Module, Resource
 from hinoki.crypto import PasswordHasher
 from hinoki.modules import ModuleContext
 
@@ -195,7 +196,8 @@ lifetimes short.
 from collections.abc import Sequence
 from typing import ClassVar
 
-from hinoki import Access, Caller, Permission, Schema, http
+from hinoki import Access, Caller, Schema, http
+from hinoki.auth import Permission
 from hinoki.crypto import ClaimsJWTAuth, JWTKey
 
 
@@ -239,7 +241,8 @@ wherever an action or `RouteGroup` names them:
 from collections.abc import Sequence
 from typing import ClassVar
 
-from hinoki import Access, Permission
+from hinoki import Access
+from hinoki.auth import Permission
 from hinoki.crypto import ClaimsJWTAuth, JWTKey
 
 

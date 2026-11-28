@@ -105,7 +105,8 @@ actions are not part of generated CRUD.
 
 ```python
 # chat/security.py
-from hinoki import Access, BearerAuth, Caller
+from hinoki import Access, Caller
+from hinoki.auth import BearerAuth
 
 
 class Tokens(BearerAuth[str]):

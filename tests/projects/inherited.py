@@ -1,6 +1,7 @@
 """Two APIs inheriting one unprotected action, for the identity regression."""
 
-from hinoki import API, Hinoki, Request, http
+from hinoki import API, Hinoki, http
+from hinoki.http import Request
 
 
 class Base(API):

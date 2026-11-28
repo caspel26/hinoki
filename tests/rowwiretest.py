@@ -15,9 +15,10 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from hinoki import API, Caller, Field, Hinoki, JSONRenderer, Schema, crud
+from hinoki import API, Caller, Field, Hinoki, Schema, crud
 from hinoki.db import Database, DatabaseModule
 from hinoki.orm import Model, QuerySet, SoftDeleteModel, field
+from hinoki.renderers import JSONRenderer
 from hinoki.resources import CrudBase
 from hinoki.runtime import rowplan
 from tests.harness import Client, Feed, Pool, Sink

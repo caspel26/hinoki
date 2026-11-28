@@ -11,11 +11,11 @@ from typing import Annotated, Any
 import pytest
 from openapi_spec_validator import validate
 
-from hinoki import Field, Hinoki, Schema, Secret, http
+from hinoki import Field, Hinoki, Schema, http
 from hinoki.errors import RegistrationError, ValidationError
 from hinoki.orm import Model, field
 from hinoki.runtime.kiso import KisoWorker
-from hinoki.schema import encode
+from hinoki.schema import Secret, encode
 from hinoki.testing import ASGIClient
 from tests.kisoservertest import JSON, fetch
 from tests.schemadifftest import native, oracle, outcome

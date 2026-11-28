@@ -33,11 +33,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from hinoki import Hinoki, RuntimeConfig, Schema, http
+from hinoki import Hinoki, Schema, http
 from hinoki.db import Database, DatabaseModule
 from hinoki.modules import Module, ModuleContext
 from hinoki.orm import Model, field
 from hinoki.orm.options import table
+from hinoki.runtime import RuntimeConfig
 from hinoki.runtime.kiso import KisoWorker
 
 CONNECTIONS = 32

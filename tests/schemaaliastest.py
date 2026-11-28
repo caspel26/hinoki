@@ -4,17 +4,10 @@ from typing import Annotated, Any
 
 import pytest
 
-from hinoki import (
-    Field,
-    Hinoki,
-    Invalid,
-    Schema,
-    field_check,
-    http,
-    object_check,
-)
+from hinoki import Field, Hinoki, Schema, http
 from hinoki.errors import RegistrationError, ValidationError
 from hinoki.orm import Model, field
+from hinoki.schema import Invalid, field_check, object_check
 from tests.harness import Pool
 
 

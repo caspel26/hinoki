@@ -8,9 +8,11 @@ from typing import Any
 
 import pytest
 
-from hinoki import Hinoki, Schema, XMLRenderer, computed_field, core
+from hinoki import Hinoki, Schema, core
+from hinoki.renderers import XMLRenderer
 from hinoki.routing import RouteGroup
 from hinoki.runtime.kiso import KisoWorker
+from hinoki.schema import computed_field
 from hinoki.testing import ASGIClient
 from tests.kisoservertest import fetch
 

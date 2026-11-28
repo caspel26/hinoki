@@ -9,7 +9,8 @@ from typing import Any
 
 import pytest
 
-from hinoki import Hinoki, Schema, XMLRenderer
+from hinoki import Hinoki, Schema
+from hinoki.renderers import XMLRenderer
 from hinoki.routing import RouteGroup
 from hinoki.testing import ASGIClient
 

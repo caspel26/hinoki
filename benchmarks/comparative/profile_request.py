@@ -39,7 +39,9 @@ import hinoki_app as base
 import psycopg
 from seed import author_id, post_id
 
-from hinoki import Access, BearerAuth, Caller, Hinoki, Request, http
+from hinoki import Access, Caller, Hinoki, http
+from hinoki.auth import BearerAuth
+from hinoki.http import Request
 
 DB = os.environ.get(
     "PROFILE_DATABASE_URL", "postgres://postgres:bench-only@127.0.0.1:54402/bench"

@@ -2,18 +2,8 @@
 
 import pytest
 
-from hinoki import (
-    Access,
-    APIKeyAuth,
-    BearerAuth,
-    Caller,
-    Hinoki,
-    Permission,
-    Schema,
-    core,
-    http,
-)
-from hinoki.auth import Credentials, _LazyHeaders
+from hinoki import Access, Caller, Hinoki, Schema, core, http
+from hinoki.auth import APIKeyAuth, BearerAuth, Credentials, Permission, _LazyHeaders
 from hinoki.errors import RegistrationError
 from hinoki.http.request import Request
 from tests.harness import Client, Pool

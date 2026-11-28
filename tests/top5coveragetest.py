@@ -10,7 +10,6 @@ from typing import Annotated, Any
 
 import pytest
 
-from hinoki import Secret
 from hinoki import auth as auth_mod
 from hinoki.cache import (
     Cache,
@@ -33,7 +32,7 @@ from hinoki.fields import Field
 from hinoki.orm import Model, field, use_database
 from hinoki.orm.projection import _ProjectedItem, _ProjectedList, _ProjectedPage
 from hinoki.pagination import CursorPagination, PageNumberPagination
-from hinoki.schema import Schema
+from hinoki.schema import Schema, Secret
 from hinoki.sessions import (
     DatabaseSessionStore,
     Session,

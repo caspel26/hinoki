@@ -7,8 +7,9 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from hinoki import UNSET, Field, Schema, SchemaConfig, SchemaExtra, Unset, derive
+from hinoki import UNSET, Field, Schema, Unset
 from hinoki.orm import Model, field
+from hinoki.schema import SchemaConfig, SchemaExtra, derive
 
 
 class TypingPost(Model):

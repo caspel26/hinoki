@@ -3,7 +3,8 @@
 from typing import Annotated
 from uuid import UUID
 
-from hinoki import Field, Schema, derive
+from hinoki import Field, Schema
+from hinoki.schema import derive
 
 from .models import Note
 

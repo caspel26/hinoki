@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from hinoki import Hinoki, RuntimeConfig, http
+from hinoki import Hinoki, http
 from hinoki.blocking import run_sync
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import FieldError
@@ -23,6 +23,7 @@ from hinoki.orm import (
 )
 from hinoki.orm.relations import Related
 from hinoki.pagination import Page, PageNumberPagination, PageParams
+from hinoki.runtime import RuntimeConfig
 from tests.harness import Client, Pool
 
 URL = os.environ.get("HINOKI_TEST_DATABASE_URL")

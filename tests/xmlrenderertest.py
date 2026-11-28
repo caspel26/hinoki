@@ -9,7 +9,9 @@ from uuid import UUID
 
 import pytest
 
-from hinoki import Hinoki, JSONRenderer, Request, Schema, XMLRenderer, core, http
+from hinoki import Hinoki, Schema, core, http
+from hinoki.http import Request
+from hinoki.renderers import JSONRenderer, XMLRenderer
 from hinoki.schema import encode
 from tests.harness import Pool
 

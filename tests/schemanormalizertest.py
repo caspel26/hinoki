@@ -8,19 +8,9 @@ from typing import Annotated, cast
 
 import pytest
 
-from hinoki import (
-    UNSET,
-    Field,
-    Hinoki,
-    Invalid,
-    Schema,
-    Unset,
-    field_check,
-    field_normalize,
-    http,
-    object_check,
-)
+from hinoki import UNSET, Field, Hinoki, Schema, Unset, http
 from hinoki.errors import RegistrationError, ValidationError
+from hinoki.schema import Invalid, field_check, field_normalize, object_check
 from hinoki.testing import ASGIClient
 
 normalizer_calls: list[tuple[str, str]] = []

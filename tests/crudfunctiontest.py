@@ -7,24 +7,13 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from hinoki import (
-    API,
-    UNSET,
-    Access,
-    BearerAuth,
-    Caller,
-    CrudAccess,
-    Hinoki,
-    Mount,
-    Schema,
-    Unset,
-    crud,
-    http,
-)
+from hinoki import API, UNSET, Access, Caller, Hinoki, Mount, Schema, Unset, crud, http
+from hinoki.auth import BearerAuth
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import RegistrationError
 from hinoki.http.request import Request
 from hinoki.orm import Model, QuerySet, field
+from hinoki.resources import CrudAccess
 from hinoki.rules import Actions, Project, RuleSet, qualified
 from tests.harness import Pool
 

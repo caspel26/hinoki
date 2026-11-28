@@ -5,19 +5,17 @@ from typing import Any
 import pytest
 from openapi_spec_validator import validate
 
-from hinoki import (
+from hinoki import Hinoki, Schema, http
+from hinoki.errors import InvalidBody
+from hinoki.http import Request
+from hinoki.parsers import (
     BytesParser,
     FormParser,
-    Hinoki,
     JSONParser,
     MultiPartParser,
+    Parsed,
     Parser,
-    Request,
-    Schema,
-    http,
 )
-from hinoki.errors import InvalidBody
-from hinoki.parsers import Parsed
 from tests.harness import Client, Pool
 
 FORM = "application/x-www-form-urlencoded"

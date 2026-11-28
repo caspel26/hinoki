@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from hinoki import API, Access, BearerAuth, Caller, Hinoki, http
+from hinoki import API, Access, Caller, Hinoki, http
+from hinoki.auth import BearerAuth
 from hinoki.runtime.asgi import ASGIAdapter
 from hinoki.settings import AppSettings
 

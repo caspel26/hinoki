@@ -8,8 +8,9 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from hinoki import XML, Hinoki, Request, Schema, XMLParser, http
-from hinoki.parsers import MAX_XML_DEPTH
+from hinoki import Hinoki, Schema, http
+from hinoki.http import XML, Request
+from hinoki.parsers import MAX_XML_DEPTH, XMLParser
 from hinoki.runtime.kiso import KisoWorker
 from tests.kisoservertest import Received, fetch, record_lanes
 

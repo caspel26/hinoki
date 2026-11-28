@@ -13,11 +13,13 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from hinoki import Hinoki, Module, ModuleContext, RuntimeConfig, http
+from hinoki import Hinoki, http
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import RegistrationError, ShutdownError, StartupError
 from hinoki.management import Command, CommandContext
+from hinoki.modules import Module, ModuleContext
 from hinoki.orm import Model, field
+from hinoki.runtime import RuntimeConfig
 from hinoki.runtime.executor import SyncExecutor
 from hinoki.runtime.lifespan import Hook, Lifespan
 from hinoki.runtime.management import run_command
@@ -446,7 +448,8 @@ def test_wsgi_sync_shutdown_hook_runs_at_interpreter_exit(tmp_path: Path) -> Non
     database = tmp_path / "shutdown.sqlite3"
     script = f"""
 from pathlib import Path
-from hinoki import Hinoki, ModuleContext
+from hinoki import Hinoki
+from hinoki.modules import ModuleContext
 from hinoki.db import Database, DatabaseModule
 from hinoki.orm import Model, field
 from uuid import UUID, uuid4

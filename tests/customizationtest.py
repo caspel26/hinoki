@@ -8,7 +8,8 @@ from uuid import UUID
 
 import pytest
 
-from hinoki import Hinoki, Request, Schema, core, http
+from hinoki import Hinoki, Schema, core, http
+from hinoki.http import Request
 from hinoki.parsers import JSONParser, TextParser
 from hinoki.renderers import DEFAULT_RENDERERS, JSONRenderer, TextRenderer
 from hinoki.testing import ASGIClient

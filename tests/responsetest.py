@@ -3,8 +3,10 @@
 import pytest
 
 import hinoki
-from hinoki import Hinoki, HTMLRenderer, Request, Response, http, set_cookie
+from hinoki import Hinoki, http
+from hinoki.http import Request, Response, set_cookie
 from hinoki.http.response import Response as ModuleResponse
+from hinoki.renderers import HTMLRenderer
 from tests.harness import Client, Pool
 
 

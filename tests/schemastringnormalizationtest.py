@@ -8,9 +8,10 @@ from typing import Annotated, Any
 
 import pytest
 
-from hinoki import Field, Hinoki, Schema, field_normalize, http
+from hinoki import Field, Hinoki, Schema, http
 from hinoki.errors import RegistrationError, ValidationError
 from hinoki.runtime.kiso import KisoWorker
+from hinoki.schema import field_normalize
 from hinoki.testing import ASGIClient
 from tests.kisoservertest import JSON, fetch
 from tests.xmlnativelanetest import recording

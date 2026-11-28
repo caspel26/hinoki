@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import sys
 import types
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from hinoki.fields import UNSET, Field, Unset
+from hinoki.computed import computed_field
+from hinoki.fields import UNSET, Email, Field, Secret, Slug, Unset, Url
 from hinoki.schema import compile as _compile
+
+if TYPE_CHECKING:
+    from hinoki.derive import derive as derive
 from hinoki.schema import hooks as _hooks
 from hinoki.schema import meta as _meta
 from hinoki.schema import normalize as _normalize
@@ -202,14 +206,20 @@ from hinoki.schemafast import instance_accepts as instance_accepts
 
 __all__ = [
     "UNSET",
+    "Email",
     "Field",
     "FieldSpec",
     "Invalid",
     "Schema",
     "SchemaConfig",
     "SchemaExtra",
+    "Secret",
+    "Slug",
     "Unset",
+    "Url",
     "before_validate",
+    "computed_field",
+    "derive",
     "field_check",
     "field_normalize",
     "object_check",
@@ -226,6 +236,15 @@ _FORWARD_ATTRS: dict[str, tuple[types.ModuleType, ...]] = {
 
 
 class _SchemaModule(types.ModuleType):
+    def __getattr__(self, name: str) -> Any:
+        if name == "derive":
+            # Lazy import keeps hinoki.schema decoupled from hinoki.orm.
+            from hinoki.derive import derive  # noqa: PLC0415
+
+            self.derive = derive
+            return derive
+        raise AttributeError(f"module {self.__name__!r} has no attribute {name!r}")
+
     def __setattr__(self, name: str, value: Any) -> None:
         super().__setattr__(name, value)
         for target in _FORWARD_ATTRS.get(name, ()):

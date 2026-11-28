@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hinoki import Hinoki, Schema, Secret, computed_field, http
+from hinoki import Hinoki, Schema, http
 from hinoki.cache import (
     Cache,
     CacheDecodeError,
@@ -21,6 +21,7 @@ from hinoki.cache import (
 )
 from hinoki.db import Database
 from hinoki.runtime.servercore import native_handler_eligible
+from hinoki.schema import Secret, computed_field
 from hinoki.testing import ASGIClient
 
 if TYPE_CHECKING:

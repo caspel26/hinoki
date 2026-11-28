@@ -18,7 +18,7 @@ Nothing is opened at import time.
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from hinoki import Module, ModuleContext
+from hinoki.modules import Module, ModuleContext
 from hinoki.crypto import PasswordHasher
 
 
@@ -90,7 +90,7 @@ class HashPassword(Command):
         print(await context.get(PasswordHasher).hash(args.password))
 ```
 
-With `commands=[HashPassword]` on the application, `hinoki manage hash-password s3cret`
+With `commands=[HashPassword]` on the application (or declared in `hinoki.toml` via `[project] commands = ["notes.commands:commands"]` or per-app `[[apps]] commands = "notes.app.commands:commands"`, which `Hinoki()` loads automatically when `commands` is omitted, or via `hinoki.project.manifest_commands()`), `hinoki manage hash-password s3cret`
 starts only `Passwords` (and what it requires), runs the command and closes it.
 Request handlers can receive a module-provided value as a parameter when its
 type inherits `Resource`. Model methods also find the worker's `Database`
@@ -108,7 +108,8 @@ registered and injects the worker's instance for each request:
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from hinoki import Hinoki, Module, ModuleContext, Resource, http
+from hinoki import Hinoki, http
+from hinoki.modules import Module, ModuleContext, Resource
 
 
 class Mailer(Resource):
@@ -187,7 +188,8 @@ application instead of writing a module (`ProjectSettings` here declares a
 # notes/main.py
 import logging
 
-from hinoki import Hinoki, ModuleContext
+from hinoki import Hinoki
+from hinoki.modules import ModuleContext
 from hinoki.db import Database
 
 from notes.settings import ProjectSettings
