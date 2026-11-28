@@ -81,6 +81,13 @@ Handlers annotated with a `Schema` return type no longer implicitly convert a re
 
 ### ✨ New Features
 
+#### 🌍 Multi-locale email templates and layouts
+> `python/hinoki/mail.py`, `python/hinoki/mailcli.py`, `tests/mailtemplatemoduletest.py`, `tests/mailclitest.py`, `docs/email-templates.md`, `docs/adr/0007-email-templates.md`, `docs/reference/email.md`
+
+- Added dual-mode TOML parsing (`default_locale` + `[locales.<tag>]`, up to `MAX_LOCALES = 32`) for `Template.file`, `Template.from_toml`, `Layout.file`, and `Layout.from_toml`, verifying every locale variant against the shared `Schema` (reporting `name[locale]` on failure).
+- Added `locale=` to `Template.render`, `Template.message`, `TemplateBase.load`, `TemplateBase.compiled`, `Layout.load`, and `Mailer.loaded_template`, with exact normalized tag, language-prefix, and `default_locale` fallback resolution.
+- Added `--locale` to `hinoki mail preview`.
+
 #### 🔌 Dedicated MCP prompt and `--mcp` / `--no-mcp` flag in `hinoki new`
 > `python/hinoki/cli/new.py`, `python/hinoki/scaffold.py`, `tests/scaffoldtest.py`, `docs/new-project.md`, `docs/quick-start.md`, `docs/cli.md`, `docs/dev-mcp.md`, `docs/ai-workflow.md`
 

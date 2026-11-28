@@ -347,3 +347,261 @@ def test_layout_type_validation_and_binding_rejects_orphan_layout_text(
                 name="bad",
                 layout=bad_layout,
             )
+
+
+MULTI_LOCALE_TOML = """
+description = "Localized greeting"
+default_locale = "en"
+
+[locales.en]
+subject = "Hi {{ name }}"
+template = "<p>Hello {{ name }}</p>"
+text = "Hello {{ name }}"
+
+[locales.it]
+subject = "Ciao {{ name }}"
+template = "<p>Ciao {{ name }}</p>"
+
+[locales.pt_BR]
+subject = "Oi {{ name }}"
+template = "<p>Ola {{ name }}</p>"
+"""
+
+
+def test_multilocale_from_toml_and_locale_resolution() -> None:
+    template = mail.Template.from_toml(
+        MULTI_LOCALE_TOML, name="welcome", context=Greeting
+    )
+    assert template.loaded
+    assert template.description == "Localized greeting"
+    assert template.locales == ("en", "it", "pt-br")
+
+    ctx = Greeting(name="Ada")
+    assert template.render(ctx).subject == "Hi Ada"
+    assert template.render(ctx, locale=None).subject == "Hi Ada"
+    assert template.render(ctx, locale="IT").subject == "Ciao Ada"
+    assert template.render(ctx, locale="it-CH").subject == "Ciao Ada"
+    assert template.render(ctx, locale="pt_BR").subject == "Oi Ada"
+    assert template.render(ctx, locale="fr-FR").subject == "Hi Ada"
+
+    untyped = mail.Template.from_toml(MULTI_LOCALE_TOML, name="welcome_free")
+    assert untyped.render({"name": "Ada"}, locale="it").subject == "Ciao Ada"
+
+    assert INLINE.locales == ()
+    assert INLINE.render(ctx, locale="it").subject == "Hi Ada"
+
+    for bad_locale in (123, ["it"]):
+        with pytest.raises(TypeError, match="locale must be a string or None"):
+            template.render(ctx, locale=bad_locale)  # type: ignore[arg-type]
+        with pytest.raises(TypeError, match="locale must be a string or None"):
+            INLINE.render(ctx, locale=bad_locale)  # type: ignore[arg-type]
+
+
+async def test_multilocale_file_and_message_send(tmp_path: Path) -> None:
+    path = tmp_path / "welcome.toml"
+    path.write_text(MULTI_LOCALE_TOML)
+    template = mail.Template.file(path, context=Greeting)
+    assert not template.loaded
+    assert template.locales == ()
+
+    app = Hinoki(settings=memory_settings(), email_templates=[template])
+    async with ASGIClient(app):
+        mailer = email_module(app).mailer
+        with mail.use(mailer):
+            sent = await mail.asend(
+                template.message(
+                    Greeting(name="Ada"), to=("ada@example.com",), locale="it-CH"
+                )
+            )
+            assert sent.message is not None
+            assert sent.message.subject == "Ciao Ada"
+            assert sent.message.html == "<p>Ciao Ada</p>"
+
+            sent_pt = await mail.asend(
+                template.message(
+                    Greeting(name="Ada"), to=("ada@example.com",), locale="pt_BR"
+                )
+            )
+            assert sent_pt.message is not None
+            assert sent_pt.message.subject == "Oi Ada"
+
+
+async def test_multilocale_sync_send(tmp_path: Path) -> None:
+    path = tmp_path / "welcome.toml"
+    path.write_text(MULTI_LOCALE_TOML)
+    template = mail.Template.file(path, context=Greeting)
+
+    @http.post("/greet-it")
+    def greet_it() -> dict[str, str]:
+        sent = mail.send(
+            template.message(Greeting(name="Ada"), to=("ada@example.com",), locale="it")
+        )
+        return {"id": sent.message_id}
+
+    app = Hinoki(settings=memory_settings(), email_templates=[template])
+    app.include(greet_it)
+    async with ASGIClient(app) as client:
+        assert (await client.post("/greet-it")).status == 200
+        (sent,) = email_module(app).mailer.outbox
+    assert sent.message is not None
+    assert sent.message.subject == "Ciao Ada"
+
+
+def test_multilocale_schema_verification_checks_every_locale(
+    tmp_path: Path,
+) -> None:
+    bad_it = """
+default_locale = "en"
+
+[locales.en]
+subject = "Hi {{ name }}"
+template = "<p>{{ name }}</p>"
+
+[locales.it]
+subject = "Ciao {{ name }}"
+template = "<p>{{ name }} {{ nickname }}</p>"
+"""
+    with pytest.raises(TemplateError) as caught:
+        mail.Template.from_toml(bad_it, name="welcome", context=Greeting)
+    assert caught.value.template == "welcome[it]"
+    assert caught.value.reason is TemplateReason.UNKNOWN_VARIABLE
+
+    path = tmp_path / "welcome.toml"
+    path.write_text(bad_it)
+    file_tpl = mail.Template.file(path, context=Greeting)
+    with pytest.raises(TemplateError) as load_err:
+        file_tpl.load()
+    assert load_err.value.template == "welcome[it]"
+
+    with pytest.raises(TemplateError) as mailer_err:
+        mail.Mailer(memory_settings().email, [file_tpl])
+    assert mailer_err.value.template == "welcome[it]"
+
+
+@pytest.mark.parametrize(
+    ("toml_source", "variable"),
+    [
+        (
+            'default_locale = "en"\nsubject = "Hi"\n'
+            '[locales.en]\nsubject = "Hi"\ntemplate = "<p>x</p>"\n',
+            "subject",
+        ),
+        (
+            '[locales.en]\nsubject = "Hi"\ntemplate = "<p>x</p>"\n',
+            "default_locale",
+        ),
+        (
+            'default_locale = "fr"\n'
+            '[locales.en]\nsubject = "Hi"\ntemplate = "<p>x</p>"\n',
+            "default_locale",
+        ),
+        ('default_locale = "en"\n[locales]\n', "locales"),
+        (
+            'default_locale = "en"\n'
+            '[locales."bad tag"]\nsubject = "Hi"\ntemplate = "<p>x</p>"\n',
+            "bad tag",
+        ),
+        (
+            'default_locale = "en-US"\n'
+            '[locales.en-US]\nsubject = "Hi"\ntemplate = "<p>x</p>"\n'
+            '[locales.en_us]\nsubject = "Hi"\ntemplate = "<p>x</p>"\n',
+            "en_us",
+        ),
+        (
+            'default_locale = "en"\n'
+            '[locales.en]\nsubject = "Hi"\ntemplate = "<p>x</p>"\nextra = "1"\n',
+            "extra",
+        ),
+    ],
+)
+def test_multilocale_toml_validation_errors(toml_source: str, variable: str) -> None:
+    with pytest.raises(TemplateError) as caught:
+        mail.Template.from_toml(toml_source, name="bad")
+    assert caught.value.reason is TemplateReason.INVALID_FILE
+    assert caught.value.variable == variable
+
+
+def test_multilocale_rejects_more_than_max_locales() -> None:
+    blocks = "\n".join(
+        f'[locales.l{i}]\nsubject = "s"\ntemplate = "<p>x</p>"'
+        for i in range(mail.MAX_LOCALES + 1)
+    )
+    source = f'default_locale = "l0"\n{blocks}\n'
+    with pytest.raises(TemplateError) as caught:
+        mail.Template.from_toml(source, name="too_many")
+    assert caught.value.reason is TemplateReason.INVALID_FILE
+    assert caught.value.variable == "locales"
+
+
+def test_multilocale_layout_composition_and_validation(tmp_path: Path) -> None:
+    layout_toml = """
+description = "Multi layout"
+default_locale = "en"
+
+[locales.en]
+template = "<div lang='en'>{% content %}</div>"
+text = "EN: {% content %}"
+
+[locales.it]
+template = "<div lang='it'>{% content %}</div>"
+"""
+    layout = mail.Layout.from_toml(layout_toml, name="base")
+    assert layout.load()[0] == "<div lang='en'>{% content %}</div>"
+    assert layout.load(locale="it-CH")[0] == "<div lang='it'>{% content %}</div>"
+
+    multi_tpl = mail.Template.from_toml(
+        MULTI_LOCALE_TOML, name="welcome", context=Greeting, layout=layout
+    )
+    ctx = Greeting(name="Ada")
+    assert multi_tpl.render(ctx).html == "<div lang='en'><p>Hello Ada</p></div>"
+    assert (
+        multi_tpl.render(ctx, locale="it").html
+        == "<div lang='it'><p>Ciao Ada</p></div>"
+    )
+    assert (
+        multi_tpl.render(ctx, locale="pt-BR").html
+        == "<div lang='en'><p>Ola Ada</p></div>"
+    )
+
+    single_tpl = mail.Template(
+        name="single",
+        subject="Hi {{ name }}",
+        html="<p>{{ name }}</p>",
+        context=Greeting,
+        layout=layout,
+    )
+    assert single_tpl.render(ctx).html == "<div lang='en'><p>Ada</p></div>"
+
+    single_layout = mail.Layout(name="sbase", html="<main>{% content %}</main>")
+    multi_with_single = mail.Template.from_toml(
+        MULTI_LOCALE_TOML, name="ms", context=Greeting, layout=single_layout
+    )
+    assert (
+        multi_with_single.render(ctx, locale="it").html
+        == "<main><p>Ciao Ada</p></main>"
+    )
+
+    layout_path = tmp_path / "base.toml"
+    layout_path.write_text(layout_toml)
+    tpl_path = tmp_path / "welcome.toml"
+    tpl_path.write_text(MULTI_LOCALE_TOML)
+    file_tpl = mail.Template.file(
+        tpl_path, context=Greeting, layout=mail.Layout.file(layout_path)
+    )
+    assert (
+        file_tpl.load(locale="it").render(file_tpl.context_tree(ctx))[2]
+        == "<div lang='it'><p>Ciao Ada</p></div>"
+    )
+
+    bad_layout_toml = """
+default_locale = "en"
+
+[locales.en]
+template = "<div>{% content %}</div>"
+
+[locales.it]
+template = "<div>no marker</div>"
+"""
+    with pytest.raises(TemplateError) as caught:
+        mail.Layout.from_toml(bad_layout_toml, name="base")
+    assert caught.value.template == "base[it]"

@@ -70,6 +70,11 @@ def add_arguments(
     preview.add_argument(
         "--part", choices=PARTS, help="print only this part, without a header"
     )
+    preview.add_argument(
+        "--locale",
+        help="locale tag for a multi-locale template "
+        "(default: the template's default_locale)",
+    )
 
 
 def email_module(target: str) -> EmailModule:
@@ -161,9 +166,13 @@ def found(module: EmailModule, name: str) -> TemplateBase:
     raise MailCliError(f"unknown template '{name}'")
 
 
-def render_preview(template: TemplateBase, source: str | None) -> RenderedTemplate:
+def render_preview(
+    template: TemplateBase, source: str | None, *, locale: str | None = None
+) -> RenderedTemplate:
     context = preview_context(template, source)
-    subject, text, html = template.load().render(template.context_tree(context))
+    subject, text, html = template.load(locale=locale).render(
+        template.context_tree(context)
+    )
     return RenderedTemplate(subject, text, html)
 
 
@@ -185,7 +194,7 @@ def run_preview(module: EmailModule, args: argparse.Namespace) -> int:
     if args.format == "json" and args.part is not None:
         raise MailCliError("--part cannot be combined with --format json")
     template = found(module, args.name)
-    rendered = render_preview(template, args.context)
+    rendered = render_preview(template, args.context, locale=args.locale)
     if args.format == "json":
         document = {
             "subject": rendered.subject,
