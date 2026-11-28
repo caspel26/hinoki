@@ -534,9 +534,19 @@ class KisoWorker:
                 )
             )
         ):
-            self.core.drain_dispatch(DRAIN_BATCH, dispatch)
+            if self.core.drain_dispatch(DRAIN_BATCH, dispatch):
+                loop = self._loop or asyncio.get_running_loop()
+                loop.call_soon(self._drain_again)
         else:
             core.handoff_batch(self._drain_loop)
+
+    def _drain_again(self) -> None:
+        try:
+            self._drain()
+        except Exception:
+            log.exception("draining the request queue failed; retrying")
+            loop = self._loop or asyncio.get_running_loop()
+            loop.call_soon(self._drain_again)
 
     def _drain_loop(self) -> None:
         while True:
