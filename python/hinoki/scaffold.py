@@ -203,13 +203,19 @@ start it from the project root.
 
 CLAUDE = "Read and follow `AGENTS.md` before changing anything in this repository.\n"
 
+AGENTS_MCP = """
+## The development MCP
+
+`.mcp.json` starts `hinoki mcp`: read-only tools `inspect_project`, `list_rules`, `explain_action`, `check_project`, `explain_error` (error codes and rule ids) and `propose_model` (starting-point source, never written for you; review it: add ownership scoping and pagination). Use them to see the real registry and rule results instead of guessing from files. They cannot change code, rules or waivers.
+"""
+
 AGENTS = """# Working on {title} with an AI agent
 
 A Hinoki application. Keep changes small, typed and checked.
 
 ## Framework documentation
 
-Hinoki's documentation for agents is at https://hinoki.caspel.dev/llms.txt (an index that follows the current default docs version). The full text is at https://hinoki.caspel.dev/llms-full.txt and each page is plain Markdown at `<page>.md`. Prefer these and the development MCP over guessing from other frameworks: the FastAPI, Pydantic and Django APIs do not exist in Hinoki.
+Hinoki's documentation for agents is at https://hinoki.caspel.dev/llms.txt (an index that follows the current default docs version). The full text is at https://hinoki.caspel.dev/llms-full.txt and each page is plain Markdown at `<page>.md`. Prefer these{mcp_docs_hint} over guessing from other frameworks: the FastAPI, Pydantic and Django APIs do not exist in Hinoki.
 
 ## Commands
 
@@ -222,7 +228,7 @@ uv run hinoki check                             # the project's rules
 uv run hinoki dev                               # reload; `serve` runs it for production
 ```
 
-`check` and the MCP server build the app without opening a database. A `database: settings.DatabaseSettings` field needs no value: it defaults to the local SQLite file `.hinoki/local.sqlite3`. Set `{upper}_DATABASE__URL` (and under `env` in `.mcp.json`) only to use another database. Tests that touch the database need a real disposable one in `HINOKI_TEST_DATABASE_URL`.
+{check_subject} without opening a database. A `database: settings.DatabaseSettings` field needs no value: it defaults to the local SQLite file `.hinoki/local.sqlite3`. Set `{upper}_DATABASE__URL`{mcp_env_hint} only to use another database. Tests that touch the database need a real disposable one in `HINOKI_TEST_DATABASE_URL`.
 
 `check` runs the project's rules and prints diagnostics with stable IDs
 (`HNK-ACC-001` access, `HNK-TXN-001` transactions, `HNK-SCH-001` exposed fields,
@@ -257,11 +263,7 @@ The generated project has no database or protected resource, and has an app only
 * Do not edit `hinoki-rules.toml`, widen a rule's `except_`, or disable a rule so that a check passes. Those are the owner's decisions. If a rule seems wrong, say so and stop.
 * Do not put secrets, tokens or real personal data in code, tests or fixtures.
 * Do not run migrations or destructive SQL against anything but a disposable database.
-
-## The development MCP
-
-`.mcp.json` starts `hinoki mcp`: read-only tools `inspect_project`, `list_rules`, `explain_action`, `check_project`, `explain_error` (error codes and rule ids) and `propose_model` (starting-point source, never written for you; review it: add ownership scoping and pagination). Use them to see the real registry and rule results instead of guessing from files. They cannot change code, rules or waivers.
-
+{mcp_section}
 ## Before you finish
 
 Run the tests, ruff, mypy and `check`. Report what you ran and its result, what you did not run, and anything you could not verify.
@@ -308,7 +310,7 @@ class ScaffoldError(ValueError):
 
 DATABASES = ("none", "sqlite", "postgresql")
 SERVERS = ("kiso", "granian")
-AGENT_FILES = ("AGENTS.md", "CLAUDE.md", ".mcp.json")
+AGENT_FILES = ("AGENTS.md", "CLAUDE.md")
 
 
 def settings_source(name: str, database: str, server: str) -> str:
@@ -349,6 +351,7 @@ def files(
     database: str = "none",
     server: str = "kiso",
     agent_files: bool = True,
+    mcp: bool = True,
     skills: bool = False,
 ) -> dict[str, str]:
     """Relative path to content for a new project called ``name``."""
@@ -362,6 +365,14 @@ def files(
         "title": title,
         "upper": name.upper(),
         "sources": framework_source(source),
+        "mcp_docs_hint": " and the development MCP" if mcp else "",
+        "check_subject": (
+            "`check` and the MCP server build the app"
+            if mcp
+            else "`check` builds the app"
+        ),
+        "mcp_env_hint": " (and under `env` in `.mcp.json`)" if mcp else "",
+        "mcp_section": AGENTS_MCP if mcp else "",
     }
     contents = {
         "pyproject.toml": PYPROJECT.format(**values),
@@ -392,12 +403,14 @@ def files(
     if not agent_files:
         for relative in AGENT_FILES:
             contents.pop(relative)
+    if not mcp:
+        contents.pop(".mcp.json")
     if skills:
         contents.update(skill_files(name))
     return contents
 
 
-def create(
+def create(  # noqa: PLR0913 - each keyword is an independent scaffold option
     name: str,
     parent: Path,
     source: str | None = None,
@@ -405,6 +418,7 @@ def create(
     database: str = "none",
     server: str = "kiso",
     agent_files: bool = True,
+    mcp: bool = True,
     skills: bool = False,
 ) -> Path:
     """Write the project into ``parent / name``; refuse a bad name or a target
@@ -425,6 +439,7 @@ def create(
         database=database,
         server=server,
         agent_files=agent_files,
+        mcp=mcp,
         skills=skills,
     )  # resolve the source before writing anything
     for relative, content in contents.items():
