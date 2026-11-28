@@ -34,6 +34,7 @@ fn draft(subject: String, text: String, html: String) -> Draft {
         text: Some(text),
         html: Some(html),
         attachments: vec![],
+        inline_images: vec![],
         headers: vec![],
     }
 }

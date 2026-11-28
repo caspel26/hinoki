@@ -56,6 +56,7 @@ fn draft() -> Draft {
         text: Some("Body".to_owned()),
         html: None,
         attachments: vec![],
+        inline_images: vec![],
         headers: vec![],
     }
 }
@@ -393,4 +394,163 @@ fn errors_never_show_input() {
     let shown = format!("{error} {error:?}");
     assert!(!shown.contains("secret"));
     assert!(!shown.contains("example.com"));
+}
+
+#[test]
+fn inline_images_make_multipart_related_and_nest_correctly() {
+    use hinoki_mail::InlineImagePart;
+
+    let img = InlineImagePart {
+        content_id: "logo@example.com".to_owned(),
+        content_type: "image/png".to_owned(),
+        content: b"PNGDATA".to_vec(),
+        filename: Some("logo.png".to_owned()),
+    };
+
+    // HTML only + inline image -> multipart/related
+    let mut d = draft();
+    d.text = None;
+    d.html = Some("<img src=\"cid:logo@example.com\">".to_owned());
+    d.inline_images = vec![img.clone()];
+    let rendered = render(d, &ctx(), &Limits::default()).unwrap();
+    let text = String::from_utf8(rendered.bytes).unwrap();
+    assert!(text.contains("Content-Type: multipart/related; type=\"text/html\"; boundary=\""));
+    assert!(!text.contains("multipart/alternative"));
+    assert!(!text.contains("multipart/mixed"));
+    assert!(text.contains("Content-ID: <logo@example.com>\r\n"));
+    assert!(text.contains("Content-Disposition: inline; filename=\"logo.png\"\r\n"));
+
+    // Text + HTML + inline image + attachment -> mixed(alternative(plain, related(html, img)), att)
+    let mut d = draft();
+    d.html = Some("<img src=\"cid:logo@example.com\">".to_owned());
+    d.inline_images = vec![InlineImagePart {
+        filename: None,
+        ..img
+    }];
+    d.attachments = vec![AttachmentPart {
+        filename: "doc.txt".to_owned(),
+        content_type: "text/plain".to_owned(),
+        content: b"hi".to_vec(),
+    }];
+    let rendered = render(d, &ctx(), &Limits::default()).unwrap();
+    let text = String::from_utf8(rendered.bytes).unwrap();
+    assert!(text.contains("Content-Type: multipart/mixed; boundary=\""));
+    assert!(text.contains("Content-Type: multipart/alternative; boundary=\""));
+    assert!(text.contains("Content-Type: multipart/related; type=\"text/html\"; boundary=\""));
+    assert!(text.contains("Content-Disposition: inline\r\n"));
+    assert!(text.contains("Content-Disposition: attachment; filename=\"doc.txt\"\r\n"));
+}
+
+#[test]
+fn inline_image_validation_and_limits() {
+    use hinoki_mail::InlineImagePart;
+
+    let valid = InlineImagePart {
+        content_id: "img1@example.com".to_owned(),
+        content_type: "image/png".to_owned(),
+        content: vec![1, 2, 3],
+        filename: None,
+    };
+
+    // Inline images without HTML are refused.
+    let mut d = draft();
+    d.html = None;
+    d.inline_images = vec![valid.clone()];
+    let err = refused(d);
+    assert_eq!(
+        (err.kind, err.field, err.index),
+        (Kind::InvalidMessage, Some(Field::InlineImages), None)
+    );
+
+    // Bad content_id, content_type, or filename.
+    for bad in [
+        InlineImagePart {
+            content_id: "".to_owned(),
+            ..valid.clone()
+        },
+        InlineImagePart {
+            content_id: "<img1>".to_owned(),
+            ..valid.clone()
+        },
+        InlineImagePart {
+            content_id: "bad cid".to_owned(),
+            ..valid.clone()
+        },
+        InlineImagePart {
+            content_id: "a".repeat(129),
+            ..valid.clone()
+        },
+        InlineImagePart {
+            content_id: "ü".to_owned(),
+            ..valid.clone()
+        },
+        InlineImagePart {
+            content_type: "invalid".to_owned(),
+            ..valid.clone()
+        },
+        InlineImagePart {
+            filename: Some("bad/name.png".to_owned()),
+            ..valid.clone()
+        },
+    ] {
+        let mut d = draft();
+        d.html = Some("<p>x</p>".to_owned());
+        d.inline_images = vec![bad];
+        let err = refused(d);
+        assert_eq!(
+            (err.kind, err.field, err.index),
+            (Kind::InvalidHeader, Some(Field::InlineImages), Some(0))
+        );
+    }
+
+    // Duplicate content_id (case-insensitive) is refused at index 1.
+    let mut d = draft();
+    d.html = Some("<p>x</p>".to_owned());
+    d.inline_images = vec![
+        valid.clone(),
+        InlineImagePart {
+            content_id: "IMG1@EXAMPLE.COM".to_owned(),
+            ..valid.clone()
+        },
+    ];
+    let err = refused(d);
+    assert_eq!(
+        (err.kind, err.field, err.index),
+        (Kind::InvalidHeader, Some(Field::InlineImages), Some(1))
+    );
+
+    // Count limit includes inline_images.
+    let limits = Limits {
+        max_recipients: 10,
+        max_message_bytes: 1024 * 64,
+        max_attachments: 1,
+    };
+    let mut d = draft();
+    d.html = Some("<p>x</p>".to_owned());
+    d.attachments = vec![AttachmentPart {
+        filename: "a.txt".to_owned(),
+        content_type: "text/plain".to_owned(),
+        content: vec![1],
+    }];
+    d.inline_images = vec![valid.clone()];
+    let err = render(d, &ctx(), &limits).unwrap_err();
+    assert_eq!(err.kind, Kind::LimitExceeded);
+
+    // Size limit includes inline_images and blames InlineImages when largest.
+    let limits = Limits {
+        max_recipients: 10,
+        max_message_bytes: 2048,
+        max_attachments: 5,
+    };
+    let mut d = draft();
+    d.html = Some("<p>x</p>".to_owned());
+    d.inline_images = vec![InlineImagePart {
+        content: vec![b'a'; 2000],
+        ..valid
+    }];
+    let err = render(d, &ctx(), &limits).unwrap_err();
+    assert_eq!(
+        (err.kind, err.field),
+        (Kind::LimitExceeded, Some(Field::InlineImages))
+    );
 }
