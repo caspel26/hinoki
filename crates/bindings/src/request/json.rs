@@ -665,10 +665,58 @@ pub fn decode_json<'py>(py: Python<'py>, raw: &[u8]) -> PyResult<Bound<'py, PyAn
 }
 
 /// Write `text` as a compact JSON string literal (with surrounding quotes).
+#[inline]
 pub(crate) fn push_json_string(out: &mut Vec<u8>, text: &str) {
-    out.push(b'"');
-    push_escaped(out, text);
-    out.push(b'"');
+    push_json_bytes_with_suffix(out, text.as_bytes(), b'"', None);
+}
+
+/// Write `bytes` (valid UTF-8) as a compact JSON string literal, optionally
+/// followed by `suffix` (e.g. `b':'` for object keys), with a single upfront
+/// reservation and direct copy on the common escape-free path.
+#[allow(unsafe_code)]
+#[inline]
+fn push_json_bytes_with_suffix(out: &mut Vec<u8>, bytes: &[u8], quote: u8, suffix: Option<u8>) {
+    let first = special_at(bytes);
+    if first == bytes.len() {
+        let len = bytes.len();
+        let extra = 2 + usize::from(suffix.is_some());
+        out.reserve(len + extra);
+        let cur = out.len();
+        // SAFETY: `reserve(len + extra)` guarantees capacity for `cur + len + extra`
+        // bytes, `bytes` does not overlap `out`'s spare capacity, and every byte
+        // in `cur..cur + len + extra` is initialized before `set_len`.
+        unsafe {
+            let dst = out.as_mut_ptr().add(cur);
+            *dst = quote;
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst.add(1), len);
+            *dst.add(1 + len) = quote;
+            if let Some(byte) = suffix {
+                *dst.add(2 + len) = byte;
+            }
+            out.set_len(cur + len + extra);
+        }
+        return;
+    }
+    push_json_bytes_escaped(out, bytes, first, quote, suffix);
+}
+
+#[cold]
+#[inline(never)]
+fn push_json_bytes_escaped(
+    out: &mut Vec<u8>,
+    bytes: &[u8],
+    first: usize,
+    quote: u8,
+    suffix: Option<u8>,
+) {
+    out.reserve(bytes.len() + 8);
+    out.push(quote);
+    out.extend_from_slice(&bytes[..first]);
+    push_escaped_tail(out, bytes, first);
+    out.push(quote);
+    if let Some(byte) = suffix {
+        out.push(byte);
+    }
 }
 
 fn write_string(out: &mut Vec<u8>, text: &str) -> PyResult<()> {
@@ -687,20 +735,154 @@ fn quoted_json_key(text: &str) -> Box<[u8]> {
 /// everything else, DEL and `/` included, is copied as is.
 fn push_escaped(out: &mut Vec<u8>, text: &str) {
     let bytes = text.as_bytes();
-    let mut start = 0;
-    while start < bytes.len() {
-        let at = start + special_at(&bytes[start..]);
-        out.extend_from_slice(&bytes[start..at]);
-        let Some(&byte) = bytes.get(at) else { return };
-        push_escape(out, byte);
-        start = at + 1;
+    let first = special_at(bytes);
+    out.extend_from_slice(&bytes[..first]);
+    if first < bytes.len() {
+        push_escaped_tail(out, bytes, first);
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn push_escaped_tail(out: &mut Vec<u8>, bytes: &[u8], mut at: usize) {
+    loop {
+        push_escape(out, bytes[at]);
+        let start = at + 1;
+        if start >= bytes.len() {
+            return;
+        }
+        let next = start + special_at(&bytes[start..]);
+        out.extend_from_slice(&bytes[start..next]);
+        if next >= bytes.len() {
+            return;
+        }
+        at = next;
     }
 }
 
 /// The offset of the first byte of `bytes` that a JSON string cannot hold
-/// as is (`"`, `\` or a control character), or `bytes.len()`. Eight bytes are
-/// tested per step with plain integer arithmetic.
+/// as is (`"`, `\` or a control character), or `bytes.len()`. Uses 16-byte
+/// SSE2/NEON SIMD when available, falling back to 8-byte SWAR.
+#[inline]
 fn special_at(bytes: &[u8]) -> usize {
+    #[cfg(target_arch = "x86_64")]
+    {
+        special_at_sse2(bytes)
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        special_at_neon(bytes)
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    {
+        special_at_swar(bytes)
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[allow(unsafe_code)]
+#[inline]
+fn special_at_sse2(bytes: &[u8]) -> usize {
+    use std::arch::x86_64::{
+        _mm_cmpeq_epi8, _mm_cmplt_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_or_si128,
+        _mm_set1_epi8, _mm_xor_si128,
+    };
+    let len = bytes.len();
+    let mut at = 0;
+    if len >= 16 {
+        // SAFETY: SSE2 is guaranteed on all x86_64 targets; loop bounds ensure
+        // `at + 32 <= len` and `at + 16 <= len` respectively.
+        unsafe {
+            let quote = _mm_set1_epi8(b'"' as i8);
+            let slash = _mm_set1_epi8(b'\\' as i8);
+            let sign_flip = _mm_set1_epi8(i8::MIN);
+            let ctrl_bound = _mm_set1_epi8((0x20u8 ^ 0x80u8) as i8);
+            while at + 32 <= len {
+                let v0 = _mm_loadu_si128(bytes.as_ptr().add(at).cast());
+                let v1 = _mm_loadu_si128(bytes.as_ptr().add(at + 16).cast());
+                let h0 = _mm_or_si128(
+                    _mm_or_si128(_mm_cmpeq_epi8(v0, quote), _mm_cmpeq_epi8(v0, slash)),
+                    _mm_cmplt_epi8(_mm_xor_si128(v0, sign_flip), ctrl_bound),
+                );
+                let h1 = _mm_or_si128(
+                    _mm_or_si128(_mm_cmpeq_epi8(v1, quote), _mm_cmpeq_epi8(v1, slash)),
+                    _mm_cmplt_epi8(_mm_xor_si128(v1, sign_flip), ctrl_bound),
+                );
+                let mask0 = _mm_movemask_epi8(h0);
+                if mask0 != 0 {
+                    return at + mask0.trailing_zeros() as usize;
+                }
+                let mask1 = _mm_movemask_epi8(h1);
+                if mask1 != 0 {
+                    return at + 16 + mask1.trailing_zeros() as usize;
+                }
+                at += 32;
+            }
+            if at + 16 <= len {
+                let v = _mm_loadu_si128(bytes.as_ptr().add(at).cast());
+                let hit = _mm_or_si128(
+                    _mm_or_si128(_mm_cmpeq_epi8(v, quote), _mm_cmpeq_epi8(v, slash)),
+                    _mm_cmplt_epi8(_mm_xor_si128(v, sign_flip), ctrl_bound),
+                );
+                let mask = _mm_movemask_epi8(hit);
+                if mask != 0 {
+                    return at + mask.trailing_zeros() as usize;
+                }
+                at += 16;
+            }
+        }
+    }
+    at + special_at_swar(&bytes[at..])
+}
+
+#[cfg(target_arch = "aarch64")]
+#[allow(unsafe_code)]
+#[inline]
+fn special_at_neon(bytes: &[u8]) -> usize {
+    use std::arch::aarch64::{vceqq_u8, vcltq_u8, vdupq_n_u8, vld1q_u8, vmaxvq_u8, vorrq_u8};
+    let len = bytes.len();
+    let mut at = 0;
+    if len >= 16 {
+        // SAFETY: NEON is mandatory on all aarch64 targets; loop bounds ensure
+        // `at + 32 <= len` and `at + 16 <= len` respectively.
+        unsafe {
+            let quote = vdupq_n_u8(b'"');
+            let slash = vdupq_n_u8(b'\\');
+            let ctrl = vdupq_n_u8(0x20);
+            while at + 32 <= len {
+                let v0 = vld1q_u8(bytes.as_ptr().add(at));
+                let v1 = vld1q_u8(bytes.as_ptr().add(at + 16));
+                let h0 = vorrq_u8(
+                    vorrq_u8(vceqq_u8(v0, quote), vceqq_u8(v0, slash)),
+                    vcltq_u8(v0, ctrl),
+                );
+                let h1 = vorrq_u8(
+                    vorrq_u8(vceqq_u8(v1, quote), vceqq_u8(v1, slash)),
+                    vcltq_u8(v1, ctrl),
+                );
+                if vmaxvq_u8(vorrq_u8(h0, h1)) != 0 {
+                    return at + special_at_swar(&bytes[at..at + 32]);
+                }
+                at += 32;
+            }
+            if at + 16 <= len {
+                let v = vld1q_u8(bytes.as_ptr().add(at));
+                let hit = vorrq_u8(
+                    vorrq_u8(vceqq_u8(v, quote), vceqq_u8(v, slash)),
+                    vcltq_u8(v, ctrl),
+                );
+                if vmaxvq_u8(hit) != 0 {
+                    return at + special_at_swar(&bytes[at..at + 16]);
+                }
+                at += 16;
+            }
+        }
+    }
+    at + special_at_swar(&bytes[at..])
+}
+
+#[inline]
+fn special_at_swar(bytes: &[u8]) -> usize {
     const ONES: u64 = 0x0101_0101_0101_0101;
     const HIGH: u64 = 0x8080_8080_8080_8080;
     let mut at = 0;
@@ -716,10 +898,14 @@ fn special_at(bytes: &[u8]) -> usize {
         }
         at += 8;
     }
-    bytes[at..]
-        .iter()
-        .position(|&byte| byte < 0x20 || byte == b'"' || byte == b'\\')
-        .map_or(bytes.len(), |found| at + found)
+    while at < bytes.len() {
+        let byte = bytes[at];
+        if byte < 0x20 || byte == b'"' || byte == b'\\' {
+            return at;
+        }
+        at += 1;
+    }
+    at
 }
 
 fn push_escape(out: &mut Vec<u8>, byte: u8) {
@@ -815,19 +1001,38 @@ pub(crate) fn push_i64(out: &mut Vec<u8>, number: i64) {
     push_u64(out, number.unsigned_abs());
 }
 
-/// Append the decimal text of an unsigned 64-bit integer.
+/// Append the decimal text of an unsigned 64-bit integer, two digits per step.
+#[inline]
 pub(crate) fn push_u64(out: &mut Vec<u8>, mut rest: u64) {
-    let mut digits = [0u8; 20];
-    let mut at = digits.len();
-    loop {
-        at -= 1;
-        digits[at] = b'0' + (rest % 10) as u8;
-        rest /= 10;
-        if rest == 0 {
-            break;
-        }
+    const DIGITS: &[u8; 200] = b"\
+        0001020304050607080910111213141516171819\
+        2021222324252627282930313233343536373839\
+        4041424344454647484950515253545556575859\
+        6061626364656667686970717273747576777879\
+        8081828384858687888990919293949596979899";
+    if rest < 10 {
+        out.push(b'0' + rest as u8);
+        return;
     }
-    out.extend_from_slice(&digits[at..]);
+    let mut buf = [0u8; 20];
+    let mut at = buf.len();
+    while rest >= 100 {
+        let pair = ((rest % 100) as usize) * 2;
+        rest /= 100;
+        at -= 2;
+        buf[at] = DIGITS[pair];
+        buf[at + 1] = DIGITS[pair + 1];
+    }
+    if rest >= 10 {
+        let pair = (rest as usize) * 2;
+        at -= 2;
+        buf[at] = DIGITS[pair];
+        buf[at + 1] = DIGITS[pair + 1];
+    } else {
+        at -= 1;
+        buf[at] = b'0' + rest as u8;
+    }
+    out.extend_from_slice(&buf[at..]);
 }
 
 /// The text of a finite float, as `serde_json` writes a `Number`; the XML
@@ -1550,18 +1755,95 @@ pub(crate) fn encode_json_bytes(value: &Bound<'_, PyAny>) -> PyResult<Bytes> {
 ///   `PyObject_Str` (`long_to_decimal_string`, no Python callbacks). Any
 ///   non-exact type, lone surrogate, or formatting error returns `strict_miss()`
 ///   immediately so the caller runs the full checked encoder.
+///
+/// Direct-mapped per-call cache of encoded JSON object keys (`"key":`) stored
+/// as `(ptr, start, len)` offsets into `StrictEncoder::out`, backed by a
+/// thread-local table with a monotonic generation counter so per-call reset is
+/// O(1) without zeroing the table.
+///
+/// Soundness: `StrictEncoder` holds the GIL and executes zero Python callbacks,
+/// so no `PyObject` can be freed or reallocated during a single encode call, and
+/// `gen` isolates every call from prior calls.
+#[derive(Copy, Clone)]
+struct KeySlot {
+    ptr: usize,
+    start: u32,
+    gen: u32,
+    len: u16,
+}
+
+const STRICT_KEY_SLOTS: usize = 256;
+
+struct TlsKeyCache {
+    gen: u32,
+    slots: [KeySlot; STRICT_KEY_SLOTS],
+}
+
+impl TlsKeyCache {
+    const fn new() -> Self {
+        Self {
+            gen: 0,
+            slots: [KeySlot {
+                ptr: 0,
+                start: 0,
+                gen: 0,
+                len: 0,
+            }; STRICT_KEY_SLOTS],
+        }
+    }
+
+    #[inline]
+    fn next_gen(&mut self) -> u32 {
+        let next = self.gen.wrapping_add(1);
+        if next == 0 {
+            for slot in &mut self.slots {
+                slot.gen = 0;
+            }
+            self.gen = 1;
+            return 1;
+        }
+        self.gen = next;
+        next
+    }
+}
+
+thread_local! {
+    static STRICT_KEY_CACHE: std::cell::UnsafeCell<TlsKeyCache> = const {
+        std::cell::UnsafeCell::new(TlsKeyCache::new())
+    };
+}
+
 struct StrictEncoder {
     out: Vec<u8>,
+    gen: u32,
+    slots: *mut KeySlot,
 }
 
 #[allow(unsafe_code)]
 impl StrictEncoder {
+    #[inline]
+    fn with_capacity(capacity: usize) -> Self {
+        let (gen, slots) = STRICT_KEY_CACHE.with(|cell| {
+            // SAFETY: `StrictEncoder` is `!Send`, never re-enters itself
+            // (zero Python callbacks), and is dropped before returning.
+            let cache = unsafe { &mut *cell.get() };
+            let gen = cache.next_gen();
+            (gen, cache.slots.as_mut_ptr())
+        });
+        Self {
+            out: Vec::with_capacity(capacity),
+            gen,
+            slots,
+        }
+    }
+
     fn encode_any(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Bytes> {
         static LAST_ANY_LEN: AtomicUsize = AtomicUsize::new(512);
-        let capacity = LAST_ANY_LEN.load(Ordering::Relaxed).clamp(512, 64 * 1024);
-        let mut enc = Self {
-            out: Vec::with_capacity(capacity),
-        };
+        let capacity = LAST_ANY_LEN
+            .load(Ordering::Relaxed)
+            .saturating_add(256)
+            .clamp(512, 64 * 1024);
+        let mut enc = Self::with_capacity(capacity);
         enc.write_value(py, value.as_ptr(), 0)?;
         LAST_ANY_LEN.store(enc.out.len(), Ordering::Relaxed);
         Ok(Bytes::from(enc.out))
@@ -1573,11 +1855,9 @@ impl StrictEncoder {
         // SAFETY: GIL is held; caller verified `list` is an exact `PyList`.
         let len = unsafe { pyo3::ffi::PyList_Size(ptr) };
         let estimated = (len.max(0) as usize).saturating_mul(128);
-        let last = LAST_STRICT_LEN.load(Ordering::Relaxed);
+        let last = LAST_STRICT_LEN.load(Ordering::Relaxed).saturating_add(256);
         let capacity = last.max(estimated).clamp(512, 64 * 1024);
-        let mut enc = Self {
-            out: Vec::with_capacity(capacity),
-        };
+        let mut enc = Self::with_capacity(capacity);
         enc.out.push(b'[');
         for idx in 0..len {
             if idx > 0 {
@@ -1597,6 +1877,7 @@ impl StrictEncoder {
         Ok(Bytes::from(enc.out))
     }
 
+    #[inline]
     fn write_str(&mut self, py: Python<'_>, ptr: *mut pyo3::ffi::PyObject) -> PyResult<()> {
         let mut size: pyo3::ffi::Py_ssize_t = 0;
         // SAFETY: GIL is held and caller verified `Py_TYPE(ptr) == &PyUnicode_Type`.
@@ -1610,11 +1891,64 @@ impl StrictEncoder {
         }
         // SAFETY: `PyUnicode_AsUTF8AndSize` guarantees valid UTF-8 of `size` bytes
         // borrowed for the lifetime of the string while the GIL is held.
-        let text = unsafe {
-            let bytes = std::slice::from_raw_parts(raw.cast::<u8>(), size as usize);
-            std::str::from_utf8_unchecked(bytes)
-        };
-        write_string(&mut self.out, text)
+        let bytes = unsafe { std::slice::from_raw_parts(raw.cast::<u8>(), size as usize) };
+        push_json_bytes_with_suffix(&mut self.out, bytes, b'"', None);
+        Ok(())
+    }
+
+    #[inline]
+    fn write_key(&mut self, py: Python<'_>, key: *mut pyo3::ffi::PyObject) -> PyResult<()> {
+        let addr = key as usize;
+        let idx =
+            (addr.wrapping_mul(0x9E37_79B9_7F4A_7C15_u64 as usize) >> 56) & (STRICT_KEY_SLOTS - 1);
+        // SAFETY: `idx < STRICT_KEY_SLOTS`, `self.slots` points to the
+        // thread-local `TlsKeyCache::slots` array for this non-reentrant call.
+        let slot = unsafe { *self.slots.add(idx) };
+        if slot.gen == self.gen && slot.ptr == addr {
+            let start = slot.start as usize;
+            let len = slot.len as usize;
+            self.out.reserve(len);
+            let cur = self.out.len();
+            // SAFETY: `start + len <= cur` (written earlier in this call) and
+            // `reserve(len)` ensures `cur + len <= capacity`, so source and
+            // destination are strictly non-overlapping and in-bounds.
+            unsafe {
+                let base = self.out.as_mut_ptr();
+                std::ptr::copy_nonoverlapping(base.add(start), base.add(cur), len);
+                self.out.set_len(cur + len);
+            }
+            return Ok(());
+        }
+        // SAFETY: `key` is a valid borrowed pointer from `PyDict_Next`.
+        if unsafe { pyo3::ffi::Py_TYPE(key) } != &raw mut pyo3::ffi::PyUnicode_Type {
+            return Err(strict_miss());
+        }
+        let mut size: pyo3::ffi::Py_ssize_t = 0;
+        // SAFETY: GIL is held and `key` is verified exact `PyUnicode`.
+        let raw = unsafe { pyo3::ffi::PyUnicode_AsUTF8AndSize(key, &mut size) };
+        if raw.is_null() {
+            // SAFETY: GIL is held.
+            unsafe { pyo3::ffi::PyErr_Clear() };
+            let _ = py;
+            return Err(strict_miss());
+        }
+        let start = self.out.len();
+        // SAFETY: `raw` is valid UTF-8 of `size` bytes while the GIL is held.
+        let bytes = unsafe { std::slice::from_raw_parts(raw.cast::<u8>(), size as usize) };
+        push_json_bytes_with_suffix(&mut self.out, bytes, b'"', Some(b':'));
+        let written = self.out.len() - start;
+        if let (Ok(s), Ok(l)) = (u32::try_from(start), u16::try_from(written)) {
+            // SAFETY: `idx < STRICT_KEY_SLOTS`, exclusively accessed by `self`.
+            unsafe {
+                *self.slots.add(idx) = KeySlot {
+                    ptr: addr,
+                    start: s,
+                    gen: self.gen,
+                    len: l,
+                };
+            }
+        }
+        Ok(())
     }
 
     fn write_dict(
@@ -1624,27 +1958,25 @@ impl StrictEncoder {
         depth: usize,
     ) -> PyResult<()> {
         Encoder::enter(depth)?;
+        let start = self.out.len();
         self.out.push(b'{');
         let mut pos: pyo3::ffi::Py_ssize_t = 0;
         let mut key: *mut pyo3::ffi::PyObject = std::ptr::null_mut();
         let mut val: *mut pyo3::ffi::PyObject = std::ptr::null_mut();
-        let mut first = true;
         // SAFETY: `ptr` is an exact `PyDict`, GIL is held, and no Python code
         // runs inside the loop so the dict cannot be mutated during `PyDict_Next`.
         while unsafe { pyo3::ffi::PyDict_Next(ptr, &mut pos, &mut key, &mut val) } != 0 {
-            if !first {
-                self.out.push(b',');
-            }
-            first = false;
-            // SAFETY: `key` is a valid borrowed pointer from `PyDict_Next`.
-            if unsafe { pyo3::ffi::Py_TYPE(key) } != &raw mut pyo3::ffi::PyUnicode_Type {
-                return Err(strict_miss());
-            }
-            self.write_str(py, key)?;
-            self.out.push(b':');
+            self.write_key(py, key)?;
             self.write_value(py, val, depth + 1)?;
+            self.out.push(b',');
         }
-        self.out.push(b'}');
+        if self.out.len() > start + 1 {
+            if let Some(last) = self.out.last_mut() {
+                *last = b'}';
+            }
+        } else {
+            self.out.push(b'}');
+        }
         Ok(())
     }
 
@@ -1828,6 +2160,85 @@ mod tests {
             special_at("é日本語 plain".as_bytes()),
             "é日本語 plain".len()
         );
+    }
+
+    #[test]
+    fn simd_word_scan_boundaries_match_byte_loop() {
+        // Exercise 16B/32B/64B SIMD and SWAR tail boundaries, including high bytes (>= 0x80).
+        for length in [16usize, 31, 32, 33, 47, 48, 49, 64, 65] {
+            let mut plain = vec![b'x'; length];
+            plain[length / 2] = 0xC3;
+            assert_eq!(special_at(&plain), length, "plain len={length}");
+            for pos in [0, 7, 8, 15, 16, 31, 32, length - 1] {
+                if pos >= length {
+                    continue;
+                }
+                for special in [0x00u8, 0x1F, b'"', b'\\'] {
+                    let mut buf = plain.clone();
+                    buf[pos] = special;
+                    assert_eq!(
+                        special_at(&buf),
+                        pos,
+                        "len={length} pos={pos} special={special:#x}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn push_u64_and_i64_match_decimal_formatting_across_boundaries() {
+        for value in [
+            0u64,
+            1,
+            9,
+            10,
+            99,
+            100,
+            999,
+            1000,
+            9999,
+            10_000,
+            u64::from(u32::MAX),
+            u64::MAX,
+        ] {
+            let mut out = Vec::new();
+            push_u64(&mut out, value);
+            assert_eq!(String::from_utf8(out).unwrap(), value.to_string());
+        }
+        for value in [i64::MIN, -1_000_000, -10, -1, 0, 1, 10, i64::MAX] {
+            let mut out = Vec::new();
+            push_i64(&mut out, value);
+            assert_eq!(String::from_utf8(out).unwrap(), value.to_string());
+        }
+    }
+
+    #[test]
+    fn strict_key_cache_isolates_calls_and_handles_collisions() {
+        Python::initialize();
+        Python::attach(|py| {
+            // >256 distinct keys forces direct-mapped slot eviction within a single call,
+            // and repeated calls with different dicts exercise generation isolation.
+            let wide = PyDict::new(py);
+            for i in 0..320 {
+                wide.set_item(format!("key_{i:03}"), i).unwrap();
+            }
+            let rows = PyList::new(py, [wide.clone(), wide]).unwrap();
+            let first = encode_json_bytes_strict(rows.as_any()).unwrap();
+            let second = encode_json_bytes(rows.as_any()).unwrap();
+            assert_eq!(first, second);
+
+            let other = PyDict::new(py);
+            other.set_item("alpha", "a\"b").unwrap();
+            other.set_item("beta", 42).unwrap();
+            let other_rows = PyList::new(py, [other]).unwrap();
+            assert_eq!(
+                encode_json_bytes_strict(other_rows.as_any())
+                    .unwrap()
+                    .as_ref(),
+                br#"[{"alpha":"a\"b","beta":42}]"#
+            );
+        });
     }
 
     /// Both builders over the same text: the same error message, or values

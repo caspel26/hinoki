@@ -683,11 +683,14 @@ impl PreparedRequest {
         } else {
             crate::request::encode_json_bytes(value)?
         };
-        if headers.is_none() && (self.native_handler || self.native_crud) {
-            if let Some(sent) = self.finish_fast_json(status, body.clone()) {
-                return Ok(sent);
+        let body = if headers.is_none() && (self.native_handler || self.native_crud) {
+            match self.finish_fast_json(status, body) {
+                Ok(sent) => return Ok(sent),
+                Err(body) => body,
             }
-        }
+        } else {
+            body
+        };
         let own = headers
             .unwrap_or_else(|| vec![(b"content-type".to_vec(), b"application/json".to_vec())]);
         Ok(self.respond_final_owned(status, own, body))
@@ -791,26 +794,32 @@ impl PreparedRequest {
         self.reply.lock().ok().and_then(|mut slot| slot.take())
     }
 
-    fn finish_fast_json(&self, status: u16, body: bytes::Bytes) -> Option<bool> {
+    fn finish_fast_json(&self, status: u16, body: bytes::Bytes) -> Result<bool, bytes::Bytes> {
         if !self.native_cors.is_empty() || !self.route_headers.is_empty() {
-            return None;
+            return Err(body);
         }
-        let policy = self.compiled_policy.as_deref()?;
-        let id_name = self.compiled_id_name.as_ref()?;
-        let headers = kiso::headers::final_json_header_map(
+        let Some(policy) = self.compiled_policy.as_deref() else {
+            return Err(body);
+        };
+        let Some(id_name) = self.compiled_id_name.as_ref() else {
+            return Err(body);
+        };
+        let Some(headers) = kiso::headers::final_json_header_map(
             policy,
             id_name,
             self.request_id.as_bytes(),
             status,
             body.len(),
-        )?;
+        ) else {
+            return Err(body);
+        };
         let final_body = if self.method.as_str() == "HEAD" {
             bytes::Bytes::new()
         } else {
             body
         };
         let sender = self.release();
-        Some(sender.is_some_and(|tx| {
+        Ok(sender.is_some_and(|tx| {
             handoff::reply(
                 tx,
                 Sent::Fast(Box::new(kiso::FastAnswer {
@@ -829,16 +838,19 @@ impl PreparedRequest {
         body: bytes::Bytes,
         route_headers: &[(String, String)],
     ) -> bool {
-        if route_headers.is_empty()
+        let body = if route_headers.is_empty()
             && self.native_cors.is_empty()
             && own.len() == 1
             && own[0].0.eq_ignore_ascii_case(b"content-type")
             && own[0].1 == b"application/json"
         {
-            if let Some(sent) = self.finish_fast_json(status, body.clone()) {
-                return sent;
+            match self.finish_fast_json(status, body) {
+                Ok(sent) => return sent,
+                Err(body) => body,
             }
-        }
+        } else {
+            body
+        };
         let body_len = body.len();
         let cors = self.cors_for(&own, route_headers);
         let final_headers = final_headers(
