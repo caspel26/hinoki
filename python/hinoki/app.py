@@ -195,11 +195,11 @@ class Hinoki:
         settings: object | None = None,
         include: Sequence[Includable] | None = None,
         modules: Sequence[Module | type[Module]] = (),
-        commands: Sequence[Command | type[Command]] = (),
+        commands: Sequence[Command | type[Command]] | None = None,
         on_startup: Sequence[Hook] = (),
         on_shutdown: Sequence[Hook] = (),
         events: Sequence[Handlers] | None = None,
-        email_templates: Sequence[TemplateBase] = (),
+        email_templates: Sequence[TemplateBase] | None = None,
         startup_url: str | None = None,
         runtime: RuntimeConfig | None = None,
         title: str | None = None,
@@ -216,8 +216,16 @@ class Hinoki:
         renderers: Sequence[Renderer] | None = None,
         middleware: Sequence[Middleware] | None = None,
     ) -> None:
-        include, events, middleware, rules = self._manifest_defaults(
-            sys._getframe(1), include, events, middleware, rules
+        include, events, middleware, rules, email_templates, commands = (
+            self._manifest_defaults(
+                sys._getframe(1),
+                include,
+                events,
+                middleware,
+                rules,
+                email_templates,
+                commands,
+            )
         )
         if isinstance(settings, type) and issubclass(settings, Settings):
             settings = settings.load()  # a class: read its variables now
@@ -264,34 +272,62 @@ class Hinoki:
         events: Sequence[Handlers] | None,
         middleware: Sequence[Middleware] | None,
         rules: RuleSet | None,
+        email_templates: Sequence[TemplateBase] | None,
+        commands: Sequence[Command | type[Command]] | None,
     ) -> tuple[
         Sequence[Includable],
         Sequence[Handlers],
         Sequence[Middleware],
         RuleSet | None,
+        Sequence[TemplateBase],
+        Sequence[Command | type[Command]],
     ]:
-        """Fill each of ``include=``, ``events=``, ``middleware=`` and ``rules=``
-        that was left out from ``hinoki.toml``; an explicit value, even empty,
-        is kept. ``rules`` stays ``None`` when the manifest lists none."""
+        """Fill each of ``include=``, ``events=``, ``middleware=``, ``rules=``,
+        ``email_templates=`` and ``commands=`` that was left out from
+        ``hinoki.toml``; an explicit value, even empty, is kept. ``rules``
+        stays ``None`` when the manifest lists none."""
         manifest = (
             cls._project_manifest(caller)
-            if any(value is None for value in (include, events, middleware, rules))
+            if any(
+                value is None
+                for value in (
+                    include,
+                    events,
+                    middleware,
+                    rules,
+                    email_templates,
+                    commands,
+                )
+            )
             else None
         )
         if manifest is None:
-            return include or (), events or (), middleware or (), rules
+            return (
+                include or (),
+                events or (),
+                middleware or (),
+                rules,
+                email_templates or (),
+                commands or (),
+            )
         return (
             manifest.route_items() if include is None else include,
             manifest.event_handlers() if events is None else events,
             manifest.middleware_list() if middleware is None else middleware,
             manifest.rule_set() if rules is None and manifest.rules else rules,
+            (
+                manifest.email_template_list()
+                if email_templates is None
+                else email_templates
+            ),
+            manifest.command_list() if commands is None else commands,
         )
 
     @staticmethod
     def _project_manifest(caller: FrameType) -> ProjectManifest | None:
-        """Without ``include=``, ``events=``, ``middleware=`` or ``rules=``, what
-        ``hinoki.toml`` declares, when the manifest names the module that builds
-        this application."""
+        """Without ``include=``, ``events=``, ``middleware=``, ``rules=``,
+        ``email_templates=`` or ``commands=``, what ``hinoki.toml`` declares,
+        when the manifest names the module that builds this application."""
         return manifest_declaring(
             caller.f_globals.get("__name__", ""), caller.f_globals.get("__file__")
         )

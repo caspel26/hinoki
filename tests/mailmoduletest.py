@@ -54,6 +54,12 @@ def sync_send() -> dict[str, str]:
     return {"id": sent.message_id}
 
 
+@http.post("/sync-send-direct")
+def sync_send_direct() -> dict[str, str]:
+    sent = mail.send_sync(note("from send_sync"))
+    return {"id": sent.message_id}
+
+
 @http.post("/bad-send")
 async def bad_send() -> dict[str, str]:
     await mail.send(
@@ -267,3 +273,18 @@ def test_importing_the_mail_module_does_no_io_and_opens_no_mailer() -> None:
         check=False,
     )
     assert result.stdout.strip() == "ok", result.stderr
+
+
+async def test_send_sync_delivers_from_a_sync_handler_and_refuses_event_loop() -> None:
+    app = app_with(sync_send_direct)
+    async with ASGIClient(app) as client:
+        reply = await client.post("/sync-send-direct")
+        assert reply.status == 200
+        mailer = email_module(app).mailer
+        (sent,) = mailer.outbox
+        assert sent.message is not None
+        assert sent.message.subject == "from send_sync"
+        with pytest.raises(RuntimeError, match="event loop"):
+            mailer.send_sync(note("blocked"))
+        with mail.use(mailer), pytest.raises(RuntimeError, match="event loop"):
+            mail.send_sync(note("blocked"))

@@ -28,12 +28,12 @@ pub use error::{ConfigError, Field, Kind, MailError};
 pub use limits::Limits;
 pub use mailer::{Mailer, Sent, StatsSnapshot};
 pub use message::{
-    mailboxes, render, AttachmentPart, Draft, Envelope, IdSource, RenderContext, Rendered,
-    SystemIds,
+    mailboxes, render, AttachmentPart, Draft, Envelope, IdSource, InlineImagePart, RenderContext,
+    Rendered, SystemIds,
 };
 pub use observer::Observer;
 pub use retry::{RetryPolicy, MAX_RETRIES};
 pub use template::{
-    limits as template_limits, Map as TemplateMap, Part, Pos, Problem, Reason, Refusal,
+    limits as template_limits, Layout, Map as TemplateMap, Part, Pos, Problem, Reason, Refusal,
     Rendered as RenderedTemplate, Shape, Template, TemplateError, Value,
 };

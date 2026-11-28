@@ -383,6 +383,7 @@ fn draft() -> Draft {
         text: Some("Body".to_owned()),
         html: None,
         attachments: vec![],
+        inline_images: vec![],
         headers: vec![],
     }
 }

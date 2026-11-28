@@ -350,3 +350,42 @@ def test_the_rule_ignores_an_application_without_templates(
 async def test_the_application_itself_starts_with_the_same_templates() -> None:
     async with ASGIClient(make_app()):
         pass
+
+
+def layout_app() -> Hinoki:
+    directory = FILES["directory"]
+    layout = mail.Layout.file(directory / "layout.toml")
+    return Hinoki(
+        settings=settings(),
+        email_templates=[
+            mail.Template.file(directory / "team.toml", context=Team, layout=layout),
+        ],
+    )
+
+
+def test_check_and_preview_with_layout_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    layout_path = tmp_path / "layout.toml"
+    layout_path.write_text('template = "<section>{% content %}</section>"\n')
+
+    code, out, _ = run(capsys, "mail", "check", "tests.mailclitest:layout_app")
+    assert code == 0
+    assert "ok  team" in out
+
+    code, out, _ = run(
+        capsys,
+        "mail",
+        "preview",
+        "team",
+        "tests.mailclitest:layout_app",
+        "--part",
+        "html",
+    )
+    assert code == 0
+    assert out.startswith("<section>")
+    assert out.strip().endswith("</section>")
+
+    layout_path.write_text('template = "<section>missing marker</section>"\n')
+    code, out, _ = run(capsys, "mail", "check", "tests.mailclitest:layout_app")
+    assert code == 1

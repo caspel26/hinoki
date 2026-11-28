@@ -480,6 +480,181 @@ fn large_maps_are_found_through_the_index() {
     assert_eq!(html_of("{{ k0 }} {{ k49 }}", &context).unwrap(), "0 49");
 }
 
+#[test]
+fn comments_in_all_parts_are_stripped_from_rendered_output() {
+    let template = Template::compile(
+        "t",
+        "Hi {# note #}{{ name }}",
+        Some("Text\n{# hidden #}\n{{ name }}"),
+        "<p>{# comment #}{{ name }}</p>",
+    )
+    .unwrap();
+    let rendered = template.render(&map(vec![("name", s("Alice"))])).unwrap();
+    assert_eq!(rendered.subject, "Hi Alice");
+    assert_eq!(rendered.text, "Text\nAlice");
+    assert_eq!(rendered.html, "<p>Alice</p>");
+}
+
+#[test]
+fn layout_compilation_validates_content_tags_and_limits() {
+    let ok = Layout::compile(
+        "base",
+        "<html>\n{# header #}\n<body>\n  {% content %}\n</body>\n</html>",
+        Some("HEADER\n{% content %}\nFOOTER"),
+    );
+    assert!(ok.is_ok());
+    assert_eq!(ok.unwrap().name(), "base");
+
+    assert_eq!(
+        first(&Layout::compile("Bad", "{% content %}", None).unwrap_err()).reason,
+        Reason::InvalidName
+    );
+    assert_eq!(
+        first(&Layout::compile("base", "<p>no content</p>", None).unwrap_err()).reason,
+        Reason::Syntax
+    );
+    assert_eq!(
+        first(&Layout::compile("base", "{% content %}{% content %}", None).unwrap_err()).reason,
+        Reason::UnexpectedTag
+    );
+    assert_eq!(
+        first(&Layout::compile("base", "{{ x }}{% content %}", None).unwrap_err()).reason,
+        Reason::Syntax
+    );
+    assert_eq!(
+        first(&Layout::compile("base", "{% if x %}{% content %}{% endif %}", None).unwrap_err())
+            .reason,
+        Reason::Syntax
+    );
+    assert_eq!(
+        first(&Layout::compile("base", "{# unclosed", None).unwrap_err()).reason,
+        Reason::UnclosedTag
+    );
+    assert_eq!(
+        first(&Layout::compile("base", "{% content %}", Some("no content")).unwrap_err()).reason,
+        Reason::Syntax
+    );
+    assert_eq!(
+        first(
+            &Layout::compile(
+                "base",
+                "{% content %}",
+                Some("{% content %}\n{% content %}")
+            )
+            .unwrap_err()
+        )
+        .reason,
+        Reason::UnexpectedTag
+    );
+    let huge = format!("{}{}", "{% content %}", "a".repeat(MAX_BODY_SOURCE_BYTES));
+    let err = Layout::compile("base", &huge, None).unwrap_err();
+    assert_eq!(
+        (first(&err).reason, first(&err).part),
+        (Reason::TooLarge, Some(Part::Html))
+    );
+    let err = Layout::compile("base", "{% content %}", Some(&huge)).unwrap_err();
+    assert_eq!(
+        (first(&err).reason, first(&err).part),
+        (Reason::TooLarge, Some(Part::Text))
+    );
+    // {% content %} in a normal template is a syntax error.
+    assert_eq!(
+        first(&Template::compile("t", "s", None, "{% content %}").unwrap_err()).reason,
+        Reason::Syntax
+    );
+}
+
+#[test]
+fn template_with_layout_wraps_html_and_text_and_checks_combined_context() {
+    let layout = Layout::compile(
+        "base",
+        "<html><body>\n  {% content %}\n</body></html>",
+        Some("===\n{% content %}\n==="),
+    )
+    .unwrap();
+
+    // Explicit text + layout text: both wrapped.
+    let tmpl = Template::compile_with_layout(
+        "welcome",
+        "Hi {{ name }}",
+        Some("Hello {{ name }}"),
+        "<p>Hello {{ name }}</p>\n",
+        Some(&layout),
+    )
+    .unwrap();
+    let rendered = tmpl.render(&map(vec![("name", s("Bob"))])).unwrap();
+    assert_eq!(
+        rendered.html,
+        "<html><body>\n<p>Hello Bob</p>\n</body></html>"
+    );
+    assert_eq!(rendered.text, "===\nHello Bob===");
+
+    // No template text: text derived from wrapped html.
+    let derived =
+        Template::compile_with_layout("welcome", "Hi", None, "<p>Body</p>", Some(&layout)).unwrap();
+    let rendered = derived.render(&map(vec![])).unwrap();
+    assert_eq!(rendered.text, "Body");
+
+    // Layout without text + template with text: template text used as-is.
+    let html_only_layout = Layout::compile("base", "<div>{% content %}</div>", None).unwrap();
+    let tmpl = Template::compile_with_layout(
+        "welcome",
+        "Hi",
+        Some("Plain"),
+        "<p>Html</p>",
+        Some(&html_only_layout),
+    )
+    .unwrap();
+    assert_eq!(tmpl.render(&map(vec![])).unwrap().text, "Plain");
+
+    // Full-document XSS context check catches unsafe placement across layout + template
+    // with exact line/column in template source.
+    let script_layout = Layout::compile("bad", "<script>{% content %}</script>", None).unwrap();
+    let err = Template::compile_with_layout(
+        "welcome",
+        "s",
+        None,
+        "var x = 1;\nvar y = {{ payload }};",
+        Some(&script_layout),
+    )
+    .unwrap_err();
+    assert_eq!(
+        (first(&err).reason, first(&err).part, first(&err).at),
+        (
+            Reason::UnsafeContext,
+            Some(Part::Html),
+            Some(Pos {
+                line: 2,
+                column: 12
+            })
+        )
+    );
+
+    // Address attribute split across layout and template is still checked at render.
+    let link_layout = Layout::compile("link", "<a href=\"{% content %}\">go</a>", None).unwrap();
+    let link_tmpl =
+        Template::compile_with_layout("welcome", "s", None, "{{ url }}", Some(&link_layout))
+            .unwrap();
+    assert_eq!(
+        first(
+            &link_tmpl
+                .render(&map(vec![("url", s("javascript:alert(1)"))]))
+                .unwrap_err()
+        )
+        .reason,
+        Reason::UnsafeUrl
+    );
+
+    // Combined source size exceeding MAX_BODY_SOURCE_BYTES is refused.
+    let half = "a".repeat(MAX_BODY_SOURCE_BYTES / 2 + 100);
+    let big_layout = Layout::compile("big", &format!("{half}{{% content %}}"), None).unwrap();
+    let err = Template::compile_with_layout("t", "s", None, &half, Some(&big_layout)).unwrap_err();
+    assert_eq!(
+        (first(&err).reason, first(&err).part),
+        (Reason::TooLarge, Some(Part::Html))
+    );
+}
+
 mod verification {
     use super::*;
 

@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Final, TypedDict, Unpack, overload
 
 from hinoki import core
+from hinoki.blocking import run_sync
 from hinoki.errors import RegistrationError
 from hinoki.fields import Secret
 from hinoki.fieldtypes import FieldType
@@ -62,6 +63,16 @@ class Attachment:
     content_type: str = "application/octet-stream"
 
 
+@dataclass(frozen=True, slots=True)
+class InlineImage:
+    """An inline resource referenced from HTML via ``cid:<content_id>``."""
+
+    content_id: str
+    content: bytes
+    content_type: str
+    filename: str | None = None
+
+
 def _tuple_of(name: str, value: object, single: tuple[type, ...]) -> tuple[object, ...]:
     if isinstance(value, single):
         raise TypeError(f"{name} must be a tuple, not one value: write {name}=(...,)")
@@ -87,13 +98,18 @@ class Message:
     bcc: tuple[Recipient, ...] = ()
     reply_to: tuple[Recipient, ...] = ()
     attachments: tuple[Attachment, ...] = ()
+    inline_images: tuple[InlineImage, ...] = ()
     headers: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         for name in ("to", "cc", "bcc", "reply_to"):
             value = _tuple_of(name, getattr(self, name), (str, bytes, Address))
             object.__setattr__(self, name, value)
-        for name, single in (("attachments", Attachment), ("headers", str)):
+        for name, single in (
+            ("attachments", Attachment),
+            ("inline_images", InlineImage),
+            ("headers", str),
+        ):
             value = _tuple_of(name, getattr(self, name), (single,))
             object.__setattr__(self, name, value)
 
@@ -232,34 +248,57 @@ def _mailboxes(
     return [_mailbox(value, field, index) for index, value in enumerate(values)]
 
 
+def _content_bytes(value: object, field: str, index: int, remaining: int) -> bytes:
+    if not isinstance(value, bytes | bytearray | memoryview):
+        raise EmailError(EmailErrorKind.INVALID_MESSAGE, field=field, index=index)
+    size = value.nbytes if isinstance(value, memoryview) else len(value)
+    if size > remaining:
+        raise EmailError(EmailErrorKind.LIMIT_EXCEEDED, field=field, index=index)
+    return bytes(value)
+
+
 def _attachment(value: object, index: int, remaining: int) -> tuple[str, str, bytes]:
-    if not isinstance(value, Attachment) or not isinstance(
-        value.content, bytes | bytearray | memoryview
-    ):
+    if not isinstance(value, Attachment):
         raise EmailError(
             EmailErrorKind.INVALID_MESSAGE, field="attachments", index=index
         )
-    size = (
-        value.content.nbytes
-        if isinstance(value.content, memoryview)
-        else len(value.content)
-    )
-    if size > remaining:
-        raise EmailError(
-            EmailErrorKind.LIMIT_EXCEEDED, field="attachments", index=index
-        )
-    return value.filename, value.content_type, bytes(value.content)
+    raw = _content_bytes(value.content, "attachments", index, remaining)
+    return value.filename, value.content_type, raw
 
 
 def _attachments(
     values: tuple[Attachment, ...], limit: int
-) -> list[tuple[str, str, bytes]]:
+) -> tuple[list[tuple[str, str, bytes]], int]:
     """The attachments as bytes; each is measured before it is copied, so a
     message over ``limit`` bytes is refused without copying it."""
     items: list[tuple[str, str, bytes]] = []
     remaining = limit
     for index, value in enumerate(values):
         item = _attachment(value, index, remaining)
+        remaining -= len(item[2])
+        items.append(item)
+    return items, remaining
+
+
+def _inline_image(
+    value: object, index: int, remaining: int
+) -> tuple[str, str, bytes, str | None]:
+    if not isinstance(value, InlineImage):
+        raise EmailError(
+            EmailErrorKind.INVALID_MESSAGE, field="inline_images", index=index
+        )
+    raw = _content_bytes(value.content, "inline_images", index, remaining)
+    return value.content_id, value.content_type, raw, value.filename
+
+
+def _inline_images(
+    values: tuple[InlineImage, ...], limit: int
+) -> list[tuple[str, str, bytes, str | None]]:
+    """The inline images as bytes, sharing ``limit`` with ``attachments``."""
+    items: list[tuple[str, str, bytes, str | None]] = []
+    remaining = limit
+    for index, value in enumerate(values):
+        item = _inline_image(value, index, remaining)
         remaining -= len(item[2])
         items.append(item)
     return items
@@ -282,6 +321,8 @@ def native_message(
     sender = message.sender if message.sender is not None else default_sender
     if sender is None:
         raise EmailError(EmailErrorKind.INVALID_MESSAGE, field="sender")
+    attachments, remaining = _attachments(message.attachments, max_message_bytes)
+    inline_images = _inline_images(message.inline_images, remaining)
     return {
         "sender": _mailbox(sender, "sender", None),
         "to": _mailboxes(message.to, "to"),
@@ -291,7 +332,8 @@ def native_message(
         "subject": message.subject,
         "text": message.text,
         "html": message.html,
-        "attachments": _attachments(message.attachments, max_message_bytes),
+        "attachments": attachments,
+        "inline_images": inline_images,
         "headers": [_header(item, index) for index, item in enumerate(message.headers)],
     }
 
@@ -347,6 +389,11 @@ class Mailer:
         else:
             sys.stdout.write(raw.decode("ascii") + CONSOLE_SEPARATOR + "\n")
         return sent
+
+    def send_sync(self, message: Message) -> SentMail:
+        """Deliver ``message`` from a synchronous handler; runs on the worker's
+        event loop via ``run_sync`` and refuses to run on the event loop itself."""
+        return run_sync(self.send(message))
 
     async def check(self) -> None:
         """``smtp``: connect, start TLS and authenticate with a new connection,
@@ -478,6 +525,12 @@ async def send(message: Message) -> SentMail:
     return await current_mailer().send(message)
 
 
+def send_sync(message: Message) -> SentMail:
+    """Send ``message`` from a synchronous handler through the current
+    worker's mailer."""
+    return current_mailer().send_sync(message)
+
+
 @contextmanager
 def use(mailer: Mailer | None) -> Iterator[Mailer | None]:
     """Make ``mailer`` the current one inside the block (the runtime does this
@@ -497,6 +550,7 @@ MAX_FILE_BYTES: Final = TEMPLATE_LIMITS["max_file_bytes"]
 MAX_SHAPE_DEPTH: Final = TEMPLATE_LIMITS["max_context_depth"]
 MAX_SHOWN_BYTES: Final = TEMPLATE_LIMITS["max_name_bytes"]
 TOML_KEYS: Final = ("subject", "template", "text", "description")
+LAYOUT_TOML_KEYS: Final = ("template", "text", "description")
 TOML_POSITION: Final = re.compile(r"\(at line (\d+), column (\d+)\)")
 REFUSALS: Final = {
     "secret": "secret",
@@ -659,6 +713,15 @@ class TemplateSource:
     description: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class LayoutSource:
+    """The parts of a layout as text, before it is compiled."""
+
+    html: str
+    text: str | None = None
+    description: str | None = None
+
+
 def toml_position(error: tomllib.TOMLDecodeError) -> tuple[int, int] | None:
     found = TOML_POSITION.search(str(error))
     return None if found is None else (int(found[1]), int(found[2]))
@@ -675,11 +738,7 @@ def toml_text(
     raise template_failure(name, TemplateReason.INVALID_FILE, variable=key)
 
 
-def parse_toml(name: str, source: str) -> TemplateSource:
-    """The parts of a template written as TOML (keys ``subject``, ``template``
-    (the html), ``text`` and ``description``). The error of a file that is not
-    valid TOML carries its position, not the parser's wording: that can quote
-    the content."""
+def load_toml_dict(name: str, source: str, keys: tuple[str, ...]) -> dict[str, object]:
     if len(source.encode()) > MAX_FILE_BYTES:
         raise template_failure(name, TemplateReason.TOO_LARGE)
     try:
@@ -690,10 +749,31 @@ def parse_toml(name: str, source: str) -> TemplateSource:
             name, TemplateReason.INVALID_FILE, position=position
         ) from None
     for key in data:
-        if key not in TOML_KEYS:
+        if key not in keys:
             raise template_failure(
                 name, TemplateReason.INVALID_FILE, variable=key[:MAX_SHOWN_BYTES]
             )
+    return data
+
+
+def read_bounded_utf8(name: str, path: Path) -> str:
+    """Read at most ``MAX_FILE_BYTES`` of UTF-8 text from ``path``."""
+    try:
+        with path.open("rb") as handle:
+            raw = handle.read(MAX_FILE_BYTES + 1)
+        if len(raw) > MAX_FILE_BYTES:
+            raise template_failure(name, TemplateReason.TOO_LARGE)
+        return raw.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise template_failure(name, TemplateReason.UNREADABLE) from None
+
+
+def parse_toml(name: str, source: str) -> TemplateSource:
+    """The parts of a template written as TOML (keys ``subject``, ``template``
+    (the html), ``text`` and ``description``). The error of a file that is not
+    valid TOML carries its position, not the parser's wording: that can quote
+    the content."""
+    data = load_toml_dict(name, source, TOML_KEYS)
     return TemplateSource(
         subject=str(toml_text(name, data, "subject", required=True)),
         html=str(toml_text(name, data, "template", required=True)),
@@ -704,15 +784,23 @@ def parse_toml(name: str, source: str) -> TemplateSource:
 
 def read_template_file(name: str, path: Path) -> TemplateSource:
     """Read and parse a template file: at most ``MAX_FILE_BYTES``, UTF-8."""
-    try:
-        with path.open("rb") as handle:
-            raw = handle.read(MAX_FILE_BYTES + 1)
-        if len(raw) > MAX_FILE_BYTES:
-            raise template_failure(name, TemplateReason.TOO_LARGE)
-        source = raw.decode("utf-8")
-    except (OSError, UnicodeDecodeError):
-        raise template_failure(name, TemplateReason.UNREADABLE) from None
-    return parse_toml(name, source)
+    return parse_toml(name, read_bounded_utf8(name, path))
+
+
+def parse_layout_toml(name: str, source: str) -> LayoutSource:
+    """The parts of a layout written as TOML (keys ``template`` (the html),
+    ``text`` and ``description``)."""
+    data = load_toml_dict(name, source, LAYOUT_TOML_KEYS)
+    return LayoutSource(
+        html=str(toml_text(name, data, "template", required=True)),
+        text=toml_text(name, data, "text", required=False),
+        description=toml_text(name, data, "description", required=False),
+    )
+
+
+def read_layout_file(name: str, path: Path) -> LayoutSource:
+    """Read and parse a layout file: at most ``MAX_FILE_BYTES``, UTF-8."""
+    return parse_layout_toml(name, read_bounded_utf8(name, path))
 
 
 def nested_node(
@@ -808,13 +896,107 @@ def refuse_computed_secrets(template: str, root: Schema) -> None:
             pending.extend((item, where) for item in value)
 
 
+class Layout:
+    """A reusable wrapper around email templates (e.g. shared header and footer),
+    with a ``{% content %}`` marker where the template body is inserted."""
+
+    def __init__(
+        self,
+        *,
+        name: str,
+        html: str,
+        text: str | None = None,
+    ) -> None:
+        core.validate_mail_layout(name, html, text)
+        self._name = name
+        self._path: Path | None = None
+        self._description: str | None = None
+        self._parts: tuple[str, str | None] | None = (html, text)
+
+    @classmethod
+    def file(cls, path: str | os.PathLike[str], *, name: str | None = None) -> Layout:
+        """A layout read from a TOML file when a worker loads templates that
+        use it (nothing is read here). ``name`` defaults to the file's stem."""
+        location = Path(path)
+        layout = cls.__new__(cls)
+        layout._name = name or location.stem
+        layout._path = location
+        layout._description = None
+        layout._parts = None
+        return layout
+
+    @classmethod
+    def from_toml(cls, source: str, *, name: str) -> Layout:
+        """A layout from TOML text already in memory, validated now."""
+        parts = parse_layout_toml(name, source)
+        core.validate_mail_layout(name, parts.html, parts.text)
+        layout = cls.__new__(cls)
+        layout._name = name
+        layout._path = None
+        layout._description = parts.description
+        layout._parts = (parts.html, parts.text)
+        return layout
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @property
+    def path(self) -> Path | None:
+        return self._path
+
+    @property
+    def loaded(self) -> bool:
+        return self._parts is not None
+
+    @property
+    def description(self) -> str | None:
+        return self._description
+
+    def load(self) -> tuple[str, str | None]:
+        """The ``(html, text)`` parts of the layout; a file layout is read,
+        parsed and validated now (synchronously)."""
+        if self._parts is not None:
+            return self._parts
+        if self._path is None:
+            raise AssertionError("layout has neither parts nor path")
+        parts = read_layout_file(self._name, self._path)
+        core.validate_mail_layout(self._name, parts.html, parts.text)
+        if self._description is None:
+            self._description = parts.description
+        return parts.html, parts.text
+
+
 def compile_template(
     name: str,
     parts: TemplateSource,
     context_type: type[Schema] | None,
+    layout_parts: tuple[str, str | None] | None = None,
 ) -> core.MailTemplate:
     shape = None if context_type is None else schema_shape(context_type, name)
-    return core.MailTemplate(name, parts.subject, parts.html, parts.text, shape)
+    layout_html, layout_text = (
+        layout_parts if layout_parts is not None else (None, None)
+    )
+    return core.MailTemplate(
+        name, parts.subject, parts.html, parts.text, shape, layout_html, layout_text
+    )
+
+
+def _check_layout(layout: object) -> None:
+    if layout is not None and not isinstance(layout, Layout):
+        raise TypeError("layout must be a hinoki.mail.Layout")
+
+
+def _inline_layout_parts(layout: Layout | None) -> tuple[str, str | None] | None:
+    _check_layout(layout)
+    if layout is None:
+        return None
+    if not layout.loaded:
+        raise TypeError(
+            "an inline Template cannot use a file Layout "
+            "(use Template.file or an inline Layout)"
+        )
+    return layout.load()
 
 
 @dataclass(frozen=True, slots=True)
@@ -834,6 +1016,7 @@ class MessageOptions(TypedDict, total=False):
     bcc: tuple[Recipient, ...]
     reply_to: tuple[Recipient, ...]
     attachments: tuple[Attachment, ...]
+    inline_images: tuple[InlineImage, ...]
     headers: tuple[tuple[str, str], ...]
 
 
@@ -849,11 +1032,14 @@ class TemplateBase:
         description: str | None,
         context_type: type[Schema] | None,
         origin: core.MailTemplate | Path,
+        layout: Layout | None = None,
     ) -> None:
+        _check_layout(layout)
         self.name = name
         self.description = description
         self.context_type = context_type
         self._origin = origin
+        self.layout = layout
 
     @property
     def path(self) -> Path | None:
@@ -874,7 +1060,8 @@ class TemplateBase:
             parts = read_template_file(self.name, origin)
             if self.description is None:
                 self.description = parts.description
-            return compile_template(self.name, parts, self.context_type)
+            layout_parts = None if self.layout is None else self.layout.load()
+            return compile_template(self.name, parts, self.context_type, layout_parts)
         return origin
 
     def context_tree(self, context: object) -> object:
@@ -919,6 +1106,7 @@ class Template[C](TemplateBase):
         text: str | None = None,
         context: type[S],
         description: str | None = None,
+        layout: Layout | None = None,
     ) -> None: ...
 
     @overload
@@ -931,6 +1119,7 @@ class Template[C](TemplateBase):
         text: str | None = None,
         context: None = None,
         description: str | None = None,
+        layout: Layout | None = None,
     ) -> None: ...
 
     def __init__(
@@ -942,13 +1131,16 @@ class Template[C](TemplateBase):
         text: str | None = None,
         context: type[Schema] | None = None,
         description: str | None = None,
+        layout: Layout | None = None,
     ) -> None:
         parts = TemplateSource(subject, html, text)
+        layout_parts = _inline_layout_parts(layout)
         super().__init__(
             name=name,
             description=description,
             context_type=context,
-            origin=compile_template(name, parts, context),
+            origin=compile_template(name, parts, context, layout_parts),
+            layout=layout,
         )
 
     @overload
@@ -959,6 +1151,7 @@ class Template[C](TemplateBase):
         *,
         context: type[S],
         name: str | None = None,
+        layout: Layout | None = None,
     ) -> Template[S]: ...
 
     @overload
@@ -969,6 +1162,7 @@ class Template[C](TemplateBase):
         *,
         context: None = None,
         name: str | None = None,
+        layout: Layout | None = None,
     ) -> Template[Context]: ...
 
     @classmethod
@@ -978,6 +1172,7 @@ class Template[C](TemplateBase):
         *,
         context: type[Schema] | None = None,
         name: str | None = None,
+        layout: Layout | None = None,
     ) -> object:
         """A template read from a TOML file when the worker starts (nothing is
         read here). ``name`` defaults to the file's stem."""
@@ -989,35 +1184,53 @@ class Template[C](TemplateBase):
             description=None,
             context_type=context,
             origin=location,
+            layout=layout,
         )
         return template
 
     @overload
     @classmethod
     def from_toml[S: Schema](
-        cls, source: str, *, name: str, context: type[S]
+        cls,
+        source: str,
+        *,
+        name: str,
+        context: type[S],
+        layout: Layout | None = None,
     ) -> Template[S]: ...
 
     @overload
     @classmethod
     def from_toml(
-        cls, source: str, *, name: str, context: None = None
+        cls,
+        source: str,
+        *,
+        name: str,
+        context: None = None,
+        layout: Layout | None = None,
     ) -> Template[Context]: ...
 
     @classmethod
     def from_toml(
-        cls, source: str, *, name: str, context: type[Schema] | None = None
+        cls,
+        source: str,
+        *,
+        name: str,
+        context: type[Schema] | None = None,
+        layout: Layout | None = None,
     ) -> object:
         """A template from TOML text already in memory (a database column, say),
         compiled and checked now."""
         parts = parse_toml(name, source)
+        layout_parts = _inline_layout_parts(layout)
         template = cls.__new__(cls)
         TemplateBase.__init__(
             template,
             name=name,
             description=parts.description,
             context_type=context,
-            origin=compile_template(name, parts, context),
+            origin=compile_template(name, parts, context, layout_parts),
+            layout=layout,
         )
         return template
 
@@ -1080,6 +1293,8 @@ __all__ = [
     "EmailError",
     "EmailErrorKind",
     "EmailModule",
+    "InlineImage",
+    "Layout",
     "Mailer",
     "MailerStats",
     "Message",
@@ -1096,5 +1311,6 @@ __all__ = [
     "current_mailer",
     "mailer_var",
     "send",
+    "send_sync",
     "use",
 ]

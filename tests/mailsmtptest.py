@@ -376,3 +376,109 @@ async def test_check_on_startup_passes_with_a_working_server() -> None:
             module = next(m for m in app.modules if isinstance(m, mail.EmailModule))
             await module.mailer.send(hello())
         assert len(server.messages) == 1
+
+
+async def test_inline_images_build_multipart_related_with_text_and_attachments() -> (
+    None
+):
+    logo = mail.InlineImage(
+        content_id="logo@example.com",
+        content=b"PNGDATA",
+        content_type="image/png",
+        filename="logo.png",
+    )
+    doc = mail.Attachment(
+        filename="note.txt", content=b"hello", content_type="text/plain"
+    )
+    tpl = mail.Template(
+        name="cid",
+        subject="Logo",
+        html='<p>See <img src="cid:logo@example.com"></p>',
+        text="See logo",
+    )
+    msg = tpl.message(
+        {},
+        to=("ada@example.com",),
+        attachments=(doc,),
+        inline_images=(logo,),
+    )
+    async with FakeSMTP() as server, running(server) as mailer:
+        await mailer.send(msg)
+        [received] = server.messages
+        parsed = message_from_bytes(received.data, policy=policy.default)
+        assert parsed.get_content_type() == "multipart/mixed"
+        alt, att = list(parsed.iter_parts())
+        assert alt.get_content_type() == "multipart/alternative"
+        assert att.get_content_disposition() == "attachment"
+        plain, related = list(alt.iter_parts())
+        assert plain.get_content_type() == "text/plain"
+        assert related.get_content_type() == "multipart/related"
+        assert related.get_param("type") == "text/html"
+        html_part, img_part = list(related.iter_parts())
+        assert html_part.get_content_type() == "text/html"
+        assert img_part["Content-ID"] == "<logo@example.com>"
+        assert img_part.get_content_disposition() == "inline"
+        assert img_part.get_payload(decode=True) == b"PNGDATA"
+
+
+async def test_inline_images_validation_and_limits() -> None:
+    good = mail.InlineImage(
+        content_id="cid1", content=b"x" * 400, content_type="image/png"
+    )
+    async with (
+        FakeSMTP() as server,
+        running(server, max_message_bytes=1024, max_attachments=1) as mailer,
+    ):
+        # Missing html
+        err = await failure(
+            mailer, hello(text="only text", html=None, inline_images=(good,))
+        )
+        assert err.kind is Kind.INVALID_MESSAGE
+
+        # Invalid content_id (contains angle brackets / control / whitespace)
+        bad_cid = mail.InlineImage(
+            content_id="bad cid", content=b"1", content_type="image/png"
+        )
+        err = await failure(mailer, hello(html="<p>x</p>", inline_images=(bad_cid,)))
+        assert err.kind is Kind.INVALID_HEADER and err.field == "inline_images"
+
+        # Invalid content_type
+        bad_ct = mail.InlineImage(
+            content_id="cid1", content=b"1", content_type="not-a-mime"
+        )
+        err = await failure(mailer, hello(html="<p>x</p>", inline_images=(bad_ct,)))
+        assert err.kind is Kind.INVALID_HEADER and err.field == "inline_images"
+
+        # Non-bytes content
+        bad_bytes = mail.InlineImage(
+            content_id="cid1",
+            content="str",  # type: ignore[arg-type]
+            content_type="image/png",
+        )
+        err = await failure(mailer, hello(html="<p>x</p>", inline_images=(bad_bytes,)))
+        assert err.kind is Kind.INVALID_MESSAGE and err.field == "inline_images"
+
+        # Shared max_message_bytes budget between attachments and inline_images
+        att = mail.Attachment(filename="a.bin", content=b"y" * 700)
+        err = await failure(
+            mailer,
+            hello(html="<p>x</p>", attachments=(att,), inline_images=(good,)),
+        )
+        assert err.kind is Kind.LIMIT_EXCEEDED and err.field == "inline_images"
+
+        # Shared max_attachments count limit (max_attachments=1)
+        dup = mail.InlineImage(
+            content_id="cid2", content=b"1", content_type="image/png"
+        )
+        err = await failure(mailer, hello(html="<p>x</p>", inline_images=(good, dup)))
+        assert err.kind is Kind.LIMIT_EXCEEDED
+
+    # Duplicate content_id (checked with higher max_attachments)
+    async with FakeSMTP() as server, running(server, max_attachments=5) as mailer:
+        dup_cid = mail.InlineImage(
+            content_id="cid1", content=b"1", content_type="image/png"
+        )
+        err = await failure(
+            mailer, hello(html="<p>x</p>", inline_images=(good, dup_cid))
+        )
+        assert err.kind is Kind.INVALID_HEADER and err.field == "inline_images"

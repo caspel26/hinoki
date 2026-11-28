@@ -8,7 +8,9 @@ use std::sync::Arc;
 use hinoki_mail::template_limits::{
     MAX_CONTEXT_BYTES, MAX_CONTEXT_DEPTH, MAX_CONTEXT_NODES, MAX_IDENT_BYTES,
 };
-use hinoki_mail::{Part, Pos, Problem, Reason, Refusal, Shape, Template, TemplateError, Value};
+use hinoki_mail::{
+    Layout, Part, Pos, Problem, Reason, Refusal, Shape, Template, TemplateError, Value,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -252,7 +254,8 @@ pub(crate) struct PyMailTemplate {
 impl PyMailTemplate {
     /// Compile the parts and, with a `shape`, check every variable against it.
     #[new]
-    #[pyo3(signature = (name, subject, html, text=None, shape=None))]
+    #[pyo3(signature = (name, subject, html, text=None, shape=None, layout_html=None, layout_text=None))]
+    #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
         name: &str,
@@ -260,8 +263,17 @@ impl PyMailTemplate {
         html: &str,
         text: Option<&str>,
         shape: Option<&Bound<'_, PyDict>>,
+        layout_html: Option<&str>,
+        layout_text: Option<&str>,
     ) -> PyResult<Self> {
-        let template = Template::compile(name, subject, text, html)
+        if layout_html.is_none() && layout_text.is_some() {
+            return Err(PyValueError::new_err("layout_text requires layout_html"));
+        }
+        let layout = layout_html
+            .map(|lhtml| Layout::compile(name, lhtml, layout_text))
+            .transpose()
+            .map_err(|error| template_error(py, &error))?;
+        let template = Template::compile_with_layout(name, subject, text, html, layout.as_ref())
             .map_err(|error| template_error(py, &error))?;
         if let Some(shape) = shape {
             let shape = object_shape(shape, 0)?;
@@ -358,10 +370,24 @@ pub(crate) fn template_limits() -> Vec<(&'static str, usize)> {
     ]
 }
 
+/// Validate a layout's `html` and optional `text` parts.
+#[pyfunction]
+#[pyo3(signature = (name, html, text=None))]
+pub(crate) fn validate_mail_layout(
+    py: Python<'_>,
+    name: &str,
+    html: &str,
+    text: Option<&str>,
+) -> PyResult<()> {
+    Layout::compile(name, html, text).map_err(|error| template_error(py, &error))?;
+    Ok(())
+}
+
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyMailTemplate>()?;
     m.add_function(wrap_pyfunction!(describe_template_error, m)?)?;
     m.add_function(wrap_pyfunction!(template_reasons, m)?)?;
     m.add_function(wrap_pyfunction!(template_limits, m)?)?;
+    m.add_function(wrap_pyfunction!(validate_mail_layout, m)?)?;
     Ok(())
 }

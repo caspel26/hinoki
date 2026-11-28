@@ -12,11 +12,13 @@ description: API reference for email messages, senders and templates.
 
 ::: hinoki.mail.Attachment
 
+::: hinoki.mail.InlineImage
+
 ::: hinoki.mail.SentMail
 
 ::: hinoki.mail.Mailer
     options:
-      members: [send, check, aclose, stats, outbox, clear_outbox, loaded_template]
+      members: [send, send_sync, check, aclose, stats, outbox, clear_outbox, loaded_template]
       show_if_no_docstring: true
 
 ::: hinoki.mail.EmailModule
@@ -27,6 +29,11 @@ description: API reference for email messages, senders and templates.
 ::: hinoki.mail.EmailError
 
 ::: hinoki.mail.EmailErrorKind
+
+::: hinoki.mail.Layout
+    options:
+      members: [file, from_toml, load]
+      show_if_no_docstring: true
 
 ::: hinoki.mail.Template
     options:
@@ -51,5 +58,7 @@ description: API reference for email messages, senders and templates.
 ::: hinoki.mail.Value
 
 ::: hinoki.mail.send
+
+::: hinoki.mail.send_sync
 
 ::: hinoki.mail.use

@@ -33,7 +33,11 @@
 
 ::: hinoki.project.manifest_rules
 
-`Hinoki()` loads the routes, events, middleware and rules of `hinoki.toml` by
+::: hinoki.project.manifest_email_templates
+
+::: hinoki.project.manifest_commands
+
+`Hinoki()` loads the routes, events, middleware, rules, email templates and commands of `hinoki.toml` by
 itself; call these functions only to pass the same lists by hand.
 For model-backed route generation, see [Generate CRUD routes](../crud.md) and
 the [CRUD API reference](crud.md).

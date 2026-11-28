@@ -22,12 +22,21 @@ const MAX_SUBJECT: usize = 1000;
 const MAX_HEADER_VALUE: usize = 2000;
 const MAX_NAME: usize = 256;
 const MAX_FILENAME: usize = 255;
+const MAX_CONTENT_ID: usize = 128;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AttachmentPart {
     pub filename: String,
     pub content_type: String,
     pub content: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InlineImagePart {
+    pub content_id: String,
+    pub content_type: String,
+    pub content: Vec<u8>,
+    pub filename: Option<String>,
 }
 
 /// What a caller wants to send. Every address is already validated; the rest is
@@ -43,6 +52,7 @@ pub struct Draft {
     pub text: Option<String>,
     pub html: Option<String>,
     pub attachments: Vec<AttachmentPart>,
+    pub inline_images: Vec<InlineImagePart>,
     pub headers: Vec<(String, String)>,
 }
 
@@ -153,6 +163,45 @@ fn check_attachments(attachments: &[AttachmentPart]) -> Result<(), MailError> {
     Ok(())
 }
 
+fn valid_content_id(cid: &str) -> bool {
+    (1..=MAX_CONTENT_ID).contains(&cid.len())
+        && cid
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'@' | b'-'))
+}
+
+fn check_inline_images(inline_images: &[InlineImagePart], has_html: bool) -> Result<(), MailError> {
+    if inline_images.is_empty() {
+        return Ok(());
+    }
+    if !has_html {
+        return Err(MailError::at(
+            Kind::InvalidMessage,
+            Field::InlineImages,
+            None,
+        ));
+    }
+    let mut seen: Vec<String> = Vec::with_capacity(inline_images.len());
+    for (index, part) in inline_images.iter().enumerate() {
+        let invalid = !valid_content_id(&part.content_id)
+            || !valid_content_type(&part.content_type)
+            || part
+                .filename
+                .as_deref()
+                .is_some_and(|name| !valid_filename(name));
+        let lower = part.content_id.to_ascii_lowercase();
+        if invalid || seen.contains(&lower) {
+            return Err(MailError::at(
+                Kind::InvalidHeader,
+                Field::InlineImages,
+                Some(index),
+            ));
+        }
+        seen.push(lower);
+    }
+    Ok(())
+}
+
 fn check_bodies(draft: &Draft) -> Result<(), MailError> {
     if draft.text.is_none() && draft.html.is_none() {
         return Err(MailError::at(Kind::InvalidMessage, Field::Text, None));
@@ -175,14 +224,31 @@ fn check_subject(subject: &str) -> Result<(), MailError> {
     Ok(())
 }
 
-/// The field a size failure is blamed on: the attachments when they are most of
-/// the message, otherwise the body.
+/// The field a size failure is blamed on: the attachments or inline images
+/// when they are most of the message, otherwise the body.
 fn size_field(draft: &Draft) -> Field {
-    let attached: usize = draft.attachments.iter().map(|a| a.content.len()).sum();
-    let written =
-        draft.text.as_ref().map_or(0, String::len) + draft.html.as_ref().map_or(0, String::len);
-    if attached > written {
-        Field::Attachments
+    let attached: usize = draft
+        .attachments
+        .iter()
+        .map(|a| a.content.len())
+        .fold(0usize, usize::saturating_add);
+    let inlined: usize = draft
+        .inline_images
+        .iter()
+        .map(|i| i.content.len())
+        .fold(0usize, usize::saturating_add);
+    let total_media = attached.saturating_add(inlined);
+    let written = draft
+        .text
+        .as_ref()
+        .map_or(0, String::len)
+        .saturating_add(draft.html.as_ref().map_or(0, String::len));
+    if total_media > written {
+        if inlined > attached {
+            Field::InlineImages
+        } else {
+            Field::Attachments
+        }
     } else if draft.text.is_some() {
         Field::Text
     } else {
@@ -197,9 +263,13 @@ fn check_estimate(draft: &Draft, limits: &Limits) -> Result<(), MailError> {
         .attachments
         .iter()
         .map(|a| a.content.len() / 3 * 4)
-        .sum();
-    let written =
-        draft.text.as_ref().map_or(0, String::len) + draft.html.as_ref().map_or(0, String::len);
+        .chain(draft.inline_images.iter().map(|i| i.content.len() / 3 * 4))
+        .fold(0usize, usize::saturating_add);
+    let written = draft
+        .text
+        .as_ref()
+        .map_or(0, String::len)
+        .saturating_add(draft.html.as_ref().map_or(0, String::len));
     if attached.saturating_add(written) > limits.max_message_bytes {
         return Err(MailError::at(Kind::LimitExceeded, size_field(draft), None));
     }
@@ -208,10 +278,19 @@ fn check_estimate(draft: &Draft, limits: &Limits) -> Result<(), MailError> {
 
 fn validate(draft: &Draft, limits: &Limits) -> Result<(), MailError> {
     let recipients = draft.to.len() + draft.cc.len() + draft.bcc.len();
-    let attached: usize = draft.attachments.iter().map(|a| a.content.len()).sum();
+    let attached: usize = draft
+        .attachments
+        .iter()
+        .map(|a| a.content.len())
+        .chain(draft.inline_images.iter().map(|i| i.content.len()))
+        .fold(0usize, usize::saturating_add);
+    let total_attachments = draft
+        .attachments
+        .len()
+        .saturating_add(draft.inline_images.len());
     limits.check_inputs(
         recipients,
-        draft.attachments.len(),
+        total_attachments,
         attached,
         draft.text.as_ref().map_or(0, String::len),
         draft.html.as_ref().map_or(0, String::len),
@@ -229,6 +308,7 @@ fn validate(draft: &Draft, limits: &Limits) -> Result<(), MailError> {
     check_bodies(draft)?;
     check_headers(&draft.headers)?;
     check_attachments(&draft.attachments)?;
+    check_inline_images(&draft.inline_images, draft.html.is_some())?;
     check_estimate(draft, limits)
 }
 
@@ -272,9 +352,12 @@ impl Part {
         }
     }
 
-    fn attachment(part: &AttachmentPart) -> Self {
-        let mut atoms = vec!["attachment;".to_owned()];
-        let params = filename_params(&part.filename);
+    fn disposition_header(disposition: &str, filename: Option<&str>) -> String {
+        let Some(name) = filename else {
+            return format!("Content-Disposition: {disposition}\r\n");
+        };
+        let mut atoms = vec![format!("{disposition};")];
+        let params = filename_params(name);
         let last = params.len() - 1;
         for (index, param) in params.into_iter().enumerate() {
             atoms.push(if index < last {
@@ -283,18 +366,48 @@ impl Part {
                 param
             });
         }
+        fold("Content-Disposition", &atoms)
+    }
+
+    fn attachment(part: &AttachmentPart) -> Self {
         let body = base64_lines(&part.content);
         Self {
             headers: format!(
                 "Content-Type: {}\r\nContent-Transfer-Encoding: base64\r\n{}",
                 part.content_type,
-                fold("Content-Disposition", &atoms)
+                Self::disposition_header("attachment", Some(&part.filename))
+            ),
+            body: body.trim_end_matches("\r\n").to_owned(),
+        }
+    }
+
+    fn inline_image(part: &InlineImagePart) -> Self {
+        let body = base64_lines(&part.content);
+        Self {
+            headers: format!(
+                "Content-Type: {}\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <{}>\r\n{}",
+                part.content_type,
+                part.content_id,
+                Self::disposition_header("inline", part.filename.as_deref())
             ),
             body: body.trim_end_matches("\r\n").to_owned(),
         }
     }
 
     fn multipart(subtype: &str, ids: &dyn IdSource, parts: Vec<Part>) -> Result<Self, MailError> {
+        Self::multipart_with_param(subtype, None, ids, parts)
+    }
+
+    fn multipart_related(ids: &dyn IdSource, parts: Vec<Part>) -> Result<Self, MailError> {
+        Self::multipart_with_param("related", Some("type=\"text/html\"; "), ids, parts)
+    }
+
+    fn multipart_with_param(
+        subtype: &str,
+        param: Option<&str>,
+        ids: &dyn IdSource,
+        parts: Vec<Part>,
+    ) -> Result<Self, MailError> {
         let mut random = [0u8; 12];
         ids.fill(&mut random)?;
         let boundary = boundary(&random);
@@ -306,11 +419,28 @@ impl Part {
             ));
         }
         body.push_str(&format!("--{boundary}--"));
+        let extra = param.unwrap_or("");
         Ok(Self {
-            headers: format!("Content-Type: multipart/{subtype}; boundary=\"{boundary}\"\r\n"),
+            headers: format!(
+                "Content-Type: multipart/{subtype}; {extra}boundary=\"{boundary}\"\r\n"
+            ),
             body,
         })
     }
+}
+
+fn html_part(draft: &Draft, ids: &dyn IdSource) -> Result<Option<Part>, MailError> {
+    let Some(html) = &draft.html else {
+        return Ok(None);
+    };
+    let html_body = Part::text("text/html", html);
+    if draft.inline_images.is_empty() {
+        return Ok(Some(html_body));
+    }
+    let mut parts = Vec::with_capacity(1 + draft.inline_images.len());
+    parts.push(html_body);
+    parts.extend(draft.inline_images.iter().map(Part::inline_image));
+    Part::multipart_related(ids, parts).map(Some)
 }
 
 fn content_part(draft: &Draft, ids: &dyn IdSource) -> Result<Part, MailError> {
@@ -318,8 +448,8 @@ fn content_part(draft: &Draft, ids: &dyn IdSource) -> Result<Part, MailError> {
     if let Some(text) = &draft.text {
         bodies.push(Part::text("text/plain", text));
     }
-    if let Some(html) = &draft.html {
-        bodies.push(Part::text("text/html", html));
+    if let Some(html) = html_part(draft, ids)? {
+        bodies.push(html);
     }
     let body = if bodies.len() == 2 {
         Part::multipart("alternative", ids, bodies)?

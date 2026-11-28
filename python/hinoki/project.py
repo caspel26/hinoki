@@ -12,8 +12,11 @@ from pathlib import Path
 from types import FrameType
 from typing import cast
 
+from hinoki.errors import RegistrationError
 from hinoki.events import Handlers
 from hinoki.http.middleware import Middleware, check_middleware
+from hinoki.mail import TemplateBase
+from hinoki.management import Command, _normalize_commands
 from hinoki.orm import Model
 from hinoki.orm.migrations import models_of
 from hinoki.orm.model import MARK, FieldMeta
@@ -35,6 +38,8 @@ class ProjectApp:
     migrations: str = ""
     requires: tuple[str, ...] = ()
     events: str = ""  # ``module:attribute`` of the app's ``Handlers``
+    email_templates: str = ""  # ``module:attribute`` of the app's ``TemplateBase``(s)
+    commands: str = ""  # ``module:attribute`` of the app's ``Command``(s)
 
     @property
     def has_persistence(self) -> bool:
@@ -52,6 +57,8 @@ class ProjectManifest:
     routes: str = ""  # ``module:attribute`` of the project's own routes
     middleware: tuple[str, ...] = ()  # ``module:attribute`` targets, outermost first
     rules: tuple[str, ...] = ()  # ``module:attribute`` targets, each a ``RuleSet``
+    email_templates: tuple[str, ...] = ()  # ``module:attribute`` targets
+    commands: tuple[str, ...] = ()  # ``module:attribute`` targets
 
     @property
     def root(self) -> Path:
@@ -223,6 +230,78 @@ class ProjectManifest:
             owners.update(dict.fromkeys(keys, target))
             merged.extend(found.rules)
         return RuleSet(*merged)
+
+    def email_template_list(self) -> list[TemplateBase]:
+        """``[project] email_templates`` followed by each app's
+        ``email_templates`` in dependency order. Each target is one
+        ``TemplateBase`` or a list or tuple of them. Importing the modules is
+        the only effect."""
+        add_project_root(self)
+        found: list[TemplateBase] = []
+        for target in self.email_templates:
+            found.extend(self._load_email_templates_target(target, "project"))
+        for app in self.ordered_apps():
+            if app.email_templates:
+                found.extend(
+                    self._load_email_templates_target(
+                        app.email_templates, f"app {app.name!r}"
+                    )
+                )
+        return found
+
+    @classmethod
+    def _load_email_templates_target(
+        cls, target: str, owner: str
+    ) -> list[TemplateBase]:
+        what = (
+            f"email_templates of {owner}" if owner != "project" else "email_templates"
+        )
+        found = cls._load_target(target, what)
+        items = found if isinstance(found, (list, tuple)) else (found,)
+        result: list[TemplateBase] = []
+        for item in items:
+            if not isinstance(item, TemplateBase):
+                raise ProjectError(
+                    f"the {what} {target} must be a hinoki.mail.Template or "
+                    "a list of them"
+                )
+            result.append(item)
+        return result
+
+    def command_list(self) -> list[Command | type[Command]]:
+        """``[project] commands`` followed by each app's ``commands`` in
+        dependency order. Each target is one ``Command`` or ``type[Command]``,
+        or a list or tuple of them. Importing the modules is the only effect."""
+        add_project_root(self)
+        found: list[Command | type[Command]] = []
+        for target in self.commands:
+            found.extend(self._load_commands_target(target, "project"))
+        for app in self.ordered_apps():
+            if app.commands:
+                found.extend(
+                    self._load_commands_target(app.commands, f"app {app.name!r}")
+                )
+        try:
+            _normalize_commands(found)
+        except RegistrationError as error:
+            raise ProjectError(f"duplicate or invalid commands: {error}") from None
+        return found
+
+    @classmethod
+    def _load_commands_target(
+        cls, target: str, owner: str
+    ) -> list[Command | type[Command]]:
+        what = f"commands of {owner}" if owner != "project" else "commands"
+        found = cls._load_target(target, what)
+        items = cast(
+            list[Command | type[Command]],
+            list(found) if isinstance(found, (list, tuple)) else [found],
+        )
+        try:
+            _normalize_commands(items)
+        except RegistrationError as error:
+            raise ProjectError(f"the {what} {target}: {error}") from None
+        return items
 
     @staticmethod
     def _load_target(target: str, what: str) -> object:
@@ -408,8 +487,17 @@ def load_manifest(path: Path | None = None) -> ProjectManifest:
         raise ProjectError("project.routes must be a module:attribute target")
     middleware = _parse_target_list(project, "middleware")
     rules = _parse_target_list(project, "rules")
+    email_templates = _parse_target_list(project, "email_templates")
+    commands = _parse_target_list(project, "commands")
     manifest = ProjectManifest(
-        manifest_path.resolve(), application, apps, routes, middleware, rules
+        manifest_path.resolve(),
+        application,
+        apps,
+        routes,
+        middleware,
+        rules,
+        email_templates,
+        commands,
     )
     manifest.ordered_apps()
     return manifest
@@ -450,6 +538,24 @@ def manifest_rules(start: Path | None = None) -> RuleSet:
     ``ProjectError``."""
     directory = start if start is not None else _caller_directory(sys._getframe(1))
     return _manifest_from(directory).rule_set()
+
+
+def manifest_email_templates(start: Path | None = None) -> list[TemplateBase]:
+    """``[project] email_templates`` followed by each app's ``email_templates``
+    in dependency order, for ``Hinoki(email_templates=manifest_email_templates())``.
+    The manifest is found as for ``manifest_routes``; outside a project this
+    raises ``ProjectError``."""
+    directory = start if start is not None else _caller_directory(sys._getframe(1))
+    return _manifest_from(directory).email_template_list()
+
+
+def manifest_commands(start: Path | None = None) -> list[Command | type[Command]]:
+    """``[project] commands`` followed by each app's ``commands`` in
+    dependency order, for ``Hinoki(commands=manifest_commands())``. The
+    manifest is found as for ``manifest_routes``; outside a project this raises
+    ``ProjectError``."""
+    directory = start if start is not None else _caller_directory(sys._getframe(1))
+    return _manifest_from(directory).command_list()
 
 
 def manifest_routes(start: Path | None = None) -> list[Includable]:
@@ -539,7 +645,17 @@ def _parse_app(value: object) -> ProjectApp:
     if len(set(requires)) != len(requires):
         raise ProjectError(f"app {name!r} repeats a dependency")
     events = _parse_target(name, value, "events")
-    return ProjectApp(name, models, migrations, tuple(requires), events)
+    email_templates = _parse_target(name, value, "email_templates")
+    commands = _parse_target(name, value, "commands")
+    return ProjectApp(
+        name,
+        models,
+        migrations,
+        tuple(requires),
+        events,
+        email_templates,
+        commands,
+    )
 
 
 def _parse_persistence(name: str, value: dict[str, object]) -> tuple[str, str]:

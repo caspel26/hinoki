@@ -72,6 +72,7 @@ pub enum Field {
     Subject,
     Headers,
     Attachments,
+    InlineImages,
     Text,
     Html,
 }
@@ -88,6 +89,7 @@ impl Field {
             Field::Subject => "subject",
             Field::Headers => "headers",
             Field::Attachments => "attachments",
+            Field::InlineImages => "inline_images",
             Field::Text => "text",
             Field::Html => "html",
         }
@@ -231,6 +233,7 @@ mod tests {
             Field::Subject,
             Field::Headers,
             Field::Attachments,
+            Field::InlineImages,
             Field::Text,
             Field::Html,
         ]
@@ -248,6 +251,7 @@ mod tests {
                 "subject",
                 "headers",
                 "attachments",
+                "inline_images",
                 "text",
                 "html"
             ]
