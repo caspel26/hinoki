@@ -6,7 +6,7 @@ from pathlib import Path
 ARCHIVED_RESULTS = {
     "2026-11-28": (
         "[the archived raw results](https://github.com/caspel26/hinoki/releases/download/bench-2026-11-28/bench-2026-11-28.tar.gz) "
-        "(SHA-256: `305b2c4de0f57fb06c935bfa47913ac49b0e9e5e83ad10d3faea36eeb9a4668f`; "
+        "(SHA-256: `89d018ab184bb442dffe4b46adea33b6445a0f05ef1a8d70c34e3a718e1c1ea4`; "
         "[checksum file](https://github.com/caspel26/hinoki/releases/download/bench-2026-11-28/bench-2026-11-28.tar.gz.sha256))"
     ),
     "2026-11-27": (
