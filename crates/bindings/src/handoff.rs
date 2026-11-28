@@ -118,12 +118,17 @@ pub(crate) fn spawn(task: impl Future<Output = ()> + Send + 'static) {
 
 /// [`spawn`] a task that [`Abort::abort`] drops, whether it is still queued in
 /// a batch or already running.
-pub(crate) fn spawn_abortable(task: impl Future<Output = ()> + Send + 'static) -> Arc<Abort> {
-    let abort = Arc::new(Abort::default());
+pub(crate) fn spawn_with_abort(task: impl Future<Output = ()> + Send + 'static, abort: Arc<Abort>) {
     spawn(Abortable {
         task: Box::pin(task),
-        abort: Arc::clone(&abort),
+        abort,
     });
+}
+
+#[cfg(test)]
+pub(crate) fn spawn_abortable(task: impl Future<Output = ()> + Send + 'static) -> Arc<Abort> {
+    let abort = Arc::new(Abort::default());
+    spawn_with_abort(task, Arc::clone(&abort));
     abort
 }
 
@@ -135,6 +140,11 @@ pub(crate) struct Abort {
 }
 
 impl Abort {
+    /// Whether [`Abort::abort`] has been called.
+    pub(crate) fn is_aborted(&self) -> bool {
+        self.aborted.load(Ordering::Acquire)
+    }
+
     /// Drop the task at its next poll, as `tokio::task::AbortHandle::abort`.
     pub(crate) fn abort(&self) {
         self.aborted.store(true, Ordering::Release);
@@ -268,7 +278,7 @@ impl Drop for Flush {
 }
 
 fn end_batch() {
-    let mut items = PENDING.with(|pending| {
+    let items = PENDING.with(|pending| {
         let mut pending = pending.borrow_mut();
         if !pending.open {
             return Vec::new();
@@ -276,13 +286,14 @@ fn end_batch() {
         pending.open = false;
         std::mem::take(&mut pending.items)
     });
-    hand_over(&mut items);
-    PENDING.with(|pending| {
-        let mut pending = pending.borrow_mut();
-        if pending.items.capacity() < items.capacity() {
-            pending.items = items;
-        }
-    });
+    if let Some(reusable) = hand_over(items) {
+        PENDING.with(|pending| {
+            let mut pending = pending.borrow_mut();
+            if pending.items.capacity() < reusable.capacity() {
+                pending.items = reusable;
+            }
+        });
+    }
 }
 
 /// Hand over at once what this thread queued, keeping its batch open; for a
@@ -299,16 +310,25 @@ pub(crate) fn deliver_queued() {
     deliver_direct(&mut items);
 }
 
-/// Deliver queued replies and spawns directly without allocating a wrapper
-/// Tokio task. `oneshot::Sender::send` is lock-free and wakes the waiting
-/// connection directly with one fewer scheduler hop.
-fn hand_over(items: &mut Vec<Deferred>) {
+/// Hand queued replies and spawns to Tokio. A single item goes directly without
+/// a wrapper task (reusing the backing `Vec`); multi-item batches cross once on
+/// the runtime so all items wake locally on the Tokio worker.
+fn hand_over(mut items: Vec<Deferred>) -> Option<Vec<Deferred>> {
     if items.is_empty() {
-        return;
+        return Some(items);
     }
     #[cfg(test)]
     HANDOFFS.with(|count| count.set(count.get() + 1));
-    deliver_direct(items);
+    if items.len() == 1 {
+        deliver_direct(&mut items);
+        return Some(items);
+    }
+    pyo3_async_runtimes::tokio::get_runtime().spawn(async move {
+        for item in items {
+            item.run();
+        }
+    });
+    None
 }
 
 fn deliver_direct(items: &mut Vec<Deferred>) {

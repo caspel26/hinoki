@@ -20,42 +20,33 @@ pub enum Push {
 }
 
 #[derive(Debug)]
-struct QueueState<T> {
-    items: VecDeque<T>,
-    draining: bool,
-}
-
-#[derive(Debug)]
 pub struct Queue<T> {
-    state: Mutex<QueueState<T>>,
+    items: Mutex<VecDeque<T>>,
     capacity: usize,
 }
 
 impl<T> Queue<T> {
     pub fn new(capacity: usize) -> Self {
         Self {
-            state: Mutex::new(QueueState {
-                items: VecDeque::with_capacity(capacity.min(1024)),
-                draining: false,
-            }),
+            items: Mutex::new(VecDeque::with_capacity(capacity.min(1024))),
             capacity,
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, QueueState<T>> {
+    fn lock(&self) -> MutexGuard<'_, VecDeque<T>> {
         // A poisoned lock only means another thread panicked mid-push/pop; the
         // deque itself is always structurally valid.
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
+        self.items.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Queue `item`, or give it back when the queue is full.
     pub fn push(&self, item: T) -> Result<Push, T> {
-        let mut state = self.lock();
-        if state.items.len() >= self.capacity {
+        let mut items = self.lock();
+        if items.len() >= self.capacity {
             return Err(item);
         }
-        let wake = state.items.is_empty() && !state.draining;
-        state.items.push_back(item);
+        let wake = items.is_empty();
+        items.push_back(item);
         Ok(if wake { Push::Wake } else { Push::Queued })
     }
 
@@ -70,38 +61,27 @@ impl<T> Queue<T> {
     /// is empty) before it waits again: items left behind produce no further
     /// wake, because `push` reports `Wake` only on the empty-to-non-empty edge.
     pub fn drain(&self, max: usize) -> Vec<T> {
-        let mut state = self.lock();
-        let count = max.min(state.items.len());
-        state.items.drain(..count).collect()
+        let mut items = self.lock();
+        let count = max.min(items.len());
+        items.drain(..count).collect()
     }
 
-    /// Take up to `max` items into `out` while marking the consumer as actively
-    /// draining so producers suppress redundant wake syscalls. When the queue is
-    /// empty, atomically clears the draining flag under the same lock and
-    /// returns `false` so no wake can be lost.
-    pub fn drain_step(&self, max: usize, out: &mut Vec<T>) -> bool {
-        let mut state = self.lock();
-        if state.items.is_empty() {
-            state.draining = false;
-            return false;
-        }
-        state.draining = true;
-        let count = max.min(state.items.len());
-        out.extend(state.items.drain(..count));
-        true
-    }
-
-    /// Clear the draining flag on an abnormal exit from a `drain_step` loop.
-    pub fn end_drain(&self) {
-        self.lock().draining = false;
+    /// Take up to `max` items into `out` in arrival order and return how many
+    /// were moved. When the returned count equals `max`, more items may still
+    /// wait in the queue without a fresh wake.
+    pub fn drain_into(&self, max: usize, out: &mut Vec<T>) -> usize {
+        let mut items = self.lock();
+        let count = max.min(items.len());
+        out.extend(items.drain(..count));
+        count
     }
 
     pub fn len(&self) -> usize {
-        self.lock().items.len()
+        self.lock().len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.lock().items.is_empty()
+        self.lock().is_empty()
     }
 }
 
@@ -174,22 +154,19 @@ mod tests {
     }
 
     #[test]
-    fn drain_step_suppresses_wakes_until_empty() {
+    fn drain_into_moves_up_to_max_and_reuses_buffer() {
         let queue = Queue::new(4);
         assert_eq!(queue.push(1), Ok(Push::Wake));
-        let mut out = Vec::new();
-        assert!(queue.drain_step(10, &mut out));
-        assert_eq!(out, vec![1]);
-        // Queue is empty, but consumer is still in its drain loop: no wake.
         assert_eq!(queue.push(2), Ok(Push::Queued));
+        assert_eq!(queue.push(3), Ok(Push::Queued));
+        let mut out = Vec::new();
+        assert_eq!(queue.drain_into(2, &mut out), 2);
+        assert_eq!(out, vec![1, 2]);
         out.clear();
-        assert!(queue.drain_step(10, &mut out));
-        assert_eq!(out, vec![2]);
-        // Next drain_step sees empty and clears draining.
-        out.clear();
-        assert!(!queue.drain_step(10, &mut out));
-        // Now a new push wakes again.
-        assert_eq!(queue.push(3), Ok(Push::Wake));
+        assert_eq!(queue.drain_into(2, &mut out), 1);
+        assert_eq!(out, vec![3]);
+        // Queue is now empty, so the next push wakes again.
+        assert_eq!(queue.push(4), Ok(Push::Wake));
     }
 
     #[test]
