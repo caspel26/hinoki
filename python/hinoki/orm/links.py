@@ -233,7 +233,7 @@ class LinkSide:
         owners = [getattr(item, key) for item in instances]
         query = self.base_query(within)
         if within is not None and self.target.__ordering__:
-            query.order = within.order
+            query = query.derive(order=within.order)
         groups: dict[str, list[Any]] = {}
         targets: dict[str, Any] = {}
         for start in range(0, len(owners), IN_CHUNK):

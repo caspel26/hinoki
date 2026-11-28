@@ -817,8 +817,25 @@ class Change:
     new: Any
 
 
+def _base_all_query[M: Model](cls: type[M]) -> QuerySet[M]:
+    ordering = cls.__ordering__
+    soft_delete = cls.__soft_delete__
+    cached = cls.__dict__.get("_all_query_cache")
+    if cached is not None and cached[0] == ordering and cached[1] == soft_delete:
+        return cast("QuerySet[M]", cached[2])
+    query: QuerySet[M] = QuerySet(cls.concrete())
+    if soft_delete is not None:
+        query = query.filter(**{f"{soft_delete}__isnull": True})
+        query = query.derive(implicit_filter_count=1)
+    cls._all_query_cache = (ordering, soft_delete, query)
+    return query
+
+
 @dataclass_transform(kw_only_default=True, field_specifiers=(field, pk, foreign_key))
 class Model:
+    _all_query_cache: ClassVar[
+        tuple[tuple[str, ...], str | None, QuerySet[Any]] | None
+    ] = None
     """Base class: ``class Post(Model): ...`` with an optional ``table=`` override."""
 
     __table__: ClassVar[str] = ""
@@ -1732,11 +1749,7 @@ class Model:
 
     @classmethod
     def all(cls) -> QuerySet[Self]:
-        query = QuerySet(cls.concrete())
-        if cls.__soft_delete__ is not None:
-            query = query.filter(**{f"{cls.__soft_delete__}__isnull": True})
-            query = query.derive(implicit_filter_count=1)
-        return query
+        return _base_all_query(cls)
 
     @classmethod
     def with_deleted(cls) -> QuerySet[Self]:
