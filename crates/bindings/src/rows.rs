@@ -9,9 +9,9 @@ use hinoki_orm::{PgCell, PgRowRef, PgRows, RawRows, RowSet, Value};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
-use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::ops::Deref;
+use std::sync::{Arc, RwLock};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -108,6 +108,33 @@ pub(crate) struct BridgeSpec {
     pub(crate) near_col: String,
 }
 
+const MAX_CACHED_PREFETCH_CHUNKS: usize = 64;
+type ChunkTemplate = (Arc<str>, Option<Value>);
+type ChunkTemplateCache = Arc<RwLock<HashMap<usize, ChunkTemplate>>>;
+
+/// Borrowed (single-owner) or shared (multi-owner cached) SQL string for prefetch execution.
+pub(crate) enum PrefetchSql<'a> {
+    Borrowed(&'a str),
+    Shared(Arc<str>),
+}
+
+impl Deref for PrefetchSql<'_> {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        match self {
+            Self::Borrowed(s) => s,
+            Self::Shared(s) => s,
+        }
+    }
+}
+
+impl AsRef<str> for PrefetchSql<'_> {
+    fn as_ref(&self) -> &str {
+        self
+    }
+}
+
 /// One 1-level `prefetch_related` relation (M2M or reverse FK).
 #[derive(Clone, Debug)]
 pub(crate) struct PrefetchPlan {
@@ -124,24 +151,53 @@ pub(crate) struct PrefetchPlan {
     pub(crate) dialect: Dialect,
     /// Pre-compiled `(sql, optional_limit_param)` template for `owners.len() == 1`.
     pub(crate) single_owner_template: Option<(String, Option<Value>)>,
+    /// Cached `(sql, optional_limit_param)` templates keyed by `owners.len()` (> 1).
+    pub(crate) chunk_templates: ChunkTemplateCache,
 }
 
 impl PrefetchPlan {
+    fn bind_template_params(owners: &[Value], limit_param: Option<&Value>) -> Vec<Value> {
+        let mut params = Vec::with_capacity(owners.len() + usize::from(limit_param.is_some()));
+        params.extend_from_slice(owners);
+        if let Some(lim) = limit_param {
+            params.push(lim.clone());
+        }
+        params
+    }
+
     /// Compile the SQL and bound values for one chunk of owner keys.
     pub(crate) fn compile_chunk(
         &self,
         owners: &[Value],
-    ) -> Result<(Cow<'_, str>, Vec<Value>), QueryError> {
+    ) -> Result<(PrefetchSql<'_>, Vec<Value>), QueryError> {
         if let ([owner], Some((sql, limit_param))) = (owners, &self.single_owner_template) {
-            let mut params = Vec::with_capacity(if limit_param.is_some() { 2 } else { 1 });
-            params.push(owner.clone());
-            if let Some(lim) = limit_param {
-                params.push(lim.clone());
+            return Ok((
+                PrefetchSql::Borrowed(sql.as_str()),
+                Self::bind_template_params(std::slice::from_ref(owner), limit_param.as_ref()),
+            ));
+        }
+        let len = owners.len();
+        if len > 1 {
+            if let Ok(guard) = self.chunk_templates.read() {
+                if let Some((sql, limit_param)) = guard.get(&len) {
+                    return Ok((
+                        PrefetchSql::Shared(Arc::clone(sql)),
+                        Self::bind_template_params(owners, limit_param.as_ref()),
+                    ));
+                }
             }
-            return Ok((Cow::Borrowed(sql.as_str()), params));
+            let (sql, params) = self.compile_chunk_dynamic(owners)?;
+            let limit_param = params.get(len).cloned();
+            let shared: Arc<str> = Arc::from(sql);
+            if let Ok(mut guard) = self.chunk_templates.write() {
+                if guard.len() < MAX_CACHED_PREFETCH_CHUNKS {
+                    guard.insert(len, (Arc::clone(&shared), limit_param));
+                }
+            }
+            return Ok((PrefetchSql::Shared(shared), params));
         }
         self.compile_chunk_dynamic(owners)
-            .map(|(sql, params)| (Cow::Owned(sql), params))
+            .map(|(sql, params)| (PrefetchSql::Shared(Arc::from(sql)), params))
     }
 
     fn compile_chunk_dynamic(&self, owners: &[Value]) -> Result<(String, Vec<Value>), QueryError> {
@@ -521,6 +577,7 @@ fn build_prefetch_plans(raw: Vec<RawPrefetch>) -> PyResult<HashMap<String, Prefe
             max_items,
             dialect,
             single_owner_template: None,
+            chunk_templates: Arc::new(RwLock::new(HashMap::new())),
         };
         if let Ok((sql, mut dummy_params)) = plan.compile_chunk_dynamic(&[Value::Null]) {
             let limit_param = if dummy_params.len() > 1 {
@@ -1442,6 +1499,10 @@ fn write_float(output: &mut Vec<u8>, value: f64) -> Option<()> {
 impl RowPlan {
     pub(crate) fn owner_values_pg(&self, rows: &PgRows) -> Option<(Vec<Value>, Option<Canon>)> {
         let key_index = self.key_index?;
+        if rows.len() == 1 {
+            let (canon, val) = rows.key_value(0, key_index, self.key_kind)?;
+            return Some((vec![val], Some(canon)));
+        }
         let mut seen = HashSet::with_capacity(rows.len());
         let mut out = Vec::with_capacity(rows.len());
         let mut first_canon = None;
@@ -1471,7 +1532,7 @@ pub(crate) fn group_prefetch_rows_pg(
         .child_plan
         .fixed_row_bytes
         .saturating_add(prefetch.child_plan.text_columns.len().saturating_mul(32));
-    let mut grouped: HashMap<Canon, Vec<u8>> = HashMap::new();
+    let mut grouped: HashMap<Canon, Vec<u8>> = HashMap::with_capacity(rows.len().min(64));
     let mut counts: HashMap<Canon, usize> = HashMap::new();
     for row in rows.iter() {
         let owner = row.canon_key(prefetch.link_column_index, key_kind)?;
@@ -2136,8 +2197,8 @@ mod tests {
 
     #[test]
     fn prefetch_single_owner_template_matches_dynamic_compilation() {
+        use super::PrefetchSql;
         use hinoki_orm::links::KeyKind;
-        use std::borrow::Cow;
 
         for dialect in ["postgres", "sqlite", "mysql"] {
             let plan = RowPlan::with_relations(
@@ -2201,19 +2262,29 @@ mod tests {
             for pf in &plan.prefetches {
                 assert!(pf.single_owner_template.is_some());
                 let (cached_sql, cached_params) = pf.compile_chunk(&[Value::Int(42)]).unwrap();
-                assert!(matches!(cached_sql, Cow::Borrowed(_)));
+                assert!(matches!(cached_sql, PrefetchSql::Borrowed(_)));
                 let (dyn_sql, dyn_params) = pf.compile_chunk_dynamic(&[Value::Int(42)]).unwrap();
                 assert_eq!(cached_sql.as_ref(), dyn_sql.as_str(), "dialect={dialect}");
                 assert_eq!(cached_params, dyn_params, "dialect={dialect}");
 
                 let (multi_sql, multi_params) =
                     pf.compile_chunk(&[Value::Int(1), Value::Int(2)]).unwrap();
-                assert!(matches!(multi_sql, Cow::Owned(_)));
+                assert!(matches!(multi_sql, PrefetchSql::Shared(_)));
+                let (multi_sql_2, multi_params_2) =
+                    pf.compile_chunk(&[Value::Int(3), Value::Int(4)]).unwrap();
+                assert!(matches!(multi_sql_2, PrefetchSql::Shared(_)));
                 let (dyn_multi_sql, dyn_multi_params) = pf
                     .compile_chunk_dynamic(&[Value::Int(1), Value::Int(2)])
                     .unwrap();
                 assert_eq!(multi_sql.as_ref(), dyn_multi_sql.as_str());
+                assert_eq!(multi_sql_2.as_ref(), dyn_multi_sql.as_str());
                 assert_eq!(multi_params, dyn_multi_params);
+                assert_eq!(
+                    multi_params_2,
+                    pf.compile_chunk_dynamic(&[Value::Int(3), Value::Int(4)])
+                        .unwrap()
+                        .1
+                );
             }
         }
     }

@@ -359,6 +359,9 @@ class _Forwarded:
         return getattr(instance._schema, self.name)  # type: ignore[attr-defined]
 
 
+_obj_setattr = object.__setattr__
+
+
 class _ProjectedItem[S: Schema]:
     """A single ``S`` backed by an owned Rust row and pre-encoded JSON bytes.
 
@@ -382,10 +385,10 @@ class _ProjectedItem[S: Schema]:
         schema: type[S],
         materialize: Callable[[core._ProjectedRows], S],
     ) -> None:
-        object.__setattr__(self, "_projected_handle", handle)
-        object.__setattr__(self, "_schema", schema)
-        object.__setattr__(self, "_materialize_fn", materialize)
-        object.__setattr__(self, "_materialized", None)
+        _obj_setattr(self, "_projected_handle", handle)
+        _obj_setattr(self, "_schema", schema)
+        _obj_setattr(self, "_materialize_fn", materialize)
+        _obj_setattr(self, "_materialized", None)
 
     def _ensure(self) -> S:
         if self._materialized is not None:
@@ -394,8 +397,8 @@ class _ProjectedItem[S: Schema]:
         if handle is None:
             raise RuntimeError("projected item has no backing row")
         built = self._materialize_fn(handle)
-        object.__setattr__(self, "_materialized", built)
-        object.__setattr__(self, "_projected_handle", None)
+        _obj_setattr(self, "_materialized", built)
+        _obj_setattr(self, "_projected_handle", None)
         return built
 
     @property  # type: ignore[misc]
@@ -1051,9 +1054,20 @@ async def project_list[S: Schema](
     plan = compile_projection_plan(query, schema, database.dialect)
     fetch_projected = getattr(database, "fetch_projected_list", None)
     if plan is not None and fetch_projected is not None:
-        sql, params = query.compile(dialect=database.dialect)
-        result = await fetch_projected(sql, list(params), plan)
-        if isinstance(result, core._ProjectedRows):
+        compiled = (
+            query._compile_cached(
+                "select", database.dialect, query.limit_to, query.offset_by
+            )
+            if type(query) is QuerySet
+            else None
+        )
+        sql, params = (
+            compiled
+            if compiled is not None
+            else query.compile(dialect=database.dialect)
+        )
+        result = await fetch_projected(sql, params, plan)
+        if type(result) is core._ProjectedRows:
             return _ProjectedList(
                 result,
                 schema,
@@ -1181,7 +1195,7 @@ async def project_one[S: Schema](
             raise query.model.NotFound(f"{query.model.__name__} not found")
         if result == "multiple":
             raise MultipleObjectsReturned(f"{query.model.__name__}: several rows match")
-        if isinstance(result, core._ProjectedRows):
+        if type(result) is core._ProjectedRows:
             return cast(
                 "S",
                 _ProjectedItem(
