@@ -84,6 +84,7 @@ from hinoki.testing import ASGIClient
 from hinoki.utils import utc_now
 from tests.harness import Client, Pool
 from tests.providers import TokenAuth
+from tests.themecontrasttest import colors, contrast
 
 TEST_HOST = "app.test"
 URL = os.environ.get("HINOKI_TEST_DATABASE_URL")
@@ -2185,3 +2186,42 @@ async def test_an_admin_mounted_at_the_root_links_back_to_the_root(
     body = page.body
     assert page.status == 200 and 'href=""' not in body
     assert 'href="/"' in body and 'href="/owners"' in body
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("name", ["studio", "console", "paper", "bento"])
+def test_theme_borders_focus_and_controls_meet_wcag_contrast(
+    name: str, scheme: str
+) -> None:
+    theme = THEMES[name]
+    tokens = theme.light if scheme == "light" else theme.dark
+    surface = colors(tokens["surface"])[0]
+    bg = colors(tokens["bg"])[0]
+    assert contrast(colors(tokens["line-strong"])[0], surface) >= 3.0
+    check = colors(tokens.get("check", tokens["accent"]))[0]
+    assert contrast(check, surface) >= 3.0
+    focus = colors(tokens["focus"])[0]
+    min_focus = 4.5 if name in {"studio", "console"} else 3.0
+    assert contrast(focus, surface) >= min_focus
+    assert contrast(focus, bg) >= min_focus
+    assert contrast(colors(tokens["text"])[0], surface) >= 4.5
+    assert contrast(colors(tokens["muted"])[0], surface) >= 4.5
+    assert contrast(colors(tokens["accent-ink"])[0], colors(tokens["accent"])[0]) >= 4.5
+    assert contrast(colors(tokens["danger-on"])[0], colors(tokens["danger"])[0]) >= 4.5
+
+
+def test_theme_polish_tokens_motion_guard_and_disabled_pagination() -> None:
+    site = Admin(theme="bento", access=staff, secret=SECRET)
+    css = site.templates.stylesheet().decode()
+    assert "--hn-check:#16130e;" in css
+    assert "accent-color: var(--hn-check, var(--hn-accent))" in css
+    assert "transform: none !important" in css
+    drawer = site.templates.render(
+        "drawer", title="Edit", close="/", badge=Raw(""), actions=Raw(""), form=Raw("")
+    )
+    assert 'class="hn-drawer" tabindex="-1"' in drawer
+    pager = Components(site.templates).pagination(
+        [("", "Previous", False), ("/?p=2", "2", False)], "1 of 2"
+    )
+    assert '<span class="hn-page" aria-disabled="true">Previous</span>' in pager
+    assert '<a class="hn-page" href="/?p=2">2</a>' in pager
