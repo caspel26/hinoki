@@ -1,8 +1,10 @@
 """The default sign-in limiter: a bounded fixed window per client."""
 
+import argparse
+
 import pytest
 
-from hinoki import Access, Hinoki, Mount, errors
+from hinoki import Access, Hinoki, Mount, errors, serve
 from hinoki.admin import Admin
 from hinoki.admin.users import AdminAccounts, limits
 from hinoki.admin.users.limits import (
@@ -15,6 +17,7 @@ from hinoki.admin.users.limits import (
 from hinoki.auth import BaseAuth
 from hinoki.ratelimit import RateLimitContext
 from hinoki.serve import warn_admin_login_window
+from hinoki.wsgi import WSGIAdapter
 
 
 class Clock:
@@ -175,3 +178,21 @@ def test_multi_worker_warns_only_for_in_memory_login_window(
     app_access = Hinoki(include=[Admin(secret=secret, access=Access(auth=Nobody()))])
     warn_admin_login_window(app_access, workers=4)
     assert capsys.readouterr().err == ""
+
+
+def test_run_wsgi_warns_for_multi_worker_in_memory_login_window(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = Hinoki(include=[Admin(secret="s" * 40)])
+    adapter = WSGIAdapter(app)
+
+    monkeypatch.setattr(serve, "load_wsgi_target", lambda _target: adapter)
+    monkeypatch.setattr(serve, "choose_server", lambda *_args: "granian")
+    monkeypatch.setattr(serve, "run_granian", lambda *_args, **_kwargs: 0)
+
+    args = argparse.Namespace(target="demo:wsgi", workers=3, interface="wsgi")
+    assert serve.run_wsgi(args, reload=False) == 0
+    err = capsys.readouterr().err
+    assert "LoginWindow" in err
+    assert "3 workers" in err
