@@ -151,7 +151,8 @@ assert booking.dump()["price"] == "19.90"
 ```python
 from ipaddress import IPv4Address, IPv4Network
 
-from hinoki import Email, Schema, Url
+from hinoki import Schema
+from hinoki.schema import Email, Url
 
 
 class Allowlist(Schema):
@@ -182,7 +183,8 @@ assert rule.source == IPv4Address("10.0.0.7")
 from pathlib import Path
 from typing import Annotated
 
-from hinoki import Field, Schema, Secret
+from hinoki import Field, Schema
+from hinoki.schema import Secret
 
 
 class Account(Schema):

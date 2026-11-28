@@ -261,7 +261,7 @@
           <h1 id="8-validate-input">8. Validate input<a class="headerlink" href="#8-validate-input" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 21:53:10 UTC">November 26, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></span>
             <span>4 min read</span>
           </p>
           
@@ -274,15 +274,8 @@ checks reject values that are valid but not acceptable.</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># registration.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
-    <span class="n">Field</span><span class="p">,</span>
-    <span class="n">Invalid</span><span class="p">,</span>
-    <span class="n">Schema</span><span class="p">,</span>
-    <span class="n">errors</span><span class="p">,</span>
-    <span class="n">field_check</span><span class="p">,</span>
-    <span class="n">field_normalize</span><span class="p">,</span>
-    <span class="n">object_check</span><span class="p">,</span>
-<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span><span class="p">,</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">errors</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">Invalid</span><span class="p">,</span> <span class="n">field_check</span><span class="p">,</span> <span class="n">field_normalize</span><span class="p">,</span> <span class="n">object_check</span>
 
 
 <span class="k">class</span><span class="w"> </span><span class="nc">Registration</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
@@ -352,7 +345,8 @@ where it can be race-safe.</p>
 <p>Unknown fields are rejected by default. For an external payload that adds
 metadata you do not use, discard unknown keys on that <code>Schema</code>:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># webhooks.py</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">SchemaConfig</span><span class="p">,</span> <span class="n">SchemaExtra</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Schema</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">SchemaConfig</span><span class="p">,</span> <span class="n">SchemaExtra</span>
 
 
 <span class="k">class</span><span class="w"> </span><span class="nc">Webhook</span><span class="p">(</span><span class="n">Schema</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">SchemaConfig</span><span class="p">(</span><span class="n">extra</span><span class="o">=</span><span class="n">SchemaExtra</span><span class="o">.</span><span class="n">IGNORE</span><span class="p">)):</span>
@@ -432,7 +426,7 @@ See <a href="../../models/#model-field-constraints-and-validators">field constra
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 21:53:10 UTC">November 26, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/tutorial/7-validation.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

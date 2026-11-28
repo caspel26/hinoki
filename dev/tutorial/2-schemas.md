@@ -7,7 +7,8 @@ reaches a client only when a schema names it.
 # tracker/apps/tasks/schemas.py
 from typing import Annotated
 
-from hinoki import Field, Schema, derive
+from hinoki import Field, Schema
+from hinoki.schema import derive
 
 from .models import Task
 

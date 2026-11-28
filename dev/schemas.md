@@ -156,7 +156,7 @@ to the property and change nothing about validation.
 ## Computed fields
 
 ```python
-from hinoki import computed_field
+from hinoki.schema import computed_field
 
 
 class CustomerCard(Schema):
@@ -179,7 +179,7 @@ annotation; a name clash with a field is a `RegistrationError`.
 ## Class configuration
 
 ```python
-from hinoki import SchemaConfig, SchemaExtra
+from hinoki.schema import SchemaConfig, SchemaExtra
 
 
 class VendorEvent(Schema, config=SchemaConfig(extra=SchemaExtra.IGNORE)):

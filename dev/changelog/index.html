@@ -502,13 +502,30 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 23, 2026 19:06:38 UTC">November 23, 2026</span></span>
-            <span>42 min read</span>
+            <span>43 min read</span>
           </p>
           
         </header>
         
 <p>Every user-facing change to Hinoki, newest first. Hinoki is pre-alpha and no release has been tagged yet, so changes are listed under <strong>Unreleased</strong>. In the planned <code>0.1.x</code> line, documented Python, CLI, settings and runtime contracts, plus migration files, stay compatible across patch releases. A later <code>0.y.0</code> may include breaking changes, described in its release notes. The same text lives in <a href="https://github.com/caspel26/hinoki/blob/main/CHANGELOG.md"><code>CHANGELOG.md</code></a>.</p>
-<div class="cl" data-changelog><div class="cl__bar" data-search-exclude><nav class="cl__versions" aria-label="Versions"><a class="cl__ver" href="#v-unreleased" data-target="v-unreleased">Unreleased</a></nav><div class="cl__kinds" role="group" aria-label="Filter by type"><button type="button" class="cl__kind" data-kind="features" aria-pressed="false">New Features</button><button type="button" class="cl__kind" data-kind="improvements" aria-pressed="false">Improvements</button><button type="button" class="cl__kind" data-kind="fixes" aria-pressed="false">Fixes</button><button type="button" class="cl__kind" data-kind="docs" aria-pressed="false">Documentation</button></div></div><div class="cl__cards"><article class="cl__card" id="v-unreleased" data-version="v-unreleased"><header class="cl__head"><h2>Unreleased</h2><span class="cl__chip cl__chip--next">Next</span></header><section class="cl__sec" data-kind="other"><h3>💥 Breaking Changes</h3><h4>📦 Move rule families to <code>hinoki.rules</code></h4>
+<div class="cl" data-changelog><div class="cl__bar" data-search-exclude><nav class="cl__versions" aria-label="Versions"><a class="cl__ver" href="#v-unreleased" data-target="v-unreleased">Unreleased</a></nav><div class="cl__kinds" role="group" aria-label="Filter by type"><button type="button" class="cl__kind" data-kind="features" aria-pressed="false">New Features</button><button type="button" class="cl__kind" data-kind="improvements" aria-pressed="false">Improvements</button><button type="button" class="cl__kind" data-kind="fixes" aria-pressed="false">Fixes</button><button type="button" class="cl__kind" data-kind="docs" aria-pressed="false">Documentation</button></div></div><div class="cl__cards"><article class="cl__card" id="v-unreleased" data-version="v-unreleased"><header class="cl__head"><h2>Unreleased</h2><span class="cl__chip cl__chip--next">Next</span></header><section class="cl__sec" data-kind="other"><h3>💥 Breaking Changes</h3><h4>🧹 Slim top-level <code>hinoki</code> public surface and lazy exports (<a href="docs/adr/0009-public-api-surface.md">ADR 0009</a>)</h4>
+<blockquote>
+<p><code>python/hinoki/__init__.py</code>, <code>python/hinoki/http/__init__.py</code>, <code>python/hinoki/schema/__init__.py</code>, <code>python/hinoki/auth.py</code>, <code>python/hinoki/runtime/__init__.py</code>, <code>docs/</code>, <code>examples/</code>, <code>tests/</code></p>
+</blockquote>
+<p>Reduced <code>hinoki.__all__</code> from 67 eager re-exports to 17 core symbols (<code>API</code>, <code>UNSET</code>, <code>Access</code>, <code>Caller</code>, <code>Field</code>, <code>Hinoki</code>, <code>Includable</code>, <code>Mount</code>, <code>RouteGroup</code>, <code>Schema</code>, <code>Unset</code>, <code>__version__</code>, <code>crud</code>, <code>errors</code>, <code>http</code>, <code>rules</code>, <code>settings</code>), loaded lazily via <code>__getattr__</code> (cutting <code>import hinoki</code> startup time from ~100 ms / 252 modules to ~3 ms / 8 modules). Import domain-specific symbols from their submodules instead:</p>
+<ul>
+<li><code>hinoki.http</code>: <code>Request</code>, <code>Response</code>, <code>set_cookie</code>, <code>UploadedFile</code>, <code>Form</code>, <code>Query</code>, <code>XML</code></li>
+<li><code>hinoki.auth</code>: <code>APIKeyAuth</code>, <code>BaseAuth</code>, <code>BearerAuth</code>, <code>HeaderAuth</code>, <code>Permission</code> (plus <code>Access</code> and <code>Caller</code>)</li>
+<li><code>hinoki.schema</code>: <code>Invalid</code>, <code>SchemaConfig</code>, <code>SchemaExtra</code>, <code>before_validate</code>, <code>field_check</code>, <code>field_normalize</code>, <code>object_check</code>, <code>computed_field</code>, <code>derive</code>, <code>Email</code>, <code>Url</code>, <code>Slug</code>, <code>Secret</code></li>
+<li><code>hinoki.parsers</code>: <code>Parser</code>, <code>JSONParser</code>, <code>FormParser</code>, <code>MultiPartParser</code>, <code>TextParser</code>, <code>BytesParser</code>, <code>XMLParser</code></li>
+<li><code>hinoki.renderers</code>: <code>Renderer</code>, <code>JSONRenderer</code>, <code>HTMLRenderer</code>, <code>XMLRenderer</code></li>
+<li><code>hinoki.modules</code>: <code>Module</code>, <code>ModuleContext</code>, <code>Resource</code></li>
+<li><code>hinoki.ratelimit</code>: <code>RateLimit</code>, <code>RateLimitContext</code>, <code>RateLimitPolicy</code></li>
+<li><code>hinoki.resources</code>: <code>Crud</code>, <code>CrudAccess</code>, <code>RowScope</code>, <code>all_rows</code>, <code>own_rows</code>, <code>from_user</code></li>
+<li><code>hinoki.routing</code>: <code>Route</code></li>
+<li><code>hinoki.runtime</code>: <code>RuntimeConfig</code></li>
+</ul>
+<h4>📦 Move rule families to <code>hinoki.rules</code></h4>
 <blockquote>
 <p><code>python/hinoki/__init__.py</code>, <code>python/hinoki/scaffold.py</code>, <code>README.md</code>, <code>docs/rules.md</code>, <code>docs/transactions.md</code>, <code>docs/tutorial/5-rules.md</code>, <code>docs/tutorial/8-projects.md</code>, <code>examples/blog/blog/rules.py</code>, <code>examples/tracker/tracker/rules.py</code>, <code>examples/mailroom/mailroom/rules.py</code>, <code>tests/publicapicontracttest.py</code>, <code>tests/rulestest.py</code>, <code>tests/atomictest.py</code>, <code>tests/autoloadtest.py</code>, <code>tests/checkclitest.py</code>, <code>tests/importrulestest.py</code>, <code>tests/projects/rulesapp.py</code>, <code>tests/schemacollectionstest.py</code>, <code>tests/schemaenumstest.py</code>, <code>tests/schemaunionstest.py</code></p>
 </blockquote>

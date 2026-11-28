@@ -6,7 +6,8 @@ A `Schema` can take its fields and constraints from a `Model` with
 
 ```python
 # notes/apps/billing/schemas.py
-from hinoki import Schema, derive
+from hinoki import Schema
+from hinoki.schema import derive
 
 from .models import Invoice
 

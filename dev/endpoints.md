@@ -40,7 +40,9 @@ The fragments below continue `notes/apps/billing/api.py` from [function APIs](ht
 ```python
 from typing import Annotated
 
-from hinoki import XML, Field, Form, MultiPartParser, Query, Request, UploadedFile
+from hinoki import Field
+from hinoki.http import XML, Form, Query, Request, UploadedFile
+from hinoki.parsers import MultiPartParser
 ```
 
 ## Read with a body: `@http.query`
@@ -195,7 +197,7 @@ All declared files require `multipart/form-data`. A missing file is a `422` vali
 
 ## Responses
 
-Return a value matching the declared response type, or return `Response` (`from hinoki import Response`) when the handler must set a status, headers or body that a typed result cannot express, annotated as `InvoiceOut | Response`. Declare expected `APIError` subclasses in `errors=(...)`; their status, stable code and message feed the OpenAPI document and the strict test client ([errors](https://hinoki.caspel.dev/dev/errors.md)). Paginated actions are described in [pagination](https://hinoki.caspel.dev/dev/pagination.md).
+Return a value matching the declared response type, or return `Response` (`from hinoki.http import Response`) when the handler must set a status, headers or body that a typed result cannot express, annotated as `InvoiceOut | Response`. Declare expected `APIError` subclasses in `errors=(...)`; their status, stable code and message feed the OpenAPI document and the strict test client ([errors](https://hinoki.caspel.dev/dev/errors.md)). Paginated actions are described in [pagination](https://hinoki.caspel.dev/dev/pagination.md).
 
 ### Rate limit an action
 
@@ -203,7 +205,8 @@ Return a value matching the declared response type, or return `Response` (`from 
 
 ```python
 # notes/apps/accounts/api.py
-from hinoki import RateLimit, http
+from hinoki import http
+from hinoki.ratelimit import RateLimit
 
 from .schemas import LoginIn, SessionOut
 
@@ -239,7 +242,8 @@ Any object with a `check` method is a policy too, when the application needs ano
 
 ```python
 # notes/apps/accounts/api.py
-from hinoki import RateLimitContext, errors, http
+from hinoki import errors, http
+from hinoki.ratelimit import RateLimitContext
 
 from .stores import RedisStore  # your module's resource
 

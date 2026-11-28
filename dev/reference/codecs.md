@@ -18,7 +18,7 @@
 
 - `hinoki.errors.InvalidBody(code: 'str', message: 'str') -> 'None'`: The request body cannot be used at all (wrong media type, bad JSON). [reference](https://hinoki.caspel.dev/dev/reference/codecs/#hinoki.errors.InvalidBody)
 
-- `hinoki.UploadedFile(name: 'str', filename: 'str', content_type: 'str', content: 'bytes') -> None`: A multipart file. [reference](https://hinoki.caspel.dev/dev/reference/codecs/#hinoki.UploadedFile)
+- `hinoki.http.UploadedFile(name: 'str', filename: 'str', content_type: 'str', content: 'bytes') -> None`: A multipart file. [reference](https://hinoki.caspel.dev/dev/reference/codecs/#hinoki.http.UploadedFile)
 
 - `hinoki.renderers.Renderer()`: Base class of response renderers. [reference](https://hinoki.caspel.dev/dev/reference/codecs/#hinoki.renderers.Renderer)
 

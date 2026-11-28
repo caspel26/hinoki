@@ -501,7 +501,7 @@
           <h1 id="generate-crud-routes">Generate CRUD routes<a class="headerlink" href="#generate-crud-routes" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 16:28:45 UTC">November 26, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></span>
             <span>19 min read</span>
           </p>
           
@@ -579,7 +579,7 @@
 <h3 id="access-per-action">Access per action<a class="headerlink" href="#access-per-action" title="Permanent link">&para;</a></h3>
 <p><code>access=</code> takes one <code>Access</code>, which protects <strong>every</strong> generated action including reads, or <code>CrudAccess</code> to set actions apart. An action without its own entry uses <code>default</code>; <code>None</code> means public:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/routes.py (variant)</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">CrudAccess</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.resources</span><span class="w"> </span><span class="kn">import</span> <span class="n">CrudAccess</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">notes.security</span><span class="w"> </span><span class="kn">import</span> <span class="n">billing_admin</span><span class="p">,</span> <span class="n">billing_staff</span>
 
@@ -797,13 +797,14 @@
 <p>Apply visibility filters (such as <code>archived=False</code>) in <code>get_queryset</code> or <code>filter_queryset</code>, and enforce mandatory tenant or account boundaries with <a href="#mandatory-row-scope"><code>RowScope</code></a> via <code>scope=</code>; <code>owner=</code> is an independent write safeguard, not read authorization. Relations are never loaded implicitly: load them in <code>to_schema</code>, and in <code>written_queryset</code> for the answer to a write, independently of filters that might hide the changed row from later list requests. Writes are constrained by the mandatory <code>scope=</code>, the query of <code>get_queryset</code>, the primary key and the owner column inside the mutation statement. <code>change</code> and <code>remove</code> must write through that <code>scoped_queryset</code> (call <code>super()</code> to keep the default mutation).</p>
 <p>With <code>owner=</code> and generated reads, Hinoki issues a <code>UserWarning</code> when neither <code>scope=</code> nor a <code>get_queryset</code> override bounds the reads. The warning is attributed to the resource declaration. Set <code>scope=</code>, override <code>get_queryset</code>, or omit the read actions. For intentionally public reads, a standard-library warning filter matching <code>&lt;Model&gt;: owner=&lt;column&gt; constrains writes only</code> preserves native-lane eligibility.</p>
 <h2 id="mandatory-row-scope">Mandatory row scope<a class="headerlink" href="#mandatory-row-scope" title="Permanent link">&para;</a></h2>
-<p>Use <code>RowScope</code> (<code>from hinoki import RowScope</code>) to declare a reusable row boundary shared by generated CRUD, handwritten actions and many-to-many links:</p>
+<p>Use <code>RowScope</code> (<code>from hinoki.resources import RowScope</code>) to declare a reusable row boundary shared by generated CRUD, handwritten actions and many-to-many links:</p>
 <ul>
 <li><code>RowScope.by(Invoice, "tenant_id", from_user("tenant_id"))</code>: reads an attribute from <code>Caller.user</code> (or calls a function <code>key(user)</code>).</li>
 <li><code>RowScope.by_claim(Invoice, "tenant_id", "tenant_id")</code>: reads a verified JWT claim from <code>Caller.claims</code> (compatible with <a href="../authentication/#claims-only-tokens-on-the-native-lane"><code>ClaimsJWTAuth</code></a>).</li>
 <li><code>RowScope.by_caller(Invoice, "account_id")</code>: matches a text column against <code>Caller.id</code>.</li>
 </ul>
-<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">API</span><span class="p">,</span> <span class="n">Caller</span><span class="p">,</span> <span class="n">RowScope</span><span class="p">,</span> <span class="n">crud</span><span class="p">,</span> <span class="n">from_user</span>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">API</span><span class="p">,</span> <span class="n">Caller</span><span class="p">,</span> <span class="n">crud</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.resources</span><span class="w"> </span><span class="kn">import</span> <span class="n">RowScope</span><span class="p">,</span> <span class="n">from_user</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">QuerySet</span>
 
 <span class="n">invoice_scope</span> <span class="o">=</span> <span class="n">RowScope</span><span class="o">.</span><span class="n">by</span><span class="p">(</span><span class="n">Invoice</span><span class="p">,</span> <span class="s2">"tenant_id"</span><span class="p">,</span> <span class="n">from_user</span><span class="p">(</span><span class="s2">"tenant_id"</span><span class="p">))</span>
@@ -922,7 +923,8 @@
 <p>A route with <code>scope=</code> or an ids field runs on the <a href="../kiso/#generated-crud">native lane</a> when the scopes are <code>RowScope.by_claim(...)</code> or <code>RowScope.by_caller(...)</code> on text columns with <code>ClaimsJWTAuth</code>, and every relation it exposes is scoped with <code>all_rows(...)</code>, <code>own_rows(...)</code>, <code>RowScope.by_caller(...)</code>, or <code>RowScope.by_claim(...)</code> (<code>identity_key=caller_id</code> when the resource also sets <code>owner=</code>), the target's key is an <code>int</code>, <code>UUID</code> or <code>str</code>, the read field is a non-nullable <code>set</code> whose only constraint is <code>max_length</code> (at least the relation's <code>max_items</code>), with plain items (no item constraints, enums or literals), the create field is required with a <code>max_length</code> and the update field is <code>... | Unset = UNSET</code>. Rust checks every required <code>RowScope</code> before querying (<code>403</code> on missing or non-string claim), reads the ids of a page with one <code>SELECT</code> on the bridge (a row with more links than <code>max_items</code> is a <code>500</code>: the stored data broke its bound), and on create and update it parses and bounds the set, assigns server <code>scope=</code>/<code>owner=</code>, locks the owner row inside the row scope, checks the targets inside the link scope and replaces the links in the same transaction as the row; the answers (<code>403</code>, <code>404</code>, <code>422</code> <code>unknown_reference</code>, <code>max_length</code>) match the Python lane. A key Rust cannot read (a string longer than the key's <code>max_length</code>, for example) is answered by the Python lane. <code>RowScope.by(...)</code>, a scope callable, a <code>link_queryset</code> override, a model or lifecycle hook, or a <code>Linked</code>/<code>Unlinked</code> handler keeps the route on the Python lane, which accepts the same schemas and also an optional create field and any other rule the schema states.</p>
 <h2 id="security-and-validation">Security and validation<a class="headerlink" href="#security-and-validation" title="Permanent link">&para;</a></h2>
 <p>Set <code>owner="author_id"</code> to assign that column from the authenticated caller on create and constrain update and delete. <code>identity_key</code> extracts the owner value from <code>Caller.user</code>; its default reads <code>.id</code>. <code>assign</code> maps additional server-owned columns to functions of the caller's user object. Use <code>from_user("publication_id")</code> (from <code>hinoki</code>) to declare an attribute (or dotted attribute path such as <code>from_user("org.id")</code>) read from <code>Caller.user</code>; any callable such as <code>operator.attrgetter</code> also works:</p>
-<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">crud</span><span class="p">,</span> <span class="n">from_user</span>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">crud</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.resources</span><span class="w"> </span><span class="kn">import</span> <span class="n">from_user</span>
 
 <span class="n">posts</span> <span class="o">=</span> <span class="n">crud</span><span class="p">(</span>
     <span class="n">Post</span><span class="p">,</span>
@@ -985,7 +987,7 @@ PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.bill
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 16:28:45 UTC">November 26, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/crud.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

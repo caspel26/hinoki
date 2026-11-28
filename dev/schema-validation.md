@@ -12,7 +12,8 @@ answers 422.
 # notes/apps/accounts/schemas.py
 from typing import Annotated
 
-from hinoki import Field, Invalid, Schema, field_check, field_normalize, object_check
+from hinoki import Field, Schema
+from hinoki.schema import Invalid, field_check, field_normalize, object_check
 
 Username = Annotated[str, Field(min_length=3, max_length=32, pattern=r"[a-z0-9_]+")]
 
@@ -81,7 +82,7 @@ normalization.
 ```python
 from typing import Any
 
-from hinoki import before_validate
+from hinoki.schema import before_validate
 
 
 class Profile(Schema):

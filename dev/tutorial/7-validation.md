@@ -10,15 +10,8 @@ checks reject values that are valid but not acceptable.
 # registration.py
 from typing import Annotated
 
-from hinoki import (
-    Field,
-    Invalid,
-    Schema,
-    errors,
-    field_check,
-    field_normalize,
-    object_check,
-)
+from hinoki import Field, Schema, errors
+from hinoki.schema import Invalid, field_check, field_normalize, object_check
 
 
 class Registration(Schema):
@@ -96,7 +89,8 @@ metadata you do not use, discard unknown keys on that `Schema`:
 
 ```python
 # webhooks.py
-from hinoki import Schema, SchemaConfig, SchemaExtra
+from hinoki import Schema
+from hinoki.schema import SchemaConfig, SchemaExtra
 
 
 class Webhook(Schema, config=SchemaConfig(extra=SchemaExtra.IGNORE)):

@@ -6,7 +6,8 @@
 ```python
 from pathlib import Path
 
-from hinoki import Hinoki, Schema, UploadedFile, http
+from hinoki import Hinoki, Schema, http
+from hinoki.http import UploadedFile
 from hinoki.http.response import Response
 from hinoki.storage import FileStorage, FileStorageModule, LocalFileStorage
 
