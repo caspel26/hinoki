@@ -254,5 +254,6 @@ origins and the handshake's security requirement. They are not listed under
 
 ## Not provided
 
-WebSocket over HTTP/2, `permessage-deflate`, `@http.websocket` on a
-`RouteGroup`, and a native (GIL-free) handler lane for WebSockets.
+WebSocket over HTTP/2, `permessage-deflate`, and a native (GIL-free) handler
+lane for WebSockets. (`RouteGroup.websocket(...)` is supported and inherits the
+group's `prefix` and `access`.)
