@@ -293,7 +293,32 @@ Your trial lasts 14 days.
 </body></html>
 ```
 
-`--context FILE` (or `-` for standard input, at most 1 MiB) reads a JSON object that is validated as the context `Schema`; `--part subject|text|html` prints one part; `--format json` prints the three parts as JSON. The preview opens no mailer and sends nothing.
+`--context FILE` (or `-` for standard input, at most 1 MiB) reads a JSON object that is validated as the context `Schema`; `--part subject|text|html` prints one part; `--format json` prints the three parts as JSON; `--locale TAG` selects a locale variant from a multi-locale template. The preview opens no mailer and sends nothing.
+
+## Localized templates
+
+A TOML template or layout file (for `Template.file` / `Template.from_toml` and `Layout.file` / `Layout.from_toml`) can declare multiple locales using `default_locale` and `[locales.<tag>]` tables (up to 32 locales) instead of top-level `subject` / `template` / `text`:
+
+```toml
+description = "Welcome email"
+default_locale = "en"
+
+[locales.en]
+subject = "Welcome, {{ name }}"
+template = "<p>Hello {{ name }}</p>"
+
+[locales.it]
+subject = "Benvenuto, {{ name }}"
+template = "<p>Ciao {{ name }}</p>"
+```
+
+Every locale variant is compiled and verified against the same `Schema` (errors report `name[locale]`). Pass `locale=` to `render(...)` or `message(...)` — Hinoki normalizes `_` to `-`, matches case-insensitively, falls back to the language prefix (e.g. `it-CH` → `it`), and otherwise falls back to `default_locale`:
+
+```python
+msg = WELCOME.message(ctx, to=("ada@example.com",), locale="it-CH")
+```
+
+Preview a specific locale from the CLI with `hinoki mail preview welcome --locale it`.
 
 ## Templates from strings
 
@@ -332,7 +357,7 @@ With metrics on [Kiso](https://hinoki.caspel.dev/dev/kiso.md), a `Template.messa
 ## What templates do not do
 
 - No filters, expressions, includes, macros or multi-level inheritance (single-level `mail.Layout` wrappers are supported).
-- No translation: a template is one language; choose the template or write one per language.
+- No runtime pluralization, date or currency formatting inside templates: format those in Python on the context `Schema`, and use `[locales.<tag>]` in TOML for per-locale copy.
 - No attachment templates; `attachments` and `inline_images` are options on `Message` and `Template.message`.
 - The limits above are fixed and are not settings.
 - Rendering does not send: delivery, retries and the lack of a queue are those of [`mail.asend`](https://hinoki.caspel.dev/dev/email.md).

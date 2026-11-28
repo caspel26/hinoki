@@ -297,8 +297,8 @@
           <h1 id="email-api">Email API<a class="headerlink" href="#email-api" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:16:03 UTC">November 28, 2026</span></span>
-            <span>10 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 23:05:55 UTC">November 28, 2026</span></span>
+            <span>11 min read</span>
           </p>
           
         </header>
@@ -1056,7 +1056,7 @@ raises <code>EmailError</code> of kind <code>closed</code>.</p>
 
 <a href="#hinoki.mail.Mailer.loaded_template" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">loaded_template</span><span class="p">(</span>
-    <span class="n">template</span><span class="p">:</span> <span class="n">TemplateBase</span><span class="p">,</span>
+    <span class="n">template</span><span class="p">:</span> <span class="n">TemplateBase</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">locale</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">core</span><span class="o">.</span><span class="n">MailTemplate</span>
 </code></pre></div>
 
@@ -1417,7 +1417,9 @@ use it (nothing is read here). <code>name</code> defaults to the file's stem.</p
 
 
 <a href="#hinoki.mail.Layout.load" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">load</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">load</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span> <span class="n">locale</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -1617,7 +1619,9 @@ compiled and checked now.</p>
 
 
 <a href="#hinoki.mail.Template.render" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">render</span><span class="p">(</span><span class="n">context</span><span class="p">:</span> <span class="n">C</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RenderedTemplate</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">render</span><span class="p">(</span>
+    <span class="n">context</span><span class="p">:</span> <span class="n">C</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">locale</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RenderedTemplate</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -1643,6 +1647,7 @@ context of the wrong type.</p>
     <span class="n">context</span><span class="p">:</span> <span class="n">C</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">to</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Recipient</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
+    <span class="n">locale</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">**</span><span class="n">options</span><span class="p">:</span> <span class="n">Unpack</span><span class="p">[</span><span class="n">MessageOptions</span><span class="p">],</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Message</span>
 </code></pre></div>
@@ -1681,7 +1686,7 @@ send of the current mailer (outcome <code>template</code>) and raises
     <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">context_type</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">Schema</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">origin</span><span class="p">:</span> <span class="n">MailTemplate</span> <span class="o">|</span> <span class="n">Path</span><span class="p">,</span>
+    <span class="n">origin</span><span class="p">:</span> <span class="n">_CompiledTemplates</span> <span class="o">|</span> <span class="n">Path</span><span class="p">,</span>
     <span class="n">layout</span><span class="p">:</span> <span class="n">Layout</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
@@ -1761,6 +1766,31 @@ false for a file one (each worker's mailer reads it at startup).</p>
 
 </div>
 
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.mail.TemplateBase.locales" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">locales</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#hinoki.mail.TemplateBase.locales" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">locales</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The locale tags of a loaded multi-locale template, or <code>()</code> for
+single-locale or unloaded file templates.</p>
+
+    </div>
+
+</div>
+
 
 
 
@@ -1772,7 +1802,7 @@ false for a file one (each worker's mailer reads it at startup).</p>
 
 
 <a href="#hinoki.mail.TemplateBase.load" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">load</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">core</span><span class="o">.</span><span class="n">MailTemplate</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">load</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">locale</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">core</span><span class="o">.</span><span class="n">MailTemplate</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -1793,7 +1823,7 @@ checked now (synchronously): at most <code>MAX_FILE_BYTES</code> are read.</p>
 
 
 <a href="#hinoki.mail.TemplateBase.compiled" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">compiled</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">core</span><span class="o">.</span><span class="n">MailTemplate</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">compiled</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">locale</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">core</span><span class="o">.</span><span class="n">MailTemplate</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -2174,14 +2204,14 @@ for every request, startup hook and management command); <code>None</code> clear
           </li><li><a href="#hinoki.mail.Template">Template</a>
             <ul><li><a href="#hinoki.mail.Template.file">file</a></li><li><a href="#hinoki.mail.Template.from_toml">from_toml</a></li><li><a href="#hinoki.mail.Template.render">render</a></li><li><a href="#hinoki.mail.Template.message">message</a></li></ul>
           </li><li><a href="#hinoki.mail.TemplateBase">TemplateBase</a>
-            <ul><li><a href="#hinoki.mail.TemplateBase.path">path</a></li><li><a href="#hinoki.mail.TemplateBase.loaded">loaded</a></li><li><a href="#hinoki.mail.TemplateBase.load">load</a></li><li><a href="#hinoki.mail.TemplateBase.compiled">compiled</a></li></ul>
+            <ul><li><a href="#hinoki.mail.TemplateBase.path">path</a></li><li><a href="#hinoki.mail.TemplateBase.loaded">loaded</a></li><li><a href="#hinoki.mail.TemplateBase.locales">locales</a></li><li><a href="#hinoki.mail.TemplateBase.load">load</a></li><li><a href="#hinoki.mail.TemplateBase.compiled">compiled</a></li></ul>
           </li><li><a href="#hinoki.mail.TemplateError">TemplateError</a></li><li><a href="#hinoki.mail.TemplateReason">TemplateReason</a></li><li><a href="#hinoki.mail.TemplateProblem">TemplateProblem</a></li><li><a href="#hinoki.mail.RenderedTemplate">RenderedTemplate</a></li><li><a href="#hinoki.mail.Context">Context</a></li><li><a href="#hinoki.mail.Value">Value</a></li><li><a href="#hinoki.mail.send">send</a></li><li><a href="#hinoki.mail.asend">asend</a></li><li><a href="#hinoki.mail.use">use</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:16:03 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 23:05:55 UTC">November 28, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/email.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

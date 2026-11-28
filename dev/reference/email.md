@@ -22,7 +22,7 @@
 
 - `hinoki.mail.Template(...)`: An email template: a subject, an HTML body and optionally a text body, written in the small template language of ``docs/email-templates.md``. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.Template)
 
-- `hinoki.mail.TemplateBase(*, name: 'str', description: 'str | None', context_type: 'type[Schema] | None', origin: 'core.MailTemplate | Path', layout: 'Layout | None' = None) -> 'None'`: What every template is, whatever its context type: the name registries key on, a description, the file it is read from (if any) and the context ``Schema`` (if…. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.TemplateBase)
+- `hinoki.mail.TemplateBase(*, name: 'str', description: 'str | None', context_type: 'type[Schema] | None', origin: '_CompiledTemplates | Path', layout: 'Layout | None' = None) -> 'None'`: What every template is, whatever its context type: the name registries key on, a description, the file it is read from (if any) and the context ``Schema`` (if…. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.TemplateBase)
 
 - `hinoki.mail.TemplateError(*, template: 'str', problems: 'Sequence[TemplateProblem]', truncated: 'bool' = False) -> 'None'`: A template is invalid or cannot be rendered. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.TemplateError)
 

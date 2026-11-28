@@ -502,7 +502,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 23, 2026 19:06:38 UTC">November 23, 2026</span></span>
-            <span>45 min read</span>
+            <span>46 min read</span>
           </p>
           
         </header>
@@ -572,7 +572,16 @@ routes: list[Includable] = [health, Mount(&quot;/billing&quot;, billing_routes)]
 <blockquote>
 <p><code>python/hinoki/runtime/pipeline.py</code>, <code>docs/model-schemas.md</code>, <code>docs/endpoints.md</code></p>
 </blockquote>
-<p>Handlers annotated with a <code>Schema</code> return type no longer implicitly convert a returned <code>Model</code> via <code>from_model()</code>; returning a <code>Model</code> now fails the response contract check with <code>500 internal_error</code> (<code>ResponseContractError</code>, rolling back <code>atomic=True</code> transactions before the HTTP response). Convert explicitly with <code>Out.from_model(row)</code> or an ORM projection (<code>QuerySet.aproject</code>, <code>apaginate_as</code>, generated CRUD).</p></section><section class="cl__sec" data-kind="features"><h3>✨ New Features</h3><h4>🔌 Dedicated MCP prompt and <code>--mcp</code> / <code>--no-mcp</code> flag in <code>hinoki new</code></h4>
+<p>Handlers annotated with a <code>Schema</code> return type no longer implicitly convert a returned <code>Model</code> via <code>from_model()</code>; returning a <code>Model</code> now fails the response contract check with <code>500 internal_error</code> (<code>ResponseContractError</code>, rolling back <code>atomic=True</code> transactions before the HTTP response). Convert explicitly with <code>Out.from_model(row)</code> or an ORM projection (<code>QuerySet.aproject</code>, <code>apaginate_as</code>, generated CRUD).</p></section><section class="cl__sec" data-kind="features"><h3>✨ New Features</h3><h4>🌍 Multi-locale email templates and layouts</h4>
+<blockquote>
+<p><code>python/hinoki/mail.py</code>, <code>python/hinoki/mailcli.py</code>, <code>tests/mailtemplatemoduletest.py</code>, <code>tests/mailclitest.py</code>, <code>docs/email-templates.md</code>, <code>docs/adr/0007-email-templates.md</code>, <code>docs/reference/email.md</code></p>
+</blockquote>
+<ul>
+<li>Added dual-mode TOML parsing (<code>default_locale</code> + <code>[locales.&lt;tag&gt;]</code>, up to <code>MAX_LOCALES = 32</code>) for <code>Template.file</code>, <code>Template.from_toml</code>, <code>Layout.file</code>, and <code>Layout.from_toml</code>, verifying every locale variant against the shared <code>Schema</code> (reporting <code>name[locale]</code> on failure).</li>
+<li>Added <code>locale=</code> to <code>Template.render</code>, <code>Template.message</code>, <code>TemplateBase.load</code>, <code>TemplateBase.compiled</code>, <code>Layout.load</code>, and <code>Mailer.loaded_template</code>, with exact normalized tag, language-prefix, and <code>default_locale</code> fallback resolution.</li>
+<li>Added <code>--locale</code> to <code>hinoki mail preview</code>.</li>
+</ul>
+<h4>🔌 Dedicated MCP prompt and <code>--mcp</code> / <code>--no-mcp</code> flag in <code>hinoki new</code></h4>
 <blockquote>
 <p><code>python/hinoki/cli/new.py</code>, <code>python/hinoki/scaffold.py</code>, <code>tests/scaffoldtest.py</code>, <code>docs/new-project.md</code>, <code>docs/quick-start.md</code>, <code>docs/cli.md</code>, <code>docs/dev-mcp.md</code>, <code>docs/ai-workflow.md</code></p>
 </blockquote>

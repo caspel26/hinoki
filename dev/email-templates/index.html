@@ -501,7 +501,7 @@
           <h1 id="email-templates">Email templates<a class="headerlink" href="#email-templates" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:16:03 UTC">November 28, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 23:05:55 UTC">November 28, 2026</span></span>
             <span>14 min read</span>
           </p>
           
@@ -835,7 +835,24 @@ Your trial lasts 14 days.
 &lt;/ol&gt;
 &lt;/body&gt;&lt;/html&gt;
 </code></pre></div>
-<p><code>--context FILE</code> (or <code>-</code> for standard input, at most 1 MiB) reads a JSON object that is validated as the context <code>Schema</code>; <code>--part subject|text|html</code> prints one part; <code>--format json</code> prints the three parts as JSON. The preview opens no mailer and sends nothing.</p>
+<p><code>--context FILE</code> (or <code>-</code> for standard input, at most 1 MiB) reads a JSON object that is validated as the context <code>Schema</code>; <code>--part subject|text|html</code> prints one part; <code>--format json</code> prints the three parts as JSON; <code>--locale TAG</code> selects a locale variant from a multi-locale template. The preview opens no mailer and sends nothing.</p>
+<h2 id="localized-templates">Localized templates<a class="headerlink" href="#localized-templates" title="Permanent link">&para;</a></h2>
+<p>A TOML template or layout file (for <code>Template.file</code> / <code>Template.from_toml</code> and <code>Layout.file</code> / <code>Layout.from_toml</code>) can declare multiple locales using <code>default_locale</code> and <code>[locales.&lt;tag&gt;]</code> tables (up to 32 locales) instead of top-level <code>subject</code> / <code>template</code> / <code>text</code>:</p>
+<div class="language-toml highlight"><pre><span></span><code><span class="n">description</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"Welcome email"</span>
+<span class="n">default_locale</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"en"</span>
+
+<span class="k">[locales.en]</span>
+<span class="n">subject</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"Welcome, {{ name }}"</span>
+<span class="n">template</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"&lt;p&gt;Hello {{ name }}&lt;/p&gt;"</span>
+
+<span class="k">[locales.it]</span>
+<span class="n">subject</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"Benvenuto, {{ name }}"</span>
+<span class="n">template</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"&lt;p&gt;Ciao {{ name }}&lt;/p&gt;"</span>
+</code></pre></div>
+<p>Every locale variant is compiled and verified against the same <code>Schema</code> (errors report <code>name[locale]</code>). Pass <code>locale=</code> to <code>render(...)</code> or <code>message(...)</code> — Hinoki normalizes <code>_</code> to <code>-</code>, matches case-insensitively, falls back to the language prefix (e.g. <code>it-CH</code> → <code>it</code>), and otherwise falls back to <code>default_locale</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="n">msg</span> <span class="o">=</span> <span class="n">WELCOME</span><span class="o">.</span><span class="n">message</span><span class="p">(</span><span class="n">ctx</span><span class="p">,</span> <span class="n">to</span><span class="o">=</span><span class="p">(</span><span class="s2">"ada@example.com"</span><span class="p">,),</span> <span class="n">locale</span><span class="o">=</span><span class="s2">"it-CH"</span><span class="p">)</span>
+</code></pre></div>
+<p>Preview a specific locale from the CLI with <code>hinoki mail preview welcome --locale it</code>.</p>
 <h2 id="templates-from-strings">Templates from strings<a class="headerlink" href="#templates-from-strings" title="Permanent link">&para;</a></h2>
 <p>Some templates live in a database table, not in a file. <code>examples/mailroom/mailroom/notices.py</code> builds one from strings, without a <code>Schema</code>:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># mailroom/notices.py</span>
@@ -881,7 +898,7 @@ Your trial lasts 14 days.
 <h2 id="what-templates-do-not-do">What templates do not do<a class="headerlink" href="#what-templates-do-not-do" title="Permanent link">&para;</a></h2>
 <ul>
 <li>No filters, expressions, includes, macros or multi-level inheritance (single-level <code>mail.Layout</code> wrappers are supported).</li>
-<li>No translation: a template is one language; choose the template or write one per language.</li>
+<li>No runtime pluralization, date or currency formatting inside templates: format those in Python on the context <code>Schema</code>, and use <code>[locales.&lt;tag&gt;]</code> in TOML for per-locale copy.</li>
 <li>No attachment templates; <code>attachments</code> and <code>inline_images</code> are options on <code>Message</code> and <code>Template.message</code>.</li>
 <li>The limits above are fixed and are not settings.</li>
 <li>Rendering does not send: delivery, retries and the lack of a queue are those of <a href="../email/"><code>mail.asend</code></a>.</li>
@@ -908,13 +925,13 @@ Your trial lasts 14 days.
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#a-template-file">A template file</a></li><li><a href="#register-and-send">Register and send</a></li><li><a href="#the-language">The language</a></li><li><a href="#shared-layouts">Shared layouts</a></li><li><a href="#text-from-html">Text from HTML</a></li><li><a href="#checked-at-startup">Checked at startup</a></li><li><a href="#preview">Preview</a></li><li><a href="#templates-from-strings">Templates from strings</a></li><li><a href="#errors">Errors</a></li><li><a href="#what-templates-do-not-do">What templates do not do</a></li></ul>
+            <ul><li><a href="#a-template-file">A template file</a></li><li><a href="#register-and-send">Register and send</a></li><li><a href="#the-language">The language</a></li><li><a href="#shared-layouts">Shared layouts</a></li><li><a href="#text-from-html">Text from HTML</a></li><li><a href="#checked-at-startup">Checked at startup</a></li><li><a href="#preview">Preview</a></li><li><a href="#localized-templates">Localized templates</a></li><li><a href="#templates-from-strings">Templates from strings</a></li><li><a href="#errors">Errors</a></li><li><a href="#what-templates-do-not-do">What templates do not do</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:16:03 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 23:05:55 UTC">November 28, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/email-templates.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
