@@ -501,8 +501,8 @@
           <h1 id="add-an-admin">Add an admin<a class="headerlink" href="#add-an-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 19:01:44 UTC">November 28, 2026</span></span>
-            <span>9 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 23:19:23 UTC">November 28, 2026</span></span>
+            <span>10 min read</span>
           </p>
           
         </header>
@@ -761,6 +761,45 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
 </tr>
 </tbody>
 </table>
+<h3 id="theme-tokens-and-wcag-contrast">Theme tokens and WCAG contrast<a class="headerlink" href="#theme-tokens-and-wcag-contrast" title="Permanent link">&para;</a></h3>
+<p>Built-in and custom <code>Theme</code> objects emit <code>--hn-*</code> CSS custom properties from their <code>light</code>, <code>dark</code>, and <code>fixed</code> mappings (see <a href="../admin-customize/">Customize the admin</a>). Alongside the required <code>COLOR_TOKENS</code> and <code>FIXED_TOKENS</code>, the stylesheet reads these optional tokens with built-in fallbacks:</p>
+<table>
+<thead>
+<tr>
+<th>Token</th>
+<th>Role</th>
+<th>Fallback</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--hn-check</code></td>
+<td>Checkbox and radio <code>accent-color</code></td>
+<td><code>var(--hn-accent)</code></td>
+</tr>
+<tr>
+<td><code>--hn-font-data</code></td>
+<td>Monospace font for data cells, counts, badges, and search inputs</td>
+<td>inherited <code>--hn-font</code></td>
+</tr>
+<tr>
+<td><code>--hn-drawer-shadow</code></td>
+<td>Edit drawer elevation shadow</td>
+<td><code>-8px 0 24px -12px rgba(0,0,0,.12)</code></td>
+</tr>
+<tr>
+<td><code>--hn-login-shadow</code></td>
+<td>Sign-in card elevation shadow</td>
+<td><code>inset 0 0 0 1px rgb(255 255 255 / .04), 0 16px 36px -16px rgb(0 0 0 / .22)</code></td>
+</tr>
+<tr>
+<td><code>--hn-topbar-h</code></td>
+<td>Sticky top offset for <code>.hn-drawer</code></td>
+<td><code>4.2rem</code> (<code>3.1rem</code> in <code>topbar</code> layout)</td>
+</tr>
+</tbody>
+</table>
+<p>When defining a custom <code>Theme</code>, keep text pairs (<code>text</code> and <code>muted</code> on <code>bg</code>/<code>surface</code>, <code>accent-ink</code> on <code>accent</code>, <code>danger-on</code> on <code>danger</code>) at <strong>4.5:1</strong> or higher (WCAG AA) and non-text UI boundaries (<code>line-strong</code>, <code>focus</code>, and <code>check</code> on <code>surface</code>) at <strong>3.0:1</strong> or higher (WCAG 1.4.11). Set <code>check</code> explicitly whenever <code>accent</code> is a light hue such as yellow on a light surface.</p>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../admin-customize/">Customize the admin</a></li>
@@ -792,13 +831,15 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
           
             <ul><li><a href="#create-the-admins-tables">Create the admin's tables</a></li><li><a href="#set-the-signing-secret">Set the signing secret</a></li><li><a href="#who-may-sign-in">Who may sign in</a></li><li><a href="#the-sign-in-page">The sign-in page</a>
             <ul><li><a href="#the-logo">The logo</a></li><li><a href="#sessions-and-cookies">Sessions and cookies</a></li></ul>
-          </li><li><a href="#manage-users">Manage users</a></li><li><a href="#limit-sign-in-attempts">Limit sign-in attempts</a></li><li><a href="#serve-it-under-another-path">Serve it under another path</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#manage-users">Manage users</a></li><li><a href="#limit-sign-in-attempts">Limit sign-in attempts</a></li><li><a href="#serve-it-under-another-path">Serve it under another path</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a>
+            <ul><li><a href="#theme-tokens-and-wcag-contrast">Theme tokens and WCAG contrast</a></li></ul>
+          </li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 19:01:44 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 23:19:23 UTC">November 28, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

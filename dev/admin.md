@@ -167,6 +167,20 @@ The `Mount` prefix decides where the admin lives; links, assets and the cookie p
 | One address racing many sign-ins at the same instant | `429` rather than an uncounted attempt |
 | A form posting a many-to-many key that is unknown, outside the user's view or too long | The form is shown again with one generic message and nothing is saved ([details](https://hinoki.caspel.dev/dev/admin-customize.md#many-to-many-fields)) |
 
+### Theme tokens and WCAG contrast
+
+Built-in and custom `Theme` objects emit `--hn-*` CSS custom properties from their `light`, `dark`, and `fixed` mappings (see [Customize the admin](https://hinoki.caspel.dev/dev/admin-customize.md)). Alongside the required `COLOR_TOKENS` and `FIXED_TOKENS`, the stylesheet reads these optional tokens with built-in fallbacks:
+
+| Token | Role | Fallback |
+| --- | --- | --- |
+| `--hn-check` | Checkbox and radio `accent-color` | `var(--hn-accent)` |
+| `--hn-font-data` | Monospace font for data cells, counts, badges, and search inputs | inherited `--hn-font` |
+| `--hn-drawer-shadow` | Edit drawer elevation shadow | `-8px 0 24px -12px rgba(0,0,0,.12)` |
+| `--hn-login-shadow` | Sign-in card elevation shadow | `inset 0 0 0 1px rgb(255 255 255 / .04), 0 16px 36px -16px rgb(0 0 0 / .22)` |
+| `--hn-topbar-h` | Sticky top offset for `.hn-drawer` | `4.2rem` (`3.1rem` in `topbar` layout) |
+
+When defining a custom `Theme`, keep text pairs (`text` and `muted` on `bg`/`surface`, `accent-ink` on `accent`, `danger-on` on `danger`) at **4.5:1** or higher (WCAG AA) and non-text UI boundaries (`line-strong`, `focus`, and `check` on `surface`) at **3.0:1** or higher (WCAG 1.4.11). Set `check` explicitly whenever `accent` is a light hue such as yellow on a light surface.
+
 ## See also
 
 * [Customize the admin](https://hinoki.caspel.dev/dev/admin-customize.md)
