@@ -10,10 +10,8 @@ from typing import ClassVar
 import parity_data
 
 from hinoki import Access, Caller, Hinoki, Schema, db, http, settings
-from hinoki.auth import Credentials
 from hinoki.crypto import JWTAuth, JWTKey
 from hinoki.db import DatabaseModule
-from hinoki.errors import Unauthorized
 from hinoki.orm import (
     ManyToMany,
     Model,
@@ -151,28 +149,11 @@ class BenchSettings(settings.AppSettings, prefix="BENCH_"):
     database: settings.DatabaseSettings
 
 
-def cookie(header: str, name: str) -> str | None:
-    for part in header.split(";"):
-        key, _, value = part.strip().partition("=")
-        if key == name:
-            return value
-    return None
-
-
 class CookieTokens(JWTAuth[UserOut]):
-    """The token of the ``access_token`` cookie (Hinoki's ``JWTAuth`` reads a
-    bearer header, so this provider reads the cookie and reuses its verifier)."""
+    """The token of the ``access_token`` cookie."""
 
     keys = (JWTKey(None, parity_data.ALGORITHM, parity_data.SECRET),)
-
-    async def authenticate(self, credentials: Credentials) -> Caller[UserOut] | None:
-        token = cookie(credentials.headers.get("cookie", ""), parity_data.COOKIE)
-        if token is None:
-            return None
-        caller = await self.resolve_token(token)
-        if caller is None:
-            raise Unauthorized("Invalid credentials.")
-        return caller
+    cookie = parity_data.COOKIE
 
     async def resolve_claims(self, claims: dict[str, object]) -> Caller[UserOut] | None:
         subject = claims.get("sub")
