@@ -1,131 +1,74 @@
 """Hinoki: a typed Python API framework with a native Rust core."""
 
-from hinoki import errors, http, rules, settings
-from hinoki.access import Access
-from hinoki.api import API
-from hinoki.app import Hinoki
-from hinoki.auth import (
-    APIKeyAuth,
-    BaseAuth,
-    BearerAuth,
-    Caller,
-    HeaderAuth,
-    Permission,
-)
-from hinoki.computed import computed_field
+from __future__ import annotations
+
+import importlib
+from typing import TYPE_CHECKING
+
 from hinoki.core import core_version
-from hinoki.derive import derive
-from hinoki.fields import Email, Secret, Slug, Url
-from hinoki.http.request import Request
-from hinoki.http.response import Response, set_cookie
-from hinoki.modules import Module, ModuleContext, Resource
-from hinoki.parsers import (
-    BytesParser,
-    FormParser,
-    JSONParser,
-    MultiPartParser,
-    Parser,
-    TextParser,
-    UploadedFile,
-    XMLParser,
-)
-from hinoki.ratelimit import RateLimit, RateLimitContext, RateLimitPolicy
-from hinoki.renderers import HTMLRenderer, JSONRenderer, Renderer, XMLRenderer
-from hinoki.resources import (
-    Crud,
-    CrudAccess,
-    RowScope,
-    all_rows,
-    crud,
-    from_user,
-    own_rows,
-)
-from hinoki.routing import Includable, Mount, Route, RouteGroup
-from hinoki.runtime.config import RuntimeConfig
-from hinoki.schema import (
-    UNSET,
-    Field,
-    Invalid,
-    Schema,
-    SchemaConfig,
-    SchemaExtra,
-    Unset,
-    before_validate,
-    field_check,
-    field_normalize,
-    object_check,
-)
-from hinoki.sources import XML, Form, Query
+
+if TYPE_CHECKING:
+    from hinoki import errors, http, rules, settings
+    from hinoki.api import API
+    from hinoki.app import Hinoki
+    from hinoki.auth import Access, Caller
+    from hinoki.resources import crud
+    from hinoki.routing import Includable, Mount, RouteGroup
+    from hinoki.schema import UNSET, Field, Schema, Unset
 
 __version__ = core_version()
-
 
 __all__ = [
     "API",
     "UNSET",
-    "XML",
-    "APIKeyAuth",
     "Access",
-    "BaseAuth",
-    "BearerAuth",
-    "BytesParser",
     "Caller",
-    "Crud",
-    "CrudAccess",
-    "Email",
     "Field",
-    "Form",
-    "FormParser",
-    "HTMLRenderer",
-    "HeaderAuth",
     "Hinoki",
     "Includable",
-    "Invalid",
-    "JSONParser",
-    "JSONRenderer",
-    "Module",
-    "ModuleContext",
     "Mount",
-    "MultiPartParser",
-    "Parser",
-    "Permission",
-    "Query",
-    "RateLimit",
-    "RateLimitContext",
-    "RateLimitPolicy",
-    "Renderer",
-    "Request",
-    "Resource",
-    "Response",
-    "Route",
     "RouteGroup",
-    "RowScope",
-    "RuntimeConfig",
     "Schema",
-    "SchemaConfig",
-    "SchemaExtra",
-    "Secret",
-    "Slug",
-    "TextParser",
     "Unset",
-    "UploadedFile",
-    "Url",
-    "XMLParser",
-    "XMLRenderer",
     "__version__",
-    "all_rows",
-    "before_validate",
-    "computed_field",
     "crud",
-    "derive",
     "errors",
-    "field_check",
-    "field_normalize",
-    "from_user",
     "http",
-    "object_check",
-    "own_rows",
     "rules",
-    "set_cookie",
     "settings",
 ]
+
+_EXPORTS: dict[str, tuple[str, str | None]] = {
+    "API": ("hinoki.api", "API"),
+    "UNSET": ("hinoki.schema", "UNSET"),
+    "Access": ("hinoki.auth", "Access"),
+    "Caller": ("hinoki.auth", "Caller"),
+    "Field": ("hinoki.schema", "Field"),
+    "Hinoki": ("hinoki.app", "Hinoki"),
+    "Includable": ("hinoki.routing", "Includable"),
+    "Mount": ("hinoki.routing", "Mount"),
+    "RouteGroup": ("hinoki.routing", "RouteGroup"),
+    "Schema": ("hinoki.schema", "Schema"),
+    "Unset": ("hinoki.schema", "Unset"),
+    "crud": ("hinoki.resources", "crud"),
+    "errors": ("hinoki.errors", None),
+    "http": ("hinoki.http", None),
+    "rules": ("hinoki.rules", None),
+    "settings": ("hinoki.settings", None),
+}
+
+
+if not TYPE_CHECKING:
+
+    def __getattr__(name: str) -> object:
+        target = _EXPORTS.get(name)
+        if target is None:
+            raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+        module_name, attr_name = target
+        module = importlib.import_module(module_name)
+        value = module if attr_name is None else getattr(module, attr_name)
+        globals()[name] = value
+        return value
+
+    def __dir__() -> list[str]:
+        return sorted({*globals(), *__all__})

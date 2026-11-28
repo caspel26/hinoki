@@ -10,6 +10,8 @@ from hinoki.errors import RegistrationError
 from hinoki.routing import ROUTE_ATTR, Route, route_of
 from hinoki.websocket import WS_ATTR, WebSocketRoute, websocket_of
 
+__all__ = ["API"]
+
 
 class API:
     """Base class for a resource: several methods, standard or custom.

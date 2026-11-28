@@ -14,6 +14,8 @@ from hinoki.api import API
 from hinoki.errors import ModuleGraphError
 from hinoki.runtime.tasks import ManagedTasks
 
+__all__ = ["Module", "ModuleContext", "Resource"]
+
 T = TypeVar("T")
 
 

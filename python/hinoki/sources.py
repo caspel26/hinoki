@@ -8,6 +8,8 @@ scalar types first (``"2"`` for an ``int``); the ``Schema`` itself stays strict.
 import dataclasses
 from typing import Annotated, TypeVar
 
+__all__ = ["XML", "Form", "Query"]
+
 S = TypeVar("S")
 
 

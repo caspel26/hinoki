@@ -17,21 +17,27 @@ from hinoki.http.middleware import Middleware, MiddlewareRequest, Next
 from hinoki.http.request import Request
 from hinoki.http.response import Response, set_cookie
 from hinoki.http.stream import Event, EventStream, File, Stream
+from hinoki.parsers import UploadedFile
 from hinoki.routing import delete, get, patch, post, put, query
+from hinoki.sources import XML, Form, Query
 from hinoki.websocket import CloseCode, WebSocket, WebSocketClosed, websocket
 
 __all__ = [
+    "XML",
     "CloseCode",
     "Cors",
     "Event",
     "EventStream",
     "File",
+    "Form",
     "Middleware",
     "MiddlewareRequest",
     "Next",
+    "Query",
     "Request",
     "Response",
     "Stream",
+    "UploadedFile",
     "WebSocket",
     "WebSocketClosed",
     "delete",

@@ -19,15 +19,28 @@ from typing import TYPE_CHECKING, Any, ParamSpec, Protocol, TypedDict, TypeVar, 
 from hinoki.access import Access
 from hinoki.errors import APIError, TooManyRequests
 from hinoki.fields import UNSET, Unset
-from hinoki.http.cors import Cors
-from hinoki.http.middleware import Middleware, check_middleware
 from hinoki.pagination import Pagination
 from hinoki.parsers import DEFAULT_PARSERS, Parser, check_parsers
 from hinoki.renderers import DEFAULT_RENDERERS, Renderer, check_renderers
 
 if TYPE_CHECKING:
     from hinoki.api import API
+    from hinoki.http.cors import Cors
+    from hinoki.http.middleware import Middleware
     from hinoki.ratelimit import RateLimitPolicy
+
+__all__ = [
+    "Includable",
+    "Mount",
+    "Route",
+    "RouteGroup",
+    "delete",
+    "get",
+    "patch",
+    "post",
+    "put",
+    "query",
+]
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -142,7 +155,7 @@ class RouteDeclaration:
             errors=check_errors(rate_limited(options)),
             validate_response=options.validate_response,
             rate_limit=options.rate_limit,
-            middleware=check_middleware(options.middleware),
+            middleware=_check_middleware(options.middleware),
             cors=check_cors(options.cors),
             include_in_schema=check_flag(
                 "include_in_schema", options.include_in_schema
@@ -192,8 +205,22 @@ def check_operation_id(operation_id: str | None) -> str | None:
     return operation_id
 
 
+def _check_middleware(middleware: Sequence[Middleware]) -> tuple[Middleware, ...]:
+    if not middleware:
+        return ()
+    # Local import avoids circular dependency with hinoki.http.__init__.
+    from hinoki.http.middleware import check_middleware  # noqa: PLC0415
+
+    return check_middleware(middleware)
+
+
 def check_cors(cors: Cors | None) -> Cors | None:
-    if cors is not None and not isinstance(cors, Cors):
+    if cors is None:
+        return None
+    # Local import avoids circular dependency with hinoki.http.__init__.
+    from hinoki.http.cors import Cors  # noqa: PLC0415
+
+    if not isinstance(cors, Cors):
         raise ValueError(f"cors=... takes an http.Cors, got {cors!r}")
     return cors
 

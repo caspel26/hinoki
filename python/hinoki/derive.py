@@ -6,11 +6,15 @@ import weakref
 from collections.abc import Callable
 from functools import cached_property
 from types import CellType, FunctionType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hinoki.errors import RegistrationError
 from hinoki.orm import Model
-from hinoki.schema import Schema
+
+if TYPE_CHECKING:
+    from hinoki.schema.base import Schema
+
+__all__ = ["derive"]
 
 Derivation = tuple[
     type, tuple[str, ...] | None, tuple[str, ...], bool | tuple[str, ...]
@@ -42,6 +46,9 @@ def derive[S: Schema](
 
 def ensure_derivable(cls: object) -> None:
     """Refuse a non-Schema target and a class that ``@derive`` already built."""
+    # Local import avoids circular dependency with hinoki.schema.__init__.
+    from hinoki.schema.base import Schema  # noqa: PLC0415
+
     name = getattr(cls, "__name__", repr(cls))
     if not (isinstance(cls, type) and issubclass(cls, Schema)):
         raise RegistrationError(f"{name}: @derive needs a Schema subclass")

@@ -11,6 +11,8 @@ from typing import Any, overload
 from hinoki.errors import RegistrationError
 from hinoki.fieldtypes import FieldType, parse_annotation
 
+__all__ = ["computed_field"]
+
 COMPUTED_MARK = "__hinoki_computed_field__"
 COMPUTED_TABLE = "__hinoki_computed__"
 """The class attribute Rust reads: ``((name, wire_name), ...)``."""

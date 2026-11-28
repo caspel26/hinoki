@@ -66,6 +66,17 @@ from hinoki.websocket import WebSocketRoute, websocket_of
 if typing.TYPE_CHECKING:
     from hinoki.runtime.rowplan import RowWireSelection
 
+__all__ = [
+    "Crud",
+    "CrudAccess",
+    "CrudDeclaration",
+    "RowScope",
+    "all_rows",
+    "crud",
+    "from_user",
+    "own_rows",
+]
+
 ITEM = "/{item_id}"
 GENERATED = "hinoki_generated"
 ACTIONS = ("list", "retrieve", "create", "update", "delete")
