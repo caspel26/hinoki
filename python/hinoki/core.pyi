@@ -402,7 +402,16 @@ class _JWTVerifier:
     def verify_claims(
         self, token: str, rules: tuple[int, int, str | None, str | None, bool]
     ) -> dict[str, Any]: ...
+    def verify_claims_now(
+        self,
+        token: str,
+        leeway: int,
+        issuer: str | None,
+        audience: str | None,
+        require_exp: bool,
+    ) -> dict[str, Any]: ...
 
+def extract_cookie(header: str, name: str) -> str | None: ...
 def decode_json(raw: bytes) -> Any: ...
 
 class JsonDecodeError(ValueError): ...

@@ -617,6 +617,7 @@ def auth_snapshot(access: Any) -> tuple[object, ...]:
     auth = access.auth
     return (
         auth.header,
+        auth.cookie,
         tuple(key.spec() for key in auth.keys),
         auth.issuer,
         auth.audience,
@@ -642,6 +643,7 @@ def native_claims_auth(
         auth.scope_claim,
         sorted(access.permissions),
         list(extra_claims),
+        cookie=auth.cookie,
     )
 
 
