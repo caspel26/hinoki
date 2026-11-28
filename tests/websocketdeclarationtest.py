@@ -6,7 +6,8 @@ from typing import Annotated, Any, Optional
 
 import pytest
 
-from hinoki import Caller, Hinoki, Mount, Schema, http
+from hinoki import Access, Caller, Hinoki, Mount, RouteGroup, Schema, http
+from hinoki.auth import BaseAuth
 from hinoki.errors import RegistrationError
 from hinoki.fields import Field
 
@@ -161,3 +162,66 @@ def test_a_plain_annotated_websocket_parameter_still_registers() -> None:
         return None
 
     Hinoki().include(http.websocket("/ws/{room}")(handler))
+
+
+def test_routegroup_websocket_prefix_mount_access_and_conflicts() -> None:
+    class StubAuth(BaseAuth[str]):
+        async def authenticate(self, credentials: object) -> Caller[str] | None:
+            return Caller(id="ada", user="ada")
+
+    policy = Access(auth=StubAuth())
+    group = RouteGroup("/chat", access=policy)
+
+    @group.websocket("/rooms/{room}")
+    async def room_ws(socket: http.WebSocket, room: str, caller: Caller[str]) -> None:
+        return None
+
+    @group.websocket("/public", access=None)
+    async def public_ws(socket: http.WebSocket) -> None:
+        return None
+
+    @group.get("/health")
+    def health() -> dict[str, bool]:
+        return {"ok": True}
+
+    app = Hinoki(include=[Mount("/v1", group)])
+    room_match = app.lookup_websocket("/v1/chat/rooms/general")
+    assert room_match is not None
+    assert room_match[0].access is policy
+    assert room_match[1] == {"room": "general"}
+
+    public_match = app.lookup_websocket("/v1/chat/public")
+    assert public_match is not None
+    assert public_match[0].access is None
+    assert public_match[0].access_explicit is True
+
+    # Mutating the group after inclusion is rejected.
+    with pytest.raises(RuntimeError, match="cannot change after it is included"):
+
+        @group.websocket("/late")
+        async def late_ws(socket: http.WebSocket) -> None:
+            return None
+
+    # A WebSocket-only RouteGroup is valid.
+    ws_only = RouteGroup("/live")
+
+    @ws_only.websocket("/")
+    async def root_ws(socket: http.WebSocket) -> None:
+        return None
+
+    ws_app = Hinoki(include=[Mount("/api", ws_only)])
+    assert ws_app.lookup_websocket("/api/live") is not None
+
+    # Collision with an HTTP GET route on the same path is still refused.
+    conflict = RouteGroup("/dup")
+
+    @conflict.get("/stream")
+    def dup_get() -> dict[str, bool]:
+        return {"ok": True}
+
+    @conflict.websocket("/stream")
+    async def dup_ws(socket: http.WebSocket) -> None:
+        return None
+
+    with pytest.raises(RegistrationError):
+        Hinoki(include=[conflict])

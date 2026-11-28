@@ -530,6 +530,37 @@ async def test_memory_store_forgets_revoked_sessions_and_frees_capacity() -> Non
     assert list(store._revoked) == ["b" * 64, "c" * 64]
 
 
+async def test_session_csrf_secret_rotation_verifies_old_and_signs_new() -> None:
+    old_secret = "o" * 40
+    new_secret = "n" * 40
+    store = MemorySessionStore()
+
+    old_session = Session(store, SessionSettings(csrf_secret=old_secret))
+    await old_session.rotate()
+    old_token = old_session.csrf_token()
+
+    rotated_settings = SessionSettings(
+        csrf_secret=(Secret(new_secret), Secret(old_secret))
+    )
+    rotated = Session(store, rotated_settings, token=old_session.token)
+    assert rotated.verify_csrf(old_token)
+    new_token = rotated.csrf_token()
+    assert new_token != old_token
+    assert rotated.verify_csrf(new_token)
+    assert not old_session.verify_csrf(new_token)
+
+    retired = Session(
+        store, SessionSettings(csrf_secret=new_secret), token=old_session.token
+    )
+    assert retired.verify_csrf(new_token)
+    assert not retired.verify_csrf(old_token)
+
+    with pytest.raises(ValueError, match="32-byte CSRF secret"):
+        SessionSettings(csrf_secret=())
+    with pytest.raises(ValueError, match="32-byte CSRF secret"):
+        SessionSettings(csrf_secret=(Secret(new_secret), Secret("short")))
+
+
 async def test_memory_store_prunes_idle_sessions_and_expired_revocations() -> None:
     store = MemorySessionStore(max_sessions=1)
     now = datetime.now(UTC)

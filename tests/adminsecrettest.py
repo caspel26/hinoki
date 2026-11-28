@@ -1,11 +1,15 @@
 """The admin signs its forms with ``admin.secret`` unless it is given its own."""
 
+from pathlib import Path
+
 import pytest
 
 from hinoki import Access, Hinoki, errors
 from hinoki.admin import Admin
+from hinoki.admin.csrf import Csrf
 from hinoki.auth import BaseAuth
-from hinoki.settings import AdminSettings, AppSettings, Secret
+from hinoki.http.request import Request
+from hinoki.settings import AdminSettings, AppSettings, Secret, SettingsError
 
 LONG = "s" * 40
 
@@ -72,3 +76,77 @@ def test_an_unbound_admin_refuses_to_issue_tokens() -> None:
 def test_the_app_secret_is_at_least_32_bytes() -> None:
     with pytest.raises(ValueError, match="at least 32 bytes"):
         AdminSettings(secret=Secret("short"))
+
+
+def test_admin_secret_rotation_signs_with_first_and_verifies_all() -> None:
+    old_key = "o" * 40
+    new_key = "n" * 40
+    old_csrf = Csrf(old_key)
+    old_token = old_csrf.mint("ada")
+
+    rotated = Admin(
+        access=Access(auth=Nobody()),
+        secret=(Secret(new_key), Secret(old_key)),
+    )
+    assert rotated.csrf.genuine(old_token, "ada")
+    fresh = rotated.csrf.mint("ada")
+    assert rotated.csrf.genuine(fresh, "ada")
+    assert not old_csrf.genuine(fresh, "ada")
+
+    # issue() rotates a cookie minted with a retired key onto the active key.
+    request = Request(
+        method="GET",
+        path="/admin",
+        scheme="https",
+        host="example.com",
+        client=("127.0.0.1", 0),
+        headers={"cookie": f"{rotated.csrf.cookie}={old_token}"},
+        query={},
+        body=b"",
+        path_params={},
+        user=None,
+        request_id="req-1",
+    )
+    reissued, is_new = rotated.csrf.issue(request, "ada")
+    assert is_new is True
+    assert reissued != old_token
+    assert rotated.csrf.genuine(reissued, "ada")
+    assert not old_csrf.genuine(reissued, "ada")
+
+    # Retiring the old key stops accepting tokens signed by it.
+    after_retire = Csrf(new_key)
+    assert after_retire.genuine(reissued, "ada")
+    assert not after_retire.genuine(old_token, "ada")
+
+
+def test_admin_settings_secret_ring_from_env_redacts_and_validates() -> None:
+    old_key = "o" * 40
+    new_key = "n" * 40
+    loaded = PrefixedSettings.load(env={"DEMO_ADMIN__SECRET": f"{new_key},{old_key}"})
+    assert isinstance(loaded.admin.secret, tuple)
+    assert len(loaded.admin.secret) == 2
+    assert loaded.describe()["admin"]["secret"] == ["***", "***"]
+    for row in loaded.explain():
+        assert old_key not in row.value
+        assert new_key not in row.value
+
+    admin = site()
+    Hinoki(settings=loaded, include=[admin])
+    assert admin.csrf.genuine(
+        site(secret=old_key).csrf.mint("ada"),
+        "ada",
+    )
+
+
+def test_admin_settings_secret_ring_rejects_empty_short_and_toml(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(ValueError, match="cannot be empty"):
+        AdminSettings(secret=())
+    with pytest.raises(ValueError, match="at least 32 bytes"):
+        AdminSettings(secret=(Secret(LONG), Secret("short")))
+
+    toml_file = tmp_path / "settings.toml"
+    toml_file.write_text(f'[admin]\nsecret = ["{LONG}"]\n', encoding="utf-8")
+    with pytest.raises(SettingsError, match="secrets must come from environment"):
+        PrefixedSettings.load(env={}, toml=toml_file)
