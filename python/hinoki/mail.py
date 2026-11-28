@@ -21,7 +21,14 @@ import re
 import sys
 import tomllib
 from collections import deque
-from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Callable,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -350,7 +357,7 @@ class Mailer:
     ) -> None:
         self.backend = settings.backend
         self._templates = {
-            template.name: (template, template.load())
+            template.name: (template, template._load_compiled())
             for template in checked_templates(templates)
         }
         self._default_sender = settings.default_sender
@@ -433,7 +440,9 @@ class Mailer:
     def attach_metrics(self, metrics: core.MailMetrics) -> bool:
         return self._native.attach_metrics(metrics)
 
-    def loaded_template(self, template: TemplateBase) -> core.MailTemplate:
+    def loaded_template(
+        self, template: TemplateBase, *, locale: str | None = None
+    ) -> core.MailTemplate:
         """The compiled form of a template registered with this mailer (file
         templates were read when it started). ``RuntimeError`` when the template
         is not one of the ones the mailer was built with."""
@@ -443,7 +452,7 @@ class Mailer:
                 f"email template {template.name!r} is not registered: pass it to "
                 "Hinoki(email_templates=[...]) or EmailModule(templates=[...])"
             )
-        return entry[1]
+        return entry[1].select(locale)
 
     def _refuse(self, kind: EmailErrorKind) -> None:
         """Count a message refused before ``send`` as a failed send."""
@@ -546,13 +555,20 @@ def use(mailer: Mailer | None) -> Iterator[Mailer | None]:
 
 MAX_TEMPLATES: Final = 256
 """Most templates one application registers."""
+MAX_LOCALES: Final = 32
+"""Most locale variants one template or layout declares."""
 TEMPLATE_LIMITS: Final[dict[str, int]] = dict(core.template_limits())
 """The fixed limits of the template engine, by name (``max_file_bytes``, ...)."""
 MAX_FILE_BYTES: Final = TEMPLATE_LIMITS["max_file_bytes"]
 MAX_SHAPE_DEPTH: Final = TEMPLATE_LIMITS["max_context_depth"]
 MAX_SHOWN_BYTES: Final = TEMPLATE_LIMITS["max_name_bytes"]
 TOML_KEYS: Final = ("subject", "template", "text", "description")
+TOML_LOCALE_KEYS: Final = ("subject", "template", "text")
+TOML_LOCALIZED_KEYS: Final = ("default_locale", "locales", "description")
 LAYOUT_TOML_KEYS: Final = ("template", "text", "description")
+LAYOUT_TOML_LOCALE_KEYS: Final = ("template", "text")
+LAYOUT_TOML_LOCALIZED_KEYS: Final = ("default_locale", "locales", "description")
+LOCALE_TAG: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,34}$")
 TOML_POSITION: Final = re.compile(r"\(at line (\d+), column (\d+)\)")
 REFUSALS: Final = {
     "secret": "secret",
@@ -724,6 +740,50 @@ class LayoutSource:
     description: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class TemplateDocument:
+    """A parsed template TOML document, either single-locale or multi-locale."""
+
+    default_locale: str | None
+    variants: dict[str, TemplateSource]
+    single: TemplateSource | None
+    description: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class LayoutDocument:
+    """A parsed layout TOML document, either single-locale or multi-locale."""
+
+    default_locale: str | None
+    variants: dict[str, LayoutSource]
+    single: LayoutSource | None
+    description: str | None = None
+
+
+def normalize_locale(tag: str) -> str:
+    """Canonical locale key for matching: lowercase with ``-`` separators."""
+    return tag.replace("_", "-").lower()
+
+
+def resolve_locale[T](
+    mapping: Mapping[str, T], default_value: T, locale: str | None
+) -> T:
+    """Select an entry from ``mapping`` by exact tag, language prefix, or
+    ``default_value``. Raises ``TypeError`` if ``locale`` is not ``str | None``."""
+    if locale is not None and not isinstance(locale, str):
+        raise TypeError("locale must be a string or None")
+    if locale is None or not mapping:
+        return default_value
+    normalized = locale.strip().replace("_", "-").lower()
+    if normalized in mapping:
+        return mapping[normalized]
+    if "-" in normalized:
+        prefix = normalized.split("-", 1)[0]
+        if prefix in mapping:
+            return mapping[prefix]
+    return default_value
+
+
 def toml_position(error: tomllib.TOMLDecodeError) -> tuple[int, int] | None:
     found = TOML_POSITION.search(str(error))
     return None if found is None else (int(found[1]), int(found[2]))
@@ -740,22 +800,87 @@ def toml_text(
     raise template_failure(name, TemplateReason.INVALID_FILE, variable=key)
 
 
-def load_toml_dict(name: str, source: str, keys: tuple[str, ...]) -> dict[str, object]:
+def parse_raw_toml(name: str, source: str) -> dict[str, object]:
     if len(source.encode()) > MAX_FILE_BYTES:
         raise template_failure(name, TemplateReason.TOO_LARGE)
     try:
-        data = tomllib.loads(source)
+        return tomllib.loads(source)
     except tomllib.TOMLDecodeError as error:
         position = toml_position(error)
         raise template_failure(
             name, TemplateReason.INVALID_FILE, position=position
         ) from None
+
+
+def check_toml_keys(
+    name: str, data: Mapping[str, object], keys: tuple[str, ...]
+) -> None:
     for key in data:
         if key not in keys:
             raise template_failure(
                 name, TemplateReason.INVALID_FILE, variable=key[:MAX_SHOWN_BYTES]
             )
+
+
+def load_toml_dict(name: str, source: str, keys: tuple[str, ...]) -> dict[str, object]:
+    data = parse_raw_toml(name, source)
+    check_toml_keys(name, data, keys)
     return data
+
+
+def _validated_locale_tag(
+    name: str, raw_tag: object, seen: Mapping[str, object]
+) -> str:
+    if not isinstance(raw_tag, str) or LOCALE_TAG.match(raw_tag) is None:
+        shown = raw_tag[:MAX_SHOWN_BYTES] if isinstance(raw_tag, str) else "locales"
+        raise template_failure(name, TemplateReason.INVALID_FILE, variable=shown)
+    tag = normalize_locale(raw_tag)
+    if tag in seen:
+        raise template_failure(
+            name, TemplateReason.INVALID_FILE, variable=raw_tag[:MAX_SHOWN_BYTES]
+        )
+    return tag
+
+
+def _validated_default_locale(
+    name: str, raw_default: object, variants: Mapping[str, object]
+) -> str:
+    if not isinstance(raw_default, str) or LOCALE_TAG.match(raw_default) is None:
+        raise template_failure(
+            name, TemplateReason.INVALID_FILE, variable="default_locale"
+        )
+    tag = normalize_locale(raw_default)
+    if tag not in variants:
+        raise template_failure(
+            name, TemplateReason.INVALID_FILE, variable="default_locale"
+        )
+    return tag
+
+
+def _parse_locale_table[T](
+    name: str,
+    data: dict[str, object],
+    entry_keys: tuple[str, ...],
+    build: Callable[[dict[str, object]], T],
+) -> tuple[str, dict[str, T]]:
+    raw_locales = data.get("locales")
+    if (
+        not isinstance(raw_locales, dict)
+        or not raw_locales
+        or len(raw_locales) > MAX_LOCALES
+    ):
+        raise template_failure(name, TemplateReason.INVALID_FILE, variable="locales")
+    variants: dict[str, T] = {}
+    for raw_tag, table in raw_locales.items():
+        tag = _validated_locale_tag(name, raw_tag, variants)
+        if not isinstance(table, dict):
+            raise template_failure(
+                name, TemplateReason.INVALID_FILE, variable=raw_tag[:MAX_SHOWN_BYTES]
+            )
+        check_toml_keys(name, table, entry_keys)
+        variants[tag] = build(table)
+    default_tag = _validated_default_locale(name, data.get("default_locale"), variants)
+    return default_tag, variants
 
 
 def read_bounded_utf8(name: str, path: Path) -> str:
@@ -770,17 +895,53 @@ def read_bounded_utf8(name: str, path: Path) -> str:
         raise template_failure(name, TemplateReason.UNREADABLE) from None
 
 
+def _template_source(
+    name: str, data: dict[str, object], *, include_description: bool
+) -> TemplateSource:
+    description = (
+        toml_text(name, data, "description", required=False)
+        if include_description
+        else None
+    )
+    return TemplateSource(
+        subject=str(toml_text(name, data, "subject", required=True)),
+        html=str(toml_text(name, data, "template", required=True)),
+        text=toml_text(name, data, "text", required=False),
+        description=description,
+    )
+
+
 def parse_toml(name: str, source: str) -> TemplateSource:
     """The parts of a template written as TOML (keys ``subject``, ``template``
     (the html), ``text`` and ``description``). The error of a file that is not
     valid TOML carries its position, not the parser's wording: that can quote
     the content."""
     data = load_toml_dict(name, source, TOML_KEYS)
-    return TemplateSource(
-        subject=str(toml_text(name, data, "subject", required=True)),
-        html=str(toml_text(name, data, "template", required=True)),
-        text=toml_text(name, data, "text", required=False),
-        description=toml_text(name, data, "description", required=False),
+    return _template_source(name, data, include_description=True)
+
+
+def parse_toml_document(name: str, source: str) -> TemplateDocument:
+    """Parse a single-locale or multi-locale template TOML document."""
+    data = parse_raw_toml(name, source)
+    if "locales" in data or "default_locale" in data:
+        check_toml_keys(name, data, TOML_LOCALIZED_KEYS)
+        description = toml_text(name, data, "description", required=False)
+        default_tag, variants = _parse_locale_table(
+            name,
+            data,
+            TOML_LOCALE_KEYS,
+            lambda table: _template_source(name, table, include_description=False),
+        )
+        return TemplateDocument(
+            default_locale=default_tag,
+            variants=variants,
+            single=None,
+            description=description,
+        )
+    check_toml_keys(name, data, TOML_KEYS)
+    single = _template_source(name, data, include_description=True)
+    return TemplateDocument(
+        default_locale=None, variants={}, single=single, description=single.description
     )
 
 
@@ -789,20 +950,66 @@ def read_template_file(name: str, path: Path) -> TemplateSource:
     return parse_toml(name, read_bounded_utf8(name, path))
 
 
+def read_template_document(name: str, path: Path) -> TemplateDocument:
+    """Read and parse a template file (single- or multi-locale)."""
+    return parse_toml_document(name, read_bounded_utf8(name, path))
+
+
+def _layout_source(
+    name: str, data: dict[str, object], *, include_description: bool
+) -> LayoutSource:
+    description = (
+        toml_text(name, data, "description", required=False)
+        if include_description
+        else None
+    )
+    return LayoutSource(
+        html=str(toml_text(name, data, "template", required=True)),
+        text=toml_text(name, data, "text", required=False),
+        description=description,
+    )
+
+
 def parse_layout_toml(name: str, source: str) -> LayoutSource:
     """The parts of a layout written as TOML (keys ``template`` (the html),
     ``text`` and ``description``)."""
     data = load_toml_dict(name, source, LAYOUT_TOML_KEYS)
-    return LayoutSource(
-        html=str(toml_text(name, data, "template", required=True)),
-        text=toml_text(name, data, "text", required=False),
-        description=toml_text(name, data, "description", required=False),
+    return _layout_source(name, data, include_description=True)
+
+
+def parse_layout_document(name: str, source: str) -> LayoutDocument:
+    """Parse a single-locale or multi-locale layout TOML document."""
+    data = parse_raw_toml(name, source)
+    if "locales" in data or "default_locale" in data:
+        check_toml_keys(name, data, LAYOUT_TOML_LOCALIZED_KEYS)
+        description = toml_text(name, data, "description", required=False)
+        default_tag, variants = _parse_locale_table(
+            name,
+            data,
+            LAYOUT_TOML_LOCALE_KEYS,
+            lambda table: _layout_source(name, table, include_description=False),
+        )
+        return LayoutDocument(
+            default_locale=default_tag,
+            variants=variants,
+            single=None,
+            description=description,
+        )
+    check_toml_keys(name, data, LAYOUT_TOML_KEYS)
+    single = _layout_source(name, data, include_description=True)
+    return LayoutDocument(
+        default_locale=None, variants={}, single=single, description=single.description
     )
 
 
 def read_layout_file(name: str, path: Path) -> LayoutSource:
     """Read and parse a layout file: at most ``MAX_FILE_BYTES``, UTF-8."""
     return parse_layout_toml(name, read_bounded_utf8(name, path))
+
+
+def read_layout_document(name: str, path: Path) -> LayoutDocument:
+    """Read and parse a layout file (single- or multi-locale)."""
+    return parse_layout_document(name, read_bounded_utf8(name, path))
 
 
 def nested_node(
@@ -898,6 +1105,44 @@ def refuse_computed_secrets(template: str, root: Schema) -> None:
             pending.extend((item, where) for item in value)
 
 
+@dataclass(frozen=True, slots=True)
+class _CompiledLayout:
+    default: tuple[str, str | None]
+    locales: dict[str, tuple[str, str | None]]
+    default_locale: str | None
+
+    def select(self, locale: str | None) -> tuple[str, str | None]:
+        return resolve_locale(self.locales, self.default, locale)
+
+
+def _compile_layout_document(name: str, doc: LayoutDocument) -> _CompiledLayout:
+    if doc.single is not None:
+        core.validate_mail_layout(name, doc.single.html, doc.single.text)
+        return _CompiledLayout(
+            default=(doc.single.html, doc.single.text),
+            locales={},
+            default_locale=None,
+        )
+    locales: dict[str, tuple[str, str | None]] = {}
+    for tag, part in doc.variants.items():
+        try:
+            core.validate_mail_layout(name, part.html, part.text)
+        except TemplateError as error:
+            raise TemplateError(
+                template=f"{error.template}[{tag}]",
+                problems=error.problems,
+                truncated=error.truncated,
+            ) from None
+        locales[tag] = (part.html, part.text)
+    if doc.default_locale is None:
+        raise ValueError("localized layout must have a default_locale")
+    return _CompiledLayout(
+        default=locales[doc.default_locale],
+        locales=locales,
+        default_locale=doc.default_locale,
+    )
+
+
 class Layout:
     """A reusable wrapper around email templates (e.g. shared header and footer),
     with a ``{% content %}`` marker where the template body is inserted."""
@@ -913,7 +1158,9 @@ class Layout:
         self._name = name
         self._path: Path | None = None
         self._description: str | None = None
-        self._parts: tuple[str, str | None] | None = (html, text)
+        self._compiled: _CompiledLayout | None = _CompiledLayout(
+            default=(html, text), locales={}, default_locale=None
+        )
 
     @classmethod
     def file(cls, path: str | os.PathLike[str], *, name: str | None = None) -> Layout:
@@ -924,19 +1171,19 @@ class Layout:
         layout._name = name or location.stem
         layout._path = location
         layout._description = None
-        layout._parts = None
+        layout._compiled = None
         return layout
 
     @classmethod
     def from_toml(cls, source: str, *, name: str) -> Layout:
         """A layout from TOML text already in memory, validated now."""
-        parts = parse_layout_toml(name, source)
-        core.validate_mail_layout(name, parts.html, parts.text)
+        doc = parse_layout_document(name, source)
+        compiled = _compile_layout_document(name, doc)
         layout = cls.__new__(cls)
         layout._name = name
         layout._path = None
-        layout._description = parts.description
-        layout._parts = (parts.html, parts.text)
+        layout._description = doc.description
+        layout._compiled = compiled
         return layout
 
     @property
@@ -949,24 +1196,27 @@ class Layout:
 
     @property
     def loaded(self) -> bool:
-        return self._parts is not None
+        return self._compiled is not None
 
     @property
     def description(self) -> str | None:
         return self._description
 
-    def load(self) -> tuple[str, str | None]:
-        """The ``(html, text)`` parts of the layout; a file layout is read,
-        parsed and validated now (synchronously)."""
-        if self._parts is not None:
-            return self._parts
+    def _load_compiled(self) -> _CompiledLayout:
+        if self._compiled is not None:
+            return self._compiled
         if self._path is None:
             raise AssertionError("layout has neither parts nor path")
-        parts = read_layout_file(self._name, self._path)
-        core.validate_mail_layout(self._name, parts.html, parts.text)
+        doc = read_layout_document(self._name, self._path)
+        compiled = _compile_layout_document(self._name, doc)
         if self._description is None:
-            self._description = parts.description
-        return parts.html, parts.text
+            self._description = doc.description
+        return compiled
+
+    def load(self, *, locale: str | None = None) -> tuple[str, str | None]:
+        """The ``(html, text)`` parts of the layout; a file layout is read,
+        parsed and validated now (synchronously)."""
+        return self._load_compiled().select(locale)
 
 
 def compile_template(
@@ -984,12 +1234,52 @@ def compile_template(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _CompiledTemplates:
+    default: core.MailTemplate
+    locales: dict[str, core.MailTemplate]
+    default_locale: str | None
+
+    def select(self, locale: str | None) -> core.MailTemplate:
+        return resolve_locale(self.locales, self.default, locale)
+
+
+def _compile_document(
+    name: str,
+    doc: TemplateDocument,
+    context_type: type[Schema] | None,
+    layout: _CompiledLayout | None,
+) -> _CompiledTemplates:
+    if doc.single is not None:
+        layout_parts = None if layout is None else layout.default
+        compiled = compile_template(name, doc.single, context_type, layout_parts)
+        return _CompiledTemplates(default=compiled, locales={}, default_locale=None)
+    locales: dict[str, core.MailTemplate] = {}
+    for tag, parts in doc.variants.items():
+        layout_parts = None if layout is None else layout.select(tag)
+        try:
+            locales[tag] = compile_template(name, parts, context_type, layout_parts)
+        except TemplateError as error:
+            raise TemplateError(
+                template=f"{error.template}[{tag}]",
+                problems=error.problems,
+                truncated=error.truncated,
+            ) from None
+    if doc.default_locale is None:
+        raise ValueError("localized template must have a default_locale")
+    return _CompiledTemplates(
+        default=locales[doc.default_locale],
+        locales=locales,
+        default_locale=doc.default_locale,
+    )
+
+
 def _check_layout(layout: object) -> None:
     if layout is not None and not isinstance(layout, Layout):
         raise TypeError("layout must be a hinoki.mail.Layout")
 
 
-def _inline_layout_parts(layout: Layout | None) -> tuple[str, str | None] | None:
+def _inline_layout(layout: Layout | None) -> _CompiledLayout | None:
     _check_layout(layout)
     if layout is None:
         return None
@@ -998,7 +1288,7 @@ def _inline_layout_parts(layout: Layout | None) -> tuple[str, str | None] | None
             "an inline Template cannot use a file Layout "
             "(use Template.file or an inline Layout)"
         )
-    return layout.load()
+    return layout._load_compiled()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1033,7 +1323,7 @@ class TemplateBase:
         name: str,
         description: str | None,
         context_type: type[Schema] | None,
-        origin: core.MailTemplate | Path,
+        origin: _CompiledTemplates | Path,
         layout: Layout | None = None,
     ) -> None:
         _check_layout(layout)
@@ -1054,17 +1344,28 @@ class TemplateBase:
         false for a file one (each worker's mailer reads it at startup)."""
         return not isinstance(self._origin, Path)
 
-    def load(self) -> core.MailTemplate:
-        """The compiled template. A file template is read, parsed, compiled and
-        checked now (synchronously): at most ``MAX_FILE_BYTES`` are read."""
+    @property
+    def locales(self) -> tuple[str, ...]:
+        """The locale tags of a loaded multi-locale template, or ``()`` for
+        single-locale or unloaded file templates."""
+        if isinstance(self._origin, Path):
+            return ()
+        return tuple(self._origin.locales)
+
+    def _load_compiled(self) -> _CompiledTemplates:
         origin = self._origin
         if isinstance(origin, Path):
-            parts = read_template_file(self.name, origin)
+            doc = read_template_document(self.name, origin)
             if self.description is None:
-                self.description = parts.description
-            layout_parts = None if self.layout is None else self.layout.load()
-            return compile_template(self.name, parts, self.context_type, layout_parts)
+                self.description = doc.description
+            layout = None if self.layout is None else self.layout._load_compiled()
+            return _compile_document(self.name, doc, self.context_type, layout)
         return origin
+
+    def load(self, *, locale: str | None = None) -> core.MailTemplate:
+        """The compiled template. A file template is read, parsed, compiled and
+        checked now (synchronously): at most ``MAX_FILE_BYTES`` are read."""
+        return self._load_compiled().select(locale)
 
     def context_tree(self, context: object) -> object:
         """What the engine reads of ``context``: a ``Schema`` instance dumped by
@@ -1080,12 +1381,12 @@ class TemplateBase:
             raise TypeError("the context must be a mapping")
         return dict(context)
 
-    def compiled(self) -> core.MailTemplate:
+    def compiled(self, *, locale: str | None = None) -> core.MailTemplate:
         """The compiled template: itself when inline, the one the current
         worker's mailer loaded for a file template."""
         if isinstance(self._origin, Path):
-            return current_mailer().loaded_template(self)
-        return self._origin
+            return current_mailer().loaded_template(self, locale=locale)
+        return self._origin.select(locale)
 
 
 class Template[C](TemplateBase):
@@ -1136,12 +1437,15 @@ class Template[C](TemplateBase):
         layout: Layout | None = None,
     ) -> None:
         parts = TemplateSource(subject, html, text)
-        layout_parts = _inline_layout_parts(layout)
+        layout_compiled = _inline_layout(layout)
+        layout_parts = None if layout_compiled is None else layout_compiled.default
+        compiled = compile_template(name, parts, context, layout_parts)
+        origin = _CompiledTemplates(default=compiled, locales={}, default_locale=None)
         super().__init__(
             name=name,
             description=description,
             context_type=context,
-            origin=compile_template(name, parts, context, layout_parts),
+            origin=origin,
             layout=layout,
         )
 
@@ -1223,25 +1527,25 @@ class Template[C](TemplateBase):
     ) -> object:
         """A template from TOML text already in memory (a database column, say),
         compiled and checked now."""
-        parts = parse_toml(name, source)
-        layout_parts = _inline_layout_parts(layout)
+        doc = parse_toml_document(name, source)
+        layout_compiled = _inline_layout(layout)
         template = cls.__new__(cls)
         TemplateBase.__init__(
             template,
             name=name,
-            description=parts.description,
+            description=doc.description,
             context_type=context,
-            origin=compile_template(name, parts, context, layout_parts),
+            origin=_compile_document(name, doc, context, layout_compiled),
             layout=layout,
         )
         return template
 
-    def render(self, context: C) -> RenderedTemplate:
+    def render(self, context: C, *, locale: str | None = None) -> RenderedTemplate:
         """Render the three parts. A ``Schema`` context is dumped by field name
         (``dump(by_alias=False)``); raises ``TemplateError``, ``TypeError`` for a
         context of the wrong type."""
         tree = self.context_tree(context)
-        subject, text, html = self.compiled().render(tree)
+        subject, text, html = self.compiled(locale=locale).render(tree)
         return RenderedTemplate(subject, text, html)
 
     def message(
@@ -1249,6 +1553,7 @@ class Template[C](TemplateBase):
         context: C,
         *,
         to: tuple[Recipient, ...] = (),
+        locale: str | None = None,
         **options: Unpack[MessageOptions],
     ) -> Message:
         """A ``Message`` of the rendered parts, ready for ``mail.send`` or
@@ -1256,7 +1561,7 @@ class Template[C](TemplateBase):
         send of the current mailer (outcome ``template``) and raises
         ``TemplateError``."""
         try:
-            rendered = self.render(context)
+            rendered = self.render(context, locale=locale)
         except TemplateError:
             mailer = mailer_var.get()
             if mailer is not None:

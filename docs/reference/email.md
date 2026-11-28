@@ -42,7 +42,7 @@ description: API reference for email messages, senders and templates.
 
 ::: hinoki.mail.TemplateBase
     options:
-      members: [path, loaded, load, compiled]
+      members: [path, loaded, locales, load, compiled]
       show_if_no_docstring: true
 
 ::: hinoki.mail.TemplateError

@@ -389,3 +389,63 @@ def test_check_and_preview_with_layout_file(
     layout_path.write_text('template = "<section>missing marker</section>"\n')
     code, out, _ = run(capsys, "mail", "check", "tests.mailclitest:layout_app")
     assert code == 1
+
+
+LOCALIZED_WELCOME = """
+default_locale = "en"
+
+[locales.en]
+subject = "Welcome {{ name }}"
+template = "<p>Hello {{ name }} {{ nick }}</p>"
+
+[locales.it]
+subject = "Benvenuto {{ name }}"
+template = "<p>Ciao {{ name }} {{ nick }}</p>"
+"""
+
+
+def localized_app() -> Hinoki:
+    directory = FILES["directory"]
+    return Hinoki(
+        settings=settings(),
+        email_templates=[
+            mail.Template.file(directory / "welcome.toml", context=Person),
+        ],
+    )
+
+
+def test_preview_locale_and_check_multilocale(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    welcome_path = tmp_path / "welcome.toml"
+    welcome_path.write_text(LOCALIZED_WELCOME)
+    target = "tests.mailclitest:localized_app"
+
+    code, out, _ = run(capsys, "mail", "preview", "welcome", target, "--locale", "it")
+    assert code == 0
+    assert "Subject: Benvenuto Ada" in out
+    assert "<p>Ciao Ada" in out
+
+    code, out, _ = run(
+        capsys,
+        "mail",
+        "preview",
+        "welcome",
+        target,
+        "--locale",
+        "it",
+        "--format",
+        "json",
+    )
+    assert code == 0
+    payload = json.loads(out)
+    assert payload["subject"] == "Benvenuto Ada"
+    assert payload["html"].startswith("<p>Ciao Ada")
+
+    welcome_path.write_text(
+        LOCALIZED_WELCOME.replace("Ciao {{ name }}", "Ciao {{ missing }}")
+    )
+    code, out, _ = run(capsys, "mail", "check", target)
+    assert code == 1
+    assert "welcome[it]" in out
+    assert "unknown variable 'missing'" in out
