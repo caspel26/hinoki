@@ -217,7 +217,6 @@ STUDIO = Theme(
     extra_css=(
         ".hn-avatar{width:2rem;height:2rem;font-size:.75rem}\n"
         ".hn-nav-item{font-weight:500}\n"
-        ".hn-nav-item[aria-current=page]{box-shadow:inset 3px 0 0 var(--hn-accent)}\n"
     ),
 )  # fmt: skip
 PAPER = Theme(
@@ -254,7 +253,6 @@ CONSOLE = Theme(
         ".hn-table{border:1px solid var(--hn-line)}\n"
         ".hn-table th{position:sticky;top:0;z-index:2;text-transform:uppercase;font-size:max(11px,.75rem);"
         "font-weight:600;letter-spacing:.06em;background:var(--hn-surface-2);border-bottom:1px solid var(--hn-line-strong)}\n"
-        ".hn-nav-item[aria-current=page]{background:none;box-shadow:inset 0 -2px var(--hn-accent)}\n"
         ".hn-card{box-shadow:none}\n.hn-stat-value{font-size:1.5rem}\n"
     ),
 )  # fmt: skip
@@ -270,9 +268,8 @@ BENTO = Theme(
         # A dark icon rail whatever the scheme; everything inside reads the rail ink.
         ".hn-sidebar{--hn-text:var(--hn-sidebar-ink);--hn-muted:var(--hn-sidebar-muted);"
         "--hn-hover:rgba(255,255,255,.1);--hn-line:rgba(255,255,255,.18)}\n"
-        ".hn-nav-item[aria-current=page]{background:var(--hn-accent);color:var(--hn-accent-ink);"
-        "box-shadow:3px 3px 0 var(--hn-sidebar-ink);font-weight:700}\n"
-        ".hn-count{background:var(--hn-sidebar-ink);color:var(--hn-sidebar-bg)}\n"
+        ".hn-nav-item[aria-current=page]{font-weight:700}\n"
+        ".hn-count,.hn-nav-item[aria-current=page] .hn-count{background:var(--hn-sidebar-ink);color:var(--hn-sidebar-bg)}\n"
         # Hard ink outlines and offset shadows instead of soft elevation.
         ".hn-card,.hn-fieldset,.hn-list-cards .hn-table tr,.hn-drawer{border:2px solid var(--hn-line-strong);"
         "box-shadow:5px 5px 0 var(--hn-line-strong)}\n"
@@ -290,7 +287,8 @@ BENTO = Theme(
         ".hn-stat{background:var(--hn-tone-bg);color:var(--hn-tone-ink)}\n"
         ".hn-stat-value{font-size:2.4rem;font-weight:900;letter-spacing:-.03em}\n"
         ".hn-tab{border:2px solid transparent;border-radius:999px;font-weight:700}\n"
-        ".hn-tab[aria-current=page]{border-color:var(--hn-line-strong);background:var(--hn-accent);color:var(--hn-accent-ink)}\n"
+        ".hn-tab[aria-current=page]{border-color:var(--hn-line-strong);color:var(--hn-accent-ink)}\n"
+        ".hn-tab[aria-current=page]::before{background:var(--hn-accent)}\n"
         ".hn-badge{border:2px solid currentColor;font-weight:700}\n"
         ".hn-list-cards .hn-table tr:hover{transform:translate(-2px,-2px);box-shadow:7px 7px 0 var(--hn-line-strong)}\n"
         ".hn-list-cards .hn-table tr.is-selected,.hn-list-cards .hn-table tr.is-open{background:var(--hn-accent-soft);box-shadow:7px 7px 0 var(--hn-line-strong)}\n"
