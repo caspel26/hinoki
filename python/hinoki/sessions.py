@@ -19,7 +19,7 @@ from hinoki.auth import BaseAuth, Caller, Credentials
 from hinoki.blocking import call_hook
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import APIError, Unauthorized
-from hinoki.fields import Secret, secret_bytes
+from hinoki.fields import SecretInput, secret_keys
 from hinoki.http.response import set_cookie
 from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.utils import utc_now
@@ -127,7 +127,7 @@ class SessionSettings(Resource):
     absolute_timeout: timedelta = timedelta(days=14)
     idle_timeout: timedelta = timedelta(days=1)
     touch_seconds: int = 60
-    csrf_secret: bytes | str | Secret = field(default=b"", repr=False, compare=False)
+    csrf_secret: SecretInput = field(default=b"", repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if (
@@ -136,17 +136,28 @@ class SessionSettings(Resource):
             or self.touch_seconds < 1
         ):
             raise ValueError("session limits and idle timeout must be positive")
-        if (
-            self.absolute_timeout <= timedelta(0)
-            or len(self.csrf_key()) < MIN_CSRF_SECRET_BYTES
-        ):
+        if self.absolute_timeout <= timedelta(0):
             raise ValueError(
                 "sessions require an absolute timeout and 32-byte CSRF secret"
             )
+        try:
+            self.csrf_keys()
+        except ValueError as exc:
+            raise ValueError(
+                "sessions require an absolute timeout and 32-byte CSRF secret"
+            ) from exc
+
+    def csrf_keys(self) -> tuple[bytes, ...]:
+        """``csrf_secret`` normalized to key bytes (first signs, all verify)."""
+        return secret_keys(
+            self.csrf_secret,
+            min_bytes=MIN_CSRF_SECRET_BYTES,
+            label="csrf_secret",
+        )
 
     def csrf_key(self) -> bytes:
-        """``csrf_secret`` as bytes: text and a ``Secret`` are UTF-8 encoded."""
-        return secret_bytes(self.csrf_secret)
+        """The active signing key as bytes."""
+        return self.csrf_keys()[0]
 
 
 _EPOCH_UTC = datetime(1970, 1, 1, tzinfo=UTC)
@@ -386,7 +397,8 @@ class Session:
         self.max_bytes = settings.max_bytes
         self.cookie_name = settings.cookie_name
         self.cookie_secure = settings.cookie_secure
-        self.csrf_secret = settings.csrf_key()
+        self.csrf_keys = settings.csrf_keys()
+        self.csrf_secret = self.csrf_keys[0]
         self.modified = False
         self.invalidated = False
         self.rotated = False
@@ -484,7 +496,10 @@ class Session:
     def verify_csrf(self, token: str) -> bool:
         if self.token is None:
             raise SessionError("session has no token")
-        return core.hmac_sha256_verify(self.csrf_secret, self.token.encode(), token)
+        payload = self.token.encode()
+        return any(
+            core.hmac_sha256_verify(key, payload, token) for key in self.csrf_keys
+        )
 
     def _record_original_token_for_revocation(self) -> None:
         if self._pending_delete is None:

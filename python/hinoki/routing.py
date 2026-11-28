@@ -11,7 +11,7 @@ captures the final callable.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, ParamSpec, Protocol, TypedDict, TypeVar, Unpack
@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from hinoki.http.cors import Cors
     from hinoki.http.middleware import Middleware
     from hinoki.ratelimit import RateLimitPolicy
+    from hinoki.schema import Schema
 
 __all__ = [
     "Includable",
@@ -606,12 +607,18 @@ class RouteGroup:
         self.include_in_schema = check_flag("include_in_schema", include_in_schema)
         self.tags = check_tags(tags)
         self._handlers: list[Callable[..., object]] = []
+        self._websockets: list[Callable[..., Any]] = []
         self._included = False
 
     @property
     def handlers(self) -> tuple[Callable[..., object], ...]:
-        """The decorated handlers in declaration order."""
+        """The decorated HTTP handlers in declaration order."""
         return tuple(self._handlers)
+
+    @property
+    def websockets(self) -> tuple[Callable[..., Any], ...]:
+        """The decorated WebSocket handlers in declaration order."""
+        return tuple(self._websockets)
 
     def _include(self) -> None:
         self._included = True
@@ -690,6 +697,54 @@ class RouteGroup:
         self, path: str, **options: Unpack[GroupActionOptions]
     ) -> _GroupRouteDeclaration:
         return _GroupRouteDeclaration(self, self.declare("QUERY", path, dict(options)))
+
+    def websocket(
+        self,
+        path: str,
+        *,
+        access: Access | Unset | None = UNSET,
+        message: type[Schema] | None = None,
+        reply: type[Schema] | None = None,
+        subprotocols: Sequence[str] | Mapping[str, Access | None] = (),
+        origins: Sequence[str] = (),
+        max_message_bytes: int | None = None,
+        idle_timeout: float | None = None,
+    ) -> Callable[
+        [Callable[P, Coroutine[Any, Any, R]]], Callable[P, Coroutine[Any, Any, R]]
+    ]:
+        """Declare a WebSocket action in this group, inheriting prefix and access."""
+        if not path.startswith("/"):
+            raise ValueError(f"route path must start with '/': {path!r}")
+        full = (self.prefix or "/") if path == "/" else self.prefix + path
+        inherited_access: Access | Unset | None = (
+            UNSET
+            if isinstance(access, Unset) and self.access is None
+            else (self.access if isinstance(access, Unset) else access)
+        )
+        # Local import: websocket.py imports routing helpers.
+        from hinoki.websocket import websocket as declare_ws  # noqa: PLC0415
+
+        decorator = declare_ws(
+            full,
+            access=inherited_access,
+            message=message,
+            reply=reply,
+            subprotocols=subprotocols,
+            origins=origins,
+            max_message_bytes=max_message_bytes,
+            idle_timeout=idle_timeout,
+        )
+
+        def attach(
+            fn: Callable[P, Coroutine[Any, Any, R]],
+        ) -> Callable[P, Coroutine[Any, Any, R]]:
+            if self._included:
+                raise RuntimeError("a RouteGroup cannot change after it is included")
+            decorated = decorator(fn)
+            self._websockets.append(decorated)
+            return decorated
+
+        return attach
 
 
 class _GroupRouteDeclaration:
