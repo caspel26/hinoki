@@ -9,7 +9,7 @@ from hinoki.admin import Admin
 from hinoki.admin.csrf import Csrf
 from hinoki.auth import BaseAuth
 from hinoki.http.request import Request
-from hinoki.settings import AdminSettings, AppSettings, Secret, SettingsError
+from hinoki.settings import AdminSettings, AppSettings, Secret, Settings, SettingsError
 
 LONG = "s" * 40
 
@@ -150,3 +150,42 @@ def test_admin_settings_secret_ring_rejects_empty_short_and_toml(
     toml_file.write_text(f'[admin]\nsecret = ["{LONG}"]\n', encoding="utf-8")
     with pytest.raises(SettingsError, match="secrets must come from environment"):
         PrefixedSettings.load(env={}, toml=toml_file)
+
+
+def test_admin_settings_normalizes_list_and_rejects_raw_bytes() -> None:
+    key_a = "a" * 40
+    key_b = "b" * 40
+    app_settings = AppSettings(
+        admin=AdminSettings(secret=[key_a, key_b])  # type: ignore[arg-type]
+    )
+    assert app_settings.admin.secret == (Secret(key_a), Secret(key_b))
+    assert app_settings.describe()["admin"]["secret"] == ["***", "***"]
+    assert key_a not in repr(app_settings)
+    assert key_b not in repr(app_settings)
+    for row in app_settings.explain():
+        assert key_a not in row.value
+        assert key_b not in row.value
+
+    with pytest.raises(TypeError, match="Secret"):
+        AdminSettings(secret=b"a" * 40)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="Secret"):
+        AdminSettings(secret=(b"a" * 40,))  # type: ignore[arg-type]
+
+
+def test_required_secret_ring_setting_note_and_empty_rejection() -> None:
+    class RequiredRingSettings(Settings):
+        signing_key: Secret | tuple[Secret, ...]
+
+    example = RequiredRingSettings.example()
+    assert "# secret or comma-separated secrets, required" in example
+    assert ", optional" not in example
+
+    for bad_env in ({"SIGNING_KEY": ""}, {"SIGNING_KEY": ","}):
+        with pytest.raises(SettingsError, match="cannot be empty"):
+            RequiredRingSettings.load(env=bad_env)
+    with pytest.raises(SettingsError, match="cannot be empty"):
+        RequiredRingSettings.load(env={}, overrides={"signing_key": []})
+
+    loaded = RequiredRingSettings.load(env={"SIGNING_KEY": f"{'a' * 40},{'b' * 40}"})
+    assert loaded.signing_key == (Secret("a" * 40), Secret("b" * 40))
+    assert loaded.describe() == {"signing_key": ["***", "***"]}

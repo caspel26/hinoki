@@ -232,10 +232,17 @@ class Secret:
         return bool(self._value)
 
 
-type SecretInput = bytes | str | Secret | Sequence[bytes | str | Secret]
+type SecretInput = (
+    bytes
+    | bytearray
+    | memoryview
+    | str
+    | Secret
+    | Sequence[bytes | bytearray | memoryview | str | Secret]
+)
 
 
-def secret_bytes(value: bytes | str | Secret) -> bytes:
+def secret_bytes(value: bytes | bytearray | memoryview | str | Secret) -> bytes:
     """The bytes of key material given as bytes, text (UTF-8) or a ``Secret``."""
     if isinstance(value, Secret):
         return value.reveal().encode()
@@ -243,7 +250,7 @@ def secret_bytes(value: bytes | str | Secret) -> bytes:
 
 
 def _secret_item(item: object, label: str) -> bytes:
-    if isinstance(item, (bytes, str, Secret)):
+    if isinstance(item, (bytes, bytearray, memoryview, str, Secret)):
         return secret_bytes(item)
     raise TypeError(f"{label} must be bytes, str, Secret or a sequence of them")
 
@@ -259,7 +266,7 @@ def secret_keys(
     The first key signs new tokens; every key verifies existing ones.
     """
     keys: tuple[bytes, ...]
-    if isinstance(value, (bytes, str, Secret)):
+    if isinstance(value, (bytes, bytearray, memoryview, str, Secret)):
         keys = (secret_bytes(value),)
     elif isinstance(value, Sequence):
         if not value:

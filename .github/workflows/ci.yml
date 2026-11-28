@@ -410,9 +410,11 @@ jobs:
       - name: Dry-run scaffold, migrations, admin assets and serve from the clean wheel
         run: |
           rm -rf /tmp/wheel_demo
-          /tmp/wheel-env/bin/hinoki new wheel_demo --dir /tmp --database sqlite --no-app --no-install --no-input
+          /tmp/wheel-env/bin/hinoki new wheel_demo --dir /tmp --database sqlite --app items --no-install --no-input
           cd /tmp/wheel_demo
           PYTHONPATH=/tmp/wheel_demo /tmp/wheel-env/bin/hinoki check
+          PYTHONPATH=/tmp/wheel_demo /tmp/wheel-env/bin/hinoki migrations plan
+          PYTHONPATH=/tmp/wheel_demo /tmp/wheel-env/bin/hinoki migrations apply
           PYTHONPATH=/tmp/wheel_demo /tmp/wheel-env/bin/hinoki migrations status
           PYTHONPATH=/tmp/wheel_demo /tmp/wheel-env/bin/python - <<'PY'
           import os, socket, subprocess, time, urllib.request
@@ -445,6 +447,11 @@ jobs:
               deadline = time.monotonic() + 15.0
               last_error: Exception | None = None
               while time.monotonic() < deadline:
+                  if proc.poll() is not None:
+                      out, err = proc.communicate()
+                      raise RuntimeError(
+                          f"hinoki serve exited early ({proc.returncode}):\nstdout:\n{out}\nstderr:\n{err}"
+                      )
                   try:
                       with urllib.request.urlopen(
                           f"http://127.0.0.1:{port}/health", timeout=1.0
@@ -462,8 +469,15 @@ jobs:
                   assert resp.status == 200
               print("clean-wheel dry-run ok")
           finally:
-              proc.terminate()
-              proc.wait(timeout=10)
+              if proc.poll() is None:
+                  proc.terminate()
+                  try:
+                      proc.communicate(timeout=10)
+                  except subprocess.TimeoutExpired:
+                      proc.kill()
+                      proc.communicate()
+              else:
+                  proc.communicate()
           PY
 
   pre-commit:

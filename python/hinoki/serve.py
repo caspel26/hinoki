@@ -533,6 +533,9 @@ def run_wsgi(args: argparse.Namespace, reload: bool) -> int:
     chosen = choose_server(args, settings, compresses(target), measures(target))
     if isinstance(chosen, int):
         return chosen
+    if isinstance(target, WSGIAdapter) and isinstance(target.app, Hinoki):
+        workers = 1 if reload else (getattr(args, "workers", None) or settings.workers)
+        warn_admin_login_window(target.app, workers)
     if chosen == "kiso":
         return run_wsgi_kiso(args, reload, target, settings)
     del target
