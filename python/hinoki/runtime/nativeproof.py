@@ -23,6 +23,7 @@ their own use of the current task is outside its reach.
 """
 
 import ast
+import contextvars
 import inspect
 import textwrap
 import types
@@ -341,3 +342,52 @@ def native_refusal(func: Callable[..., Any], bus: EventBus | None = None) -> str
     except ProofError as reason:
         return str(reason)
     return None
+
+
+CONTEXT_UNSAFE_NODES = (
+    ast.Await,
+    ast.AsyncWith,
+    ast.AsyncFor,
+    ast.AsyncFunctionDef,
+    ast.Yield,
+    ast.YieldFrom,
+    ast.Call,
+    ast.With,
+    ast.Global,
+    ast.Nonlocal,
+    ast.Import,
+    ast.ImportFrom,
+)
+
+
+def _attribute_is_context_free(func: types.FunctionType, node: ast.Attribute) -> bool:
+    try:
+        owner = resolve(func, node.value)
+    except ProofError:
+        return False
+    return (
+        isinstance(owner, types.ModuleType)
+        and "__getattr__" not in owner.__dict__
+        and not isinstance(owner.__dict__.get(node.attr), contextvars.ContextVar)
+    )
+
+
+def is_context_free(func: Callable[..., Any]) -> bool:
+    """Whether ``func`` is statically proven to never call any callable,
+    await anything, or read/write any ``ContextVar`` (including logging and
+    ``request_id``). Only module-attribute data lookups without ``__getattr__``
+    and plain Python expressions are accepted."""
+    try:
+        function, definition = function_tree(func)
+    except ProofError:
+        return False
+    for node in ast.walk(definition):
+        if node is definition:
+            continue
+        if isinstance(node, CONTEXT_UNSAFE_NODES) or comprehension_is_async(node):
+            return False
+        if isinstance(node, ast.Attribute) and not _attribute_is_context_free(
+            function, node
+        ):
+            return False
+    return True

@@ -180,6 +180,8 @@ class KisoWorker:
     # The routes Rust authenticates, with what it copied; set at startup.
     _route_auth: Mapping[int, tuple[Any, tuple[object, ...]]] = MappingProxyType({})
     reuse_port: bool = False
+    _direct_dispatch: core._DirectDispatch | None = None
+    _loop: asyncio.AbstractEventLoop | None = None
 
     def __init__(  # noqa: PLR0913 - one parameter per native limit
         self,
@@ -234,6 +236,8 @@ class KisoWorker:
             else {**metrics, "events": app.events.metric_series()}
         )
         self.lane: NativeLane | None = None
+        self._direct_dispatch: core._DirectDispatch | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
         # An inherited listening descriptor (a supervisor owns the socket); the
         # native server takes it over. Without one, the worker binds itself.
         self.listener_fd = listener_fd
@@ -291,6 +295,11 @@ class KisoWorker:
         try:
             self._activate_crud_plans()
             self.lane = self._select_lane()
+            self._direct_dispatch = (
+                self.lane.build_direct_dispatch(self._spawn_safe)
+                if self.lane is not None
+                else None
+            )
             if self.inline_dispatch and self.lane is not None and self.lane.direct:
                 self.core._set_inline_lane(self.lane, sorted(self.lane.direct))
             if self.listener_fd is None:
@@ -340,6 +349,7 @@ class KisoWorker:
             self._attach_mail_metrics(server)
         self.address = (self.host, server.port)
         loop = asyncio.get_running_loop()
+        self._loop = loop
         loop.add_reader(server.wake_fd, self._wake, server)
         self.timer = loop.call_later(HOUSEKEEPING, self._tick)
         self._check_route_auth()
@@ -500,7 +510,7 @@ class KisoWorker:
         still get their answer. The wake is edge-only, so a failed drain
         schedules itself again: queued requests are never left without a
         pending wake. An EOF on the wake socket means the server ended."""
-        loop = asyncio.get_running_loop()
+        loop = self._loop or asyncio.get_running_loop()
         if not server.clear_wake():
             loop.remove_reader(server.wake_fd)
             return
@@ -511,19 +521,37 @@ class KisoWorker:
             loop.call_soon(self._wake, server)
 
     def _drain(self) -> None:
-        core.handoff_batch(self._drain_loop)
+        dispatch = self._direct_dispatch
+        lane = self.lane
+        if (
+            dispatch is not None
+            and type(self)._spawn is KisoWorker._spawn
+            and "_spawn" not in self.__dict__
+            and (
+                lane is None
+                or (
+                    "start" not in lane.__dict__ and "_send_direct" not in lane.__dict__
+                )
+            )
+        ):
+            self.core.drain_dispatch(DRAIN_BATCH, dispatch)
+        else:
+            core.handoff_batch(self._drain_loop)
 
     def _drain_loop(self) -> None:
         while True:
             batch = self.core.drain(DRAIN_BATCH)
             for request in batch:
-                try:
-                    self._spawn(request)
-                except Exception:
-                    log.exception("request %s could not be started", request.request_id)
-                    self._fail(request)
+                self._spawn_safe(request)
             if len(batch) < DRAIN_BATCH:
                 return
+
+    def _spawn_safe(self, request: core.PreparedRequest) -> None:
+        try:
+            self._spawn(request)
+        except Exception:
+            log.exception("request %s could not be started", request.request_id)
+            self._fail(request)
 
     def _spawn(self, request: core.PreparedRequest) -> None:
         if request.method == "WS":

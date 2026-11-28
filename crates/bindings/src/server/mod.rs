@@ -10,6 +10,7 @@
 //! the tests call `submit` the same way without a socket.
 
 mod core;
+mod dispatch;
 mod prepared;
 mod reply;
 mod routes;
@@ -17,6 +18,7 @@ mod routes;
 use pyo3::prelude::*;
 
 pub use self::core::{Core, ServerCore};
+pub use self::dispatch::DirectDispatch;
 pub use self::prepared::{BodyReadError, PreparedRequest, Submission};
 #[allow(unused_imports)]
 pub(crate) use self::prepared::{NativeBody, NativeBodyError, NativeFailure, NativeRows};
@@ -28,6 +30,7 @@ pub use self::routes::{Asked, Head, RequestHeaders, RequestMethod, RequestUri};
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ServerCore>()?;
+    m.add_class::<DirectDispatch>()?;
     m.add_class::<PreparedRequest>()?;
     m.add_class::<Submission>()?;
     m.add("BodyReadError", m.py().get_type::<BodyReadError>())?;
