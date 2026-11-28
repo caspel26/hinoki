@@ -8,10 +8,9 @@
 //! callback calls `clear_wake` and then drains the queue until it is empty (the
 //! `Queue::drain` contract). Tokio threads never take the GIL on this path.
 
-use std::io::{ErrorKind, Read, Write};
+use std::io::ErrorKind;
 use std::net::SocketAddr;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::net::UnixStream;
+use std::os::fd::{FromRawFd, OwnedFd};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -33,6 +32,7 @@ use crate::server::{
     Asked, Core, FileReply, Head, NativeFailure, NativeRows, Outcome, PreparedRequest,
     RequestHeaders, RequestMethod, RequestUri, Sent, ServerCore,
 };
+use crate::wake::{self, WakeReceiver, WakeSender};
 use hinoki_orm::{Database, DbError, ErrorKind as DbErrorKind};
 
 /// Answer for an internal inconsistency in the classifier (a bug, not a client error).
@@ -44,21 +44,16 @@ fn internal_error() -> Answer {
     }
 }
 
-/// Connects the connection layer to the classifier and the wake socket.
+/// Connects the connection layer to the classifier and the wake pipe.
 struct CoreBackend {
     core: Arc<Core>,
-    wake: UnixStream,
-    /// A second handle to the read end: while the backend can still write, the
-    /// socket pair stays open, so a late wake never meets a closed peer.
-    _reader: UnixStream,
+    wake: WakeSender,
 }
 
 impl CoreBackend {
-    /// One byte tells the loop to drain. `WouldBlock` means a wake is already
-    /// pending, which is as good as ours.
+    /// Tell the loop to drain.
     fn ring(&self) {
-        let mut wake = &self.wake;
-        let _ = wake.write(&[1]);
+        self.wake.ring();
     }
 
     fn not_ready(&self, asked: &Asked) -> Answer {
@@ -275,13 +270,7 @@ impl CoreBackend {
         params: Vec<(String, String)>,
         query: Vec<u8>,
     ) -> Answer {
-        let Ok(mut job_wake) = self.wake.try_clone() else {
-            let mut wake = &self.wake;
-            requeue_native(&self.core, &mut wake, request, asked.clone());
-            return receiver
-                .await
-                .map_or_else(|_| self.not_ready(&asked), whole);
-        };
+        let job_wake = self.wake.clone();
         let pending = Arc::new(Mutex::new(Some((request, asked.clone()))));
         let job_pending = Arc::clone(&pending);
         let core = Arc::clone(&self.core);
@@ -296,7 +285,7 @@ impl CoreBackend {
             };
             request.release_admission();
             let Some(caller) = admitted(&plan, &request) else {
-                requeue_native(&core, &mut job_wake, request, asked);
+                requeue_native(&core, &job_wake, request, asked);
                 return;
             };
             let caller_ctx = caller.as_ref().map(AdmittedCaller::context);
@@ -334,7 +323,7 @@ impl CoreBackend {
                 finish_native_read(&request, &plan, result)
             };
             if fallback {
-                requeue_native(&core, &mut job_wake, request, asked);
+                requeue_native(&core, &job_wake, request, asked);
             }
         };
         match self.core.native_jobs().try_spawn_with_handle(job).await {
@@ -355,8 +344,7 @@ impl CoreBackend {
                     .unwrap_or_else(|error| error.into_inner())
                     .take();
                 if let Some((request, asked)) = pending {
-                    let mut wake = &self.wake;
-                    requeue_native(&self.core, &mut wake, request, asked);
+                    requeue_native(&self.core, &self.wake, request, asked);
                 }
                 receiver
                     .await
@@ -521,11 +509,9 @@ fn native_failure(error: DbError) -> NativeFailure {
     }
 }
 
-fn requeue_native(core: &Core, wake: &mut impl Write, request: PreparedRequest, asked: Asked) {
+fn requeue_native(core: &Core, wake: &WakeSender, request: PreparedRequest, asked: Asked) {
     match core.requeue_native(request, asked) {
-        Ok(true) => {
-            let _ = wake.write(&[1]);
-        }
+        Ok(true) => wake.ring(),
         Ok(false) => {}
         Err(error) => {
             let (request, reply) = *error;
@@ -812,7 +798,7 @@ impl Shared {
 #[pyclass(name = "KisoServer", module = "hinoki.core", frozen)]
 pub struct KisoServer {
     addr: SocketAddr,
-    reader: UnixStream,
+    reader: WakeReceiver,
     stop: watch::Sender<bool>,
     task: Mutex<Option<JoinHandle<Closed>>>,
     registry: Option<Arc<kiso::Registry>>,
@@ -914,13 +900,10 @@ impl KisoServer {
         )?;
         let registry = metrics.as_ref().map(|m| Arc::clone(&m.registry));
         config.metrics.clone_from(&registry);
-        let (reader, writer) = UnixStream::pair().map_err(io_error)?;
-        reader.set_nonblocking(true).map_err(io_error)?;
-        writer.set_nonblocking(true).map_err(io_error)?;
+        let (reader, writer) = wake::pair().map_err(io_error)?;
         let backend = Arc::new(CoreBackend {
             core: core.shared(),
             wake: writer,
-            _reader: reader.try_clone().map_err(io_error)?,
         });
         crate::db::ensure_runtime();
         let runtime = pyo3_async_runtimes::tokio::get_runtime();
@@ -953,21 +936,12 @@ impl KisoServer {
         self.reader.as_raw_fd()
     }
 
-    /// Empty the wake socket. Call it before draining the queue, never after:
-    /// a wake written between the two steps would otherwise be lost.
-    /// Returns `false` once the socket is at EOF (the server ended and nothing
-    /// will ever write again): the caller must stop watching it.
+    /// Empty the wake descriptor. Call it before draining the queue, never
+    /// after: a wake written between the two steps would otherwise be lost.
+    /// Returns `false` once the server ended and nothing will ever write again:
+    /// the caller must stop watching it.
     fn clear_wake(&self) -> bool {
-        let mut reader = &self.reader;
-        let mut sink = [0u8; 256];
-        loop {
-            match reader.read(&mut sink) {
-                Ok(0) => return false,
-                Ok(_) => continue,
-                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                Err(_) => return true,
-            }
-        }
+        self.reader.clear()
     }
 
     /// Stop accepting, let running requests finish (up to `shutdown_timeout`)

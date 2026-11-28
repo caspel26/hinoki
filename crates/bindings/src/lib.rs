@@ -52,6 +52,7 @@ mod storage;
 mod streamlimit;
 mod tally;
 mod waivers;
+mod wake;
 mod web;
 mod websocket;
 mod wsgi;

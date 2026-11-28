@@ -673,6 +673,7 @@ dependencies = [
  "hinoki-ratelimit",
  "hmac",
  "kiso",
+ "libc",
  "mimalloc",
  "pyo3",
  "pyo3-async-runtimes",

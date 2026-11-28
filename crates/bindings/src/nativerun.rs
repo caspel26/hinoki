@@ -13,9 +13,6 @@
 //! goes on until the coroutine ends. The third hands the coroutine over to
 //! `on_foreign`, which continues it under asyncio.
 
-use std::io::{ErrorKind, Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -25,6 +22,7 @@ use tokio::sync::{oneshot, Notify};
 
 use crate::driver::{advance, Resume, Step};
 use crate::handoff;
+use crate::wake::{self, WakeReceiver, WakeSender};
 
 type Work = std::pin::Pin<Box<dyn std::future::Future<Output = Convert> + Send>>;
 type Convert = Box<dyn FnOnce(Python<'_>) -> PyResult<Py<PyAny>> + Send>;
@@ -351,17 +349,15 @@ impl Job {
 /// drive with an error.
 struct Steps {
     jobs: Mutex<Option<Vec<Job>>>,
-    wake: UnixStream,
-    read: UnixStream,
+    wake: WakeSender,
+    read: WakeReceiver,
     #[cfg(test)]
     wakes: std::sync::atomic::AtomicUsize,
 }
 
 impl Steps {
     fn new() -> std::io::Result<Self> {
-        let (wake, read) = UnixStream::pair()?;
-        wake.set_nonblocking(true)?;
-        read.set_nonblocking(true)?;
+        let (read, wake) = wake::pair()?;
         Ok(Self {
             jobs: Mutex::new(Some(Vec::new())),
             wake,
@@ -388,23 +384,13 @@ impl Steps {
         if wake {
             #[cfg(test)]
             self.wakes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            // `WouldBlock` means a wake is already pending.
-            let _ = (&self.wake).write(&[1]);
+            self.wake.ring();
         }
     }
 
-    /// Empty the wake socket; call it before taking the steps, never after.
+    /// Empty the wake descriptor; call it before taking the steps, never after.
     fn clear(&self) {
-        let mut buf = [0u8; 64];
-        loop {
-            match (&self.read).read(&mut buf) {
-                Ok(0) => return,
-                Ok(n) if n < buf.len() => return,
-                Ok(_) => {}
-                Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                Err(_) => return,
-            }
-        }
+        let _ = self.read.clear();
     }
 
     fn take(&self) -> Vec<Job> {

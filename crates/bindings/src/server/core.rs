@@ -768,6 +768,27 @@ impl ServerCore {
         Ok(out)
     }
 
+    /// Drain the queue in batches of `max`, suppressing redundant producer
+    /// wakes while the consumer is active and flushing each batch's replies
+    /// before checking for newly arrived requests.
+    fn drain_dispatch(&self, py: Python<'_>, max: usize, dispatch: &super::DirectDispatch) {
+        struct DrainGuard<'a>(&'a kiso::Queue<PreparedRequest>);
+        impl Drop for DrainGuard<'_> {
+            fn drop(&mut self) {
+                self.0.end_drain();
+            }
+        }
+        let _guard = DrainGuard(&self.core.queue);
+        let mut batch = Vec::with_capacity(max.min(64));
+        while self.core.queue.drain_step(max, &mut batch) {
+            crate::handoff::batch(|| {
+                for request in batch.drain(..) {
+                    super::dispatch::dispatch_one(py, dispatch, request);
+                }
+            });
+        }
+    }
+
     /// Classify one request. `path` is the raw target path (percent-encoded),
     /// `query` the raw query bytes. `trusted` says the peer is a trusted proxy
     /// (only then may an inbound request id be used) and `https` that the

@@ -42,8 +42,18 @@ impl Deferred {
     }
 }
 
+struct Pending {
+    open: bool,
+    items: Vec<Deferred>,
+}
+
 thread_local! {
-    static PENDING: RefCell<Option<Vec<Deferred>>> = const { RefCell::new(None) };
+    static PENDING: RefCell<Pending> = const {
+        RefCell::new(Pending {
+            open: false,
+            items: Vec::new(),
+        })
+    };
     /// `call_soon` of the event loop that runs on this thread, once a server
     /// asked for hand-offs per loop iteration.
     static ITERATION: RefCell<Option<Py<PyAny>>> = const { RefCell::new(None) };
@@ -68,10 +78,10 @@ impl Drop for Scope {
 pub(crate) fn batch<R>(body: impl FnOnce() -> R) -> R {
     let opened = PENDING.with(|pending| {
         let mut pending = pending.borrow_mut();
-        if pending.is_some() {
+        if pending.open {
             return false;
         }
-        *pending = Some(Vec::new());
+        pending.open = true;
         true
     });
     let _scope = opened.then(|| Scope);
@@ -176,12 +186,14 @@ fn defer(item: Deferred) -> Result<bool, Deferred> {
 }
 
 fn push(item: Deferred) -> Result<(), Deferred> {
-    PENDING.with(|pending| match pending.borrow_mut().as_mut() {
-        Some(items) => {
-            items.push(item);
+    PENDING.with(|pending| {
+        let mut pending = pending.borrow_mut();
+        if pending.open {
+            pending.items.push(item);
             Ok(())
+        } else {
+            Err(item)
         }
-        None => Err(item),
     })
 }
 
@@ -222,7 +234,7 @@ fn open_iteration() -> bool {
         let flush = Flush {
             ran: AtomicBool::new(false),
         };
-        PENDING.with(|pending| *pending.borrow_mut() = Some(Vec::new()));
+        PENDING.with(|pending| pending.borrow_mut().open = true);
         if event_loop.call_method1("call_soon", (flush,)).is_ok() {
             return true;
         }
@@ -256,44 +268,57 @@ impl Drop for Flush {
 }
 
 fn end_batch() {
-    if let Some(items) = PENDING.with(|pending| pending.borrow_mut().take()) {
-        hand_over(items);
-    }
+    let mut items = PENDING.with(|pending| {
+        let mut pending = pending.borrow_mut();
+        if !pending.open {
+            return Vec::new();
+        }
+        pending.open = false;
+        std::mem::take(&mut pending.items)
+    });
+    hand_over(&mut items);
+    PENDING.with(|pending| {
+        let mut pending = pending.borrow_mut();
+        if pending.items.capacity() < items.capacity() {
+            pending.items = items;
+        }
+    });
 }
 
 /// Hand over at once what this thread queued, keeping its batch open; for a
 /// caller on this thread that is about to look for a reply it sent.
 pub(crate) fn deliver_queued() {
-    let items = PENDING.with(|pending| pending.borrow_mut().as_mut().map(std::mem::take));
-    for item in items.into_iter().flatten() {
+    let mut items = PENDING.with(|pending| {
+        let mut pending = pending.borrow_mut();
+        if pending.open {
+            std::mem::take(&mut pending.items)
+        } else {
+            Vec::new()
+        }
+    });
+    deliver_direct(&mut items);
+}
+
+/// Deliver queued replies and spawns directly without allocating a wrapper
+/// Tokio task. `oneshot::Sender::send` is lock-free and wakes the waiting
+/// connection directly with one fewer scheduler hop.
+fn hand_over(items: &mut Vec<Deferred>) {
+    if items.is_empty() {
+        return;
+    }
+    #[cfg(test)]
+    HANDOFFS.with(|count| count.set(count.get() + 1));
+    deliver_direct(items);
+}
+
+fn deliver_direct(items: &mut Vec<Deferred>) {
+    for item in items.drain(..) {
         match item {
             Deferred::Spawn(task) => {
                 pyo3_async_runtimes::tokio::get_runtime().spawn(task);
             }
             reply => reply.run(),
         }
-    }
-}
-
-/// One item goes over as it is (a single wake either way); more go inside a
-/// single task, where each reply and spawn is a local, syscall-free wake.
-fn hand_over(items: Vec<Deferred>) {
-    #[cfg(test)]
-    HANDOFFS.with(|count| count.set(count.get() + usize::from(!items.is_empty())));
-    if items.len() > 1 {
-        pyo3_async_runtimes::tokio::get_runtime().spawn(async move {
-            for item in items {
-                item.run();
-            }
-        });
-        return;
-    }
-    match items.into_iter().next() {
-        Some(Deferred::Spawn(task)) => {
-            pyo3_async_runtimes::tokio::get_runtime().spawn(task);
-        }
-        Some(reply) => reply.run(),
-        None => {}
     }
 }
 
