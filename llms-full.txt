@@ -507,7 +507,8 @@ reaches a client only when a schema names it.
 # tracker/apps/tasks/schemas.py
 from typing import Annotated
 
-from hinoki import Field, Schema, derive
+from hinoki import Field, Schema
+from hinoki.schema import derive
 
 from .models import Task
 
@@ -565,7 +566,8 @@ members app, so every app reuses it:
 
 import hashlib
 
-from hinoki import Access, BearerAuth, Caller, Permission
+from hinoki import Access, Caller
+from hinoki.auth import BearerAuth, Permission
 
 from .models import Member
 
@@ -1262,15 +1264,8 @@ checks reject values that are valid but not acceptable.
 # registration.py
 from typing import Annotated
 
-from hinoki import (
-    Field,
-    Invalid,
-    Schema,
-    errors,
-    field_check,
-    field_normalize,
-    object_check,
-)
+from hinoki import Field, Schema, errors
+from hinoki.schema import Invalid, field_check, field_normalize, object_check
 
 
 class Registration(Schema):
@@ -1348,7 +1343,8 @@ metadata you do not use, discard unknown keys on that `Schema`:
 
 ```python
 # webhooks.py
-from hinoki import Schema, SchemaConfig, SchemaExtra
+from hinoki import Schema
+from hinoki.schema import SchemaConfig, SchemaExtra
 
 
 class Webhook(Schema, config=SchemaConfig(extra=SchemaExtra.IGNORE)):
@@ -3855,7 +3851,7 @@ to the property and change nothing about validation.
 ## Computed fields
 
 ```python
-from hinoki import computed_field
+from hinoki.schema import computed_field
 
 
 class CustomerCard(Schema):
@@ -3878,7 +3874,7 @@ annotation; a name clash with a field is a `RegistrationError`.
 ## Class configuration
 
 ```python
-from hinoki import SchemaConfig, SchemaExtra
+from hinoki.schema import SchemaConfig, SchemaExtra
 
 
 class VendorEvent(Schema, config=SchemaConfig(extra=SchemaExtra.IGNORE)):
@@ -4098,7 +4094,8 @@ assert booking.dump()["price"] == "19.90"
 ```python
 from ipaddress import IPv4Address, IPv4Network
 
-from hinoki import Email, Schema, Url
+from hinoki import Schema
+from hinoki.schema import Email, Url
 
 
 class Allowlist(Schema):
@@ -4129,7 +4126,8 @@ assert rule.source == IPv4Address("10.0.0.7")
 from pathlib import Path
 from typing import Annotated
 
-from hinoki import Field, Schema, Secret
+from hinoki import Field, Schema
+from hinoki.schema import Secret
 
 
 class Account(Schema):
@@ -4373,7 +4371,8 @@ answers 422.
 # notes/apps/accounts/schemas.py
 from typing import Annotated
 
-from hinoki import Field, Invalid, Schema, field_check, field_normalize, object_check
+from hinoki import Field, Schema
+from hinoki.schema import Invalid, field_check, field_normalize, object_check
 
 Username = Annotated[str, Field(min_length=3, max_length=32, pattern=r"[a-z0-9_]+")]
 
@@ -4442,7 +4441,7 @@ normalization.
 ```python
 from typing import Any
 
-from hinoki import before_validate
+from hinoki.schema import before_validate
 
 
 class Profile(Schema):
@@ -4572,7 +4571,8 @@ A `Schema` can take its fields and constraints from a `Model` with
 
 ```python
 # notes/apps/billing/schemas.py
-from hinoki import Schema, derive
+from hinoki import Schema
+from hinoki.schema import derive
 
 from .models import Invoice
 
@@ -4975,7 +4975,8 @@ The Billing app of the Notes project serves invoices. `hinoki app create billing
     # notes/apps/billing/schemas.py
     from typing import Annotated
 
-    from hinoki import Field, Schema, derive
+    from hinoki import Field, Schema
+    from hinoki.schema import derive
 
     from .models import Invoice
 
@@ -5482,7 +5483,9 @@ The fragments below continue `notes/apps/billing/api.py` from [function APIs](ht
 ```python
 from typing import Annotated
 
-from hinoki import XML, Field, Form, MultiPartParser, Query, Request, UploadedFile
+from hinoki import Field
+from hinoki.http import XML, Form, Query, Request, UploadedFile
+from hinoki.parsers import MultiPartParser
 ```
 
 ## Read with a body: `@http.query`
@@ -5637,7 +5640,7 @@ All declared files require `multipart/form-data`. A missing file is a `422` vali
 
 ## Responses
 
-Return a value matching the declared response type, or return `Response` (`from hinoki import Response`) when the handler must set a status, headers or body that a typed result cannot express, annotated as `InvoiceOut | Response`. Declare expected `APIError` subclasses in `errors=(...)`; their status, stable code and message feed the OpenAPI document and the strict test client ([errors](https://hinoki.caspel.dev/dev/errors.md)). Paginated actions are described in [pagination](https://hinoki.caspel.dev/dev/pagination.md).
+Return a value matching the declared response type, or return `Response` (`from hinoki.http import Response`) when the handler must set a status, headers or body that a typed result cannot express, annotated as `InvoiceOut | Response`. Declare expected `APIError` subclasses in `errors=(...)`; their status, stable code and message feed the OpenAPI document and the strict test client ([errors](https://hinoki.caspel.dev/dev/errors.md)). Paginated actions are described in [pagination](https://hinoki.caspel.dev/dev/pagination.md).
 
 ### Rate limit an action
 
@@ -5645,7 +5648,8 @@ Return a value matching the declared response type, or return `Response` (`from 
 
 ```python
 # notes/apps/accounts/api.py
-from hinoki import RateLimit, http
+from hinoki import http
+from hinoki.ratelimit import RateLimit
 
 from .schemas import LoginIn, SessionOut
 
@@ -5681,7 +5685,8 @@ Any object with a `check` method is a policy too, when the application needs ano
 
 ```python
 # notes/apps/accounts/api.py
-from hinoki import RateLimitContext, errors, http
+from hinoki import errors, http
+from hinoki.ratelimit import RateLimitContext
 
 from .stores import RedisStore  # your module's resource
 
@@ -5742,7 +5747,8 @@ Source: https://hinoki.caspel.dev/dev/storage.md
 ```python
 from pathlib import Path
 
-from hinoki import Hinoki, Schema, UploadedFile, http
+from hinoki import Hinoki, Schema, http
+from hinoki.http import UploadedFile
 from hinoki.http.response import Response
 from hinoki.storage import FileStorage, FileStorageModule, LocalFileStorage
 
@@ -5883,7 +5889,7 @@ Writes run in a transaction. `pagination=` selects the pagination policy of the 
 
 ```python
 # notes/apps/billing/routes.py (variant)
-from hinoki import CrudAccess
+from hinoki.resources import CrudAccess
 
 from notes.security import billing_admin, billing_staff
 
@@ -6067,14 +6073,15 @@ With `owner=` and generated reads, Hinoki issues a `UserWarning` when neither `s
 
 ## Mandatory row scope
 
-Use `RowScope` (`from hinoki import RowScope`) to declare a reusable row boundary shared by generated CRUD, handwritten actions and many-to-many links:
+Use `RowScope` (`from hinoki.resources import RowScope`) to declare a reusable row boundary shared by generated CRUD, handwritten actions and many-to-many links:
 
 * `RowScope.by(Invoice, "tenant_id", from_user("tenant_id"))`: reads an attribute from `Caller.user` (or calls a function `key(user)`).
 * `RowScope.by_claim(Invoice, "tenant_id", "tenant_id")`: reads a verified JWT claim from `Caller.claims` (compatible with [`ClaimsJWTAuth`](https://hinoki.caspel.dev/dev/authentication.md#claims-only-tokens-on-the-native-lane)).
 * `RowScope.by_caller(Invoice, "account_id")`: matches a text column against `Caller.id`.
 
 ```python
-from hinoki import API, Caller, RowScope, crud, from_user
+from hinoki import API, Caller, crud
+from hinoki.resources import RowScope, from_user
 from hinoki.orm import QuerySet
 
 invoice_scope = RowScope.by(Invoice, "tenant_id", from_user("tenant_id"))
@@ -6213,7 +6220,8 @@ A route with `scope=` or an ids field runs on the [native lane](https://hinoki.c
 Set `owner="author_id"` to assign that column from the authenticated caller on create and constrain update and delete. `identity_key` extracts the owner value from `Caller.user`; its default reads `.id`. `assign` maps additional server-owned columns to functions of the caller's user object. Use `from_user("publication_id")` (from `hinoki`) to declare an attribute (or dotted attribute path such as `from_user("org.id")`) read from `Caller.user`; any callable such as `operator.attrgetter` also works:
 
 ```python
-from hinoki import crud, from_user
+from hinoki import crud
+from hinoki.resources import from_user
 
 posts = crud(
     Post,
@@ -6426,7 +6434,8 @@ annotation that allows it answers `500`, and the stream is closed.
 # notes/events.py
 from collections.abc import AsyncIterator
 
-from hinoki import Request, http
+from hinoki import http
+from hinoki.http import Request
 from hinoki.http import Event, EventStream
 
 from notes.security import reader
@@ -6742,7 +6751,8 @@ actions are not part of generated CRUD.
 
 ```python
 # chat/security.py
-from hinoki import Access, BearerAuth, Caller
+from hinoki import Access, Caller
+from hinoki.auth import BearerAuth
 
 
 class Tokens(BearerAuth[str]):
@@ -8017,7 +8027,8 @@ Per action, or for the whole application (an action's own choice wins):
 
 ```python
 # notes/main.py
-from hinoki import Hinoki, JSONRenderer
+from hinoki import Hinoki
+from hinoki.renderers import JSONRenderer
 from hinoki.renderers import TextRenderer
 
 from notes.rules import project_rules
@@ -8032,7 +8043,9 @@ app = Hinoki(
 
 ```python
 # notes/apps/billing/api.py (continued)
-from hinoki import JSONParser, JSONRenderer, Request
+from hinoki.http import Request
+from hinoki.parsers import JSONParser
+from hinoki.renderers import JSONRenderer
 from hinoki.parsers import TextParser
 
 
@@ -8049,7 +8062,7 @@ async def hook(request: Request) -> HookReceipt: ...  # request.data is a dict o
 `XMLRenderer` renders the handler's result as `application/xml; charset=utf-8` with an XML declaration. It is written by the Rust encoder, which accepts what the JSON encoder accepts: `dict`, `list`, `tuple`, `str`, `int`, `float`, `bool`, `None`, `Schema` instances, UUIDs, datetimes and `dump()` objects, at any depth. `date`, `time`, `timedelta`, `Decimal`, `bytes`, sets and frozensets, IP addresses and networks, `PurePath`, `Secret` (written masked) and enum members are written in their wire form at any depth, as in `JSONRenderer`: a `Decimal` as its text, `bytes` as base64, a set as a sorted list, an enum member as its value. A `JSONRenderer`'s own options (`default`, `prepare`, `sort_keys`) do not apply to it:
 
 ```python
-from hinoki import JSONRenderer, XMLRenderer
+from hinoki.renderers import JSONRenderer, XMLRenderer
 
 
 @http.get("/report", renderers=[JSONRenderer(), XMLRenderer(root="report")])
@@ -8088,7 +8101,8 @@ JSONRenderer(default=str)  # values outside a Schema the hook sees first
 
 ```python
 # notes/apps/billing/codecs.py
-from hinoki import JSONParser, JSONRenderer
+from hinoki.parsers import JSONParser
+from hinoki.renderers import JSONRenderer
 
 
 class Envelope(JSONRenderer):
@@ -8330,7 +8344,8 @@ action needs. Write both once and name the policy on each private action.
 # blog/apps/blog/security.py
 import hashlib
 
-from hinoki import Access, BearerAuth, Caller, Permission
+from hinoki import Access, Caller
+from hinoki.auth import BearerAuth, Permission
 
 from .models import User
 
@@ -8445,7 +8460,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
-from hinoki import Module, Resource
+from hinoki.modules import Module, Resource
 from hinoki.crypto import PasswordHasher
 from hinoki.modules import ModuleContext
 
@@ -8509,7 +8524,8 @@ lifetimes short.
 from collections.abc import Sequence
 from typing import ClassVar
 
-from hinoki import Access, Caller, Permission, Schema, http
+from hinoki import Access, Caller, Schema, http
+from hinoki.auth import Permission
 from hinoki.crypto import ClaimsJWTAuth, JWTKey
 
 
@@ -8553,7 +8569,8 @@ wherever an action or `RouteGroup` names them:
 from collections.abc import Sequence
 from typing import ClassVar
 
-from hinoki import Access, Permission
+from hinoki import Access
+from hinoki.auth import Permission
 from hinoki.crypto import ClaimsJWTAuth, JWTKey
 
 
@@ -9321,7 +9338,7 @@ Nothing is opened at import time.
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from hinoki import Module, ModuleContext
+from hinoki.modules import Module, ModuleContext
 from hinoki.crypto import PasswordHasher
 
 
@@ -9393,7 +9410,7 @@ class HashPassword(Command):
         print(await context.get(PasswordHasher).hash(args.password))
 ```
 
-With `commands=[HashPassword]` on the application, `hinoki manage hash-password s3cret`
+With `commands=[HashPassword]` on the application (or declared in `hinoki.toml` via `[project] commands = ["notes.commands:commands"]` or per-app `[[apps]] commands = "notes.app.commands:commands"`, which `Hinoki()` loads automatically when `commands` is omitted, or via `hinoki.project.manifest_commands()`), `hinoki manage hash-password s3cret`
 starts only `Passwords` (and what it requires), runs the command and closes it.
 Request handlers can receive a module-provided value as a parameter when its
 type inherits `Resource`. Model methods also find the worker's `Database`
@@ -9411,7 +9428,8 @@ registered and injects the worker's instance for each request:
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from hinoki import Hinoki, Module, ModuleContext, Resource, http
+from hinoki import Hinoki, http
+from hinoki.modules import Module, ModuleContext, Resource
 
 
 class Mailer(Resource):
@@ -9490,7 +9508,8 @@ application instead of writing a module (`ProjectSettings` here declares a
 # notes/main.py
 import logging
 
-from hinoki import Hinoki, ModuleContext
+from hinoki import Hinoki
+from hinoki.modules import ModuleContext
 from hinoki.db import Database
 
 from notes.settings import ProjectSettings
@@ -10013,7 +10032,7 @@ invalid settings:
 
 ## Keep secrets secret
 
-* Declare them as `settings.Secret` (or `settings.Secret | None`). A `settings.Secret` (the same type as `hinoki.Secret`) prints as `**********` in `repr`, `str`, logs and error messages, and as `***` in `describe()` and the settings command; you get the real text only with `secret.reveal()`, at the one place that needs it (where the payment client is built: `app_settings.stripe_key.reveal()`).
+* Declare them as `settings.Secret` (or `settings.Secret | None`). A `settings.Secret` (the same type as `hinoki.schema.Secret`) prints as `**********` in `repr`, `str`, logs and error messages, and as `***` in `describe()` and the settings command; you get the real text only with `secret.reveal()`, at the one place that needs it (where the payment client is built: `app_settings.stripe_key.reveal()`).
 * Put secrets in the environment, a secret manager that exports variables, or **files**: with Docker or Kubernetes secrets set `NOTES_STRIPE_KEY_FILE=/run/secrets/stripe`; the file's content (without the trailing newline) is the value. Only a regular file up to 64 KiB is read; setting both `NOTES_STRIPE_KEY` and `NOTES_STRIPE_KEY_FILE` is an error.
 * A `.env` file is for development; never commit it. Pickling or serialising a settings object stores its secrets in plain text, so don't.
 * A `validate()` method you add to a group shows its message in errors, so never put a field's value in it.
@@ -12361,7 +12380,7 @@ Importing a Python module must not open sockets, pools or files, and must not ho
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from hinoki import Module, ModuleContext, Resource
+from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.crypto import PasswordHasher
 
 
@@ -12414,7 +12433,8 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from hinoki import UNSET, Field, Schema, Unset, derive
+from hinoki import UNSET, Field, Schema, Unset
+from hinoki.schema import derive
 
 from .models import Invoice
 
@@ -12456,7 +12476,8 @@ Endpoints are public by default. Define authentication providers (`BearerAuth`, 
 
 ```python
 # notes/security.py
-from hinoki import Access, BearerAuth, Caller, Permission
+from hinoki import Access, Caller
+from hinoki.auth import BearerAuth, Permission
 
 
 class BillingPermission(Permission):
