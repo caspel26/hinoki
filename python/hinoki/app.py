@@ -420,6 +420,7 @@ class Hinoki:
         self._routes: list[Route] = []
         self._websockets: list[WebSocketRoute] = []
         self.has_admin = False  # an admin was included
+        self._admins: list[object] = []
         self._ws_router = Router()
         self._bindings: list[Binding] = []
         self._modules: list[Module] = []
@@ -546,9 +547,11 @@ class Hinoki:
         bind_app_timezones(
             items, self._timezone, self.admin_settings(), self._env_prefix()
         )
-        self.has_admin = self.has_admin or any(
-            admin_of(item) is not None for item, _prefix in flatten(items)
-        )
+        for item, _prefix in flatten(items):
+            admin = admin_of(item)
+            if admin is not None and admin not in self._admins:
+                self._admins.append(admin)
+        self.has_admin = bool(self._admins)
         self._router = staged
         self._ws_router = ws_router
         self._routes.extend(pending)
@@ -611,12 +614,22 @@ class Hinoki:
                 if item in self._included_groups or item in groups:
                     raise RegistrationError("a RouteGroup can be included only once")
                 groups.append(item)
+                sockets.extend(self._group_websockets(item, prefix))
             bind_mount = getattr(item, "bind_mount", None)
             if callable(bind_mount):
                 bind_mount(prefix)  # e.g. the admin builds its links from it
             found = self.routes_of(item)
             pending.extend(self._mounted(route, prefix) for route in found)
         return pending, groups, sockets
+
+    def _group_websockets(self, group: RouteGroup, prefix: str) -> list[WebSocketRoute]:
+        collected: list[WebSocketRoute] = []
+        for handler in group.websockets:
+            declared = websocket_of(handler)
+            if declared is None:
+                raise RegistrationError("a RouteGroup contains an undecorated action")
+            collected.append(self._mounted(declared, prefix).resolved())
+        return collected
 
     @staticmethod
     def _mounted[R: (Route, WebSocketRoute)](route: R, prefix: str) -> R:
@@ -644,7 +657,7 @@ class Hinoki:
         if not isinstance(item, type) and callable(exposed):
             item = exposed()
         if isinstance(item, RouteGroup):
-            if not item.handlers:
+            if not item.handlers and not item.websockets:
                 raise RegistrationError("a RouteGroup must declare at least one action")
             routes = [route_of(handler) for handler in item.handlers]
             if any(route is None for route in routes):

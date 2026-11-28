@@ -334,6 +334,7 @@ def run_rust(
     address = (args.host or settings.host, args.port or settings.port)
     workers = 1 if reload else (getattr(args, "workers", None) or settings.workers)
     warn_key_access(settings)
+    warn_admin_login_window(app, workers)
     try:
         check_port(address[1])  # before any lifespan or worker starts
         banner.show(
@@ -365,6 +366,27 @@ def warn_key_access(settings: ServerSettings) -> None:
             "restrict it (chmod 600, or 640 for a service group)",
             file=sys.stderr,
         )
+
+
+def warn_admin_login_window(app: Hinoki, workers: int) -> None:
+    """Warn when multi-worker serving runs an admin with per-worker login limits."""
+    if workers <= 1 or not app._admins:
+        return
+    # Local import: hinoki.admin is optional until an admin is mounted.
+    from hinoki.admin.users.limits import LoginWindow  # noqa: PLC0415
+
+    for admin in app._admins:
+        users = getattr(admin, "users", None)
+        if users is not None and isinstance(
+            getattr(users, "login_limit", None), LoginWindow
+        ):
+            print(
+                f"warning: admin sign-in uses the per-worker LoginWindow with "
+                f"{workers} workers; use DatabaseLoginWindow for a shared limit "
+                "across workers",
+                file=sys.stderr,
+            )
+            return
 
 
 def granian_tls(settings: ServerSettings) -> dict[str, Any]:
@@ -551,6 +573,8 @@ def run_asgi(args: argparse.Namespace, reload: bool) -> int:
         return chosen
     if chosen == "kiso":
         return run_rust(args, reload, app, settings)
+    workers = 1 if reload else (getattr(args, "workers", None) or settings.workers)
+    warn_admin_login_window(app, workers)
     del app  # Granian's workers build their own; do not keep this one alive
     return run_granian(args, reload, settings)
 

@@ -38,6 +38,7 @@ from hinoki.admin.views import (
 from hinoki.api import API
 from hinoki.auth import Caller
 from hinoki.errors import RegistrationError
+from hinoki.fields import SecretInput
 from hinoki.orm import Model
 from hinoki.orm.naming import table_names_conflict
 from hinoki.parsers import FormParser
@@ -91,7 +92,7 @@ class Admin:
         access: Access | None = None,
         users: AdminAccounts | None = None,
         manage_users: bool = True,
-        secret: str | bytes | None = None,
+        secret: SecretInput | None = None,
         prefix: str | None = None,
         theme: str | Theme | None = None,
         templates: str | None = None,
@@ -189,7 +190,7 @@ class Admin:
             return
         if settings is None or settings.secret is None:
             raise RegistrationError(no_secret_message(env_prefix))
-        self._csrf = Csrf(settings.secret.reveal(), self.cookie_name(CSRF_COOKIE))
+        self._csrf = Csrf(settings.secret, self.cookie_name(CSRF_COOKIE))
 
     @property
     def prefix(self) -> str:

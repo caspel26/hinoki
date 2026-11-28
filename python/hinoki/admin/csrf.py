@@ -21,6 +21,7 @@ from __future__ import annotations
 import hmac
 
 from hinoki import core
+from hinoki.fields import SecretInput, secret_keys
 from hinoki.http.request import Request
 from hinoki.http.response import set_cookie
 from hinoki.http.security import same_site_origin
@@ -33,12 +34,10 @@ MIN_SECRET = 32
 class Csrf:
     """Token issue and verification for one admin."""
 
-    def __init__(self, secret: str | bytes, cookie: str = COOKIE) -> None:
+    def __init__(self, secret: SecretInput, cookie: str = COOKIE) -> None:
         self.cookie = cookie
-        key = secret.encode() if isinstance(secret, str) else bytes(secret)
-        if len(key) < MIN_SECRET:
-            raise ValueError(f"the admin secret needs at least {MIN_SECRET} bytes")
-        self.key = key
+        self.keys = secret_keys(secret, min_bytes=MIN_SECRET, label="the admin secret")
+        self.key = self.keys[0]
 
     def mac(self, subject: str, nonce: str) -> str:
         return core.csrf_mac(self.key, subject, nonce)
@@ -47,12 +46,12 @@ class Csrf:
         return core.csrf_mint(self.key, subject)
 
     def genuine(self, token: str, subject: str) -> bool:
-        return core.csrf_verify(self.key, token, subject)
+        return any(core.csrf_verify(key, token, subject) for key in self.keys)
 
     def issue(self, request: Request, subject: str) -> tuple[str, bool]:
-        """``(token, is_new)``: reuse the caller's genuine cookie, else mint one."""
+        """``(token, is_new)``: reuse a cookie signed by the active key, else mint."""
         existing = request.COOKIES.get(self.cookie, "")
-        if self.genuine(existing, subject):
+        if core.csrf_verify(self.key, existing, subject):
             return existing, False
         return self.mint(subject), True
 

@@ -48,6 +48,16 @@ TOP_LEVEL_EXPORTS = {
     "rules",
     "settings",
 }
+RESOURCES_EXPORTS = {
+    "Crud",
+    "CrudAccess",
+    "CrudDeclaration",
+    "RowScope",
+    "all_rows",
+    "crud",
+    "from_user",
+    "own_rows",
+}
 REGISTRATION_PATHS = (
     "hinoki.admin.users.models",
     "hinoki.admin.users.migrations",
@@ -74,6 +84,8 @@ def _resolve_target(target: str) -> object | None:
 def test_core_packages_export_all_declared_symbols_without_legacy_leaks() -> None:
     assert set(hinoki.__all__) == TOP_LEVEL_EXPORTS
     assert set(dir(hinoki)) >= TOP_LEVEL_EXPORTS
+    resources_mod = importlib.import_module("hinoki.resources")
+    assert set(resources_mod.__all__) == RESOURCES_EXPORTS
     for package_name in PACKAGES:
         module = importlib.import_module(package_name)
         exports = getattr(module, "__all__", ())

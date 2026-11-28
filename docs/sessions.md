@@ -133,6 +133,11 @@ async def csrf_bootstrap(session: Session) -> dict[str, str]:
 The successful response persists the session and sends its cookie; subsequent
 unsafe requests can send the returned CSRF token with that cookie.
 
+To rotate `csrf_secret` without invalidating active CSRF tokens, pass a
+sequence of secrets to `SessionSettings(csrf_secret=(new_secret, old_secret))`:
+the first key signs new tokens and every key verifies existing ones until the
+retired key is removed.
+
 ## Stores, migrations and limits
 
 | Store | Visibility and ownership | Capacity and cleanup |

@@ -232,8 +232,42 @@ class Secret:
         return bool(self._value)
 
 
+type SecretInput = bytes | str | Secret | Sequence[bytes | str | Secret]
+
+
 def secret_bytes(value: bytes | str | Secret) -> bytes:
     """The bytes of key material given as bytes, text (UTF-8) or a ``Secret``."""
     if isinstance(value, Secret):
         return value.reveal().encode()
     return value.encode() if isinstance(value, str) else bytes(value)
+
+
+def _secret_item(item: object, label: str) -> bytes:
+    if isinstance(item, (bytes, str, Secret)):
+        return secret_bytes(item)
+    raise TypeError(f"{label} must be bytes, str, Secret or a sequence of them")
+
+
+def secret_keys(
+    value: SecretInput,
+    *,
+    min_bytes: int = 0,
+    label: str = "secret",
+) -> tuple[bytes, ...]:
+    """Normalize one secret or a non-empty sequence of secrets to key bytes.
+
+    The first key signs new tokens; every key verifies existing ones.
+    """
+    keys: tuple[bytes, ...]
+    if isinstance(value, (bytes, str, Secret)):
+        keys = (secret_bytes(value),)
+    elif isinstance(value, Sequence):
+        if not value:
+            raise ValueError(f"{label} cannot be empty")
+        keys = tuple(_secret_item(item, label) for item in value)
+    else:
+        raise TypeError(f"{label} must be bytes, str, Secret or a sequence of them")
+    for key in keys:
+        if len(key) < min_bytes:
+            raise ValueError(f"{label} needs at least {min_bytes} bytes")
+    return keys

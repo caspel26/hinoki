@@ -12,6 +12,7 @@ import pytest
 
 from hinoki import Hinoki, core, http
 from hinoki.http import Event, EventStream, File, Response, Stream
+from hinoki.runtime import wsgiworker
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.serve import choose_server, compresses
 from hinoki.settings import (
@@ -282,6 +283,35 @@ def test_a_plain_wsgi_callable_takes_compression_from_the_environment(
     monkeypatch.setenv("COMPRESSION__ENABLED", "true")
     assert compresses(plain) is True
     assert compresses(WSGIAdapter(Hinoki())) is False
+
+
+async def test_a_wsgi_callable_hosted_on_kiso_compresses_responses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = json.dumps(ROWS).encode()
+
+    def plain(environ: dict[str, object], start_response: object) -> list[bytes]:
+        assert callable(start_response)
+        start_response(
+            "200 OK",
+            [
+                ("content-type", "application/json"),
+                ("content-length", str(len(payload))),
+            ],
+        )
+        return [payload]
+
+    monkeypatch.setenv("COMPRESSION__ENABLED", "true")
+    server = wsgiworker.start_server(
+        plain, "127.0.0.1", 0, ServerSettings(), listener_fd=None, dev=False
+    )
+    try:
+        headers, body = await get(server.port, "/rows", "gzip")
+        assert headers["content-encoding"] == "gzip"
+        assert headers["vary"].lower() == "accept-encoding"
+        assert json.loads(zlib.decompress(body, 31)) == ROWS
+    finally:
+        server.shutdown()
 
 
 def test_granian_refuses_enabled_compression() -> None:

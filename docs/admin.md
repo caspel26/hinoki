@@ -70,13 +70,13 @@ export BLOG_ADMIN__SECRET="$(python -c 'import secrets; print(secrets.token_urls
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `admin.secret` | none | Signing key, at least 32 bytes |
+| `admin.secret` | none | Signing key (or comma-separated key ring, newest first), each at least 32 bytes |
 | `admin.session_hours` | `12` | A session ends this long after sign-in |
 | `admin.idle_minutes` | `120` | A session ends after this long without a request |
 | `admin.min_password_length` | `12` | Shortest password accepted |
 | `admin.theme` | none | Built-in theme (`studio`, `console`, `paper`, `bento`) for an `Admin` that sets no `theme=`; `studio` when neither is set |
 
-`Admin(secret=...)` overrides the secret and `Admin(theme=...)` the theme for one site. An admin with neither stops the app at startup. So does an admin served with `allowed_hosts` at its default `*` and `debug` off: the CSRF check trusts the `Host` header it compares the `Origin` with, so name the served hosts; `debug` only lifts the refusal for local development, and then the whole app accepts loopback `Host` names only (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`; any other `Host` receives `400`) unless `allowed_hosts` names the hosts (see [Hosts, CORS and HTTPS](web-security.md#allowed_hosts)). The in-process test clients are not affected.
+`Admin(secret=...)` overrides the secret and `Admin(theme=...)` the theme for one site. Both `admin.secret` and `Admin(secret=...)` accept a sequence of secrets (or a comma-separated environment value) for zero-downtime key rotation: the first key signs new CSRF tokens and every key verifies existing ones until the old key is removed. An admin with neither stops the app at startup. So does an admin served with `allowed_hosts` at its default `*` and `debug` off: the CSRF check trusts the `Host` header it compares the `Origin` with, so name the served hosts; `debug` only lifts the refusal for local development, and then the whole app accepts loopback `Host` names only (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`; any other `Host` receives `400`) unless `allowed_hosts` names the hosts (see [Hosts, CORS and HTTPS](web-security.md#allowed_hosts)). The in-process test clients are not affected.
 
 ## Who may sign in
 
@@ -143,7 +143,7 @@ The sign-in and password forms pass through a rate limit policy before any passw
 
 | Policy | Counts in | Behaviour |
 | --- | --- | --- |
-| `LoginWindow(limit=10, window=60)` (default) | One worker's memory | Each worker counts on its own and forgets on restart: a brake, not a shared limit. Holds at most 10,000 clients and drops the oldest. |
+| `LoginWindow(limit=10, window=60)` (default) | One worker's memory | Each worker counts on its own and forgets on restart: a brake, not a shared limit. Holds at most 10,000 clients and drops the oldest. Serving with more than one worker prints a startup warning to stderr. |
 | `DatabaseLoginWindow(limit=10, window=60)` | `hinoki_admin_rate_limits` | One limit for every worker and host, the [`RateLimit`](endpoints.md#rate-limit-an-action) algorithm: a burst of `limit`, then one attempt every `window / limit` seconds, and a refused attempt costs nothing. Clients are stored as digests. |
 
 ```python

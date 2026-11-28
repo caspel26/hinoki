@@ -79,6 +79,14 @@ Handlers annotated with a `Schema` return type no longer implicitly convert a re
 
 ### ✨ New Features
 
+#### 🔐 Key rotation for admin and session CSRF secrets, multi-worker `LoginWindow` warning, `RouteGroup.websocket`, and MySQL `TIME` parity
+> `python/hinoki/fields.py`, `python/hinoki/settings.py`, `python/hinoki/admin/`, `python/hinoki/sessions.py`, `python/hinoki/serve.py`, `python/hinoki/routing.py`, `python/hinoki/app.py`, `crates/orm/src/mysql.rs`, `docs/`, `tests/`
+
+- **Key rotation**: `AdminSettings.secret`, `Admin(secret=...)`, `Csrf`, and `SessionSettings.csrf_secret` now accept either a single `Secret` or a non-empty `tuple[Secret, ...]` key ring (active key first, retired keys following for verification; `Csrf.issue()` re-mints cookies signed by retired keys onto the active key).
+- **Multi-worker `LoginWindow` warning**: `hinoki serve` now logs a startup warning when `workers > 1` and an included `Admin` uses the default in-memory `LoginWindow` limiter.
+- **`RouteGroup.websocket(...)`**: `RouteGroup` now supports declaring WebSocket endpoints inheriting the group `prefix`, `access`, and enclosing `Mount` prefixes.
+- **MySQL `TIME` decoding**: `crates/orm/src/mysql.rs` now decodes native MySQL `TIME` columns (`HH:MM:SS` / `HH:MM:SS.ffffff`) into canonical ISO text values and rejects negative or `>= 24h` durations with a type error.
+
 #### ✉️ Email template comments, single-level layouts, inline CID images, `send` / `asend`, and manifest auto-import
 > `crates/mail/`, `crates/bindings/src/mail*.rs`, `python/hinoki/mail.py`, `python/hinoki/project.py`, `python/hinoki/app.py`, `docs/email.md`, `docs/email-templates.md`, `docs/adr/0007-email-templates.md`, `docs/adr/0008-outbound-email.md`
 

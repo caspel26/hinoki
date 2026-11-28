@@ -305,6 +305,11 @@ def main() -> int:
     parser.add_argument(
         "--engines", nargs="+", default=["chromium", "firefox", "webkit"]
     )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Fail when any requested browser engine cannot start.",
+    )
     args = parser.parse_args()
     out = Path(args.out) if args.out else None
     if out:
@@ -313,7 +318,9 @@ def main() -> int:
         for name in args.engines:
             run_engine(playwright, name, args.base, out)
     print(f"\n{len(FAILURES)} failure(s); engines not verified: {UNVERIFIED or 'none'}")
-    return 1 if FAILURES else 0
+    if FAILURES or (args.strict and UNVERIFIED):
+        return 1
+    return 0
 
 
 def run_engine(playwright: Any, name: str, base: str, out: Path | None) -> None:

@@ -35,6 +35,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from hinoki import core, jsontext
 from hinoki.context import request_id
 from hinoki.fields import Secret as Secret  # noqa: PLC0414 - re-exported
+from hinoki.fields import secret_keys
 from hinoki.runtime.config import MAX_REQUEST_INPUT_BYTES, RuntimeConfig
 from hinoki.target import load_target
 
@@ -247,8 +248,16 @@ class Settings:
     def __post_init__(self) -> None:
         for name, hint in self.fields_of().items():
             value = getattr(self, name, None)
-            if isinstance(value, str) and is_secret_hint(hint):  # built in code
+            if not is_secret_hint(hint):
+                continue
+            if isinstance(value, str):  # built in code
                 object.__setattr__(self, name, Secret(value))
+            elif isinstance(value, tuple):
+                object.__setattr__(
+                    self,
+                    name,
+                    tuple(Secret(v) if isinstance(v, str) else v for v in value),
+                )
         self.validate()
 
     def validate(self) -> None:
@@ -381,7 +390,9 @@ def is_secret_hint(hint: Any) -> bool:
     if hint is Secret:
         return True
     origin = typing.get_origin(hint)
-    return origin in (typing.Union, types.UnionType) and Secret in typing.get_args(hint)
+    if origin in (typing.Union, types.UnionType, list, tuple):
+        return any(is_secret_hint(arg) for arg in typing.get_args(hint))
+    return False
 
 
 def toml_value_matches(hint: Any, value: Any) -> bool:
@@ -476,6 +487,11 @@ def rows_of(
 TYPE_NAMES = {str: "text", int: "integer", float: "number", bool: "true/false"}
 
 
+def is_secret_ring_union(options: list[Any]) -> bool:
+    """Whether ``options`` is ``Secret`` paired with ``tuple[Secret, ...]``."""
+    return set(options) == {Secret, tuple[Secret, ...]}
+
+
 def type_name(hint: Any) -> str:  # noqa: PLR0911 - one answer per kind of hint
     if hint is Secret:
         return "secret"
@@ -484,6 +500,8 @@ def type_name(hint: Any) -> str:  # noqa: PLR0911 - one answer per kind of hint
         return "one of " + "|".join(typing.get_args(hint))
     if origin in (typing.Union, types.UnionType):
         inner = [a for a in typing.get_args(hint) if a is not type(None)]
+        if is_secret_ring_union(inner):
+            return "secret or comma-separated secrets, optional"
         return f"{type_name(inner[0])}, optional"
     if origin in (list, tuple):
         return "comma-separated " + type_name(typing.get_args(hint)[0])
@@ -739,9 +757,22 @@ SCALARS: dict[Any, Callable[[Any], Any]] = {
 }
 
 
+def convert_secret_ring(raw: Any) -> Secret | tuple[Secret, ...] | None:
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, list | tuple):
+        return tuple(convert(Secret, part) for part in raw)
+    if isinstance(raw, str) and "," in raw:
+        parts = [part.strip() for part in raw.split(",") if part.strip()]
+        return tuple(Secret(part) for part in parts)
+    return raw if isinstance(raw, Secret) else Secret(str(raw))
+
+
 def convert_optional(hint: Any, raw: Any) -> Any:
     arguments = typing.get_args(hint)
     options = [a for a in arguments if a is not type(None)]
+    if len(arguments) == len(options) + 1 and is_secret_ring_union(options):
+        return convert_secret_ring(raw)
     if len(options) != 1 or len(arguments) != len(options) + 1:
         raise ValueError("unsupported union type")
     if raw is None or raw == "":
@@ -1330,10 +1361,10 @@ class SecuritySettings(Settings):
 
 
 class AdminSettings(Settings):
-    """The admin site: the secret that keys its CSRF tokens and the rules of
-    its own users' sessions and passwords."""
+    """The admin site: the secret (or signing/verification key ring) that keys
+    its CSRF tokens and the rules of its own users' sessions and passwords."""
 
-    secret: Secret | None = None
+    secret: Secret | tuple[Secret, ...] | None = None
     session_hours: int = 12  # a session ends this long after sign-in, whatever else
     idle_minutes: int = 120  # ... or this long after its last request
     min_password_length: int = 12
@@ -1345,8 +1376,8 @@ class AdminSettings(Settings):
             from hinoki.admin.themes import resolve  # noqa: PLC0415
 
             resolve(self.theme)
-        if self.secret is not None and len(self.secret.reveal().encode()) < MIN_SECRET:
-            raise ValueError(f"secret needs at least {MIN_SECRET} bytes")
+        if self.secret is not None:
+            secret_keys(self.secret, min_bytes=MIN_SECRET, label="secret")
         if not 1 <= self.session_hours <= MAX_SESSION_HOURS:
             raise ValueError(f"session_hours must be between 1 and {MAX_SESSION_HOURS}")
         if not 1 <= self.idle_minutes <= self.session_hours * 60:

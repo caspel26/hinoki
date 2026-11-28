@@ -2,15 +2,19 @@
 
 import pytest
 
-from hinoki import errors
-from hinoki.admin.users import limits
+from hinoki import Access, Hinoki, Mount, errors
+from hinoki.admin import Admin
+from hinoki.admin.users import AdminAccounts, limits
 from hinoki.admin.users.limits import (
     FREE_FAILURES,
+    DatabaseLoginWindow,
     LoginWindow,
     UserBackoff,
     window_key,
 )
+from hinoki.auth import BaseAuth
 from hinoki.ratelimit import RateLimitContext
+from hinoki.serve import warn_admin_login_window
 
 
 class Clock:
@@ -133,3 +137,41 @@ def test_a_user_is_delayed_after_repeated_failures_from_any_address() -> None:
     backoff.check("ada")
     backoff.succeeded("ada")
     assert "ada" not in backoff.failures
+
+
+def test_multi_worker_warns_only_for_in_memory_login_window(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    secret = "s" * 40
+
+    class Nobody(BaseAuth[str]):
+        async def authenticate(self, credentials: object) -> None:
+            return None
+
+    # Default LoginWindow mounted under a Mount warns when workers > 1.
+    app_default = Hinoki(include=[Mount("/ops", Admin(secret=secret))])
+    warn_admin_login_window(app_default, workers=1)
+    assert capsys.readouterr().err == ""
+
+    warn_admin_login_window(app_default, workers=4)
+    err = capsys.readouterr().err
+    assert "LoginWindow" in err
+    assert "4 workers" in err
+    assert "DatabaseLoginWindow" in err
+
+    # DatabaseLoginWindow does not warn.
+    app_db = Hinoki(
+        include=[
+            Admin(
+                secret=secret,
+                users=AdminAccounts(login_limit=DatabaseLoginWindow()),
+            )
+        ]
+    )
+    warn_admin_login_window(app_db, workers=4)
+    assert capsys.readouterr().err == ""
+
+    # Custom access without AdminAccounts does not warn.
+    app_access = Hinoki(include=[Admin(secret=secret, access=Access(auth=Nobody()))])
+    warn_admin_login_window(app_access, workers=4)
+    assert capsys.readouterr().err == ""
