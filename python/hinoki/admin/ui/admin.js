@@ -20,6 +20,9 @@
         var next = isDark() ? "light" : "dark";
         root.setAttribute("data-mode", next);
         toggle.setAttribute("aria-pressed", next === "dark" ? "true" : "false");
+        toggle.classList.remove("is-toggled");
+        void toggle.offsetWidth;
+        toggle.classList.add("is-toggled");
         try { localStorage.setItem("hinoki-admin-mode", next); } catch (e) { /* ignore */ }
       });
     }
