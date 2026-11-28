@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use hinoki_mail::{
     mailboxes, normalize_domain, parse_addr_spec, AttachmentPart, Backend, Config, Credentials,
-    Draft, Field, Kind, Limits, MailError, Mailbox, Mailer, Observer, PoolConfig, RetryPolicy,
-    Security, Sent, SmtpConfig,
+    Draft, Field, InlineImagePart, Kind, Limits, MailError, Mailbox, Mailer, Observer, PoolConfig,
+    RetryPolicy, Security, Sent, SmtpConfig,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -249,6 +249,9 @@ struct Message<'py> {
     /// (filename, content type, content)
     #[pyo3(item)]
     attachments: Vec<(String, String, Bound<'py, PyBytes>)>,
+    /// (content_id, content_type, content, filename)
+    #[pyo3(item, default)]
+    inline_images: Vec<(String, String, Bound<'py, PyBytes>, Option<String>)>,
     /// (name, value)
     #[pyo3(item)]
     headers: Vec<(String, String)>,
@@ -262,6 +265,7 @@ struct Parts {
     text: Option<String>,
     html: Option<String>,
     attachments: Vec<AttachmentPart>,
+    inline_images: Vec<InlineImagePart>,
     headers: Vec<(String, String)>,
 }
 
@@ -278,10 +282,17 @@ impl Message<'_> {
             .attachments
             .iter()
             .map(|(_, _, content)| content.as_bytes().len())
+            .chain(
+                self.inline_images
+                    .iter()
+                    .map(|(_, _, content, _)| content.as_bytes().len()),
+            )
             .fold(0usize, usize::saturating_add);
         Ok(limits.check_inputs(
             recipients,
-            self.attachments.len(),
+            self.attachments
+                .len()
+                .saturating_add(self.inline_images.len()),
             bytes,
             utf8_len(self.text.as_ref())?,
             utf8_len(self.html.as_ref())?,
@@ -315,6 +326,18 @@ impl Message<'_> {
                     content: content.as_bytes().to_vec(),
                 })
                 .collect(),
+            inline_images: self
+                .inline_images
+                .into_iter()
+                .map(
+                    |(content_id, content_type, content, filename)| InlineImagePart {
+                        content_id,
+                        content_type,
+                        content: content.as_bytes().to_vec(),
+                        filename,
+                    },
+                )
+                .collect(),
             headers: self.headers,
         })
     }
@@ -344,6 +367,7 @@ impl Parts {
             text: self.text,
             html: self.html,
             attachments: self.attachments,
+            inline_images: self.inline_images,
             headers: self.headers,
         })
     }

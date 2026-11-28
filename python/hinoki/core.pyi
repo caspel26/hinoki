@@ -1066,6 +1066,8 @@ class MailTemplate:
         html: str,
         text: str | None = None,
         shape: _Shape | None = None,
+        layout_html: str | None = None,
+        layout_text: str | None = None,
     ) -> None: ...
     def render(self, context: object) -> tuple[str, str, str]: ...
 
@@ -1175,6 +1177,7 @@ def describe_template_error(
 ) -> str: ...
 def template_reasons() -> list[str]: ...
 def template_limits() -> list[tuple[str, int]]: ...
+def validate_mail_layout(name: str, html: str, text: str | None = None) -> None: ...
 
 class _MailMessage(TypedDict):
     sender: tuple[str, str | None]
@@ -1186,6 +1189,7 @@ class _MailMessage(TypedDict):
     text: str | None
     html: str | None
     attachments: list[tuple[str, str, bytes]]
+    inline_images: list[tuple[str, str, bytes, str | None]]
     headers: list[tuple[str, str]]
 
 class Mailer:
