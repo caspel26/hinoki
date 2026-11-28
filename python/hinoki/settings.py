@@ -25,7 +25,7 @@ import sys
 import tomllib
 import types
 import typing
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, ClassVar, Literal, Self, dataclass_transform
@@ -252,7 +252,9 @@ class Settings:
                 continue
             if isinstance(value, str):  # built in code
                 object.__setattr__(self, name, Secret(value))
-            elif isinstance(value, tuple):
+            elif isinstance(value, Sequence) and not isinstance(
+                value, bytes | bytearray | memoryview
+            ):
                 object.__setattr__(
                     self,
                     name,
@@ -499,10 +501,12 @@ def type_name(hint: Any) -> str:  # noqa: PLR0911 - one answer per kind of hint
     if origin is Literal:
         return "one of " + "|".join(typing.get_args(hint))
     if origin in (typing.Union, types.UnionType):
-        inner = [a for a in typing.get_args(hint) if a is not type(None)]
+        args = typing.get_args(hint)
+        inner = [a for a in args if a is not type(None)]
+        suffix = ", optional" if type(None) in args else ""
         if is_secret_ring_union(inner):
-            return "secret or comma-separated secrets, optional"
-        return f"{type_name(inner[0])}, optional"
+            return f"secret or comma-separated secrets{suffix}"
+        return f"{type_name(inner[0])}{suffix}"
     if origin in (list, tuple):
         return "comma-separated " + type_name(typing.get_args(hint)[0])
     return TYPE_NAMES.get(hint, getattr(hint, "__name__", str(hint)))
@@ -757,13 +761,21 @@ SCALARS: dict[Any, Callable[[Any], Any]] = {
 }
 
 
-def convert_secret_ring(raw: Any) -> Secret | tuple[Secret, ...] | None:
+def convert_secret_ring(
+    raw: Any, *, required: bool = False
+) -> Secret | tuple[Secret, ...] | None:
     if raw is None or raw == "":
+        if required:
+            raise ValueError("cannot be empty")
         return None
     if isinstance(raw, list | tuple):
+        if not raw:
+            raise ValueError("cannot be empty")
         return tuple(convert(Secret, part) for part in raw)
     if isinstance(raw, str) and "," in raw:
         parts = [part.strip() for part in raw.split(",") if part.strip()]
+        if not parts:
+            raise ValueError("cannot be empty")
         return tuple(Secret(part) for part in parts)
     return raw if isinstance(raw, Secret) else Secret(str(raw))
 
@@ -771,9 +783,10 @@ def convert_secret_ring(raw: Any) -> Secret | tuple[Secret, ...] | None:
 def convert_optional(hint: Any, raw: Any) -> Any:
     arguments = typing.get_args(hint)
     options = [a for a in arguments if a is not type(None)]
-    if len(arguments) == len(options) + 1 and is_secret_ring_union(options):
-        return convert_secret_ring(raw)
-    if len(options) != 1 or len(arguments) != len(options) + 1:
+    optional = len(arguments) == len(options) + 1
+    if is_secret_ring_union(options):
+        return convert_secret_ring(raw, required=not optional)
+    if len(options) != 1 or not optional:
         raise ValueError("unsupported union type")
     if raw is None or raw == "":
         return None
@@ -1377,6 +1390,9 @@ class AdminSettings(Settings):
 
             resolve(self.theme)
         if self.secret is not None:
+            items = self.secret if isinstance(self.secret, tuple) else (self.secret,)
+            if not all(isinstance(item, Secret) for item in items):
+                raise TypeError("secret must be a Secret or a sequence of Secret")
             secret_keys(self.secret, min_bytes=MIN_SECRET, label="secret")
         if not 1 <= self.session_hours <= MAX_SESSION_HOURS:
             raise ValueError(f"session_hours must be between 1 and {MAX_SESSION_HOURS}")

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import secrets
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -19,7 +19,7 @@ from hinoki.auth import BaseAuth, Caller, Credentials
 from hinoki.blocking import call_hook
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import APIError, Unauthorized
-from hinoki.fields import SecretInput, secret_keys
+from hinoki.fields import Secret, SecretInput, secret_keys
 from hinoki.http.response import set_cookie
 from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.utils import utc_now
@@ -128,6 +128,7 @@ class SessionSettings(Resource):
     idle_timeout: timedelta = timedelta(days=1)
     touch_seconds: int = 60
     csrf_secret: SecretInput = field(default=b"", repr=False, compare=False)
+    _csrf_keys: tuple[bytes, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if (
@@ -141,19 +142,33 @@ class SessionSettings(Resource):
                 "sessions require an absolute timeout and 32-byte CSRF secret"
             )
         try:
-            self.csrf_keys()
+            keys = secret_keys(
+                self.csrf_secret,
+                min_bytes=MIN_CSRF_SECRET_BYTES,
+                label="csrf_secret",
+            )
         except ValueError as exc:
             raise ValueError(
                 "sessions require an absolute timeout and 32-byte CSRF secret"
             ) from exc
+        object.__setattr__(self, "_csrf_keys", keys)
+        if isinstance(self.csrf_secret, (bytearray, memoryview)):
+            object.__setattr__(self, "csrf_secret", bytes(self.csrf_secret))
+        elif isinstance(self.csrf_secret, Sequence) and not isinstance(
+            self.csrf_secret, (bytes, str, Secret, tuple)
+        ):
+            object.__setattr__(
+                self,
+                "csrf_secret",
+                tuple(
+                    bytes(v) if isinstance(v, (bytearray, memoryview)) else v
+                    for v in self.csrf_secret
+                ),
+            )
 
     def csrf_keys(self) -> tuple[bytes, ...]:
         """``csrf_secret`` normalized to key bytes (first signs, all verify)."""
-        return secret_keys(
-            self.csrf_secret,
-            min_bytes=MIN_CSRF_SECRET_BYTES,
-            label="csrf_secret",
-        )
+        return self._csrf_keys
 
     def csrf_key(self) -> bytes:
         """The active signing key as bytes."""
