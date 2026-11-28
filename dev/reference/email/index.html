@@ -297,7 +297,7 @@
           <h1 id="email-api">Email API<a class="headerlink" href="#email-api" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:52:48 UTC">November 28, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:16:03 UTC">November 28, 2026</span></span>
             <span>10 min read</span>
           </p>
           
@@ -923,17 +923,14 @@ connections; call it before the loop ends.</p>
             <span class="doc doc-object-name doc-function-name">send</span>
 
 
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-async"><code>async</code></small>
-  </span>
-
 <a href="#hinoki.mail.Mailer.send" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">send</span><span class="p">(</span><span class="n">message</span><span class="p">:</span> <span class="n">Message</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SentMail</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
-        <p>Deliver <code>message</code>; raises <code>EmailError</code>.</p>
+        <p>Deliver <code>message</code> synchronously; runs on the worker's event loop
+via <code>run_sync</code> and refuses to run on the event loop itself.</p>
 
 
     </div>
@@ -943,18 +940,21 @@ connections; call it before the loop ends.</p>
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.mail.Mailer.send_sync" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">send_sync</span>
+<h3 id="hinoki.mail.Mailer.asend" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">asend</span>
 
 
-<a href="#hinoki.mail.Mailer.send_sync" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">send_sync</span><span class="p">(</span><span class="n">message</span><span class="p">:</span> <span class="n">Message</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SentMail</span>
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.mail.Mailer.asend" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">asend</span><span class="p">(</span><span class="n">message</span><span class="p">:</span> <span class="n">Message</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SentMail</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
-        <p>Deliver <code>message</code> from a synchronous handler; runs on the worker's
-event loop via <code>run_sync</code> and refuses to run on the event loop itself.</p>
+        <p>Deliver <code>message</code> asynchronously; raises <code>EmailError</code>.</p>
 
 
     </div>
@@ -1003,8 +1003,8 @@ then quit; nothing is sent. The other backends do nothing.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Close the mailer; safe to call twice. A later <code>send</code> raises
-<code>EmailError</code> of kind <code>closed</code>.</p>
+        <p>Close the mailer; safe to call twice. A later <code>send</code> or <code>asend</code>
+raises <code>EmailError</code> of kind <code>closed</code>.</p>
 
 
     </div>
@@ -1649,9 +1649,10 @@ context of the wrong type.</p>
 
     <div class="doc doc-contents ">
 
-        <p>A <code>Message</code> of the rendered parts, ready for <code>mail.send</code>. A
-template that cannot be rendered counts as a failed send of the current
-mailer (outcome <code>template</code>) and raises <code>TemplateError</code>.</p>
+        <p>A <code>Message</code> of the rendered parts, ready for <code>mail.send</code> or
+<code>mail.asend</code>. A template that cannot be rendered counts as a failed
+send of the current mailer (outcome <code>template</code>) and raises
+<code>TemplateError</code>.</p>
 
 
     </div>
@@ -2086,17 +2087,15 @@ are read (no other mapping or sequence), plus any <code>int</code> and finite <c
             <span class="doc doc-object-name doc-function-name">hinoki.mail.send</span>
 
 
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-async"><code>async</code></small>
-  </span>
-
 <a href="#hinoki.mail.send" class="headerlink" title="Permanent link">&para;</a></h2>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">send</span><span class="p">(</span><span class="n">message</span><span class="p">:</span> <span class="n">Message</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SentMail</span>
 </code></pre></div>
 
     <div class="doc doc-contents first">
 
-        <p>Send <code>message</code> through the current worker's mailer.</p>
+        <p>Send <code>message</code> synchronously through the current worker's mailer;
+runs on the worker's event loop via <code>run_sync</code> and refuses to run on the
+event loop itself.</p>
 
 
     </div>
@@ -2106,18 +2105,21 @@ are read (no other mapping or sequence), plus any <code>int</code> and finite <c
 <div class="doc doc-object doc-function">
 
 
-<h2 id="hinoki.mail.send_sync" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">hinoki.mail.send_sync</span>
+<h2 id="hinoki.mail.asend" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.mail.asend</span>
 
 
-<a href="#hinoki.mail.send_sync" class="headerlink" title="Permanent link">&para;</a></h2>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">send_sync</span><span class="p">(</span><span class="n">message</span><span class="p">:</span> <span class="n">Message</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SentMail</span>
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.mail.asend" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">asend</span><span class="p">(</span><span class="n">message</span><span class="p">:</span> <span class="n">Message</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SentMail</span>
 </code></pre></div>
 
     <div class="doc doc-contents first">
 
-        <p>Send <code>message</code> from a synchronous handler through the current
-worker's mailer.</p>
+        <p>Send <code>message</code> asynchronously through the current worker's mailer.</p>
 
 
     </div>
@@ -2164,7 +2166,7 @@ for every request, startup hook and management command); <code>None</code> clear
             <ul><li><a href="#hinoki.mail.Message">Message</a>
             <ul><li><a href="#hinoki.mail.Message.to">to</a></li><li><a href="#hinoki.mail.Message.subject">subject</a></li><li><a href="#hinoki.mail.Message.text">text</a></li><li><a href="#hinoki.mail.Message.html">html</a></li><li><a href="#hinoki.mail.Message.sender">sender</a></li><li><a href="#hinoki.mail.Message.cc">cc</a></li><li><a href="#hinoki.mail.Message.bcc">bcc</a></li><li><a href="#hinoki.mail.Message.reply_to">reply_to</a></li><li><a href="#hinoki.mail.Message.attachments">attachments</a></li><li><a href="#hinoki.mail.Message.inline_images">inline_images</a></li><li><a href="#hinoki.mail.Message.headers">headers</a></li></ul>
           </li><li><a href="#hinoki.mail.Address">Address</a></li><li><a href="#hinoki.mail.Attachment">Attachment</a></li><li><a href="#hinoki.mail.InlineImage">InlineImage</a></li><li><a href="#hinoki.mail.SentMail">SentMail</a></li><li><a href="#hinoki.mail.Mailer">Mailer</a>
-            <ul><li><a href="#hinoki.mail.Mailer.outbox">outbox</a></li><li><a href="#hinoki.mail.Mailer.send">send</a></li><li><a href="#hinoki.mail.Mailer.send_sync">send_sync</a></li><li><a href="#hinoki.mail.Mailer.check">check</a></li><li><a href="#hinoki.mail.Mailer.aclose">aclose</a></li><li><a href="#hinoki.mail.Mailer.stats">stats</a></li><li><a href="#hinoki.mail.Mailer.clear_outbox">clear_outbox</a></li><li><a href="#hinoki.mail.Mailer.loaded_template">loaded_template</a></li></ul>
+            <ul><li><a href="#hinoki.mail.Mailer.outbox">outbox</a></li><li><a href="#hinoki.mail.Mailer.send">send</a></li><li><a href="#hinoki.mail.Mailer.asend">asend</a></li><li><a href="#hinoki.mail.Mailer.check">check</a></li><li><a href="#hinoki.mail.Mailer.aclose">aclose</a></li><li><a href="#hinoki.mail.Mailer.stats">stats</a></li><li><a href="#hinoki.mail.Mailer.clear_outbox">clear_outbox</a></li><li><a href="#hinoki.mail.Mailer.loaded_template">loaded_template</a></li></ul>
           </li><li><a href="#hinoki.mail.EmailModule">EmailModule</a>
             <ul><li><a href="#hinoki.mail.EmailModule.mailer">mailer</a></li><li><a href="#hinoki.mail.EmailModule.templates">templates</a></li><li><a href="#hinoki.mail.EmailModule.from_settings">from_settings</a></li></ul>
           </li><li><a href="#hinoki.mail.EmailError">EmailError</a></li><li><a href="#hinoki.mail.EmailErrorKind">EmailErrorKind</a></li><li><a href="#hinoki.mail.Layout">Layout</a>
@@ -2173,13 +2175,13 @@ for every request, startup hook and management command); <code>None</code> clear
             <ul><li><a href="#hinoki.mail.Template.file">file</a></li><li><a href="#hinoki.mail.Template.from_toml">from_toml</a></li><li><a href="#hinoki.mail.Template.render">render</a></li><li><a href="#hinoki.mail.Template.message">message</a></li></ul>
           </li><li><a href="#hinoki.mail.TemplateBase">TemplateBase</a>
             <ul><li><a href="#hinoki.mail.TemplateBase.path">path</a></li><li><a href="#hinoki.mail.TemplateBase.loaded">loaded</a></li><li><a href="#hinoki.mail.TemplateBase.load">load</a></li><li><a href="#hinoki.mail.TemplateBase.compiled">compiled</a></li></ul>
-          </li><li><a href="#hinoki.mail.TemplateError">TemplateError</a></li><li><a href="#hinoki.mail.TemplateReason">TemplateReason</a></li><li><a href="#hinoki.mail.TemplateProblem">TemplateProblem</a></li><li><a href="#hinoki.mail.RenderedTemplate">RenderedTemplate</a></li><li><a href="#hinoki.mail.Context">Context</a></li><li><a href="#hinoki.mail.Value">Value</a></li><li><a href="#hinoki.mail.send">send</a></li><li><a href="#hinoki.mail.send_sync">send_sync</a></li><li><a href="#hinoki.mail.use">use</a></li></ul>
+          </li><li><a href="#hinoki.mail.TemplateError">TemplateError</a></li><li><a href="#hinoki.mail.TemplateReason">TemplateReason</a></li><li><a href="#hinoki.mail.TemplateProblem">TemplateProblem</a></li><li><a href="#hinoki.mail.RenderedTemplate">RenderedTemplate</a></li><li><a href="#hinoki.mail.Context">Context</a></li><li><a href="#hinoki.mail.Value">Value</a></li><li><a href="#hinoki.mail.send">send</a></li><li><a href="#hinoki.mail.asend">asend</a></li><li><a href="#hinoki.mail.use">use</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:52:48 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:16:03 UTC">November 28, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/email.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

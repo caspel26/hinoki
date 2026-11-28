@@ -501,13 +501,13 @@
           <h1 id="email-templates">Email templates<a class="headerlink" href="#email-templates" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:52:48 UTC">November 28, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:16:03 UTC">November 28, 2026</span></span>
             <span>14 min read</span>
           </p>
           
         </header>
         
-<p>A template turns a typed context into the subject, the plain text and the HTML of a message. The language is small and fixed, the template is parsed, checked against the context <code>Schema</code> and rendered in Rust (<code>crates/mail</code>), and the result is an ordinary <code>mail.Message</code> for <a href="../email/"><code>mail.send</code></a>. The call from Python to the renderer is one synchronous native call per message, with Python objects for the context and the three rendered strings.</p>
+<p>A template turns a typed context into the subject, the plain text and the HTML of a message. The language is small and fixed, the template is parsed, checked against the context <code>Schema</code> and rendered in Rust (<code>crates/mail</code>), and the result is an ordinary <code>mail.Message</code> for <a href="../email/"><code>mail.asend</code></a> / <a href="../email/"><code>mail.send</code></a>. The call from Python to the renderer is one synchronous native call per message, with Python objects for the context and the three rendered strings.</p>
 <p>The code on this page is the code of <a href="https://github.com/caspel26/hinoki/tree/main/examples/mailroom"><code>examples/mailroom</code></a>; a test (<code>tests/mailtemplatesdoctest.py</code>) proves that every quoted block is a piece of that example and that every printed output is what the command prints now. Use only synthetic addresses such as <code>example.com</code>; nothing here sends real mail.</p>
 <h2 id="a-template-file">A template file<a class="headerlink" href="#a-template-file" title="Permanent link">&para;</a></h2>
 <p>A template file is TOML with a <code>subject</code>, a <code>template</code> (the HTML) and, optionally, a <code>text</code> and a <code>description</code>. The context it reads is a <code>Schema</code>:</p>
@@ -575,7 +575,7 @@
             <span class="n">user</span><span class="o">=</span><span class="n">Account</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">trial_days</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">trial_days</span><span class="p">),</span>
             <span class="n">steps</span><span class="o">=</span><span class="p">[</span><span class="n">Step</span><span class="p">(</span><span class="n">title</span><span class="o">=</span><span class="s2">"Create a project"</span><span class="p">,</span> <span class="n">url</span><span class="o">=</span><span class="n">START</span><span class="p">)],</span>
         <span class="p">)</span>
-        <span class="n">sent</span> <span class="o">=</span> <span class="k">await</span> <span class="n">mail</span><span class="o">.</span><span class="n">send</span><span class="p">(</span><span class="n">WELCOME</span><span class="o">.</span><span class="n">message</span><span class="p">(</span><span class="n">welcome</span><span class="p">,</span> <span class="n">to</span><span class="o">=</span><span class="p">(</span><span class="n">data</span><span class="o">.</span><span class="n">email</span><span class="p">,)))</span>
+        <span class="n">sent</span> <span class="o">=</span> <span class="k">await</span> <span class="n">mail</span><span class="o">.</span><span class="n">asend</span><span class="p">(</span><span class="n">WELCOME</span><span class="o">.</span><span class="n">message</span><span class="p">(</span><span class="n">welcome</span><span class="p">,</span> <span class="n">to</span><span class="o">=</span><span class="p">(</span><span class="n">data</span><span class="o">.</span><span class="n">email</span><span class="p">,)))</span>
         <span class="k">return</span> <span class="n">Sent</span><span class="p">(</span><span class="n">message_id</span><span class="o">=</span><span class="n">sent</span><span class="o">.</span><span class="n">message_id</span><span class="p">)</span>
 </code></pre></div>
 <p><code>message</code> takes the other <code>Message</code> options (<code>cc</code>, <code>bcc</code>, <code>reply_to</code>, <code>headers</code>, <code>attachments</code>, <code>inline_images</code>, <code>sender</code>) as keywords. A test sends through the <code>memory</code> backend, which keeps the message in the mailer's outbox:</p>
@@ -884,7 +884,7 @@ Your trial lasts 14 days.
 <li>No translation: a template is one language; choose the template or write one per language.</li>
 <li>No attachment templates; <code>attachments</code> and <code>inline_images</code> are options on <code>Message</code> and <code>Template.message</code>.</li>
 <li>The limits above are fixed and are not settings.</li>
-<li>Rendering does not send: delivery, retries and the lack of a queue are those of <a href="../email/"><code>mail.send</code></a>.</li>
+<li>Rendering does not send: delivery, retries and the lack of a queue are those of <a href="../email/"><code>mail.asend</code></a>.</li>
 </ul>
         
         <aside class="related" aria-label="Related pages">
@@ -914,7 +914,7 @@ Your trial lasts 14 days.
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:52:48 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:16:03 UTC">November 28, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/email-templates.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

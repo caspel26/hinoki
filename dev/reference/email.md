@@ -36,8 +36,8 @@
 
 - `hinoki.mail.Value`: Type alias. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.Value)
 
-- `hinoki.mail.send(message: 'Message') -> 'SentMail'`: Send ``message`` through the current worker's mailer. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.send)
+- `hinoki.mail.send(message: 'Message') -> 'SentMail'`: Send ``message`` synchronously through the current worker's mailer; runs on the worker's event loop via ``run_sync`` and refuses to run on the event loop…. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.send)
 
-- `hinoki.mail.send_sync(message: 'Message') -> 'SentMail'`: Send ``message`` from a synchronous handler through the current worker's mailer. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.send_sync)
+- `hinoki.mail.asend(message: 'Message') -> 'SentMail'`: Send ``message`` asynchronously through the current worker's mailer. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.asend)
 
 - `hinoki.mail.use(mailer: 'Mailer | None') -> 'Iterator[Mailer | None]'`: Make ``mailer`` the current one inside the block (the runtime does this for every request, startup hook and management command); ``None`` clears it. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.use)

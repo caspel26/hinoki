@@ -1,6 +1,6 @@
 # Email templates
 
-A template turns a typed context into the subject, the plain text and the HTML of a message. The language is small and fixed, the template is parsed, checked against the context `Schema` and rendered in Rust (`crates/mail`), and the result is an ordinary `mail.Message` for [`mail.send`](https://hinoki.caspel.dev/dev/email.md). The call from Python to the renderer is one synchronous native call per message, with Python objects for the context and the three rendered strings.
+A template turns a typed context into the subject, the plain text and the HTML of a message. The language is small and fixed, the template is parsed, checked against the context `Schema` and rendered in Rust (`crates/mail`), and the result is an ordinary `mail.Message` for [`mail.asend`](https://hinoki.caspel.dev/dev/email.md) / [`mail.send`](https://hinoki.caspel.dev/dev/email.md). The call from Python to the renderer is one synchronous native call per message, with Python objects for the context and the three rendered strings.
 
 The code on this page is the code of [`examples/mailroom`](https://github.com/caspel26/hinoki/tree/main/examples/mailroom); a test (`tests/mailtemplatesdoctest.py`) proves that every quoted block is a piece of that example and that every printed output is what the command prints now. Use only synthetic addresses such as `example.com`; nothing here sends real mail.
 
@@ -87,7 +87,7 @@ A route builds the context, renders it with `Template.message(context, to=...)` 
             user=Account(name=data.name, trial_days=data.trial_days),
             steps=[Step(title="Create a project", url=START)],
         )
-        sent = await mail.send(WELCOME.message(welcome, to=(data.email,)))
+        sent = await mail.asend(WELCOME.message(welcome, to=(data.email,)))
         return Sent(message_id=sent.message_id)
 ```
 
@@ -335,4 +335,4 @@ With metrics on [Kiso](https://hinoki.caspel.dev/dev/kiso.md), a `Template.messa
 - No translation: a template is one language; choose the template or write one per language.
 - No attachment templates; `attachments` and `inline_images` are options on `Message` and `Template.message`.
 - The limits above are fixed and are not settings.
-- Rendering does not send: delivery, retries and the lack of a queue are those of [`mail.send`](https://hinoki.caspel.dev/dev/email.md).
+- Rendering does not send: delivery, retries and the lack of a queue are those of [`mail.asend`](https://hinoki.caspel.dev/dev/email.md).

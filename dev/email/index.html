@@ -501,7 +501,7 @@
           <h1 id="send-email">Send email<a class="headerlink" href="#send-email" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:52:48 UTC">November 28, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:16:03 UTC">November 28, 2026</span></span>
             <span>10 min read</span>
           </p>
           
@@ -537,7 +537,7 @@
 
 <span class="nd">@http</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/welcome"</span><span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">welcome</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
-    <span class="n">sent</span> <span class="o">=</span> <span class="k">await</span> <span class="n">mail</span><span class="o">.</span><span class="n">send</span><span class="p">(</span>
+    <span class="n">sent</span> <span class="o">=</span> <span class="k">await</span> <span class="n">mail</span><span class="o">.</span><span class="n">asend</span><span class="p">(</span>
         <span class="n">mail</span><span class="o">.</span><span class="n">Message</span><span class="p">(</span>
             <span class="n">to</span><span class="o">=</span><span class="p">(</span><span class="s2">"ada@example.com"</span><span class="p">,),</span>
             <span class="n">subject</span><span class="o">=</span><span class="s2">"Welcome"</span><span class="p">,</span>
@@ -547,8 +547,8 @@
     <span class="p">)</span>
     <span class="k">return</span> <span class="p">{</span><span class="s2">"message_id"</span><span class="p">:</span> <span class="n">sent</span><span class="o">.</span><span class="n">message_id</span><span class="p">}</span>
 </code></pre></div>
-<p><code>mail.send</code> uses the mailer of the running worker. It returns a <code>SentMail</code> (<code>message_id</code>, the envelope <code>recipients</code>, <code>attempts</code>) and raises <code>EmailError</code> on failure.</p>
-<p>A <code>Message</code> is frozen and keyword-only. <code>to</code>, <code>cc</code>, <code>bcc</code> and <code>reply_to</code> are tuples; passing one string where a tuple is expected is a <code>TypeError</code>. At least one of <code>text</code> or <code>html</code> is required (both make a <code>multipart/alternative</code>), and at least one recipient in <code>to</code>, <code>cc</code> or <code>bcc</code>. <code>sender</code> defaults to <code>default_sender</code>; with neither set, <code>send</code> raises <code>invalid_message</code> for <code>sender</code>.</p>
+<p><code>mail.asend</code> (and <code>mail.send</code> in sync code) uses the mailer of the running worker. It returns a <code>SentMail</code> (<code>message_id</code>, the envelope <code>recipients</code>, <code>attempts</code>) and raises <code>EmailError</code> on failure.</p>
+<p>A <code>Message</code> is frozen and keyword-only. <code>to</code>, <code>cc</code>, <code>bcc</code> and <code>reply_to</code> are tuples; passing one string where a tuple is expected is a <code>TypeError</code>. At least one of <code>text</code> or <code>html</code> is required (both make a <code>multipart/alternative</code>), and at least one recipient in <code>to</code>, <code>cc</code> or <code>bcc</code>. <code>sender</code> defaults to <code>default_sender</code>; with neither set, <code>asend</code> / <code>send</code> raises <code>invalid_message</code> for <code>sender</code>.</p>
 <ul>
 <li>An address given as <code>str</code> is a bare <code>user@example.com</code>. To add a display name use <code>mail.Address("ada@example.com", "Ada Lovelace")</code>; <code>"Ada &lt;ada@example.com&gt;"</code> as a <code>str</code> is refused.</li>
 <li><code>bcc</code> recipients are in the SMTP envelope and never in a header.</li>
@@ -571,7 +571,7 @@
     <span class="k">async</span> <span class="k">with</span> <span class="n">db</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
         <span class="k">await</span> <span class="n">Invite</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="n">InviteIn</span><span class="p">(</span><span class="n">email</span><span class="o">=</span><span class="n">address</span><span class="p">))</span>
         <span class="n">current_database</span><span class="p">()</span><span class="o">.</span><span class="n">after_commit</span><span class="p">(</span>
-            <span class="k">lambda</span><span class="p">:</span> <span class="n">mail</span><span class="o">.</span><span class="n">send</span><span class="p">(</span>
+            <span class="k">lambda</span><span class="p">:</span> <span class="n">mail</span><span class="o">.</span><span class="n">asend</span><span class="p">(</span>
                 <span class="n">mail</span><span class="o">.</span><span class="n">Message</span><span class="p">(</span><span class="n">to</span><span class="o">=</span><span class="p">(</span><span class="n">address</span><span class="p">,),</span> <span class="n">subject</span><span class="o">=</span><span class="s2">"You are invited"</span><span class="p">,</span> <span class="n">text</span><span class="o">=</span><span class="s2">"Join us."</span><span class="p">)</span>
             <span class="p">)</span>
         <span class="p">)</span>
@@ -580,15 +580,13 @@
 <h3 id="when-the-message-must-not-be-lost">When the message must not be lost<a class="headerlink" href="#when-the-message-must-not-be-lost" title="Permanent link">&para;</a></h3>
 <p>Hinoki keeps no queue and cannot promise delivery: a crash after the commit and before the send loses the message. When that matters, write the message into your own table in the same transaction (an outbox) and send it from a <a href="../modules/">management command</a> that marks each row sent. That table, its retry policy and its cleanup are yours.</p>
 <h2 id="send-from-a-synchronous-handler">Send from a synchronous handler<a class="headerlink" href="#send-from-a-synchronous-handler" title="Permanent link">&para;</a></h2>
-<p>A sync handler runs on a thread. Use <code>mail.send_sync(...)</code> (or <code>mailer.send_sync(...)</code>), which runs the send on the worker's event loop via <code>run_sync</code> and refuses to run on the event loop itself:</p>
+<p>A sync handler runs on a thread. Use <code>mail.send(...)</code> (or <code>mailer.send(...)</code>), which runs the send on the worker's event loop via <code>run_sync</code> and refuses to run on the event loop itself:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span><span class="p">,</span> <span class="n">mail</span>
 
 
 <span class="nd">@http</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/notify"</span><span class="p">)</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">notify</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
-    <span class="n">sent</span> <span class="o">=</span> <span class="n">mail</span><span class="o">.</span><span class="n">send_sync</span><span class="p">(</span>
-        <span class="n">mail</span><span class="o">.</span><span class="n">Message</span><span class="p">(</span><span class="n">to</span><span class="o">=</span><span class="p">(</span><span class="s2">"ada@example.com"</span><span class="p">,),</span> <span class="n">subject</span><span class="o">=</span><span class="s2">"Hi"</span><span class="p">,</span> <span class="n">text</span><span class="o">=</span><span class="s2">"Hello"</span><span class="p">)</span>
-    <span class="p">)</span>
+    <span class="n">sent</span> <span class="o">=</span> <span class="n">mail</span><span class="o">.</span><span class="n">send</span><span class="p">(</span><span class="n">mail</span><span class="o">.</span><span class="n">Message</span><span class="p">(</span><span class="n">to</span><span class="o">=</span><span class="p">(</span><span class="s2">"ada@example.com"</span><span class="p">,),</span> <span class="n">subject</span><span class="o">=</span><span class="s2">"Hi"</span><span class="p">,</span> <span class="n">text</span><span class="o">=</span><span class="s2">"Hello"</span><span class="p">))</span>
     <span class="k">return</span> <span class="p">{</span><span class="s2">"message_id"</span><span class="p">:</span> <span class="n">sent</span><span class="o">.</span><span class="n">message_id</span><span class="p">}</span>
 </code></pre></div>
 <p>The mailer is also available in <code>on_startup</code> hooks, <a href="../modules/">management commands</a> that require <code>EmailModule</code>, and <code>hinoki shell</code>.</p>
@@ -872,7 +870,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:52:48 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:16:03 UTC">November 28, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/email.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

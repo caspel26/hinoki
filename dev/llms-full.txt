@@ -3421,7 +3421,7 @@ With metrics off, or under another server, `EventBus.stats()` still counts runs 
 
 ## What events do not do
 
-- To send an email from a handler, use `mail.send` in an `after_commit` handler: it runs once the data is durable. See [send email](https://hinoki.caspel.dev/dev/email.md).
+- To send an email from a handler, use `mail.asend` in an `after_commit` handler: it runs once the data is durable. See [send email](https://hinoki.caspel.dev/dev/email.md).
 - No delivery between services or processes, no queue, no retry, no at-least-once guarantee. For work that must survive a crash, use a job queue.
 - Worker lifecycle, migration and reload events are not part of this release; use `on_startup` and `on_shutdown` for startup and shutdown.
 - Events never carry rows a caller cannot see: emit them from code that already applied ownership and tenant policy, and put identifiers rather than whole rows in the payload.
@@ -7207,7 +7207,7 @@ from hinoki import http, mail
 
 @http.post("/welcome")
 async def welcome() -> dict[str, str]:
-    sent = await mail.send(
+    sent = await mail.asend(
         mail.Message(
             to=("ada@example.com",),
             subject="Welcome",
@@ -7218,9 +7218,9 @@ async def welcome() -> dict[str, str]:
     return {"message_id": sent.message_id}
 ```
 
-`mail.send` uses the mailer of the running worker. It returns a `SentMail` (`message_id`, the envelope `recipients`, `attempts`) and raises `EmailError` on failure.
+`mail.asend` (and `mail.send` in sync code) uses the mailer of the running worker. It returns a `SentMail` (`message_id`, the envelope `recipients`, `attempts`) and raises `EmailError` on failure.
 
-A `Message` is frozen and keyword-only. `to`, `cc`, `bcc` and `reply_to` are tuples; passing one string where a tuple is expected is a `TypeError`. At least one of `text` or `html` is required (both make a `multipart/alternative`), and at least one recipient in `to`, `cc` or `bcc`. `sender` defaults to `default_sender`; with neither set, `send` raises `invalid_message` for `sender`.
+A `Message` is frozen and keyword-only. `to`, `cc`, `bcc` and `reply_to` are tuples; passing one string where a tuple is expected is a `TypeError`. At least one of `text` or `html` is required (both make a `multipart/alternative`), and at least one recipient in `to`, `cc` or `bcc`. `sender` defaults to `default_sender`; with neither set, `asend` / `send` raises `invalid_message` for `sender`.
 
 - An address given as `str` is a bare `user@example.com`. To add a display name use `mail.Address("ada@example.com", "Ada Lovelace")`; `"Ada <ada@example.com>"` as a `str` is refused.
 - `bcc` recipients are in the SMTP envelope and never in a header.
@@ -7247,7 +7247,7 @@ async def invite(address: str) -> None:
     async with db.atomic():
         await Invite.acreate(InviteIn(email=address))
         current_database().after_commit(
-            lambda: mail.send(
+            lambda: mail.asend(
                 mail.Message(to=(address,), subject="You are invited", text="Join us.")
             )
         )
@@ -7261,7 +7261,7 @@ Hinoki keeps no queue and cannot promise delivery: a crash after the commit and 
 
 ## Send from a synchronous handler
 
-A sync handler runs on a thread. Use `mail.send_sync(...)` (or `mailer.send_sync(...)`), which runs the send on the worker's event loop via `run_sync` and refuses to run on the event loop itself:
+A sync handler runs on a thread. Use `mail.send(...)` (or `mailer.send(...)`), which runs the send on the worker's event loop via `run_sync` and refuses to run on the event loop itself:
 
 ```python
 from hinoki import http, mail
@@ -7269,9 +7269,7 @@ from hinoki import http, mail
 
 @http.post("/notify")
 def notify() -> dict[str, str]:
-    sent = mail.send_sync(
-        mail.Message(to=("ada@example.com",), subject="Hi", text="Hello")
-    )
+    sent = mail.send(mail.Message(to=("ada@example.com",), subject="Hi", text="Hello"))
     return {"message_id": sent.message_id}
 ```
 
@@ -7403,7 +7401,7 @@ With `metrics.listen` on [Kiso](https://hinoki.caspel.dev/dev/kiso.md) and an em
 
 Source: https://hinoki.caspel.dev/dev/email-templates.md
 
-A template turns a typed context into the subject, the plain text and the HTML of a message. The language is small and fixed, the template is parsed, checked against the context `Schema` and rendered in Rust (`crates/mail`), and the result is an ordinary `mail.Message` for [`mail.send`](https://hinoki.caspel.dev/dev/email.md). The call from Python to the renderer is one synchronous native call per message, with Python objects for the context and the three rendered strings.
+A template turns a typed context into the subject, the plain text and the HTML of a message. The language is small and fixed, the template is parsed, checked against the context `Schema` and rendered in Rust (`crates/mail`), and the result is an ordinary `mail.Message` for [`mail.asend`](https://hinoki.caspel.dev/dev/email.md) / [`mail.send`](https://hinoki.caspel.dev/dev/email.md). The call from Python to the renderer is one synchronous native call per message, with Python objects for the context and the three rendered strings.
 
 The code on this page is the code of [`examples/mailroom`](https://github.com/caspel26/hinoki/tree/main/examples/mailroom); a test (`tests/mailtemplatesdoctest.py`) proves that every quoted block is a piece of that example and that every printed output is what the command prints now. Use only synthetic addresses such as `example.com`; nothing here sends real mail.
 
@@ -7490,7 +7488,7 @@ A route builds the context, renders it with `Template.message(context, to=...)` 
             user=Account(name=data.name, trial_days=data.trial_days),
             steps=[Step(title="Create a project", url=START)],
         )
-        sent = await mail.send(WELCOME.message(welcome, to=(data.email,)))
+        sent = await mail.asend(WELCOME.message(welcome, to=(data.email,)))
         return Sent(message_id=sent.message_id)
 ```
 
@@ -7738,7 +7736,7 @@ With metrics on [Kiso](https://hinoki.caspel.dev/dev/kiso.md), a `Template.messa
 - No translation: a template is one language; choose the template or write one per language.
 - No attachment templates; `attachments` and `inline_images` are options on `Message` and `Template.message`.
 - The limits above are fixed and are not settings.
-- Rendering does not send: delivery, retries and the lack of a queue are those of [`mail.send`](https://hinoki.caspel.dev/dev/email.md).
+- Rendering does not send: delivery, retries and the lack of a queue are those of [`mail.asend`](https://hinoki.caspel.dev/dev/email.md).
 
 # Middleware
 
@@ -9504,7 +9502,7 @@ See [database connection ownership](https://hinoki.caspel.dev/dev/settings.md#8-
 
 ## The email module
 
-An `email: settings.EmailSettings` field installs `EmailModule` (from `hinoki.mail`) the same way: one `Mailer` per worker, opened in the lifespan and closed at shutdown, available as `ctx.get(Mailer)`, to `mail.send(...)` in handlers and hooks, and to commands that declare `requires = (EmailModule,)`. Declaring `EmailModule` in `modules=` replaces the automatic one. See [send email](https://hinoki.caspel.dev/dev/email.md).
+An `email: settings.EmailSettings` field installs `EmailModule` (from `hinoki.mail`) the same way: one `Mailer` per worker, opened in the lifespan and closed at shutdown, available as `ctx.get(Mailer)`, to `mail.send(...)` / `mail.asend(...)` in handlers and hooks, and to commands that declare `requires = (EmailModule,)`. Declaring `EmailModule` in `modules=` replaces the automatic one. See [send email](https://hinoki.caspel.dev/dev/email.md).
 
 ## Declare modules
 
@@ -9842,7 +9840,7 @@ async def issue(data: InvoiceIn) -> Invoice:
     return invoice
 ```
 
-A send that fails after the commit is logged and does not undo the commit; the callback is not retried. For an email, `current_database().after_commit(lambda: mail.send(message))` sends only once the data is durable and never on rollback; see [send email](https://hinoki.caspel.dev/dev/email.md#send-after-a-commit).
+A send that fails after the commit is logged and does not undo the commit; the callback is not retried. For an email, `current_database().after_commit(lambda: mail.asend(message))` sends only once the data is durable and never on rollback; see [send email](https://hinoki.caspel.dev/dev/email.md#send-after-a-commit).
 
 ## Errors and edge cases
 

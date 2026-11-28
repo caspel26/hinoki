@@ -153,7 +153,7 @@ See [database connection ownership](https://hinoki.caspel.dev/dev/settings.md#8-
 
 ## The email module
 
-An `email: settings.EmailSettings` field installs `EmailModule` (from `hinoki.mail`) the same way: one `Mailer` per worker, opened in the lifespan and closed at shutdown, available as `ctx.get(Mailer)`, to `mail.send(...)` in handlers and hooks, and to commands that declare `requires = (EmailModule,)`. Declaring `EmailModule` in `modules=` replaces the automatic one. See [send email](https://hinoki.caspel.dev/dev/email.md).
+An `email: settings.EmailSettings` field installs `EmailModule` (from `hinoki.mail`) the same way: one `Mailer` per worker, opened in the lifespan and closed at shutdown, available as `ctx.get(Mailer)`, to `mail.send(...)` / `mail.asend(...)` in handlers and hooks, and to commands that declare `requires = (EmailModule,)`. Declaring `EmailModule` in `modules=` replaces the automatic one. See [send email](https://hinoki.caspel.dev/dev/email.md).
 
 ## Declare modules
 
