@@ -18,6 +18,7 @@ from hinoki.orm.queryset import QuerySet, compile_simple_get_sql
 from hinoki.orm.relations import ALIAS_PREFIX, store
 from hinoki.pagination import Page, PageParams
 from hinoki.schema import Schema, SchemaMeta, uses_generated_init
+from hinoki.schema.meta import schema_hook_generation
 
 ROW_KINDS = frozenset(
     {"str", "int", "float", "bool", "uuid", "datetime", "bytes", "decimal", "date"}
@@ -32,6 +33,7 @@ type _PlanEntry = tuple[
     tuple[type[Schema], ...],
     tuple[type[Model], ...],
     bool,
+    int,
 ]
 _PLAN_CACHE: weakref.WeakKeyDictionary[
     type[Schema],
@@ -904,16 +906,38 @@ def _prefetch_target_model(query: QuerySet[Any], name: str) -> type[Model] | Non
     return None
 
 
+def _models_stock_intact(
+    model: type[Model], guard_models: tuple[type[Model], ...]
+) -> bool:
+    if Model.__dict__["from_row"] is not _STOCK_FROM_ROW_DESC:
+        return False
+    if not _model_cls_stock(model):
+        return False
+    return not guard_models or all(_model_cls_stock(m) for m in guard_models)
+
+
 def _plan_cache_hit(
     entry: _PlanEntry,
     model: type[Model],
     schema: type[Schema],
+    fast_key: _PlanFastKey,
 ) -> tuple[bool, core._RowPlan | None]:
-    plan, guard_schemas, guard_models, was_stock = entry
+    plan, guard_schemas, guard_models, was_stock, schema_gen = entry
     if was_stock:
-        if _stock_hooks_intact(schema, model, guard_schemas, guard_models):
-            return True, plan
-        return False, None
+        current_gen = schema_hook_generation()
+        if schema_gen == current_gen:
+            intact = _models_stock_intact(model, guard_models)
+        else:
+            intact = _stock_hooks_intact(schema, model, guard_schemas, guard_models)
+            if intact:
+                _PLAN_FAST_CACHE[fast_key] = (
+                    plan,
+                    guard_schemas,
+                    guard_models,
+                    was_stock,
+                    current_gen,
+                )
+        return (True, plan) if intact else (False, None)
     if getattr(model.from_row, "__func__", None) is _STOCK_FROM_ROW and not (
         _all_hooks_stock(schema, guard_schemas, guard_models)
     ):
@@ -939,7 +963,7 @@ def compile_projection_plan(
     )
     entry = _PLAN_FAST_CACHE.get(fast_key)
     if entry is not None:
-        hit, cached_plan = _plan_cache_hit(entry, query.model, schema)
+        hit, cached_plan = _plan_cache_hit(entry, query.model, schema, fast_key)
         if hit:
             return cached_plan
     if getattr(query.model.from_row, "__func__", None) is not _STOCK_FROM_ROW:
@@ -953,7 +977,7 @@ def compile_projection_plan(
         query.model,
         cache_key,
         fast_key,
-        (plan, guard_schemas, guard_models, was_stock),
+        (plan, guard_schemas, guard_models, was_stock, schema_hook_generation()),
     )
     return plan
 
@@ -1048,7 +1072,7 @@ def compile_model_projection_plan(
     fast_key: _PlanFastKey = (id(schema), id(model), (), (), dialect)
     entry = _PLAN_FAST_CACHE.get(fast_key)
     if entry is not None:
-        hit, cached_plan = _plan_cache_hit(entry, model, schema)
+        hit, cached_plan = _plan_cache_hit(entry, model, schema, fast_key)
         if hit:
             return cached_plan
     if getattr(model.from_row, "__func__", None) is not _STOCK_FROM_ROW:

@@ -139,8 +139,35 @@ enum DatabaseBackend {
     },
 }
 
-fn params(values: &[Value]) -> Vec<&(dyn ToSql + Sync)> {
-    values.iter().map(|v| v as &(dyn ToSql + Sync)).collect()
+const INLINE_PARAMS: usize = 8;
+static NULL_PARAM: Value = Value::Null;
+
+enum PgParams<'a> {
+    Inline([&'a (dyn ToSql + Sync); INLINE_PARAMS], usize),
+    Heap(Vec<&'a (dyn ToSql + Sync)>),
+}
+
+impl<'a> std::ops::Deref for PgParams<'a> {
+    type Target = [&'a (dyn ToSql + Sync)];
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Inline(buf, len) => &buf[..*len],
+            Self::Heap(vec) => vec.as_slice(),
+        }
+    }
+}
+
+fn params(values: &[Value]) -> PgParams<'_> {
+    if values.len() <= INLINE_PARAMS {
+        let mut buf: [&(dyn ToSql + Sync); INLINE_PARAMS] = [&NULL_PARAM; INLINE_PARAMS];
+        for (slot, value) in buf.iter_mut().zip(values) {
+            *slot = value;
+        }
+        PgParams::Inline(buf, values.len())
+    } else {
+        PgParams::Heap(values.iter().map(|v| v as &(dyn ToSql + Sync)).collect())
+    }
 }
 
 fn decode(row: &tokio_postgres::Row) -> Result<Row, DbError> {
