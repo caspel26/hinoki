@@ -80,7 +80,7 @@ def build_routes(config: MailroomSettings) -> list[Includable]:
             user=Account(name=data.name, trial_days=data.trial_days),
             steps=[Step(title="Create a project", url=START)],
         )
-        sent = await mail.send(WELCOME.message(welcome, to=(data.email,)))
+        sent = await mail.asend(WELCOME.message(welcome, to=(data.email,)))
         return Sent(message_id=sent.message_id)
 
     @group.post("/password-reset", status=202)
@@ -96,7 +96,7 @@ def build_routes(config: MailroomSettings) -> list[Includable]:
             requested_from=data.requested_from,
             devices=[Device(name=name) for name in data.devices],
         )
-        sent = await mail.send(RESET_PASSWORD.message(context, to=(data.email,)))
+        sent = await mail.asend(RESET_PASSWORD.message(context, to=(data.email,)))
         return Sent(message_id=sent.message_id)
 
     @group.post(
@@ -115,6 +115,6 @@ def build_routes(config: MailroomSettings) -> list[Includable]:
                 "The notice cannot be rendered with these values.",
                 code="invalid_notice",
             ) from None
-        return Sent(message_id=(await mail.send(message)).message_id)
+        return Sent(message_id=(await mail.asend(message)).message_id)
 
     return [group]
