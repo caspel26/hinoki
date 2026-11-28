@@ -624,14 +624,10 @@ operations may need backend-specific SQL.</p>
             <span class="doc doc-object-name doc-function-name">fetch_projected_list</span>
 
 
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-async"><code>async</code></small>
-  </span>
-
 <a href="#hinoki.db.Database.fetch_projected_list" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">fetch_projected_list</span><span class="p">(</span>
     <span class="n">sql</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">params</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">],</span> <span class="n">plan</span><span class="p">:</span> <span class="n">_RowPlan</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_ProjectedRows</span> <span class="o">|</span> <span class="nb">list</span><span class="p">[</span><span class="n">Row</span><span class="p">]</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Awaitable</span><span class="p">[</span><span class="n">_ProjectedRows</span> <span class="o">|</span> <span class="nb">list</span><span class="p">[</span><span class="n">Row</span><span class="p">]]</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -650,14 +646,10 @@ operations may need backend-specific SQL.</p>
             <span class="doc doc-object-name doc-function-name">fetch_projected_one</span>
 
 
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-async"><code>async</code></small>
-  </span>
-
 <a href="#hinoki.db.Database.fetch_projected_one" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">fetch_projected_one</span><span class="p">(</span>
     <span class="n">sql</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">params</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">],</span> <span class="n">plan</span><span class="p">:</span> <span class="n">_RowPlan</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_ProjectedRows</span> <span class="o">|</span> <span class="nb">list</span><span class="p">[</span><span class="n">Row</span><span class="p">]</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Awaitable</span><span class="p">[</span><span class="n">_ProjectedRows</span> <span class="o">|</span> <span class="nb">list</span><span class="p">[</span><span class="n">Row</span><span class="p">]</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -677,10 +669,6 @@ operations may need backend-specific SQL.</p>
             <span class="doc doc-object-name doc-function-name">fetch_projected_page</span>
 
 
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-async"><code>async</code></small>
-  </span>
-
 <a href="#hinoki.db.Database.fetch_projected_page" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">fetch_projected_page</span><span class="p">(</span>
     <span class="n">rows_sql</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
@@ -691,7 +679,7 @@ operations may need backend-specific SQL.</p>
     <span class="n">page_window</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">concurrent</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_ProjectedRows</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="n">Row</span><span class="p">],</span> <span class="nb">int</span><span class="p">]</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Awaitable</span><span class="p">[</span><span class="n">_ProjectedRows</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="n">Row</span><span class="p">],</span> <span class="nb">int</span><span class="p">]]</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">

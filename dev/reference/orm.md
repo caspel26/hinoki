@@ -5,7 +5,7 @@ keyword) to derive the table name `<app>_<models>` from the model's package and 
 `label=` and `plural=` override humanized display names. Explicit table names
 remain the safe choice for migration-backed histories and stable physical names.
 
-- `hinoki.orm.Model()`: Base class: ``class Post(Model): ...`` with an optional ``table=`` override. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.Model)
+- `hinoki.orm.Model()`. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.Model)
 
 - `hinoki.orm.field(...)`: Declare a column and, optionally, write-time constraints and validators. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.field)
 
