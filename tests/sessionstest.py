@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from hinoki import Access, Caller, Hinoki, http
+from hinoki.admin.csrf import Csrf
 from hinoki.ai.mcpapp import select
 from hinoki.auth import BaseAuth, BearerAuth, Credentials
 from hinoki.db import Database
@@ -728,3 +729,22 @@ async def test_settings_take_a_secret_and_the_module_provides_the_store_type() -
     async with SessionModule(store, settings).lifespan(ctx):
         assert ctx.get(MemorySessionStore) is store
         assert ctx.get(SessionStore) is store
+
+
+def test_session_settings_accepts_bytearray_memoryview_and_freezes_list() -> None:
+    csrf = Csrf(bytearray(b"x" * 40))
+    assert csrf.genuine(csrf.mint("ada"), "ada")
+
+    mv_settings = SessionSettings(csrf_secret=memoryview(b"m" * 32))
+    assert mv_settings.csrf_keys() == (b"m" * 32,)
+
+    first = bytearray(b"a" * 32)
+    second = b"b" * 32
+    caller_list: list[bytes | bytearray] = [first, second]
+    frozen = SessionSettings(csrf_secret=caller_list)
+
+    caller_list.clear()
+    first[:] = b"z" * 32
+
+    assert frozen.csrf_keys() == (b"a" * 32, b"b" * 32)
+    assert frozen.csrf_key() == b"a" * 32
