@@ -501,8 +501,8 @@
           <h1 id="email-templates">Email templates<a class="headerlink" href="#email-templates" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 25, 2026 12:12:33 UTC">November 25, 2026</span></span>
-            <span>13 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:52:48 UTC">November 28, 2026</span></span>
+            <span>14 min read</span>
           </p>
           
         </header>
@@ -565,7 +565,7 @@
         <span class="n">email_templates</span><span class="o">=</span><span class="n">templates</span><span class="p">,</span>
     <span class="p">)</span>
 </code></pre></div>
-<p>The auto-installed <code>EmailModule</code> receives the list. If you declare the module yourself, pass <code>EmailModule(settings, templates=[...])</code>. Every worker reads and checks the files in its lifespan, and the worker does not start when one fails. At most 256 templates are registered, with distinct names.</p>
+<p>The auto-installed <code>EmailModule</code> receives the list. If you declare the module yourself, pass <code>EmailModule(settings, templates=[...])</code>. You can also declare <code>email_templates</code> in <code>hinoki.toml</code>—as <code>[project] email_templates = ["pkg.messages:templates"]</code> or per-app <code>[[apps]] email_templates = "pkg.app.messages:templates"</code>—and <code>Hinoki()</code> loads them automatically when <code>email_templates</code> is omitted (an explicit <code>email_templates=</code> argument, including <code>()</code>, wins; <code>hinoki.project.manifest_email_templates()</code> loads them explicitly). Every worker reads and checks the files in its lifespan, and the worker does not start when one fails. At most 256 templates are registered, with distinct names.</p>
 <p>A route builds the context, renders it with <code>Template.message(context, to=...)</code> and sends the message:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># mailroom/routes.py</span>
     <span class="nd">@group</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/signup"</span><span class="p">,</span> <span class="n">status</span><span class="o">=</span><span class="mi">202</span><span class="p">)</span>
@@ -578,7 +578,7 @@
         <span class="n">sent</span> <span class="o">=</span> <span class="k">await</span> <span class="n">mail</span><span class="o">.</span><span class="n">send</span><span class="p">(</span><span class="n">WELCOME</span><span class="o">.</span><span class="n">message</span><span class="p">(</span><span class="n">welcome</span><span class="p">,</span> <span class="n">to</span><span class="o">=</span><span class="p">(</span><span class="n">data</span><span class="o">.</span><span class="n">email</span><span class="p">,)))</span>
         <span class="k">return</span> <span class="n">Sent</span><span class="p">(</span><span class="n">message_id</span><span class="o">=</span><span class="n">sent</span><span class="o">.</span><span class="n">message_id</span><span class="p">)</span>
 </code></pre></div>
-<p><code>message</code> takes the other <code>Message</code> options (<code>cc</code>, <code>bcc</code>, <code>reply_to</code>, <code>headers</code>, <code>attachments</code>, <code>sender</code>) as keywords. A test sends through the <code>memory</code> backend, which keeps the message in the mailer's outbox:</p>
+<p><code>message</code> takes the other <code>Message</code> options (<code>cc</code>, <code>bcc</code>, <code>reply_to</code>, <code>headers</code>, <code>attachments</code>, <code>inline_images</code>, <code>sender</code>) as keywords. A test sends through the <code>memory</code> backend, which keeps the message in the mailer's outbox:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># mailroom_tests/mailroomsendtest.py</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">messages</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">mail</span><span class="o">.</span><span class="n">Message</span><span class="p">]:</span>
     <span class="n">module</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="n">m</span> <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">app</span><span class="o">.</span><span class="n">modules</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">mail</span><span class="o">.</span><span class="n">EmailModule</span><span class="p">))</span>
@@ -601,7 +601,7 @@
 </code></pre></div>
 <p>To see a message printed while developing, run <code>MAILROOM_API_KEY=dev-key MAILROOM_EMAIL__BACKEND=console MAILROOM_EMAIL__DEFAULT_SENDER=noreply@example.com uv run hinoki dev</code> from <code>examples/mailroom</code> and <code>POST</code> to <code>/signup</code> with the header <code>x-api-key: dev-key</code>. The console output is not reproduced here because its <code>Date</code> and <code>Message-ID</code> headers change on every run.</p>
 <h2 id="the-language">The language<a class="headerlink" href="#the-language" title="Permanent link">&para;</a></h2>
-<p>A template is text with three constructs:</p>
+<p>A template is text with three output/control constructs and comments:</p>
 <table>
 <thead>
 <tr>
@@ -622,10 +622,14 @@
 <td><code>{% for name in path %}</code> … <code>{% endfor %}</code></td>
 <td>Render the body once per item of a list; <code>name</code> exists only inside the body</td>
 </tr>
+<tr>
+<td><code>{# comment #}</code></td>
+<td>Comment; discarded when lexed in <code>subject</code>, <code>text</code> and <code>html</code> (unclosed <code>{#</code> is <code>unclosed_tag</code>)</td>
+</tr>
 </tbody>
 </table>
-<p>An identifier is ASCII letters, digits and <code>_</code>, not starting with a digit, up to 64 bytes. <code>if</code>, <code>else</code>, <code>endif</code>, <code>for</code>, <code>in</code> and <code>endfor</code> are reserved as loop variables. A loop variable may not have the name of a field of the context or of an enclosing loop (<code>shadowed_name</code>). There are no filters, expressions, comparisons, <code>not</code>, <code>elif</code>, comments, includes, macros or inheritance: anything else inside <code>{{ }}</code> or <code>{% %}</code> is a syntax error. A literal <code>{{</code> or <code>{%</code> cannot appear in the text; a lone <code>{</code>, <code>}</code> or <code>%</code> is text, so CSS works.</p>
-<p><strong>Standalone lines.</strong> A <code>{% … %}</code> tag that is the only non-blank content of its line removes that line (its leading and trailing spaces and tabs, and one line ending). <code>{{ }}</code> lines are never removed. This is why the preview below has no blank lines where the <code>if</code> and <code>for</code> tags are.</p>
+<p>An identifier is ASCII letters, digits and <code>_</code>, not starting with a digit, up to 64 bytes. <code>if</code>, <code>else</code>, <code>endif</code>, <code>for</code>, <code>in</code> and <code>endfor</code> are reserved as loop variables. A loop variable may not have the name of a field of the context or of an enclosing loop (<code>shadowed_name</code>). There are no filters, expressions, comparisons, <code>not</code>, <code>elif</code>, includes, macros or multi-level inheritance: anything else inside <code>{{ }}</code> or <code>{% %}</code> is a syntax error. A literal <code>{{</code>, <code>{%</code> or <code>{#</code> cannot appear in the text; a lone <code>{</code>, <code>}</code>, <code>%</code> or <code>#</code> is text, so CSS works.</p>
+<p><strong>Standalone lines.</strong> A <code>{% … %}</code> tag or <code>{# … #}</code> comment that is the only non-blank content of its line removes that line (its leading and trailing spaces and tabs, and one line ending). <code>{{ }}</code> lines are never removed. This is why the preview below has no blank lines where the <code>if</code> and <code>for</code> tags are.</p>
 <p><strong>Values.</strong> The context is read as these values:</p>
 <table>
 <thead>
@@ -746,6 +750,24 @@
 </tbody>
 </table>
 <p>The send path still applies <code>max_message_bytes</code> to the whole message.</p>
+<h2 id="shared-layouts">Shared layouts<a class="headerlink" href="#shared-layouts" title="Permanent link">&para;</a></h2>
+<p>A <code>mail.Layout</code> wraps templates in a shared header and footer (single-level only; nested layouts are not supported). A layout contains exactly one <code>{% content %}</code> tag in <code>html</code> and optionally <code>text</code>, allows <code>{# ... #}</code> comments, and forbids <code>{{ ... }}</code> or other tags:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">mail</span>
+
+<span class="n">base_layout</span> <span class="o">=</span> <span class="n">mail</span><span class="o">.</span><span class="n">Layout</span><span class="p">(</span>
+    <span class="n">name</span><span class="o">=</span><span class="s2">"base"</span><span class="p">,</span>
+    <span class="n">html</span><span class="o">=</span><span class="s2">"&lt;html&gt;&lt;body&gt;{</span><span class="si">% c</span><span class="s2">ontent %}&lt;footer&gt;Mailroom&lt;/footer&gt;&lt;/body&gt;&lt;/html&gt;"</span><span class="p">,</span>
+    <span class="n">text</span><span class="o">=</span><span class="s2">"{</span><span class="si">% c</span><span class="s2">ontent %}</span><span class="se">\n</span><span class="s2">--</span><span class="se">\n</span><span class="s2">Mailroom"</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="n">welcome</span> <span class="o">=</span> <span class="n">mail</span><span class="o">.</span><span class="n">Template</span><span class="p">(</span>
+    <span class="n">name</span><span class="o">=</span><span class="s2">"welcome"</span><span class="p">,</span>
+    <span class="n">subject</span><span class="o">=</span><span class="s2">"Welcome, {{ name }}"</span><span class="p">,</span>
+    <span class="n">html</span><span class="o">=</span><span class="s2">"&lt;h1&gt;Hello, {{ name }}&lt;/h1&gt;"</span><span class="p">,</span>
+    <span class="n">layout</span><span class="o">=</span><span class="n">base_layout</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<p><code>mail.Layout.file(path, name=...)</code> and <code>mail.Layout.from_toml(source, name=...)</code> mirror <code>Template.file</code> and <code>Template.from_toml</code>. <code>Layout.file</code> performs no I/O at import time (it is read in the worker lifespan via <code>Template.load()</code>); an inline <code>Template</code> or <code>Template.from_toml</code> refuses an unloaded file <code>Layout</code> with <code>TypeError</code>. Combined layout and template HTML goes through the full HTML XSS context check and shares the source and node limits.</p>
 <h2 id="text-from-html">Text from HTML<a class="headerlink" href="#text-from-html" title="Permanent link">&para;</a></h2>
 <p>When a template has no <code>text</code>, the plain text is derived from the rendered HTML by a single scanner in Rust, not by an HTML parser. Comments and the content of <code>head</code>, <code>style</code>, <code>script</code>, <code>title</code> and <code>template</code> are dropped; <code>br</code> is a line break; paragraphs, headings, lists, tables, blocks and <code>hr</code> make paragraph breaks; a list item starts with <code>-</code>; runs of white space collapse (except in <code>pre</code>); the entities <code>&amp;amp; &amp;lt; &amp;gt; &amp;quot; &amp;apos; &amp;#39; &amp;nbsp;</code> and numeric ones are decoded; every other tag is removed. A link whose <code>href</code> starts with <code>http://</code>, <code>https://</code> or <code>mailto:</code> becomes <code>label (URL)</code>, or only the label when the label is the URL.</p>
 <p>The <code>reset_password</code> template has no <code>text</code>. Printed from the sample context in <code>examples/mailroom</code> (<code>--part text</code> prints only that part):</p>
@@ -858,10 +880,9 @@ Your trial lasts 14 days.
 <p>With metrics on <a href="../kiso/">Kiso</a>, a <code>Template.message</code> that cannot be rendered while a mailer is current is counted in <code>hinoki_email_messages_total{outcome="template"}</code> (<code>Template.render</code> alone is not a send and counts nothing). Compile and startup failures are not sends and are not counted. See <a href="../metrics/#email">export Prometheus metrics</a>.</p>
 <h2 id="what-templates-do-not-do">What templates do not do<a class="headerlink" href="#what-templates-do-not-do" title="Permanent link">&para;</a></h2>
 <ul>
-<li>No filters, expressions, includes, macros or inheritance, and no comments.</li>
+<li>No filters, expressions, includes, macros or multi-level inheritance (single-level <code>mail.Layout</code> wrappers are supported).</li>
 <li>No translation: a template is one language; choose the template or write one per language.</li>
-<li>No inline images or attachment templates; <code>attachments</code> are the <code>Message</code> option.</li>
-<li>No registration in <code>hinoki.toml</code>: templates are listed in <code>Hinoki(email_templates=[...])</code> or <code>EmailModule(templates=[...])</code>.</li>
+<li>No attachment templates; <code>attachments</code> and <code>inline_images</code> are options on <code>Message</code> and <code>Template.message</code>.</li>
 <li>The limits above are fixed and are not settings.</li>
 <li>Rendering does not send: delivery, retries and the lack of a queue are those of <a href="../email/"><code>mail.send</code></a>.</li>
 </ul>
@@ -887,13 +908,13 @@ Your trial lasts 14 days.
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#a-template-file">A template file</a></li><li><a href="#register-and-send">Register and send</a></li><li><a href="#the-language">The language</a></li><li><a href="#text-from-html">Text from HTML</a></li><li><a href="#checked-at-startup">Checked at startup</a></li><li><a href="#preview">Preview</a></li><li><a href="#templates-from-strings">Templates from strings</a></li><li><a href="#errors">Errors</a></li><li><a href="#what-templates-do-not-do">What templates do not do</a></li></ul>
+            <ul><li><a href="#a-template-file">A template file</a></li><li><a href="#register-and-send">Register and send</a></li><li><a href="#the-language">The language</a></li><li><a href="#shared-layouts">Shared layouts</a></li><li><a href="#text-from-html">Text from HTML</a></li><li><a href="#checked-at-startup">Checked at startup</a></li><li><a href="#preview">Preview</a></li><li><a href="#templates-from-strings">Templates from strings</a></li><li><a href="#errors">Errors</a></li><li><a href="#what-templates-do-not-do">What templates do not do</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 25, 2026 12:12:33 UTC">November 25, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:52:48 UTC">November 28, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/email-templates.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

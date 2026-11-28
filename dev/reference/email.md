@@ -6,6 +6,8 @@
 
 - `hinoki.mail.Attachment(filename: 'str', content: 'bytes', content_type: 'str' = 'application/octet-stream') -> None`: A file attached to a message; ``content_type`` is ``type/subtype``. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.Attachment)
 
+- `hinoki.mail.InlineImage(content_id: 'str', content: 'bytes', content_type: 'str', filename: 'str | None' = None) -> None`: An inline resource referenced from HTML via ``cid:<content_id>``. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.InlineImage)
+
 - `hinoki.mail.SentMail(message_id: 'str', recipients: 'tuple[str, ...]', attempts: 'int', raw: 'bytes | None' = None, message: 'Message | None' = None) -> None`: What ``send`` returns. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.SentMail)
 
 - `hinoki.mail.Mailer(settings: 'EmailSettings', templates: 'Sequence[TemplateBase]' = ()) -> 'None'`: The email resource of one worker: it owns the connection pool of the ``smtp`` backend, so create it inside a running worker (``EmailModule`` does) and never…. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.Mailer)
@@ -16,9 +18,11 @@
 
 - `hinoki.mail.EmailErrorKind(*values)`: Enum where members are also (and must be) strings. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.EmailErrorKind)
 
-- `hinoki.mail.Template(*, name: 'str', subject: 'str', html: 'str', text: 'str | None' = None, context: 'type[Schema] | None' = None, description: 'str | None' = None) -> 'None'`: An email template: a subject, an HTML body and optionally a text body, written in the small template language of ``docs/email-templates.md``. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.Template)
+- `hinoki.mail.Layout(*, name: 'str', html: 'str', text: 'str | None' = None) -> 'None'`: A reusable wrapper around email templates (e.g. shared header and footer), with a ``{% content %}`` marker where the template body is inserted. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.Layout)
 
-- `hinoki.mail.TemplateBase(*, name: 'str', description: 'str | None', context_type: 'type[Schema] | None', origin: 'core.MailTemplate | Path') -> 'None'`: What every template is, whatever its context type: the name registries key on, a description, the file it is read from (if any) and the context ``Schema`` (if…. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.TemplateBase)
+- `hinoki.mail.Template(...)`: An email template: a subject, an HTML body and optionally a text body, written in the small template language of ``docs/email-templates.md``. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.Template)
+
+- `hinoki.mail.TemplateBase(*, name: 'str', description: 'str | None', context_type: 'type[Schema] | None', origin: 'core.MailTemplate | Path', layout: 'Layout | None' = None) -> 'None'`: What every template is, whatever its context type: the name registries key on, a description, the file it is read from (if any) and the context ``Schema`` (if…. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.TemplateBase)
 
 - `hinoki.mail.TemplateError(*, template: 'str', problems: 'Sequence[TemplateProblem]', truncated: 'bool' = False) -> 'None'`: A template is invalid or cannot be rendered. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.TemplateError)
 
@@ -33,5 +37,7 @@
 - `hinoki.mail.Value`: Type alias. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.Value)
 
 - `hinoki.mail.send(message: 'Message') -> 'SentMail'`: Send ``message`` through the current worker's mailer. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.send)
+
+- `hinoki.mail.send_sync(message: 'Message') -> 'SentMail'`: Send ``message`` from a synchronous handler through the current worker's mailer. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.send_sync)
 
 - `hinoki.mail.use(mailer: 'Mailer | None') -> 'Iterator[Mailer | None]'`: Make ``mailer`` the current one inside the block (the runtime does this for every request, startup hook and management command); ``None`` clears it. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.use)

@@ -22,7 +22,11 @@
 
 - `hinoki.project.manifest_rules(start: 'Path | None' = None) -> 'RuleSet'`: The ``[project] rules`` list of ``hinoki.toml`` merged, in listed order, into one ``RuleSet`` for ``Hinoki(rules=manifest_rules())``. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.project.manifest_rules)
 
-`Hinoki()` loads the routes, events, middleware and rules of `hinoki.toml` by
+- `hinoki.project.manifest_email_templates(start: 'Path | None' = None) -> 'list[TemplateBase]'`: ``[project] email_templates`` followed by each app's ``email_templates`` in dependency order, for ``Hinoki(email_templates=manifest_email_templates())``. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.project.manifest_email_templates)
+
+- `hinoki.project.manifest_commands(start: 'Path | None' = None) -> 'list[Command | type[Command]]'`: ``[project] commands`` followed by each app's ``commands`` in dependency order, for ``Hinoki(commands=manifest_commands())``. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.project.manifest_commands)
+
+`Hinoki()` loads the routes, events, middleware, rules, email templates and commands of `hinoki.toml` by
 itself; call these functions only to pass the same lists by hand.
 For model-backed route generation, see [Generate CRUD routes](https://hinoki.caspel.dev/dev/crud.md) and
 the [CRUD API reference](https://hinoki.caspel.dev/dev/reference/crud.md).

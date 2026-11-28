@@ -501,7 +501,7 @@
           <h1 id="send-email">Send email<a class="headerlink" href="#send-email" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 23, 2026 14:21:19 UTC">November 23, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:52:48 UTC">November 28, 2026</span></span>
             <span>10 min read</span>
           </p>
           
@@ -556,9 +556,10 @@
 <li>The sizes are measured before anything is copied or encoded: text, HTML and attachments over <code>max_message_bytes</code> are <code>limit_exceeded</code> for <code>text</code>, <code>html</code> or <code>attachments</code>.</li>
 <li>A message refused in Python (no sender, a malformed header or attachment) counts as a failed send in <code>mailer.stats()</code> and in the metrics, like any other refusal. On a closed mailer every send is <code>closed</code>.</li>
 <li><code>attachments=(mail.Attachment("report.pdf", data, "application/pdf"),)</code>. A non-ASCII file name is sent with an RFC 2231 <code>filename*</code> parameter.</li>
+<li><code>inline_images=(mail.InlineImage("logo", png_bytes, "image/png"),)</code> (with optional <code>filename=</code>) attaches inline resources referenced literally from HTML via <code>&lt;img src="cid:logo"&gt;</code>. Inline images require <code>html</code>, emit <code>multipart/related</code> (RFC 2387) with <code>Content-ID: &lt;...&gt;</code> and <code>Content-Disposition: inline</code>, and share <code>max_attachments</code> and <code>max_message_bytes</code> limits with <code>attachments</code>.</li>
 <li>Header-injection attempts (a <code>\r</code> or <code>\n</code> in the subject, a display name or an address) are refused as <code>invalid_header</code> or <code>invalid_address</code> before anything is sent.</li>
 </ul>
-<p>SMTPUTF8 (a non-ASCII address), XOAUTH2, DKIM signing, inline images, DSN requests and PIPELINING are not supported.</p>
+<p>SMTPUTF8 (a non-ASCII address), XOAUTH2, DKIM signing, DSN requests and PIPELINING are not supported.</p>
 <h2 id="send-after-a-commit">Send after a commit<a class="headerlink" href="#send-after-a-commit" title="Permanent link">&para;</a></h2>
 <p>Send once the data is durable, never from inside a transaction that can still roll back. Register the send with <code>after_commit</code>: it runs after the outermost commit and is dropped on rollback.</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/accounts/operations.py</span>
@@ -579,15 +580,14 @@
 <h3 id="when-the-message-must-not-be-lost">When the message must not be lost<a class="headerlink" href="#when-the-message-must-not-be-lost" title="Permanent link">&para;</a></h3>
 <p>Hinoki keeps no queue and cannot promise delivery: a crash after the commit and before the send loses the message. When that matters, write the message into your own table in the same transaction (an outbox) and send it from a <a href="../modules/">management command</a> that marks each row sent. That table, its retry policy and its cleanup are yours.</p>
 <h2 id="send-from-a-synchronous-handler">Send from a synchronous handler<a class="headerlink" href="#send-from-a-synchronous-handler" title="Permanent link">&para;</a></h2>
-<p>A sync handler runs on a thread. Run the send on the worker's loop with <code>run_sync</code>:</p>
+<p>A sync handler runs on a thread. Use <code>mail.send_sync(...)</code> (or <code>mailer.send_sync(...)</code>), which runs the send on the worker's event loop via <code>run_sync</code> and refuses to run on the event loop itself:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span><span class="p">,</span> <span class="n">mail</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.blocking</span><span class="w"> </span><span class="kn">import</span> <span class="n">run_sync</span>
 
 
 <span class="nd">@http</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/notify"</span><span class="p">)</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">notify</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
-    <span class="n">sent</span> <span class="o">=</span> <span class="n">run_sync</span><span class="p">(</span>
-        <span class="n">mail</span><span class="o">.</span><span class="n">send</span><span class="p">(</span><span class="n">mail</span><span class="o">.</span><span class="n">Message</span><span class="p">(</span><span class="n">to</span><span class="o">=</span><span class="p">(</span><span class="s2">"ada@example.com"</span><span class="p">,),</span> <span class="n">subject</span><span class="o">=</span><span class="s2">"Hi"</span><span class="p">,</span> <span class="n">text</span><span class="o">=</span><span class="s2">"Hello"</span><span class="p">))</span>
+    <span class="n">sent</span> <span class="o">=</span> <span class="n">mail</span><span class="o">.</span><span class="n">send_sync</span><span class="p">(</span>
+        <span class="n">mail</span><span class="o">.</span><span class="n">Message</span><span class="p">(</span><span class="n">to</span><span class="o">=</span><span class="p">(</span><span class="s2">"ada@example.com"</span><span class="p">,),</span> <span class="n">subject</span><span class="o">=</span><span class="s2">"Hi"</span><span class="p">,</span> <span class="n">text</span><span class="o">=</span><span class="s2">"Hello"</span><span class="p">)</span>
     <span class="p">)</span>
     <span class="k">return</span> <span class="p">{</span><span class="s2">"message_id"</span><span class="p">:</span> <span class="n">sent</span><span class="o">.</span><span class="n">message_id</span><span class="p">}</span>
 </code></pre></div>
@@ -872,7 +872,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 23, 2026 14:21:19 UTC">November 23, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:52:48 UTC">November 28, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/email.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

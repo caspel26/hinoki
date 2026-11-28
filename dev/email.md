@@ -66,9 +66,10 @@ A `Message` is frozen and keyword-only. `to`, `cc`, `bcc` and `reply_to` are tup
 - The sizes are measured before anything is copied or encoded: text, HTML and attachments over `max_message_bytes` are `limit_exceeded` for `text`, `html` or `attachments`.
 - A message refused in Python (no sender, a malformed header or attachment) counts as a failed send in `mailer.stats()` and in the metrics, like any other refusal. On a closed mailer every send is `closed`.
 - `attachments=(mail.Attachment("report.pdf", data, "application/pdf"),)`. A non-ASCII file name is sent with an RFC 2231 `filename*` parameter.
+- `inline_images=(mail.InlineImage("logo", png_bytes, "image/png"),)` (with optional `filename=`) attaches inline resources referenced literally from HTML via `<img src="cid:logo">`. Inline images require `html`, emit `multipart/related` (RFC 2387) with `Content-ID: <...>` and `Content-Disposition: inline`, and share `max_attachments` and `max_message_bytes` limits with `attachments`.
 - Header-injection attempts (a `\r` or `\n` in the subject, a display name or an address) are refused as `invalid_header` or `invalid_address` before anything is sent.
 
-SMTPUTF8 (a non-ASCII address), XOAUTH2, DKIM signing, inline images, DSN requests and PIPELINING are not supported.
+SMTPUTF8 (a non-ASCII address), XOAUTH2, DKIM signing, DSN requests and PIPELINING are not supported.
 
 ## Send after a commit
 
@@ -98,17 +99,16 @@ Hinoki keeps no queue and cannot promise delivery: a crash after the commit and 
 
 ## Send from a synchronous handler
 
-A sync handler runs on a thread. Run the send on the worker's loop with `run_sync`:
+A sync handler runs on a thread. Use `mail.send_sync(...)` (or `mailer.send_sync(...)`), which runs the send on the worker's event loop via `run_sync` and refuses to run on the event loop itself:
 
 ```python
 from hinoki import http, mail
-from hinoki.blocking import run_sync
 
 
 @http.post("/notify")
 def notify() -> dict[str, str]:
-    sent = run_sync(
-        mail.send(mail.Message(to=("ada@example.com",), subject="Hi", text="Hello"))
+    sent = mail.send_sync(
+        mail.Message(to=("ada@example.com",), subject="Hi", text="Hello")
     )
     return {"message_id": sent.message_id}
 ```
