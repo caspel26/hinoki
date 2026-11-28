@@ -33,7 +33,7 @@ from hinoki.events import AuthRejected, RateLimited
 from hinoki.http.response import Response as HandlerResponse
 from hinoki.orm.projection import _ProjectedItem, _ProjectedList, _ProjectedPage
 from hinoki.runtime.binding import BODY_METHODS, Binding, parse_query
-from hinoki.runtime.nativeproof import native_refusal
+from hinoki.runtime.nativeproof import is_context_free, native_refusal
 from hinoki.runtime.pipeline import NativeBody, enforce_response, shape_result
 from hinoki.runtime.requests import authorize
 from hinoki.runtime.responses import (
@@ -297,6 +297,108 @@ class NativeLane:
         self.thread = threading.get_ident()
         timeout = pipeline.app.runtime.request_timeout
         self.deadline = None if timeout is None else max(1, int(timeout * 1000))
+
+    def build_direct_dispatch(
+        self, fallback: Callable[[core.PreparedRequest], None]
+    ) -> core._DirectDispatch | None:
+        """Build the Rust-side dispatch table for zero-arg direct JSON routes."""
+        routes: list[tuple[int, Callable[..., Any], int, bool, bool, bool]] = []
+        for action, binding in self.direct.items():
+            status = binding.route.status
+            if status in BODYLESS or binding.native_defaults:
+                continue
+            plain_json = (
+                binding.response_schema is None
+                and binding.response_check is None
+                and binding.narrow_schema is None
+                and binding.narrow_guide is None
+            )
+            routes.append(
+                (
+                    action,
+                    binding.route.handler,
+                    int(status),
+                    binding.fused_check,
+                    plain_json,
+                    is_context_free(binding.route.handler),
+                )
+            )
+        if not routes:
+            return None
+        return core._DirectDispatch(
+            routes,
+            self.pipeline.native_context,
+            self._direct_checked,
+            self._direct_suspend,
+            self._direct_error,
+            fallback,
+        )
+
+    def _direct_checked(
+        self,
+        request: core.PreparedRequest,
+        action: int,
+        ctx: contextvars.Context | None,
+        value: Any,
+        disable_fused: bool,
+    ) -> None:
+        binding = self.direct[action]
+        rid = request.request_id
+        resolved = self.pipeline.native_context(rid) if ctx is None else ctx
+        if disable_fused:
+            self._send_direct_checked(request, binding, resolved, rid, value, True)
+        else:
+            self._send_direct(request, binding, resolved, rid, value)
+
+    def _direct_suspend(
+        self,
+        request: core.PreparedRequest,
+        action: int,
+        coro: Any,
+        kind: int,
+        payload: Any,
+        ctx: contextvars.Context | None,
+    ) -> None:
+        binding = self.direct[action]
+        rid = request.request_id
+        resolved = self.pipeline.native_context(rid) if ctx is None else ctx
+        run = Run(request, binding, resolved, rid)
+        if kind == 1:
+            self.runs.add(run)
+            try:
+                run.handle = core.continue_native(
+                    coro,
+                    payload,
+                    lambda value, error, reason: self._done_direct(
+                        run, value, error, reason
+                    ),
+                    lambda *handover: self._foreign_direct(run, *handover),
+                    resolved,
+                    self.deadline,
+                    self.steps,
+                )
+            except BaseException:
+                self.runs.discard(run)
+                raise
+            return
+        remaining = None if self.deadline is None else self.deadline / 1000.0
+        self._foreign_direct(run, coro, resolved, payload, remaining, None)
+
+    def _direct_error(
+        self,
+        request: core.PreparedRequest,
+        action: int,
+        ctx: contextvars.Context | None,
+        error: BaseException,
+    ) -> None:
+        binding = self.direct[action]
+        rid = request.request_id
+        if isinstance(error, Exception):
+            resolved = self.pipeline.native_context(rid) if ctx is None else ctx
+            self._translate_now(Run(request, binding, resolved, rid), error)
+        else:
+            log.error("native handler of %s ended with %r", rid, error)
+            self.fail(request)
 
     def start(self, request: core.PreparedRequest) -> bool:
         """Drive the request's handler; ``False`` leaves it to the asyncio path."""

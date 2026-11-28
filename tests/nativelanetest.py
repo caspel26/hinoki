@@ -36,6 +36,7 @@ from hinoki.runtime.nativelane import (
     resume,
     timeout_response,
 )
+from hinoki.runtime.nativeproof import is_context_free
 from hinoki.runtime.responses import NO_PAYLOAD, Response
 from hinoki.runtime.servercore import stock_owner
 from tests.kisoservertest import Received, fetch
@@ -1177,6 +1178,83 @@ async def test_handle_native_is_non_deferred_and_atomic_rolls_back_on_encode_err
         assert rows == []
     finally:
         await pipeline.lifespan.shutdown()
+
+
+_ISOLATION_VAR: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "direct_isolation_var", default="clean"
+)
+_PURE_DATA: dict[str, object] = {"ok": True}
+
+
+def test_is_context_free_distinguishes_pure_and_stateful_handlers() -> None:
+    async def pure_literal() -> dict[str, object]:
+        return {"ok": True}
+
+    async def pure_module_attr() -> int:
+        return os.SEEK_SET
+
+    async def reads_request_id() -> dict[str, str | None]:
+        return {"rid": request_id.get()}
+
+    async def writes_context_var() -> dict[str, str]:
+        _ISOLATION_VAR.set("dirty")
+        return {"v": "dirty"}
+
+    async def awaits_work() -> None:
+        await asyncio.sleep(0)
+
+    assert is_context_free(pure_literal)
+    assert is_context_free(pure_module_attr)
+    assert not is_context_free(reads_request_id)
+    assert not is_context_free(writes_context_var)
+    assert not is_context_free(awaits_work)
+
+
+async def test_direct_dispatch_preserves_contextvar_isolation_and_request_id() -> None:
+    @http.get("/pure")
+    async def pure() -> dict[str, object]:
+        return _PURE_DATA
+
+    @http.get("/rid")
+    async def get_rid() -> dict[str, str | None]:
+        return {"rid": request_id.get()}
+
+    @http.get("/leak")
+    async def check_leak() -> dict[str, str]:
+        before = _ISOLATION_VAR.get()
+        _ISOLATION_VAR.set("dirty")
+        return {"before": before}
+
+    @http.get("/boom")
+    async def boom() -> dict[str, object]:
+        return _PURE_DATA["missing"]  # type: ignore[return-value]
+
+    app = Hinoki(include=[pure, get_rid, check_leak, boom])
+    worker = KisoWorker(app, "127.0.0.1", 0)
+    port = await worker.start()
+    try:
+        assert worker._direct_dispatch is not None
+        pure_resp = await fetch(port, "GET", "/pure")
+        assert pure_resp.status == 200 and pure_resp.body == b'{"ok":true}'
+
+        rid1 = await fetch(port, "GET", "/rid")
+        rid2 = await fetch(port, "GET", "/rid")
+        body1 = core.decode_json(rid1.body)
+        body2 = core.decode_json(rid2.body)
+        assert rid1.status == 200 and rid2.status == 200
+        assert body1["rid"] and body2["rid"] and body1["rid"] != body2["rid"]
+        assert body1["rid"] == dict(rid1.headers)["x-request-id"]
+        assert body2["rid"] == dict(rid2.headers)["x-request-id"]
+
+        leak1 = await fetch(port, "GET", "/leak")
+        leak2 = await fetch(port, "GET", "/leak")
+        assert core.decode_json(leak1.body) == {"before": "clean"}
+        assert core.decode_json(leak2.body) == {"before": "clean"}
+
+        boom_resp = await fetch(port, "GET", "/boom")
+        assert boom_resp.status == 500 and dict(boom_resp.headers).get("x-request-id")
+    finally:
+        await worker.stop()
 
 
 @pytest.mark.parametrize(("limited", "client"), [(True, ("1.2.3.4", 9)), (False, None)])

@@ -18,6 +18,7 @@ from hinoki.orm.queryset import QuerySet, compile_simple_get_sql
 from hinoki.orm.relations import ALIAS_PREFIX, store
 from hinoki.pagination import Page, PageParams
 from hinoki.schema import Schema, SchemaMeta, uses_generated_init
+from hinoki.schema.meta import schema_hook_generation
 
 ROW_KINDS = frozenset(
     {"str", "int", "float", "bool", "uuid", "datetime", "bytes", "decimal", "date"}
@@ -32,6 +33,7 @@ type _PlanEntry = tuple[
     tuple[type[Schema], ...],
     tuple[type[Model], ...],
     bool,
+    int,
 ]
 _PLAN_CACHE: weakref.WeakKeyDictionary[
     type[Schema],
@@ -41,11 +43,15 @@ _PLAN_FAST_CACHE: dict[_PlanFastKey, _PlanEntry] = {}
 _PLAN_CACHE_OWNERS: dict[int, list[_PlanFastKey]] = {}
 
 
+_MODEL_ONE_MAT_CACHE: dict[tuple[int, int], Callable[[core._ProjectedRows], Any]] = {}
+
+
 def _evict_plan_owner(owner_id: int) -> None:
     keys = _PLAN_CACHE_OWNERS.pop(owner_id, None)
     if keys is not None:
         for key in keys:
             _PLAN_FAST_CACHE.pop(key, None)
+            _MODEL_ONE_MAT_CACHE.pop((key[1], key[0]), None)
 
 
 def _plan_cache_put(
@@ -353,6 +359,9 @@ class _Forwarded:
         return getattr(instance._schema, self.name)  # type: ignore[attr-defined]
 
 
+_obj_setattr = object.__setattr__
+
+
 class _ProjectedItem[S: Schema]:
     """A single ``S`` backed by an owned Rust row and pre-encoded JSON bytes.
 
@@ -376,10 +385,10 @@ class _ProjectedItem[S: Schema]:
         schema: type[S],
         materialize: Callable[[core._ProjectedRows], S],
     ) -> None:
-        object.__setattr__(self, "_projected_handle", handle)
-        object.__setattr__(self, "_schema", schema)
-        object.__setattr__(self, "_materialize_fn", materialize)
-        object.__setattr__(self, "_materialized", None)
+        _obj_setattr(self, "_projected_handle", handle)
+        _obj_setattr(self, "_schema", schema)
+        _obj_setattr(self, "_materialize_fn", materialize)
+        _obj_setattr(self, "_materialized", None)
 
     def _ensure(self) -> S:
         if self._materialized is not None:
@@ -388,8 +397,8 @@ class _ProjectedItem[S: Schema]:
         if handle is None:
             raise RuntimeError("projected item has no backing row")
         built = self._materialize_fn(handle)
-        object.__setattr__(self, "_materialized", built)
-        object.__setattr__(self, "_projected_handle", None)
+        _obj_setattr(self, "_materialized", built)
+        _obj_setattr(self, "_projected_handle", None)
         return built
 
     @property  # type: ignore[misc]
@@ -904,16 +913,38 @@ def _prefetch_target_model(query: QuerySet[Any], name: str) -> type[Model] | Non
     return None
 
 
+def _models_stock_intact(
+    model: type[Model], guard_models: tuple[type[Model], ...]
+) -> bool:
+    if Model.__dict__["from_row"] is not _STOCK_FROM_ROW_DESC:
+        return False
+    if not _model_cls_stock(model):
+        return False
+    return not guard_models or all(_model_cls_stock(m) for m in guard_models)
+
+
 def _plan_cache_hit(
     entry: _PlanEntry,
     model: type[Model],
     schema: type[Schema],
+    fast_key: _PlanFastKey,
 ) -> tuple[bool, core._RowPlan | None]:
-    plan, guard_schemas, guard_models, was_stock = entry
+    plan, guard_schemas, guard_models, was_stock, schema_gen = entry
     if was_stock:
-        if _stock_hooks_intact(schema, model, guard_schemas, guard_models):
-            return True, plan
-        return False, None
+        current_gen = schema_hook_generation()
+        if schema_gen == current_gen:
+            intact = _models_stock_intact(model, guard_models)
+        else:
+            intact = _stock_hooks_intact(schema, model, guard_schemas, guard_models)
+            if intact:
+                _PLAN_FAST_CACHE[fast_key] = (
+                    plan,
+                    guard_schemas,
+                    guard_models,
+                    was_stock,
+                    current_gen,
+                )
+        return (True, plan) if intact else (False, None)
     if getattr(model.from_row, "__func__", None) is _STOCK_FROM_ROW and not (
         _all_hooks_stock(schema, guard_schemas, guard_models)
     ):
@@ -939,7 +970,7 @@ def compile_projection_plan(
     )
     entry = _PLAN_FAST_CACHE.get(fast_key)
     if entry is not None:
-        hit, cached_plan = _plan_cache_hit(entry, query.model, schema)
+        hit, cached_plan = _plan_cache_hit(entry, query.model, schema, fast_key)
         if hit:
             return cached_plan
     if getattr(query.model.from_row, "__func__", None) is not _STOCK_FROM_ROW:
@@ -953,7 +984,7 @@ def compile_projection_plan(
         query.model,
         cache_key,
         fast_key,
-        (plan, guard_schemas, guard_models, was_stock),
+        (plan, guard_schemas, guard_models, was_stock, schema_hook_generation()),
     )
     return plan
 
@@ -1023,9 +1054,20 @@ async def project_list[S: Schema](
     plan = compile_projection_plan(query, schema, database.dialect)
     fetch_projected = getattr(database, "fetch_projected_list", None)
     if plan is not None and fetch_projected is not None:
-        sql, params = query.compile(dialect=database.dialect)
-        result = await fetch_projected(sql, list(params), plan)
-        if isinstance(result, core._ProjectedRows):
+        compiled = (
+            query._compile_cached(
+                "select", database.dialect, query.limit_to, query.offset_by
+            )
+            if type(query) is QuerySet
+            else None
+        )
+        sql, params = (
+            compiled
+            if compiled is not None
+            else query.compile(dialect=database.dialect)
+        )
+        result = await fetch_projected(sql, params, plan)
+        if type(result) is core._ProjectedRows:
             return _ProjectedList(
                 result,
                 schema,
@@ -1048,7 +1090,7 @@ def compile_model_projection_plan(
     fast_key: _PlanFastKey = (id(schema), id(model), (), (), dialect)
     entry = _PLAN_FAST_CACHE.get(fast_key)
     if entry is not None:
-        hit, cached_plan = _plan_cache_hit(entry, model, schema)
+        hit, cached_plan = _plan_cache_hit(entry, model, schema, fast_key)
         if hit:
             return cached_plan
     if getattr(model.from_row, "__func__", None) is not _STOCK_FROM_ROW:
@@ -1056,10 +1098,19 @@ def compile_model_projection_plan(
     return compile_projection_plan(QuerySet(model), schema, dialect)
 
 
-def _materialize_model_one[S: Schema](
-    model: type[Model], schema: type[S], handle: core._ProjectedRows
-) -> S:
-    return schema.from_model(model.from_row(handle.rows()[0]))
+def _model_one_materializer[S: Schema](
+    model: type[Model], schema: type[S]
+) -> Callable[[core._ProjectedRows], S]:
+    key = (id(model), id(schema))
+    fn = _MODEL_ONE_MAT_CACHE.get(key)
+    if fn is None:
+
+        def _mat(handle: core._ProjectedRows) -> S:
+            return schema.from_model(model.from_row(handle.rows()[0]))
+
+        _MODEL_ONE_MAT_CACHE[key] = _mat
+        return _mat
+    return cast("Callable[[core._ProjectedRows], S]", fn)
 
 
 def _finish_model_one[S: Schema](
@@ -1075,13 +1126,13 @@ def _finish_model_one[S: Schema](
         raise model.NotFound(f"{model.__name__} not found")
     if result == "multiple":
         raise MultipleObjectsReturned(f"{model.__name__}: several rows match")
-    if isinstance(result, core._ProjectedRows):
+    if type(result) is core._ProjectedRows:
         return cast(
             "S",
             _ProjectedItem(
                 result,
                 schema,
-                lambda handle: _materialize_model_one(model, schema, handle),
+                _model_one_materializer(model, schema),
             ),
         )
     return schema.from_model(model.from_row(result[0]))
@@ -1144,7 +1195,7 @@ async def project_one[S: Schema](
             raise query.model.NotFound(f"{query.model.__name__} not found")
         if result == "multiple":
             raise MultipleObjectsReturned(f"{query.model.__name__}: several rows match")
-        if isinstance(result, core._ProjectedRows):
+        if type(result) is core._ProjectedRows:
             return cast(
                 "S",
                 _ProjectedItem(

@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use hinoki_orm::Value;
@@ -99,40 +99,77 @@ impl NativeBody {
     }
 }
 
+pub(super) struct ReplyState {
+    pub(super) reply: Option<oneshot::Sender<Sent>>,
+    pub(super) permit: Option<Permit>,
+}
+
+/// Cold per-request state used only by body reads, native CRUD fallbacks, and
+/// WebSocket handshakes. Kept behind `OnceLock<Box<ColdRequest>>` so ordinary
+/// GET requests pay zero heap allocations and zero mutex initializations.
+pub(super) struct ColdRequest {
+    body: Mutex<BodyState>,
+    native_body_consumed: Arc<AtomicBool>,
+    native_failure: Mutex<Option<NativeFailure>>,
+    native_rows: Mutex<Option<NativeRows>>,
+    websocket: Mutex<Option<WsHandshake>>,
+}
+
+impl ColdRequest {
+    fn empty() -> Box<Self> {
+        Box::new(Self {
+            body: Mutex::new(BodyState::Absent),
+            native_body_consumed: Arc::new(AtomicBool::new(false)),
+            native_failure: Mutex::new(None),
+            native_rows: Mutex::new(None),
+            websocket: Mutex::new(None),
+        })
+    }
+
+    pub(super) fn cell(
+        body: Option<BodyReader>,
+        websocket: Option<WsHandshake>,
+    ) -> OnceLock<Box<Self>> {
+        let cell = OnceLock::new();
+        if body.is_some() || websocket.is_some() {
+            let _ = cell.set(Box::new(Self {
+                body: Mutex::new(body.map_or(BodyState::Absent, BodyState::Unread)),
+                native_body_consumed: Arc::new(AtomicBool::new(false)),
+                native_failure: Mutex::new(None),
+                native_rows: Mutex::new(None),
+                websocket: Mutex::new(websocket),
+            }));
+        }
+        cell
+    }
+}
+
 /// A request accepted for the Python pipeline. `respond` completes it once.
 #[pyclass(name = "PreparedRequest", module = "hinoki.core", frozen)]
 pub struct PreparedRequest {
     pub(super) method: RequestMethod,
     pub(super) uri: RequestUri,
     pub(super) headers: RequestHeaders,
-    pub(super) request_id: String,
+    pub(super) request_id: Arc<str>,
     pub(super) id_ignored: bool,
     pub(super) action: Option<u32>,
     pub(super) native_handler: bool,
     pub(super) native_args: NativeArgs,
     pub(super) native_error: Option<NativeInputError>,
     pub(super) native_principal: Option<super::core::NativePrincipal>,
-    pub(super) native_policy: Arc<[Header]>,
-    pub(super) compiled_policy: Option<Arc<[kiso::headers::CompiledHeader]>>,
+    pub(super) policy: Arc<super::core::RequestPolicy>,
     /// The CORS headers for the request's `Origin`, added to a native handler's
     /// answer unless it sets its own `access-control-allow-origin`.
     pub(super) native_cors: Vec<Header>,
     pub(super) route_headers: Vec<(String, String)>,
     pub(super) native_crud: bool,
-    pub(super) request_id_name: Arc<[u8]>,
-    pub(super) compiled_id_name: Option<kiso::headers::HeaderName>,
     pub(super) needs_headers: bool,
     pub(super) params: Vec<(String, String)>,
     pub(super) prepared_path_params: Option<PreparedPathParams>,
     pub(super) client: Option<std::net::SocketAddr>,
     pub(super) http_version: &'static str,
-    pub(super) reply: Mutex<Option<oneshot::Sender<Sent>>>,
-    pub(super) permit: Mutex<Option<Permit>>,
-    pub(super) body: Mutex<BodyState>,
-    pub(super) native_body_consumed: Arc<AtomicBool>,
-    pub(super) native_failure: Mutex<Option<NativeFailure>>,
-    pub(super) native_rows: Mutex<Option<NativeRows>>,
-    pub(super) websocket: Mutex<Option<WsHandshake>>,
+    pub(super) state: Mutex<ReplyState>,
+    pub(super) cold: OnceLock<Box<ColdRequest>>,
 }
 
 impl PreparedRequest {
@@ -155,11 +192,18 @@ impl PreparedRequest {
             .and_then(|name| self.headers.single(name).ok().flatten())
     }
 
+    fn cold_mut(&self) -> &ColdRequest {
+        self.cold.get_or_init(ColdRequest::empty)
+    }
+
     pub(crate) fn buffer_native_body(&self, bytes: Vec<u8>) -> bool {
-        if !self.native_body_consumed.swap(false, Ordering::AcqRel) {
+        let Some(cold) = self.cold.get() else {
+            return false;
+        };
+        if !cold.native_body_consumed.swap(false, Ordering::AcqRel) {
             return false;
         }
-        let Ok(mut state) = self.body.lock() else {
+        let Ok(mut state) = cold.body.lock() else {
             return false;
         };
         if !matches!(&*state, BodyState::Taken) {
@@ -170,29 +214,30 @@ impl PreparedRequest {
     }
 
     pub(crate) fn release_admission(&self) {
-        if let Ok(mut permit) = self.permit.lock() {
-            permit.take();
+        if let Ok(mut state) = self.state.lock() {
+            state.permit.take();
         }
     }
 
     pub(super) fn restore_admission(&self, permit: Permit) -> Result<(), Permit> {
-        let Ok(mut slot) = self.permit.lock() else {
+        let Ok(mut state) = self.state.lock() else {
             return Err(permit);
         };
-        if slot.is_some() {
+        if state.permit.is_some() {
             return Err(permit);
         }
-        *slot = Some(permit);
+        state.permit = Some(permit);
         Ok(())
     }
 
     pub(super) fn has_admission(&self) -> bool {
-        self.permit.lock().is_ok_and(|slot| slot.is_some())
+        self.state.lock().is_ok_and(|state| state.permit.is_some())
     }
 
     pub(crate) fn take_native_body(&self) -> Result<NativeBody, NativeBodyError> {
+        let cold = self.cold_mut();
         let reader = {
-            let mut state = self.body.lock().map_err(|_| NativeBodyError::Poisoned)?;
+            let mut state = cold.body.lock().map_err(|_| NativeBodyError::Poisoned)?;
             match std::mem::replace(&mut *state, BodyState::Taken) {
                 BodyState::Unread(reader) => Some(reader),
                 BodyState::Absent => None,
@@ -203,7 +248,7 @@ impl PreparedRequest {
         };
         Ok(NativeBody {
             reader,
-            consumed: Arc::clone(&self.native_body_consumed),
+            consumed: Arc::clone(&cold.native_body_consumed),
         })
     }
 
@@ -213,13 +258,14 @@ impl PreparedRequest {
                 "native failures require an armed CRUD request",
             ));
         }
-        let mut slot = self.native_failure.lock().map_err(|_| poisoned())?;
+        let cold = self.cold_mut();
+        let mut slot = cold.native_failure.lock().map_err(|_| poisoned())?;
         if slot.is_some() {
             return Err(PyRuntimeError::new_err(
                 "a native failure is already set for this request",
             ));
         }
-        if self.native_rows.lock().map_err(|_| poisoned())?.is_some() {
+        if cold.native_rows.lock().map_err(|_| poisoned())?.is_some() {
             return Err(PyRuntimeError::new_err(
                 "native failure and rows fallback cannot both be set",
             ));
@@ -234,13 +280,14 @@ impl PreparedRequest {
                 "native rows require an armed CRUD request",
             ));
         }
-        let failure = self.native_failure.lock().map_err(|_| poisoned())?;
+        let cold = self.cold_mut();
+        let failure = cold.native_failure.lock().map_err(|_| poisoned())?;
         if failure.is_some() {
             return Err(PyRuntimeError::new_err(
                 "native failure and rows fallback cannot both be set",
             ));
         }
-        let mut slot = self.native_rows.lock().map_err(|_| poisoned())?;
+        let mut slot = cold.native_rows.lock().map_err(|_| poisoned())?;
         if slot.is_some() {
             return Err(PyRuntimeError::new_err(
                 "native rows fallback is already set for this request",
@@ -420,19 +467,22 @@ impl PreparedRequest {
     /// `too_large`, `disconnected` or `timeout`). Calling it twice raises
     /// `RuntimeError`.
     fn body<'py>(&self, py: Python<'py>, limit: usize) -> PyResult<Bound<'py, PyAny>> {
-        let (reader, buffered) = {
-            let mut state = self.body.lock().map_err(|_| poisoned())?;
-            match std::mem::replace(&mut *state, BodyState::Taken) {
-                BodyState::Unread(reader) => (Some(reader), None),
-                BodyState::Buffered(bytes) => (None, Some(bytes)),
-                BodyState::Absent => {
-                    *state = BodyState::Absent;
-                    (None, None)
-                }
-                BodyState::Taken => {
-                    return Err(PyRuntimeError::new_err(
-                        "the request body was already taken",
-                    ))
+        let (reader, buffered) = match self.cold.get() {
+            None => (None, None),
+            Some(cold) => {
+                let mut state = cold.body.lock().map_err(|_| poisoned())?;
+                match std::mem::replace(&mut *state, BodyState::Taken) {
+                    BodyState::Unread(reader) => (Some(reader), None),
+                    BodyState::Buffered(bytes) => (None, Some(bytes)),
+                    BodyState::Absent => {
+                        *state = BodyState::Absent;
+                        (None, None)
+                    }
+                    BodyState::Taken => {
+                        return Err(PyRuntimeError::new_err(
+                            "the request body was already taken",
+                        ))
+                    }
                 }
             }
         };
@@ -458,12 +508,17 @@ impl PreparedRequest {
 
     /// Retain bytes consumed by a native attempt for the Python fallback.
     fn _buffer_body(&self, bytes: &[u8]) -> PyResult<()> {
-        if !self.native_body_consumed.swap(false, Ordering::AcqRel) {
+        let Some(cold) = self.cold.get() else {
+            return Err(PyRuntimeError::new_err(
+                "only a completed native body read can be buffered",
+            ));
+        };
+        if !cold.native_body_consumed.swap(false, Ordering::AcqRel) {
             return Err(PyRuntimeError::new_err(
                 "only a completed native body read can be buffered",
             ));
         }
-        let mut state = self.body.lock().map_err(|_| poisoned())?;
+        let mut state = cold.body.lock().map_err(|_| poisoned())?;
         if matches!(&*state, BodyState::Taken) {
             *state = BodyState::Buffered(bytes.to_vec());
             Ok(())
@@ -475,7 +530,10 @@ impl PreparedRequest {
     }
 
     fn _take_native_failure(&self) -> PyResult<Option<NativeFailureTuple>> {
-        let mut slot = self.native_failure.lock().map_err(|_| poisoned())?;
+        let Some(cold) = self.cold.get() else {
+            return Ok(None);
+        };
+        let mut slot = cold.native_failure.lock().map_err(|_| poisoned())?;
         Ok(slot.take().map(|failure| {
             (
                 failure.kind.clone(),
@@ -506,7 +564,10 @@ impl PreparedRequest {
     }
 
     fn _take_native_rows(&self, py: Python<'_>) -> PyResult<Option<NativeRowsObject>> {
-        let mut slot = self.native_rows.lock().map_err(|_| poisoned())?;
+        let Some(cold) = self.cold.get() else {
+            return Ok(None);
+        };
+        let mut slot = cold.native_rows.lock().map_err(|_| poisoned())?;
         slot.take()
             .map(|rows| Ok((crate::db::rows_to_py(py, &rows.rows)?, rows.page_info)))
             .transpose()
@@ -619,16 +680,25 @@ impl PreparedRequest {
         headers: Vec<(Vec<u8>, Vec<u8>)>,
     ) -> PyResult<Option<websocket::WebSocket>> {
         let handshake = self
+            .cold
+            .get()
+            .ok_or_else(|| PyRuntimeError::new_err("not a WebSocket handshake"))?
             .websocket
             .lock()
             .map_err(|_| poisoned())?
             .take()
             .ok_or_else(|| PyRuntimeError::new_err("not a WebSocket handshake"))?;
-        let Some(tx) = self.reply.lock().ok().and_then(|mut slot| slot.take()) else {
-            return Ok(None);
+        let tx = {
+            let Ok(mut state) = self.state.lock() else {
+                return Ok(None);
+            };
+            let Some(tx) = state.reply.take() else {
+                return Ok(None);
+            };
+            state.permit.take();
+            tx
         };
         let (accepted, socket) = websocket::open(handshake, subprotocol, headers);
-        self.release_admission();
         Ok(tx.send(Sent::Upgrade(accepted)).ok().map(|()| socket))
     }
 
@@ -683,11 +753,14 @@ impl PreparedRequest {
         } else {
             crate::request::encode_json_bytes(value)?
         };
-        if headers.is_none() && (self.native_handler || self.native_crud) {
-            if let Some(sent) = self.finish_fast_json(status, body.clone()) {
-                return Ok(sent);
+        let body = if headers.is_none() && (self.native_handler || self.native_crud) {
+            match self.finish_fast_json(status, body) {
+                Ok(sent) => return Ok(sent),
+                Err(body) => body,
             }
-        }
+        } else {
+            body
+        };
         let own = headers
             .unwrap_or_else(|| vec![(b"content-type".to_vec(), b"application/json".to_vec())]);
         Ok(self.respond_final_owned(status, own, body))
@@ -752,7 +825,7 @@ impl PreparedRequest {
         }
         let sets_origin = own
             .iter()
-            .chain(self.native_policy.iter())
+            .chain(self.policy.native_policy.iter())
             .any(|(name, _)| name.eq_ignore_ascii_case(ALLOW_ORIGIN))
             || route_headers
                 .iter()
@@ -770,9 +843,9 @@ impl PreparedRequest {
         let cors = self.cors_for(&own, route_headers);
         head_headers(
             own,
-            &self.native_policy,
+            &self.policy.native_policy,
             route_headers,
-            (&self.request_id_name, self.request_id.as_bytes()),
+            (&self.policy.request_id_name, self.request_id.as_bytes()),
             cors,
         )
     }
@@ -782,35 +855,44 @@ impl PreparedRequest {
     /// lets go of this object, and so is an unread body: hyper cannot finish a
     /// connection while the body is still held.
     fn release(&self) -> Option<oneshot::Sender<Sent>> {
-        if let Ok(mut permit) = self.permit.lock() {
-            permit.take();
+        if let Some(cold) = self.cold.get() {
+            if let Ok(mut state) = cold.body.lock() {
+                *state = BodyState::Taken;
+            }
         }
-        if let Ok(mut state) = self.body.lock() {
-            *state = BodyState::Taken;
-        }
-        self.reply.lock().ok().and_then(|mut slot| slot.take())
+        let Ok(mut state) = self.state.lock() else {
+            return None;
+        };
+        state.permit.take();
+        state.reply.take()
     }
 
-    fn finish_fast_json(&self, status: u16, body: bytes::Bytes) -> Option<bool> {
+    fn finish_fast_json(&self, status: u16, body: bytes::Bytes) -> Result<bool, bytes::Bytes> {
         if !self.native_cors.is_empty() || !self.route_headers.is_empty() {
-            return None;
+            return Err(body);
         }
-        let policy = self.compiled_policy.as_deref()?;
-        let id_name = self.compiled_id_name.as_ref()?;
-        let headers = kiso::headers::final_json_header_map(
+        let Some(policy) = self.policy.compiled_policy.as_deref() else {
+            return Err(body);
+        };
+        let Some(id_name) = self.policy.compiled_id_name.as_ref() else {
+            return Err(body);
+        };
+        let Some(headers) = kiso::headers::final_json_header_map(
             policy,
             id_name,
             self.request_id.as_bytes(),
             status,
             body.len(),
-        )?;
+        ) else {
+            return Err(body);
+        };
         let final_body = if self.method.as_str() == "HEAD" {
             bytes::Bytes::new()
         } else {
             body
         };
         let sender = self.release();
-        Some(sender.is_some_and(|tx| {
+        Ok(sender.is_some_and(|tx| {
             handoff::reply(
                 tx,
                 Sent::Fast(Box::new(kiso::FastAnswer {
@@ -829,23 +911,26 @@ impl PreparedRequest {
         body: bytes::Bytes,
         route_headers: &[(String, String)],
     ) -> bool {
-        if route_headers.is_empty()
+        let body = if route_headers.is_empty()
             && self.native_cors.is_empty()
             && own.len() == 1
             && own[0].0.eq_ignore_ascii_case(b"content-type")
             && own[0].1 == b"application/json"
         {
-            if let Some(sent) = self.finish_fast_json(status, body.clone()) {
-                return sent;
+            match self.finish_fast_json(status, body) {
+                Ok(sent) => return sent,
+                Err(body) => body,
             }
-        }
+        } else {
+            body
+        };
         let body_len = body.len();
         let cors = self.cors_for(&own, route_headers);
         let final_headers = final_headers(
             own,
-            &self.native_policy,
+            &self.policy.native_policy,
             route_headers,
-            (&self.request_id_name, self.request_id.as_bytes()),
+            (&self.policy.request_id_name, self.request_id.as_bytes()),
             cors,
             status,
             body_len,

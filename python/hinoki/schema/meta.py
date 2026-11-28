@@ -61,6 +61,17 @@ def _slot_names(namespace: dict[str, Any], bases: tuple[type, ...]) -> list[str]
     ]
 
 
+_SCHEMA_HOOK_ATTRS = frozenset(
+    {"dump", "from_model", "__checks__", "__normalizers__", "__computed_specs__"}
+)
+_SCHEMA_HOOK_GEN: list[int] = [0]
+
+
+def schema_hook_generation() -> int:
+    """Monotonic counter incremented whenever a Schema class hook is mutated."""
+    return _SCHEMA_HOOK_GEN[0]
+
+
 class SchemaMeta(type):
     """Gives each schema class a slot per declared field.
 
@@ -112,6 +123,16 @@ class SchemaMeta(type):
         config: SchemaConfig | _ConfigOmitted = _CONFIG_UNSET,  # noqa: ARG002
     ) -> None:
         super().__init__(name, bases, namespace)
+
+    def __setattr__(cls, name: str, value: Any) -> None:
+        if name in _SCHEMA_HOOK_ATTRS:
+            _SCHEMA_HOOK_GEN[0] += 1
+        super().__setattr__(name, value)
+
+    def __delattr__(cls, name: str) -> None:
+        if name in _SCHEMA_HOOK_ATTRS:
+            _SCHEMA_HOOK_GEN[0] += 1
+        super().__delattr__(name)
 
 
 class _SlotsHeld:

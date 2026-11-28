@@ -45,9 +45,9 @@ impl<T> Queue<T> {
         if items.len() >= self.capacity {
             return Err(item);
         }
-        let was_empty = items.is_empty();
+        let wake = items.is_empty();
         items.push_back(item);
-        Ok(if was_empty { Push::Wake } else { Push::Queued })
+        Ok(if wake { Push::Wake } else { Push::Queued })
     }
 
     /// Queue a cold-path request for Python, mapping capacity exhaustion to the
@@ -64,6 +64,16 @@ impl<T> Queue<T> {
         let mut items = self.lock();
         let count = max.min(items.len());
         items.drain(..count).collect()
+    }
+
+    /// Take up to `max` items into `out` in arrival order and return how many
+    /// were moved. When the returned count equals `max`, more items may still
+    /// wait in the queue without a fresh wake.
+    pub fn drain_into(&self, max: usize, out: &mut Vec<T>) -> usize {
+        let mut items = self.lock();
+        let count = max.min(items.len());
+        out.extend(items.drain(..count));
+        count
     }
 
     pub fn len(&self) -> usize {
@@ -141,6 +151,22 @@ mod tests {
         assert_eq!(queue.push(2), Ok(Push::Queued));
         assert_eq!(queue.drain(10), vec![1, 2]);
         assert_eq!(queue.push(3), Ok(Push::Wake));
+    }
+
+    #[test]
+    fn drain_into_moves_up_to_max_and_reuses_buffer() {
+        let queue = Queue::new(4);
+        assert_eq!(queue.push(1), Ok(Push::Wake));
+        assert_eq!(queue.push(2), Ok(Push::Queued));
+        assert_eq!(queue.push(3), Ok(Push::Queued));
+        let mut out = Vec::new();
+        assert_eq!(queue.drain_into(2, &mut out), 2);
+        assert_eq!(out, vec![1, 2]);
+        out.clear();
+        assert_eq!(queue.drain_into(2, &mut out), 1);
+        assert_eq!(out, vec![3]);
+        // Queue is now empty, so the next push wakes again.
+        assert_eq!(queue.push(4), Ok(Push::Wake));
     }
 
     #[test]

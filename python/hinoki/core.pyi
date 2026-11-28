@@ -402,7 +402,16 @@ class _JWTVerifier:
     def verify_claims(
         self, token: str, rules: tuple[int, int, str | None, str | None, bool]
     ) -> dict[str, Any]: ...
+    def verify_claims_now(
+        self,
+        token: str,
+        leeway: int,
+        issuer: str | None,
+        audience: str | None,
+        require_exp: bool,
+    ) -> dict[str, Any]: ...
 
+def extract_cookie(header: str, name: str) -> str | None: ...
 def decode_json(raw: bytes) -> Any: ...
 
 class JsonDecodeError(ValueError): ...
@@ -932,6 +941,17 @@ RouteSpec = tuple[
     _CrudPlan | None,
 ]
 
+class _DirectDispatch:
+    def __init__(
+        self,
+        routes: list[tuple[int, Callable[..., Any], int, bool, bool, bool]],
+        native_context: Callable[[str], Any],
+        on_checked: Callable[[PreparedRequest, int, Any, Any, bool], None],
+        on_suspend: Callable[[PreparedRequest, int, Any, int, Any, Any], None],
+        on_error: Callable[[PreparedRequest, int, Any, BaseException], None],
+        fallback: Callable[[PreparedRequest], None],
+    ) -> None: ...
+
 class ServerCore:
     def __init__(
         self,
@@ -984,6 +1004,7 @@ class ServerCore:
     @property
     def in_flight(self) -> int: ...
     def drain(self, max: int) -> list[PreparedRequest]: ...
+    def drain_dispatch(self, max: int, dispatch: _DirectDispatch) -> bool: ...
     def submit(
         self,
         method: str,

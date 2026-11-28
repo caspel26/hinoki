@@ -25,7 +25,7 @@ import functools
 import inspect
 import ipaddress
 import logging
-from collections.abc import AsyncIterator, Callable, Coroutine
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
 from contextvars import ContextVar, Token
 from types import TracebackType
@@ -260,34 +260,34 @@ class Database(Resource):
             concurrent,
         )
 
-    async def fetch_projected_list(
+    def fetch_projected_list(
         self,
         sql: str,
         params: list[Any],
         plan: _RowPlan,
-    ) -> _ProjectedRows | list[Row]:
+    ) -> Awaitable[_ProjectedRows | list[Row]]:
         """Fetch rows pre-encoded to JSON by Rust, or raw rows on fallback."""
         active = self.active()
         target = active.native if active else self.engine
-        return await target.fetch_projected_list(
+        return target.fetch_projected_list(
             sql, params if type(params) is list else list(params), plan
         )
 
-    async def fetch_projected_one(
+    def fetch_projected_one(
         self,
         sql: str,
         params: list[Any],
         plan: _RowPlan,
-    ) -> _ProjectedRows | list[Row] | str | None:
+    ) -> Awaitable[_ProjectedRows | list[Row] | str | None]:
         """Fetch one row pre-encoded to JSON by Rust, ``None`` if empty,
         ``"multiple"`` if >1 row, or raw rows on fallback."""
         active = self.active()
         target = active.native if active else self.engine
-        return await target.fetch_projected_one(
+        return target.fetch_projected_one(
             sql, params if type(params) is list else list(params), plan
         )
 
-    async def fetch_projected_page(
+    def fetch_projected_page(
         self,
         rows_sql: str,
         rows_params: list[Any],
@@ -297,12 +297,12 @@ class Database(Resource):
         page_window: tuple[int, int],
         *,
         concurrent: bool = False,
-    ) -> _ProjectedRows | tuple[list[Row], int]:
+    ) -> Awaitable[_ProjectedRows | tuple[list[Row], int]]:
         """Fetch one page pre-encoded to JSON by Rust, or raw rows on fallback."""
         page, page_size = page_window
         active = self.active()
         target = active.native if active else self.engine
-        return await target.fetch_projected_page(
+        return target.fetch_projected_page(
             rows_sql,
             rows_params if type(rows_params) is list else list(rows_params),
             count_sql,

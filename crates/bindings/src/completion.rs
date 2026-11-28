@@ -14,19 +14,27 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::future::Future;
-use std::io::{Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use hinoki_orm::{DbError, ErrorKind};
 use kiso::queue::Push;
 use kiso::Queue;
 use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
 
 use crate::db::db_error;
 use crate::handoff::Abort;
+use crate::wake::{WakeReceiver, WakeSender};
+
+static GET_RUNNING_LOOP: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+
+fn running_loop<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    let getter = GET_RUNNING_LOOP.get_or_try_init(py, || {
+        Ok::<_, PyErr>(py.import("asyncio")?.getattr("get_running_loop")?.unbind())
+    })?;
+    getter.bind(py).call0()
+}
 
 /// Completions resolved per callback before yielding back to the loop.
 const BATCH: usize = 256;
@@ -40,11 +48,11 @@ struct Completion {
 }
 
 /// The part shared with Tokio tasks: Rust data only. It owns both ends of the
-/// wake socket, so a late write never meets a closed peer (no SIGPIPE).
+/// wake descriptor, so a late write never meets a closed peer (no SIGPIPE).
 struct Shared {
     queue: Queue<Completion>,
-    writer: UnixStream,
-    reader: UnixStream,
+    writer: WakeSender,
+    reader: WakeReceiver,
 }
 
 impl Shared {
@@ -52,22 +60,18 @@ impl Shared {
         // The queue is unbounded: a result must never be refused, and the
         // number of pending calls is already bounded by callers and pool.
         if let Ok(Push::Wake) = self.queue.push(completion) {
-            // `WouldBlock` means a wake byte is already pending.
-            let _ = (&self.writer).write(&[1]);
+            self.writer.ring();
         }
     }
 
     fn clear_wake(&self) {
-        let mut buffer = [0_u8; 64];
-        let mut reader = &self.reader;
-        while matches!(reader.read(&mut buffer), Ok(n) if n > 0) {}
+        let _ = self.reader.clear();
     }
 }
 
 struct Pending {
     future: Py<PyAny>,
     abort: Arc<Abort>,
-    cancelled: Arc<AtomicBool>,
 }
 
 /// One per asyncio loop. Its slab is only touched on that loop's thread; the
@@ -100,10 +104,11 @@ thread_local! {
     static LOOPS: RefCell<Vec<Entry>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Runs on the loop thread when the wake socket becomes readable.
+/// Runs on the loop thread when the wake descriptor becomes readable.
 #[pyclass(module = "hinoki.core")]
 struct Drain {
     completer: Arc<Completer>,
+    scratch: Mutex<Vec<Completion>>,
 }
 
 #[pymethods]
@@ -112,14 +117,28 @@ impl Drain {
         let py = slf.py();
         let completer = slf.borrow().completer.clone();
         completer.shared.clear_wake();
-        let batch = completer.shared.queue.drain(BATCH);
-        let full = batch.len() == BATCH;
-        for completion in batch {
+        let mut batch = {
+            let this = slf.borrow();
+            let mut guard = this.scratch.lock().unwrap_or_else(|e| e.into_inner());
+            std::mem::take(&mut *guard)
+        };
+        let count = completer.shared.queue.drain_into(BATCH, &mut batch);
+        for completion in batch.drain(..) {
             resolve(py, &completer, completion);
         }
-        if full {
-            // Items may remain and the wake byte is already consumed.
-            completer.event_loop.call_method1(py, "call_soon", (slf,))?;
+        {
+            let this = slf.borrow();
+            let mut guard = this.scratch.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.capacity() < batch.capacity() {
+                *guard = batch;
+            }
+        }
+        if count == BATCH {
+            // Items may remain and the wake descriptor is already drained.
+            completer
+                .event_loop
+                .bind(py)
+                .call_method1(pyo3::intern!(py, "call_soon"), (slf,))?;
         }
         Ok(())
     }
@@ -136,8 +155,6 @@ struct Cancel {
 impl Cancel {
     fn __call__(&self, _future: &Bound<'_, PyAny>) {
         if let Some(pending) = self.completer.take(self.id) {
-            // Set the flag first: an abort must not look like a panic.
-            pending.cancelled.store(true, Ordering::Release);
             pending.abort.abort();
         }
     }
@@ -150,51 +167,55 @@ fn resolve(py: Python<'_>, completer: &Completer, completion: Completion) {
     };
     let future = pending.future.bind(py);
     if !matches!(
-        future.call_method0("done").and_then(|d| d.is_truthy()),
+        future
+            .call_method0(pyo3::intern!(py, "done"))
+            .and_then(|d| d.is_truthy()),
         Ok(false)
     ) {
         return;
     }
     let outcome = match (completion.convert)(py) {
-        Ok(value) => future.call_method1("set_result", (value,)),
-        Err(err) => future.call_method1("set_exception", (err.into_value(py),)),
+        Ok(value) => future.call_method1(pyo3::intern!(py, "set_result"), (value,)),
+        Err(err) => future.call_method1(pyo3::intern!(py, "set_exception"), (err.into_value(py),)),
     };
     if let Err(err) = outcome {
         err.print(py);
     }
 }
 
-/// The error a task that ended without a result (a panic) resolves its future with.
-type Panicked = Arc<dyn Fn(Python<'_>) -> PyErr + Send + Sync>;
-
 /// Pushes an error if the task ends without a result and was not cancelled
 /// (a panic unwinding through the task).
-struct Guard {
+struct Guard<P>
+where
+    P: FnOnce(Python<'_>) -> PyErr + Send + 'static,
+{
     shared: Arc<Shared>,
     id: u64,
-    cancelled: Arc<AtomicBool>,
+    abort: Arc<Abort>,
     sent: bool,
-    panicked: Panicked,
+    panicked: Option<P>,
 }
 
-impl Drop for Guard {
+impl<P> Drop for Guard<P>
+where
+    P: FnOnce(Python<'_>) -> PyErr + Send + 'static,
+{
     fn drop(&mut self) {
-        if self.sent || self.cancelled.load(Ordering::Acquire) {
+        if self.sent || self.abort.is_aborted() {
             return;
         }
-        let panicked = self.panicked.clone();
-        let convert: Convert = Box::new(move |py| Err(panicked(py)));
-        self.shared.push(Completion {
-            id: self.id,
-            convert,
-        });
+        if let Some(panicked) = self.panicked.take() {
+            let convert: Convert = Box::new(move |py| Err(panicked(py)));
+            self.shared.push(Completion {
+                id: self.id,
+                convert,
+            });
+        }
     }
 }
 
 fn new_entry(py: Python<'_>, event_loop: &Bound<'_, PyAny>) -> PyResult<Entry> {
-    let (reader, writer) = UnixStream::pair()?;
-    reader.set_nonblocking(true)?;
-    writer.set_nonblocking(true)?;
+    let (reader, writer) = crate::wake::pair()?;
     let fd = reader.as_raw_fd();
     let completer = Arc::new(Completer {
         event_loop: event_loop.clone().unbind(),
@@ -210,9 +231,13 @@ fn new_entry(py: Python<'_>, event_loop: &Bound<'_, PyAny>) -> PyResult<Entry> {
         py,
         Drain {
             completer: completer.clone(),
+            scratch: Mutex::new(Vec::new()),
         },
     )?;
-    if event_loop.call_method1("add_reader", (fd, drain)).is_err() {
+    if event_loop
+        .call_method1(pyo3::intern!(py, "add_reader"), (fd, drain))
+        .is_err()
+    {
         return Ok(Entry::Unsupported(event_loop.clone().unbind()));
     }
     Ok(Entry::Ready(completer))
@@ -221,18 +246,36 @@ fn new_entry(py: Python<'_>, event_loop: &Bound<'_, PyAny>) -> PyResult<Entry> {
 fn is_closed(py: Python<'_>, event_loop: &Py<PyAny>) -> bool {
     event_loop
         .bind(py)
-        .call_method0("is_closed")
+        .call_method0(pyo3::intern!(py, "is_closed"))
         .and_then(|c| c.is_truthy())
         .unwrap_or(true)
+}
+
+fn entry_for_fast(py: Python<'_>, event_loop: &Bound<'_, PyAny>) -> Option<Option<Arc<Completer>>> {
+    LOOPS.with(|l| {
+        let loops = l.borrow();
+        if loops.len() != 1 {
+            return None;
+        }
+        match &loops[0] {
+            Entry::Ready(c) if c.event_loop.bind(py).is(event_loop) => Some(Some(c.clone())),
+            Entry::Unsupported(u) if u.bind(py).is(event_loop) => Some(None),
+            _ => None,
+        }
+    })
 }
 
 /// The entry of the running loop; entries of closed loops are dropped here,
 /// with the GIL held.
 fn entry_for(py: Python<'_>, event_loop: &Bound<'_, PyAny>) -> PyResult<Option<Arc<Completer>>> {
+    // Fast path: the running loop is already the sole entry (cannot be closed).
+    if let Some(known) = entry_for_fast(py, event_loop) {
+        return Ok(known);
+    }
     let mut loops = LOOPS.with(|l| std::mem::take(&mut *l.borrow_mut()));
     loops.retain(|entry| match entry {
-        Entry::Ready(c) => !is_closed(py, &c.event_loop),
-        Entry::Unsupported(l) => !is_closed(py, l),
+        Entry::Ready(c) => c.event_loop.bind(py).is(event_loop) || !is_closed(py, &c.event_loop),
+        Entry::Unsupported(l) => l.bind(py).is(event_loop) || !is_closed(py, l),
     });
     let found = loops.iter().find_map(|entry| match entry {
         Entry::Ready(c) if c.event_loop.bind(py).is(event_loop) => Some(Some(c.clone())),
@@ -292,7 +335,7 @@ where
         let wait = crate::driver::NativeWait::new(fut, convert, fail);
         return Ok(Bound::new(py, wait)?.into_any());
     }
-    let event_loop = py.import("asyncio")?.call_method0("get_running_loop")?;
+    let event_loop = running_loop(py)?;
     let Some(completer) = entry_for(py, &event_loop)? else {
         return pyo3_async_runtimes::tokio::future_into_py(py, async move {
             match fut.await {
@@ -301,29 +344,27 @@ where
             }
         });
     };
-    let future = event_loop.call_method0("create_future")?;
-    let cancelled = Arc::new(AtomicBool::new(false));
+    let future = event_loop.call_method0(pyo3::intern!(py, "create_future"))?;
     let id = completer.next_id.fetch_add(1, Ordering::Relaxed);
     let shared = completer.shared.clone();
-    let task = {
-        let (shared, cancelled) = (shared.clone(), cancelled.clone());
-        async move {
-            let mut guard = Guard {
-                shared: shared.clone(),
-                id,
-                cancelled,
-                sent: false,
-                panicked: Arc::new(panicked),
-            };
-            let convert: Convert = match fut.await {
-                Ok(value) => Box::new(move |py| convert(py, value)),
-                Err(e) => Box::new(move |py| Err(fail(py, e))),
-            };
-            guard.sent = true;
-            shared.push(Completion { id, convert });
-        }
+    let abort = Arc::new(Abort::default());
+    let task_abort = Arc::clone(&abort);
+    let task = async move {
+        let mut guard = Guard {
+            shared: shared.clone(),
+            id,
+            abort: task_abort,
+            sent: false,
+            panicked: Some(panicked),
+        };
+        let convert: Convert = match fut.await {
+            Ok(value) => Box::new(move |py| convert(py, value)),
+            Err(e) => Box::new(move |py| Err(fail(py, e))),
+        };
+        guard.sent = true;
+        shared.push(Completion { id, convert });
     };
-    let abort = crate::handoff::spawn_abortable(task);
+    crate::handoff::spawn_with_abort(task, Arc::clone(&abort));
     completer
         .slab
         .lock()
@@ -333,9 +374,11 @@ where
             Pending {
                 future: future.clone().unbind(),
                 abort,
-                cancelled,
             },
         );
-    future.call_method1("add_done_callback", (Cancel { id, completer },))?;
+    future.call_method1(
+        pyo3::intern!(py, "add_done_callback"),
+        (Cancel { id, completer },),
+    )?;
     Ok(future)
 }

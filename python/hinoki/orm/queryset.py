@@ -205,6 +205,10 @@ def _collect_select_params(
     limit_to: int | None,
     offset_by: int | None,
 ) -> list[Any]:
+    if not filters:
+        if limit_to is None:
+            return [] if offset_by is None else [offset_by]
+        return [limit_to] if offset_by is None else [limit_to, offset_by]
     params: list[Any] = []
     for _, _, values in filters:
         params.extend(values)
@@ -369,6 +373,10 @@ class QuerySet[M: Model]:
         return query
 
     def with_condition(self, key: str, value: Any) -> QuerySet[M]:
+        if SEPARATOR not in key:
+            return self.derive(
+                filters=(*self.filters, condition(self.model, key, value))
+            )
         relation_name, _, rest = key.partition(SEPARATOR)
         relation = self.model.__relations__.get(relation_name)
         if relation is None or not rest:

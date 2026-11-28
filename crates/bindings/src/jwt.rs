@@ -666,13 +666,27 @@ fn value_to_py<'py>(py: Python<'py>, value: &Value) -> PyResult<Bound<'py, PyAny
     }
 }
 
+fn claim_key<'py>(py: Python<'py>, key: &str) -> Bound<'py, PyString> {
+    match key {
+        "sub" => pyo3::intern!(py, "sub").clone(),
+        "exp" => pyo3::intern!(py, "exp").clone(),
+        "iat" => pyo3::intern!(py, "iat").clone(),
+        "nbf" => pyo3::intern!(py, "nbf").clone(),
+        "iss" => pyo3::intern!(py, "iss").clone(),
+        "aud" => pyo3::intern!(py, "aud").clone(),
+        "jti" => pyo3::intern!(py, "jti").clone(),
+        "scopes" => pyo3::intern!(py, "scopes").clone(),
+        other => PyString::new(py, other),
+    }
+}
+
 pub(crate) fn map_to_py_dict<'py>(
     py: Python<'py>,
     map: &Map<String, Value>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let out = PyDict::new(py);
     for (key, value) in map {
-        out.set_item(key, value_to_py(py, value)?)?;
+        out.set_item(claim_key(py, key), value_to_py(py, value)?)?;
     }
     Ok(out)
 }
@@ -1036,6 +1050,50 @@ impl PyJWTVerifier {
             .map_err(|failure| PyValueError::new_err(failure.reason()))?;
         map_to_py_dict(py, &claims)
     }
+
+    #[pyo3(signature = (token, leeway, issuer, audience, require_exp))]
+    fn verify_claims_now<'py>(
+        &self,
+        py: Python<'py>,
+        token: &str,
+        leeway: i64,
+        issuer: Option<String>,
+        audience: Option<String>,
+        require_exp: bool,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(0));
+        let rules = Rules {
+            now,
+            leeway,
+            issuer: issuer.as_deref(),
+            audience: audience.as_deref(),
+            require_exp,
+        };
+        let claims = decode_claims_compiled(token, &self.inner.compiled, &rules)
+            .map_err(|failure| PyValueError::new_err(failure.reason()))?;
+        map_to_py_dict(py, &claims)
+    }
+}
+
+/// Extract the first cookie matching `name` from a `Cookie` header value,
+/// matching Python's `for part in header.split(";"): key, _, val = part.strip().partition("=")`.
+#[pyfunction]
+pub fn extract_cookie<'a>(header: &'a str, name: &str) -> Option<&'a str> {
+    if header.is_empty() || name.is_empty() {
+        return None;
+    }
+    for part in header.split(';') {
+        let trimmed = part.trim();
+        let Some((key, value)) = trimmed.split_once('=') else {
+            continue;
+        };
+        if key == name {
+            return Some(value);
+        }
+    }
+    None
 }
 
 #[pyfunction]
