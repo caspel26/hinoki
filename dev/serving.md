@@ -164,7 +164,7 @@ from notes.main import app as notes_app
 app = Timing(notes_app, record=my_metrics.observe)  # serve with any ASGI server
 ```
 
-What this measures is the time from the ASGI call to the last byte handed to the server, not what a client perceives. Keep method and status as labels; do **not** label by `scope["path"]` (it holds ids and has unbounded cardinality), the request ID (it is for correlating logs: `logging.include_request_id` adds it to each Hinoki log line) or the caller. Hinoki does not currently expose the matched route template to a wrapper, so per-route metrics need an application-level counter inside the handler or a gap report so a hook can be designed.
+What this measures is the time from the ASGI call to the last byte handed to the server, not what a client perceives. Keep method and status as labels; do **not** label by `scope["path"]` (it holds ids and has unbounded cardinality), the request ID (it is for correlating logs: `logging.include_request_id` adds it to each Hinoki log line) or the caller. An external ASGI wrapper does not see the matched route template; for per-route timing inside Hinoki, use [`http.Middleware`](https://hinoki.caspel.dev/dev/middleware.md), which receives the matched template on `request.route`.
 
 Kiso has no ASGI boundary, so this wrapper does not apply to it. Use its
 built-in [Prometheus metrics](https://hinoki.caspel.dev/dev/metrics.md) instead.

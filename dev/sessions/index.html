@@ -501,7 +501,7 @@
           <h1 id="application-sessions">Application sessions<a class="headerlink" href="#application-sessions" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 10:41:24 UTC">November 26, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:40:08 UTC">November 28, 2026</span></span>
             <span>5 min read</span>
           </p>
           
@@ -616,6 +616,10 @@ the store is down.</p>
 </code></pre></div>
 <p>The successful response persists the session and sends its cookie; subsequent
 unsafe requests can send the returned CSRF token with that cookie.</p>
+<p>To rotate <code>csrf_secret</code> without invalidating active CSRF tokens, pass a
+sequence of secrets to <code>SessionSettings(csrf_secret=(new_secret, old_secret))</code>:
+the first key signs new tokens and every key verifies existing ones until the
+retired key is removed.</p>
 <h2 id="stores-migrations-and-limits">Stores, migrations and limits<a class="headerlink" href="#stores-migrations-and-limits" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -679,7 +683,7 @@ and cache migrations.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 10:41:24 UTC">November 26, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:40:08 UTC">November 28, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/sessions.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

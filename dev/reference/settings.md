@@ -30,7 +30,7 @@
 
 - `hinoki.settings.SecuritySettings(...)`: Browser response protections and an optional HTTPS redirect. [reference](https://hinoki.caspel.dev/dev/reference/settings/#hinoki.settings.SecuritySettings)
 
-- `hinoki.settings.AdminSettings(*, secret: 'Secret | None' = None, session_hours: 'int' = 12, idle_minutes: 'int' = 120, min_password_length: 'int' = 12, theme: 'str | None' = None) -> None`: The admin site: the secret that keys its CSRF tokens and the rules of its own users' sessions and passwords. [reference](https://hinoki.caspel.dev/dev/reference/settings/#hinoki.settings.AdminSettings)
+- `hinoki.settings.AdminSettings(...)`: The admin site: the secret (or signing/verification key ring) that keys its CSRF tokens and the rules of its own users' sessions and passwords. [reference](https://hinoki.caspel.dev/dev/reference/settings/#hinoki.settings.AdminSettings)
 
 - `hinoki.settings.FrameOptions(*values)`: Values accepted by the ``X-Frame-Options`` response policy. [reference](https://hinoki.caspel.dev/dev/reference/settings/#hinoki.settings.FrameOptions)
 

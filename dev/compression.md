@@ -124,4 +124,3 @@ Only the declaration and validation of `CompressionSettings`, the refusal under 
 * A per-route option other than `cache-control: no-transform`.
 * Compression of request bodies.
 * A compression ratio, throughput or latency figure beyond the benchmark above.
-* A test of a WSGI callable hosted on Kiso with compression on: the same policy is passed to that server, but it has not been exercised.

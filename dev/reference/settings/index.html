@@ -3786,8 +3786,8 @@ deep a handler that emits events may nest.</p>
 
 
 
-        <p>The admin site: the secret that keys its CSRF tokens and the rules of
-its own users' sessions and passwords.</p>
+        <p>The admin site: the secret (or signing/verification key ring) that keys
+its CSRF tokens and the rules of its own users' sessions and passwords.</p>
 
 
 
@@ -3821,7 +3821,7 @@ its own users' sessions and passwords.</p>
   </span>
 
 <a href="#hinoki.settings.AdminSettings.secret" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">secret</span><span class="p">:</span> <span class="n">Secret</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">secret</span><span class="p">:</span> <span class="n">Secret</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Secret</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
