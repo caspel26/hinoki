@@ -57,7 +57,8 @@ defaults:
 | Parent directory | `.` | `..` (beside the checkout) |
 | Database | `none` | `sqlite` |
 | Server | `kiso` | `kiso` |
-| Agent instructions and MCP config? | yes | yes |
+| Agent instructions (AGENTS.md, CLAUDE.md)? | yes | yes |
+| Development MCP config (.mcp.json)? | yes | yes |
 | Agent skills? | no | no |
 | Initialize a git repository? | yes | yes |
 | Install dependencies (uv sync)? | yes | yes |
@@ -10908,7 +10909,7 @@ uv run hinoki migrations apply
 
 | Group | Command | What it does | Guide |
 | --- | --- | --- | --- |
-| Start | `hinoki new [NAME]` | Create a project; asks for what the flags leave out, ending with "Create an app now?" (`--app NAME`, `--no-app`). | [Create a project](https://hinoki.caspel.dev/dev/new-project.md) |
+| Start | `hinoki new [NAME]` | Create a project; asks for what the flags leave out (including agent files, development MCP config and a first app). | [Create a project](https://hinoki.caspel.dev/dev/new-project.md) |
 | | `hinoki app create\|add\|list` | Add an app, register an existing package, list the apps. | [below](https://hinoki.caspel.dev/dev/cli.md#app) |
 | | `hinoki dev` / `serve` | Run with reload / run for production, on Kiso or Granian; `--interface wsgi` serves a WSGI callable. | [Serve](https://hinoki.caspel.dev/dev/serving.md) |
 | | `hinoki shell` | Python shell with the app, its settings and models, top-level `await`. | [Shell](https://hinoki.caspel.dev/dev/shell.md) |
@@ -11168,7 +11169,8 @@ In a terminal, `hinoki new` asks for everything the command line leaves out:
 | Parent directory | any path | `.` (here) |
 | Database | `none`; `sqlite` (local file in `.hinoki/`); `postgresql` (also writes `.env.example`) | `none` |
 | Server | `kiso` (Hinoki's own Rust server: native handler lane, access log); `granian` (general-purpose ASGI server: runs any ASGI app) | `kiso` |
-| Agent instructions and MCP config? | yes / no | yes |
+| Agent instructions (AGENTS.md, CLAUDE.md)? | yes / no | yes |
+| Development MCP config (.mcp.json)? | yes / no | yes |
 | Agent skills? | yes / no | no |
 | Initialize a git repository? | yes / no | yes |
 | Install dependencies (uv sync)? | yes / no | yes |
@@ -11198,7 +11200,8 @@ uv run hinoki new notes --no-input --database sqlite --git --install
 | `--dir PATH` | parent directory; the project is `PATH/NAME` |
 | `--database none\|sqlite\|postgresql` | see [Choose a database](https://hinoki.caspel.dev/dev/new-project.md#choose-a-database) |
 | `--server kiso\|granian` | see [Choose a server](https://hinoki.caspel.dev/dev/new-project.md#choose-a-server) |
-| `--agent-files` / `--no-agent-files` | write `AGENTS.md`, `CLAUDE.md` and `.mcp.json` |
+| `--agent-files` / `--no-agent-files` | write `AGENTS.md` and `CLAUDE.md` |
+| `--mcp` / `--no-mcp` | write `.mcp.json` for the [development MCP server](https://hinoki.caspel.dev/dev/dev-mcp.md) |
 | `--skills` / `--no-skills` | also write the [agent skills](https://hinoki.caspel.dev/dev/cli.md#skills) under `.claude/skills` |
 | `--git` / `--no-git` | run `git init`; no commit is made. Without a prompt: off |
 | `--install` / `--no-install` | run `uv sync`. Without a prompt: off |
@@ -11214,7 +11217,8 @@ notes/
 ├── hinoki-rules.toml    rule waivers (an example, commented out)
 ├── pyproject.toml       dependencies, pytest, Ruff
 ├── README.md
-├── AGENTS.md            agent instructions (with CLAUDE.md and .mcp.json)
+├── AGENTS.md            agent instructions (with CLAUDE.md)
+├── .mcp.json            development MCP server config
 ├── notes/
 │   ├── main.py          the application
 │   ├── api.py           the health endpoint
@@ -12179,7 +12183,7 @@ Source: https://hinoki.caspel.dev/dev/dev-mcp.md
 hinoki mcp
 ```
 
-The application defaults to `project.application` in `hinoki.toml`, the rules to the app's own rules (`Hinoki(rules=...)`, else the `[project] rules` of `hinoki.toml`) and the package to the application's package; pass `--models` to describe models. Projects made by `hinoki new` contain a `.mcp.json` that starts this server for the agent. Protocol messages go to stdout as newline-delimited JSON-RPC; diagnostics go to stderr.
+The application defaults to `project.application` in `hinoki.toml`, the rules to the app's own rules (`Hinoki(rules=...)`, else the `[project] rules` of `hinoki.toml`) and the package to the application's package; pass `--models` to describe models. Projects made by `hinoki new` contain a `.mcp.json` that starts this server for the agent (pass `--no-mcp`, or answer no to the MCP prompt, to omit it). Protocol messages go to stdout as newline-delimited JSON-RPC; diagnostics go to stderr.
 
 ## Options
 
@@ -12240,7 +12244,7 @@ Source: https://hinoki.caspel.dev/dev/ai-workflow.md
 A project made by `hinoki new` is ready for a coding agent: rules already on, an `AGENTS.md` with the conventions, and an MCP server that describes the app. This page shows the loop and where the agent's authority ends.
 
 ```sh
-hinoki new shop    # asks for the directory, database, server, agent files, skills, git and uv sync
+hinoki new shop    # asks for directory, database, server, agent files, MCP, skills, git and uv sync
 cd shop
 uv sync            # unless you answered yes to uv sync
 uv run pytest
