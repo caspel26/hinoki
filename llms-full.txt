@@ -6900,8 +6900,9 @@ origins and the handshake's security requirement. They are not listed under
 
 ## Not provided
 
-WebSocket over HTTP/2, `permessage-deflate`, `@http.websocket` on a
-`RouteGroup`, and a native (GIL-free) handler lane for WebSockets.
+WebSocket over HTTP/2, `permessage-deflate`, and a native (GIL-free) handler
+lane for WebSockets. (`RouteGroup.websocket(...)` is supported and inherits the
+group's `prefix` and `access`.)
 
 # Compress responses
 
@@ -7031,7 +7032,6 @@ Only the declaration and validation of `CompressionSettings`, the refusal under 
 * A per-route option other than `cache-control: no-transform`.
 * Compression of request bodies.
 * A compression ratio, throughput or latency figure beyond the benchmark above.
-* A test of a WSGI callable hosted on Kiso with compression on: the same policy is passed to that server, but it has not been exercised.
 
 # Export Prometheus metrics
 
@@ -8766,6 +8766,11 @@ async def csrf_bootstrap(session: Session) -> dict[str, str]:
 The successful response persists the session and sends its cookie; subsequent
 unsafe requests can send the returned CSRF token with that cookie.
 
+To rotate `csrf_secret` without invalidating active CSRF tokens, pass a
+sequence of secrets to `SessionSettings(csrf_secret=(new_secret, old_secret))`:
+the first key signs new tokens and every key verifies existing ones until the
+retired key is removed.
+
 ## Stores, migrations and limits
 
 | Store | Visibility and ownership | Capacity and cleanup |
@@ -10313,7 +10318,7 @@ from notes.main import app as notes_app
 app = Timing(notes_app, record=my_metrics.observe)  # serve with any ASGI server
 ```
 
-What this measures is the time from the ASGI call to the last byte handed to the server, not what a client perceives. Keep method and status as labels; do **not** label by `scope["path"]` (it holds ids and has unbounded cardinality), the request ID (it is for correlating logs: `logging.include_request_id` adds it to each Hinoki log line) or the caller. Hinoki does not currently expose the matched route template to a wrapper, so per-route metrics need an application-level counter inside the handler or a gap report so a hook can be designed.
+What this measures is the time from the ASGI call to the last byte handed to the server, not what a client perceives. Keep method and status as labels; do **not** label by `scope["path"]` (it holds ids and has unbounded cardinality), the request ID (it is for correlating logs: `logging.include_request_id` adds it to each Hinoki log line) or the caller. An external ASGI wrapper does not see the matched route template; for per-route timing inside Hinoki, use [`http.Middleware`](https://hinoki.caspel.dev/dev/middleware.md), which receives the matched template on `request.route`.
 
 Kiso has no ASGI boundary, so this wrapper does not apply to it. Use its
 built-in [Prometheus metrics](https://hinoki.caspel.dev/dev/metrics.md) instead.
@@ -10492,7 +10497,7 @@ not, why ([Inspect an application](https://hinoki.caspel.dev/dev/inspect.md#rout
 
 ## Generated CRUD
 
-Generated CRUD plans can also execute public `create` (`POST`), `update` (`PATCH`) and `delete` actions in Rust. These routes use the native path only when their model and schemas are supported and they have no assignment rule or custom CRUD hook (an `owner` is allowed only with `identity_key = caller_id`, and a `scope` with `RowScope.by_caller` or `RowScope.by_claim` on a text non-key column outside the update schema, on any supported database), and their access policy, if any, uses an unmodified [`ClaimsJWTAuth`](https://hinoki.caspel.dev/dev/authentication.md#claims-only-tokens-on-the-native-lane). A missing, empty or non-string required claim on a scoped route answers `403 Forbidden` before opening a transaction or querying. Rust reads and validates the bounded request body, runs the database transaction, fetches the written row where the response requires it, and encodes the response before commit. Writes continue to completion if the client disconnects. A unique-constraint violation returns `409 Conflict` by default; a registered application error handler takes precedence. Routes that are ineligible or become stale use the ordinary Python CRUD pipeline. A model with a handler for `Created`, `Updated` or `Deleted` ([model events](https://hinoki.caspel.dev/dev/events.md#model-events)) is ineligible for the matching action only, reason `model_event_handlers`. Plans are selected automatically at worker startup and checked once per second; a changed plan is disarmed until the worker restarts. This path adds no public setting.
+Generated CRUD plans can also execute eligible `create` (`POST`), `update` (`PATCH`) and `delete` actions (public or guarded by `ClaimsJWTAuth`) in Rust. These routes use the native path only when their model and schemas are supported and they have no assignment rule or custom CRUD hook (an `owner` is allowed only with `identity_key = caller_id`, and a `scope` with `RowScope.by_caller` or `RowScope.by_claim` on a text non-key column outside the update schema, on any supported database), and their access policy, if any, uses an unmodified [`ClaimsJWTAuth`](https://hinoki.caspel.dev/dev/authentication.md#claims-only-tokens-on-the-native-lane). A missing, empty or non-string required claim on a scoped route answers `403 Forbidden` before opening a transaction or querying. Rust reads and validates the bounded request body, runs the database transaction, fetches the written row where the response requires it, and encodes the response before commit. Writes continue to completion if the client disconnects. A unique-constraint violation returns `409 Conflict` by default; a registered application error handler takes precedence. Routes that are ineligible or become stale use the ordinary Python CRUD pipeline. A model with a handler for `Created`, `Updated` or `Deleted` ([model events](https://hinoki.caspel.dev/dev/events.md#model-events)) is ineligible for the matching action only, reason `model_event_handlers`. Plans are selected automatically at worker startup and checked once per second; a changed plan is disarmed until the worker restarts. This path adds no public setting.
 
 These model features are supported on the native CRUD lane:
 
@@ -11732,13 +11737,13 @@ export BLOG_ADMIN__SECRET="$(python -c 'import secrets; print(secrets.token_urls
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `admin.secret` | none | Signing key, at least 32 bytes |
+| `admin.secret` | none | Signing key (or comma-separated key ring, newest first), each at least 32 bytes |
 | `admin.session_hours` | `12` | A session ends this long after sign-in |
 | `admin.idle_minutes` | `120` | A session ends after this long without a request |
 | `admin.min_password_length` | `12` | Shortest password accepted |
 | `admin.theme` | none | Built-in theme (`studio`, `console`, `paper`, `bento`) for an `Admin` that sets no `theme=`; `studio` when neither is set |
 
-`Admin(secret=...)` overrides the secret and `Admin(theme=...)` the theme for one site. An admin with neither stops the app at startup. So does an admin served with `allowed_hosts` at its default `*` and `debug` off: the CSRF check trusts the `Host` header it compares the `Origin` with, so name the served hosts; `debug` only lifts the refusal for local development, and then the whole app accepts loopback `Host` names only (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`; any other `Host` receives `400`) unless `allowed_hosts` names the hosts (see [Hosts, CORS and HTTPS](https://hinoki.caspel.dev/dev/web-security.md#allowed_hosts)). The in-process test clients are not affected.
+`Admin(secret=...)` overrides the secret and `Admin(theme=...)` the theme for one site. Both `admin.secret` and `Admin(secret=...)` accept a sequence of secrets (or a comma-separated environment value) for zero-downtime key rotation: the first key signs new CSRF tokens and every key verifies existing ones until the old key is removed. An admin with neither stops the app at startup. So does an admin served with `allowed_hosts` at its default `*` and `debug` off: the CSRF check trusts the `Host` header it compares the `Origin` with, so name the served hosts; `debug` only lifts the refusal for local development, and then the whole app accepts loopback `Host` names only (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`; any other `Host` receives `400`) unless `allowed_hosts` names the hosts (see [Hosts, CORS and HTTPS](https://hinoki.caspel.dev/dev/web-security.md#allowed_hosts)). The in-process test clients are not affected.
 
 ## Who may sign in
 
@@ -11805,7 +11810,7 @@ The sign-in and password forms pass through a rate limit policy before any passw
 
 | Policy | Counts in | Behaviour |
 | --- | --- | --- |
-| `LoginWindow(limit=10, window=60)` (default) | One worker's memory | Each worker counts on its own and forgets on restart: a brake, not a shared limit. Holds at most 10,000 clients and drops the oldest. |
+| `LoginWindow(limit=10, window=60)` (default) | One worker's memory | Each worker counts on its own and forgets on restart: a brake, not a shared limit. Holds at most 10,000 clients and drops the oldest. Serving with more than one worker prints a startup warning to stderr. |
 | `DatabaseLoginWindow(limit=10, window=60)` | `hinoki_admin_rate_limits` | One limit for every worker and host, the [`RateLimit`](https://hinoki.caspel.dev/dev/endpoints.md#rate-limit-an-action) algorithm: a burst of `limit`, then one attempt every `window / limit` seconds, and a refused attempt costs nothing. Clients are stored as digests. |
 
 ```python
