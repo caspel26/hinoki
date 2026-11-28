@@ -32,7 +32,7 @@ Importing a Python module must not open sockets, pools or files, and must not ho
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from hinoki import Module, ModuleContext, Resource
+from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.crypto import PasswordHasher
 
 
@@ -85,7 +85,8 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from hinoki import UNSET, Field, Schema, Unset, derive
+from hinoki import UNSET, Field, Schema, Unset
+from hinoki.schema import derive
 
 from .models import Invoice
 
@@ -127,7 +128,8 @@ Endpoints are public by default. Define authentication providers (`BearerAuth`, 
 
 ```python
 # notes/security.py
-from hinoki import Access, BearerAuth, Caller, Permission
+from hinoki import Access, Caller
+from hinoki.auth import BearerAuth, Permission
 
 
 class BillingPermission(Permission):

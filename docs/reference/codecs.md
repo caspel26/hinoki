@@ -22,7 +22,7 @@ description: API reference for request parsers and response renderers.
 
 ::: hinoki.errors.InvalidBody
 
-::: hinoki.UploadedFile
+::: hinoki.http.UploadedFile
 
 ::: hinoki.renderers.Renderer
 

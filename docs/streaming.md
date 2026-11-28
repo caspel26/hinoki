@@ -70,7 +70,8 @@ annotation that allows it answers `500`, and the stream is closed.
 # notes/events.py
 from collections.abc import AsyncIterator
 
-from hinoki import Request, http
+from hinoki import http
+from hinoki.http import Request
 from hinoki.http import Event, EventStream
 
 from notes.security import reader

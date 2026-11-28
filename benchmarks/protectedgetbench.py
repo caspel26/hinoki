@@ -12,7 +12,9 @@ import statistics
 import time
 from typing import Any
 
-from hinoki import Access, BearerAuth, Caller, Hinoki, Request, http
+from hinoki import Access, Caller, Hinoki, http
+from hinoki.auth import BearerAuth
+from hinoki.http import Request
 
 SAMPLES = 7
 LOOPS = 20000

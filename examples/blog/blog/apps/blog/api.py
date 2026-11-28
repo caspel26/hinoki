@@ -9,10 +9,11 @@ import io
 from collections.abc import Iterator
 from uuid import UUID
 
-from hinoki import API, Caller, crud, errors, events, from_user, http
+from hinoki import API, Caller, crud, errors, events, http
 from hinoki.http import Stream
 from hinoki.orm import QuerySet
 from hinoki.pagination import Page, PageNumberPagination, PageParams
+from hinoki.resources import from_user
 
 from .events import PostPublished
 from .models import Post, Tag, User

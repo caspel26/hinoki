@@ -8,6 +8,22 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ### 💥 Breaking Changes
 
+#### 🧹 Slim top-level `hinoki` public surface and lazy exports ([ADR 0009](docs/adr/0009-public-api-surface.md))
+> `python/hinoki/__init__.py`, `python/hinoki/http/__init__.py`, `python/hinoki/schema/__init__.py`, `python/hinoki/auth.py`, `python/hinoki/runtime/__init__.py`, `docs/`, `examples/`, `tests/`
+
+Reduced `hinoki.__all__` from 67 eager re-exports to 17 core symbols (`API`, `UNSET`, `Access`, `Caller`, `Field`, `Hinoki`, `Includable`, `Mount`, `RouteGroup`, `Schema`, `Unset`, `__version__`, `crud`, `errors`, `http`, `rules`, `settings`), loaded lazily via `__getattr__` (cutting `import hinoki` startup time from ~100 ms / 252 modules to ~3 ms / 8 modules). Import domain-specific symbols from their submodules instead:
+
+- `hinoki.http`: `Request`, `Response`, `set_cookie`, `UploadedFile`, `Form`, `Query`, `XML`
+- `hinoki.auth`: `APIKeyAuth`, `BaseAuth`, `BearerAuth`, `HeaderAuth`, `Permission` (plus `Access` and `Caller`)
+- `hinoki.schema`: `Invalid`, `SchemaConfig`, `SchemaExtra`, `before_validate`, `field_check`, `field_normalize`, `object_check`, `computed_field`, `derive`, `Email`, `Url`, `Slug`, `Secret`
+- `hinoki.parsers`: `Parser`, `JSONParser`, `FormParser`, `MultiPartParser`, `TextParser`, `BytesParser`, `XMLParser`
+- `hinoki.renderers`: `Renderer`, `JSONRenderer`, `HTMLRenderer`, `XMLRenderer`
+- `hinoki.modules`: `Module`, `ModuleContext`, `Resource`
+- `hinoki.ratelimit`: `RateLimit`, `RateLimitContext`, `RateLimitPolicy`
+- `hinoki.resources`: `Crud`, `CrudAccess`, `RowScope`, `all_rows`, `own_rows`, `from_user`
+- `hinoki.routing`: `Route`
+- `hinoki.runtime`: `RuntimeConfig`
+
 #### 📦 Move rule families to `hinoki.rules`
 > `python/hinoki/__init__.py`, `python/hinoki/scaffold.py`, `README.md`, `docs/rules.md`, `docs/transactions.md`, `docs/tutorial/5-rules.md`, `docs/tutorial/8-projects.md`, `examples/blog/blog/rules.py`, `examples/tracker/tracker/rules.py`, `examples/mailroom/mailroom/rules.py`, `tests/publicapicontracttest.py`, `tests/rulestest.py`, `tests/atomictest.py`, `tests/autoloadtest.py`, `tests/checkclitest.py`, `tests/importrulestest.py`, `tests/projects/rulesapp.py`, `tests/schemacollectionstest.py`, `tests/schemaenumstest.py`, `tests/schemaunionstest.py`
 

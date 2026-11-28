@@ -104,7 +104,8 @@ The Billing app of the Notes project serves invoices. `hinoki app create billing
     # notes/apps/billing/schemas.py
     from typing import Annotated
 
-    from hinoki import Field, Schema, derive
+    from hinoki import Field, Schema
+    from hinoki.schema import derive
 
     from .models import Invoice
 

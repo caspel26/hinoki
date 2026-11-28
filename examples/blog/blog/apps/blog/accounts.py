@@ -18,20 +18,11 @@ from dataclasses import dataclass
 from typing import Annotated, Any, ClassVar
 from uuid import UUID
 
-from hinoki import (
-    Access,
-    Caller,
-    Field,
-    Module,
-    ModuleContext,
-    RateLimit,
-    Resource,
-    Schema,
-    Secret,
-    errors,
-    http,
-)
+from hinoki import Access, Caller, Field, Schema, errors, http
 from hinoki.crypto import JWTAuth, JWTKey, PasswordHasher
+from hinoki.modules import Module, ModuleContext, Resource
+from hinoki.ratelimit import RateLimit
+from hinoki.schema import Secret
 
 from .models import User
 from .security import WRITE

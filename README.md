@@ -226,7 +226,8 @@ class Editor(Model):
 from typing import Annotated
 from uuid import UUID
 
-from hinoki import Field, Schema, derive
+from hinoki import Field, Schema
+from hinoki.schema import derive
 from hinoki.filters import Eq, FilterSet, Search
 
 from notes.apps.notes.models import Note
@@ -263,7 +264,8 @@ An `Access` policy pairs a token check with the permissions it requires ([Authen
 # notes/apps/notes/security.py
 import hashlib
 
-from hinoki import Access, BearerAuth, Caller, Permission
+from hinoki import Access, Caller
+from hinoki.auth import BearerAuth, Permission
 
 from notes.apps.notes.models import Editor
 

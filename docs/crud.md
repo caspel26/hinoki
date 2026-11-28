@@ -58,7 +58,7 @@ Writes run in a transaction. `pagination=` selects the pagination policy of the 
 
 ```python
 # notes/apps/billing/routes.py (variant)
-from hinoki import CrudAccess
+from hinoki.resources import CrudAccess
 
 from notes.security import billing_admin, billing_staff
 
@@ -242,14 +242,15 @@ With `owner=` and generated reads, Hinoki issues a `UserWarning` when neither `s
 
 ## Mandatory row scope
 
-Use `RowScope` (`from hinoki import RowScope`) to declare a reusable row boundary shared by generated CRUD, handwritten actions and many-to-many links:
+Use `RowScope` (`from hinoki.resources import RowScope`) to declare a reusable row boundary shared by generated CRUD, handwritten actions and many-to-many links:
 
 * `RowScope.by(Invoice, "tenant_id", from_user("tenant_id"))`: reads an attribute from `Caller.user` (or calls a function `key(user)`).
 * `RowScope.by_claim(Invoice, "tenant_id", "tenant_id")`: reads a verified JWT claim from `Caller.claims` (compatible with [`ClaimsJWTAuth`](authentication.md#claims-only-tokens-on-the-native-lane)).
 * `RowScope.by_caller(Invoice, "account_id")`: matches a text column against `Caller.id`.
 
 ```python
-from hinoki import API, Caller, RowScope, crud, from_user
+from hinoki import API, Caller, crud
+from hinoki.resources import RowScope, from_user
 from hinoki.orm import QuerySet
 
 invoice_scope = RowScope.by(Invoice, "tenant_id", from_user("tenant_id"))
@@ -388,7 +389,8 @@ A route with `scope=` or an ids field runs on the [native lane](kiso.md#generate
 Set `owner="author_id"` to assign that column from the authenticated caller on create and constrain update and delete. `identity_key` extracts the owner value from `Caller.user`; its default reads `.id`. `assign` maps additional server-owned columns to functions of the caller's user object. Use `from_user("publication_id")` (from `hinoki`) to declare an attribute (or dotted attribute path such as `from_user("org.id")`) read from `Caller.user`; any callable such as `operator.attrgetter` also works:
 
 ```python
-from hinoki import crud, from_user
+from hinoki import crud
+from hinoki.resources import from_user
 
 posts = crud(
     Post,

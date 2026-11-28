@@ -16,11 +16,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-from hinoki import Hinoki, RateLimit, http
+from hinoki import Hinoki, http
 from hinoki import ratelimit_store as store
 from hinoki.db import Database, DatabaseModule
 from hinoki.orm import migrator
-from hinoki.ratelimit import DatabaseLimits, MemoryLimits
+from hinoki.ratelimit import DatabaseLimits, MemoryLimits, RateLimit
 
 SAMPLES = 7
 LOOPS = 5000
