@@ -391,6 +391,16 @@ def collect_links(
         values[field.name] = sent
 
 
+def described_by(field: FormField, error: str | None) -> str:
+    name = escape(field.name)
+    ids = []
+    if error:
+        ids.append(f"e-{name}")
+    if field.shown_only or field.note:
+        ids.append(f"h-{name}")
+    return f'aria-describedby="{" ".join(ids)}"' if ids else ""
+
+
 def attributes(field: FormField, error: str | None) -> str:
     name = escape(field.name)
     parts = [f'id="f-{name}"', f'name="{name}"']
@@ -401,7 +411,9 @@ def attributes(field: FormField, error: str | None) -> str:
     if field.shown_only:
         parts.append("disabled")
     if error:
-        parts.append(f'aria-invalid="true" aria-describedby="e-{name}"')
+        parts.append('aria-invalid="true"')
+    if desc := described_by(field, error):
+        parts.append(desc)
     return " ".join(parts)
 
 
@@ -441,9 +453,12 @@ def choices_control(field: FormField, value: Any, error: str | None = None) -> R
         f"{escape(label)}</label>"
         for key, label in field.choices
     )
-    invalid = f' aria-invalid="true" aria-describedby="e-{name}"' if error else ""
+    invalid = ' aria-invalid="true"' if error else ""
+    desc = described_by(field, error)
+    extra = f" {desc}" if desc else ""
     return Raw(
-        f'<div class="hn-choices" id="f-{name}" role="group"{invalid}>{boxes}</div>'
+        f'<div class="hn-choices" id="f-{name}" '
+        f'role="group"{invalid}{extra}>{boxes}</div>'
     )
 
 
@@ -517,14 +532,16 @@ def render_field(
     zone: tzinfo = UTC_ZONE,
 ) -> Raw:
     notes = []
+    name = escape(field.name)
     if error:
-        notes.append(
-            f'<p class="hn-error" id="e-{escape(field.name)}">{escape(error)}</p>'
-        )
+        notes.append(f'<p class="hn-error" id="e-{name}">{escape(error)}</p>')
+    help_parts = []
     if field.shown_only:
-        notes.append('<p class="hn-help">Not editable here.</p>')
+        help_parts.append("Not editable here.")
     if field.note:
-        notes.append(f'<p class="hn-help">{escape(field.note)}</p>')
+        help_parts.append(escape(field.note))
+    if help_parts:
+        notes.append(f'<p class="hn-help" id="h-{name}">{" ".join(help_parts)}</p>')
     return templates.render(
         "field",
         name=field.name,

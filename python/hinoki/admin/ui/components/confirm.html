@@ -1,7 +1,7 @@
 <form method="post" action="{{ action }}" class="hn-card hn-confirm">
 <input type="hidden" name="csrf" value="{{ csrf }}">
 {{{ hidden }}}
-<p>{{ message }}</p>
+<p class="hn-confirm-message">{{ message }}</p>
 <p class="hn-actions">
 <button class="{{ button_class }}" type="submit">{{ button_label }}</button>
 <a class="hn-btn" href="{{ cancel }}">Cancel</a>
