@@ -455,13 +455,45 @@ fn decode_cell(
                 .map_err(|_| invalid())?;
             Value::Timestamp(time::PrimitiveDateTime::new(date, clock).assume_utc())
         }
-        M::Time(..) => {
-            return Err(DbError::new(
-                ErrorKind::Type,
-                "time columns are not supported",
-            ))
+        M::Time(is_negative, days, hours, minutes, seconds, micros) => {
+            decode_time(*is_negative, *days, *hours, *minutes, *seconds, *micros)?
         }
     })
+}
+
+fn decode_time(
+    is_negative: bool,
+    days: u32,
+    hours: u8,
+    minutes: u8,
+    seconds: u8,
+    micros: u32,
+) -> Result<Value, DbError> {
+    if is_negative || days != 0 {
+        return Err(DbError::new(
+            ErrorKind::Type,
+            "negative or >=24h MySQL TIME values are not supported",
+        ));
+    }
+    let clock = time::Time::from_hms_micro(hours, minutes, seconds, micros)
+        .map_err(|_| DbError::new(ErrorKind::Type, "could not decode a time column"))?;
+    let formatted = if clock.microsecond() == 0 {
+        format!(
+            "{:02}:{:02}:{:02}",
+            clock.hour(),
+            clock.minute(),
+            clock.second()
+        )
+    } else {
+        format!(
+            "{:02}:{:02}:{:02}.{:06}",
+            clock.hour(),
+            clock.minute(),
+            clock.second(),
+            clock.microsecond()
+        )
+    };
+    Ok(Value::Text(formatted))
 }
 
 fn error(error: &mysql_async::Error, fallback: ErrorKind) -> DbError {
@@ -540,5 +572,90 @@ mod require_ssl_tests {
             exec_err.message,
             "database connection lease already released"
         );
+    }
+
+    #[test]
+    fn decode_cell_decodes_mysql_clock_time_and_rejects_durations() {
+        use mysql_async::{consts::ColumnType, Value as M};
+
+        use super::decode_cell;
+        use crate::value::Value;
+
+        assert_eq!(
+            decode_cell(
+                &M::Time(false, 0, 0, 0, 0, 0),
+                ColumnType::MYSQL_TYPE_TIME,
+                false,
+                0
+            )
+            .expect("midnight"),
+            Value::Text("00:00:00".to_owned())
+        );
+        assert_eq!(
+            decode_cell(
+                &M::Time(false, 0, 9, 30, 15, 0),
+                ColumnType::MYSQL_TYPE_TIME,
+                false,
+                0
+            )
+            .expect("whole seconds"),
+            Value::Text("09:30:15".to_owned())
+        );
+        assert_eq!(
+            decode_cell(
+                &M::Time(false, 0, 0, 0, 0, 1),
+                ColumnType::MYSQL_TYPE_TIME,
+                false,
+                0
+            )
+            .expect("one microsecond"),
+            Value::Text("00:00:00.000001".to_owned())
+        );
+        assert_eq!(
+            decode_cell(
+                &M::Time(false, 0, 23, 59, 59, 999_999),
+                ColumnType::MYSQL_TYPE_TIME,
+                false,
+                0
+            )
+            .expect("end of day"),
+            Value::Text("23:59:59.999999".to_owned())
+        );
+
+        let negative = decode_cell(
+            &M::Time(true, 0, 1, 0, 0, 0),
+            ColumnType::MYSQL_TYPE_TIME,
+            false,
+            0,
+        )
+        .unwrap_err();
+        assert_eq!(negative.kind, ErrorKind::Type);
+
+        let multi_day = decode_cell(
+            &M::Time(false, 1, 0, 0, 0, 0),
+            ColumnType::MYSQL_TYPE_TIME,
+            false,
+            0,
+        )
+        .unwrap_err();
+        assert_eq!(multi_day.kind, ErrorKind::Type);
+
+        let invalid_hour = decode_cell(
+            &M::Time(false, 0, 24, 0, 0, 0),
+            ColumnType::MYSQL_TYPE_TIME,
+            false,
+            0,
+        )
+        .unwrap_err();
+        assert_eq!(invalid_hour.kind, ErrorKind::Type);
+
+        let invalid_micros = decode_cell(
+            &M::Time(false, 0, 12, 0, 0, 1_000_000),
+            ColumnType::MYSQL_TYPE_TIME,
+            false,
+            0,
+        )
+        .unwrap_err();
+        assert_eq!(invalid_micros.kind, ErrorKind::Type);
     }
 }
