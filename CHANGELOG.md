@@ -79,6 +79,14 @@ Handlers annotated with a `Schema` return type no longer implicitly convert a re
 
 ### ✨ New Features
 
+#### ✉️ Email template comments, single-level layouts, inline CID images, `send_sync`, and manifest auto-import
+> `crates/mail/`, `crates/bindings/src/mail*.rs`, `python/hinoki/mail.py`, `python/hinoki/project.py`, `python/hinoki/app.py`, `docs/email.md`, `docs/email-templates.md`, `docs/adr/0007-email-templates.md`, `docs/adr/0008-outbound-email.md`
+
+- **Email templates** (`hinoki.mail`): added `{# ... #}` comments (with standalone-line removal) and single-level `mail.Layout` (`Layout`, `Layout.file`, `Layout.from_toml`, `{% content %}`) passed via `layout=` on `Template`, `Template.file`, and `Template.from_toml`, validated together through the Rust HTML XSS context classifier and shared size/node budgets.
+- **Inline images (CID)**: added `mail.InlineImage(content_id, data, content_type, filename=None)` and `inline_images` on `Message` and `Template.message`, emitting RFC 2387 `multipart/related; type="text/html"` with `Content-ID` and `Content-Disposition: inline`, sharing `max_attachments` and `max_message_bytes`.
+- **Synchronous email sending**: added `mail.send_sync(...)` and `Mailer.send_sync(...)` delegating to `hinoki.blocking.run_sync`.
+- **Manifest auto-import (`hinoki.toml`)**: added `[project] email_templates` / `commands` and per-app `[[apps]] email_templates` / `commands`, with `manifest_email_templates()` and `manifest_commands()` automatically loaded by `Hinoki()` when omitted.
+
 #### 📦 Align `hinoki.admin` packaging with `hinoki-api` wheel
 > `python/hinoki/admin/__init__.py`, `CLAUDE.md`, `docs/admin.md`, `examples/blog/hinoki.toml`, `tests/adminpackagingtest.py`
 

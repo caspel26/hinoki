@@ -83,7 +83,7 @@ def build_app(settings: MailroomSettings) -> Hinoki:
     )
 ```
 
-The auto-installed `EmailModule` receives the list. If you declare the module yourself, pass `EmailModule(settings, templates=[...])`. Every worker reads and checks the files in its lifespan, and the worker does not start when one fails. At most 256 templates are registered, with distinct names.
+The auto-installed `EmailModule` receives the list. If you declare the module yourself, pass `EmailModule(settings, templates=[...])`. You can also declare `email_templates` in `hinoki.toml`—as `[project] email_templates = ["pkg.messages:templates"]` or per-app `[[apps]] email_templates = "pkg.app.messages:templates"`—and `Hinoki()` loads them automatically when `email_templates` is omitted (an explicit `email_templates=` argument, including `()`, wins; `hinoki.project.manifest_email_templates()` loads them explicitly). Every worker reads and checks the files in its lifespan, and the worker does not start when one fails. At most 256 templates are registered, with distinct names.
 
 A route builds the context, renders it with `Template.message(context, to=...)` and sends the message:
 
@@ -100,7 +100,7 @@ A route builds the context, renders it with `Template.message(context, to=...)` 
         return Sent(message_id=sent.message_id)
 ```
 
-`message` takes the other `Message` options (`cc`, `bcc`, `reply_to`, `headers`, `attachments`, `sender`) as keywords. A test sends through the `memory` backend, which keeps the message in the mailer's outbox:
+`message` takes the other `Message` options (`cc`, `bcc`, `reply_to`, `headers`, `attachments`, `inline_images`, `sender`) as keywords. A test sends through the `memory` backend, which keeps the message in the mailer's outbox:
 
 ```python
 # mailroom_tests/mailroomsendtest.py
@@ -128,17 +128,18 @@ To see a message printed while developing, run `MAILROOM_API_KEY=dev-key MAILROO
 
 ## The language
 
-A template is text with three constructs:
+A template is text with three output/control constructs and comments:
 
 | Construct | Meaning |
 | --- | --- |
 | `{{ path }}` | Insert a value. `path` is one to eight identifiers joined by dots (`user.name`) |
 | `{% if path %}` … `{% else %}` … `{% endif %}` | Render a branch by truthiness; `else` is optional |
 | `{% for name in path %}` … `{% endfor %}` | Render the body once per item of a list; `name` exists only inside the body |
+| `{# comment #}` | Comment; discarded when lexed in `subject`, `text` and `html` (unclosed `{#` is `unclosed_tag`) |
 
-An identifier is ASCII letters, digits and `_`, not starting with a digit, up to 64 bytes. `if`, `else`, `endif`, `for`, `in` and `endfor` are reserved as loop variables. A loop variable may not have the name of a field of the context or of an enclosing loop (`shadowed_name`). There are no filters, expressions, comparisons, `not`, `elif`, comments, includes, macros or inheritance: anything else inside `{{ }}` or `{% %}` is a syntax error. A literal `{{` or `{%` cannot appear in the text; a lone `{`, `}` or `%` is text, so CSS works.
+An identifier is ASCII letters, digits and `_`, not starting with a digit, up to 64 bytes. `if`, `else`, `endif`, `for`, `in` and `endfor` are reserved as loop variables. A loop variable may not have the name of a field of the context or of an enclosing loop (`shadowed_name`). There are no filters, expressions, comparisons, `not`, `elif`, includes, macros or multi-level inheritance: anything else inside `{{ }}` or `{% %}` is a syntax error. A literal `{{`, `{%` or `{#` cannot appear in the text; a lone `{`, `}`, `%` or `#` is text, so CSS works.
 
-**Standalone lines.** A `{% … %}` tag that is the only non-blank content of its line removes that line (its leading and trailing spaces and tabs, and one line ending). `{{ }}` lines are never removed. This is why the preview below has no blank lines where the `if` and `for` tags are.
+**Standalone lines.** A `{% … %}` tag or `{# … #}` comment that is the only non-blank content of its line removes that line (its leading and trailing spaces and tabs, and one line ending). `{{ }}` lines are never removed. This is why the preview below has no blank lines where the `if` and `for` tags are.
 
 **Values.** The context is read as these values:
 
@@ -179,6 +180,29 @@ Escaping is enough in text and inside a quoted attribute, so the template is als
 | Problems reported at once | 20 | |
 
 The send path still applies `max_message_bytes` to the whole message.
+
+## Shared layouts
+
+A `mail.Layout` wraps templates in a shared header and footer (single-level only; nested layouts are not supported). A layout contains exactly one `{% content %}` tag in `html` and optionally `text`, allows `{# ... #}` comments, and forbids `{{ ... }}` or other tags:
+
+```python
+from hinoki import mail
+
+base_layout = mail.Layout(
+    name="base",
+    html="<html><body>{% content %}<footer>Mailroom</footer></body></html>",
+    text="{% content %}\n--\nMailroom",
+)
+
+welcome = mail.Template(
+    name="welcome",
+    subject="Welcome, {{ name }}",
+    html="<h1>Hello, {{ name }}</h1>",
+    layout=base_layout,
+)
+```
+
+`mail.Layout.file(path, name=...)` and `mail.Layout.from_toml(source, name=...)` mirror `Template.file` and `Template.from_toml`. `Layout.file` performs no I/O at import time (it is read in the worker lifespan via `Template.load()`); an inline `Template` or `Template.from_toml` refuses an unloaded file `Layout` with `TypeError`. Combined layout and template HTML goes through the full HTML XSS context check and shares the source and node limits.
 
 ## Text from HTML
 
@@ -316,9 +340,8 @@ With metrics on [Kiso](kiso.md), a `Template.message` that cannot be rendered wh
 
 ## What templates do not do
 
-- No filters, expressions, includes, macros or inheritance, and no comments.
+- No filters, expressions, includes, macros or multi-level inheritance (single-level `mail.Layout` wrappers are supported).
 - No translation: a template is one language; choose the template or write one per language.
-- No inline images or attachment templates; `attachments` are the `Message` option.
-- No registration in `hinoki.toml`: templates are listed in `Hinoki(email_templates=[...])` or `EmailModule(templates=[...])`.
+- No attachment templates; `attachments` and `inline_images` are options on `Message` and `Template.message`.
 - The limits above are fixed and are not settings.
 - Rendering does not send: delivery, retries and the lack of a queue are those of [`mail.send`](email.md).
