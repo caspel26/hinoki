@@ -162,7 +162,7 @@ async def issue(data: InvoiceIn) -> Invoice:
     return invoice
 ```
 
-A send that fails after the commit is logged and does not undo the commit; the callback is not retried. For an email, `current_database().after_commit(lambda: mail.send(message))` sends only once the data is durable and never on rollback; see [send email](email.md#send-after-a-commit).
+A send that fails after the commit is logged and does not undo the commit; the callback is not retried. For an email, `current_database().after_commit(lambda: mail.asend(message))` sends only once the data is durable and never on rollback; see [send email](email.md#send-after-a-commit).
 
 ## Errors and edge cases
 

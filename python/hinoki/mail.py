@@ -3,14 +3,15 @@ delivers it.
 
     from hinoki import mail
 
-    await mail.send(mail.Message(to=("ada@example.com",), subject="Hi", text="Hello"))
+    await mail.asend(mail.Message(to=("ada@example.com",), subject="Hi", text="Hello"))
 
 ``EmailModule`` (installed by an ``email: EmailSettings`` field) opens one
 ``Mailer`` per worker in its lifespan and closes it at shutdown; nothing is
-opened at import. There is no queue and no guaranteed delivery: ``send`` is an
-``await`` that returns once the server accepted the message (or the console and
-memory backends took it). Errors carry a kind and positions, never addresses,
-content, server text or credentials.
+opened at import. There is no queue and no guaranteed delivery: ``asend`` is an
+``await`` (and ``send`` its synchronous counterpart) that returns once the
+server accepted the message (or the console and memory backends took it). Errors
+carry a kind and positions, never addresses, content, server text or
+credentials.
 """
 
 from __future__ import annotations
@@ -367,8 +368,8 @@ class Mailer:
         self._closed = False
         self._native = core.Mailer(settings.native_options())
 
-    async def send(self, message: Message) -> SentMail:
-        """Deliver ``message``; raises ``EmailError``."""
+    async def asend(self, message: Message) -> SentMail:
+        """Deliver ``message`` asynchronously; raises ``EmailError``."""
         if self._closed:
             self._native.refuse(EmailErrorKind.CLOSED.value)
             raise EmailError(EmailErrorKind.CLOSED)
@@ -390,10 +391,10 @@ class Mailer:
             sys.stdout.write(raw.decode("ascii") + CONSOLE_SEPARATOR + "\n")
         return sent
 
-    def send_sync(self, message: Message) -> SentMail:
-        """Deliver ``message`` from a synchronous handler; runs on the worker's
-        event loop via ``run_sync`` and refuses to run on the event loop itself."""
-        return run_sync(self.send(message))
+    def send(self, message: Message) -> SentMail:
+        """Deliver ``message`` synchronously; runs on the worker's event loop
+        via ``run_sync`` and refuses to run on the event loop itself."""
+        return run_sync(self.asend(message))
 
     async def check(self) -> None:
         """``smtp``: connect, start TLS and authenticate with a new connection,
@@ -401,8 +402,8 @@ class Mailer:
         await self._native.check()
 
     async def aclose(self) -> None:
-        """Close the mailer; safe to call twice. A later ``send`` raises
-        ``EmailError`` of kind ``closed``."""
+        """Close the mailer; safe to call twice. A later ``send`` or ``asend``
+        raises ``EmailError`` of kind ``closed``."""
         self._closed = True
         await self._native.close()
 
@@ -520,15 +521,16 @@ def current_mailer() -> Mailer:
     return mailer
 
 
-async def send(message: Message) -> SentMail:
-    """Send ``message`` through the current worker's mailer."""
-    return await current_mailer().send(message)
+async def asend(message: Message) -> SentMail:
+    """Send ``message`` asynchronously through the current worker's mailer."""
+    return await current_mailer().asend(message)
 
 
-def send_sync(message: Message) -> SentMail:
-    """Send ``message`` from a synchronous handler through the current
-    worker's mailer."""
-    return current_mailer().send_sync(message)
+def send(message: Message) -> SentMail:
+    """Send ``message`` synchronously through the current worker's mailer;
+    runs on the worker's event loop via ``run_sync`` and refuses to run on the
+    event loop itself."""
+    return current_mailer().send(message)
 
 
 @contextmanager
@@ -1249,9 +1251,10 @@ class Template[C](TemplateBase):
         to: tuple[Recipient, ...] = (),
         **options: Unpack[MessageOptions],
     ) -> Message:
-        """A ``Message`` of the rendered parts, ready for ``mail.send``. A
-        template that cannot be rendered counts as a failed send of the current
-        mailer (outcome ``template``) and raises ``TemplateError``."""
+        """A ``Message`` of the rendered parts, ready for ``mail.send`` or
+        ``mail.asend``. A template that cannot be rendered counts as a failed
+        send of the current mailer (outcome ``template``) and raises
+        ``TemplateError``."""
         try:
             rendered = self.render(context)
         except TemplateError:
@@ -1308,9 +1311,9 @@ __all__ = [
     "TemplateProblem",
     "TemplateReason",
     "Value",
+    "asend",
     "current_mailer",
     "mailer_var",
     "send",
-    "send_sync",
     "use",
 ]

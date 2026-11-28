@@ -15,7 +15,7 @@ class MailSettings(AppSettings):
 
 @http.get("/send")
 async def send() -> dict[str, str]:
-    await mail.send(
+    await mail.asend(
         mail.Message(
             to=("ada@example.com",), sender="noreply@example.com", subject="s", text="t"
         )
@@ -77,7 +77,7 @@ async def send_refused() -> dict[str, str]:
         mail.Message(to=(), sender="noreply@example.com", subject="s", text="t"),
     ):
         with pytest.raises(mail.EmailError):
-            await mail.send(message)
+            await mail.asend(message)
     return {}
 
 

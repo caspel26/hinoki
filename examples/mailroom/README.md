@@ -11,7 +11,7 @@ preview from the command line. There is no database, no user sign-in and no admi
 | 1 | [`mailroom/messages.py`](mailroom/messages.py) | The context `Schema` of each message and the two `Template.file(...)` values |
 | 2 | [`mailroom/templates/welcome.toml`](mailroom/templates/welcome.toml) | A template file: `subject`, `template` (HTML), `{% if %}`, `{% for %}` and `{{ path }}` |
 | 3 | [`mailroom/templates/reset_password.toml`](mailroom/templates/reset_password.toml) | A second file, whose plain text is derived from the HTML |
-| 4 | [`mailroom/routes.py`](mailroom/routes.py) | Routes that require an API key (`Access`), bound every request field like the context, build the reset link on the server from `public_base_url` and a fresh `random_token()`, render with `Template.message(...)` and `mail.send(...)` |
+| 4 | [`mailroom/routes.py`](mailroom/routes.py) | Routes that require an API key (`Access`), bound every request field like the context, build the reset link on the server from `public_base_url` and a fresh `random_token()`, render with `Template.message(...)` and `mail.asend(...)` |
 | 5 | [`mailroom/notices.py`](mailroom/notices.py) | A template from strings with a `dict` context: only its syntax is checked early |
 | 6 | [`mailroom/main.py`](mailroom/main.py) | `Hinoki(email_templates=[...])` registers the templates; files are read when a worker starts |
 | 7 | [`mailroom/rules.py`](mailroom/rules.py) | Listed in `hinoki.toml`: every route names an access policy, request strings are bounded and `EmailTemplatesMatch()` checks the templates |

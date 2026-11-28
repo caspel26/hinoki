@@ -56,7 +56,7 @@ from hinoki import http, mail
 
 @http.post("/welcome")
 async def welcome() -> dict[str, str]:
-    sent = await mail.send(
+    sent = await mail.asend(
         mail.Message(
             to=("ada@example.com",),
             subject="Welcome",
@@ -67,9 +67,9 @@ async def welcome() -> dict[str, str]:
     return {"message_id": sent.message_id}
 ```
 
-`mail.send` uses the mailer of the running worker. It returns a `SentMail` (`message_id`, the envelope `recipients`, `attempts`) and raises `EmailError` on failure.
+`mail.asend` (and `mail.send` in sync code) uses the mailer of the running worker. It returns a `SentMail` (`message_id`, the envelope `recipients`, `attempts`) and raises `EmailError` on failure.
 
-A `Message` is frozen and keyword-only. `to`, `cc`, `bcc` and `reply_to` are tuples; passing one string where a tuple is expected is a `TypeError`. At least one of `text` or `html` is required (both make a `multipart/alternative`), and at least one recipient in `to`, `cc` or `bcc`. `sender` defaults to `default_sender`; with neither set, `send` raises `invalid_message` for `sender`.
+A `Message` is frozen and keyword-only. `to`, `cc`, `bcc` and `reply_to` are tuples; passing one string where a tuple is expected is a `TypeError`. At least one of `text` or `html` is required (both make a `multipart/alternative`), and at least one recipient in `to`, `cc` or `bcc`. `sender` defaults to `default_sender`; with neither set, `asend` / `send` raises `invalid_message` for `sender`.
 
 - An address given as `str` is a bare `user@example.com`. To add a display name use `mail.Address("ada@example.com", "Ada Lovelace")`; `"Ada <ada@example.com>"` as a `str` is refused.
 - `bcc` recipients are in the SMTP envelope and never in a header.
@@ -96,7 +96,7 @@ async def invite(address: str) -> None:
     async with db.atomic():
         await Invite.acreate(InviteIn(email=address))
         current_database().after_commit(
-            lambda: mail.send(
+            lambda: mail.asend(
                 mail.Message(to=(address,), subject="You are invited", text="Join us.")
             )
         )
@@ -110,7 +110,7 @@ Hinoki keeps no queue and cannot promise delivery: a crash after the commit and 
 
 ## Send from a synchronous handler
 
-A sync handler runs on a thread. Use `mail.send_sync(...)` (or `mailer.send_sync(...)`), which runs the send on the worker's event loop via `run_sync` and refuses to run on the event loop itself:
+A sync handler runs on a thread. Use `mail.send(...)` (or `mailer.send(...)`), which runs the send on the worker's event loop via `run_sync` and refuses to run on the event loop itself:
 
 ```python
 from hinoki import http, mail
@@ -118,9 +118,7 @@ from hinoki import http, mail
 
 @http.post("/notify")
 def notify() -> dict[str, str]:
-    sent = mail.send_sync(
-        mail.Message(to=("ada@example.com",), subject="Hi", text="Hello")
-    )
+    sent = mail.send(mail.Message(to=("ada@example.com",), subject="Hi", text="Hello"))
     return {"message_id": sent.message_id}
 ```
 
