@@ -24,10 +24,31 @@
       });
     }
 
+    var kbd = document.querySelector(".hn-gsearch kbd");
+    var isMac = (navigator.userAgentData && navigator.userAgentData.platform === "macOS")
+      || /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "");
+    if (kbd && isMac) { kbd.textContent = "\u2318K"; }
+
+    var drawer = document.querySelector(".hn-drawer[tabindex='-1']");
+    if (drawer && !drawer.contains(document.activeElement)) {
+      drawer.focus({ preventScroll: true });
+    }
+
     document.addEventListener("keydown", function (event) {
+      if (event.isComposing || event.defaultPrevented) { return; }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         var field = document.querySelector("[data-hn-global-search]");
         if (field) { event.preventDefault(); field.focus(); field.select(); }
+      } else if (event.key === "Escape" && drawer) {
+        var editable = "input, textarea, select, [contenteditable='true'], [contenteditable='']";
+        var active = document.activeElement;
+        var target = event.target;
+        if ((active && active.closest && active.closest(editable))
+            || (target && target.closest && target.closest(editable))) {
+          return;
+        }
+        var closeLink = drawer.querySelector(".hn-drawer-head a.hn-iconbtn");
+        if (closeLink) { event.preventDefault(); closeLink.click(); }
       }
     });
 
@@ -48,6 +69,7 @@
         all.indeterminate = chosen.length > 0 && chosen.length < rows.length;
       }
     }
+    refresh();
     rows.forEach(function (box) { box.addEventListener("change", refresh); });
     if (all) {
       all.addEventListener("change", function () {
