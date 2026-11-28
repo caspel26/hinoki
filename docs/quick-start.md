@@ -28,7 +28,8 @@ defaults:
 | Parent directory | `.` | `..` (beside the checkout) |
 | Database | `none` | `sqlite` |
 | Server | `kiso` | `kiso` |
-| Agent instructions and MCP config? | yes | yes |
+| Agent instructions (AGENTS.md, CLAUDE.md)? | yes | yes |
+| Development MCP config (.mcp.json)? | yes | yes |
 | Agent skills? | no | no |
 | Initialize a git repository? | yes | yes |
 | Install dependencies (uv sync)? | yes | yes |
