@@ -501,7 +501,7 @@
           <h1 id="create-a-project">Create a project<a class="headerlink" href="#create-a-project" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 21:13:24 UTC">November 26, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 21:32:41 UTC">November 28, 2026</span></span>
             <span>6 min read</span>
           </p>
           
@@ -544,7 +544,12 @@ From the Hinoki checkout:</p>
 <td><code>kiso</code></td>
 </tr>
 <tr>
-<td>Agent instructions and MCP config?</td>
+<td>Agent instructions (AGENTS.md, CLAUDE.md)?</td>
+<td>yes / no</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>Development MCP config (.mcp.json)?</td>
 <td>yes / no</td>
 <td>yes</td>
 </tr>
@@ -613,7 +618,11 @@ asked either):</p>
 </tr>
 <tr>
 <td><code>--agent-files</code> / <code>--no-agent-files</code></td>
-<td>write <code>AGENTS.md</code>, <code>CLAUDE.md</code> and <code>.mcp.json</code></td>
+<td>write <code>AGENTS.md</code> and <code>CLAUDE.md</code></td>
+</tr>
+<tr>
+<td><code>--mcp</code> / <code>--no-mcp</code></td>
+<td>write <code>.mcp.json</code> for the <a href="../dev-mcp/">development MCP server</a></td>
 </tr>
 <tr>
 <td><code>--skills</code> / <code>--no-skills</code></td>
@@ -647,7 +656,8 @@ asked either):</p>
 ├── hinoki-rules.toml    rule waivers (an example, commented out)
 ├── pyproject.toml       dependencies, pytest, Ruff
 ├── README.md
-├── AGENTS.md            agent instructions (with CLAUDE.md and .mcp.json)
+├── AGENTS.md            agent instructions (with CLAUDE.md)
+├── .mcp.json            development MCP server config
 ├── notes/
 │   ├── main.py          the application
 │   ├── api.py           the health endpoint
@@ -786,7 +796,7 @@ database</a> lists the URL forms and the connection fields.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 21:13:24 UTC">November 26, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 21:32:41 UTC">November 28, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/new-project.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

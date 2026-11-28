@@ -14,7 +14,7 @@ uv run hinoki migrations apply
 
 | Group | Command | What it does | Guide |
 | --- | --- | --- | --- |
-| Start | `hinoki new [NAME]` | Create a project; asks for what the flags leave out, ending with "Create an app now?" (`--app NAME`, `--no-app`). | [Create a project](https://hinoki.caspel.dev/dev/new-project.md) |
+| Start | `hinoki new [NAME]` | Create a project; asks for what the flags leave out (including agent files, development MCP config and a first app). | [Create a project](https://hinoki.caspel.dev/dev/new-project.md) |
 | | `hinoki app create\|add\|list` | Add an app, register an existing package, list the apps. | [below](https://hinoki.caspel.dev/dev/cli.md#app) |
 | | `hinoki dev` / `serve` | Run with reload / run for production, on Kiso or Granian; `--interface wsgi` serves a WSGI callable. | [Serve](https://hinoki.caspel.dev/dev/serving.md) |
 | | `hinoki shell` | Python shell with the app, its settings and models, top-level `await`. | [Shell](https://hinoki.caspel.dev/dev/shell.md) |

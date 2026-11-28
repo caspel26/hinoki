@@ -3,7 +3,7 @@
 A project made by `hinoki new` is ready for a coding agent: rules already on, an `AGENTS.md` with the conventions, and an MCP server that describes the app. This page shows the loop and where the agent's authority ends.
 
 ```sh
-hinoki new shop    # asks for the directory, database, server, agent files, skills, git and uv sync
+hinoki new shop    # asks for directory, database, server, agent files, MCP, skills, git and uv sync
 cd shop
 uv sync            # unless you answered yes to uv sync
 uv run pytest
