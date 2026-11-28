@@ -52,7 +52,7 @@ def hello(**fields: object) -> mail.Message:
 
 async def failure(mailer: mail.Mailer, message: mail.Message) -> mail.EmailError:
     with pytest.raises(mail.EmailError) as caught:
-        await mailer.send(message)
+        await mailer.asend(message)
     return caught.value
 
 
@@ -61,7 +61,7 @@ async def test_a_message_is_delivered_with_its_envelope_and_a_dot_stuffed_body()
 ):
     async with FakeSMTP() as server, running(server) as mailer:
         text = "first\n.starts with a dot\n..two\nlast"
-        sent = await mailer.send(
+        sent = await mailer.asend(
             hello(to=("ada@example.com",), bcc=("hidden@example.com",), text=text)
         )
         assert sent.raw is None and sent.message is None and sent.attempts == 1
@@ -85,7 +85,7 @@ async def test_starttls_then_auth_plain_over_the_upgraded_connection() -> None:
             username="user",
             password=PASSWORD,
         ) as mailer:
-            await mailer.send(hello())
+            await mailer.asend(hello())
         order = [line.split(" ")[0] for line in server.commands]
         assert order[:5] == ["EHLO", "STARTTLS", "EHLO", "AUTH", "MAIL"]
         assert len(server.messages) == 1
@@ -100,7 +100,7 @@ async def test_implicit_tls_with_a_trusted_certificate() -> None:
             username="user",
             password=PASSWORD,
         ) as mailer:
-            await mailer.send(hello())
+            await mailer.asend(hello())
         assert "STARTTLS" not in server.commands and len(server.messages) == 1
 
 
@@ -129,7 +129,7 @@ async def test_auth_uses_plain_and_falls_back_to_login(mechanisms: str) -> None:
         async with running(
             server, username="user", password=PASSWORD, allow_insecure=True
         ) as mailer:
-            await mailer.send(hello())
+            await mailer.asend(hello())
         assert len(server.messages) == 1 and server.saw("AUTH") == 1
 
 
@@ -161,7 +161,7 @@ async def test_a_greeting_that_defers_is_retried_and_counted() -> None:
     async with FakeSMTP() as server:
         server.script["GREETING"].append("421 4.3.2 try later")
         async with running(server, retries=2) as mailer:
-            sent = await mailer.send(hello())
+            sent = await mailer.asend(hello())
             assert sent.attempts == 2
             assert mailer.stats()["retries"] == 1 and mailer.stats()["sent"] == 1
         assert server.connections == 2 and len(server.messages) == 1
@@ -171,7 +171,7 @@ async def test_a_deferral_after_data_is_retried_without_duplicates() -> None:
     async with FakeSMTP() as server:
         server.script["END"].append("451 4.3.0 local error")
         async with running(server, retries=2) as mailer:
-            sent = await mailer.send(hello())
+            sent = await mailer.asend(hello())
         assert sent.attempts == 2 and len(server.messages) == 2  # the first was refused
 
 
@@ -192,7 +192,7 @@ async def test_a_rejected_recipient_fails_the_whole_message_with_a_reset() -> No
             error = await failure(
                 mailer, hello(to=("ada@example.com", "ghost@example.com"))
             )
-            await mailer.send(hello())  # the mailer is still usable
+            await mailer.asend(hello())  # the mailer is still usable
         assert error.kind is Kind.REJECTED and error.code == 550
         assert error.enhanced_status == "5.1.1" and error.attempts == 1
         assert "private-name" not in str(error) + repr(error)
@@ -222,7 +222,7 @@ async def test_a_stalled_greeting_times_out_and_the_retry_succeeds() -> None:
     async with FakeSMTP() as server:
         server.script["GREETING"].append(STALL)
         async with running(server, retries=1, command_timeout=0.3) as mailer:
-            sent = await mailer.send(hello())
+            sent = await mailer.asend(hello())
         assert sent.attempts == 2
 
 
@@ -261,7 +261,7 @@ async def test_a_dropped_connection_is_retried() -> None:
     async with FakeSMTP() as server:
         server.script["MAIL"].append(CLOSE)
         async with running(server, retries=1) as mailer:
-            sent = await mailer.send(hello())
+            sent = await mailer.asend(hello())
         assert sent.attempts == 2
 
 
@@ -281,7 +281,7 @@ async def test_connections_are_pooled_and_closed_with_a_quit() -> None:
     async with FakeSMTP() as server:
         async with running(server) as mailer:
             for _ in range(3):
-                await mailer.send(hello())
+                await mailer.asend(hello())
             assert server.connections == 1
             assert mailer.stats()["connections_open"] == 1
             assert mailer.stats()["connections_idle"] == 1
@@ -293,7 +293,7 @@ async def test_a_connection_is_renewed_after_its_message_budget() -> None:
     async with FakeSMTP() as server:
         async with running(server, max_messages_per_connection=2) as mailer:
             for _ in range(5):
-                await mailer.send(hello())
+                await mailer.asend(hello())
         assert server.connections == 3
 
 
@@ -303,7 +303,7 @@ async def test_a_full_pool_is_busy_and_cancelling_a_send_frees_its_slot() -> Non
         async with running(
             server, max_connections=1, pool_wait=0.1, command_timeout=5.0, timeout=10.0
         ) as mailer:
-            holder = asyncio.create_task(mailer.send(hello()))
+            holder = asyncio.create_task(mailer.asend(hello()))
             await asyncio.sleep(0.3)
             error = await failure(mailer, hello())
             assert error.kind is Kind.BUSY
@@ -311,14 +311,14 @@ async def test_a_full_pool_is_busy_and_cancelling_a_send_frees_its_slot() -> Non
             with pytest.raises(asyncio.CancelledError):
                 await holder
             await asyncio.sleep(0.1)
-            sent = await mailer.send(hello())
+            sent = await mailer.asend(hello())
             assert sent.attempts == 1 and len(server.messages) == 1
 
 
 async def test_closing_refuses_new_sends() -> None:
     async with FakeSMTP() as server:
         async with running(server) as mailer:
-            await mailer.send(hello())
+            await mailer.asend(hello())
             await mailer.aclose()
             error = await failure(mailer, hello())
         assert error.kind is Kind.CLOSED and server.saw("QUIT") == 1
@@ -374,7 +374,7 @@ async def test_check_on_startup_passes_with_a_working_server() -> None:
         app = Hinoki(settings=SmtpSettings(email=config))
         async with ASGIClient(app):
             module = next(m for m in app.modules if isinstance(m, mail.EmailModule))
-            await module.mailer.send(hello())
+            await module.mailer.asend(hello())
         assert len(server.messages) == 1
 
 
@@ -403,7 +403,7 @@ async def test_inline_images_build_multipart_related_with_text_and_attachments()
         inline_images=(logo,),
     )
     async with FakeSMTP() as server, running(server) as mailer:
-        await mailer.send(msg)
+        await mailer.asend(msg)
         [received] = server.messages
         parsed = message_from_bytes(received.data, policy=policy.default)
         assert parsed.get_content_type() == "multipart/mixed"

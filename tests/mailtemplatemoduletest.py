@@ -46,7 +46,7 @@ INLINE = mail.Template(
 
 @http.post("/greet")
 async def greet() -> dict[str, str]:
-    sent = await mail.send(
+    sent = await mail.asend(
         INLINE.message(Greeting(name="Ada"), to=("ada@example.com",))
     )
     return {"id": sent.message_id}

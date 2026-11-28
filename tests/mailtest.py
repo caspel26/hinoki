@@ -39,13 +39,13 @@ def basic(**fields: object) -> mail.Message:
 
 async def refused(mailer: mail.Mailer, message: mail.Message) -> mail.EmailError:
     with pytest.raises(mail.EmailError) as caught:
-        await mailer.send(message)
+        await mailer.asend(message)
     return caught.value
 
 
 async def test_a_message_is_rendered_and_kept_in_the_outbox() -> None:
     mailer = memory()
-    sent = await mailer.send(
+    sent = await mailer.asend(
         basic(
             to=("ada@example.com", mail.Address("grace@example.com", "Grace Hopper")),
             cc=("cc@example.com",),
@@ -80,7 +80,7 @@ async def test_a_message_is_rendered_and_kept_in_the_outbox() -> None:
 
 
 async def test_bcc_is_an_envelope_recipient_and_never_a_header() -> None:
-    sent = await memory().send(basic(bcc=("hidden@example.com",)))
+    sent = await memory().asend(basic(bcc=("hidden@example.com",)))
     assert sent.recipients == ("ada@example.com", "hidden@example.com")
     assert sent.raw is not None and b"hidden@example.com" not in sent.raw
     assert parse(sent)["Bcc"] is None
@@ -88,7 +88,7 @@ async def test_bcc_is_an_envelope_recipient_and_never_a_header() -> None:
 
 async def test_attachments_and_non_ascii_text_round_trip() -> None:
     content = bytes(range(256)) * 3
-    sent = await memory().send(
+    sent = await memory().asend(
         basic(
             subject="Résumé",
             text="Grüße",
@@ -111,9 +111,9 @@ async def test_attachments_and_non_ascii_text_round_trip() -> None:
 
 async def test_the_default_sender_is_used_unless_the_message_sets_one() -> None:
     mailer = memory()
-    own = await mailer.send(basic(sender=mail.Address("team@example.com", "Team")))
+    own = await mailer.asend(basic(sender=mail.Address("team@example.com", "Team")))
     assert parse(own)["From"] == "Team <team@example.com>"
-    assert parse(await mailer.send(basic()))["From"] == SENDER
+    assert parse(await mailer.asend(basic()))["From"] == SENDER
 
 
 async def test_a_message_with_no_sender_and_no_default_names_the_sender_field() -> None:
@@ -123,13 +123,13 @@ async def test_a_message_with_no_sender_and_no_default_names_the_sender_field() 
 
 
 async def test_the_message_id_domain_follows_the_settings() -> None:
-    explicit = await memory(message_id_domain="ids.example.org").send(basic())
+    explicit = await memory(message_id_domain="ids.example.org").asend(basic())
     assert explicit.message_id.endswith("@ids.example.org>")
-    helo = await memory(default_sender=None, helo_name="mx.example.org").send(
+    helo = await memory(default_sender=None, helo_name="mx.example.org").asend(
         basic(sender="a@example.com")
     )
     assert helo.message_id.endswith("@mx.example.org>")
-    bare = await memory(default_sender=None).send(basic(sender="a@example.com"))
+    bare = await memory(default_sender=None).asend(basic(sender="a@example.com"))
     assert bare.message_id.endswith("@localhost>")
 
 
@@ -172,7 +172,7 @@ async def test_an_invalid_sender_has_no_position() -> None:
 
 
 async def test_an_internationalized_domain_is_normalized_to_ascii() -> None:
-    sent = await memory().send(basic(to=("ada@bücher.example",)))
+    sent = await memory().asend(basic(to=("ada@bücher.example",)))
     assert sent.recipients == ("ada@xn--bcher-kva.example",)
 
 
@@ -320,7 +320,7 @@ def test_an_error_survives_pickle_and_copy() -> None:
 
 async def test_the_outbox_keeps_the_newest_messages_up_to_its_capacity() -> None:
     mailer = memory(memory_capacity=2)
-    ids = [(await mailer.send(basic(subject=f"n{n}"))).message_id for n in range(3)]
+    ids = [(await mailer.asend(basic(subject=f"n{n}"))).message_id for n in range(3)]
     assert [sent.message_id for sent in mailer.outbox] == ids[1:]
     mailer.clear_outbox()
     assert mailer.outbox == ()
@@ -333,7 +333,7 @@ async def test_the_console_backend_prints_the_message_and_keeps_nothing(
     mailer = mail.Mailer(
         EmailSettings(backend=EmailBackend.CONSOLE, default_sender=SENDER)
     )
-    sent = await mailer.send(basic(subject="Printed"))
+    sent = await mailer.asend(basic(subject="Printed"))
     printed = capsys.readouterr().out
     assert "Subject: Printed" in printed
     assert sent.message_id in printed
@@ -410,10 +410,10 @@ def test_settings_refuse_a_bad_sender_or_domain_without_its_value(
 
 async def test_an_internationalized_default_sender_starts_and_uses_punycode() -> None:
     mailer = memory(default_sender="info@bücher.example")
-    sent = await mailer.send(basic())
+    sent = await mailer.asend(basic())
     assert sent.message_id.endswith("@xn--bcher-kva.example>")
     assert (
-        await memory(message_id_domain="Bücher.example").send(basic())
+        await memory(message_id_domain="Bücher.example").asend(basic())
     ).message_id.endswith("@xn--bcher-kva.example>")
 
 
@@ -464,7 +464,7 @@ async def test_oversized_content_is_refused_before_it_is_copied() -> None:
 
 async def test_text_that_looks_like_an_encoded_word_and_control_characters() -> None:
     mailer = memory()
-    sent = await mailer.send(basic(subject="=?utf-8?b?QQ==?="))
+    sent = await mailer.asend(basic(subject="=?utf-8?b?QQ==?="))
     assert sent.raw is not None and b"Subject: =?utf-8?b?QQ==?=" not in sent.raw
     assert parse(sent)["Subject"] == "=?utf-8?b?QQ==?="
     for fields in (
@@ -485,10 +485,10 @@ async def test_use_makes_a_mailer_current_and_restores_the_previous_one() -> Non
     first, second = memory(), memory()
     with mail.use(first):
         with mail.use(second):
-            await mail.send(basic())
+            await mail.asend(basic())
             assert mail.current_mailer() is second
         assert mail.current_mailer() is first
         assert second.stats()["sent"] == 1 and first.stats()["sent"] == 0
     assert mail.mailer_var.get() is None
     with pytest.raises(RuntimeError):
-        await mail.send(basic())
+        await mail.asend(basic())

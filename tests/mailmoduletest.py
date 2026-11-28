@@ -11,7 +11,6 @@ from pathlib import Path
 import pytest
 
 from hinoki import Hinoki, http, mail, settings
-from hinoki.blocking import run_sync
 from hinoki.db import Database, DatabaseModule
 from hinoki.management import Command, CommandContext
 from hinoki.orm import current_database
@@ -44,25 +43,25 @@ def note(subject: str) -> mail.Message:
 
 @http.post("/async-send")
 async def async_send() -> dict[str, str]:
-    sent = await mail.send(note("from an async handler"))
+    sent = await mail.asend(note("from an async handler"))
     return {"id": sent.message_id}
 
 
 @http.post("/sync-send")
 def sync_send() -> dict[str, str]:
-    sent = run_sync(mail.send(note("from a sync handler")))
+    sent = mail.send(note("from a sync handler"))
     return {"id": sent.message_id}
 
 
 @http.post("/sync-send-direct")
 def sync_send_direct() -> dict[str, str]:
-    sent = mail.send_sync(note("from send_sync"))
+    sent = mail.current_mailer().send(note("from mailer.send"))
     return {"id": sent.message_id}
 
 
 @http.post("/bad-send")
 async def bad_send() -> dict[str, str]:
-    await mail.send(
+    await mail.asend(
         mail.Message(to=("not an address",), subject="private subject", text="x")
     )
     return {}
@@ -104,9 +103,9 @@ async def test_the_mailer_is_closed_when_the_worker_stops() -> None:
     app = app_with()
     async with ASGIClient(app):
         mailer = email_module(app).mailer
-        await mailer.send(note("while running"))
+        await mailer.asend(note("while running"))
     with pytest.raises(mail.EmailError) as caught:
-        await mailer.send(note("after shutdown"))
+        await mailer.asend(note("after shutdown"))
     assert caught.value.kind is mail.EmailErrorKind.CLOSED
     with pytest.raises(RuntimeError, match="not running"):
         _ = email_module(app).mailer
@@ -139,7 +138,7 @@ async def test_a_startup_hook_can_send() -> None:
     sent: list[mail.SentMail] = []
 
     async def hook(_ctx: object) -> None:
-        sent.append(await mail.send(note("from a hook")))
+        sent.append(await mail.asend(note("from a hook")))
 
     app = Hinoki(settings=memory_settings(), on_startup=[hook])
     async with ASGIClient(app):
@@ -152,7 +151,7 @@ class Greeting(Command):
     requires = (mail.EmailModule,)
 
     async def handle(self, context: CommandContext, _args: Namespace) -> int:
-        sent = await mail.send(note("from a command"))
+        sent = await mail.asend(note("from a command"))
         assert context.get(mail.Mailer).outbox == (sent,)
         return 0
 
@@ -180,7 +179,7 @@ async def invite(email: str, outcome: str) -> dict[str, str]:
     try:
         async with database.atomic():
             await database.execute("INSERT INTO invites (email) VALUES (?)", email)
-            database.after_commit(lambda: mail.send(note(f"invite {email}")))
+            database.after_commit(lambda: mail.asend(note(f"invite {email}")))
             if outcome == "fail":
                 raise ZeroDivisionError
     except ZeroDivisionError:
@@ -220,7 +219,7 @@ async def test_a_failing_after_commit_send_does_not_undo_the_commit(
         async with database.atomic():
             await database.execute("INSERT INTO invites (email) VALUES ('kept')")
             database.after_commit(
-                lambda: mail.send(
+                lambda: mail.asend(
                     mail.Message(to=("private.person@",), subject="s", text="t")
                 )
             )
@@ -275,7 +274,7 @@ def test_importing_the_mail_module_does_no_io_and_opens_no_mailer() -> None:
     assert result.stdout.strip() == "ok", result.stderr
 
 
-async def test_send_sync_delivers_from_a_sync_handler_and_refuses_event_loop() -> None:
+async def test_send_delivers_from_a_sync_handler_and_refuses_event_loop() -> None:
     app = app_with(sync_send_direct)
     async with ASGIClient(app) as client:
         reply = await client.post("/sync-send-direct")
@@ -283,8 +282,8 @@ async def test_send_sync_delivers_from_a_sync_handler_and_refuses_event_loop() -
         mailer = email_module(app).mailer
         (sent,) = mailer.outbox
         assert sent.message is not None
-        assert sent.message.subject == "from send_sync"
+        assert sent.message.subject == "from mailer.send"
         with pytest.raises(RuntimeError, match="event loop"):
-            mailer.send_sync(note("blocked"))
+            mailer.send(note("blocked"))
         with mail.use(mailer), pytest.raises(RuntimeError, match="event loop"):
-            mail.send_sync(note("blocked"))
+            mail.send(note("blocked"))
