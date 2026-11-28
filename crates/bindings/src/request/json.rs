@@ -1808,8 +1808,10 @@ impl TlsKeyCache {
 }
 
 thread_local! {
-    static STRICT_KEY_CACHE: std::cell::UnsafeCell<TlsKeyCache> = const {
-        std::cell::UnsafeCell::new(TlsKeyCache::new())
+    /// Heap-allocated lazily so `core.abi3.so` stays well within glibc's small
+    /// `dlopen` static TLS surplus (~2 KB on Linux).
+    static STRICT_KEY_CACHE: std::cell::UnsafeCell<Option<Box<TlsKeyCache>>> = const {
+        std::cell::UnsafeCell::new(None)
     };
 }
 
@@ -1826,7 +1828,8 @@ impl StrictEncoder {
         let (gen, slots) = STRICT_KEY_CACHE.with(|cell| {
             // SAFETY: `StrictEncoder` is `!Send`, never re-enters itself
             // (zero Python callbacks), and is dropped before returning.
-            let cache = unsafe { &mut *cell.get() };
+            let cache =
+                unsafe { (*cell.get()).get_or_insert_with(|| Box::new(TlsKeyCache::new())) };
             let gen = cache.next_gen();
             (gen, cache.slots.as_mut_ptr())
         });
