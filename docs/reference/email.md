@@ -18,7 +18,7 @@ description: API reference for email messages, senders and templates.
 
 ::: hinoki.mail.Mailer
     options:
-      members: [send, send_sync, check, aclose, stats, outbox, clear_outbox, loaded_template]
+      members: [send, asend, check, aclose, stats, outbox, clear_outbox, loaded_template]
       show_if_no_docstring: true
 
 ::: hinoki.mail.EmailModule
@@ -59,6 +59,6 @@ description: API reference for email messages, senders and templates.
 
 ::: hinoki.mail.send
 
-::: hinoki.mail.send_sync
+::: hinoki.mail.asend
 
 ::: hinoki.mail.use
