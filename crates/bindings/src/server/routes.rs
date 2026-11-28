@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use hinoki_orm::Database;
@@ -19,7 +19,7 @@ use tokio::sync::oneshot;
 use super::core::{
     prepare_native_inputs, prepare_python_path_params, Core, NativeInput, RouteSpec, StaticPage,
 };
-use super::prepared::{BodyState, PreparedPathParams, PreparedRequest};
+use super::prepared::{PreparedPathParams, PreparedRequest};
 use super::reply::{Reply, Sent};
 use crate::crudplan::CrudPlan;
 use crate::jwt::Admission;
@@ -779,8 +779,7 @@ impl Core {
             .and_then(|route| route.crud_plan.as_ref())
             .is_some_and(|slot| slot.is_armed());
         let https_idx = usize::from(asked.https);
-        let native_policy = Arc::clone(&self.policies[https_idx]);
-        let compiled_policy = self.compiled_policies[https_idx].clone();
+        let policy = Arc::clone(&self.request_policies[https_idx]);
         let native_cors = self.cors_headers(&asked);
         let route_headers = if native_crud {
             route_plan.map_or_else(Vec::new, |route| route.headers.clone())
@@ -791,32 +790,27 @@ impl Core {
             method: head.method,
             uri: head.uri,
             headers: head.headers,
-            request_id: asked.request_id.clone(),
+            request_id: Arc::clone(&asked.request_id),
             id_ignored: asked.id_ignored,
             action,
             native_handler: native_input.enabled,
             native_args: native_input.args,
             native_error: native_input.error,
             native_principal: native_input.principal,
-            native_policy,
-            compiled_policy,
+            policy,
             native_cors,
             route_headers,
             native_crud,
-            request_id_name: Arc::clone(&self.id_name),
-            compiled_id_name: self.compiled_id_name.clone(),
             needs_headers,
             params,
             prepared_path_params,
             client: head.peer,
             http_version: head.http_version,
-            reply: Mutex::new(Some(sender)),
-            permit: Mutex::new(Some(permit)),
-            body: Mutex::new(head.body.map_or(BodyState::Absent, BodyState::Unread)),
-            native_body_consumed: Arc::new(AtomicBool::new(false)),
-            native_failure: Mutex::new(None),
-            native_rows: Mutex::new(None),
-            websocket: Mutex::new(websocket),
+            state: Mutex::new(super::prepared::ReplyState {
+                reply: Some(sender),
+                permit: Some(permit),
+            }),
+            cold: super::prepared::ColdRequest::cell(head.body, websocket),
         };
         let accepts_native_crud = native_execution
             && native_crud
@@ -888,17 +882,17 @@ impl Core {
     /// The inbound id only from a trusted peer (the caller knows the peer) and
     /// only when the application trusts inbound ids. The flag says a trusted
     /// peer sent an id header that was refused.
-    fn request_id(&self, headers: &RequestHeaders, trusted: bool) -> (String, bool) {
+    fn request_id(&self, headers: &RequestHeaders, trusted: bool) -> (Arc<str>, bool) {
         let mut ignored = false;
         if trusted && self.trust_request_id {
             let found = headers.all_values(&self.id_name);
             if let Some(id) = requestid::inbound(&found) {
-                return (id.to_owned(), false);
+                return (Arc::from(id), false);
             }
             ignored = !found.is_empty();
         }
         let id = requestid::generated(&self.prefix, self.counter.fetch_add(1, Ordering::Relaxed));
-        (id, ignored)
+        (Arc::from(id), ignored)
     }
 
     /// Documentation and OpenAPI paths are answered by the Python pipeline.
@@ -1016,7 +1010,7 @@ impl Core {
 #[derive(Clone)]
 pub struct Asked {
     head_only: bool,
-    request_id: String,
+    request_id: Arc<str>,
     id_ignored: bool,
     https: bool,
     origin: Vec<u8>,

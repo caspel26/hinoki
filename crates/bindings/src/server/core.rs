@@ -296,6 +296,16 @@ fn build_websockets(specs: &[Py<WebSocketSpec>]) -> PyResult<(Router, HashMap<u3
     Ok((router, plans))
 }
 
+/// Immutable policy and request-id header metadata shared across all requests
+/// for a given scheme (http or https), replacing 4 per-request Arc/Header clones
+/// with a single Arc clone.
+pub(super) struct RequestPolicy {
+    pub(super) native_policy: Arc<[Header]>,
+    pub(super) compiled_policy: Option<Arc<[kiso::headers::CompiledHeader]>>,
+    pub(super) request_id_name: Arc<[u8]>,
+    pub(super) compiled_id_name: Option<kiso::headers::HeaderName>,
+}
+
 /// The classifier a connection layer drives: ready check, limits, request id,
 /// routing, early answers, then the bounded queue towards the pipeline. It holds
 /// no Python object, so the tokio side shares it behind an `Arc`.
@@ -318,7 +328,7 @@ pub struct Core {
     pub(super) in_flight: InFlight,
     pub(super) ready: AtomicBool,
     pub(super) policies: [Arc<[Header]>; 2],
-    pub(super) compiled_policies: [Option<Arc<[kiso::headers::CompiledHeader]>>; 2],
+    pub(super) request_policies: [Arc<RequestPolicy>; 2],
     pub(super) cors: Option<Cors>,
     /// Policies of routes that declare their own CORS, by action number; each
     /// replaces `cors` for that route.
@@ -326,7 +336,6 @@ pub struct Core {
     pub(super) hosts: Option<Hosts>,
     pub(super) redirect_https: bool,
     pub(super) id_name: Arc<[u8]>,
-    pub(super) compiled_id_name: Option<kiso::headers::HeaderName>,
     pub(super) prefix: String,
     pub(super) counter: AtomicU64,
     /// Invalid trusted request ids seen on natively answered requests; the
@@ -554,6 +563,23 @@ impl ServerCore {
             kiso::headers::compile_headers(&policies.1).map(Arc::from),
         ];
         let compiled_id_name = kiso::headers::HeaderName::from_bytes(&request_id_name).ok();
+        let id_name: Arc<[u8]> = request_id_name.into();
+        let http_policy: Arc<[Header]> = policies.0.into();
+        let https_policy: Arc<[Header]> = policies.1.into();
+        let request_policies = [
+            Arc::new(RequestPolicy {
+                native_policy: Arc::clone(&http_policy),
+                compiled_policy: compiled_policies[0].clone(),
+                request_id_name: Arc::clone(&id_name),
+                compiled_id_name: compiled_id_name.clone(),
+            }),
+            Arc::new(RequestPolicy {
+                native_policy: Arc::clone(&https_policy),
+                compiled_policy: compiled_policies[1].clone(),
+                request_id_name: Arc::clone(&id_name),
+                compiled_id_name,
+            }),
+        ];
         let (max_query_bytes, max_header_bytes, max_body_bytes, max_in_flight) = limits;
         let (ws_router, ws_plans) = build_websockets(&websockets)?;
         Ok(Self {
@@ -575,8 +601,8 @@ impl ServerCore {
                 queue: Queue::new(queue_capacity),
                 in_flight: InFlight::new(max_in_flight),
                 ready: AtomicBool::new(false),
-                policies: [policies.0.into(), policies.1.into()],
-                compiled_policies,
+                policies: [http_policy, https_policy],
+                request_policies,
                 cors: cors.map(cors_from),
                 route_cors: route_cors
                     .into_iter()
@@ -584,8 +610,7 @@ impl ServerCore {
                     .collect(),
                 hosts: hosts.map(|(exact, suffixes)| Hosts { exact, suffixes }),
                 redirect_https,
-                id_name: request_id_name.into(),
-                compiled_id_name,
+                id_name,
                 prefix: request_id_prefix,
                 counter: AtomicU64::new(0),
                 ignored_ids: AtomicU64::new(0),
