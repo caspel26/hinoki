@@ -18,6 +18,7 @@ from typing import Any, ClassVar
 import pytest
 
 from hinoki import Access, Caller, Hinoki, core, http
+from hinoki.auth import Credentials
 from hinoki.crypto import (
     ClaimsJWTAuth,
     HashingBusy,
@@ -26,7 +27,13 @@ from hinoki.crypto import (
     PasswordHasher,
     random_token,
 )
+from hinoki.errors import Unauthorized
 from hinoki.http import Request
+from hinoki.runtime.crudplan import (
+    auth_snapshot,
+    claims_access_is_plain,
+    native_claims_auth,
+)
 from hinoki.schema import Secret
 from tests.harness import Pool
 
@@ -557,6 +564,61 @@ def test_private_jwt_verifier_verify_claims_matches_decode_and_errors() -> None:
     sig = b64(hmac.new(SECRET, f"{head}.{body}".encode(), hashlib.sha256).digest())
     with pytest.raises(ValueError, match="malformed"):
         verifier.verify_claims(f"{head}.{body}.{sig}", rules)
+
+
+async def test_jwt_auth_cookie_reads_cookie_and_emits_openapi_scheme() -> None:
+    class CookieJWT(JWTAuth[str]):
+        keys: ClassVar[Sequence[JWTKey]] = (JWTKey("k1", "HS256", SECRET),)
+        cookie: ClassVar[str | None] = "access_token"
+
+        async def resolve_claims(self, claims: dict[str, Any]) -> Caller[str] | None:
+            sub = claims.get("sub")
+            return Caller(sub, sub) if isinstance(sub, str) else None
+
+    auth = CookieJWT()
+    assert auth.challenge is None
+    assert auth.openapi_scheme() == {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "access_token",
+    }
+    token = auth.issue({"sub": "u42"}, ttl=300)
+    assert (
+        core.extract_cookie(f"other=1; access_token={token}; x=2", "access_token")
+        == token
+    )
+    assert core.extract_cookie("other=1", "access_token") is None
+
+    caller = await auth.authenticate(
+        Credentials({"cookie": f"other=1; access_token={token}"}, {})
+    )
+    assert caller is not None and caller.id == "u42"
+    assert await auth.authenticate(Credentials({}, {})) is None
+    with pytest.raises(Unauthorized):
+        await auth.authenticate(Credentials({"cookie": f"access_token={token}x"}, {}))
+
+
+def test_jwt_auth_rejects_invalid_cookie_name() -> None:
+    class BadCookieJWT(JWTAuth[str]):
+        keys: ClassVar[Sequence[JWTKey]] = (JWTKey("k1", "HS256", SECRET),)
+        cookie: ClassVar[str | None] = "bad;name"
+
+        def resolve_claims(self, claims: dict[str, Any]) -> Caller[str] | None:
+            return None
+
+    with pytest.raises(ValueError, match="invalid cookie name"):
+        BadCookieJWT()
+
+
+def test_claims_jwt_auth_cookie_arms_native_claims_auth() -> None:
+    class CookieClaims(ClaimsJWTAuth):
+        keys: ClassVar[Sequence[JWTKey]] = (JWTKey("k1", "HS256", SECRET),)
+        cookie: ClassVar[str | None] = "session_jwt"
+
+    access = Access(auth=CookieClaims())
+    assert claims_access_is_plain(access)
+    assert "session_jwt" in auth_snapshot(access)
+    assert native_claims_auth(access) is not None
 
 
 async def test_jwt_verifier_is_cached_and_invalidated_on_key_changes(
