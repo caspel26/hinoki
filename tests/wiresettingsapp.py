@@ -4,12 +4,21 @@ built with any ``WireSettings``: the subject of ``wiresettingstest``."""
 from __future__ import annotations
 
 from datetime import UTC, datetime, time, timedelta, timezone
+from typing import Any
 
 from hinoki import API, Hinoki, Schema, crud, http
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import APIError
 from hinoki.orm import Model, field
-from hinoki.pagination import CursorPage, OffsetPage, Page, PageParams
+from hinoki.pagination import (
+    CursorPage,
+    LimitOffsetPagination,
+    OffsetPage,
+    Page,
+    PageNumberPagination,
+    PageParams,
+)
+from hinoki.routing import Includable
 from hinoki.settings import AppSettings, WireSettings
 
 MICRO = datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC)
@@ -43,6 +52,26 @@ class GadgetOut(Schema):
 @crud(Gadget, path="/gadgets", read=GadgetOut)
 class Gadgets(API):
     pass
+
+
+def items_count(page: Page[Any] | OffsetPage[Any]) -> dict[str, Any]:
+    return {"items": page.items, "count": page.total}
+
+
+by_offset = crud(
+    Gadget,
+    path="/enveloped",
+    name="EnvelopedGadgets",
+    read=GadgetOut,
+    pagination=LimitOffsetPagination(2, 10, envelope=items_count),
+)
+by_page = crud(
+    Gadget,
+    path="/enveloped-page",
+    name="EnvelopedPageGadgets",
+    read=GadgetOut,
+    pagination=PageNumberPagination(2, 10, envelope=items_count),
+)
 
 
 @http.get("/projected")
@@ -134,21 +163,23 @@ def build_app(
         allowed_hosts: tuple[str, ...] = (host,)
 
     settings = Settings() if wire is None else Settings(wire=wire)
+    include: list[Includable] = [
+        stamps,
+        plain,
+        rows,
+        typed,
+        gone,
+        nothing,
+        narrowed,
+        offset,
+        cursor,
+    ]
+    if db_url:
+        include += [Gadgets, by_offset, by_page, projected, projected_list]
     return Hinoki(
         settings=settings,
         openapi_url=openapi_url,
-        include=[
-            stamps,
-            plain,
-            rows,
-            typed,
-            gone,
-            nothing,
-            narrowed,
-            offset,
-            cursor,
-            *([Gadgets, projected, projected_list] if db_url else []),
-        ],
+        include=include,
         modules=[DatabaseModule(db_url)] if db_url else [],
     )
 

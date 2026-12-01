@@ -12,16 +12,27 @@ from pathlib import Path
 
 import pytest
 
-from hinoki import Hinoki, core, http
+from hinoki import API, Access, Caller, Hinoki, core, http
 from hinoki.cli.routes import lanes_of
+from hinoki.db import DatabaseModule
 from hinoki.errors import ErrorEvent
 from hinoki.http import Response as HandlerResponse
 from hinoki.renderers import JSONRenderer, is_default_json_renderer, is_native_renderer
+from hinoki.routing import Includable
 from hinoki.runtime.kiso import KisoWorker
-from hinoki.settings import AppSettings, SettingsError, WireSettings
+from hinoki.settings import AppSettings, ExecutionSettings, SettingsError, WireSettings
 from hinoki.testing import ASGIClient
 from tests.kisoservertest import fetch
-from tests.wiresettingsapp import MICRO, NAIVE, build_app, create_gadgets, gone, typed
+from tests.providers import TokenAuth
+from tests.wiresettingsapp import (
+    MICRO,
+    NAIVE,
+    build_app,
+    create_gadgets,
+    gone,
+    rows,
+    typed,
+)
 
 REQUEST_ID = re.compile(rb'("request_id":\s*")[0-9a-f]{32}(")')
 Answer = tuple[int, str | None, bytes]
@@ -38,6 +49,8 @@ PATHS = (
     "/gadgets",
     "/projected",
     "/projected-list",
+    "/enveloped",
+    "/enveloped-page",
     "/narrowed",
     "/offset",
     "/cursor",
@@ -91,6 +104,8 @@ DEFAULT_ANSWERS: dict[str, Answer] = {
     "/gadgets": (200, JSON, b'{"items":[' + GADGET_ITEMS + b"]," + PAGE_TAIL),
     "/projected": (200, JSON, b'{"items":[' + GADGET_ITEMS + b"]," + PAGE_TAIL),
     "/projected-list": (200, JSON, b"[" + GADGET_ITEMS + b"]"),
+    "/enveloped": (200, JSON, b'{"items":[' + GADGET_ITEMS + b'],"count":2}'),
+    "/enveloped-page": (200, JSON, b'{"items":[' + GADGET_ITEMS + b'],"count":2}'),
     "/narrowed": (200, JSON, b'[{"at":"2026-01-02T03:04:05.678901+00:00"}]'),
     "/offset": (
         200,
@@ -156,6 +171,12 @@ NINJA_ANSWERS: dict[str, Answer] = {
         b'{"items": [' + NINJA_ITEMS + b"], " + NINJA_PAGE_TAIL,
     ),
     "/projected-list": (200, NINJA_JSON, b"[" + NINJA_ITEMS + b"]"),
+    "/enveloped": (200, NINJA_JSON, b'{"items": [' + NINJA_ITEMS + b'], "count": 2}'),
+    "/enveloped-page": (
+        200,
+        NINJA_JSON,
+        b'{"items": [' + NINJA_ITEMS + b'], "count": 2}',
+    ),
     "/narrowed": (200, NINJA_JSON, b'[{"at": "2026-01-02T03:04:05.678Z"}]'),
     "/offset": (
         200,
@@ -441,3 +462,85 @@ def test_core_writes_wire_forms_for_dates_and_times() -> None:
     )
     assert core.encode_json({"a": []}, wire=wire) == json.dumps({"a": []}).encode()
     assert (wire.spaced, wire.utc_z, wire.millis) == (True, True, True)
+
+
+async def test_the_servers_own_refusals_follow_the_wire_settings() -> None:
+    settings = AppSettings(
+        allowed_hosts=("localhost",),
+        execution=ExecutionSettings(max_query_bytes=64, max_header_bytes=2048),
+        wire=DJANGO,
+    )
+    app = Hinoki(settings=settings, include=[rows])
+    async with serving(app) as port:
+        long_query = await fetch(port, "GET", "/rows?" + "q=1&" * 40, host="localhost")
+        big_header = await fetch(
+            port, "GET", "/rows", f"x: {'a' * 3000}\r\n", host="localhost"
+        )
+    for reply, status, code in (
+        (long_query, 414, "uri_too_long"),
+        (big_header, 431, "headers_too_large"),
+    ):
+        assert reply.status == status
+        assert dict(reply.headers)["content-type"] == NINJA_JSON
+        assert settled(reply.body) == (
+            b'{"error": "%s", "request_id": "<id>"}' % code.encode()
+        )
+
+
+@http.get("/sync")
+def sync_handler() -> dict[str, object]:
+    return {"at": MICRO}
+
+
+@http.get("/secure", access=Access(auth=TokenAuth()))
+async def secure(caller: Caller[str]) -> dict[str, object]:
+    return {"who": caller.id, "at": MICRO}
+
+
+@http.post("/atomic", atomic=True, status=201)
+async def atomic_write() -> dict[str, object]:
+    return {"at": MICRO}
+
+
+class Things(API):
+    @http.get("/things")
+    async def things(self) -> dict[str, object]:
+        return {"at": MICRO}
+
+
+async def test_every_handler_shape_writes_the_wire_form_on_both_servers(
+    gadgets_url: str,
+) -> None:
+    cases: tuple[tuple[str, str, dict[str, str], int, bytes | None], ...] = (
+        ("GET", "/sync", {}, 200, b'{"at": "2026-01-02T03:04:05.678Z"}'),
+        (
+            "GET",
+            "/secure",
+            {"authorization": "Bearer editor-token"},
+            200,
+            b'{"who": "u-editor", "at": "2026-01-02T03:04:05.678Z"}',
+        ),
+        ("POST", "/atomic", {"origin": "http://localhost"}, 201, None),
+        ("GET", "/things", {}, 200, b'{"at": "2026-01-02T03:04:05.678Z"}'),
+    )
+    include: list[Includable] = [sync_handler, secure, atomic_write, Things]
+    settings = AppSettings(allowed_hosts=("localhost",), wire=DJANGO)
+    modules = [DatabaseModule(gadgets_url)]
+    kiso_app = Hinoki(settings=settings, include=include, modules=modules)
+    asgi_app = Hinoki(settings=settings, include=include, modules=modules)
+    async with serving(kiso_app) as port, ASGIClient(asgi_app, host="localhost") as c:
+        for method, path, headers, status, body in cases:
+            wanted = body or b'{"at": "2026-01-02T03:04:05.678Z"}'
+            over_asgi_reply = await c.request(method, path, headers=headers)
+            extra = "".join(f"{k}: {v}\r\n" for k, v in headers.items())
+            over_kiso_reply = await fetch(
+                port,
+                method,
+                path,
+                extra + ("content-length: 0\r\n" if method == "POST" else ""),
+                host="localhost",
+            )
+            assert over_asgi_reply.status == over_kiso_reply.status == status, path
+            assert over_asgi_reply.raw == over_kiso_reply.body == wanted, path
+            assert over_asgi_reply.headers["content-type"] == NINJA_JSON, path
+            assert dict(over_kiso_reply.headers)["content-type"] == NINJA_JSON, path
