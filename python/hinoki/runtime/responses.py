@@ -32,6 +32,20 @@ INVALID_BODY_STATUS = {
     "unsupported_media_type": HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
 }
 
+SINGLETON_HEADERS = {
+    b"content-type",
+    b"content-location",
+    b"location",
+    b"etag",
+    b"last-modified",
+    b"expires",
+    b"date",
+    b"retry-after",
+    b"server",
+    b"age",
+    b"content-range",
+}
+
 
 class StreamHandle:
     """A streamed answer on its way to the transport: the object the handler
@@ -117,20 +131,38 @@ def format_error(
         return default
     try:
         custom = formatter(event)
-    except Exception:
-        log.exception("error_formatter failed; using default error response")
-        return default
-    if custom is not None:
+        if custom is None:
+            return default
         # Local import avoids circular dependency with hinoki.http.response.
         from hinoki.http.response import Response as HandlerResponse  # noqa: PLC0415
+        from hinoki.http.stream import Streamed  # noqa: PLC0415
 
-        if isinstance(custom, HandlerResponse):
-            return Response(custom.status, custom.body, list(custom.headers))
-        log.warning(
-            "error_formatter returned %s instead of Response; using default",
-            type(custom).__name__,
-        )
-    return default
+        if not isinstance(custom, HandlerResponse) or isinstance(custom, Streamed):
+            raise TypeError("formatter did not return a Response")
+        if (
+            not isinstance(custom.status, int)
+            or isinstance(custom.status, bool)
+            or not isinstance(custom.body, bytes)
+        ):
+            raise ValueError("invalid response status or body")
+        checked = HandlerResponse.raw(custom.status, custom.body, custom.headers)
+        seen: set[bytes] = set()
+        for name, _ in checked.headers:
+            if name in SINGLETON_HEADERS and name in seen:
+                raise ValueError("duplicate singleton header")
+            seen.add(name)
+        headers = list(checked.headers)
+        if checked.status == HTTPStatus.METHOD_NOT_ALLOWED and b"allow" not in seen:
+            headers.extend(
+                (name, value)
+                for name, value in default.headers
+                if name.lower() == b"allow"
+            )
+        return Response(checked.status, checked.body, headers)
+    except Exception:
+        # Formatter exceptions can contain request data or secrets.
+        log.warning("error_formatter failed; using default error response")
+        return default
 
 
 def _allowed_methods(headers: Headers) -> tuple[str, ...]:

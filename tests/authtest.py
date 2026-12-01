@@ -3,7 +3,16 @@
 import pytest
 
 from hinoki import Access, Caller, Hinoki, Schema, core, http
-from hinoki.auth import APIKeyAuth, BearerAuth, Credentials, Permission, _LazyHeaders
+from hinoki.auth import (
+    APIKeyAuth,
+    BaseAuth,
+    BearerAuth,
+    Credentials,
+    Permission,
+    _LazyHeaders,
+    cookie_auth,
+    cookie_auth_present,
+)
 from hinoki.errors import RegistrationError
 from hinoki.http.request import Request
 from tests.harness import Client, Pool
@@ -12,6 +21,28 @@ from tests.providers import TokenAuth
 auth = TokenAuth()
 editor = Access(auth=auth, permissions=["posts:write"])
 any_user = Access(auth=auth)
+
+
+def test_cookie_provider_discovery_in_slotted_mapping() -> None:
+    class CookieProvider(BaseAuth[str]):
+        cookie = "auth_token"
+
+        def authenticate(self, credentials: Credentials) -> None:
+            return None
+
+    class Composite(BaseAuth[str]):
+        __slots__ = ("providers",)
+
+        def __init__(self) -> None:
+            self.providers = {"cookie": CookieProvider()}
+
+        def authenticate(self, credentials: Credentials) -> None:
+            return None
+
+    provider = Composite()
+    assert cookie_auth(provider)
+    assert cookie_auth_present(provider, "other=x; auth_token=value")
+    assert not cookie_auth_present(provider, "other=x")
 
 
 class PostPermission(Permission):

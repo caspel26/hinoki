@@ -14,7 +14,7 @@ from hinoki.db import Database, DatabaseModule
 from hinoki.errors import RegistrationError
 from hinoki.http.response import Response
 from hinoki.orm import Model, pk, use_database
-from hinoki.pagination import Page
+from hinoki.pagination import OffsetPage, Page
 from hinoki.routing import RouteGroup
 from hinoki.runtime.responsecheck import compile_response_check
 from hinoki.settings import AppSettings
@@ -312,6 +312,12 @@ def test_annotated_return_types_are_unwrapped() -> None:
 
     assert check(note())
     assert not check({"id": 1, "title": "x"})
+
+
+def test_page_check_requires_the_annotated_page_type() -> None:
+    check = compile_response_check("action", Page[NoteOut])
+    assert check(Page([note()], 1, 10, 1))
+    assert not check(OffsetPage([note()], 10, 0, 1))
 
 
 def test_a_single_arm_is_checked_directly_and_a_union_by_any_arm() -> None:

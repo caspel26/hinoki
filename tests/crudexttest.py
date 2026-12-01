@@ -6,8 +6,11 @@ from datetime import date
 from pathlib import Path
 from typing import Annotated, Any
 
-from hinoki import Hinoki, Schema, crud, db, http
+import pytest
+
+from hinoki import API, Hinoki, Schema, crud, db, http
 from hinoki.db import DatabaseModule
+from hinoki.errors import RegistrationError
 from hinoki.filters import Eq, FilterParam, FilterSet, Range
 from hinoki.orm import Model, field, pk
 from hinoki.pagination import (
@@ -20,6 +23,7 @@ from hinoki.pagination import (
 )
 from hinoki.runtime.pipeline import Pipeline
 from hinoki.runtime.servercore import build_server_core
+from hinoki.schema import derive
 from hinoki.testing import ASGIClient
 
 
@@ -40,6 +44,29 @@ class ItemDetail(Schema):
     id: int
     name: str
     secret_note: str
+
+
+def test_detail_schema_is_checked_at_registration() -> None:
+    class UnknownDetail(Schema):
+        missing: str
+
+    with pytest.raises(RegistrationError, match="detail schema has fields"):
+        crud(Item, path="/bad-detail", read=ItemSummary, detail=UnknownDetail).api()
+
+    class Other(Model, table="crud_detail_other"):
+        id: int = pk()
+
+    @derive(Other)
+    class OtherDetail(Schema):
+        id: int
+
+    with pytest.raises(RegistrationError, match="detail_schema is derived"):
+        crud(Item, path="/wrong-detail", read=ItemSummary, detail=OtherDetail).api()
+
+    @crud(Item, path="/custom-detail", read=ItemSummary, detail=UnknownDetail)
+    class CustomDetail(API):
+        def to_schema(self, item: Any) -> UnknownDetail:
+            return UnknownDetail(missing=item.name)
 
 
 class ItemFilters(FilterSet):

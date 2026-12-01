@@ -638,18 +638,19 @@ class _CrudConfig:
                 f"{name}: links= names {unknown}, which are not many_to_many "
                 "relations of the model"
             )
-        for schema in (
-            self.read,
-            self.create if "create" not in self.omit else None,
-            self.update if "update" not in self.omit else None,
+        for schema, output in (
+            (self.read, True),
+            (self.detail, True),
+            (self.create if "create" not in self.omit else None, False),
+            (self.update if "update" not in self.omit else None, False),
         ):
             if schema is None:
                 continue
             for side in self.link_fields(schema):
-                self.check_link_field(schema, side, custom=custom)
+                self.check_link_field(schema, side, custom=custom, output=output)
 
     def check_link_field(
-        self, schema: type[Schema], side: LinkEnd, *, custom: bool
+        self, schema: type[Schema], side: LinkEnd, *, custom: bool, output: bool
     ) -> None:
         name = self.model.__name__
         configured = set(self.links) | set(self.link_scopes)
@@ -672,7 +673,7 @@ class _CrudConfig:
                 f"{side.target.__name__} keys"
             )
         bound = ftype.info.max_length
-        if schema is not self.read and (bound is None or bound > side.max_items):
+        if not output and (bound is None or bound > side.max_items):
             raise RegistrationError(
                 f"{name}: {schema.__name__}.{side.ids_name} needs "
                 f"Field(max_length=...) of at most {side.max_items}"
@@ -737,6 +738,10 @@ class _CrudConfig:
                 f"{self.read.__derived_model__.__name__}"
             )
         names = columns | set(self.link_ids)
+        if self.detail is not None:
+            self.check_derived_model("detail", self.detail)
+            if not custom_output:
+                self.check_names("detail", self.detail, names)
         if self.create is not None and "create" not in self.omit:
             self.check_derived_model("create", self.create)
             self.check_input("create", self.create, names)

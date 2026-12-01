@@ -388,7 +388,7 @@ impl Core {
             .startup_probe
             .as_ref()
             .is_some_and(|probe| probe.path == path);
-        if is_startup_probe {
+        if self.answer_startup_probe(is_startup_probe, method) {
             return self.startup_response(&asked, method, head.uri.query(), &head.headers);
         }
         if let Some(page) = self.static_page(method, path) {
@@ -951,6 +951,10 @@ impl Core {
         Ok(Outcome::Early(reply))
     }
 
+    fn answer_startup_probe(&self, is_probe: bool, method: &str) -> bool {
+        is_probe && (!self.has_error_formatter || matches!(method, "GET" | "HEAD"))
+    }
+
     /// The same answer as a bare reply.
     pub fn early_reply(
         &self,
@@ -962,7 +966,7 @@ impl Core {
             .bodies
             .render_spec(&early, &asked.request_id)
             .ok_or_else(|| format!("no early body registered for {early:?}"))?;
-        let mut own: Vec<Header> = spec_headers.to_vec();
+        let mut own: Vec<Header> = spec_headers;
         if !own
             .iter()
             .any(|(n, _)| n.eq_ignore_ascii_case(b"content-type"))

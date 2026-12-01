@@ -119,6 +119,18 @@ impl Template {
     }
 }
 
+fn fill_header(value: &[u8], request_id: &str) -> Vec<u8> {
+    let mut result = Vec::new();
+    let mut remaining = value;
+    while let Some(at) = find(remaining, SENTINEL.as_bytes()) {
+        result.extend_from_slice(&remaining[..at]);
+        result.extend_from_slice(request_id.as_bytes());
+        remaining = &remaining[at + SENTINEL.len()..];
+    }
+    result.extend_from_slice(remaining);
+    result
+}
+
 /// Custom status, headers and body template for one early answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Entry {
@@ -184,10 +196,17 @@ impl EarlyBodies {
         &self,
         kind: &Early,
         request_id: &str,
-    ) -> Option<(u16, &[(Vec<u8>, Vec<u8>)], Vec<u8>)> {
-        self.templates
-            .get(kind)
-            .map(|e| (e.status, e.headers.as_slice(), e.template.fill(request_id)))
+    ) -> Option<(u16, Vec<(Vec<u8>, Vec<u8>)>, Vec<u8>)> {
+        self.templates.get(kind).map(|e| {
+            (
+                e.status,
+                e.headers
+                    .iter()
+                    .map(|(name, value)| (name.clone(), fill_header(value, request_id)))
+                    .collect(),
+                e.template.fill(request_id),
+            )
+        })
     }
 }
 
@@ -197,6 +216,23 @@ mod tests {
 
     fn body(error: &str) -> Vec<u8> {
         format!("{{\"error\": \"{error}\", \"request_id\": \"{SENTINEL}\"}}").into_bytes()
+    }
+
+    #[test]
+    fn fills_header_ids_without_json_escaping() {
+        let bodies = EarlyBodies::from_specs(vec![(
+            Early::NotReady,
+            503,
+            body("not_ready"),
+            vec![(
+                b"x-correlation".to_vec(),
+                format!("id={SENTINEL}/{SENTINEL}").into_bytes(),
+            )],
+        )])
+        .unwrap();
+        let (_, headers, rendered) = bodies.render_spec(&Early::NotReady, "a\"b").unwrap();
+        assert_eq!(headers[0].1, b"id=a\"b/a\"b");
+        assert!(String::from_utf8(rendered).unwrap().contains("a\\\"b"));
     }
 
     #[test]

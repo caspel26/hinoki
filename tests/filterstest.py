@@ -5,14 +5,14 @@ from collections.abc import AsyncIterator
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 import pytest
 
 from hinoki import API, Hinoki, Schema, core, crud, http
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import RegistrationError, ValidationError
-from hinoki.filters import Eq, FilterSet, In, Range, Search
+from hinoki.filters import Eq, FilterParam, FilterSet, In, Range, Search
 from hinoki.orm import Model, QuerySet, field
 from hinoki.orm.migrations import create_table_sql, table_state
 from hinoki.pagination import CursorPagination, PageNumberPagination, PageParams
@@ -64,6 +64,20 @@ class CursorFilters(FilterSet):
 class AmountFilters(FilterSet):
     amount: Range[Decimal]
     ordering = ("amount",)
+
+
+def test_inherited_filter_parameter_names_and_overrides() -> None:
+    class Parent(FilterSet):
+        paid: Eq[bool] = FilterParam(alias="is_paid")  # type: ignore[assignment]
+
+    class Child(Parent):
+        pass
+
+    class Override(Parent):
+        paid: Annotated[Eq[bool], FilterParam(alias="paid_override")]
+
+    assert Child.parse({"is_paid": ["true"]}).paid is True
+    assert Override.parse({"paid_override": ["false"]}).paid is False
 
 
 PAGES = PageNumberPagination(page_size=20, max_page_size=50)

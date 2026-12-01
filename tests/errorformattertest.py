@@ -28,6 +28,7 @@ from hinoki.pagination import (
 )
 from hinoki.runtime import RuntimeConfig
 from hinoki.runtime.kiso import KisoWorker
+from hinoki.runtime.responses import HTTPError, format_http_error
 from hinoki.settings import AppSettings
 from hinoki.testing import ASGIClient
 from tests.kisoservertest import fetch
@@ -596,3 +597,106 @@ async def test_sensitive_query_not_leaked_in_default_responses_or_logs(
             assert b"topsecret123" not in r_404.raw
 
     assert "topsecret123" not in caplog.text
+
+
+def test_formatter_revalidates_mutated_responses_and_sanitizes_logs(
+    caplog: Any,
+) -> None:
+    sensitive_value = "formatter-sensitive-value"
+    err = HTTPError(400, "bad_request")
+    responses = []
+    for attribute, value in (
+        ("status", 99),
+        ("body", "not bytes"),
+        ("headers", [(b"content-length", b"1")]),
+        ("headers", [(b"content-type", b"a"), (b"Content-Type", b"b")]),
+    ):
+        response = Response(400)
+        setattr(response, attribute, value)
+        responses.append(response)
+
+    def check(response: Response) -> None:
+        def mutated(_event: ErrorEvent) -> Response:
+            return response
+
+        assert format_http_error(err, mutated) is err.response
+
+    responses.append(http.Stream([b"chunk"]))
+    for response in responses:
+        check(response)
+
+    def broken(event: ErrorEvent) -> Response:
+        raise ValueError(sensitive_value)
+
+    assert format_http_error(err, broken) is err.response
+    assert sensitive_value not in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
+
+
+def test_formatter_preserves_cookies_and_method_allow() -> None:
+    err = HTTPError(405, "method_not_allowed", [(b"allow", b"GET, HEAD")])
+    result = format_http_error(
+        err,
+        lambda _event: Response(
+            405, headers=[("set-cookie", "a=1"), ("set-cookie", "b=2")]
+        ),
+    )
+    assert result.headers == [
+        (b"set-cookie", b"a=1"),
+        (b"set-cookie", b"b=2"),
+        (b"allow", b"GET, HEAD"),
+    ]
+
+
+async def test_kiso_formatter_uses_startup_state_and_probe_metadata() -> None:
+    state = {"ready": False}
+    calls: list[bool] = []
+
+    def formatter(event: ErrorEvent) -> Response:
+        calls.append(state["ready"])
+        return Response(
+            event.status,
+            json.dumps(
+                [
+                    state["ready"],
+                    event.method,
+                    event.path,
+                    event.query,
+                    event.allowed_methods,
+                ]
+            ),
+            headers={"x-correlation": event.request_id},
+            content_type="application/json",
+        )
+
+    async def startup(_ctx: ModuleContext) -> None:
+        state["ready"] = True
+
+    app = Hinoki(startup_url="/health", error_formatter=formatter, on_startup=[startup])
+    async with kiso_server(app) as port:
+        assert calls and all(calls)
+        probe = await fetch(port, "POST", "/health?source=test", host="localhost")
+        assert probe.status == 405
+        assert json.loads(probe.body) == [
+            True,
+            "POST",
+            "/health",
+            "source=test",
+            ["GET", "HEAD"],
+        ]
+        assert probe.header("allow") == "GET, HEAD"
+
+
+async def test_kiso_early_formatter_header_uses_request_id() -> None:
+    def formatter(event: ErrorEvent) -> Response:
+        return Response(
+            event.status,
+            headers={"x-correlation": f"{event.request_id}/{event.request_id}"},
+        )
+
+    app = Hinoki(runtime=RuntimeConfig(max_query_bytes=1), error_formatter=formatter)
+    async with kiso_server(app) as port:
+        reply = await fetch(port, "GET", "/?q=1", host="localhost")
+        assert reply.status == 414
+        request_id = reply.header("x-request-id")
+        assert reply.header("x-correlation") == f"{request_id}/{request_id}"

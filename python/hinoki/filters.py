@@ -225,7 +225,9 @@ class FilterSet:
                 raise RegistrationError(
                     f"{cls.__name__}.{name} is a name FilterSet uses; rename the filter"
                 )
-            default_val = cls.__dict__.get(name)
+            default_val = next(
+                (vars(base)[name] for base in cls.__mro__ if name in vars(base)), None
+            )
             param = default_val if isinstance(default_val, FilterParam) else None
             field_ann: object = annotation
             if typing.get_origin(annotation) is typing.Annotated:
