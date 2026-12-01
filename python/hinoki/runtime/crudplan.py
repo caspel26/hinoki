@@ -506,7 +506,9 @@ def public_route_is_plain(
 ) -> bool:
     route = binding.route
     return (
-        type(resource.pagination) is PageNumberPagination
+        resource.item_name == "item_id"
+        and resource.detail is None
+        and type(resource.pagination) is PageNumberPagination
         and resource.pagination.envelope is None
         and not resource.pagination.cap_page_size
         and owner_is_plain(owner)

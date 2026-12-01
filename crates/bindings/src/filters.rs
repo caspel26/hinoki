@@ -115,6 +115,35 @@ pub(crate) struct Field {
     pub(crate) shape: Shape,
     pub(crate) nullable: bool,
     pub(crate) choices: Vec<String>,
+    pub(crate) param_name: String,
+    pub(crate) from_name: String,
+    pub(crate) to_name: String,
+    pub(crate) null_name: String,
+}
+
+impl Field {
+    pub(crate) fn plain(
+        name: String,
+        kind: Kind,
+        shape: Shape,
+        nullable: bool,
+        choices: Vec<String>,
+    ) -> Self {
+        let from_name = format!("{name}.from");
+        let to_name = format!("{name}.to");
+        let null_name = format!("{name}.null");
+        Self {
+            param_name: name.clone(),
+            from_name,
+            to_name,
+            null_name,
+            name,
+            kind,
+            shape,
+            nullable,
+            choices,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -179,6 +208,7 @@ pub(crate) struct Spec {
     pub(crate) search: Vec<String>,
     pub(crate) ordering: Vec<String>,
     pub(crate) limits: Limits,
+    pub(crate) ignore_unknown: bool,
     roles: HashMap<String, Role>,
 }
 
@@ -222,6 +252,7 @@ impl Spec {
             search,
             ordering,
             limits,
+            ignore_unknown: false,
             roles,
         })
     }
@@ -259,7 +290,11 @@ impl Spec {
         parsed: &mut Parsed,
     ) -> Result<(), Problem> {
         let Some(role) = self.roles.get(name).copied() else {
-            return Err(self.unknown(name));
+            return if self.ignore_unknown {
+                Ok(())
+            } else {
+                Err(self.unknown(name))
+            };
         };
         let [raw] = values else {
             return Err(Problem::new(name, "duplicate", "given more than once"));
@@ -432,13 +467,13 @@ impl Spec {
 fn field_roles(field: &Field, index: usize) -> Vec<(String, Role)> {
     let mut roles = match field.shape {
         Shape::Range => vec![
-            (format!("{}.from", field.name), Role::From(index)),
-            (format!("{}.to", field.name), Role::To(index)),
+            (field.from_name.clone(), Role::From(index)),
+            (field.to_name.clone(), Role::To(index)),
         ],
-        Shape::Eq | Shape::In => vec![(field.name.clone(), Role::Plain(index))],
+        Shape::Eq | Shape::In => vec![(field.param_name.clone(), Role::Plain(index))],
     };
     if field.nullable {
-        roles.push((format!("{}.null", field.name), Role::Null(index)));
+        roles.push((field.null_name.clone(), Role::Null(index)));
     }
     roles
 }
@@ -664,19 +699,30 @@ fn optional(py: Python<'_>, value: &Option<Typed>) -> PyResult<Py<PyAny>> {
     }
 }
 
-fn declared(item: Declared) -> PyResult<Field> {
+type WireNames = (String, String, String, String);
+
+fn declared(item: Declared, wire: Option<WireNames>) -> PyResult<Field> {
     let (name, kind, shape, nullable, choices) = item;
     let kind = Kind::parse(&kind)
         .ok_or_else(|| PyValueError::new_err(format!("unsupported filter kind {kind:?}")))?;
     let shape = Shape::parse(&shape)
         .ok_or_else(|| PyValueError::new_err(format!("unsupported filter shape {shape:?}")))?;
-    Ok(Field {
-        name,
-        kind,
-        shape,
-        nullable,
-        choices,
-    })
+    let mut field = Field::plain(name, kind, shape, nullable, choices);
+    if let Some((param_name, from_name, to_name, null_name)) = wire {
+        if !param_name.is_empty() {
+            field.param_name = param_name;
+        }
+        if !from_name.is_empty() {
+            field.from_name = from_name;
+        }
+        if !to_name.is_empty() {
+            field.to_name = to_name;
+        }
+        if !null_name.is_empty() {
+            field.null_name = null_name;
+        }
+    }
+    Ok(field)
 }
 
 /// The declared filters of one `FilterSet`, built once at class creation.
@@ -688,6 +734,8 @@ pub(crate) struct PyFilterPlan {
 #[pymethods]
 impl PyFilterPlan {
     #[new]
+    #[pyo3(signature = (fields, search, ordering, max_in, max_text, max_search, ignore_unknown=false, wire_names=Vec::new()))]
+    #[allow(clippy::too_many_arguments)]
     fn new(
         fields: Vec<Declared>,
         search: Vec<String>,
@@ -695,18 +743,25 @@ impl PyFilterPlan {
         max_in: usize,
         max_text: usize,
         max_search: usize,
+        ignore_unknown: bool,
+        wire_names: Vec<WireNames>,
     ) -> PyResult<Self> {
-        let fields = fields.into_iter().map(declared).collect::<PyResult<_>>()?;
+        let mut wires = wire_names.into_iter();
+        let fields = fields
+            .into_iter()
+            .map(|item| declared(item, wires.next()))
+            .collect::<PyResult<_>>()?;
         let limits = Limits {
             max_in,
             max_text,
             max_search,
         };
-        Spec::new(fields, search, ordering, limits)
-            .map(|spec| Self {
-                spec: Arc::new(spec),
-            })
-            .map_err(PyValueError::new_err)
+        let mut spec =
+            Spec::new(fields, search, ordering, limits).map_err(PyValueError::new_err)?;
+        spec.ignore_unknown = ignore_unknown;
+        Ok(Self {
+            spec: Arc::new(spec),
+        })
     }
 
     /// `(problems, parsed)`. `problems` is a list of `(path, code, message)`
@@ -786,13 +841,7 @@ mod tests {
     use super::*;
 
     fn field(name: &str, kind: Kind, shape: Shape) -> Field {
-        Field {
-            name: name.to_owned(),
-            kind,
-            shape,
-            nullable: false,
-            choices: Vec::new(),
-        }
+        Field::plain(name.to_owned(), kind, shape, false, Vec::new())
     }
 
     fn spec() -> Spec {
@@ -1105,5 +1154,32 @@ mod tests {
             spec().limits,
         );
         assert!(shadow.is_err());
+    }
+
+    #[test]
+    fn ignore_unknown_and_wire_aliases_map_to_declared_columns() {
+        let mut created = field("created_at", Kind::Date, Shape::Range);
+        created.from_name = "date_from".to_owned();
+        created.to_name = "date_to".to_owned();
+        let mut owner = field("owner_id", Kind::Int, Shape::Eq);
+        owner.param_name = "owner".to_owned();
+        let mut s = Spec::new(vec![created, owner], vec![], vec![], spec().limits).unwrap();
+        s.ignore_unknown = true;
+        let parsed = s
+            .parse(
+                &query(&[
+                    ("date_from", "2026-01-01"),
+                    ("date_to", "2026-01-31"),
+                    ("owner", "42"),
+                    ("extra_param", "ignored"),
+                ]),
+                &[],
+            )
+            .unwrap();
+        assert_eq!(parsed.entries.len(), 2);
+        let conds = s.conditions(&parsed);
+        assert_eq!(conds[0].0, "created_at");
+        assert_eq!(conds[1].0, "created_at");
+        assert_eq!(conds[2].0, "owner_id");
     }
 }
