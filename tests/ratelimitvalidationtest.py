@@ -83,11 +83,11 @@ async def test_a_caller_has_its_own_bucket_and_an_anonymous_request_the_client()
     policy = memory(key="caller")
     alice, bob = Caller("alice", None), Caller("bob", None)
 
-    assert (await policy.decide(context(caller=alice))).allowed
-    assert (await policy.decide(context(caller=bob))).allowed
-    assert not (await policy.decide(context(caller=alice))).allowed
-    assert (await policy.decide(context())).allowed
-    assert not (await policy.decide(context())).allowed
+    assert (await policy.adecide(context(caller=alice))).allowed
+    assert (await policy.adecide(context(caller=bob))).allowed
+    assert not (await policy.adecide(context(caller=alice))).allowed
+    assert (await policy.adecide(context())).allowed
+    assert not (await policy.adecide(context())).allowed
 
 
 async def test_a_tenant_and_a_scope_separate_or_share_buckets() -> None:
@@ -99,10 +99,10 @@ async def test_a_tenant_and_a_scope_separate_or_share_buckets() -> None:
             1, 60, scope=scope, tenant=lambda _: tenant, storage=storage, clock=clock
         )
 
-    assert (await bucket("a").decide(context())).allowed
-    assert not (await bucket("a").decide(context())).allowed
-    assert (await bucket("b").decide(context())).allowed
-    assert (await bucket("a", "other").decide(context())).allowed
+    assert (await bucket("a").adecide(context())).allowed
+    assert not (await bucket("a").adecide(context())).allowed
+    assert (await bucket("b").adecide(context())).allowed
+    assert (await bucket("a", "other").adecide(context())).allowed
 
 
 async def test_the_method_is_part_of_the_default_scope() -> None:
@@ -115,24 +115,28 @@ async def test_the_method_is_part_of_the_default_scope() -> None:
         RateLimitContext("POST", "/items", "203.0.113.1", None, str),
     )
 
-    assert (await writes.decide(write)).allowed
-    assert [(await reads.decide(read)).allowed for _ in range(3)] == [True, True, False]
-    assert not (await writes.decide(write)).allowed
+    assert (await writes.adecide(write)).allowed
+    assert [(await reads.adecide(read)).allowed for _ in range(3)] == [
+        True,
+        True,
+        False,
+    ]
+    assert not (await writes.adecide(write)).allowed
 
 
 async def test_a_release_leaves_memory_buckets_with_their_storage() -> None:
     policy = memory()
-    await policy.decide(context())
+    await policy.adecide(context())
     policy.release()
 
-    assert (await policy.decide(context())).allowed is False
+    assert (await policy.adecide(context())).allowed is False
 
 
 async def test_an_oversized_key_is_an_error_not_a_bucket() -> None:
     policy = memory(key=lambda _: "x" * 5000)
 
     with pytest.raises(ValueError, match="longer than"):
-        await policy.decide(context())
+        await policy.adecide(context())
 
 
 async def test_a_naive_clock_is_refused() -> None:
@@ -141,27 +145,27 @@ async def test_a_naive_clock_is_refused() -> None:
     )
 
     with pytest.raises(ValueError, match="aware"):
-        await policy.decide(context())
+        await policy.adecide(context())
 
 
 async def test_check_raises_the_refusal_with_its_headers() -> None:
     policy = memory(headers=True)
-    await policy.check(context())
+    await policy.acheck(context())
 
     with pytest.raises(errors.TooManyRequests) as refused:
-        await policy.check(context())
+        await policy.acheck(context())
 
     assert refused.value.retry_after == 60
     assert refused.value.headers["retry-after"] == "60"
     assert refused.value.headers["ratelimit-remaining"] == "0"
 
 
-def test_check_sync_counts_on_a_thread_without_a_loop() -> None:
+def test_check_counts_on_a_thread_without_a_loop() -> None:
     policy = memory()
-    policy.check_sync(context())
+    policy.check(context())
 
     with pytest.raises(errors.TooManyRequests):
-        policy.check_sync(context())
+        policy.check(context())
 
 
 async def test_a_storage_failure_that_is_admitted_is_logged_once(
@@ -178,10 +182,10 @@ async def test_a_storage_failure_that_is_admitted_is_logged_once(
     try:
         with caplog.at_level(logging.WARNING, logger="hinoki.ratelimit"):
             for _ in range(3):
-                assert (await permissive.decide(where)).failed_open
+                assert (await permissive.adecide(where)).failed_open
             for _ in range(3):
                 with pytest.raises(core.RateLimitUnavailable):
-                    await closed.decide(where)
+                    await closed.adecide(where)
     finally:
         database.close()
 
@@ -190,12 +194,12 @@ async def test_a_storage_failure_that_is_admitted_is_logged_once(
     assert sum("missing or out of date" in m for m in messages) == 1
 
 
-async def test_check_sync_reports_unavailable_storage(tmp_path: Path) -> None:
+async def test_check_reports_unavailable_storage(tmp_path: Path) -> None:
     database = await Database.connect(f"sqlite://{tmp_path / 'bare.sqlite3'}")
     policy = RateLimit(1, 60, storage=DatabaseLimits(table="absent"))
     where = RateLimitContext("GET", "/x", "203.0.113.1", None, lambda _: database)
     try:
         with pytest.raises(core.RateLimitUnavailable):
-            await asyncio.to_thread(policy.check_sync, where)
+            await asyncio.to_thread(policy.check, where)
     finally:
         database.close()
