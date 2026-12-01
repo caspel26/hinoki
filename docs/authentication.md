@@ -183,6 +183,8 @@ turns verified claims into a `Caller` (or `None`). Read secrets from a
 
 For `JWTAuth`, Rust verifies the signature and registered claims using the current key snapshot. `now()` and the configured issuer, audience, leeway (0 to 120 seconds; a provider with another value fails when it is built) and expiry policy are read for each verification. A request already verifying with a captured key snapshot finishes with that snapshot; a later verification observes key rotation. Set `cookie = "access_token"` on a `JWTAuth` or `ClaimsJWTAuth` subclass to read the token from a cookie instead of `Authorization: Bearer` (its OpenAPI scheme becomes `apiKey` in `cookie`, and `challenge` defaults to `None`). Rust does not turn token claims into a `Caller` for `JWTAuth`: the application's `resolve_claims` hook still runs for every valid token, and remains responsible for loading or rejecting the identity and deciding its permissions. Sync, async and sync functions returning awaitables follow the normal hook execution path.
 
+Cookie authentication requires a same-origin `Origin` or `Sec-Fetch-Site` signal on unsafe HTTP methods. Unsafe cookie-backed JWT routes run through the Python request pipeline so this check is applied before authentication; safe methods can stay on Kiso's native lane. Custom `BaseAuth` providers that read cookies must set `uses_cookie = True`; composed providers inherit the check when any child declares cookie use. This check is separate from the session CSRF token used by `SessionAuth`.
+
 ## Claims-only tokens on the native lane
 
 `ClaimsJWTAuth` is a `JWTAuth` whose caller comes from the token alone: `sub` (a
@@ -269,6 +271,16 @@ that lacks the permission it is `403`.
 Generated CRUD routes protected by an unmodified `ClaimsJWTAuth` can run on the native lane. Rust only admits requests: a single `Authorization: Bearer <token>` header whose token verifies (signature, expiry, issuer, audience, `sub`) and carries every required permission goes straight to the native action. Every other request, including a missing, malformed, expired, forged or under-privileged one, is handed to the Python pipeline, which answers exactly as it does without the native lane (`401` with the challenge, or `403`). With `owner` and `identity_key = caller_id`, create, update and delete are native too: Rust sets the owner column from `sub`, and update/delete are constrained to rows that `sub` owns. Foreign or missing rows, and MySQL/MariaDB, are answered by the Python pipeline. A subclass that overrides a method, a modified instance, or any other auth class keeps the route on Python. The route's key, issuer, audience, leeway and permission snapshot is rechecked about once per second; reassigning them disarms the native plan until the worker restarts, so a rotation reaches native routes after that interval, not per verification. `hinoki routes --lanes` shows which lane each route uses.
 
 Rust verifies the token on these routes too: a handler route protected by an unmodified `ClaimsJWTAuth` (not generated CRUD) is authenticated by Rust, which admits the caller or answers `401` or `403` itself with the same body and `WWW-Authenticate` challenge as Python, in the same order relative to path/query errors, the rate limit and body validation. Rust defers to Python for anything it cannot decide identically: several `Authorization` headers, a value that is not a plain `Bearer <token>`, or a request Rust already found malformed. A rate limit still runs afterwards in Python, with the admitted caller. Error handlers registered with `app.errors` do not apply to these answers, on either path, because they translate other exceptions. The provider and policy are checked about once per second as for CRUD routes.
+
+## Custom multi-credential providers and external JWKS
+
+When an application accepts several credential types in priority order (for example a `Bearer` session token, an external OIDC JWT, and a cookie), subclass `BaseAuth` (`from hinoki.auth import BaseAuth, Credentials`):
+
+* `credentials.headers` has lowercased header names; read cookies with `core.extract_cookie(credentials.headers.get("cookie", ""), "cookie_name")`.
+* Set `uses_cookie = True` when reading a cookie. Unsafe HTTP methods then require same-origin `Origin` or `Sec-Fetch-Site` evidence. Set `uses_session = True` only when the provider also reads `Credentials.session`, which additionally requires the session CSRF token.
+* Set `challenge = None` to omit `WWW-Authenticate` on `401`.
+* `database_var` is active during `authenticate`, so ORM queries work directly. For external JWKS/HTTP clients with timeouts and TTL caches, manage the client in a worker-owned `Module.lifespan` ([modules](modules.md)) and read it via a module-bound handle or `ContextVar`.
+* Custom `BaseAuth` providers run in Python on both Granian and Kiso (Rust zero-Python auth is limited to unmodified `ClaimsJWTAuth`).
 
 ## Errors and edge cases
 

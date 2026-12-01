@@ -12,7 +12,7 @@ from hinoki.admin.forms import (
     input_text,
     render_field,
 )
-from hinoki.admin.linkfields import link_form_fields, link_lists
+from hinoki.admin.linkfields import link_form_fields, link_lists, lock_unviewable
 from hinoki.admin.lists import list_page
 from hinoki.admin.modeladmin import ModelAdmin
 from hinoki.admin.parts import Badge
@@ -39,9 +39,9 @@ async def option_lists(
             (e for e in site.admin.models.values() if e.model is target), None
         )
         if related is None or not related.can(site.principal, "view"):
-            # No admin for the target, or the caller may not view it: never list
-            # its rows. The field stays a plain id input.
-            updated.append(field)
+            # A hidden target is read-only. Do not leave an id input that lets
+            # a caller change or clear a reference they cannot inspect.
+            updated.append(dataclasses.replace(field, shown_only=True))
             continue
         rows = await related.queryset(site.principal).limit(OPTION_LIMIT + 1)
         if len(rows) > OPTION_LIMIT:
@@ -116,6 +116,7 @@ def status_badge(entry: ModelAdmin[Any], row: Any) -> Badge | None:
 
 async def form_response(site: Site, view: FormView) -> Response:
     entry, slug, row = view.entry, view.slug, view.row
+    view.fields = lock_unviewable(site, entry, view.fields)
     fields, options = await option_lists(site, view.fields)
     fields, link_options = await link_lists(site, entry, fields, view.values)
     options.update(link_options)
@@ -255,12 +256,15 @@ async def check_references(
     for field in fields:
         target = field.references
         value = values.get(field.name)
-        if target is None or value is None or field.shown_only:
+        if target is None or field.shown_only:
+            continue
+        if value is None:
             continue
         related = next(
             (e for e in site.admin.models.values() if e.model is target), None
         )
         if related is None:
+            errors[field.name] = "That choice is not available."
             continue
         query = related.queryset(site.principal).filter(
             **{target.__primary_key__: value}
