@@ -228,19 +228,19 @@ def test_pagination_number_and_token_edge_cases() -> None:
 async def test_storage_contract_and_memory_errors() -> None:
     base = FileStorage()
     for coro in (
-        base.save(b"x"),
-        base.read("k"),
-        base.exists("k"),
-        base.delete("k"),
+        base.asave(b"x"),
+        base.aread("k"),
+        base.aexists("k"),
+        base.adelete("k"),
         base.open_response("k"),
     ):
         with pytest.raises(NotImplementedError):
             await coro
     for fn in (
-        lambda: base.save_sync(b"x"),
-        lambda: base.read_sync("k"),
-        lambda: base.exists_sync("k"),
-        lambda: base.delete_sync("k"),
+        lambda: base.save(b"x"),
+        lambda: base.read("k"),
+        lambda: base.exists("k"),
+        lambda: base.delete("k"),
     ):
         with pytest.raises(NotImplementedError):
             fn()
@@ -255,9 +255,9 @@ async def test_storage_contract_and_memory_errors() -> None:
 
     mem = MemoryFileStorage(max_file_bytes=10)
     for fn in (
-        lambda: mem.read_sync("../bad"),
-        lambda: mem.exists_sync("../bad"),
-        lambda: mem.delete_sync("../bad"),
+        lambda: mem.read("../bad"),
+        lambda: mem.exists("../bad"),
+        lambda: mem.delete("../bad"),
         lambda: mem._metadata("../bad"),
     ):
         with pytest.raises(InvalidStorageKey):
@@ -273,7 +273,7 @@ async def test_local_storage_error_paths(
     with pytest.raises(StorageUnavailable, match="not started"):
         local._root()
     with pytest.raises(StorageUnavailable, match="not started"):
-        await local.read("abc")
+        await local.aread("abc")
 
     seed_dir = tmp_path / "over_quota"
     seed_dir.mkdir()
@@ -292,7 +292,7 @@ async def test_local_storage_error_paths(
     good = LocalFileStorage(good_dir, max_file_bytes=4, workers=1, max_pending=0)
     await good.start()
     try:
-        assert good.delete_sync("missing_key") is False
+        assert good.delete("missing_key") is False
         with pytest.raises(StoredFileNotFound):
             await good.open_response("missing_key")
         (good_dir / "bigfile").write_bytes(b"123456")
@@ -312,7 +312,7 @@ async def test_local_storage_error_paths(
             lambda _self: (_ for _ in ()).throw(OSError("disk")),
         )
         with pytest.raises(StorageUnavailable):
-            good.delete_sync("bigfile")
+            good.delete("bigfile")
 
         monkeypatch.setattr(
             "os.replace",

@@ -30,15 +30,15 @@ from hinoki.testing import ASGIClient
 
 @http.post("/store")
 async def store(file: UploadedFile, storage: FileStorage) -> dict[str, object]:
-    saved = await storage.save(file)
-    assert await storage.read(saved.key) == file.content
+    saved = await storage.asave(file)
+    assert await storage.aread(saved.key) == file.content
     return {"key": saved.key, "size": saved.size, "sha256": saved.sha256}
 
 
 @http.post("/store-sync")
 def store_sync(file: UploadedFile, storage: FileStorage) -> dict[str, object]:
-    saved = storage.save_sync(file)
-    assert storage.read_sync(saved.key) == file.content
+    saved = storage.save(file)
+    assert storage.read(saved.key) == file.content
     return {"key": saved.key, "size": saved.size}
 
 
@@ -50,29 +50,29 @@ async def download_document(key: str, storage: FileStorage) -> Response:
 async def test_memory_storage_limits_and_idempotent_delete() -> None:
     storage = MemoryFileStorage(max_file_bytes=4, max_total_bytes=4)
     uploaded = UploadedFile("document", "../report.txt", "text/plain", b"data")
-    saved = await storage.save(uploaded)
+    saved = await storage.asave(uploaded)
     assert saved.filename == "../report.txt"
     assert saved.content_type == "text/plain"
-    assert await storage.read(saved.key) == b"data"
-    assert await storage.exists(saved.key)
+    assert await storage.aread(saved.key) == b"data"
+    assert await storage.aexists(saved.key)
     with pytest.raises(StorageQuotaExceeded):
-        await storage.save(b"x")
-    assert await storage.delete(saved.key)
-    assert not await storage.delete(saved.key)
-    assert not await storage.exists(saved.key)
-    empty = await storage.save(b"")
+        await storage.asave(b"x")
+    assert await storage.adelete(saved.key)
+    assert not await storage.adelete(saved.key)
+    assert not await storage.aexists(saved.key)
+    empty = await storage.asave(b"")
     assert empty.size == 0
 
 
 def test_memory_storage_rejects_oversize_and_unsafe_keys() -> None:
     storage = MemoryFileStorage(max_file_bytes=2, max_total_bytes=8)
     with pytest.raises(FileTooLarge):
-        storage.save_sync(b"too long")
+        storage.save(b"too long")
     for key in ("../secret", "/etc/passwd", "a/../b", "nul\x00key"):
         with pytest.raises(InvalidStorageKey):
-            storage.read_sync(key)
+            storage.read(key)
     with pytest.raises(StoredFileNotFound):
-        storage.read_sync("ab/cd/" + "0" * 32)
+        storage.read("ab/cd/" + "0" * 32)
 
 
 async def test_local_storage_runs_through_module_and_supports_sync_handlers(
@@ -100,15 +100,15 @@ async def test_local_storage_creates_atomic_files_and_returns_file_response(
     try:
         first, second = await asyncio_gather_saves(backend)
         assert first.key != second.key
-        assert await backend.read(first.key) == b"one"
-        assert await backend.read(second.key) == b"two"
+        assert await backend.aread(first.key) == b"one"
+        assert await backend.aread(second.key) == b"two"
         answer = await backend.open_response(first.key, filename="download.txt")
         assert answer.headers[0] == (
             b"content-disposition",
             b'attachment; filename="download.txt"',
         )
-        assert await backend.delete(first.key)
-        assert not await backend.exists(first.key)
+        assert await backend.adelete(first.key)
+        assert not await backend.aexists(first.key)
     finally:
         await backend.close()
 
@@ -172,10 +172,10 @@ def test_local_read_checks_size_before_returning_data(tmp_path: Path) -> None:
         backend = LocalFileStorage(tmp_path / "bounded", max_file_bytes=4)
         await backend.start()
         try:
-            stored = await backend.save(b"ok")
+            stored = await backend.asave(b"ok")
             backend._path(stored.key).write_bytes(b"too large")
             with pytest.raises(FileTooLarge):
-                await backend.read(stored.key)
+                await backend.aread(stored.key)
         finally:
             await backend.close()
 
@@ -194,10 +194,10 @@ async def test_failed_write_releases_reserved_quota(
     monkeypatch.setattr("hinoki.storage._atomic_write", fail_write)
     try:
         with pytest.raises(StorageUnavailable):
-            await backend.save(b"1234")
+            await backend.asave(b"1234")
         assert backend._reserved_bytes == 0
         monkeypatch.undo()
-        assert (await backend.save(b"1234")).size == 4
+        assert (await backend.asave(b"1234")).size == 4
     finally:
         await backend.close()
 
@@ -221,9 +221,9 @@ async def test_quota_lock_is_released_during_disk_write(
 
     async def contend() -> StoredFile:
         contender_started.set()
-        return await backend.save(b"x")
+        return await backend.asave(b"x")
 
-    first = asyncio.create_task(backend.save(b"1234"))
+    first = asyncio.create_task(backend.asave(b"1234"))
     try:
         assert await asyncio.to_thread(entered.wait, 1)
         second = asyncio.create_task(contend())
@@ -252,7 +252,7 @@ async def test_close_waits_for_inflight_local_write(
         _atomic_write(path, content, root)
 
     monkeypatch.setattr("hinoki.storage._atomic_write", blocked_write)
-    write = asyncio.create_task(backend.save(b"payload"))
+    write = asyncio.create_task(backend.asave(b"payload"))
     try:
         assert await asyncio.to_thread(entered.wait, 1)
         closing = asyncio.create_task(backend.close())
@@ -274,7 +274,7 @@ async def test_close_waits_for_inflight_local_write(
 async def asyncio_gather_saves(
     backend: LocalFileStorage,
 ) -> tuple[StoredFile, StoredFile]:
-    first, second = await asyncio.gather(backend.save(b"one"), backend.save(b"two"))
+    first, second = await asyncio.gather(backend.asave(b"one"), backend.asave(b"two"))
     return first, second
 
 
@@ -282,9 +282,9 @@ async def test_local_quota_and_startup_failure(tmp_path: Path) -> None:
     backend = LocalFileStorage(tmp_path / "quota", max_total_bytes=2)
     await backend.start()
     try:
-        await backend.save(b"12")
+        await backend.asave(b"12")
         with pytest.raises(StorageQuotaExceeded):
-            await backend.save(b"3")
+            await backend.asave(b"3")
     finally:
         await backend.close()
 
@@ -320,7 +320,7 @@ async def test_inline_is_kept_only_for_passive_media_types(
             "notes.txt": ("text/plain", "inline"),
         }
         for name, (media, expected) in cases.items():
-            saved = await backend.save(b"<script>1</script>", content_type=media)
+            saved = await backend.asave(b"<script>1</script>", content_type=media)
             answer = await backend.open_response(
                 saved.key, filename=name, disposition="inline"
             )
@@ -347,7 +347,7 @@ async def test_open_response_resolves_name_and_type_alike(
     if isinstance(backend, LocalFileStorage):
         await backend.start()
     try:
-        saved = await backend.save(b"data")
+        saved = await backend.asave(b"data")
         anonymous = await backend.open_response(saved.key)
         # No stored name: the storage key is never offered as the file name.
         assert (b"content-disposition", b"attachment") in anonymous.headers

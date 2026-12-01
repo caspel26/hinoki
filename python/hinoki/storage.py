@@ -85,7 +85,7 @@ class StoredFile:
 class FileStorage(Resource):
     """Backend contract for storing opaque file keys and bounded byte values."""
 
-    async def save(
+    async def asave(
         self,
         file: UploadedFile | bytes,
         *,
@@ -95,7 +95,7 @@ class FileStorage(Resource):
     ) -> StoredFile:
         raise NotImplementedError
 
-    def save_sync(
+    def save(
         self,
         file: UploadedFile | bytes,
         *,
@@ -105,22 +105,22 @@ class FileStorage(Resource):
     ) -> StoredFile:
         raise NotImplementedError
 
-    async def read(self, key: str, *, max_bytes: int | None = None) -> bytes:
+    async def aread(self, key: str, *, max_bytes: int | None = None) -> bytes:
         raise NotImplementedError
 
-    def read_sync(self, key: str, *, max_bytes: int | None = None) -> bytes:
+    def read(self, key: str, *, max_bytes: int | None = None) -> bytes:
         raise NotImplementedError
 
-    async def exists(self, key: str) -> bool:
+    async def aexists(self, key: str) -> bool:
         raise NotImplementedError
 
-    def exists_sync(self, key: str) -> bool:
+    def exists(self, key: str) -> bool:
         raise NotImplementedError
 
-    async def delete(self, key: str) -> bool:
+    async def adelete(self, key: str) -> bool:
         raise NotImplementedError
 
-    def delete_sync(self, key: str) -> bool:
+    def delete(self, key: str) -> bool:
         raise NotImplementedError
 
     async def open_response(
@@ -203,7 +203,7 @@ class MemoryFileStorage(FileStorage):
         self.max_total_bytes = max_total_bytes
         self._native = core.NativeMemoryStorage(max_file_bytes, max_total_bytes)
 
-    def save_sync(
+    def save(
         self,
         file: UploadedFile | bytes,
         *,
@@ -222,7 +222,7 @@ class MemoryFileStorage(FileStorage):
             raise  # unreachable
         return StoredFile(key, size, resolved_media, digest, stored_name)
 
-    async def save(
+    async def asave(
         self,
         file: UploadedFile | bytes,
         *,
@@ -230,14 +230,14 @@ class MemoryFileStorage(FileStorage):
         filename: str | None = None,
         max_bytes: int | None = None,
     ) -> StoredFile:
-        return self.save_sync(
+        return self.save(
             file,
             content_type=content_type,
             filename=filename,
             max_bytes=max_bytes,
         )
 
-    def read_sync(self, key: str, *, max_bytes: int | None = None) -> bytes:
+    def read(self, key: str, *, max_bytes: int | None = None) -> bytes:
         limit = _max_size(max_bytes, self.max_file_bytes)
         try:
             return self._native.read(key, limit)
@@ -245,28 +245,28 @@ class MemoryFileStorage(FileStorage):
             _raise_storage_error(exc)
             raise  # unreachable
 
-    async def read(self, key: str, *, max_bytes: int | None = None) -> bytes:
-        return self.read_sync(key, max_bytes=max_bytes)
+    async def aread(self, key: str, *, max_bytes: int | None = None) -> bytes:
+        return self.read(key, max_bytes=max_bytes)
 
-    def exists_sync(self, key: str) -> bool:
+    def exists(self, key: str) -> bool:
         try:
             return self._native.exists(key)
         except ValueError as exc:
             _raise_storage_error(exc)
             raise  # unreachable
 
-    async def exists(self, key: str) -> bool:
-        return self.exists_sync(key)
+    async def aexists(self, key: str) -> bool:
+        return self.exists(key)
 
-    def delete_sync(self, key: str) -> bool:
+    def delete(self, key: str) -> bool:
         try:
             return self._native.delete(key)
         except ValueError as exc:
             _raise_storage_error(exc)
             raise  # unreachable
 
-    async def delete(self, key: str) -> bool:
-        return self.delete_sync(key)
+    async def adelete(self, key: str) -> bool:
+        return self.delete(key)
 
     async def open_response(
         self,
@@ -280,7 +280,7 @@ class MemoryFileStorage(FileStorage):
         shown = filename or stored.filename
         media = _response_media(content_type, stored.content_type, shown)
         return Response(
-            body=self.read_sync(key),
+            body=self.read(key),
             content_type=media,
             headers=_download_headers(disposition, shown, media),
         )
@@ -422,7 +422,7 @@ class LocalFileStorage(FileStorage):
             if not deferred_release:
                 slots.release()
 
-    async def save(
+    async def asave(
         self,
         file: UploadedFile | bytes,
         *,
@@ -432,7 +432,7 @@ class LocalFileStorage(FileStorage):
     ) -> StoredFile:
         return await self._run(
             functools.partial(
-                self.save_sync,
+                self.save,
                 file,
                 content_type=content_type,
                 filename=filename,
@@ -440,7 +440,7 @@ class LocalFileStorage(FileStorage):
             )
         )
 
-    def save_sync(
+    def save(
         self,
         file: UploadedFile | bytes,
         *,
@@ -458,27 +458,25 @@ class LocalFileStorage(FileStorage):
             key, len(content), media, hashlib.sha256(content).hexdigest(), name
         )
 
-    async def read(self, key: str, *, max_bytes: int | None = None) -> bytes:
-        return await self._run(
-            functools.partial(self.read_sync, key, max_bytes=max_bytes)
-        )
+    async def aread(self, key: str, *, max_bytes: int | None = None) -> bytes:
+        return await self._run(functools.partial(self.read, key, max_bytes=max_bytes))
 
-    def read_sync(self, key: str, *, max_bytes: int | None = None) -> bytes:
+    def read(self, key: str, *, max_bytes: int | None = None) -> bytes:
         path = self._path(key)
         return _read_file(path, _max_size(max_bytes, self.max_file_bytes))
 
-    async def exists(self, key: str) -> bool:
-        exists = await self._run(functools.partial(self.exists_sync, key))
+    async def aexists(self, key: str) -> bool:
+        exists = await self._run(functools.partial(self.exists, key))
         return bool(exists)
 
-    def exists_sync(self, key: str) -> bool:
+    def exists(self, key: str) -> bool:
         return self._path(key).is_file()
 
-    async def delete(self, key: str) -> bool:
-        deleted = await self._run(functools.partial(self.delete_sync, key))
+    async def adelete(self, key: str) -> bool:
+        deleted = await self._run(functools.partial(self.delete, key))
         return bool(deleted)
 
-    def delete_sync(self, key: str) -> bool:
+    def delete(self, key: str) -> bool:
         path = self._path(key)
         try:
             size = path.stat().st_size
