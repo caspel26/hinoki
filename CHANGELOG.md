@@ -452,6 +452,7 @@ The command line, the migration state files, the JSON log format, the MCP server
 - **Manifests and scaffolds:** names and paths with characters above the Basic Multilingual Plane (for example emoji) are written as valid TOML; they used to be written as surrogate-pair escapes, which TOML rejects (`python/hinoki/projectcli.py`, `python/hinoki/scaffold.py`).
 - **`hinoki check`:** it imports the manifest's models before running the rules and warns when it ran no rules (`python/hinoki/checkcli.py`, #391, #393).
 - **Migrations:** a plan error no longer suggests running `migrations plan` (#392).
+- **Admin login window:** IPv4-mapped IPv6 clients count in their IPv4 login window (`python/hinoki/admin/`).
 - **Model validation:** text length errors count characters, not items (`python/hinoki/orm/model.py`, #396).
 - **WSGI:** a plain WSGI callable reads its settings from the environment (`python/hinoki/runtime/wsgiworker.py`, #400).
 - **Admin secret error:** the error for an app with no admin secret names the real environment variable (for example `BLOG_ADMIN__SECRET`, from the settings class prefix) instead of a placeholder (`python/hinoki/admin/core.py`, `python/hinoki/app.py`).
