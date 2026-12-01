@@ -129,10 +129,29 @@ fn duration_micros(obj: &Bound<'_, PyAny>) -> PyResult<i64> {
         .map_err(|_| PyValueError::new_err("timedelta out of range for a 64-bit column"))
 }
 
+#[pyclass(name = "JsonParam", module = "hinoki.core", frozen)]
+pub struct JsonParam {
+    inner: serde_json::Value,
+}
+
+#[pymethods]
+impl JsonParam {
+    #[new]
+    fn new(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let text = crate::request::encode_json(py, value, None, false, None, false)?;
+        let inner = serde_json::from_slice(text.as_bytes())
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(Self { inner })
+    }
+}
+
 pub(crate) fn to_value(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     let py = obj.py();
     if obj.is_none() {
         return Ok(Value::Null);
+    }
+    if let Ok(json) = obj.extract::<PyRef<'_, JsonParam>>() {
+        return Ok(Value::Json(json.inner.clone()));
     }
     if obj.is_instance_of::<PyBool>() {
         return Ok(Value::Bool(obj.extract()?));
