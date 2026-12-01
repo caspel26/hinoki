@@ -73,6 +73,30 @@ class Payment(Model):
 The rule becomes the migration's `REFERENCES … ON DELETE` clause and the
 database enforces it.
 
+### Python-side `on_delete` for adopted schemas
+
+A schema created by another framework (a Django PostgreSQL database, for example) often holds foreign keys with no `ON DELETE` rule, so the database refuses to delete a parent that still has children. `foreign_key(..., enforce="python")` keeps the rule in Python instead:
+
+```python
+# notes/apps/billing/models.py (continued)
+class Device(Model, table="devices"):
+    id: int = pk()
+    user_id: int = foreign_key(User, on_delete=OnDelete.CASCADE, enforce="python")
+    note_id: int | None = foreign_key(Note, on_delete=OnDelete.SET_NULL, enforce="python")
+
+
+async def remove_user(user_id: int) -> None:
+    async with db.atomic():
+        await User.filter(id=user_id).adelete()  # deletes its devices first
+```
+
+* `QuerySet.adelete()`, `ahard_delete()` and their sync forms on the referenced model collect the affected rows first, then run, children before parents: `CASCADE` deletes the children (and theirs, up to `MAX_CASCADE_DEPTH = 8` levels), `SET_NULL` nulls the column, and `RESTRICT` or `NO_ACTION` raises `ProtectedError` (a `ModelError`) before anything is written.
+* The delete must run in a transaction (`async with db.atomic()` or an atomic route); without one it raises `DatabaseError`. The cascade runs in a savepoint, so a failure part-way leaves no partial change.
+* One delete may touch at most `MAX_CASCADE_ROWS = 10_000` rows; more raises `CascadeTooLarge` and deletes nothing. `ProtectedError` is not translated to an HTTP status by default: handle it with `@app.error_handler(ProtectedError)` to answer `409`.
+* A migration declares a python-enforced key as `NO ACTION`. The default, `enforce="database"`, is unchanged.
+* Soft-deleted models (`@soft_delete`) cannot take part in a python-enforced key: `RegistrationError`. Generated CRUD `delete` for a referenced model runs on the Python lane, not the native one.
+* Rows inserted by another transaction after the rows were collected are still caught by the database's own constraint at commit.
+
 ## Load related rows
 
 ```python
