@@ -113,6 +113,7 @@ visible in review and in `hinoki check` instead of in a central `except_` list:
 ```python
 from hinoki import Public, http
 
+
 @http.get("/idp/info", access=Public("IdP discovery is read before sign-in"))
 async def idp_info() -> dict[str, str]: ...
 ```
