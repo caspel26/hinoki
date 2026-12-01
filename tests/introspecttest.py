@@ -24,7 +24,6 @@ from hinoki.orm.introspect import (
     RawSchema,
     RawTable,
     build_live,
-    column_type,
 )
 from hinoki.orm.migrations import state_of
 from hinoki.orm.modelsource import render_models
