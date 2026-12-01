@@ -320,6 +320,10 @@ class Posts(API):
     async def listing(self) -> list[PostOut]: ...
 ```
 
+#### 📦 Wheel and sdist smoke tests
+
+- The release workflow installs the built wheel in clean Python 3.12, 3.13 and 3.14 environments and builds and installs the source distribution outside the checkout; the smoke script exercises a JSON body round trip. The lockfile moves `curve25519-dalek` to 5.1.0.
+
 #### ⚡ Fewer allocations per native-lane response, and a one-pass response check
 > `crates/kiso/src/headers.rs`, `crates/bindings/src/server/core.rs`, `crates/bindings/src/server/routes.rs`, `crates/bindings/src/server/prepared.rs`, `crates/bindings/src/request/pyapi.rs`, `crates/bindings/src/request/json.rs`, `python/hinoki/runtime/pipeline.py`, `python/hinoki/runtime/nativelane.py`
 
