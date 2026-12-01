@@ -30,7 +30,7 @@ from hinoki.schema.hooks import (
 )
 from hinoki.schema.normalize import apply_normalization_queue
 from hinoki.schema.validate import typed_entries
-from hinoki.schemaconfig import SchemaExtra
+from hinoki.schemaconfig import Coerce, SchemaExtra
 from hinoki.schemafast import is_stock_validation
 
 if TYPE_CHECKING:
@@ -272,8 +272,18 @@ def compile_native(root: type[Schema]) -> core.CompiledSchema:
             )
         )
     computed = [spec.guide_spec(root) for spec in root.__computed_specs__.values()]
+    lax = [
+        at for at, cls in enumerate(queue) if cls.__schema_config__.coerce is Coerce.LAX
+    ]
     return core.compile_schemas(
-        definitions, 0, uuid.UUID, dt.datetime.fromisoformat, UNSET, direct, computed
+        definitions,
+        0,
+        uuid.UUID,
+        dt.datetime.fromisoformat,
+        UNSET,
+        direct,
+        computed,
+        lax,
     )
 
 
