@@ -69,7 +69,7 @@ class Settings(AppSettings):
     wire: WireSettings = WireSettings(cookie_format=CookieFormat.DJANGO)
 ```
 
-(or `APP_WIRE__COOKIE_FORMAT=django` in the environment, with the prefix your settings class declares.) In this form the attributes are sorted by name (`Domain`, `expires`, `HttpOnly`, `Max-Age`, `Path`, `SameSite`, `Secure`), an empty value is written `""`, and a `max_age` without `expires` also writes `expires` computed from the clock when the response is sent. A deletion reads `bff_token=""; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/`. The setting applies to every cookie set with these methods, on Kiso and on ASGI servers alike; it does not change cookies written by sessions or the admin.
+(or `APP_WIRE__COOKIE_FORMAT=django` in the environment, with the prefix your settings class declares.) In this form the attributes are sorted by name (`Domain`, `expires`, `HttpOnly`, `Max-Age`, `Path`, `SameSite`, `Secure`), an empty value is written `""`, and a `max_age` without `expires` also writes `expires` computed from the clock when the response is sent. A deletion reads `bff_token=""; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/`. The setting applies to every cookie set with these methods, on Kiso and on ASGI servers alike; it does not change cookies written by sessions or the admin. The other `wire` settings change the bytes of JSON answers ([JSON bytes](codecs.md#match-another-stacks-json-bytes)).
 
 ## Read the request's cookies
 

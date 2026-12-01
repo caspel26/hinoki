@@ -17,7 +17,7 @@ A **parser** turns a request body into Python data; a **renderer** turns a handl
 | `MultiPartParser` | `multipart/form-data` parsing and byte/part limits | Builds `UploadedFile` and form objects; `max_parts`, `max_part_bytes` (each part, including text fields) |
 | `TextParser` | — | Decodes UTF-8 in Python; `media_type` |
 | `BytesParser` | — | Hands `request.data` the raw `bytes` of an `application/octet-stream` body |
-| `JSONRenderer` | Encodes `dict`, `list`, `Schema`, UUID, datetime and `dump()` objects | `prepare(value, request)` and `default` callbacks run in Python; `indent`, `sort_keys`, `media_type` |
+| `JSONRenderer` | Encodes `dict`, `list`, `Schema`, UUID, datetime and `dump()` objects | `prepare(value, request)` and `default` callbacks run in Python; `indent`, `sort_keys`, `media_type`, and the [byte-form options](#match-another-stacks-json-bytes) |
 | `HTMLRenderer`, `TextRenderer` | — | Type-check and UTF-8 encode strings in Python; `media_type` |
 | `XMLRenderer` | Encodes what `JSONRenderer` encodes (`dict`, `list`, `Schema`, UUID, datetime, `dump()` objects) as UTF-8 XML, with the GIL held; ASCII element names, U+FFFD for characters XML 1.0 forbids, depth limit 200 | `root`, `item` |
 
@@ -106,6 +106,35 @@ JSONRenderer(default=str)  # values outside a Schema the hook sees first
 ```
 
 `default` is a Python callback for a value the encoder does not know and must return something that is JSON (returning the same object is an error). It does not override what the encoder always handles (UUID, datetime, `Schema`, anything with `dump()`). Without `default`, `date`, `time`, `timedelta`, `Decimal`, `bytes`, sets, IP addresses, paths, `Secret` and enum members are written in their wire form anywhere, including at the top level; with `default`, such a value outside a `Schema` instance is passed to the hook first, and inside a `Schema` the wire form always applies. A `Secret` is the exception: it is always written as `"**********"` and never passed to `default`. With `sort_keys=True` object keys are ordered by their encoded text (quotes and escapes included), which is deterministic but not always `json.dumps` order for unusual keys, and integer keys sort as text. The public renderer accepts `indent` from 0 to 16, or `None` for compact output.
+
+## Match another stack's JSON bytes
+
+Every answer is compact JSON with microsecond datetimes ending `+00:00`, sent as `application/json`. Clients that compare bytes with what a Django or django-ninja backend wrote need other forms. The `wire` settings change them for every route that names no `renderers` of its own, and for error bodies; each one defaults to today's bytes:
+
+```python
+from hinoki.settings import AppSettings, WireSettings
+
+
+class Settings(AppSettings):
+    wire: WireSettings = WireSettings(
+        datetime_utc="Z",  # "+00:00" (default): a zero offset is written Z
+        datetime_precision="ms",  # "us" (default): a fraction is cut to 3 digits
+        json_separators="spaced",  # "compact" (default): ", " and ": " as json.dumps
+        ensure_ascii=True,  # False (default): non-ASCII text becomes \uXXXX
+        json_charset=True,  # False (default): application/json; charset=utf-8
+    )
+```
+
+With these settings `{"at": datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC), "name": "café"}` is written `{"at": "2026-01-02T03:04:05.678Z", "name": "caf\u00e9"}` with `Content-Type: application/json; charset=utf-8`. They are `WIRE__DATETIME_UTC`, `WIRE__DATETIME_PRECISION`, `WIRE__JSON_SEPARATORS`, `WIRE__ENSURE_ASCII` and `WIRE__JSON_CHARSET` in the environment; an unknown value is refused when the settings load.
+
+* `datetime_utc="Z"` changes only an offset of zero; other offsets keep their text (`+02:00`) and naive datetimes have none. `datetime_precision="ms"` truncates, it does not round, and writes three digits whenever the value has a fraction (`.000123` becomes `.000`), as Django's `DjangoJSONEncoder` does; it applies to datetimes and to `time` values. A datetime without a fraction is unchanged.
+* `json_separators="spaced"` writes `, ` between items and `: ` after keys. With `indent` the items stay on their own lines, as in `json.dumps`.
+* `ensure_ascii=True` escapes every non-ASCII character, as `json.dumps` does by default.
+* `json_charset=True` changes only the `Content-Type` header of JSON answers. Content negotiation, the OpenAPI document and `204` answers (which have no content type) are unchanged.
+* The same options are keywords of `JSONRenderer` (`JSONRenderer(datetime_utc="Z", json_charset=True)`), for one route or for `Hinoki(renderers=[...])`; a route or an application that lists its own renderers keeps them as given. `core.encode_json(value, wire=core.JsonWire(spaced=True, utc_z=True, millis=True))` writes the same forms for a value outside a route.
+* A schema class that overrides `dump()` writes the text its own `dump()` returns, so a datetime inside it keeps the default form. Server-sent events, `/openapi.json`, the `startup_url` probe, the MCP endpoint and the key order of every object are unchanged.
+
+A route that uses these options leaves the native generated-CRUD lane and the row-wire encoder, which write the default form only: `hinoki routes --lanes` shows the reason `wire_options`. The answer is the same; the Python lane writes it. Leaving the settings at their defaults changes nothing, byte for byte and lane for lane.
 
 ## Inherit and override
 
