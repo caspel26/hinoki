@@ -13,6 +13,11 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ### 💥 Breaking Changes
 
+#### 🔐 `PasswordHasher` sync/async pair renamed, no aliases
+> `python/hinoki/crypto.py`, `python/hinoki/admin/users/`, `docs/authentication.md`, `docs/admin.md`, `docs/sync-async.md`, `docs/modules.md`, `examples/blog/`
+
+The sync and async forms now read as a pair: `hash_sync` -> `hash`, `verify_sync` -> `verify`, and the awaitable `hash` -> `ahash`, `verify` -> `averify`. The old names are gone, so `hasher.hash(...)` is now blocking: change `await hasher.hash(x)` to `await hasher.ahash(x)` and `hasher.hash_sync(x)` to `hasher.hash(x)` (same for `verify`). A custom hasher passed to `AdminAccounts(hasher=...)` must implement `hash`, `ahash` and `averify` (and optionally `needs_rehash`).
+
 #### 🧹 Slim top-level `hinoki` public surface and lazy exports ([ADR 0009](docs/adr/0009-public-api-surface.md))
 > `python/hinoki/__init__.py`, `python/hinoki/http/__init__.py`, `python/hinoki/schema/__init__.py`, `python/hinoki/auth.py`, `python/hinoki/runtime/__init__.py`, `docs/`, `examples/`, `tests/`
 

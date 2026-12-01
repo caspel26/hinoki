@@ -87,7 +87,7 @@ class HashPassword(Command):
         parser.add_argument("password")
 
     async def handle(self, context: CommandContext, args: Namespace) -> None:
-        print(await context.get(PasswordHasher).hash(args.password))
+        print(await context.get(PasswordHasher).ahash(args.password))
 ```
 
 With `commands=[HashPassword]` on the application (or declared in `hinoki.toml` via `[project] commands = ["notes.commands:commands"]` or per-app `[[apps]] commands = "notes.app.commands:commands"`, which `Hinoki()` loads automatically when `commands` is omitted, or via `hinoki.project.manifest_commands()`), `hinoki manage hash-password s3cret`

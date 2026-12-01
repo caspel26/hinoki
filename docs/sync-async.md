@@ -57,7 +57,7 @@ A name with the `a` prefix awaits the database (`aget`, `acreate`, `acount`); th
 | Transactions | `atomic=True` | same | The runtime owns it |
 | Atomic blocks | `async with db.atomic():`, `@db.atomic` on `async def` | `with db.atomic():`, `@db.atomic` on `def` | Sync forms raise `RuntimeError` on the loop ([transactions](transactions.md#atomic-blocks-and-functions-in-application-code)) |
 | `Schema`, `Request`, `Response`, parsers, renderers | plain code | same | No I/O |
-| Password hashing | `await hasher.hash/verify` | `hash_sync`, `verify_sync` | Async calls use their own bounded pool |
+| Password hashing | `await hasher.ahash/averify` | `hash`, `verify` | Async calls use their own bounded pool |
 | Error handlers (`app.error_handler`) | `async def` | `def` | Run on the loop: no blocking calls |
 | Module lifespans | async context manager | none | Resources belong to the worker's loop |
 | Startup and shutdown hooks | `async def hook(ctx)` | `def hook(ctx)` | `Hinoki(on_startup=..., on_shutdown=...)`; sync runs on the executor |
