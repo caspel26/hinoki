@@ -4,6 +4,9 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **Request and response contract fixes.** Composed cookie auth finds providers stored in mappings. Derived `FilterSet` classes keep inherited parameter names, CRUD validates detail schemas at registration, and `Page[T]` validation rejects offset pages. Error formatters fall back on invalid responses, keep the router's `Allow` on 405s, and use the worker's startup configuration for Kiso early responses.
+> `python/hinoki/auth.py`, `python/hinoki/filters.py`, `python/hinoki/resources.py`, `python/hinoki/runtime/`, `crates/kiso/`
+
 - **Quickstart and CRUD navigation**: show the first `/health` request and expected response in the README quickstart, and link the CRUD guide directly to its API reference.
 > `README.md`, `docs/crud.md`
 
