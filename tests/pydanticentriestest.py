@@ -82,7 +82,12 @@ CASES: list[tuple[dict[str, object], str, str, dict[str, object] | None]] = [
         "Input should be less than or equal to 9",
         {"le": 9},
     ),
-    ({"count": 1, "gt_lt": 0}, "greater_than", "Input should be greater than 0", {"gt": 0}),
+    (
+        {"count": 1, "gt_lt": 0},
+        "greater_than",
+        "Input should be greater than 0",
+        {"gt": 0},
+    ),
     ({"count": 1, "gt_lt": 5}, "less_than", "Input should be less than 5", {"lt": 5}),
     (
         {"count": 1, "label": "a"},

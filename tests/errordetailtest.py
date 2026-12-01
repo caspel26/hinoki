@@ -199,8 +199,7 @@ async def test_scalar_path_and_query_params_include_loc_expected_and_got() -> No
             "type": "int_parsing",
             "loc": ["path", "item_id"],
             "msg": (
-                "Input should be a valid integer, "
-                "unable to parse string as an integer"
+                "Input should be a valid integer, unable to parse string as an integer"
             ),
         }
     ]
