@@ -43,6 +43,7 @@ from hinoki.fields import Secret
 from hinoki.fieldtypes import FieldType
 from hinoki.modules import Module, ModuleContext
 from hinoki.schema import Schema
+from hinoki.schema.base import schema_computed_fields, schema_fields
 from hinoki.settings import EmailBackend, EmailSettings
 
 CONSOLE_SEPARATOR = "-" * 72
@@ -1064,8 +1065,8 @@ def schema_shape(
             TemplateReason.UNSUPPORTED_FIELD,
             variable=where or context.__name__,
         )
-    types = {name: spec.ftype for name, spec in context.fields().items()}
-    for name, computed in context.computed_fields().items():
+    types = {name: spec.ftype for name, spec in schema_fields(context).items()}
+    for name, computed in schema_computed_fields(context).items():
         types[name] = computed.field_type(context)
     prefix = f"{where}." if where else ""
     return {
@@ -1082,7 +1083,7 @@ def schema_children(
     mask would be sent as if it were the value."""
     prefix = f"{where}." if where else ""
     found: list[tuple[object, str]] = []
-    for name in type(value).computed_fields():
+    for name in schema_computed_fields(type(value)):
         got = getattr(value, name)
         if isinstance(got, Secret):
             raise template_failure(
@@ -1090,7 +1091,7 @@ def schema_children(
             )
         found.append((got, f"{prefix}{name}"))
     found.extend(
-        (getattr(value, name), f"{prefix}{name}") for name in type(value).fields()
+        (getattr(value, name), f"{prefix}{name}") for name in schema_fields(type(value))
     )
     return found
 

@@ -416,6 +416,9 @@ def decode_json(raw: bytes) -> Any: ...
 
 class JsonDecodeError(ValueError): ...
 
+class JsonParam:
+    def __init__(self, value: object) -> None: ...
+
 def encode_json(
     value: Any,
     indent: int | None = None,
