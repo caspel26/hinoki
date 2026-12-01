@@ -176,6 +176,7 @@ Set `commit = True` on the class to always commit. Rules:
 - Without an open transaction (a route without `atomic=True`), the flag does nothing.
 - An error raised by `authenticate()` happens before the transaction; the flag is irrelevant.
 - The flag is read from the exception the handler raises. An `APIError(commit=True)` returned by an `app.error_handler` does not commit, because the translation happens after the rollback.
+- If a database statement fails inside the transaction and you catch the error without an inner `db.atomic()` savepoint, raising `APIError(commit=True)` turns into a `500` because PostgreSQL marks the transaction as aborted until rollback. Wrap fallible statements in an inner `db.atomic()` savepoint if you want earlier writes to commit.
 - If the commit itself fails (for example a deferred foreign key), the database error replaces the `APIError`.
 - Generated CRUD never sees the flag: hooks that raise run on the Python path, and the native CRUD transaction raises nothing.
 
