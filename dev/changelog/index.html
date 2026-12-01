@@ -654,6 +654,10 @@ routes: list[Includable] = [health, Mount(&quot;/billing&quot;, billing_routes)]
 <p><code>python/hinoki/scaffold.py</code>, <code>docs/ai-workflow.md</code></p>
 </blockquote>
 <p>The <code>AGENTS.md</code> that <code>hinoki new</code> writes names <code>https://hinoki.caspel.dev/llms.txt</code>, <code>llms-full.txt</code> and the per-page Markdown, and tells the agent to prefer them and the development MCP over guessing from other frameworks.</p>
+<h4>🧰 Detail schemas, <code>item_name</code>, <code>operation_ids</code> and filter parameter names</h4>
+<ul>
+<li><code>crud(...)</code> takes <code>detail=</code>, <code>item_name=</code> and <code>operation_ids=</code>, and <code>FilterSet</code> gains <code>extra="ignore"</code> and <code>FilterParam</code> to rename a field's query parameters (<code>python/hinoki/resources.py</code>, <code>docs/crud.md</code>).</li>
+</ul>
 <h4>🔌 WebSockets on <code>API</code> classes and typed decorators</h4>
 <blockquote>
 <p><code>python/hinoki/websocket.py</code>, <code>python/hinoki/api.py</code>, <code>python/hinoki/app.py</code>, <code>python/hinoki/runtime/asgi.py</code>, <code>docs/websockets.md</code></p>

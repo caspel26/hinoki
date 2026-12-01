@@ -501,8 +501,8 @@
           <h1 id="generate-crud-routes">Generate CRUD routes<a class="headerlink" href="#generate-crud-routes" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 09:40:45 UTC">December 1, 2026</span></span>
-            <span>19 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:39:07 UTC">December 1, 2026</span></span>
+            <span>20 min read</span>
           </p>
           
         </header>
@@ -953,6 +953,14 @@ GET     /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.bill
 PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.billing.routes.InvoiceCrud.update
 </code></pre></div>
 <p>Generated routes appear in the OpenAPI document with their schemas, access policies, status codes and pagination. See the <a href="../reference/crud/">CRUD API reference</a>. Prefer a handwritten action when a workflow has its own state transitions, errors or side effects beyond one model mutation.</p>
+<h2 id="customizing-generated-paths-schemas-filters-and-responses">Customizing generated paths, schemas, filters and responses<a class="headerlink" href="#customizing-generated-paths-schemas-filters-and-responses" title="Permanent link">&para;</a></h2>
+<ul>
+<li><code>detail=DetailSchema</code> gives <code>retrieve</code> its own output schema while <code>read=</code> stays on <code>list</code>, <code>create</code> and <code>update</code>.</li>
+<li><code>item_name="id"</code> renames the <code>{item_id}</code> path parameter on <code>retrieve</code>, <code>update</code> and <code>delete</code>.</li>
+<li><code>operation_ids={"list": "list_items", ...}</code> sets explicit OpenAPI <code>operationId</code> values per action.</li>
+<li>On <code>FilterSet</code>, set <code>extra = "ignore"</code> to ignore undeclared query keys instead of returning <code>422</code>, and use <code>Annotated[..., FilterParam(alias=..., from_name=..., to_name=...)]</code> to expose query parameter names that differ from the model column.</li>
+<li>Combine <code>Pagination(..., envelope=...)</code> (for list payloads), <code>to_schema</code> (for item shaping) and <a href="../errors/#customize-the-error-response-shape"><code>Hinoki(..., error_formatter=...)</code></a> (for generated <code>400</code>/<code>404</code>/<code>409</code>/<code>422</code> answers) to adapt generated CRUD wire formats without replacing the generated routes. Note that plain <code>PageNumberPagination</code> uses the native CRUD lane (<code>wire_list_rows</code>), whereas setting <code>envelope=</code>, <code>cap_page_size=True</code>, or <code>LimitOffsetPagination</code> opts the list route into the Python lane (<code>python_list_rows</code>).</li>
+</ul>
         
         <aside class="related" aria-label="Related pages">
           <p class="related__label">Related</p>
@@ -981,13 +989,13 @@ PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.bill
             <ul><li><a href="#generate-or-hand-write">Generate or hand-write</a></li></ul>
           </li><li><a href="#reuse">Reuse</a></li><li><a href="#many-to-many-fields">Many-to-many fields</a>
             <ul><li><a href="#native-lane">Native lane</a></li></ul>
-          </li><li><a href="#security-and-validation">Security and validation</a></li><li><a href="#model-hooks-and-kiso">Model hooks and Kiso</a></li><li><a href="#inspect-the-generated-routes">Inspect the generated routes</a></li></ul>
+          </li><li><a href="#security-and-validation">Security and validation</a></li><li><a href="#model-hooks-and-kiso">Model hooks and Kiso</a></li><li><a href="#inspect-the-generated-routes">Inspect the generated routes</a></li><li><a href="#customizing-generated-paths-schemas-filters-and-responses">Customizing generated paths, schemas, filters and responses</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 09:40:45 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:39:07 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/crud.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

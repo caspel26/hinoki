@@ -320,6 +320,7 @@ ownership, schema requirements and omitting generated actions.</p>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">read</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">Schema</span><span class="p">],</span>
+    <span class="n">detail</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">Schema</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">create</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">Schema</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">update</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">Schema</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">delete</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
@@ -343,6 +344,8 @@ ownership, schema requirements and omitting generated actions.</p>
         <span class="n">Callable</span><span class="p">[[</span><span class="n">Any</span><span class="p">],</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span> <span class="o">|</span> <span class="n">RowScope</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
     <span class="p">]</span>
     <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">item_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"item_id"</span><span class="p">,</span>
+    <span class="n">operation_ids</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CrudDeclaration</span>
 </code></pre></div>
 
@@ -987,6 +990,28 @@ declared by a <code>T | None</code> type argument.</p>
 
 
 
+<h3 id="hinoki.filters.FilterSet.extra" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">extra</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+  </span>
+
+<a href="#hinoki.filters.FilterSet.extra" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">extra</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'forbid'</span><span class="p">,</span> <span class="s1">'ignore'</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'forbid'</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
 <h3 id="hinoki.filters.FilterSet.fields" class="doc doc-heading">
             <span class="doc doc-object-name doc-attribute-name">fields</span>
 
@@ -1260,9 +1285,8 @@ shadow.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Every query parameter name this FilterSet reads: each field's own
-name and its <code>.from</code>/<code>.to</code>/<code>.null</code> suffixes, plus <code>search</code> and
-<code>ordering</code> when declared.</p>
+        <p>Every query parameter name this FilterSet reads: each field's wire
+names, plus <code>search</code> and <code>ordering</code> when declared.</p>
 
 
     </div>
@@ -1988,7 +2012,7 @@ lane.</p>
           </li><li><a href="#hinoki.resources.CrudDeclaration">CrudDeclaration</a>
             <ul><li><a href="#hinoki.resources.CrudDeclaration.config">config</a></li><li><a href="#hinoki.resources.CrudDeclaration.path">path</a></li><li><a href="#hinoki.resources.CrudDeclaration.module">module</a></li><li><a href="#hinoki.resources.CrudDeclaration.name">name</a></li><li><a href="#hinoki.resources.CrudDeclaration.named">named</a></li><li><a href="#hinoki.resources.CrudDeclaration.generated">generated</a></li><li><a href="#hinoki.resources.CrudDeclaration.built">built</a></li><li><a href="#hinoki.resources.CrudDeclaration.api">api</a></li><li><a href="#hinoki.resources.CrudDeclaration.build">build</a></li></ul>
           </li><li><a href="#hinoki.resources.Crud">Crud</a></li><li><a href="#filters">Filters</a></li><li><a href="#hinoki.filters.FilterSet">FilterSet</a>
-            <ul><li><a href="#hinoki.filters.FilterSet.search">search</a></li><li><a href="#hinoki.filters.FilterSet.ordering">ordering</a></li><li><a href="#hinoki.filters.FilterSet.fields">fields</a></li><li><a href="#hinoki.filters.FilterSet.plan">plan</a></li><li><a href="#hinoki.filters.FilterSet.conditions">conditions</a></li><li><a href="#hinoki.filters.FilterSet.order">order</a></li><li><a href="#hinoki.filters.FilterSet.search_term">search_term</a></li><li><a href="#hinoki.filters.FilterSet.scope">scope</a></li><li><a href="#hinoki.filters.FilterSet.arranged">arranged</a></li><li><a href="#hinoki.filters.FilterSet.nulls">nulls</a></li><li><a href="#hinoki.filters.FilterSet.collect">collect</a></li><li><a href="#hinoki.filters.FilterSet.build">build</a></li><li><a href="#hinoki.filters.FilterSet.check">check</a></li><li><a href="#hinoki.filters.FilterSet.produced_names">produced_names</a></li><li><a href="#hinoki.filters.FilterSet.check_reserved">check_reserved</a></li><li><a href="#hinoki.filters.FilterSet.check_column">check_column</a></li><li><a href="#hinoki.filters.FilterSet.check_orderable">check_orderable</a></li><li><a href="#hinoki.filters.FilterSet.check_cursor_key">check_cursor_key</a></li><li><a href="#hinoki.filters.FilterSet.parse">parse</a></li><li><a href="#hinoki.filters.FilterSet.assign">assign</a></li><li><a href="#hinoki.filters.FilterSet.is_null">is_null</a></li><li><a href="#hinoki.filters.FilterSet.apply">apply</a></li><li><a href="#hinoki.filters.FilterSet.arrange">arrange</a></li></ul>
+            <ul><li><a href="#hinoki.filters.FilterSet.search">search</a></li><li><a href="#hinoki.filters.FilterSet.ordering">ordering</a></li><li><a href="#hinoki.filters.FilterSet.extra">extra</a></li><li><a href="#hinoki.filters.FilterSet.fields">fields</a></li><li><a href="#hinoki.filters.FilterSet.plan">plan</a></li><li><a href="#hinoki.filters.FilterSet.conditions">conditions</a></li><li><a href="#hinoki.filters.FilterSet.order">order</a></li><li><a href="#hinoki.filters.FilterSet.search_term">search_term</a></li><li><a href="#hinoki.filters.FilterSet.scope">scope</a></li><li><a href="#hinoki.filters.FilterSet.arranged">arranged</a></li><li><a href="#hinoki.filters.FilterSet.nulls">nulls</a></li><li><a href="#hinoki.filters.FilterSet.collect">collect</a></li><li><a href="#hinoki.filters.FilterSet.build">build</a></li><li><a href="#hinoki.filters.FilterSet.check">check</a></li><li><a href="#hinoki.filters.FilterSet.produced_names">produced_names</a></li><li><a href="#hinoki.filters.FilterSet.check_reserved">check_reserved</a></li><li><a href="#hinoki.filters.FilterSet.check_column">check_column</a></li><li><a href="#hinoki.filters.FilterSet.check_orderable">check_orderable</a></li><li><a href="#hinoki.filters.FilterSet.check_cursor_key">check_cursor_key</a></li><li><a href="#hinoki.filters.FilterSet.parse">parse</a></li><li><a href="#hinoki.filters.FilterSet.assign">assign</a></li><li><a href="#hinoki.filters.FilterSet.is_null">is_null</a></li><li><a href="#hinoki.filters.FilterSet.apply">apply</a></li><li><a href="#hinoki.filters.FilterSet.arrange">arrange</a></li></ul>
           </li><li><a href="#hinoki.filters.Search">Search</a>
             <ul><li><a href="#hinoki.filters.Search.columns">columns</a></li></ul>
           </li><li><a href="#hinoki.filters.Bounds">Bounds</a>
