@@ -6014,6 +6014,11 @@ The filters belong to the `list` action: `omit=("list",)` with `filters=` is ref
 
 Apply `@crud(...)` to a class whose only base is `API`. These methods change what the generated actions do; every other decorated method is a handwritten action:
 
+When `detail=` supplies a retrieve schema, its model and fields are checked at
+registration just like the `read=` schema. Relation ID fields also need a link
+scope, for example `detail=InvoiceDetail, links={"tags": all_rows(Tag)}`.
+A custom `to_schema` hook may supply fields that are not model columns.
+
 | Hook | Called for | Purpose |
 | --- | --- | --- |
 | `get_queryset(principal)` | every action | The base query: tenant or visibility filters. Builds a query, does no I/O |
@@ -6399,7 +6404,7 @@ def format_error(event: ErrorEvent) -> Response | None:
 app = Hinoki(error_formatter=format_error)
 ```
 
-* Return `None` to keep Hinoki's default JSON response for that event. If the formatter raises, the exception is logged and the default response is sent.
+* Return `None` to keep Hinoki's default JSON response for that event. If the formatter raises or returns an invalid response, Hinoki logs a generic warning and sends the default response. Returned responses are validated again, including their status, body and headers. A formatted `405` retains the router's `Allow` header unless the formatter supplies one.
 * `ErrorEvent` carries `method`, `path`, `route`, `query` and `allowed_methods`:
   * `method`: HTTP method (e.g. `"GET"`), or `""` for startup/transport-level early answers without a request context.
   * `path`: raw requested path (e.g. `"/items/42"`).
@@ -6407,7 +6412,7 @@ app = Hinoki(error_formatter=format_error)
   * `query`: raw query string without a leading `?`. Because query strings may carry user-supplied values, Hinoki never emits `query` automatically in default error responses or logs.
   * `allowed_methods`: tuple of allowed HTTP methods on `405` responses (from the router's `Allow` header), or `()` otherwise.
 * On Kiso, when `error_formatter` is set, unmatched `404` and `405` answers are routed through the formatter just like Granian/ASGI so `method`, `path`, `route=None`, `query`, `allowed_methods` and `headers` match across both servers. Other early framework answers (`400`, `401`/`403` for `ClaimsJWTAuth`, `414`, `431`, `503`) are pre-rendered at startup through `error_formatter` with a placeholder `request_id`. Transport-level framing errors before an application context exists (malformed HTTP/1.1 request lines or headers) still close with a bare `400`.
-* A formatter registered during `on_startup` is active before the worker starts serving. A matched request that fails inside the pipeline carries its method, decoded path, route template and raw query to the formatter, including for a request execution timeout (`504`).
+* A formatter registered or configured during `on_startup` is rendered after startup and is active before the worker starts serving. A matched request that fails inside the pipeline carries its method, decoded path, route template and raw query to the formatter, including for a request execution timeout (`504`).
 * Generated `crud(...)` write/validation errors fall back to the Python lane when `error_formatter` is set so every `400`/`403`/`422` uses your formatter; `2xx` native handlers stay on Kiso's native lane.
 
 ## Validation and binding errors
@@ -8099,7 +8104,7 @@ The `pagination` settings group also takes `cursor_secret` and `cursor_ttl_secon
 
 ## Limit/offset pagination, capping and custom envelopes
 
-Use `LimitOffsetPagination` with `OffsetParams` and `OffsetPage[T]` when an endpoint takes `?limit=N&offset=M`:
+Use `LimitOffsetPagination` with `OffsetParams` and `OffsetPage[T]` when an endpoint takes `?limit=N&offset=M`. With response validation enabled, the return annotation must match the page type so the response and OpenAPI document describe the same fields.
 
 ```python
 from typing import Any
@@ -8665,7 +8670,7 @@ turns verified claims into a `Caller` (or `None`). Read secrets from a
 
 For `JWTAuth`, Rust verifies the signature and registered claims using the current key snapshot. `now()` and the configured issuer, audience, leeway (0 to 120 seconds; a provider with another value fails when it is built) and expiry policy are read for each verification. A request already verifying with a captured key snapshot finishes with that snapshot; a later verification observes key rotation. Set `cookie = "access_token"` on a `JWTAuth` or `ClaimsJWTAuth` subclass to read the token from a cookie instead of `Authorization: Bearer` (its OpenAPI scheme becomes `apiKey` in `cookie`, and `challenge` defaults to `None`). Rust does not turn token claims into a `Caller` for `JWTAuth`: the application's `resolve_claims` hook still runs for every valid token, and remains responsible for loading or rejecting the identity and deciding its permissions. Sync, async and sync functions returning awaitables follow the normal hook execution path.
 
-Cookie authentication requires a same-origin `Origin` or `Sec-Fetch-Site` signal on unsafe HTTP methods. Unsafe cookie-backed JWT routes run through the Python request pipeline so this check is applied before authentication; safe methods can stay on Kiso's native lane. Custom `BaseAuth` providers that read cookies must set `uses_cookie = True`; composed providers inherit the check when any child declares cookie use. This check is separate from the session CSRF token used by `SessionAuth`.
+Cookie authentication requires a same-origin `Origin` or `Sec-Fetch-Site` signal on unsafe HTTP methods. Unsafe cookie-backed JWT routes run through the Python request pipeline so this check is applied before authentication; safe methods can stay on Kiso's native lane. Custom `BaseAuth` providers that read cookies must set `uses_cookie = True`. Composed providers inherit the check from children held in instance attributes, lists, tuples, sets or mapping values. This check is separate from the session CSRF token used by `SessionAuth`.
 
 ## Claims-only tokens on the native lane
 
