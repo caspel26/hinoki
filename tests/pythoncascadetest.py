@@ -1,0 +1,312 @@
+"""Python-side ``on_delete`` (``foreign_key(..., enforce="python")``): deleting a
+parent deletes, nulls or protects its children inside one transaction."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Iterator
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from hinoki import Hinoki, Schema, crud, db
+from hinoki.core import DatabaseError
+from hinoki.db import Database, DatabaseModule
+from hinoki.errors import RegistrationError
+from hinoki.orm import Model, OnDelete, cascade, field, foreign_key, use_database
+from hinoki.orm.migrations import column_state
+from hinoki.orm.options import soft_delete
+from hinoki.orm.relations import Referrer
+from hinoki.runtime.pipeline import Pipeline
+from hinoki.runtime.servercore import build_server_core
+from hinoki.testing import ASGIClient
+
+
+class Org(Model, table="pc_org"):
+    id: int = field(primary_key=True)
+    name: str
+
+
+class Team(Model, table="pc_team"):
+    id: int = field(primary_key=True)
+    org_id: int = foreign_key(Org, on_delete=OnDelete.CASCADE, enforce="python")
+
+
+class Member(Model, table="pc_member"):
+    id: int = field(primary_key=True)
+    team_id: int = foreign_key(Team, on_delete=OnDelete.CASCADE, enforce="python")
+
+
+class Note(Model, table="pc_note"):
+    id: int = field(primary_key=True)
+    org_id: int | None = foreign_key(Org, on_delete=OnDelete.SET_NULL, enforce="python")
+
+
+class Vendor(Model, table="pc_vendor"):
+    id: int = field(primary_key=True)
+
+
+class Bill(Model, table="pc_bill"):
+    id: int = field(primary_key=True)
+    vendor_id: int = foreign_key(Vendor, on_delete=OnDelete.RESTRICT, enforce="python")
+
+
+class Folder(Model, table="pc_folder"):
+    """A foreign key cannot name its own model, so the self-reference the ORM
+    cannot declare is registered by hand to test the cycle guard."""
+
+    id: int = field(primary_key=True)
+    parent_id: int | None = None
+
+
+class Plain(Model, table="pc_plain"):
+    id: int = field(primary_key=True)
+
+
+class PlainChild(Model, table="pc_plain_child"):
+    id: int = field(primary_key=True)
+    plain_id: int = foreign_key(Plain, on_delete=OnDelete.CASCADE)
+
+
+DDL = (
+    "CREATE TABLE pc_org (id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
+    "CREATE TABLE pc_team (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL)",
+    "CREATE TABLE pc_member (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL)",
+    "CREATE TABLE pc_note (id INTEGER PRIMARY KEY, org_id INTEGER)",
+    "CREATE TABLE pc_vendor (id INTEGER PRIMARY KEY)",
+    "CREATE TABLE pc_bill (id INTEGER PRIMARY KEY, vendor_id INTEGER NOT NULL)",
+    "CREATE TABLE pc_folder (id INTEGER PRIMARY KEY, parent_id INTEGER)",
+    "CREATE TABLE pc_plain (id INTEGER PRIMARY KEY)",
+    "CREATE TABLE pc_plain_child (id INTEGER PRIMARY KEY, plain_id INTEGER NOT NULL)",
+)
+
+
+@pytest.fixture
+async def database(tmp_path: Path) -> AsyncIterator[Database]:
+    opened = await Database.connect(f"sqlite://{tmp_path / 'cascade.sqlite3'}")
+    for statement in DDL:
+        await opened.execute(statement)
+    await opened.execute("INSERT INTO pc_org (id, name) VALUES (1, 'a'), (2, 'b')")
+    await opened.execute("INSERT INTO pc_team (id, org_id) VALUES (10, 1), (20, 2)")
+    await opened.execute(
+        "INSERT INTO pc_member (id, team_id) VALUES (100, 10), (101, 10), (200, 20)"
+    )
+    await opened.execute("INSERT INTO pc_note (id, org_id) VALUES (1, 1), (2, 2)")
+    try:
+        with use_database(opened):
+            yield opened
+    finally:
+        opened.close()
+
+
+async def ids(database: Database, table: str) -> list[int]:
+    rows = await database.fetch(f"SELECT id FROM {table} ORDER BY id")  # noqa: S608
+    return [row["id"] for row in rows]
+
+
+async def test_cascade_deletes_two_levels_and_nulls_set_null(
+    database: Database,
+) -> None:
+    async with db.atomic():
+        assert await Org.filter(id=1).adelete() == 1
+    assert await ids(database, "pc_org") == [2]
+    assert await ids(database, "pc_team") == [20]
+    assert await ids(database, "pc_member") == [200]
+    notes = await database.fetch("SELECT id, org_id FROM pc_note ORDER BY id")
+    assert [(r["id"], r["org_id"]) for r in notes] == [(1, None), (2, 2)]
+
+
+async def test_hard_delete_applies_the_rules_too(database: Database) -> None:
+    async with db.atomic():
+        org = await Org.filter(id=2).aget()
+        assert await org.ahard_delete() == 1
+    assert await ids(database, "pc_team") == [10]
+    assert await ids(database, "pc_member") == [100, 101]
+
+
+async def test_delete_without_a_transaction_is_an_error(database: Database) -> None:
+    with pytest.raises(DatabaseError, match="python on_delete needs atomic"):
+        await Org.filter(id=1).adelete()
+    assert await ids(database, "pc_org") == [1, 2]
+    assert await ids(database, "pc_member") == [100, 101, 200]
+
+
+async def test_restrict_refuses_and_deletes_nothing(database: Database) -> None:
+    await database.execute("INSERT INTO pc_vendor (id) VALUES (1), (2)")
+    await database.execute("INSERT INTO pc_bill (id, vendor_id) VALUES (7, 1)")
+    async with db.atomic():
+        with pytest.raises(cascade.ProtectedError, match=r"Bill\.vendor_id"):
+            await Vendor.filter(id__in=[1, 2]).adelete()
+        assert await Vendor.filter(id=2).adelete() == 1
+    assert await ids(database, "pc_vendor") == [1]
+    assert await ids(database, "pc_bill") == [7]
+
+
+async def test_protected_deep_in_a_cascade_leaves_everything(
+    database: Database,
+) -> None:
+    class Guard(Model, table="pc_guard"):
+        id: int = field(primary_key=True)
+        member_id: int = foreign_key(
+            Member, on_delete=OnDelete.RESTRICT, enforce="python"
+        )
+
+    await database.execute(
+        "CREATE TABLE pc_guard (id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL)"
+    )
+    await database.execute("INSERT INTO pc_guard (id, member_id) VALUES (1, 100)")
+    try:
+        async with db.atomic():
+            with pytest.raises(cascade.ProtectedError):
+                await Org.filter(id=1).adelete()
+        assert await ids(database, "pc_org") == [1, 2]
+        assert await ids(database, "pc_team") == [10, 20]
+        assert await ids(database, "pc_member") == [100, 101, 200]
+        notes = await database.fetch("SELECT org_id FROM pc_note ORDER BY id")
+        assert [r["org_id"] for r in notes] == [1, 2]
+    finally:
+        Member.__referrers__ = ()
+
+
+async def test_failure_midway_rolls_the_whole_cascade_back(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = cascade.run_step
+    calls: list[str] = []
+
+    async def failing(kind: str, model: type[Model], *rest: Any) -> None:
+        calls.append(model.__name__)
+        if len(calls) == 2:
+            raise RuntimeError("boom")
+        await real(kind, model, *rest)
+
+    monkeypatch.setattr(cascade, "run_step", failing)
+    async with db.atomic():
+        with pytest.raises(RuntimeError, match="boom"):
+            await Org.filter(id=1).adelete()
+        # even a caller that swallows the error sees the partial work undone
+        assert await ids(database, "pc_member") == [100, 101, 200]
+    assert len(calls) == 2
+    assert await ids(database, "pc_org") == [1, 2]
+    assert await ids(database, "pc_team") == [10, 20]
+
+
+async def test_a_cascade_over_the_row_bound_is_refused(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cascade, "MAX_CASCADE_ROWS", 3)
+    async with db.atomic():
+        with pytest.raises(cascade.CascadeTooLarge):
+            await Org.filter(id=1).adelete()
+    assert await ids(database, "pc_org") == [1, 2]
+    assert await ids(database, "pc_member") == [100, 101, 200]
+
+
+@pytest.fixture
+def self_referencing() -> Iterator[None]:
+    Folder.__referrers__ = (Referrer(Folder, "parent_id", "cascade"),)
+    yield
+    Folder.__referrers__ = ()
+
+
+async def test_a_self_referencing_cascade_terminates(
+    database: Database, self_referencing: None
+) -> None:
+    await database.execute(
+        "INSERT INTO pc_folder (id, parent_id) VALUES (1, NULL), (2, 1), (3, 2), "
+        "(4, 3), (9, NULL)"
+    )
+    async with db.atomic():
+        assert await Folder.filter(id=1).adelete() == 1
+    assert await ids(database, "pc_folder") == [9]
+
+
+async def test_a_data_cycle_terminates(
+    database: Database, self_referencing: None
+) -> None:
+    await database.execute(
+        "INSERT INTO pc_folder (id, parent_id) VALUES (1, 2), (2, 1), (3, 2)"
+    )
+    async with db.atomic():
+        await Folder.filter(id=1).adelete()
+    assert await ids(database, "pc_folder") == []
+
+
+async def test_database_enforcement_is_unchanged_by_default(
+    database: Database,
+) -> None:
+    assert Plain.__referrers__ == ()
+    meta = next(iter(PlainChild.__dataclass_fields__["plain_id"].metadata.values()))
+    assert meta.enforce == "database"
+    state = column_state(PlainChild, "plain_id", int, meta)
+    assert state["references"]["on_delete"] == "cascade"
+    await database.execute("INSERT INTO pc_plain (id) VALUES (1)")
+    # no transaction is needed and Python touches no child rows
+    assert await Plain.filter(id=1).adelete() == 1
+
+
+def test_python_enforced_keys_migrate_as_no_action() -> None:
+    meta = next(iter(Team.__dataclass_fields__["org_id"].metadata.values()))
+    state = column_state(Team, "org_id", int, meta)
+    assert state["references"]["on_delete"] == "no_action"
+
+
+def test_soft_deleted_models_are_refused() -> None:
+    with pytest.raises(RegistrationError, match="soft_delete"):
+        soft_delete()(Org)  # referenced by python-enforced keys
+    with pytest.raises(RegistrationError, match="soft_delete"):
+        soft_delete()(Team)  # holds one
+
+    class Parent(Model, table="pc_soft_parent"):
+        id: int = field(primary_key=True)
+        deleted_at: datetime | None = None
+
+    soft_delete()(Parent)
+    with pytest.raises(RegistrationError, match="soft-deleted"):
+
+        class Child(Model, table="pc_soft_child"):
+            id: int = field(primary_key=True)
+            parent_id: int = foreign_key(
+                Parent, on_delete=OnDelete.CASCADE, enforce="python"
+            )
+
+
+def test_enforce_takes_database_or_python() -> None:
+    with pytest.raises(RegistrationError, match="enforce"):
+        foreign_key(Org, on_delete=OnDelete.CASCADE, enforce="soon")  # type: ignore[arg-type]
+
+
+async def test_generated_crud_delete_cascades_and_declines_the_native_plan(
+    tmp_path: Path,
+) -> None:
+    class OrgOut(Schema):
+        id: int
+        name: str
+
+    url = f"sqlite://{tmp_path / 'crud.sqlite3'}"
+    opened = await Database.connect(url)
+    for statement in DDL[:4]:
+        await opened.execute(statement)
+    await opened.execute("INSERT INTO pc_org (id, name) VALUES (1, 'a')")
+    await opened.execute("INSERT INTO pc_team (id, org_id) VALUES (10, 1)")
+    opened.close()
+    resource = crud(Org, path="/orgs", read=OrgOut, delete=True, public_writes=True)
+    app = Hinoki(include=[resource], modules=[DatabaseModule(url)])
+    pipeline = Pipeline(app)
+    build_server_core(pipeline)
+    reasons = dict(
+        zip(
+            [(b.route.method, b.route.path) for b in pipeline.bindings],
+            pipeline.crud_plan_reasons,
+            strict=True,
+        )
+    )
+    assert reasons[("DELETE", "/orgs/{item_id}")] == "python_on_delete"
+    async with ASGIClient(app) as client:
+        assert (await client.delete("/orgs/1")).status == 204
+    check = await Database.connect(url)
+    try:
+        assert await ids(check, "pc_team") == []
+    finally:
+        check.close()
