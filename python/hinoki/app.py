@@ -257,6 +257,7 @@ class Hinoki:
         # An explicit waiver file wins over the project's ``hinoki-rules.toml``.
         self.waiver_file: Path | None = None if waivers is None else Path(waivers)
         self._initialize_registries(commands, on_startup, on_shutdown)
+        self.errors.set_formatter(error_formatter)
         self._events = EventBus(events, built_in.events if built_in else None)
         # The declared form: ``Hinoki(include=[...], modules=[...])``.
         declared = [self.module_of(m) for m in modules]
