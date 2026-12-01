@@ -275,7 +275,7 @@ class PageCheck:
         return isinstance(value, list) and all(self.item(v) for v in value)
 
     def scan(self, value: object) -> int:
-        if not isinstance(value, Page | OffsetPage):
+        if not isinstance(value, Page):
             return 0
         if isinstance(value, _ProjectedPage) and value._projected_handle is not None:
             return (
