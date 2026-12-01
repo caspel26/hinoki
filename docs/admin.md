@@ -86,6 +86,7 @@ export BLOG_ADMIN__SECRET="$(python -c 'import secrets; print(secrets.token_urls
 * Other users hold **grants** per model and action: `view`, `add`, `change`, `delete`. A bulk action needs `change`.
 * A model without a grant is missing from the sidebar, and its pages answer `404`.
 * Grants wrap each model admin's `can`: an override can narrow what a grant allows, never widen it.
+* A foreign-key field is read-only when its target has no registered admin or the caller cannot view that target. Posted values for that field are ignored; reference checks also refuse a target they cannot authorize.
 * An inactive user cannot sign in.
 
 To use your own identity instead (single sign-on, an existing user table), pass an access policy: `Admin(access=Access(auth=..., permissions=[...]))`. The admin then has no sign-in pages and no tables, and your callers' permissions decide what `ModelAdmin.can` allows. See [authentication and access](authentication.md).
