@@ -92,12 +92,12 @@ async def remove_user(user_id: int) -> None:
         await User.filter(id=user_id).adelete()  # deletes its devices first
 ```
 
-* `QuerySet.adelete()`, `ahard_delete()` and their sync forms on the referenced model collect the affected rows first, then run, children before parents: `CASCADE` deletes the children (and theirs, up to `MAX_CASCADE_DEPTH = 8` levels), `SET_NULL` nulls the column, and `RESTRICT` or `NO_ACTION` raises `ProtectedError` (a `ModelError`) before anything is written.
+* `QuerySet.adelete()`, `ahard_delete()` and their sync forms on the referenced model collect the affected rows first, then run, children before parents: `CASCADE` deletes the children (and theirs, up to `MAX_CASCADE_DEPTH = 8` levels), `SET_NULL` nulls the column, and `RESTRICT` or `NO_ACTION` raises `ProtectedError` (a `ModelError`) before anything is written unless every restricting row is itself deleted by the same cascade.
 * The delete must run in a transaction (`async with db.atomic()` or an atomic route); without one it raises `DatabaseError`. The cascade runs in a savepoint, so a failure part-way leaves no partial change.
-* One delete may touch at most `MAX_CASCADE_ROWS = 10_000` rows; more raises `CascadeTooLarge` and deletes nothing. `ProtectedError` is not translated to an HTTP status by default: handle it with `@app.error_handler(ProtectedError)` to answer `409`.
+* One delete may touch at most `MAX_CASCADE_ROWS = 10_000` rows; more raises `CascadeTooLarge` and deletes nothing. By default both `ProtectedError` (code `"protected"`) and `CascadeTooLarge` (code `"cascade_too_large"`) translate to HTTP `409`; override them with `@app.error_handler(...)` if needed.
 * A migration declares a python-enforced key as `NO ACTION`. The default, `enforce="database"`, is unchanged.
 * Soft-deleted models (`@soft_delete`) cannot take part in a python-enforced key: `RegistrationError`. Generated CRUD `delete` for a referenced model runs on the Python lane, not the native one.
-* Rows inserted by another transaction after the rows were collected are still caught by the database's own constraint at commit.
+* Collection locks matched rows with `FOR UPDATE` where the backend supports it, and the root delete removes only the collected keys. Rows inserted by another transaction after collection are caught by the database's own `NO ACTION` constraint at commit; without a real foreign-key constraint on the table, a concurrent insert is not caught.
 
 ## Load related rows
 
