@@ -451,6 +451,10 @@ def define(
     ``APIError`` subclass, so it works in ``raise``, in ``errors=(...)`` and in
     the OpenAPI document. The class form stays canonical; this is shorthand for
     it, and the class is attributed to the module that calls ``define``."""
+    if not (isinstance(base, type) and issubclass(base, APIError)):
+        raise TypeError("base must be an APIError subclass")
+    if not isinstance(commit, bool):
+        raise TypeError("commit must be a bool")
     if not code:
         raise ValueError("an error needs a non-empty code")
     if not MIN_ERROR_STATUS <= int(status) <= MAX_ERROR_STATUS:
@@ -553,6 +557,9 @@ TYPE_ENTRIES: dict[str, tuple[tuple[str | None, str, str], ...]] = {
             "Input should be a valid dictionary or object to extract fields from",
         ),
     ),
+    "uuid": ((None, "uuid_parsing", "Input should be a valid UUID"),),
+    "datetime": ((None, "datetime_parsing", "Input should be a valid datetime"),),
+    "date": ((None, "date_parsing", "Input should be a valid date"),),
 }
 FIXED_ENTRIES = {
     "required": ("missing", "Field required"),

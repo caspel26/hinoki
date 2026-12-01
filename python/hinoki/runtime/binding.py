@@ -147,8 +147,18 @@ class TypedBody:
     value: object
 
 
-def problem(path: str, code: str, message: str) -> ValidationError:
-    return ValidationError([ErrorDetail(path, code, message)])
+def problem(
+    path: str,
+    code: str,
+    message: str,
+    *,
+    expected: str | None = None,
+    got: str | None = None,
+    loc: tuple[str | int, ...] = (),
+) -> ValidationError:
+    return ValidationError(
+        [ErrorDetail(path, code, message, expected=expected, got=got, loc=loc)]
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,16 +203,33 @@ class Param:
         try:
             return self.convert(raw)
         except ValueError:
-            raise problem(self.name, "type", "invalid value") from None
+            raise problem(
+                self.name,
+                "type",
+                "invalid value",
+                expected=self.kind,
+                got="string",
+                loc=(self.source, self.name),
+            ) from None
 
     def from_query(self, request: RequestData) -> object:
         values = request.query.get(self.name)
         if values is None:
             if self.default is EMPTY:
-                raise problem(self.name, "required", "query parameter is required")
+                raise problem(
+                    self.name,
+                    "required",
+                    "query parameter is required",
+                    loc=(self.source, self.name),
+                )
             return self.default
         if len(values) > 1:
-            raise problem(self.name, "duplicate", "given more than once")
+            raise problem(
+                self.name,
+                "duplicate",
+                "given more than once",
+                loc=(self.source, self.name),
+            )
         return self.convert_text(values[0])
 
     def from_body(self, request: RequestData) -> object:
