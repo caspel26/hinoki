@@ -88,6 +88,10 @@ Handlers annotated with a `Schema` return type no longer implicitly convert a re
 - Added `locale=` to `Template.render`, `Template.message`, `TemplateBase.load`, `TemplateBase.compiled`, `Layout.load`, and `Mailer.loaded_template`, with exact normalized tag, language-prefix, and `default_locale` fallback resolution.
 - Added `--locale` to `hinoki mail preview`.
 
+#### 🧯 `error_formatter` for error responses
+
+- Added `error_formatter`, which shapes framework and application error responses on ASGI, Kiso and the early answers rendered by the Rust core (404, 405 and other transport errors); `ErrorEvent` carries the method, path, route template and query (`python/hinoki/errors.py`, `docs/errors.md`).
+
 #### 🔌 Dedicated MCP prompt and `--mcp` / `--no-mcp` flag in `hinoki new`
 > `python/hinoki/cli/new.py`, `python/hinoki/scaffold.py`, `tests/scaffoldtest.py`, `docs/new-project.md`, `docs/quick-start.md`, `docs/cli.md`, `docs/dev-mcp.md`, `docs/ai-workflow.md`
 
