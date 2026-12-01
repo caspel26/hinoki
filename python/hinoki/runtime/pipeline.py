@@ -280,7 +280,10 @@ class Pipeline:
             ipaddress.ip_network(value, strict=False)
             for value in (settings.server.trusted_proxies if settings else ())
         )
-        self.proxy_policy = build_proxy_policy(self.trusted_proxies)
+        self.proxy_policy = build_proxy_policy(
+            self.trusted_proxies,
+            forwarded_host=bool(settings and settings.server.trust_forwarded_host),
+        )
         self.request_id_header = (
             settings.server.request_id_header.lower() if settings else "x-request-id"
         )

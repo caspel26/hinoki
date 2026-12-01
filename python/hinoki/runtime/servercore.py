@@ -454,6 +454,7 @@ def build_server_core(
         route_cors=route_cors_of(pipeline),
         websockets=websockets_of(pipeline),
         ws_connections=runtime.max_websockets,
+        trust_forwarded_host=pipeline.proxy_policy.trusts_forwarded_host(),
         has_error_formatter=(
             app.errors.formatter is not None and not is_wire_only(app.errors.formatter)
         ),

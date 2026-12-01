@@ -1236,6 +1236,7 @@ class ServerSettings(Settings):
     sighup: Literal["reload", "stop"] | None = None
     reuse_port: bool | None = None
     trusted_proxies: tuple[str, ...] = ()
+    trust_forwarded_host: bool = False
     request_id_header: str = "x-request-id"
     trust_request_id: bool = False
     server: Literal["granian", "kiso"] = "kiso"
@@ -1268,6 +1269,7 @@ class ServerSettings(Settings):
                 raise ValueError(
                     "trusted_proxies entries must be IP addresses or CIDRs"
                 ) from exc
+        self.validate_forwarded_host()
         self.validate_rust_limits()
         self.validate_access_log()
         self.validate_tls()
@@ -1291,6 +1293,13 @@ class ServerSettings(Settings):
                 raise ValueError(
                     f"{name} must be above 0 and at most {MAX_READ_TIMEOUT}"
                 )
+
+    def validate_forwarded_host(self) -> None:
+        if self.trust_forwarded_host and not self.trusted_proxies:
+            raise ValueError(
+                "server.trust_forwarded_host needs server.trusted_proxies: only a "
+                "listed proxy may name the host"
+            )
 
     def validate_access_log(self) -> None:
         slow = self.access_log_slow_ms

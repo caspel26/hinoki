@@ -1,13 +1,14 @@
 //! Trusted proxies: which socket peers may supply forwarded metadata, and the
-//! one forwarded value the server itself reads (`X-Forwarded-Proto`). The same
-//! rules as `hinoki.runtime.proxy`: a peer is trusted when its address lies in a
+//! forwarded values the server itself reads (`X-Forwarded-Proto`, and
+//! `X-Forwarded-Host` when the application opts in). The same rules as
+//! `hinoki.runtime.proxy`: a peer is trusted when its address lies in a
 //! configured network of the same IP version (an IPv4-mapped IPv6 peer is an
-//! IPv6 address and matches IPv6 networks only), and `X-Forwarded-Host` is never
-//! read.
+//! IPv6 address and matches IPv6 networks only).
 
 use std::net::IpAddr;
 
 use crate::headers::Header;
+use crate::hosts::host_name;
 
 pub const MAX_FORWARDED_HOPS: usize = 32;
 
@@ -159,6 +160,26 @@ pub fn parse_forwarded_proto(values: &[&[u8]]) -> Forwarded<&'static str> {
                 Forwarded::Valid("https")
             } else if trimmed.eq_ignore_ascii_case("http") {
                 Forwarded::Valid("http")
+            } else {
+                Forwarded::Invalid
+            }
+        }
+        _ => Forwarded::Repeated,
+    }
+}
+
+/// Validate `X-Forwarded-Host` header values from a trusted peer: exactly one
+/// header holding exactly one host (a name or bracketed IPv6 address, with an
+/// optional port), trimmed of blanks. A comma list, an empty or malformed value
+/// is `Invalid` and several headers are `Repeated`; either way the caller falls
+/// back to the `Host` header.
+pub fn parse_forwarded_host<'a>(values: &[&'a [u8]]) -> Forwarded<&'a [u8]> {
+    match values {
+        [] => Forwarded::Missing,
+        [raw] => {
+            let trimmed = raw.trim_ascii();
+            if trimmed.is_ascii() && host_name(trimmed).is_some() {
+                Forwarded::Valid(trimmed)
             } else {
                 Forwarded::Invalid
             }
@@ -364,5 +385,38 @@ mod tests {
             proxies.forwarded_address(&[b"203.0.113.8", b"198.51.100.9"], ip("10.2.3.4")),
             Forwarded::Repeated
         );
+    }
+
+    #[test]
+    fn forwarded_host_needs_one_header_with_one_valid_host() {
+        assert_eq!(parse_forwarded_host(&[]), Forwarded::Missing);
+        assert_eq!(
+            parse_forwarded_host(&[b" App.Example.com:8443 "]),
+            Forwarded::Valid(&b"App.Example.com:8443"[..])
+        );
+        assert_eq!(
+            parse_forwarded_host(&[b"[::1]:8443"]),
+            Forwarded::Valid(&b"[::1]:8443"[..])
+        );
+        assert_eq!(
+            parse_forwarded_host(&[b"app.example.com."]),
+            Forwarded::Valid(&b"app.example.com."[..])
+        );
+        assert_eq!(
+            parse_forwarded_host(&[b"a.test", b"b.test"]),
+            Forwarded::Repeated
+        );
+        for bad in [
+            &b""[..],
+            b"   ",
+            b"a.test, b.test",
+            b"a b",
+            b"a.test/x",
+            b"caf\xc3\xa9.test",
+            b"a.test:123456",
+            b"[::1",
+        ] {
+            assert_eq!(parse_forwarded_host(&[bad]), Forwarded::Invalid, "{bad:?}");
+        }
     }
 }
