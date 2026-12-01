@@ -1391,6 +1391,19 @@ def write_statement(
             if track.field in assigned and track.changed_at not in assigned:
                 assigned[track.changed_at] = _read_utc(track.clock or model.__clock__)
         assignments = list(assigned.items())
+    if model.__json_columns__:
+        json_cols = frozenset(model.__json_columns__)
+        assignments = [
+            (
+                col,
+                core.JsonParam(val)
+                if col in json_cols
+                and val is not None
+                and not isinstance(val, core.JsonParam)
+                else val,
+            )
+            for col, val in assignments
+        ]
     refuse_sqlite_decimal(model, filters, (), dialect)
     return core.compile_query(
         kind,
