@@ -568,16 +568,19 @@ class Pipeline:
         if selection.action not in {"list", "retrieve"}:
             raise RuntimeError("native rows fallback supports read actions only")
         rows, page_info = fallback
-        models = await selection.model.all()._hydrate(rows)
-        items = [
-            selection.resource.read(
-                **{
-                    name: getattr(model, name)
-                    for name in selection.resource.read.specs()
-                }
-            )
-            for model in models
-        ]
+        try:
+            models = await selection.model.all()._hydrate(rows)
+            items = [
+                selection.resource.read(
+                    **{
+                        name: getattr(model, name)
+                        for name in selection.resource.read.specs()
+                    }
+                )
+                for model in models
+            ]
+        except (ValidationError, TypeError, ValueError):
+            raise RuntimeError("a stored row could not be hydrated") from None
         if selection.action == "list":
             if page_info is None:
                 raise RuntimeError("native list fallback is missing page metadata")
