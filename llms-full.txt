@@ -6267,6 +6267,14 @@ PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.bill
 
 Generated routes appear in the OpenAPI document with their schemas, access policies, status codes and pagination. See the [CRUD API reference](https://hinoki.caspel.dev/dev/reference/crud.md). Prefer a handwritten action when a workflow has its own state transitions, errors or side effects beyond one model mutation.
 
+## Customizing generated paths, schemas, filters and responses
+
+* `detail=DetailSchema` gives `retrieve` its own output schema while `read=` stays on `list`, `create` and `update`.
+* `item_name="id"` renames the `{item_id}` path parameter on `retrieve`, `update` and `delete`.
+* `operation_ids={"list": "list_items", ...}` sets explicit OpenAPI `operationId` values per action.
+* On `FilterSet`, set `extra = "ignore"` to ignore undeclared query keys instead of returning `422`, and use `Annotated[..., FilterParam(alias=..., from_name=..., to_name=...)]` to expose query parameter names that differ from the model column.
+* Combine `Pagination(..., envelope=...)` (for list payloads), `to_schema` (for item shaping) and [`Hinoki(..., error_formatter=...)`](https://hinoki.caspel.dev/dev/errors.md#customize-the-error-response-shape) (for generated `400`/`404`/`409`/`422` answers) to adapt generated CRUD wire formats without replacing the generated routes. Note that plain `PageNumberPagination` uses the native CRUD lane (`wire_list_rows`), whereas setting `envelope=`, `cap_page_size=True`, or `LimitOffsetPagination` opts the list route into the Python lane (`python_list_rows`).
+
 # Errors
 
 Source: https://hinoki.caspel.dev/dev/errors.md
