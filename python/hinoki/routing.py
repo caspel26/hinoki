@@ -123,7 +123,8 @@ class RouteDeclaration:
     """
 
     def __init__(self, method: str, path: str, options: Options) -> None:
-        if not path.startswith("/"):
+        # "" is allowed: it takes the path of the API class or RouteGroup it is in
+        if path and not path.startswith("/"):
             raise ValueError(f"route path must start with '/': {path!r}")
         if not MIN_STATUS <= options.status <= MAX_STATUS:
             raise ValueError(f"invalid HTTP status {options.status}")
@@ -635,7 +636,7 @@ class RouteGroup:
     def declare(
         self, method: str, path: str, options: dict[str, Any]
     ) -> RouteDeclaration:
-        if not path.startswith("/"):
+        if path and not path.startswith("/"):
             raise ValueError(f"route path must start with '/': {path!r}")
         full = (self.prefix or "/") if path == "/" else self.prefix + path
         access = options.pop("access", UNSET)
