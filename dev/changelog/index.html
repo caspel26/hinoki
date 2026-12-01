@@ -621,6 +621,10 @@ routes: list[Includable] = [health, Mount(&quot;/billing&quot;, billing_routes)]
 <p><code>python/hinoki/project.py</code>, <code>python/hinoki/cli/project.py</code>, <code>python/hinoki/cli/migrations.py</code>, <code>python/hinoki/__main__.py</code></p>
 </blockquote>
 <p>Apps registered in <code>hinoki.toml</code> may now omit both <code>models</code> and <code>migrations</code> to represent API-only apps (<code>hinoki app create &lt;name&gt; --no-models</code> or <code>hinoki app add &lt;name&gt;</code> without <code>--models</code>). Declaring only one of <code>models</code> or <code>migrations</code> is rejected with <code>ProjectError</code>. <code>ProjectManifest.persistent_apps()</code> computes topological order over the full app dependency graph before filtering to persistent apps, and <code>hinoki migrations plan/status/apply/sql</code> skip API-only apps unless explicitly targeted with <code>--app</code>.</p>
+<h4>📄 Limit/offset pagination</h4>
+<ul>
+<li>Added <code>LimitOffsetPagination</code>, <code>QuerySet.apaginate_offset</code>, <code>cap_page_size</code> and <code>cap_limit</code> to clamp sizes instead of rejecting them, and response envelopes whose return annotation drives validation, serialization and OpenAPI; generated <code>crud</code> lists use the offset strategy (<code>python/hinoki/pagination.py</code>, <code>docs/pagination.md</code>).</li>
+</ul>
 <h4>✂️ Uniform <code>crud(..., omit=...)</code> and removal of <code>replaces=</code></h4>
 <blockquote>
 <p><code>python/hinoki/resources.py</code>, <code>python/hinoki/runtime/crudplan.py</code>, <code>python/hinoki/routing.py</code>, <code>python/hinoki/api.py</code>, <code>python/hinoki/app.py</code>, <code>docs/crud.md</code>, <code>docs/class-endpoints.md</code>, <code>docs/endpoints.md</code></p>

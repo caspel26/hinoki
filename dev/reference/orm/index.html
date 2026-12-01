@@ -298,7 +298,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 22:11:48 UTC">November 26, 2026</span></span>
-            <span>35 min read</span>
+            <span>36 min read</span>
           </p>
           
         </header>
@@ -4620,6 +4620,35 @@ always run them sequentially.</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="hinoki.orm.QuerySet.apaginate_offset" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">apaginate_offset</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.orm.QuerySet.apaginate_offset" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">apaginate_offset</span><span class="p">(</span>
+    <span class="n">params</span><span class="p">:</span> <span class="n">OffsetParams</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">envelope</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">OffsetPage</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="nb">object</span><span class="p">]</span>
+    <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">OffsetPage</span><span class="p">[</span><span class="n">M</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>One limit/offset slice plus the total, ordered stably by primary key.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="hinoki.orm.QuerySet.apaginate_cursor" class="doc doc-heading">
             <span class="doc doc-object-name doc-function-name">apaginate_cursor</span>
 
@@ -4733,7 +4762,13 @@ COUNT. This query's filters apply; its limit and offset do not.</p>
   </span>
 
 <a href="#hinoki.pagination.Page" class="headerlink" title="Permanent link">&para;</a></h2>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">Page</span><span class="p">(</span><span class="n">items</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">T</span><span class="p">],</span> <span class="n">page</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">page_size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">total</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">Page</span><span class="p">(</span>
+    <span class="n">items</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">T</span><span class="p">],</span>
+    <span class="n">page</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">page_size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">total</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">envelope</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Page</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents first">
@@ -4852,6 +4887,29 @@ COUNT. This query's filters apply; its limit and offset do not.</p>
 
 
 
+<h3 id="hinoki.pagination.Page.envelope" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">envelope</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.pagination.Page.envelope" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">envelope</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Page</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
 <h3 id="hinoki.pagination.Page.pages" class="doc doc-heading">
             <span class="doc doc-object-name doc-attribute-name">pages</span>
 
@@ -4925,7 +4983,7 @@ COUNT. This query's filters apply; its limit and offset do not.</p>
 
 
 <a href="#hinoki.pagination.Page.dump" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">dump</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">dump</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">object</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -4959,6 +5017,8 @@ COUNT. This query's filters apply; its limit and offset do not.</p>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">PageNumberPagination</span><span class="p">(</span>
     <span class="n">page_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">max_page_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">cap_page_size</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">envelope</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Page</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -6482,9 +6542,9 @@ that has not been written yet.</p>
           </li><li><a href="#hinoki.orm.field">field</a></li><li><a href="#hinoki.orm.pk">pk</a></li><li><a href="#hinoki.orm.foreign_key">foreign_key</a></li><li><a href="#hinoki.orm.OnDelete">OnDelete</a>
             <ul><li><a href="#hinoki.orm.OnDelete.RESTRICT">RESTRICT</a></li><li><a href="#hinoki.orm.OnDelete.CASCADE">CASCADE</a></li><li><a href="#hinoki.orm.OnDelete.SET_NULL">SET_NULL</a></li><li><a href="#hinoki.orm.OnDelete.NO_ACTION">NO_ACTION</a></li></ul>
           </li><li><a href="#hinoki.orm.unique">unique</a></li><li><a href="#hinoki.orm.indexed">indexed</a></li><li><a href="#hinoki.orm.table">table</a></li><li><a href="#hinoki.orm.ordered_by">ordered_by</a></li><li><a href="#hinoki.orm.timestamps">timestamps</a></li><li><a href="#hinoki.orm.QuerySet">QuerySet</a>
-            <ul><li><a href="#hinoki.orm.QuerySet.subfilters">subfilters</a></li><li><a href="#hinoki.orm.QuerySet.model">model</a></li><li><a href="#hinoki.orm.QuerySet.filters">filters</a></li><li><a href="#hinoki.orm.QuerySet.order">order</a></li><li><a href="#hinoki.orm.QuerySet.limit_to">limit_to</a></li><li><a href="#hinoki.orm.QuerySet.offset_by">offset_by</a></li><li><a href="#hinoki.orm.QuerySet.loading">loading</a></li><li><a href="#hinoki.orm.QuerySet.implicit_filter_count">implicit_filter_count</a></li><li><a href="#hinoki.orm.QuerySet.derive">derive</a></li><li><a href="#hinoki.orm.QuerySet.has_explicit_write_filter">has_explicit_write_filter</a></li><li><a href="#hinoki.orm.QuerySet.with_subfilters">with_subfilters</a></li><li><a href="#hinoki.orm.QuerySet.filter">filter</a></li><li><a href="#hinoki.orm.QuerySet.filter_with_links">filter_with_links</a></li><li><a href="#hinoki.orm.QuerySet.with_condition">with_condition</a></li><li><a href="#hinoki.orm.QuerySet.select_related">select_related</a></li><li><a href="#hinoki.orm.QuerySet.prefetch_related">prefetch_related</a></li><li><a href="#hinoki.orm.QuerySet.relation">relation</a></li><li><a href="#hinoki.orm.QuerySet.forward">forward</a></li><li><a href="#hinoki.orm.QuerySet.order_by">order_by</a></li><li><a href="#hinoki.orm.QuerySet.limit">limit</a></li><li><a href="#hinoki.orm.QuerySet.offset">offset</a></li><li><a href="#hinoki.orm.QuerySet.joins">joins</a></li><li><a href="#hinoki.orm.QuerySet.compile">compile</a></li><li><a href="#hinoki.orm.QuerySet.compile_through">compile_through</a></li><li><a href="#hinoki.orm.QuerySet.build">build</a></li><li><a href="#hinoki.orm.QuerySet.load">load</a></li><li><a href="#hinoki.orm.QuerySet.prefetch">prefetch</a></li><li><a href="#hinoki.orm.QuerySet.prefetch_forward">prefetch_forward</a></li><li><a href="#hinoki.orm.QuerySet.prefetch_reverse">prefetch_reverse</a></li><li><a href="#hinoki.orm.QuerySet.uses_stock_builders">uses_stock_builders</a></li><li><a href="#hinoki.orm.QuerySet.joined_plan">joined_plan</a></li><li><a href="#hinoki.orm.QuerySet.fetch">fetch</a></li><li><a href="#hinoki.orm.QuerySet.fetch_compiled">fetch_compiled</a></li><li><a href="#hinoki.orm.QuerySet.afirst">afirst</a></li><li><a href="#hinoki.orm.QuerySet.aget">aget</a></li><li><a href="#hinoki.orm.QuerySet.aupdate">aupdate</a></li><li><a href="#hinoki.orm.QuerySet.adelete">adelete</a></li><li><a href="#hinoki.orm.QuerySet.arestore">arestore</a></li><li><a href="#hinoki.orm.QuerySet.ahard_delete">ahard_delete</a></li><li><a href="#hinoki.orm.QuerySet.update_deleted_marker">update_deleted_marker</a></li><li><a href="#hinoki.orm.QuerySet.delete_observed">delete_observed</a></li><li><a href="#hinoki.orm.QuerySet.refuse_window">refuse_window</a></li><li><a href="#hinoki.orm.QuerySet.acount">acount</a></li><li><a href="#hinoki.orm.QuerySet.aexists">aexists</a></li><li><a href="#hinoki.orm.QuerySet.list">list</a></li><li><a href="#hinoki.orm.QuerySet.first">first</a></li><li><a href="#hinoki.orm.QuerySet.get">get</a></li><li><a href="#hinoki.orm.QuerySet.update">update</a></li><li><a href="#hinoki.orm.QuerySet.delete">delete</a></li><li><a href="#hinoki.orm.QuerySet.restore">restore</a></li><li><a href="#hinoki.orm.QuerySet.hard_delete">hard_delete</a></li><li><a href="#hinoki.orm.QuerySet.count">count</a></li><li><a href="#hinoki.orm.QuerySet.exists">exists</a></li><li><a href="#hinoki.orm.QuerySet.paginate">paginate</a></li><li><a href="#hinoki.orm.QuerySet.project">project</a></li><li><a href="#hinoki.orm.QuerySet.get_as">get_as</a></li><li><a href="#hinoki.orm.QuerySet.get_or_none_as">get_or_none_as</a></li><li><a href="#hinoki.orm.QuerySet.paginate_as">paginate_as</a></li><li><a href="#hinoki.orm.QuerySet.stably_ordered">stably_ordered</a></li><li><a href="#hinoki.orm.QuerySet.aproject">aproject</a></li><li><a href="#hinoki.orm.QuerySet.aget_as">aget_as</a></li><li><a href="#hinoki.orm.QuerySet.aget_or_none_as">aget_or_none_as</a></li><li><a href="#hinoki.orm.QuerySet.apaginate_as">apaginate_as</a></li><li><a href="#hinoki.orm.QuerySet.apaginate">apaginate</a></li><li><a href="#hinoki.orm.QuerySet.apaginate_cursor">apaginate_cursor</a></li><li><a href="#hinoki.orm.QuerySet.paginate_cursor">paginate_cursor</a></li></ul>
+            <ul><li><a href="#hinoki.orm.QuerySet.subfilters">subfilters</a></li><li><a href="#hinoki.orm.QuerySet.model">model</a></li><li><a href="#hinoki.orm.QuerySet.filters">filters</a></li><li><a href="#hinoki.orm.QuerySet.order">order</a></li><li><a href="#hinoki.orm.QuerySet.limit_to">limit_to</a></li><li><a href="#hinoki.orm.QuerySet.offset_by">offset_by</a></li><li><a href="#hinoki.orm.QuerySet.loading">loading</a></li><li><a href="#hinoki.orm.QuerySet.implicit_filter_count">implicit_filter_count</a></li><li><a href="#hinoki.orm.QuerySet.derive">derive</a></li><li><a href="#hinoki.orm.QuerySet.has_explicit_write_filter">has_explicit_write_filter</a></li><li><a href="#hinoki.orm.QuerySet.with_subfilters">with_subfilters</a></li><li><a href="#hinoki.orm.QuerySet.filter">filter</a></li><li><a href="#hinoki.orm.QuerySet.filter_with_links">filter_with_links</a></li><li><a href="#hinoki.orm.QuerySet.with_condition">with_condition</a></li><li><a href="#hinoki.orm.QuerySet.select_related">select_related</a></li><li><a href="#hinoki.orm.QuerySet.prefetch_related">prefetch_related</a></li><li><a href="#hinoki.orm.QuerySet.relation">relation</a></li><li><a href="#hinoki.orm.QuerySet.forward">forward</a></li><li><a href="#hinoki.orm.QuerySet.order_by">order_by</a></li><li><a href="#hinoki.orm.QuerySet.limit">limit</a></li><li><a href="#hinoki.orm.QuerySet.offset">offset</a></li><li><a href="#hinoki.orm.QuerySet.joins">joins</a></li><li><a href="#hinoki.orm.QuerySet.compile">compile</a></li><li><a href="#hinoki.orm.QuerySet.compile_through">compile_through</a></li><li><a href="#hinoki.orm.QuerySet.build">build</a></li><li><a href="#hinoki.orm.QuerySet.load">load</a></li><li><a href="#hinoki.orm.QuerySet.prefetch">prefetch</a></li><li><a href="#hinoki.orm.QuerySet.prefetch_forward">prefetch_forward</a></li><li><a href="#hinoki.orm.QuerySet.prefetch_reverse">prefetch_reverse</a></li><li><a href="#hinoki.orm.QuerySet.uses_stock_builders">uses_stock_builders</a></li><li><a href="#hinoki.orm.QuerySet.joined_plan">joined_plan</a></li><li><a href="#hinoki.orm.QuerySet.fetch">fetch</a></li><li><a href="#hinoki.orm.QuerySet.fetch_compiled">fetch_compiled</a></li><li><a href="#hinoki.orm.QuerySet.afirst">afirst</a></li><li><a href="#hinoki.orm.QuerySet.aget">aget</a></li><li><a href="#hinoki.orm.QuerySet.aupdate">aupdate</a></li><li><a href="#hinoki.orm.QuerySet.adelete">adelete</a></li><li><a href="#hinoki.orm.QuerySet.arestore">arestore</a></li><li><a href="#hinoki.orm.QuerySet.ahard_delete">ahard_delete</a></li><li><a href="#hinoki.orm.QuerySet.update_deleted_marker">update_deleted_marker</a></li><li><a href="#hinoki.orm.QuerySet.delete_observed">delete_observed</a></li><li><a href="#hinoki.orm.QuerySet.refuse_window">refuse_window</a></li><li><a href="#hinoki.orm.QuerySet.acount">acount</a></li><li><a href="#hinoki.orm.QuerySet.aexists">aexists</a></li><li><a href="#hinoki.orm.QuerySet.list">list</a></li><li><a href="#hinoki.orm.QuerySet.first">first</a></li><li><a href="#hinoki.orm.QuerySet.get">get</a></li><li><a href="#hinoki.orm.QuerySet.update">update</a></li><li><a href="#hinoki.orm.QuerySet.delete">delete</a></li><li><a href="#hinoki.orm.QuerySet.restore">restore</a></li><li><a href="#hinoki.orm.QuerySet.hard_delete">hard_delete</a></li><li><a href="#hinoki.orm.QuerySet.count">count</a></li><li><a href="#hinoki.orm.QuerySet.exists">exists</a></li><li><a href="#hinoki.orm.QuerySet.paginate">paginate</a></li><li><a href="#hinoki.orm.QuerySet.project">project</a></li><li><a href="#hinoki.orm.QuerySet.get_as">get_as</a></li><li><a href="#hinoki.orm.QuerySet.get_or_none_as">get_or_none_as</a></li><li><a href="#hinoki.orm.QuerySet.paginate_as">paginate_as</a></li><li><a href="#hinoki.orm.QuerySet.stably_ordered">stably_ordered</a></li><li><a href="#hinoki.orm.QuerySet.aproject">aproject</a></li><li><a href="#hinoki.orm.QuerySet.aget_as">aget_as</a></li><li><a href="#hinoki.orm.QuerySet.aget_or_none_as">aget_or_none_as</a></li><li><a href="#hinoki.orm.QuerySet.apaginate_as">apaginate_as</a></li><li><a href="#hinoki.orm.QuerySet.apaginate">apaginate</a></li><li><a href="#hinoki.orm.QuerySet.apaginate_offset">apaginate_offset</a></li><li><a href="#hinoki.orm.QuerySet.apaginate_cursor">apaginate_cursor</a></li><li><a href="#hinoki.orm.QuerySet.paginate_cursor">paginate_cursor</a></li></ul>
           </li><li><a href="#hinoki.pagination.PageParams">PageParams</a></li><li><a href="#hinoki.pagination.Page">Page</a>
-            <ul><li><a href="#hinoki.pagination.Page.items">items</a></li><li><a href="#hinoki.pagination.Page.page">page</a></li><li><a href="#hinoki.pagination.Page.page_size">page_size</a></li><li><a href="#hinoki.pagination.Page.total">total</a></li><li><a href="#hinoki.pagination.Page.pages">pages</a></li><li><a href="#hinoki.pagination.Page.of">of</a></li><li><a href="#hinoki.pagination.Page.map">map</a></li><li><a href="#hinoki.pagination.Page.dump">dump</a></li></ul>
+            <ul><li><a href="#hinoki.pagination.Page.items">items</a></li><li><a href="#hinoki.pagination.Page.page">page</a></li><li><a href="#hinoki.pagination.Page.page_size">page_size</a></li><li><a href="#hinoki.pagination.Page.total">total</a></li><li><a href="#hinoki.pagination.Page.envelope">envelope</a></li><li><a href="#hinoki.pagination.Page.pages">pages</a></li><li><a href="#hinoki.pagination.Page.of">of</a></li><li><a href="#hinoki.pagination.Page.map">map</a></li><li><a href="#hinoki.pagination.Page.dump">dump</a></li></ul>
           </li><li><a href="#hinoki.pagination.PageNumberPagination">PageNumberPagination</a>
             <ul><li><a href="#hinoki.pagination.PageNumberPagination.sizes">sizes</a></li><li><a href="#hinoki.pagination.PageNumberPagination.resolved">resolved</a></li><li><a href="#hinoki.pagination.PageNumberPagination.parse">parse</a></li></ul>
           </li><li><a href="#hinoki.pagination.CursorParams">CursorParams</a></li><li><a href="#hinoki.pagination.CursorPage">CursorPage</a>

@@ -31,9 +31,9 @@ Model write validation raises `ModelValidationError` from `hinoki.errors`, with 
 
 - `hinoki.pagination.PageParams(page: 'int', page_size: 'int') -> None`: Validated request for one page (1-based). [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.pagination.PageParams)
 
-- `hinoki.pagination.Page(items: 'list[T]', page: 'int', page_size: 'int', total: 'int') -> None`: One page of results plus the totals needed to navigate. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.pagination.Page)
+- `hinoki.pagination.Page(items: 'list[T]', page: 'int', page_size: 'int', total: 'int', envelope: 'Callable[[Page[Any]], object] | None' = None) -> None`: One page of results plus the totals needed to navigate. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.pagination.Page)
 
-- `hinoki.pagination.PageNumberPagination(page_size: 'int | None' = None, max_page_size: 'int | None' = None) -> None`: Strategy: ``?page=N&page_size=M`` with a hard upper bound on the size. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.pagination.PageNumberPagination)
+- `hinoki.pagination.PageNumberPagination(...)`: Strategy: ``?page=N&page_size=M`` with a hard upper bound on the size. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.pagination.PageNumberPagination)
 
 - `hinoki.pagination.CursorParams(limit: 'int', token: 'str | None', strategy: 'CursorPagination') -> None`: Validated request for one keyset page: the size and the raw token. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.pagination.CursorParams)
 

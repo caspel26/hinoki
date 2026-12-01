@@ -501,8 +501,8 @@
           <h1 id="pagination">Pagination<a class="headerlink" href="#pagination" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 25, 2026 12:01:51 UTC">November 25, 2026</span></span>
-            <span>7 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:38:59 UTC">December 1, 2026</span></span>
+            <span>8 min read</span>
           </p>
           
         </header>
@@ -582,6 +582,48 @@
 <li><strong>Admin.</strong> The admin lists keep page-number pagination.</li>
 </ul>
 <p>The <code>pagination</code> settings group also takes <code>cursor_secret</code> and <code>cursor_ttl_seconds</code>; sizes resolve as described above, and <code>page_size</code>/<code>max_page_size</code> apply to <code>limit</code>. The measurements are in <code>benchmarks/README.md</code> (<code>cursorbench.py</code>).</p>
+<h2 id="limitoffset-pagination-capping-and-custom-envelopes">Limit/offset pagination, capping and custom envelopes<a class="headerlink" href="#limitoffset-pagination-capping-and-custom-envelopes" title="Permanent link">&para;</a></h2>
+<p>Use <code>LimitOffsetPagination</code> with <code>OffsetParams</code> and <code>OffsetPage[T]</code> when an endpoint takes <code>?limit=N&amp;offset=M</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.pagination</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">LimitOffsetPagination</span><span class="p">,</span>
+    <span class="n">OffsetPage</span><span class="p">,</span>
+    <span class="n">OffsetParams</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">Schema</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.apps.notes.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Note</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.apps.notes.schemas</span><span class="w"> </span><span class="kn">import</span> <span class="n">NoteOut</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">NoteEnvelope</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">items</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">NoteOut</span><span class="p">]</span>
+    <span class="n">count</span><span class="p">:</span> <span class="nb">int</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">note_envelope</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">OffsetPage</span><span class="p">[</span><span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">NoteEnvelope</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">NoteEnvelope</span><span class="p">(</span><span class="n">items</span><span class="o">=</span><span class="n">page</span><span class="o">.</span><span class="n">items</span><span class="p">,</span> <span class="n">count</span><span class="o">=</span><span class="n">page</span><span class="o">.</span><span class="n">total</span><span class="p">)</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
+    <span class="s2">"/notes"</span><span class="p">,</span>
+    <span class="n">pagination</span><span class="o">=</span><span class="n">LimitOffsetPagination</span><span class="p">(</span>
+        <span class="n">limit</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span>
+        <span class="n">max_limit</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
+        <span class="n">cap_limit</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="n">envelope</span><span class="o">=</span><span class="n">note_envelope</span><span class="p">,</span>
+    <span class="p">),</span>
+<span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">list_notes</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">OffsetParams</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">OffsetPage</span><span class="p">[</span><span class="n">NoteOut</span><span class="p">]:</span>
+    <span class="k">return</span> <span class="p">(</span><span class="k">await</span> <span class="n">Note</span><span class="o">.</span><span class="n">all</span><span class="p">()</span><span class="o">.</span><span class="n">apaginate_offset</span><span class="p">(</span><span class="n">page</span><span class="p">))</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">NoteOut</span><span class="o">.</span><span class="n">from_model</span><span class="p">)</span>
+</code></pre></div>
+<p>The envelope callable receives the page and must have a concrete return annotation. Hinoki validates and narrows the returned value against that annotation, which also defines the OpenAPI response. In this example, <code>NoteEnvelope.items</code> exposes the fields declared by <code>NoteOut</code>. A returned page uses the envelope declared on its <code>pagination=</code> strategy. A different per-page envelope is rejected.</p>
+<ul>
+<li><code>PageNumberPagination</code> also accepts <code>cap_page_size=True</code> (clamping <code>page_size</code> to <code>max_page_size</code> before computing <code>offset</code>) and <code>envelope=callable</code> (reshaping the page response).</li>
+<li>On <code>LimitOffsetPagination</code>, <code>cap_limit=True</code> clamps <code>limit</code> to <code>max_limit</code> instead of raising <code>422</code>.</li>
+<li>In generated <code>crud(...)</code> routes, plain <code>PageNumberPagination</code> without <code>envelope=</code> or <code>cap_page_size=True</code> uses Kiso's native CRUD lane (<code>wire_list_rows</code>). Setting <code>envelope=</code>, <code>cap_page_size=True</code>, or <code>LimitOffsetPagination</code> opts the list route into the Python lane (<code>python_list_rows</code>) so the callable can shape the response.</li>
+</ul>
         
       </article>
 
@@ -601,13 +643,13 @@
           
             <ul><li><a href="#defaults-for-the-whole-application">Defaults for the whole application</a>
             <ul><li><a href="#concurrent-count-and-rows">Concurrent count and rows</a></li><li><a href="#direct-schema-projection">Direct schema projection</a></li></ul>
-          </li><li><a href="#cursor-keyset-pagination">Cursor (keyset) pagination</a></li></ul>
+          </li><li><a href="#cursor-keyset-pagination">Cursor (keyset) pagination</a></li><li><a href="#limitoffset-pagination-capping-and-custom-envelopes">Limit/offset pagination, capping and custom envelopes</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 25, 2026 12:01:51 UTC">November 25, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:38:59 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/pagination.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
