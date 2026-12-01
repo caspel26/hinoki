@@ -1294,3 +1294,48 @@ def test_protected_crud_rechecks_handwritten_access_when_decorated_after_crud() 
 
     routes = {(r.method, r.path): r for r in Hinoki(include=[LateOk]).routes}
     assert routes[("GET", "/late-ok/late-ok")].access is None
+
+
+async def test_inherited_api_base_hooks_are_not_shadowed_by_crud_base(
+    tmp_path: Path,
+) -> None:
+    class TenantItem(Model, table="crud_tenant_items"):
+        id: int = field(primary_key=True)
+        owner: str
+        title: str
+
+    class TenantItemOut(Schema):
+        id: int
+        owner: str
+        title: str
+
+    class TenantBase(API):
+        def get_queryset(self, principal: Caller[Any] | None) -> QuerySet[Any]:
+            assert principal is not None
+            return TenantItem.filter(owner=principal.id)
+
+    @crud(TenantItem, path="/tenant-memos", read=TenantItemOut, access=writer)
+    class TenantMemos(TenantBase):
+        pass
+
+    assert TenantMemos.get_queryset is TenantBase.get_queryset
+
+    url = f"sqlite://{tmp_path / 'tenant-hooks.sqlite3'}"
+    database = await Database.connect(url)
+    await database.execute(
+        "CREATE TABLE crud_tenant_items (id integer PRIMARY KEY, owner text NOT NULL, "
+        "title text NOT NULL)"
+    )
+    await database.execute(
+        "INSERT INTO crud_tenant_items (id, owner, title) VALUES "
+        "(1, 'writer', 'mine'), (2, 'bob', 'theirs')"
+    )
+    database.close()
+
+    app = Hinoki(include=[TenantMemos], modules=[DatabaseModule(url)])
+    async with ASGIClient(app) as client:
+        reply = await client.get(
+            "/tenant-memos", headers={"authorization": "Bearer writer"}
+        )
+    assert reply.status == 200
+    assert [item["title"] for item in reply.body["items"]] == ["mine"]
