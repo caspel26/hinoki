@@ -501,7 +501,7 @@
           <h1 id="customize-the-admin">Customize the admin<a class="headerlink" href="#customize-the-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 24, 2026 04:34:03 UTC">November 24, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:39:22 UTC">December 1, 2026</span></span>
             <span>10 min read</span>
           </p>
           
@@ -656,6 +656,7 @@ purging is hidden and refused unless the model admin opts in with
 </code></pre></div>
 <ul>
 <li><code>queryset(principal)</code> decides which rows a caller sees; counts and pages come from it. <code>can(principal, "view", row)</code> then trims the fetched page, so a page may hold fewer rows than <code>per_page</code>.</li>
+<li>The default save applies that queryset to the database update, including on models with save hooks. For example, a queryset filtered by <code>owner_id=principal.id</code> confines updates to rows still owned by that caller when the write runs.</li>
 <li><code>save(values, principal, row=None)</code> and <code>remove(row, principal)</code> are the only places that write; run a domain operation there instead of a raw write. <code>Refusal</code> raised in either rolls the write back and shows its message.</li>
 <li><code>stats(principal)</code> returns the dashboard <code>Stat</code>s for the model.</li>
 <li>Mass assignment, excluded columns and out-of-scope rows are refused by the framework.</li>
@@ -854,7 +855,7 @@ purging is hidden and refused unless the model admin opts in with
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 24, 2026 04:34:03 UTC">November 24, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:39:22 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin-customize.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

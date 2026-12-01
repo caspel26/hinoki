@@ -121,6 +121,7 @@ class PostAdmin(ModelAdmin[Post]):
 ```
 
 * `queryset(principal)` decides which rows a caller sees; counts and pages come from it. `can(principal, "view", row)` then trims the fetched page, so a page may hold fewer rows than `per_page`.
+* The default save applies that queryset to the database update, including on models with save hooks. For example, a queryset filtered by `owner_id=principal.id` confines updates to rows still owned by that caller when the write runs.
 * `save(values, principal, row=None)` and `remove(row, principal)` are the only places that write; run a domain operation there instead of a raw write. `Refusal` raised in either rolls the write back and shows its message.
 * `stats(principal)` returns the dashboard `Stat`s for the model.
 * Mass assignment, excluded columns and out-of-scope rows are refused by the framework.
