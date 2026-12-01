@@ -937,6 +937,7 @@ key = JWTKey(&quot;2026-11&quot;, &quot;HS256&quot;, Secret(&quot;from-a-secret-
 <li><strong>Admin foreign keys and hooks:</strong> a foreign-key field whose target is not registered in the admin or not viewable by the caller is read-only, and a save on a model with hooks updates through the admin queryset scope (<code>python/hinoki/admin/</code>, <code>docs/admin.md</code>).</li>
 <li><strong><code>hinoki check</code>:</strong> it imports the manifest's models before running the rules and warns when it ran no rules (<code>python/hinoki/checkcli.py</code>, #391, #393).</li>
 <li><strong>Migrations:</strong> a plan error no longer suggests running <code>migrations plan</code> (#392).</li>
+<li><strong>Admin login window:</strong> IPv4-mapped IPv6 clients count in their IPv4 login window (<code>python/hinoki/admin/</code>).</li>
 <li><strong>Model validation:</strong> text length errors count characters, not items (<code>python/hinoki/orm/model.py</code>, #396).</li>
 <li><strong>WSGI:</strong> a plain WSGI callable reads its settings from the environment (<code>python/hinoki/runtime/wsgiworker.py</code>, #400).</li>
 <li><strong>Admin secret error:</strong> the error for an app with no admin secret names the real environment variable (for example <code>BLOG_ADMIN__SECRET</code>, from the settings class prefix) instead of a placeholder (<code>python/hinoki/admin/core.py</code>, <code>python/hinoki/app.py</code>).</li>
