@@ -1,0 +1,223 @@
+//! PyO3 bindings for ``hinoki-outbound``.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::Duration;
+
+use hinoki_outbound::{
+    redact_header_value, redact_url, ClientConfig, OutboundClient as RustClient,
+    OutboundError as RustErr, RequestSpec, RetryPolicy, Timeouts,
+};
+use pyo3::create_exception;
+use pyo3::exceptions::{PyException, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::PyBytes;
+
+create_exception!(hinoki.core, OutboundError, PyException);
+create_exception!(hinoki.core, OutboundTimeoutError, OutboundError);
+create_exception!(hinoki.core, OutboundConnectError, OutboundError);
+create_exception!(hinoki.core, OutboundTlsError, OutboundError);
+create_exception!(hinoki.core, OutboundTooLargeError, OutboundError);
+create_exception!(hinoki.core, OutboundRedirectError, OutboundError);
+create_exception!(hinoki.core, OutboundProtocolError, OutboundError);
+
+#[pyclass(module = "hinoki.core", name = "OutboundClient")]
+pub struct PyOutboundClient {
+    inner: Arc<RustClient>,
+    default_retry: RetryPolicy,
+    default_timeouts: Timeouts,
+}
+
+#[pymethods]
+impl PyOutboundClient {
+    #[new]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (
+        base_url=None,
+        default_headers=Vec::new(),
+        connect_timeout_ms=5_000,
+        read_timeout_ms=30_000,
+        total_timeout_ms=60_000,
+        retry_attempts=1,
+        retry_statuses=vec![502, 503, 504],
+        retry_methods=vec!["GET".to_owned(), "HEAD".to_owned(), "OPTIONS".to_owned(), "PUT".to_owned(), "DELETE".to_owned()],
+        max_per_origin=16,
+        follow_redirects=false,
+        max_redirects=5,
+        max_response_bytes=16 * 1024 * 1024,
+    ))]
+    fn new(
+        base_url: Option<String>,
+        default_headers: Vec<(String, String)>,
+        connect_timeout_ms: u64,
+        read_timeout_ms: u64,
+        total_timeout_ms: u64,
+        retry_attempts: u32,
+        retry_statuses: Vec<u16>,
+        retry_methods: Vec<String>,
+        max_per_origin: usize,
+        follow_redirects: bool,
+        max_redirects: usize,
+        max_response_bytes: usize,
+    ) -> Self {
+        let timeouts = Timeouts {
+            connect: Duration::from_millis(connect_timeout_ms.max(1)),
+            read: Duration::from_millis(read_timeout_ms.max(1)),
+            total: Duration::from_millis(total_timeout_ms.max(1)),
+        };
+        let retry = RetryPolicy {
+            attempts: retry_attempts.max(1),
+            on_status: retry_statuses.into_iter().collect::<HashSet<u16>>(),
+            methods: retry_methods
+                .into_iter()
+                .map(|m| m.to_ascii_uppercase())
+                .collect::<HashSet<String>>(),
+        };
+        let config = ClientConfig {
+            base_url,
+            default_headers,
+            timeouts,
+            retry: retry.clone(),
+            max_per_origin: max_per_origin.max(1),
+            follow_redirects,
+            max_redirects,
+            max_response_bytes: max_response_bytes.max(1),
+        };
+        Self {
+            inner: Arc::new(RustClient::new(config)),
+            default_retry: retry,
+            default_timeouts: timeouts,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (
+        method,
+        url,
+        headers=Vec::new(),
+        body=Vec::new(),
+        connect_timeout_ms=None,
+        read_timeout_ms=None,
+        total_timeout_ms=None,
+        retry_attempts=None,
+        follow_redirects=None,
+        max_response_bytes=None,
+    ))]
+    fn request<'py>(
+        &self,
+        py: Python<'py>,
+        method: String,
+        url: String,
+        headers: Vec<(String, String)>,
+        body: Vec<u8>,
+        connect_timeout_ms: Option<u64>,
+        read_timeout_ms: Option<u64>,
+        total_timeout_ms: Option<u64>,
+        retry_attempts: Option<u32>,
+        follow_redirects: Option<bool>,
+        max_response_bytes: Option<usize>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let timeouts = if connect_timeout_ms.is_some()
+            || read_timeout_ms.is_some()
+            || total_timeout_ms.is_some()
+        {
+            Some(Timeouts {
+                connect: connect_timeout_ms
+                    .map(|ms| Duration::from_millis(ms.max(1)))
+                    .unwrap_or(self.default_timeouts.connect),
+                read: read_timeout_ms
+                    .map(|ms| Duration::from_millis(ms.max(1)))
+                    .unwrap_or(self.default_timeouts.read),
+                total: total_timeout_ms
+                    .map(|ms| Duration::from_millis(ms.max(1)))
+                    .unwrap_or(self.default_timeouts.total),
+            })
+        } else {
+            None
+        };
+        let retry = retry_attempts.map(|attempts| RetryPolicy {
+            attempts: attempts.max(1),
+            ..self.default_retry.clone()
+        });
+        let spec = RequestSpec {
+            method,
+            url,
+            headers,
+            body,
+            timeouts,
+            retry,
+            follow_redirects,
+            max_response_bytes,
+        };
+        let client = Arc::clone(&self.inner);
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let resp = client.execute(spec).await.map_err(map_outbound_err)?;
+            Python::attach(|py| {
+                let py_body = PyBytes::new(py, &resp.body).unbind();
+                Ok((resp.status, resp.headers, py_body, resp.url))
+            })
+        })
+    }
+
+    fn close<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let client = Arc::clone(&self.inner);
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            client.close().await;
+            Ok(())
+        })
+    }
+}
+
+#[pyfunction]
+fn redact_outbound_url(raw: &str) -> String {
+    redact_url(raw)
+}
+
+#[pyfunction]
+fn redact_outbound_header(name: &str, value: &str) -> String {
+    redact_header_value(name, value)
+}
+
+fn map_outbound_err(err: RustErr) -> PyErr {
+    let msg = err.to_string();
+    match err {
+        RustErr::InvalidUrl(_) => PyValueError::new_err(msg),
+        RustErr::ConnectTimeout | RustErr::ReadTimeout | RustErr::TotalTimeout => {
+            OutboundTimeoutError::new_err(msg)
+        }
+        RustErr::TlsError => OutboundTlsError::new_err(msg),
+        RustErr::ConnectError | RustErr::ClientClosed => OutboundConnectError::new_err(msg),
+        RustErr::ResponseTooLarge { .. } => OutboundTooLargeError::new_err(msg),
+        RustErr::TooManyRedirects { .. } => OutboundRedirectError::new_err(msg),
+        RustErr::InvalidResponse(_) => OutboundProtocolError::new_err(msg),
+    }
+}
+
+pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<PyOutboundClient>()?;
+    m.add("OutboundError", m.py().get_type::<OutboundError>())?;
+    m.add(
+        "OutboundTimeoutError",
+        m.py().get_type::<OutboundTimeoutError>(),
+    )?;
+    m.add(
+        "OutboundConnectError",
+        m.py().get_type::<OutboundConnectError>(),
+    )?;
+    m.add("OutboundTlsError", m.py().get_type::<OutboundTlsError>())?;
+    m.add(
+        "OutboundTooLargeError",
+        m.py().get_type::<OutboundTooLargeError>(),
+    )?;
+    m.add(
+        "OutboundRedirectError",
+        m.py().get_type::<OutboundRedirectError>(),
+    )?;
+    m.add(
+        "OutboundProtocolError",
+        m.py().get_type::<OutboundProtocolError>(),
+    )?;
+    m.add_function(wrap_pyfunction!(redact_outbound_url, m)?)?;
+    m.add_function(wrap_pyfunction!(redact_outbound_header, m)?)?;
+    Ok(())
+}

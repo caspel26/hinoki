@@ -35,6 +35,7 @@ mod nativecrud;
 mod nativelinks;
 mod nativerun;
 mod openapidiff;
+mod outbound;
 mod policy;
 mod pytypes;
 mod query;
@@ -148,6 +149,7 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     ratelimit::register(m)?;
     cache::register(m)?;
     resp::register(m)?;
+    outbound::register(m)?;
     mailtemplate::register(m)?;
     wsgi::register(m)?;
     m.add_class::<websocket::WebSocketSpec>()?;

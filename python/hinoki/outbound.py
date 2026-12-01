@@ -1,0 +1,549 @@
+"""Pure-Rust outbound HTTP/1.1 client with pooling, timeouts, retries and fakes."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Any, Self, TypedDict, Unpack
+from urllib.parse import urlencode, urlsplit
+
+from hinoki import core
+from hinoki.blocking import run_sync
+from hinoki.core import (
+    OutboundClient as _NativeClient,
+)
+from hinoki.core import (
+    OutboundConnectError,
+    OutboundError,
+    OutboundProtocolError,
+    OutboundRedirectError,
+    OutboundTimeoutError,
+    OutboundTlsError,
+    OutboundTooLargeError,
+    redact_outbound_header,
+    redact_outbound_url,
+)
+from hinoki.modules import Module, ModuleContext, Resource
+from hinoki.schema import Schema
+
+_UNSET = object()
+_HTTP_ERROR_STATUS = 400
+
+
+class RequestOptions(TypedDict, total=False):
+    """Per-request overrides for ``Client.arequest`` and ``Client.request``."""
+
+    params: Mapping[str, str | int | float | bool] | None
+    headers: Mapping[str, str] | None
+    json: object
+    data: bytes | str | None
+    timeouts: Timeouts | None
+    retry: Retry | None
+    follow_redirects: bool | None
+    max_response_bytes: int | None
+
+
+class OutboundStatusError(OutboundError):
+    """Raised by ``OutboundResponse.raise_for_status()`` on 4xx/5xx replies."""
+
+    def __init__(self, status: int, url: str) -> None:
+        self.status = status
+        self.url = redact_outbound_url(url)
+        super().__init__(f"HTTP {status} from {self.url}")
+
+
+def _to_ms(value: float | timedelta, label: str) -> int:
+    seconds = value.total_seconds() if isinstance(value, timedelta) else float(value)
+    if seconds <= 0:
+        raise ValueError(f"{label} must be positive")
+    return max(1, int(seconds * 1000))
+
+
+@dataclass(frozen=True, slots=True)
+class Timeouts:
+    """Connect, per-read, and total request timeouts."""
+
+    connect: float | timedelta = 5.0
+    read: float | timedelta = 30.0
+    total: float | timedelta = 60.0
+
+    def as_ms(self) -> tuple[int, int, int]:
+        return (
+            _to_ms(self.connect, "connect timeout"),
+            _to_ms(self.read, "read timeout"),
+            _to_ms(self.total, "total timeout"),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Retry:
+    """Bounded retry policy with jittered exponential backoff in Rust."""
+
+    attempts: int = 1
+    on_status: tuple[int, ...] = (502, 503, 504)
+    methods: tuple[str, ...] = ("GET", "HEAD", "OPTIONS", "PUT", "DELETE")
+
+    def __post_init__(self) -> None:
+        if isinstance(self.attempts, bool) or self.attempts < 1:
+            raise ValueError("retry attempts must be >= 1")
+
+
+def _redact_headers(headers: Mapping[str, str]) -> dict[str, str]:
+    return {k.lower(): redact_outbound_header(k, v) for k, v in headers.items()}
+
+
+@dataclass(slots=True)
+class OutboundResponse:
+    """Response returned by ``Client``."""
+
+    status: int
+    headers: dict[str, str]
+    body: bytes
+    url: str
+
+    @property
+    def text(self) -> str:
+        return self.body.decode("utf-8")
+
+    def json(self) -> Any:
+        try:
+            return core.decode_json(self.body)
+        except ValueError as exc:
+            raise OutboundProtocolError("response body is not valid JSON") from exc
+
+    def schema[S: Schema](self, model: type[S]) -> S:
+        return model.validate(self.json())
+
+    def raise_for_status(self) -> Self:
+        if self.status >= _HTTP_ERROR_STATUS:
+            raise OutboundStatusError(self.status, self.url)
+        return self
+
+    def __repr__(self) -> str:
+        safe_url = redact_outbound_url(self.url)
+        return (
+            f"OutboundResponse(status={self.status}, url={safe_url!r}, "
+            f"bytes={len(self.body)})"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class FakeReply:
+    """Canned response for ``ClientModule.fake(...)``."""
+
+    status: int = 200
+    json: object = None
+    text: str | None = None
+    body: bytes = b""
+    headers: Mapping[str, str] | None = None
+
+    def to_response(self, url: str) -> OutboundResponse:
+        hdrs: dict[str, str] = {}
+        if self.headers:
+            hdrs.update({k.lower(): v for k, v in self.headers.items()})
+        if self.json is not None:
+            payload = core.encode_json(self.json)
+            hdrs.setdefault("content-type", "application/json")
+        elif self.text is not None:
+            payload = self.text.encode("utf-8")
+            hdrs.setdefault("content-type", "text/plain; charset=utf-8")
+        else:
+            payload = self.body
+        return OutboundResponse(
+            status=self.status,
+            headers=hdrs,
+            body=payload,
+            url=redact_outbound_url(url),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RecordedCall:
+    """Recorded outbound request on a fake transport (secrets redacted)."""
+
+    method: str
+    url: str
+    headers: dict[str, str]
+    body: bytes
+
+    def __repr__(self) -> str:
+        return (
+            f"RecordedCall(method={self.method!r}, "
+            f"url={redact_outbound_url(self.url)!r}, "
+            f"headers={_redact_headers(self.headers)!r}, bytes={len(self.body)})"
+        )
+
+
+type RouteHandler = FakeReply | Callable[[RecordedCall], FakeReply]
+
+
+def _encode_body(
+    json: object, data: bytes | str | None, hdrs: list[tuple[str, str]]
+) -> bytes:
+    if json is not _UNSET and data is not None:
+        raise ValueError("pass either json or data, not both")
+    encoded = b""
+    if json is not _UNSET:
+        if not any(k.lower() == "content-type" for k, _ in hdrs):
+            hdrs.append(("content-type", "application/json"))
+        payload = core.dump_for_storage(json) if isinstance(json, Schema) else json
+        encoded = core.encode_json(payload)
+    elif isinstance(data, str):
+        encoded = data.encode("utf-8")
+    elif isinstance(data, bytes):
+        encoded = data
+    return encoded
+
+
+def _append_params(
+    url: str, params: Mapping[str, str | int | float | bool] | None
+) -> str:
+    if not params:
+        return url
+    qs = urlencode([(k, str(v)) for k, v in params.items()])
+    sep = "&" if "?" in url else "?"
+    return f"{url}{sep}{qs}"
+
+
+class _FakeTransport:
+    def __init__(
+        self,
+        *,
+        base_url: str | None = None,
+        routes: Mapping[tuple[str, str], RouteHandler] | None = None,
+        app: Any = None,
+    ) -> None:
+        self.base_url = base_url.rstrip("/") if base_url else None
+        self.routes = dict(routes or {})
+        self.app = app
+        self.calls: list[RecordedCall] = []
+        self.closed = False
+        self._asgi_client: Any = None
+
+    def reset(self) -> None:
+        self.calls.clear()
+
+    def _resolve(self, url: str) -> str:
+        if url.startswith(("http://", "https://")):
+            return url
+        if self.base_url is None:
+            raise ValueError("relative URL requires base_url")
+        if url.startswith("/"):
+            return f"{self.base_url}{url}"
+        return f"{self.base_url}/{url}"
+
+    async def request(
+        self,
+        method: str,
+        url: str,
+        headers: list[tuple[str, str]],
+        body: bytes,
+    ) -> OutboundResponse:
+        if self.closed:
+            raise OutboundConnectError("outbound client is closed")
+        full_url = self._resolve(url)
+        upper = method.upper()
+        call = RecordedCall(
+            method=upper,
+            url=redact_outbound_url(full_url),
+            headers=_redact_headers(dict(headers)),
+            body=body,
+        )
+        self.calls.append(call)
+        parsed = urlsplit(full_url)
+        path_only = parsed.path or "/"
+        handler = self.routes.get((upper, path_only)) or self.routes.get(
+            (upper, full_url)
+        )
+        if handler is not None:
+            reply = handler(call) if callable(handler) else handler
+            return reply.to_response(full_url)
+        if self.app is not None:
+            return await self._dispatch_asgi(upper, parsed, headers, body, full_url)
+        raise OutboundConnectError(
+            f"no fake route registered for {upper} {redact_outbound_url(full_url)}"
+        )
+
+    async def _asgi_adapter(self) -> Any:
+        if not hasattr(self.app, "asgi"):
+            return self.app
+        if self._asgi_client is None:
+            from hinoki.testing import ASGIClient  # noqa: PLC0415
+
+            self._asgi_client = ASGIClient(self.app)
+            await self._asgi_client.__aenter__()
+        return self._asgi_client.adapter
+
+    def _asgi_scope(
+        self, method: str, parsed: Any, headers: list[tuple[str, str]]
+    ) -> dict[str, Any]:
+        raw_headers = [
+            (k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in headers
+        ]
+        return {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": method,
+            "scheme": parsed.scheme or "http",
+            "path": parsed.path or "/",
+            "raw_path": (parsed.path or "/").encode("latin-1"),
+            "query_string": (parsed.query or "").encode("latin-1"),
+            "headers": raw_headers,
+            "server": (parsed.hostname or "testserver", parsed.port or 80),
+        }
+
+    async def _dispatch_asgi(
+        self,
+        method: str,
+        parsed: Any,
+        headers: list[tuple[str, str]],
+        body: bytes,
+        full_url: str,
+    ) -> OutboundResponse:
+        adapter = await self._asgi_adapter()
+        scope = self._asgi_scope(method, parsed, headers)
+        sent = False
+        status_code = 500
+        resp_headers: dict[str, str] = {}
+        chunks: list[bytes] = []
+
+        async def receive() -> dict[str, Any]:
+            nonlocal sent
+            if sent:
+                return {"type": "http.disconnect"}
+            sent = True
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        async def send(message: dict[str, Any]) -> None:
+            nonlocal status_code
+            if message["type"] == "http.response.start":
+                status_code = int(message["status"])
+                for k, v in message.get("headers", ()):
+                    resp_headers[k.decode("latin-1").lower()] = v.decode("latin-1")
+            elif message["type"] == "http.response.body":
+                chunks.append(bytes(message.get("body", b"")))
+
+        await adapter(scope, receive, send)
+        return OutboundResponse(
+            status=status_code,
+            headers=resp_headers,
+            body=b"".join(chunks),
+            url=redact_outbound_url(full_url),
+        )
+
+    async def close(self) -> None:
+        self.closed = True
+        if self._asgi_client is not None:
+            client = self._asgi_client
+            self._asgi_client = None
+            await client.__aexit__(None, None, None)
+
+
+@dataclass(slots=True)
+class Client(Resource):
+    """Bounded, pooling outbound HTTP/1.1 client backed by Rust."""
+
+    base_url: str | None = None
+    headers: Mapping[str, str] | None = None
+    timeouts: Timeouts = field(default_factory=Timeouts)
+    retry: Retry = field(default_factory=Retry)
+    max_per_origin: int = 16
+    follow_redirects: bool = False
+    max_redirects: int = 5
+    max_response_bytes: int = 16 * 1024 * 1024
+    _transport: _NativeClient | _FakeTransport = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        c_ms, r_ms, t_ms = self.timeouts.as_ms()
+        default_hdrs = list((self.headers or {}).items())
+        self._transport = _NativeClient(
+            base_url=self.base_url,
+            default_headers=default_hdrs,
+            connect_timeout_ms=c_ms,
+            read_timeout_ms=r_ms,
+            total_timeout_ms=t_ms,
+            retry_attempts=self.retry.attempts,
+            retry_statuses=list(self.retry.on_status),
+            retry_methods=list(self.retry.methods),
+            max_per_origin=self.max_per_origin,
+            follow_redirects=self.follow_redirects,
+            max_redirects=self.max_redirects,
+            max_response_bytes=self.max_response_bytes,
+        )
+
+    @classmethod
+    def _with_fake(
+        cls,
+        fake: _FakeTransport,
+        *,
+        base_url: str | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> Self:
+        inst = cls(base_url=base_url, headers=headers)
+        inst._transport = fake
+        return inst
+
+    async def arequest(
+        self,
+        method: str,
+        url: str,
+        **options: Unpack[RequestOptions],
+    ) -> OutboundResponse:
+        params = options.get("params")
+        headers = options.get("headers")
+        json = options.get("json", _UNSET)
+        data = options.get("data")
+        timeouts = options.get("timeouts")
+        retry = options.get("retry")
+        follow_redirects = options.get("follow_redirects")
+        max_response_bytes = options.get("max_response_bytes")
+        hdrs = list((headers or {}).items())
+        body = _encode_body(json, data, hdrs)
+        full_url = _append_params(url, params)
+        if isinstance(self._transport, _FakeTransport):
+            merged = list((self.headers or {}).items()) + hdrs
+            return await self._transport.request(method, full_url, merged, body)
+        c_ms, r_ms, t_ms = (
+            timeouts.as_ms() if timeouts is not None else (None, None, None)
+        )
+        status, raw_hdrs, resp_body, clean_url = await self._transport.request(
+            method=method,
+            url=full_url,
+            headers=hdrs,
+            body=body,
+            connect_timeout_ms=c_ms,
+            read_timeout_ms=r_ms,
+            total_timeout_ms=t_ms,
+            retry_attempts=retry.attempts if retry is not None else None,
+            follow_redirects=follow_redirects,
+            max_response_bytes=max_response_bytes,
+        )
+        return OutboundResponse(
+            status=status,
+            headers={k.lower(): v for k, v in raw_hdrs},
+            body=resp_body,
+            url=clean_url,
+        )
+
+    def request(
+        self,
+        method: str,
+        url: str,
+        **options: Unpack[RequestOptions],
+    ) -> OutboundResponse:
+        return run_sync(self.arequest(method, url, **options))
+
+    async def aget(self, url: str, **kwargs: Any) -> OutboundResponse:
+        return await self.arequest("GET", url, **kwargs)
+
+    def get(self, url: str, **kwargs: Any) -> OutboundResponse:
+        return run_sync(self.aget(url, **kwargs))
+
+    async def apost(self, url: str, **kwargs: Any) -> OutboundResponse:
+        return await self.arequest("POST", url, **kwargs)
+
+    def post(self, url: str, **kwargs: Any) -> OutboundResponse:
+        return run_sync(self.apost(url, **kwargs))
+
+    async def aput(self, url: str, **kwargs: Any) -> OutboundResponse:
+        return await self.arequest("PUT", url, **kwargs)
+
+    def put(self, url: str, **kwargs: Any) -> OutboundResponse:
+        return run_sync(self.aput(url, **kwargs))
+
+    async def apatch(self, url: str, **kwargs: Any) -> OutboundResponse:
+        return await self.arequest("PATCH", url, **kwargs)
+
+    def patch(self, url: str, **kwargs: Any) -> OutboundResponse:
+        return run_sync(self.apatch(url, **kwargs))
+
+    async def adelete(self, url: str, **kwargs: Any) -> OutboundResponse:
+        return await self.arequest("DELETE", url, **kwargs)
+
+    def delete(self, url: str, **kwargs: Any) -> OutboundResponse:
+        return run_sync(self.adelete(url, **kwargs))
+
+    async def aclose(self) -> None:
+        await self._transport.close()
+
+    def close(self) -> None:
+        run_sync(self.aclose())
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        await self.aclose()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    def __repr__(self) -> str:
+        safe = redact_outbound_url(self.base_url) if self.base_url else None
+        return f"Client(base_url={safe!r}, max_per_origin={self.max_per_origin})"
+
+
+class ClientModule(Module):
+    """Hinoki module providing an outbound ``Client`` and closing it at shutdown."""
+
+    name = "outbound"
+
+    def __init__(self, client: Client, *, fake: _FakeTransport | None = None) -> None:
+        self.client = client
+        self._fake = fake
+
+    @property
+    def calls(self) -> list[RecordedCall]:
+        if self._fake is None:
+            return []
+        return self._fake.calls
+
+    def reset(self) -> None:
+        if self._fake is not None:
+            self._fake.reset()
+
+    @classmethod
+    def fake(
+        cls,
+        routes: Mapping[tuple[str, str], RouteHandler] | None = None,
+        *,
+        app: Any = None,
+        base_url: str | None = "https://fake.local",
+        headers: Mapping[str, str] | None = None,
+    ) -> Self:
+        transport = _FakeTransport(base_url=base_url, routes=routes, app=app)
+        client = Client._with_fake(transport, base_url=base_url, headers=headers)
+        return cls(client, fake=transport)
+
+    @asynccontextmanager
+    async def lifespan(self, ctx: ModuleContext) -> AsyncIterator[None]:
+        ctx.provide(Client, self.client)
+        try:
+            yield
+        finally:
+            await self.client.aclose()
+
+
+__all__ = [
+    "Client",
+    "ClientModule",
+    "FakeReply",
+    "OutboundConnectError",
+    "OutboundError",
+    "OutboundProtocolError",
+    "OutboundRedirectError",
+    "OutboundResponse",
+    "OutboundStatusError",
+    "OutboundTimeoutError",
+    "OutboundTlsError",
+    "OutboundTooLargeError",
+    "RecordedCall",
+    "Retry",
+    "Timeouts",
+]

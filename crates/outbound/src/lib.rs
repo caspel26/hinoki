@@ -1,0 +1,592 @@
+//! Pure-Rust outbound HTTP/1.1 client with bounded pooling, timeouts,
+//! jittered retries, opt-in redirects and secret redaction.
+
+pub mod pool;
+pub mod retry;
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use bytes::Bytes;
+use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Uri};
+use http_body_util::{BodyExt, Full};
+
+use pool::{ConnectErr, Origin, Pool};
+pub use retry::RetryPolicy;
+
+const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(30);
+const DEFAULT_TOTAL_TIMEOUT: Duration = Duration::from_secs(60);
+const DEFAULT_MAX_PER_ORIGIN: usize = 16;
+const DEFAULT_MAX_REDIRECTS: usize = 5;
+const DEFAULT_MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy)]
+pub struct Timeouts {
+    pub connect: Duration,
+    pub read: Duration,
+    pub total: Duration,
+}
+
+impl Default for Timeouts {
+    fn default() -> Self {
+        Self {
+            connect: DEFAULT_CONNECT_TIMEOUT,
+            read: DEFAULT_READ_TIMEOUT,
+            total: DEFAULT_TOTAL_TIMEOUT,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ClientConfig {
+    pub base_url: Option<String>,
+    pub default_headers: Vec<(String, String)>,
+    pub timeouts: Timeouts,
+    pub retry: RetryPolicy,
+    pub max_per_origin: usize,
+    pub follow_redirects: bool,
+    pub max_redirects: usize,
+    pub max_response_bytes: usize,
+}
+
+impl Default for ClientConfig {
+    fn default() -> Self {
+        Self {
+            base_url: None,
+            default_headers: Vec::new(),
+            timeouts: Timeouts::default(),
+            retry: RetryPolicy::default(),
+            max_per_origin: DEFAULT_MAX_PER_ORIGIN,
+            follow_redirects: false,
+            max_redirects: DEFAULT_MAX_REDIRECTS,
+            max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct RequestSpec {
+    pub method: String,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+    pub timeouts: Option<Timeouts>,
+    pub retry: Option<RetryPolicy>,
+    pub follow_redirects: Option<bool>,
+    pub max_response_bytes: Option<usize>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ResponseData {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OutboundError {
+    InvalidUrl(String),
+    ConnectTimeout,
+    ReadTimeout,
+    TotalTimeout,
+    TlsError,
+    ConnectError,
+    ResponseTooLarge { limit: usize },
+    TooManyRedirects { limit: usize },
+    InvalidResponse(String),
+    ClientClosed,
+}
+
+impl std::fmt::Display for OutboundError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidUrl(msg) => write!(f, "invalid URL: {msg}"),
+            Self::ConnectTimeout => write!(f, "connect timeout"),
+            Self::ReadTimeout => write!(f, "read timeout"),
+            Self::TotalTimeout => write!(f, "request total timeout"),
+            Self::TlsError => write!(f, "TLS handshake or certificate error"),
+            Self::ConnectError => write!(f, "connection failed"),
+            Self::ResponseTooLarge { limit } => {
+                write!(f, "response body exceeds {limit} byte limit")
+            }
+            Self::TooManyRedirects { limit } => {
+                write!(f, "exceeded maximum of {limit} redirects")
+            }
+            Self::InvalidResponse(msg) => write!(f, "invalid HTTP response: {msg}"),
+            Self::ClientClosed => write!(f, "outbound client is closed"),
+        }
+    }
+}
+
+impl std::error::Error for OutboundError {}
+
+/// Strips userinfo, query parameters and fragments from a URL for safe logging.
+pub fn redact_url(raw: &str) -> String {
+    let without_frag = raw.split('#').next().unwrap_or(raw);
+    let without_query = without_frag.split('?').next().unwrap_or(without_frag);
+    if let Some((scheme, rest)) = without_query.split_once("://") {
+        let (auth, path) = match rest.find('/') {
+            Some(idx) => (&rest[..idx], &rest[idx..]),
+            None => (rest, ""),
+        };
+        let host = auth.rsplit_once('@').map(|(_, h)| h).unwrap_or(auth);
+        return format!("{scheme}://{host}{path}");
+    }
+    without_query.to_owned()
+}
+
+pub fn is_sensitive_header(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "authorization"
+            | "proxy-authorization"
+            | "cookie"
+            | "set-cookie"
+            | "x-api-key"
+            | "x-auth-token"
+            | "api-key"
+    )
+}
+
+pub fn redact_header_value(name: &str, value: &str) -> String {
+    if is_sensitive_header(name) {
+        "[REDACTED]".to_owned()
+    } else {
+        value.to_owned()
+    }
+}
+
+pub struct OutboundClient {
+    config: ClientConfig,
+    pool: Arc<Pool>,
+}
+
+#[derive(Debug, Clone)]
+struct ParsedTarget {
+    origin: Origin,
+    path_and_query: String,
+    clean_url: String,
+}
+
+impl OutboundClient {
+    pub fn new(config: ClientConfig) -> Self {
+        let pool = Arc::new(Pool::new(config.max_per_origin));
+        Self { config, pool }
+    }
+
+    pub async fn close(&self) {
+        self.pool.close().await;
+    }
+
+    pub async fn execute(&self, spec: RequestSpec) -> Result<ResponseData, OutboundError> {
+        let timeouts = spec.timeouts.unwrap_or(self.config.timeouts);
+        let retry = spec.retry.as_ref().unwrap_or(&self.config.retry).clone();
+        let follow = spec
+            .follow_redirects
+            .unwrap_or(self.config.follow_redirects);
+        let max_bytes = spec
+            .max_response_bytes
+            .unwrap_or(self.config.max_response_bytes);
+
+        let initial_url = resolve_url(self.config.base_url.as_deref(), &spec.url)?;
+        let deadline = Instant::now() + timeouts.total;
+
+        let mut method = parse_method(&spec.method)?;
+        let mut headers = merge_headers(&self.config.default_headers, &spec.headers)?;
+        let mut body = spec.body;
+        let mut current_url = initial_url;
+        let mut redirects = 0usize;
+
+        loop {
+            let target = parse_target(&current_url)?;
+            let resp = self
+                .send_with_retry(
+                    &method, &target, &headers, &body, timeouts, &retry, max_bytes, deadline,
+                )
+                .await?;
+
+            if !follow || !is_redirect_status(resp.status) {
+                return Ok(resp);
+            }
+
+            let Some(location) = find_header(&resp.headers, "location") else {
+                return Ok(resp);
+            };
+            redirects += 1;
+            if redirects > self.config.max_redirects {
+                return Err(OutboundError::TooManyRedirects {
+                    limit: self.config.max_redirects,
+                });
+            }
+
+            let next_url = resolve_url(Some(&current_url), location)?;
+            let next_target = parse_target(&next_url)?;
+            if next_target.origin != target.origin {
+                strip_cross_origin_headers(&mut headers);
+            }
+            if matches!(resp.status, 301..=303) && method != Method::GET && method != Method::HEAD {
+                method = Method::GET;
+                body.clear();
+                strip_body_headers(&mut headers);
+            }
+            current_url = next_url;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn send_with_retry(
+        &self,
+        method: &Method,
+        target: &ParsedTarget,
+        headers: &[(String, String)],
+        body: &[u8],
+        timeouts: Timeouts,
+        retry: &RetryPolicy,
+        max_bytes: usize,
+        deadline: Instant,
+    ) -> Result<ResponseData, OutboundError> {
+        let can_retry = retry.should_retry_method(method.as_str());
+        let max_attempts = if can_retry { retry.attempts.max(1) } else { 1 };
+
+        for attempt in 0..max_attempts {
+            let result = self
+                .send_once(method, target, headers, body, timeouts, max_bytes, deadline)
+                .await;
+            let last_attempt = attempt + 1 >= max_attempts;
+            match result {
+                Ok(resp) if !last_attempt && retry.should_retry_status(resp.status) => {}
+                Ok(resp) => return Ok(resp),
+                Err(err) if !last_attempt && is_retryable_err(&err) => {}
+                Err(err) => return Err(err),
+            }
+            let Some(delay) = retry::next_delay(attempt, deadline) else {
+                return Err(OutboundError::TotalTimeout);
+            };
+            tokio::time::sleep(delay).await;
+        }
+        Err(OutboundError::TotalTimeout)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn send_once(
+        &self,
+        method: &Method,
+        target: &ParsedTarget,
+        headers: &[(String, String)],
+        body: &[u8],
+        timeouts: Timeouts,
+        max_bytes: usize,
+        deadline: Instant,
+    ) -> Result<ResponseData, OutboundError> {
+        let now = Instant::now();
+        if now >= deadline {
+            return Err(OutboundError::TotalTimeout);
+        }
+        let remaining = deadline.saturating_duration_since(now);
+        let connect_budget = timeouts.connect.min(remaining);
+
+        let (mut conn, _permit) = self
+            .pool
+            .acquire(&target.origin, connect_budget)
+            .await
+            .map_err(map_connect_err)?;
+
+        let req = build_http_request(method, target, headers, body)?;
+        let read_budget = timeouts
+            .read
+            .min(deadline.saturating_duration_since(Instant::now()));
+
+        let response = tokio::time::timeout(read_budget, conn.sender.send_request(req))
+            .await
+            .map_err(|_| OutboundError::ReadTimeout)?
+            .map_err(|_| OutboundError::ConnectError)?;
+
+        let status = response.status().as_u16();
+        let resp_headers = collect_response_headers(response.headers());
+        let keep_alive = should_keep_alive(response.headers());
+        let resp_body =
+            read_limited_body(response.into_body(), max_bytes, deadline, timeouts.read).await?;
+
+        if keep_alive && conn.sender.is_ready() {
+            self.pool.release(&target.origin, conn).await;
+        }
+
+        Ok(ResponseData {
+            status,
+            headers: resp_headers,
+            body: resp_body,
+            url: target.clean_url.clone(),
+        })
+    }
+}
+
+fn map_connect_err(err: ConnectErr) -> OutboundError {
+    match err {
+        ConnectErr::Connect => OutboundError::ConnectError,
+        ConnectErr::Tls => OutboundError::TlsError,
+        ConnectErr::Timeout => OutboundError::ConnectTimeout,
+        ConnectErr::Closed => OutboundError::ClientClosed,
+    }
+}
+
+fn is_retryable_err(err: &OutboundError) -> bool {
+    matches!(
+        err,
+        OutboundError::ConnectTimeout
+            | OutboundError::ConnectError
+            | OutboundError::TlsError
+            | OutboundError::ReadTimeout
+    )
+}
+
+fn is_redirect_status(status: u16) -> bool {
+    matches!(status, 301 | 302 | 303 | 307 | 308)
+}
+
+fn parse_method(raw: &str) -> Result<Method, OutboundError> {
+    Method::from_bytes(raw.trim().to_ascii_uppercase().as_bytes())
+        .map_err(|_| OutboundError::InvalidUrl("invalid HTTP method".to_owned()))
+}
+
+fn resolve_url(base: Option<&str>, target: &str) -> Result<String, OutboundError> {
+    if target.starts_with("http://") || target.starts_with("https://") {
+        return Ok(target.to_owned());
+    }
+    let Some(base_str) = base else {
+        return Err(OutboundError::InvalidUrl(
+            "relative URL requires base_url".to_owned(),
+        ));
+    };
+    let base_parsed = parse_target(base_str)?;
+    let default_port = if base_parsed.origin.is_https() {
+        443
+    } else {
+        80
+    };
+    let port_part = if base_parsed.origin.port == default_port {
+        String::new()
+    } else {
+        format!(":{}", base_parsed.origin.port)
+    };
+    let origin_str = format!(
+        "{}://{}{}",
+        base_parsed.origin.scheme, base_parsed.origin.host, port_part
+    );
+    if target.starts_with('/') {
+        return Ok(format!("{origin_str}{target}"));
+    }
+    let base_path = base_parsed.path_and_query.split('?').next().unwrap_or("/");
+    let dir = match base_path.rfind('/') {
+        Some(idx) => &base_path[..=idx],
+        None => "/",
+    };
+    Ok(format!("{origin_str}{dir}{target}"))
+}
+
+fn parse_target(raw: &str) -> Result<ParsedTarget, OutboundError> {
+    let uri: Uri = raw
+        .parse()
+        .map_err(|_| OutboundError::InvalidUrl("malformed URI".to_owned()))?;
+    let scheme = uri
+        .scheme_str()
+        .ok_or_else(|| OutboundError::InvalidUrl("missing scheme".to_owned()))?
+        .to_ascii_lowercase();
+    if scheme != "http" && scheme != "https" {
+        return Err(OutboundError::InvalidUrl(
+            "only http and https schemes are supported".to_owned(),
+        ));
+    }
+    let authority = uri
+        .authority()
+        .ok_or_else(|| OutboundError::InvalidUrl("missing host".to_owned()))?;
+    if authority.as_str().contains('@') {
+        return Err(OutboundError::InvalidUrl(
+            "userinfo in URL is not permitted".to_owned(),
+        ));
+    }
+    let host = authority.host().to_owned();
+    let default_port = if scheme == "https" { 443 } else { 80 };
+    let port = authority.port_u16().unwrap_or(default_port);
+    let path_and_query = uri
+        .path_and_query()
+        .map(|pq| pq.as_str().to_owned())
+        .unwrap_or_else(|| "/".to_owned());
+    let origin = Origin { scheme, host, port };
+    Ok(ParsedTarget {
+        clean_url: redact_url(raw),
+        origin,
+        path_and_query,
+    })
+}
+
+fn merge_headers(
+    defaults: &[(String, String)],
+    overrides: &[(String, String)],
+) -> Result<Vec<(String, String)>, OutboundError> {
+    let mut merged: Vec<(String, String)> = defaults.to_vec();
+    for (k, v) in overrides {
+        let lower = k.to_ascii_lowercase();
+        merged.retain(|(ek, _)| ek.to_ascii_lowercase() != lower);
+        merged.push((k.clone(), v.clone()));
+    }
+    for (k, v) in &merged {
+        HeaderName::from_bytes(k.as_bytes())
+            .map_err(|_| OutboundError::InvalidUrl(format!("invalid header name: {k}")))?;
+        HeaderValue::from_str(v)
+            .map_err(|_| OutboundError::InvalidUrl(format!("invalid header value for {k}")))?;
+    }
+    Ok(merged)
+}
+
+fn build_http_request(
+    method: &Method,
+    target: &ParsedTarget,
+    headers: &[(String, String)],
+    body: &[u8],
+) -> Result<Request<Full<Bytes>>, OutboundError> {
+    let mut builder = Request::builder()
+        .method(method.clone())
+        .uri(&target.path_and_query)
+        .header("host", target.origin.host_header());
+
+    let has_user_agent = headers
+        .iter()
+        .any(|(k, _)| k.eq_ignore_ascii_case("user-agent"));
+    if !has_user_agent {
+        builder = builder.header("user-agent", "hinoki-outbound/0.1");
+    }
+    for (k, v) in headers {
+        if !k.eq_ignore_ascii_case("host") {
+            builder = builder.header(k.as_str(), v.as_str());
+        }
+    }
+    builder
+        .body(Full::new(Bytes::copy_from_slice(body)))
+        .map_err(|_| OutboundError::InvalidUrl("failed to build request".to_owned()))
+}
+
+fn collect_response_headers(map: &HeaderMap) -> Vec<(String, String)> {
+    map.iter()
+        .map(|(k, v)| {
+            (
+                k.as_str().to_owned(),
+                String::from_utf8_lossy(v.as_bytes()).into_owned(),
+            )
+        })
+        .collect()
+}
+
+fn should_keep_alive(headers: &HeaderMap) -> bool {
+    headers
+        .get("connection")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| !v.to_ascii_lowercase().contains("close"))
+        .unwrap_or(true)
+}
+
+async fn read_limited_body(
+    mut body: hyper::body::Incoming,
+    max_bytes: usize,
+    deadline: Instant,
+    read_timeout: Duration,
+) -> Result<Vec<u8>, OutboundError> {
+    let mut out = Vec::new();
+    loop {
+        let now = Instant::now();
+        if now >= deadline {
+            return Err(OutboundError::TotalTimeout);
+        }
+        let budget = read_timeout.min(deadline.saturating_duration_since(now));
+        let frame_opt = tokio::time::timeout(budget, body.frame())
+            .await
+            .map_err(|_| OutboundError::ReadTimeout)?;
+        let Some(frame_res) = frame_opt else {
+            return Ok(out);
+        };
+        let frame =
+            frame_res.map_err(|_| OutboundError::InvalidResponse("body read error".to_owned()))?;
+        if let Some(chunk) = frame.data_ref() {
+            if out.len().saturating_add(chunk.len()) > max_bytes {
+                return Err(OutboundError::ResponseTooLarge { limit: max_bytes });
+            }
+            out.extend_from_slice(chunk);
+        }
+    }
+}
+
+fn find_header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.as_str())
+}
+
+fn strip_cross_origin_headers(headers: &mut Vec<(String, String)>) {
+    headers.retain(|(k, _)| {
+        !matches!(
+            k.to_ascii_lowercase().as_str(),
+            "authorization" | "proxy-authorization" | "cookie"
+        )
+    });
+}
+
+fn strip_body_headers(headers: &mut Vec<(String, String)>) {
+    headers.retain(|(k, _)| {
+        !matches!(
+            k.to_ascii_lowercase().as_str(),
+            "content-length" | "content-type"
+        )
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redact_url_strips_userinfo_query_and_fragment() {
+        assert_eq!(
+            redact_url("https://user:secret@api.example.com:8443/v1/items?token=abc#frag"),
+            "https://api.example.com:8443/v1/items"
+        );
+        assert_eq!(
+            redact_url("http://example.com/path?api_key=123"),
+            "http://example.com/path"
+        );
+    }
+
+    #[test]
+    fn redact_header_hides_secrets() {
+        assert_eq!(
+            redact_header_value("Authorization", "Bearer xyz"),
+            "[REDACTED]"
+        );
+        assert_eq!(redact_header_value("X-API-Key", "secret"), "[REDACTED]");
+        assert_eq!(
+            redact_header_value("Content-Type", "application/json"),
+            "application/json"
+        );
+    }
+
+    #[test]
+    fn target_rejects_userinfo_and_non_http() {
+        assert!(matches!(
+            parse_target("https://user:pass@example.com/a"),
+            Err(OutboundError::InvalidUrl(_))
+        ));
+        assert!(matches!(
+            parse_target("ftp://example.com/a"),
+            Err(OutboundError::InvalidUrl(_))
+        ));
+    }
+
+    #[test]
+    fn resolve_relative_urls() {
+        let u = resolve_url(Some("https://api.example.com/v1/users"), "123").unwrap();
+        assert_eq!(u, "https://api.example.com/v1/123");
+        let abs = resolve_url(Some("https://api.example.com/v1/users"), "/health").unwrap();
+        assert_eq!(abs, "https://api.example.com/health");
+    }
+}
