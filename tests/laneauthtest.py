@@ -11,9 +11,11 @@ from typing import Any
 import pytest
 
 from hinoki import Access, Caller, Hinoki, Schema, core, http
+from hinoki.auth import BaseAuth, Credentials
 from hinoki.crypto import ClaimsJWTAuth, JWTKey
 from hinoki.errors import APIError, Forbidden, TooManyRequests, Unauthorized
 from hinoki.events import AuthRejected, Handlers, RateLimited
+from hinoki.modules import ModuleContext
 from hinoki.ratelimit import RateLimitContext
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.runtime.nativelane import lane_refusal
@@ -34,6 +36,40 @@ class Tokens(ClaimsJWTAuth):
 class Refuse:
     async def check(self, context: RateLimitContext) -> None:
         raise TooManyRequests(9)
+
+
+async def test_cookie_auth_enabled_at_startup_uses_the_origin_check() -> None:
+    class CookieProvider(BaseAuth[None]):
+        async def authenticate(self, credentials: Credentials) -> Caller[None] | None:
+            if credentials.headers.get("cookie") == "test=opaque":
+                return Caller("test", None)
+            return None
+
+    provider = CookieProvider()
+
+    async def startup(_ctx: ModuleContext) -> None:
+        provider.uses_cookie = True
+
+    @http.delete("/test-resource", access=Access(provider))
+    async def delete_resource() -> dict[str, bool]:
+        return {"removed": True}
+
+    app = Hinoki(include=[delete_resource], on_startup=[startup])
+    worker = KisoWorker(app, "127.0.0.1", 0)
+    port = await worker.start()
+    try:
+        cookie = "cookie: test=opaque\r\n"
+        refused = await fetch(port, "DELETE", "/test-resource", cookie)
+        assert refused.status == 403
+        allowed = await fetch(
+            port,
+            "DELETE",
+            "/test-resource",
+            cookie + "sec-fetch-site: same-origin\r\n",
+        )
+        assert allowed.status == 200
+    finally:
+        await worker.stop()
 
 
 @http.get("/guarded", access=Access(Tokens(), permissions=["items:read"]))

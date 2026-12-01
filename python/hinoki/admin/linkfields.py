@@ -72,13 +72,22 @@ def target_admin(site: Site, side: LinkSide) -> ModelAdmin[Any] | None:
 def lock_unviewable(
     site: Site, entry: ModelAdmin[Any], fields: list[FormField]
 ) -> list[FormField]:
-    """A field whose target the caller may not view is read-only: a posted
-    value for it is ignored."""
+    """Fields whose related target the caller cannot view are read-only."""
+
+    def unviewable(field: FormField) -> bool:
+        if field.kind == "links":
+            return target_admin(site, side_of(entry, field.name)) is None
+        target = field.references
+        if target is None:
+            return False
+        related = next(
+            (admin for admin in site.admin.models.values() if admin.model is target),
+            None,
+        )
+        return related is None or not related.can(site.principal, "view")
+
     return [
-        dataclasses.replace(field, shown_only=True)
-        if field.kind == "links"
-        and target_admin(site, side_of(entry, field.name)) is None
-        else field
+        dataclasses.replace(field, shown_only=True) if unviewable(field) else field
         for field in fields
     ]
 
