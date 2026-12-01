@@ -534,3 +534,36 @@ async def test_atomic_stream_source_closes_after_rollback(
     assert reply.status == 500
     assert await names(database) == []
     assert events == [("aclose", True)]
+
+
+async def test_atomic_failed_commit_does_not_double_rollback(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Deferred FK violation at COMMIT raises without a spurious rollback log."""
+    opened = await Database.connect(f"sqlite://{tmp_path / 'deferred_fk.sqlite3'}")
+    try:
+        await opened.execute("PRAGMA foreign_keys = ON")
+        await opened.execute("CREATE TABLE fk_parent (id INTEGER PRIMARY KEY)")
+        await opened.execute(
+            "CREATE TABLE fk_child (id INTEGER PRIMARY KEY, parent_id INTEGER "
+            "NOT NULL REFERENCES fk_parent(id) DEFERRABLE INITIALLY DEFERRED)"
+        )
+        await opened.execute("INSERT INTO fk_parent (id) VALUES (1)")
+        await opened.execute("INSERT INTO fk_child (id, parent_id) VALUES (1, 1)")
+
+        async def delete_parent() -> None:
+            async with db.atomic():
+                await opened.execute("PRAGMA defer_foreign_keys = ON")
+                await opened.execute("DELETE FROM fk_parent WHERE id = 1")
+
+        with (
+            use_database(opened),
+            caplog.at_level("ERROR", logger="hinoki.db"),
+            pytest.raises(db.ForeignKeyViolation),
+        ):
+            await delete_parent()
+        assert "rollback failed" not in caplog.text
+        rows = await opened.fetch("SELECT id FROM fk_parent")
+        assert [row["id"] for row in rows] == [1]
+    finally:
+        opened.close()
