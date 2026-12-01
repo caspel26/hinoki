@@ -201,6 +201,9 @@ Constructor keywords and `from_model(..., **extra)` keep their strict
 signatures; each nested `Schema` uses its own configuration. The OpenAPI
 document marks the schema `additionalProperties: true`.
 
+`SchemaConfig(coerce=Coerce.LAX)` reads loose input (`"5"` as `5`, `"yes"` as
+`True`); see [read loose input](schema-validation.md#read-loose-input-coercelax).
+
 ## Generic schemas
 
 ```python
