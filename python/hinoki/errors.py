@@ -177,11 +177,17 @@ class APIError(Exception):
     override them, which is how a handler answers with a status of its own:
     ``APIError("Card declined", status=402, code="card_declined")``.
     ``details`` is public data, never internal state.
+
+    ``commit=True`` (or a ``commit = True`` class attribute) makes the
+    outermost ``atomic`` scope the error leaves commit its writes instead of
+    rolling them back, then the error is answered as usual: "delete the expired
+    session, then answer 401".
     """
 
     status: int = HTTPStatus.INTERNAL_SERVER_ERROR
     code: str = "internal_error"
     message: str = "Internal server error."
+    commit: bool = False
 
     def __init__(
         self,
@@ -191,8 +197,11 @@ class APIError(Exception):
         status: int | None = None,
         details: list[dict[str, Any]] | None = None,
         headers: dict[str, str] | None = None,
+        commit: bool | None = None,
     ) -> None:
         super().__init__(message or self.message)
+        if commit is not None:
+            self.commit = commit
         self.message = message or type(self).message
         self.status = status or type(self).status
         self.code = code or type(self).code

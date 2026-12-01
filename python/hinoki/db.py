@@ -41,6 +41,7 @@ from hinoki.core import (
     NotNullViolation,
     UniqueViolation,
 )
+from hinoki.errors import APIError
 from hinoki.modules import Module, ModuleContext, Resource
 
 if TYPE_CHECKING:
@@ -384,6 +385,12 @@ class Database(Resource):
         return self.engine.status()
 
 
+def commits_on_error(exc: BaseException) -> bool:
+    """Whether the outermost scope an exception leaves commits instead of
+    rolling back: only an ``APIError`` that asked for it with ``commit=True``."""
+    return isinstance(exc, APIError) and exc.commit
+
+
 class AtomicScope:
     """``async with database.atomic():`` — commit, rollback or savepoint."""
 
@@ -464,7 +471,7 @@ class AtomicScope:
             await self.leave_savepoint(state, exc is None)
             return
         state.finished = True
-        if exc is not None:
+        if exc is not None and not commits_on_error(exc):
             await self.rollback(state)
             return
         try:
