@@ -276,6 +276,7 @@ class Binding:
     resource_params: tuple[Param, ...] = field(init=False, repr=False, compare=False)
     session_params: tuple[Param, ...] = field(init=False, repr=False, compare=False)
     needs_session: bool = field(init=False, repr=False, compare=False)
+    is_unsafe_method: bool = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         """Freeze handler execution shape with the request binding plan."""
@@ -328,6 +329,11 @@ class Binding:
             self,
             "needs_session",
             bool(self.session_params) or _uses_session_auth(self.route.access),
+        )
+        object.__setattr__(
+            self,
+            "is_unsafe_method",
+            self.route.method not in {"GET", "HEAD", "OPTIONS"},
         )
         object.__setattr__(
             self,

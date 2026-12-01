@@ -54,6 +54,7 @@ from hinoki.runtime.responses import NO_PAYLOAD, HTTPError, Response, StreamHand
 from hinoki.runtime.servercore import (
     build_server_core,
     claims_route_access,
+    needs_cookie_origin,
     route_auth_stale,
     route_auth_state,
 )
@@ -63,6 +64,7 @@ from hinoki.settings import RUST_ONLY, AppSettings, ServerSettings
 
 if TYPE_CHECKING:
     from hinoki.app import Hinoki
+    from hinoki.runtime.binding import Binding
 
 log = logging.getLogger("hinoki.runtime")
 access_logger = logging.getLogger("hinoki.access")
@@ -692,28 +694,14 @@ class KisoWorker:
     async def _pipeline_response(
         self, request: core.PreparedRequest
     ) -> tuple[Response, bool]:
-        if request.native_handler:
+        native_handler = request.native_handler
+        if native_handler:
             action = request.action
             if action is None:
                 raise RuntimeError("native handler request has no action")
             binding = self.pipeline.bindings[action]
-            native_body = (
-                build_native_body(
-                    RustBody(request) if binding.body_param is not None else None,
-                    binding,
-                    request,
-                )
-                if needs_request_data(binding)
-                else None
-            )
-            return await self.pipeline.handle_native(
-                binding,
-                request.request_id,
-                request.native_args,
-                request.native_error,
-                native_body,
-                True,
-            ), True
+            if not needs_cookie_origin(binding):
+                return await self._serve_native_handler(request, binding), True
         failure = request._take_native_failure()
         if failure is not None:
             return await self._serve_native_failure(request, failure), True
@@ -722,7 +710,7 @@ class KisoWorker:
             return await self._serve_native_rows(request, fallback), True
         route = (
             None
-            if request.action is None
+            if native_handler or request.action is None
             else (request.action, request.prepared_path_params)
         )
         return await self.pipeline.handle_unfinished(
@@ -732,6 +720,27 @@ class KisoWorker:
             route,
             vetted=True,
         ), False
+
+    async def _serve_native_handler(
+        self, request: core.PreparedRequest, binding: Binding
+    ) -> Response:
+        body = (
+            build_native_body(
+                RustBody(request) if binding.body_param is not None else None,
+                binding,
+                request,
+            )
+            if needs_request_data(binding)
+            else None
+        )
+        return await self.pipeline.handle_native(
+            binding,
+            request.request_id,
+            request.native_args,
+            request.native_error,
+            body,
+            True,
+        )
 
     async def _serve(self, request: core.PreparedRequest) -> None:
         """Answer one queued request. A request whose task is cancelled (at

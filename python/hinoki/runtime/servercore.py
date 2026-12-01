@@ -14,6 +14,7 @@ from http import HTTPStatus
 from typing import Any
 
 from hinoki import core
+from hinoki.auth import cookie_auth
 from hinoki.context import request_id
 from hinoki.errors import Forbidden, Unauthorized
 from hinoki.events import AuthRejected, EventBus
@@ -119,7 +120,7 @@ def claims_route_access(binding: Binding, events: EventBus) -> Any:
     if (
         access is not None
         and native_handler_eligible(binding)
-        and claims_access_is_plain(access)
+        and claims_access_is_plain(access, binding.route.method)
         and not events.listening(AuthRejected)
     ):
         return access
@@ -219,6 +220,16 @@ def stock_owner(owner: type) -> bool:
     )
 
 
+def needs_cookie_origin(binding: Binding) -> bool:
+    """Whether an unsafe route must use the pipeline's cookie origin check."""
+    route = binding.route
+    return (
+        route.method not in {"GET", "HEAD", "OPTIONS"}
+        and route.access is not None
+        and cookie_auth(route.access.auth)
+    )
+
+
 def native_handler_eligible(binding: Binding) -> bool:
     """Select the automatic native response path for a simple GET or DELETE, or
     for a body method with one ``Schema`` body and only built-in parsers."""
@@ -227,6 +238,7 @@ def native_handler_eligible(binding: Binding) -> bool:
         route.deprecated  # the Python pipeline adds its header and its reminder
         or binding.streams
         or route.middleware
+        or needs_cookie_origin(binding)
         or (
             route.owner is not None
             and not (
