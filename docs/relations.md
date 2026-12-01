@@ -82,7 +82,9 @@ A schema created by another framework (a Django PostgreSQL database, for example
 class Device(Model, table="devices"):
     id: int = pk()
     user_id: int = foreign_key(User, on_delete=OnDelete.CASCADE, enforce="python")
-    note_id: int | None = foreign_key(Note, on_delete=OnDelete.SET_NULL, enforce="python")
+    note_id: int | None = foreign_key(
+        Note, on_delete=OnDelete.SET_NULL, enforce="python"
+    )
 
 
 async def remove_user(user_id: int) -> None:
