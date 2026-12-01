@@ -38,6 +38,7 @@ TOP_LEVEL_EXPORTS = {
     "Hinoki",
     "Includable",
     "Mount",
+    "Public",
     "RouteGroup",
     "Schema",
     "Unset",
