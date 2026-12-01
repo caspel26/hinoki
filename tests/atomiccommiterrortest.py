@@ -9,7 +9,7 @@ import pytest
 from hinoki import Hinoki, db, errors, http
 from hinoki.blocking import run_sync
 from hinoki.db import Database, DatabaseModule
-from hinoki.orm import current_database, use_database
+from hinoki.orm import Model, current_database, field, use_database
 from hinoki.rules import Project, RuleSet, Transactions
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.testing import ASGIClient
@@ -307,3 +307,80 @@ async def test_a_failing_commit_replaces_the_error(tmp_path: Path) -> None:
         assert list(rows) == []
     finally:
         opened.close()
+
+
+class CommitForbidden(errors.Forbidden):
+    code = "commit_forbidden"
+    commit = True
+
+
+class TruthyCommitAttr(errors.Unauthorized):
+    code = "truthy_commit"
+    commit = "deadbeef"  # type: ignore[assignment]
+
+
+class CommitMethodError(errors.Unauthorized):
+    code = "commit_method"
+
+    def commit(self) -> None:  # type: ignore[override]
+        pass
+
+
+class HookedItem(Model, table=TABLE):
+    name: str = field(primary_key=True)
+
+    def before_create(self) -> None:
+        if self.name == "c":
+            raise CommitForbidden("stop at c")
+
+    def after_create(self) -> None:
+        if self.name == "single":
+            raise CommitForbidden("stop after create")
+
+
+async def test_internal_orm_bulk_and_save_scopes_never_honour_commit_on_error(
+    database: Database, url: str
+) -> None:
+    @http.post("/bulk-non-atomic")
+    async def bulk_non_atomic() -> dict[str, str]:
+        await HookedItem.abulk_create([{"name": "a"}, {"name": "b"}, {"name": "c"}])
+        return {}
+
+    @http.post("/save-non-atomic")
+    async def save_non_atomic() -> dict[str, str]:
+        await HookedItem(name="single").asave()
+        return {}
+
+    async with client_for(url, [bulk_non_atomic, save_non_atomic]) as client:
+        bulk_reply = await client.post("/bulk-non-atomic")
+        save_reply = await client.post("/save-non-atomic")
+    assert bulk_reply.status == 403
+    assert save_reply.status == 403
+    assert await names(database) == []
+
+
+async def test_truthy_non_bool_commit_attribute_does_not_commit(
+    database: Database, url: str
+) -> None:
+    @http.post("/truthy-attr", atomic=True)
+    async def truthy_attr() -> dict[str, str]:
+        await insert("undone-attr")
+        raise TruthyCommitAttr()
+
+    @http.post("/truthy-method", atomic=True)
+    async def truthy_method() -> dict[str, str]:
+        await insert("undone-method")
+        raise CommitMethodError()
+
+    async with client_for(url, [truthy_attr, truthy_method]) as client:
+        r1 = await client.post("/truthy-attr")
+        r2 = await client.post("/truthy-method")
+    assert (r1.status, r2.status) == (401, 401)
+    assert await names(database) == []
+
+
+def test_commit_flag_must_be_bool() -> None:
+    with pytest.raises(TypeError, match="commit"):
+        errors.Unauthorized("expired", commit="yes")  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="commit"):
+        errors.Unauthorized("expired", commit=1)  # type: ignore[arg-type]
