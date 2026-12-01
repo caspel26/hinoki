@@ -27,6 +27,7 @@ from hinoki.rules import (
     RuleSet,
     Status,
     failing,
+    qualified,
 )
 from hinoki.target import load_target
 from hinoki.terminal import Style
@@ -101,13 +102,41 @@ def summary(diagnostics: list[Diagnostic]) -> dict[str, int]:
     return {**counts, "failing": len(failing(diagnostics))}
 
 
+def public_actions(app: Hinoki) -> list[dict[str, str]]:
+    """The actions declared ``access=Public(reason)``, for the report."""
+    return [
+        {
+            "method": route.method,
+            "path": route.path,
+            "handler": qualified(route),
+            "reason": route.public_reason,
+        }
+        for route in app.routes
+        if route.public_reason
+    ]
+
+
+def public_text(public: list[dict[str, str]]) -> list[str]:
+    if not public:
+        return []
+    return [
+        "Public actions:",
+        *(
+            f"  {item['method']} {item['path']} ({item['handler']}): {item['reason']}"
+            for item in public
+        ),
+    ]
+
+
 def render(
     diagnostics: list[Diagnostic],
     rule_count: int,
     fmt: str,
     style: Style | None = None,
+    public: list[dict[str, str]] | None = None,
 ) -> str:
     totals = summary(diagnostics)
+    public = public or []
     if fmt == "json":
         return jsontext.dumps(
             {
@@ -115,18 +144,20 @@ def render(
                 "rules": rule_count,
                 "summary": totals,
                 "diagnostics": [d.as_dict() for d in diagnostics],
+                "public": public,
             },
             indent=2,
         )
     if style is not None and style.color:
-        return check_text(style, diagnostics, rule_count, totals)
+        colored = check_text(style, diagnostics, rule_count, totals)
+        return "\n".join([colored, *public_text(public)])
     lines = []
     for found in diagnostics:
         lines.append(found.text())
         if found.waiver:
             lines.append(f"    waived: {found.waiver}")
     lines.append(check_summary(rule_count, totals))
-    return "\n".join(lines)
+    return "\n".join([*lines, *public_text(public)])
 
 
 def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> int:
@@ -143,7 +174,15 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
     except (*USAGE_ERRORS, WaiverError, SystemExit) as exc:  # factories may exit
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    print(render(found, len(rules.rules), args.format, Style.detect(sys.stdout)))
+    print(
+        render(
+            found,
+            len(rules.rules),
+            args.format,
+            Style.detect(sys.stdout),
+            public_actions(app),
+        )
+    )
     if not rules.rules:
         print(NO_RULES_WARNING, file=sys.stderr)
     return 1 if failing(found) else 0

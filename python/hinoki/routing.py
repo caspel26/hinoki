@@ -17,6 +17,7 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, ParamSpec, Protocol, TypedDict, TypeVar, Unpack
 
 from hinoki.access import Access
+from hinoki.auth import Public
 from hinoki.errors import APIError, TooManyRequests
 from hinoki.fields import UNSET, Unset
 from hinoki.pagination import Pagination
@@ -77,6 +78,7 @@ class Route:
     deprecated: bool | date = False
     operation_id: str | None = None
     access_explicit: bool = False
+    public_reason: str | None = None
 
     @property
     def is_async(self) -> bool:
@@ -107,12 +109,19 @@ class Options:
     deprecated: bool | date = False
     operation_id: str | None = None
     access_explicit: bool = False
+    public_reason: str | None = None
 
 
-def _resolve_access(access: Access | Unset | None) -> tuple[Access | None, bool]:
+def _resolve_access(
+    access: Access | Public | Unset | None,
+) -> tuple[Access | None, bool, str | None]:
+    """The policy, whether it was declared, and the reason of a ``Public`` one
+    (the policy stays ``None``: runtime and rules branch on that)."""
     if isinstance(access, Unset):
-        return None, False
-    return access, True
+        return None, False, None
+    if isinstance(access, Public):
+        return None, True, access.reason
+    return access, True, None
 
 
 class RouteDeclaration:
@@ -166,6 +175,7 @@ class RouteDeclaration:
             deprecated=check_deprecated(options.deprecated),
             operation_id=check_operation_id(options.operation_id),
             access_explicit=options.access_explicit,
+            public_reason=options.public_reason,
         )
         setattr(fn, ROUTE_ATTR, route)
         return fn
@@ -253,7 +263,7 @@ def get(
     path: str,
     *,
     status: int = 200,
-    access: Access | Unset | None = UNSET,
+    access: Access | Public | Unset | None = UNSET,
     atomic: bool = False,
     pagination: Pagination | None = None,
     parsers: Sequence[Parser] | None = None,
@@ -271,7 +281,7 @@ def get(
     """Declare a GET action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
     MCP tool description then show."""
-    resolved_access, access_explicit = _resolve_access(access)
+    resolved_access, access_explicit, public_reason = _resolve_access(access)
     options = Options(
         status,
         resolved_access,
@@ -289,6 +299,7 @@ def get(
         deprecated,
         operation_id,
         access_explicit,
+        public_reason,
     )
     return RouteDeclaration("GET", path, options)
 
@@ -297,7 +308,7 @@ def post(
     path: str,
     *,
     status: int = 200,
-    access: Access | Unset | None = UNSET,
+    access: Access | Public | Unset | None = UNSET,
     atomic: bool = False,
     pagination: Pagination | None = None,
     parsers: Sequence[Parser] | None = None,
@@ -315,7 +326,7 @@ def post(
     """Declare a POST action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
     MCP tool description then show."""
-    resolved_access, access_explicit = _resolve_access(access)
+    resolved_access, access_explicit, public_reason = _resolve_access(access)
     options = Options(
         status,
         resolved_access,
@@ -333,6 +344,7 @@ def post(
         deprecated,
         operation_id,
         access_explicit,
+        public_reason,
     )
     return RouteDeclaration("POST", path, options)
 
@@ -341,7 +353,7 @@ def put(
     path: str,
     *,
     status: int = 200,
-    access: Access | Unset | None = UNSET,
+    access: Access | Public | Unset | None = UNSET,
     atomic: bool = False,
     pagination: Pagination | None = None,
     parsers: Sequence[Parser] | None = None,
@@ -359,7 +371,7 @@ def put(
     """Declare a PUT action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
     MCP tool description then show."""
-    resolved_access, access_explicit = _resolve_access(access)
+    resolved_access, access_explicit, public_reason = _resolve_access(access)
     options = Options(
         status,
         resolved_access,
@@ -377,6 +389,7 @@ def put(
         deprecated,
         operation_id,
         access_explicit,
+        public_reason,
     )
     return RouteDeclaration("PUT", path, options)
 
@@ -385,7 +398,7 @@ def patch(
     path: str,
     *,
     status: int = 200,
-    access: Access | Unset | None = UNSET,
+    access: Access | Public | Unset | None = UNSET,
     atomic: bool = False,
     pagination: Pagination | None = None,
     parsers: Sequence[Parser] | None = None,
@@ -403,7 +416,7 @@ def patch(
     """Declare a PATCH action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
     MCP tool description then show."""
-    resolved_access, access_explicit = _resolve_access(access)
+    resolved_access, access_explicit, public_reason = _resolve_access(access)
     options = Options(
         status,
         resolved_access,
@@ -421,6 +434,7 @@ def patch(
         deprecated,
         operation_id,
         access_explicit,
+        public_reason,
     )
     return RouteDeclaration("PATCH", path, options)
 
@@ -429,7 +443,7 @@ def delete(
     path: str,
     *,
     status: int = 200,
-    access: Access | Unset | None = UNSET,
+    access: Access | Public | Unset | None = UNSET,
     atomic: bool = False,
     pagination: Pagination | None = None,
     parsers: Sequence[Parser] | None = None,
@@ -447,7 +461,7 @@ def delete(
     """Declare a DELETE action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
     MCP tool description then show."""
-    resolved_access, access_explicit = _resolve_access(access)
+    resolved_access, access_explicit, public_reason = _resolve_access(access)
     options = Options(
         status,
         resolved_access,
@@ -465,6 +479,7 @@ def delete(
         deprecated,
         operation_id,
         access_explicit,
+        public_reason,
     )
     return RouteDeclaration("DELETE", path, options)
 
@@ -473,7 +488,7 @@ def query(
     path: str,
     *,
     status: int = 200,
-    access: Access | Unset | None = UNSET,
+    access: Access | Public | Unset | None = UNSET,
     atomic: bool = False,
     pagination: Pagination | None = None,
     parsers: Sequence[Parser] | None = None,
@@ -494,7 +509,7 @@ def query(
     ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
     MCP tool description then show."""
-    resolved_access, access_explicit = _resolve_access(access)
+    resolved_access, access_explicit, public_reason = _resolve_access(access)
     options = Options(
         status,
         resolved_access,
@@ -512,6 +527,7 @@ def query(
         deprecated,
         operation_id,
         access_explicit,
+        public_reason,
     )
     return RouteDeclaration("QUERY", path, options)
 
@@ -543,7 +559,7 @@ class GroupActionOptions(TypedDict, total=False):
     """Typed keyword options accepted by ``RouteGroup`` action decorators."""
 
     status: int
-    access: Access | None
+    access: Access | Public | None
     atomic: bool | None
     pagination: Pagination | None
     parsers: Sequence[Parser] | None
@@ -643,9 +659,10 @@ class RouteGroup:
         atomic = options.pop("atomic", None)
         cors = options.pop("cors", UNSET)
         own_errors = tuple(options.pop("errors", ()))
+        resolved, _, public_reason = _resolve_access(access)
         chosen = Options(
             status=options.pop("status", 200),
-            access=self.access if isinstance(access, Unset) else access,
+            access=self.access if isinstance(access, Unset) else resolved,
             atomic=(
                 atomic
                 if atomic is not None
@@ -664,6 +681,7 @@ class RouteGroup:
             deprecated=options.pop("deprecated", False),
             operation_id=options.pop("operation_id", None),
             access_explicit=not isinstance(access, Unset),
+            public_reason=public_reason,
         )
         if options:
             raise TypeError(f"unknown action options {sorted(options)}")
