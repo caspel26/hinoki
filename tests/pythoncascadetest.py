@@ -172,11 +172,13 @@ async def test_failure_midway_rolls_the_whole_cascade_back(
     real = cascade.run_step
     calls: list[str] = []
 
-    async def failing(kind: str, model: type[Model], *rest: Any) -> None:
+    async def failing(
+        kind: str, model: type[Model], *rest: Any, **kwargs: Any
+    ) -> None:
         calls.append(model.__name__)
         if len(calls) == 2:
             raise RuntimeError("boom")
-        await real(kind, model, *rest)
+        await real(kind, model, *rest, **kwargs)
 
     monkeypatch.setattr(cascade, "run_step", failing)
     async with db.atomic():
@@ -328,9 +330,9 @@ async def test_cascade_deletes_only_collected_root_keys(
     real_run_step = cascade.run_step
 
     async def mutate_other_org(
-        kind: str, model: type[Model], column: str, keys: list[Any]
+        kind: str, model: type[Model], column: str, keys: list[Any], **kwargs: Any
     ) -> None:
-        await real_run_step(kind, model, column, keys)
+        await real_run_step(kind, model, column, keys, **kwargs)
         await database.execute("UPDATE pc_org SET name = 'a' WHERE id = 2")
 
     monkeypatch.setattr(cascade, "run_step", mutate_other_org)
@@ -456,3 +458,41 @@ async def test_protected_and_cascade_too_large_translate_to_409_by_default(
     assert protected.body["error"] == "protected"
     assert too_large.status == 409
     assert too_large.body["error"] == "cascade_too_large"
+
+
+async def test_set_null_updates_by_child_primary_key_not_fk_value(
+    database: Database,
+) -> None:
+    await database.execute("INSERT INTO pc_org (id, name) VALUES (10, 'x'), (99, 'y')")
+    await database.execute("INSERT INTO pc_note (id, org_id) VALUES (99, 10), (200, 99)")
+    async with db.atomic():
+        assert await Org.filter(id=10).adelete() == 1
+    notes = await database.fetch(
+        "SELECT id, org_id FROM pc_note WHERE id IN (99, 200) ORDER BY id"
+    )
+    assert [(r["id"], r["org_id"]) for r in notes] == [(99, None), (200, 99)]
+
+
+async def test_cascade_hard_delete_calls_hard_delete_rows_on_children(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[str, str]] = []
+    real_hard = QuerySet.hard_delete_rows
+    real_soft = QuerySet.delete_rows
+
+    async def spy_hard(self: QuerySet[Any]) -> int:
+        seen.append(("hard", self.model.__name__))
+        return await real_hard(self)
+
+    async def spy_soft(self: QuerySet[Any]) -> int:
+        seen.append(("soft", self.model.__name__))
+        return await real_soft(self)
+
+    monkeypatch.setattr(QuerySet, "hard_delete_rows", spy_hard)
+    monkeypatch.setattr(QuerySet, "delete_rows", spy_soft)
+    async with db.atomic():
+        assert await Org.filter(id=1).ahard_delete() == 1
+    assert ("hard", "Member") in seen
+    assert ("hard", "Team") in seen
+    assert ("hard", "Org") in seen
+    assert not any(kind == "soft" for kind, _ in seen)
