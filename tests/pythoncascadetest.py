@@ -172,9 +172,7 @@ async def test_failure_midway_rolls_the_whole_cascade_back(
     real = cascade.run_step
     calls: list[str] = []
 
-    async def failing(
-        kind: str, model: type[Model], *rest: Any, **kwargs: Any
-    ) -> None:
+    async def failing(kind: str, model: type[Model], *rest: Any, **kwargs: Any) -> None:
         calls.append(model.__name__)
         if len(calls) == 2:
             raise RuntimeError("boom")
@@ -464,7 +462,9 @@ async def test_set_null_updates_by_child_primary_key_not_fk_value(
     database: Database,
 ) -> None:
     await database.execute("INSERT INTO pc_org (id, name) VALUES (10, 'x'), (99, 'y')")
-    await database.execute("INSERT INTO pc_note (id, org_id) VALUES (99, 10), (200, 99)")
+    await database.execute(
+        "INSERT INTO pc_note (id, org_id) VALUES (99, 10), (200, 99)"
+    )
     async with db.atomic():
         assert await Org.filter(id=10).adelete() == 1
     notes = await database.fetch(
