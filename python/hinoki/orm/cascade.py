@@ -157,18 +157,17 @@ def ordered_steps(
     return [*nulls, *ordered]
 
 
-async def run_step(kind: str, model: type[Model], column: str, keys: list[Any]) -> None:
+async def run_step(
+    kind: str, model: type[Model], column: str, keys: list[Any], *, hard: bool = False
+) -> None:
+    key = model.__primary_key__
     for start in range(0, len(keys), IN_CHUNK):
         chunk = keys[start : start + IN_CHUNK]
+        qs = QuerySet(model).filter(**{f"{key}__in": chunk})
         if kind == "null":
-            await (
-                QuerySet(model)
-                .filter(**{f"{column}__in": chunk})
-                .aupdate({column: None}, returning=False)
-            )
+            await qs.aupdate({column: None}, returning=False)
         else:
-            key = model.__primary_key__
-            await QuerySet(model).filter(**{f"{key}__in": chunk}).delete_rows()
+            await (qs.hard_delete_rows() if hard else qs.delete_rows())
 
 
 async def delete_root_keys(model: type[Model], roots: list[Any], *, hard: bool) -> int:
@@ -212,5 +211,5 @@ async def cascade_delete(query: QuerySet[Any], *, hard: bool = False) -> int:
     check_restrictions(plan)
     async with database.atomic(shared=True):
         for step in ordered_steps(plan.steps):
-            await run_step(*step)
+            await run_step(*step, hard=hard)
         return await delete_root_keys(model, roots, hard=hard)
