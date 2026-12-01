@@ -332,8 +332,17 @@ def select_crud_plan(
     binding: Binding, pipeline: Any
 ) -> tuple[CrudPlanSelection | None, str]:
     """Build a dark native plan, or return a stable reason for lane C."""
-    if binding.route.middleware or binding.route.deprecated:
-        return None, "middleware" if binding.route.middleware else "deprecated"
+    if (
+        binding.route.middleware
+        or binding.route.deprecated
+        or pipeline.app.errors.formatter is not None
+    ):
+        reason = (
+            "middleware"
+            if binding.route.middleware
+            else ("deprecated" if binding.route.deprecated else "error_formatter")
+        )
+        return None, reason
     candidate, reason = crud_candidate(binding)
     if candidate is None:
         return None, reason
@@ -1276,6 +1285,7 @@ def error_handlers_snapshot(app: Any) -> tuple[object, ...]:
         id(handlers),
         tuple(handlers.items()),
         tuple(errors.defaults.items()),
+        id(errors.formatter),
     )
 
 
@@ -1331,6 +1341,7 @@ def database_is_plain(app: Any, module: DatabaseModule, model: type[Model]) -> b
 def error_registry_is_plain(errors: Any) -> bool:
     return (
         type(errors) is ErrorRegistry
+        and errors.formatter is None
         and static_state_matches(
             ErrorRegistry, ERROR_REGISTRY_METHODS, ERROR_REGISTRY_METHODS_ORIGINAL
         )

@@ -9,6 +9,9 @@ from contextvars import ContextVar
 from typing import Any
 
 request_id: ContextVar[str | None] = ContextVar("hinoki_request_id", default=None)
+request_meta: ContextVar[tuple[str, str, str | None, str]] = ContextVar(
+    "hinoki_request_meta", default=("", "", None, "")
+)
 
 # The event loop a sync handler's thread may hand coroutines back to.
 event_loop: ContextVar[asyncio.AbstractEventLoop | None] = ContextVar(

@@ -74,11 +74,11 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
-/// A body template: bytes before and after the request id.
+/// A body template: static bytes or bytes before and after the request id.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Template {
-    prefix: Vec<u8>,
-    suffix: Vec<u8>,
+enum Template {
+    Static(Vec<u8>),
+    Spliced { prefix: Vec<u8>, suffix: Vec<u8> },
 }
 
 impl Template {
@@ -91,7 +91,8 @@ impl Template {
             from += at + needle.len();
         }
         match found.as_slice() {
-            [at] => Ok(Self {
+            [] => Ok(Self::Static(rendered.to_vec())),
+            [at] => Ok(Self::Spliced {
                 prefix: rendered[..*at].to_vec(),
                 suffix: rendered[at + needle.len()..].to_vec(),
             }),
@@ -100,8 +101,12 @@ impl Template {
     }
 
     fn fill(&self, request_id: &str) -> Vec<u8> {
-        let mut body = Vec::with_capacity(self.prefix.len() + request_id.len() + self.suffix.len());
-        body.extend_from_slice(&self.prefix);
+        let (prefix, suffix) = match self {
+            Self::Static(bytes) => return bytes.clone(),
+            Self::Spliced { prefix, suffix } => (prefix, suffix),
+        };
+        let mut body = Vec::with_capacity(prefix.len() + request_id.len() + suffix.len());
+        body.extend_from_slice(prefix);
         for byte in request_id.bytes() {
             // A trusted inbound id may hold a quote or backslash: keep the JSON valid.
             if byte == b'"' || byte == b'\\' {
@@ -109,27 +114,58 @@ impl Template {
             }
             body.push(byte);
         }
-        body.extend_from_slice(&self.suffix);
+        body.extend_from_slice(suffix);
         body
     }
 }
 
+/// Custom status, headers and body template for one early answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Entry {
+    status: u16,
+    headers: Vec<(Vec<u8>, Vec<u8>)>,
+    template: Template,
+}
+
+/// `(kind, status, body, headers)` specification for an early answer.
+pub type EarlySpec = (Early, u16, Vec<u8>, Vec<(Vec<u8>, Vec<u8>)>);
+
 /// The templates of every early answer, built once at startup.
 #[derive(Debug, Default)]
 pub struct EarlyBodies {
-    templates: HashMap<Early, Template>,
+    templates: HashMap<Early, Entry>,
 }
 
 impl EarlyBodies {
-    /// `rendered` maps each kind to the Python-rendered JSON body (with the
-    /// sentinel id). A kind without a body, or with a body lacking exactly one
-    /// sentinel, is an error: a wrong body must not be served.
+    /// `rendered` maps each kind to the Python-rendered JSON body (with optional
+    /// sentinel id). A body with more than one sentinel is an error.
     pub fn new(rendered: &[(Early, Vec<u8>)]) -> Result<Self, TemplateError> {
         let mut bodies = Self::default();
         for (kind, body) in rendered {
-            bodies
-                .templates
-                .insert(kind.clone(), Template::split(body)?);
+            bodies.templates.insert(
+                kind.clone(),
+                Entry {
+                    status: kind.status(),
+                    headers: vec![(b"content-type".to_vec(), b"application/json".to_vec())],
+                    template: Template::split(body)?,
+                },
+            );
+        }
+        Ok(bodies)
+    }
+
+    /// Build from explicit `(kind, status, body, headers)` tuples produced by Python.
+    pub fn from_specs(specs: Vec<EarlySpec>) -> Result<Self, TemplateError> {
+        let mut bodies = Self::default();
+        for (kind, status, body, headers) in specs {
+            bodies.templates.insert(
+                kind,
+                Entry {
+                    status,
+                    headers,
+                    template: Template::split(&body)?,
+                },
+            );
         }
         Ok(bodies)
     }
@@ -137,7 +173,21 @@ impl EarlyBodies {
     /// The body for `kind` with `request_id` spliced in; `None` when no template
     /// was registered for it.
     pub fn render(&self, kind: &Early, request_id: &str) -> Option<Vec<u8>> {
-        self.templates.get(kind).map(|t| t.fill(request_id))
+        self.templates
+            .get(kind)
+            .map(|e| e.template.fill(request_id))
+    }
+
+    /// The status, headers and rendered body for `kind`.
+    #[allow(clippy::type_complexity)]
+    pub fn render_spec(
+        &self,
+        kind: &Early,
+        request_id: &str,
+    ) -> Option<(u16, &[(Vec<u8>, Vec<u8>)], Vec<u8>)> {
+        self.templates
+            .get(kind)
+            .map(|e| (e.status, e.headers.as_slice(), e.template.fill(request_id)))
     }
 }
 
@@ -181,11 +231,9 @@ mod tests {
     }
 
     #[test]
-    fn refuses_a_body_without_exactly_one_sentinel() {
-        assert_eq!(
-            EarlyBodies::new(&[(Early::NotFound, b"{}".to_vec())]).unwrap_err(),
-            TemplateError::Sentinel(0)
-        );
+    fn allows_static_body_without_sentinel_and_refuses_multiple() {
+        let bodies = EarlyBodies::new(&[(Early::NotFound, b"{}".to_vec())]).unwrap();
+        assert_eq!(bodies.render(&Early::NotFound, "x").unwrap(), b"{}");
         let twice = format!("{SENTINEL}{SENTINEL}").into_bytes();
         assert_eq!(
             EarlyBodies::new(&[(Early::NotFound, twice)]).unwrap_err(),

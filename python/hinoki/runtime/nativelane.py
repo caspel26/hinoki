@@ -25,6 +25,7 @@ import types
 from collections.abc import Awaitable, Callable, Generator
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote
 
 from hinoki import context, core
 from hinoki.auth import Caller, _LazyHeaders
@@ -41,6 +42,7 @@ from hinoki.runtime.responses import (
     NO_PAYLOAD,
     HTTPError,
     Response,
+    format_http_error,
 )
 from hinoki.runtime.servercore import (
     native_handler_eligible,
@@ -120,8 +122,27 @@ def guard_event_refusal(binding: Binding, bus: EventBus | None) -> str | None:
     return None
 
 
-def timeout_response() -> Response:
-    return HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
+def _set_run_meta(run: Run, *, in_ctx: bool = False) -> None:
+    req = run.request
+    query = getattr(req, "query", b"")
+    query_str = query.decode("latin-1") if isinstance(query, bytes) else str(query)
+    route = getattr(run.binding, "route", None)
+    meta = (
+        getattr(req, "method", ""),
+        unquote(getattr(req, "path", "")),
+        getattr(route, "path", None),
+        query_str,
+    )
+    if in_ctx:
+        context.request_meta.set(meta)
+    else:
+        run.ctx.run(context.request_meta.set, meta)
+
+
+def timeout_response(formatter: Any = None) -> Response:
+    return format_http_error(
+        HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"), formatter
+    )
 
 
 def adopt_transaction() -> None:
@@ -571,7 +592,11 @@ class NativeLane:
             self._send_direct(run.request, run.binding, run.ctx, run.rid, value)
         elif isinstance(error, asyncio.CancelledError):
             if reason == "deadline":
-                self._respond(run, run.ctx.run(timeout_response))
+                _set_run_meta(run)
+                app = getattr(self.pipeline, "app", None)
+                errors = getattr(app, "errors", None)
+                fmt = getattr(errors, "formatter", None)
+                self._respond(run, run.ctx.run(timeout_response, fmt))
         elif isinstance(error, Exception):
             self._translate_now(run, error)
         else:
@@ -584,6 +609,7 @@ class NativeLane:
             return
         coro, ctx, yielded, remaining, reason = handover
         self.runs.discard(run)
+        _set_run_meta(run)
         work = self.pipeline.native_continue(
             run.rid,
             self._wrap_direct_foreign(run.binding, resume(coro, yielded)),
@@ -654,7 +680,11 @@ class NativeLane:
                 self.fail(run.request)
         elif isinstance(error, asyncio.CancelledError):
             if reason == "deadline":
-                self._respond(run, run.ctx.run(timeout_response))
+                _set_run_meta(run)
+                app = getattr(self.pipeline, "app", None)
+                errors = getattr(app, "errors", None)
+                fmt = getattr(errors, "formatter", None)
+                self._respond(run, run.ctx.run(timeout_response, fmt))
             # Cancelled at shutdown: dropped unanswered, as a cancelled task is.
         elif isinstance(error, Exception):
             self._translate_now(run, error)
@@ -668,6 +698,7 @@ class NativeLane:
             return
         coro, ctx, yielded, remaining, reason = handover
         self.runs.discard(run)
+        _set_run_meta(run)
         work = self.pipeline.native_continue(
             run.rid, resume(coro, yielded), remaining, reason
         )
@@ -684,11 +715,13 @@ class NativeLane:
             return
         error = self._send(run, response)
         if error is not None:
+            _set_run_meta(run, in_ctx=True)
             await self._answer(run, self.pipeline.native_failure(error, run.rid))
 
     def _translate_now(self, run: Run, error: Exception) -> None:
         """Answer in place when no application error handler can match, else
         translate in a task."""
+        _set_run_meta(run)
         try:
             response = run.ctx.run(self.pipeline.native_failure_now, error, run.rid)
         except Exception:
