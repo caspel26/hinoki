@@ -124,7 +124,8 @@ def missing_ops(
     return [
         op
         for op in ops
-        if not (op.operation_id is not None and op.operation_id in ids)
+        if not op.skipped
+        and not (op.operation_id is not None and op.operation_id in ids)
         and op.func not in funcs
     ]
 
