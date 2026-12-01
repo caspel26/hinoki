@@ -1,9 +1,12 @@
-"""Native _ResponseTypeList validation for list[Schema] and list[Model]."""
+"""Native _ResponseTypeList validation for list[Schema]."""
 
 from collections.abc import Iterator
 from typing import Annotated
 
+import pytest
+
 from hinoki import Schema, core
+from hinoki.errors import RegistrationError
 from hinoki.orm import Model, pk
 from hinoki.pagination import CursorPage, Page
 from hinoki.runtime.responsecheck import compile_response_check
@@ -25,10 +28,6 @@ class OtherOut(Schema):
 class ItemRow(Model, table="response_type_list_items"):
     id: int = pk()
     name: str
-
-
-class SpecialItemRow(ItemRow):
-    pass
 
 
 def test_list_of_schema_uses_native_checker_and_accepts_subclasses() -> None:
@@ -61,22 +60,9 @@ def test_list_of_annotated_schema_uses_native_checker() -> None:
     assert not check([OtherOut(code="x")])
 
 
-def test_list_of_model_uses_native_checker_and_accepts_subclasses() -> None:
-    check = compile_response_check("action", list[ItemRow])
-    assert isinstance(check, core._ResponseTypeList)
-
-    row = ItemRow(id=1, name="one")
-    special = SpecialItemRow(id=2, name="two")
-
-    assert check([])
-    assert check([row])
-    assert check([row, special])
-
-    assert not check((row,))
-    assert not check({"id": 1, "name": "one"})
-    assert not check(None)
-    assert not check([ItemOut(id=1, name="one")])
-    assert not check([row, ItemOut(id=2, name="two")])
+def test_list_of_model_is_rejected_when_compiling_a_response_check() -> None:
+    with pytest.raises(RegistrationError, match="ORM Model types"):
+        compile_response_check("action", list[ItemRow])
 
 
 def test_list_subclass_with_custom_iter_uses_fallback() -> None:
