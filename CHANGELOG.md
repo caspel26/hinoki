@@ -161,6 +161,10 @@ The `AGENTS.md` that `hinoki new` writes names `https://hinoki.caspel.dev/llms.t
 
 A `Form[Schema]` parameter binds the text parts of a multipart body next to `UploadedFile` parameters, and OpenAPI documents the body as one object with the schema's fields and the files.
 
+#### 🔑 Password hash upgrade on admin sign-in
+
+- After a successful sign-in `AdminAccounts` calls the hasher's `needs_rehash` (when it has one) and stores a fresh hash (`python/hinoki/admin/`, `docs/admin.md`).
+
 #### 🧩 Model lifecycle utilities
 > `crates/bindings/src/crypto.rs`, `python/hinoki/utils.py`, `python/hinoki/orm/model.py`, `python/hinoki/orm/mixins.py`, `python/hinoki/orm/options.py`, `python/hinoki/orm/queryset.py`, `python/hinoki/admin/`, `docs/models.md`, `docs/queries.md`
 
