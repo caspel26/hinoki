@@ -107,6 +107,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `server` | `tls_cert_file`, `tls_key_file` | unset | PEM certificate chain and private key; both or neither, and both must exist. Serves HTTPS on either server; Kiso reads them once at start |
 | `server` | `http2` | `false` | Serve HTTP/2 over TLS (ALPN `h2`, with `http/1.1` as fallback); needs `tls_cert_file` and `tls_key_file`, otherwise refused when settings load. No cleartext HTTP/2; on either server |
 | `server` | `trusted_proxies` | empty | IP addresses or CIDRs allowed to supply forwarded client/protocol metadata; an IPv6 zone id (`fe80::1%lo0`) is refused when settings load, whichever server runs |
+| `server` | `trust_forwarded_host` | `false` | Let a peer in `trusted_proxies` replace `Host` with a single valid `X-Forwarded-Host` (needs `trusted_proxies`; see [forwarded host](web-security.md#forwarded-host)) |
 | `server` | `request_id_header` | `x-request-id` | HTTP header used for generated request IDs; other framework-owned names are refused |
 | `server` | `trust_request_id` | `false` | Accept a validated inbound ID only from a peer in `trusted_proxies` |
 | `cors` | `origins` | empty | Allowed browser origins (`scheme://host[:port]`), or the single entry `*`; empty disables CORS |
