@@ -14,6 +14,7 @@ from hinoki.cli import (
     db,
     doctor,
     events,
+    importer,
     llms,
     openapi,
     project,
@@ -85,6 +86,7 @@ def parser() -> argparse.ArgumentParser:
     project.add_arguments(commands)
     admin.add_arguments(commands)
     db.add_arguments(commands)
+    importer.add_arguments(commands)
     doctor.add_arguments(commands)
     shell.add_arguments(commands)
     skills.add_arguments(commands)
@@ -432,6 +434,7 @@ def main(argv: list[str] | None = None) -> int:
         "new": run_new,
         "admin": admin.run,
         "db": db.run,
+        "import": importer.run,
         "app": project.run,
         "doctor": doctor.run_doctor,
         "events": events.run_events,
