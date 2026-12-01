@@ -374,12 +374,15 @@ class OpenAPIBuilder:
 
     def secure(self, operation: dict[str, Any], access: Access) -> None:
         """Document the policy: security requirement plus its 401/403 answers."""
-        name = type(access.auth).__name__
-        scheme = access.auth.openapi_scheme()
-        if scheme is not None:
-            name = unique_name(self.security_schemes, name, scheme)
+        scopes = sorted(access.permissions)
+        requirements: list[dict[str, list[str]]] = []
+        for base, scheme in access.auth.openapi_schemes():
+            name = unique_name(self.security_schemes, base, scheme)
             self.security_schemes[name] = scheme
-            operation["security"] = [{name: sorted(access.permissions)}]
+            if {name: scopes} not in requirements:
+                requirements.append({name: scopes})
+        if requirements:
+            operation["security"] = requirements
         responses = operation["responses"]
         responses["401"] = {"description": "Missing or invalid credentials"}
         if access.permissions:

@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, Literal, cast
 
 from hinoki import core
 from hinoki.blocking import call_hook, is_coroutine_hook
@@ -22,6 +22,7 @@ from hinoki.errors import Unauthorized
 __all__ = [
     "APIKeyAuth",
     "Access",
+    "AnyOf",
     "BaseAuth",
     "BearerAuth",
     "Caller",
@@ -169,6 +170,12 @@ class BaseAuth[T](ABC):
     def openapi_scheme(self) -> dict[str, object] | None:
         """OpenAPI security scheme describing this provider, if it has one."""
         return None
+
+    def openapi_schemes(self) -> list[tuple[str, dict[str, object]]]:
+        """The alternative security schemes of this provider as ``(name, scheme)``
+        pairs: one per scheme, so a composition lists each of its members."""
+        scheme = self.openapi_scheme()
+        return [] if scheme is None else [(type(self).__name__, scheme)]
 
     @abstractmethod
     def authenticate(
@@ -349,6 +356,61 @@ class BearerAuth[T](HeaderAuth[T]):
             )
         found: Caller[T] | None = await call_hook(self.resolve_token, stripped)
         return found
+
+
+MAX_ANY_OF = 8
+
+
+class AnyOf[T](BaseAuth[T]):
+    """Several providers for one action: the first that authenticates wins.
+
+    ``AnyOf(HeaderToken(), CookieSession())`` tries them in order. A provider
+    that returns ``None`` (no credential of its kind) passes the request on; one
+    that raises ``Unauthorized`` (a credential that is wrong) stops the chain and
+    answers 401, unless ``on_invalid="continue"``, which tries the next provider
+    and refuses with the first rejection only if none accepts. When no provider
+    finds a credential the answer is one 401 whose ``WWW-Authenticate`` is
+    ``challenge``, else the first challenge a member declares.
+    """
+
+    def __init__(
+        self,
+        *providers: BaseAuth[T],
+        challenge: str | None = None,
+        on_invalid: Literal["stop", "continue"] = "stop",
+    ) -> None:
+        if not providers:
+            raise TypeError("AnyOf needs at least one provider")
+        if len(providers) > MAX_ANY_OF:
+            raise ValueError(f"AnyOf takes at most {MAX_ANY_OF} providers")
+        if not all(isinstance(p, BaseAuth) for p in providers):
+            raise TypeError("AnyOf takes BaseAuth providers")
+        if on_invalid not in ("stop", "continue"):
+            raise ValueError("on_invalid is 'stop' or 'continue'")
+        self.providers = providers
+        self.on_invalid = on_invalid
+        self.challenge = challenge or next(
+            (p.challenge for p in providers if p.challenge), None
+        )
+
+    def openapi_schemes(self) -> list[tuple[str, dict[str, object]]]:
+        return [pair for p in self.providers for pair in p.openapi_schemes()]
+
+    async def authenticate(self, credentials: Credentials) -> Caller[T] | None:
+        first_invalid: Unauthorized | None = None
+        for provider in self.providers:
+            try:
+                found = await call_hook(provider.authenticate, credentials)
+            except Unauthorized as exc:
+                if self.on_invalid == "stop":
+                    raise
+                first_invalid = first_invalid or exc
+                continue
+            if found is not None:
+                return cast("Caller[T]", found)
+        if first_invalid is not None:
+            raise first_invalid
+        return None
 
 
 MIN_PUBLIC_REASON = 8
