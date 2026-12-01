@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from hinoki import core
 from hinoki.errors import ShutdownError, StartupError
 from hinoki.http.stream import EventStream, Sourced
 from hinoki.runtime.asgisocket import (
@@ -89,6 +90,9 @@ class ASGIAdapter:
     def __init__(self, app: Hinoki) -> None:
         self.pipeline = Pipeline(app)
         self.lifespan = self.pipeline.lifespan
+        self._ws_slots = (
+            core.StreamLimit(app.runtime.max_websockets) if app.websockets else None
+        )
 
     async def __call__(self, scope: Scope, receive: Any, send: Any) -> None:
         if scope["type"] == "lifespan":
@@ -105,28 +109,65 @@ class ASGIAdapter:
         # a refusal included, and a client gone before it ends the call.
         if not await connected(receive):
             return
+        prepared = self._prepare_websocket(scope)
+        if prepared is None:
+            await refuse(send)
+            return
+        scope, resolved, permit = prepared
+        path, route, params = resolved
         pipeline = self.pipeline
+        rid = pipeline.new_request_id()
+        try:
+            admitted = await pipeline.admit_websocket(rid, route, scope, params)
+            if isinstance(admitted, Response):
+                await refuse(send)
+                return
+            await accept(send, admitted.subprotocol)
+            runtime = pipeline.app.runtime
+            transport = ASGITransport(
+                receive, send, route.max_message_bytes or runtime.ws_max_message_bytes
+            )
+            await pipeline.run_websocket(rid, route, transport, admitted, path)
+        finally:
+            permit.release()
+
+    def _prepare_websocket(
+        self, scope: Scope
+    ) -> (
+        tuple[
+            Scope,
+            tuple[str, WebSocketRoute, dict[str, str]],
+            core.StreamPermit,
+        ]
+        | None
+    ):
+        """Check startup, request bounds, target, origin and connection budget."""
+        pipeline = self.pipeline
+        if not pipeline.lifespan.ready or not self._request_size_allowed(scope):
+            return None
         scope, _ = effective_scope(scope, pipeline.trusted_proxies)
         resolved = self._websocket_target(scope)
-        if resolved is None:
-            await refuse(send)
-            return
-        path, route, params = resolved
+        if resolved is None or not self._websocket_origin_allowed(resolved[1], scope):
+            return None
+        slots = self._ws_slots
+        permit = slots.acquire() if slots is not None else None
+        if permit is None:
+            return None
+        return scope, resolved, permit
+
+    def _request_size_allowed(self, scope: Scope) -> bool:
+        pipeline = self.pipeline
+        try:
+            _, header_total = core.request_headers(scope.get("headers", []))
+            pipeline._check_request_sizes(scope, header_total)
+        except (HTTPError, ValueError):
+            return False
+        return True
+
+    def _websocket_origin_allowed(self, route: WebSocketRoute, scope: Scope) -> bool:
+        pipeline = self.pipeline
         cors = pipeline.cors.origins if pipeline.cors is not None else frozenset()
-        if not origin_allowed(route, scope, cors):
-            await refuse(send)
-            return
-        rid = pipeline.new_request_id()
-        admitted = await pipeline.admit_websocket(rid, route, scope, params)
-        if isinstance(admitted, Response):
-            await refuse(send)
-            return
-        await accept(send, admitted.subprotocol)
-        runtime = pipeline.app.runtime
-        transport = ASGITransport(
-            receive, send, route.max_message_bytes or runtime.ws_max_message_bytes
-        )
-        await pipeline.run_websocket(rid, route, transport, admitted, path)
+        return origin_allowed(route, scope, cors)
 
     def _websocket_target(
         self, scope: Scope
