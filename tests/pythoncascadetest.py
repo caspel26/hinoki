@@ -10,13 +10,14 @@ from typing import Any
 
 import pytest
 
-from hinoki import Hinoki, Schema, crud, db
+from hinoki import Hinoki, Schema, crud, db, errors, http
 from hinoki.core import DatabaseError
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import RegistrationError
 from hinoki.orm import Model, OnDelete, cascade, field, foreign_key, use_database
 from hinoki.orm.migrations import column_state
 from hinoki.orm.options import soft_delete
+from hinoki.orm.queryset import QuerySet
 from hinoki.orm.relations import Referrer
 from hinoki.runtime.pipeline import Pipeline
 from hinoki.runtime.servercore import build_server_core
@@ -70,15 +71,21 @@ class PlainChild(Model, table="pc_plain_child"):
 
 
 DDL = (
+    "PRAGMA foreign_keys = ON",
     "CREATE TABLE pc_org (id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
-    "CREATE TABLE pc_team (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL)",
-    "CREATE TABLE pc_member (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL)",
-    "CREATE TABLE pc_note (id INTEGER PRIMARY KEY, org_id INTEGER)",
+    "CREATE TABLE pc_team (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL "
+    "REFERENCES pc_org(id) ON DELETE NO ACTION)",
+    "CREATE TABLE pc_member (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL "
+    "REFERENCES pc_team(id) ON DELETE NO ACTION)",
+    "CREATE TABLE pc_note (id INTEGER PRIMARY KEY, org_id INTEGER "
+    "REFERENCES pc_org(id) ON DELETE NO ACTION)",
     "CREATE TABLE pc_vendor (id INTEGER PRIMARY KEY)",
-    "CREATE TABLE pc_bill (id INTEGER PRIMARY KEY, vendor_id INTEGER NOT NULL)",
+    "CREATE TABLE pc_bill (id INTEGER PRIMARY KEY, vendor_id INTEGER NOT NULL "
+    "REFERENCES pc_vendor(id) ON DELETE NO ACTION)",
     "CREATE TABLE pc_folder (id INTEGER PRIMARY KEY, parent_id INTEGER)",
     "CREATE TABLE pc_plain (id INTEGER PRIMARY KEY)",
-    "CREATE TABLE pc_plain_child (id INTEGER PRIMARY KEY, plain_id INTEGER NOT NULL)",
+    "CREATE TABLE pc_plain_child (id INTEGER PRIMARY KEY, plain_id INTEGER NOT NULL "
+    "REFERENCES pc_plain(id) ON DELETE CASCADE)",
 )
 
 
@@ -286,7 +293,7 @@ async def test_generated_crud_delete_cascades_and_declines_the_native_plan(
 
     url = f"sqlite://{tmp_path / 'crud.sqlite3'}"
     opened = await Database.connect(url)
-    for statement in DDL[:4]:
+    for statement in DDL[:5]:
         await opened.execute(statement)
     await opened.execute("INSERT INTO pc_org (id, name) VALUES (1, 'a')")
     await opened.execute("INSERT INTO pc_team (id, org_id) VALUES (10, 1)")
@@ -310,3 +317,175 @@ async def test_generated_crud_delete_cascades_and_declines_the_native_plan(
         assert await ids(check, "pc_team") == []
     finally:
         check.close()
+
+
+async def test_sync_handler_cascade_rolls_back_on_root_delete_failure_even_with_commit_true(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = f"sqlite://{tmp_path / 'sync-cascade.sqlite3'}"
+    opened = await Database.connect(url)
+    for statement in DDL[:5]:
+        await opened.execute(statement)
+    await opened.execute("INSERT INTO pc_org (id, name) VALUES (1, 'a')")
+    await opened.execute("INSERT INTO pc_team (id, org_id) VALUES (10, 1)")
+    await opened.execute("INSERT INTO pc_member (id, team_id) VALUES (100, 10)")
+    opened.close()
+
+    real_delete_rows = QuerySet.delete_rows
+
+    async def fail_on_org(self: QuerySet[Any]) -> int:
+        if self.model is Org:
+            raise RuntimeError("root delete failed")
+        return await real_delete_rows(self)
+
+    monkeypatch.setattr(QuerySet, "delete_rows", fail_on_org)
+
+    @http.delete("/sync-org/{org_id}", atomic=True)
+    def sync_delete(org_id: int) -> dict[str, str]:
+        try:
+            Org.filter(id=org_id).delete()
+        except RuntimeError as exc:
+            raise errors.Conflict("delete failed", commit=True) from exc
+        return {}
+
+    app = Hinoki(include=[sync_delete], modules=[DatabaseModule(url)])
+    async with ASGIClient(app) as client:
+        reply = await client.delete("/sync-org/1")
+    assert reply.status == 409
+
+    check = await Database.connect(url)
+    try:
+        assert await ids(check, "pc_org") == [1]
+        assert await ids(check, "pc_team") == [10]
+        assert await ids(check, "pc_member") == [100]
+    finally:
+        check.close()
+
+
+async def test_cascade_deletes_only_collected_root_keys(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_run_step = cascade.run_step
+
+    async def mutate_other_org(
+        kind: str, model: type[Model], column: str, keys: list[Any]
+    ) -> None:
+        await real_run_step(kind, model, column, keys)
+        await database.execute("UPDATE pc_org SET name = 'a' WHERE id = 2")
+
+    monkeypatch.setattr(cascade, "run_step", mutate_other_org)
+    async with db.atomic():
+        assert await Org.filter(name="a").adelete() == 1
+    assert await ids(database, "pc_org") == [2]
+
+
+async def test_inherited_python_enforced_fk_on_concrete_subclass_cascades_and_restricts(
+    database: Database,
+) -> None:
+    class BaseCascade(Model, table="pc_base_cascade"):
+        id: int = field(primary_key=True)
+        org_id: int = foreign_key(Org, on_delete=OnDelete.CASCADE, enforce="python")
+
+    class SubCascade(BaseCascade, table="pc_sub_cascade"):
+        extra: str = ""
+
+    class BaseRestrict(Model, table="pc_base_restrict"):
+        id: int = field(primary_key=True)
+        vendor_id: int = foreign_key(
+            Vendor, on_delete=OnDelete.RESTRICT, enforce="python"
+        )
+
+    class SubRestrict(BaseRestrict, table="pc_sub_restrict"):
+        extra: str = ""
+
+    await database.execute(
+        "CREATE TABLE pc_base_cascade (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL)"
+    )
+    await database.execute(
+        "CREATE TABLE pc_sub_cascade (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, extra TEXT NOT NULL)"
+    )
+    await database.execute(
+        "CREATE TABLE pc_base_restrict (id INTEGER PRIMARY KEY, vendor_id INTEGER NOT NULL)"
+    )
+    await database.execute(
+        "CREATE TABLE pc_sub_restrict (id INTEGER PRIMARY KEY, vendor_id INTEGER NOT NULL, extra TEXT NOT NULL)"
+    )
+    await database.execute("INSERT INTO pc_sub_cascade (id, org_id, extra) VALUES (1, 1, 'x')")
+    await database.execute("INSERT INTO pc_vendor (id) VALUES (1)")
+    await database.execute(
+        "INSERT INTO pc_sub_restrict (id, vendor_id, extra) VALUES (1, 1, 'y')"
+    )
+    try:
+        async with db.atomic():
+            await Org.filter(id=1).adelete()
+        assert await ids(database, "pc_sub_cascade") == []
+        async with db.atomic():
+            with pytest.raises(cascade.ProtectedError, match=r"SubRestrict\.vendor_id"):
+                await Vendor.filter(id=1).adelete()
+    finally:
+        Org.__referrers__ = tuple(
+            r for r in Org.__referrers__ if r.model not in (BaseCascade, SubCascade)
+        )
+        Vendor.__referrers__ = tuple(
+            r for r in Vendor.__referrers__ if r.model not in (BaseRestrict, SubRestrict)
+        )
+
+
+async def test_restrict_allows_cascade_when_restricting_row_is_also_deleted(
+    database: Database,
+) -> None:
+    class Doc(Model, table="pc_doc"):
+        id: int = field(primary_key=True)
+        org_id: int = foreign_key(Org, on_delete=OnDelete.CASCADE, enforce="python")
+        team_id: int = foreign_key(Team, on_delete=OnDelete.RESTRICT, enforce="python")
+
+    await database.execute(
+        "CREATE TABLE pc_doc (id INTEGER PRIMARY KEY, "
+        "org_id INTEGER NOT NULL REFERENCES pc_org(id) ON DELETE NO ACTION, "
+        "team_id INTEGER NOT NULL REFERENCES pc_team(id) ON DELETE NO ACTION)"
+    )
+    await database.execute("INSERT INTO pc_doc (id, org_id, team_id) VALUES (1, 1, 10)")
+    try:
+        async with db.atomic():
+            with pytest.raises(cascade.ProtectedError, match=r"Doc\.team_id"):
+                await Team.filter(id=10).adelete()
+        async with db.atomic():
+            assert await Org.filter(id=1).adelete() == 1
+        assert await ids(database, "pc_org") == [2]
+        assert await ids(database, "pc_team") == [20]
+        assert await ids(database, "pc_doc") == []
+    finally:
+        Org.__referrers__ = tuple(r for r in Org.__referrers__ if r.model is not Doc)
+        Team.__referrers__ = tuple(r for r in Team.__referrers__ if r.model is not Doc)
+
+
+async def test_protected_and_cascade_too_large_translate_to_409_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = f"sqlite://{tmp_path / 'http-409.sqlite3'}"
+    opened = await Database.connect(url)
+    for statement in DDL:
+        await opened.execute(statement)
+    await opened.execute("INSERT INTO pc_vendor (id) VALUES (1)")
+    await opened.execute("INSERT INTO pc_bill (id, vendor_id) VALUES (7, 1)")
+    await opened.execute("INSERT INTO pc_org (id, name) VALUES (1, 'a')")
+    await opened.execute("INSERT INTO pc_team (id, org_id) VALUES (10, 1)")
+    opened.close()
+
+    @http.delete("/vendors/{vendor_id}", atomic=True)
+    async def delete_vendor(vendor_id: int) -> dict[str, int]:
+        return {"deleted": await Vendor.filter(id=vendor_id).adelete()}
+
+    @http.delete("/orgs/{org_id}", atomic=True)
+    async def delete_org(org_id: int) -> dict[str, int]:
+        return {"deleted": await Org.filter(id=org_id).adelete()}
+
+    app = Hinoki(include=[delete_vendor, delete_org], modules=[DatabaseModule(url)])
+    async with ASGIClient(app) as client:
+        protected = await client.delete("/vendors/1")
+        monkeypatch.setattr(cascade, "MAX_CASCADE_ROWS", 1)
+        too_large = await client.delete("/orgs/1")
+    assert protected.status == 409
+    assert protected.body["error"] == "protected"
+    assert too_large.status == 409
+    assert too_large.body["error"] == "cascade_too_large"
