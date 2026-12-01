@@ -113,6 +113,35 @@ class Everything(Schema):
     title: str
 
 
+def test_detail_link_fields_are_validated_as_output() -> None:
+    class Detail(Schema):
+        id: UUID
+        tag_ids: set[UUID]
+
+    with pytest.raises(RegistrationError, match="tag_ids needs links="):
+        crud(Post, path="/detail-no-links", read=Everything, detail=Detail).api()
+    crud(
+        Post,
+        path="/detail-links",
+        read=Everything,
+        detail=Detail,
+        links={"tags": all_rows(Tag)},
+    ).api()
+
+    class WrongDetail(Schema):
+        id: UUID
+        tag_ids: list[UUID]
+
+    with pytest.raises(RegistrationError, match="must be a set"):
+        crud(
+            Post,
+            path="/detail-wrong-links",
+            read=Everything,
+            detail=WrongDetail,
+            links={"tags": all_rows(Tag)},
+        ).api()
+
+
 Plain = crud(Post, path="/plain", read=Everything, name="PlainCrud").api()
 WithIds = crud(
     Post, path="/ids", read=PostOut, links={"tags": all_rows(Tag)}, name="IdsCrud"
