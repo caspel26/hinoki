@@ -1068,17 +1068,27 @@ fn slot_offset(klass: &Bound<'_, PyType>, name: &str, basicsize: isize) -> Optio
         while !(*member).name.is_null() {
             let def = *member;
             if std::ffi::CStr::from_ptr(def.name).to_bytes() == name.as_bytes() {
-                let storable = def.type_code == ffi::Py_T_OBJECT_EX
-                    && def.flags & ffi::Py_READONLY == 0
-                    && def.offset >= 0
-                    && def.offset % 8 == 0
-                    && def.offset + 8 <= basicsize;
-                return storable.then_some(def.offset);
+                return storable_slot(&def, basicsize);
             }
             member = member.add(1);
         }
     }
     None
+}
+
+fn storable_slot(def: &pyo3::ffi::PyMemberDef, basicsize: isize) -> Option<isize> {
+    use pyo3::ffi::{PyObject, Py_T_OBJECT_EX};
+    use std::mem::{align_of, size_of};
+
+    let width = size_of::<*mut PyObject>() as isize;
+    let alignment = align_of::<*mut PyObject>() as isize;
+    // Raw stores require a plain absolute offset in the instance payload.
+    let storable = def.type_code == Py_T_OBJECT_EX
+        && def.flags == 0
+        && def.offset >= size_of::<PyObject>() as isize
+        && def.offset % alignment == 0
+        && def.offset.checked_add(width)? <= basicsize;
+    storable.then_some(def.offset)
 }
 
 /// A new instance of `class` with every slot empty, as `object.__new__` makes.
@@ -1228,4 +1238,28 @@ fn refusal(py: Python<'_>, err: &PyErr) -> bool {
     err.get_type(py)
         .name()
         .is_ok_and(|name| name == "ValidationError")
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use super::storable_slot;
+    use pyo3::ffi::{PyMemberDef, PyObject, Py_T_OBJECT_EX};
+    use std::mem::size_of;
+
+    #[test]
+    fn raw_store_requires_an_absolute_payload_slot() {
+        let header = size_of::<PyObject>() as isize;
+        let basicsize = header + size_of::<*mut PyObject>() as isize;
+        let mut member = PyMemberDef {
+            type_code: Py_T_OBJECT_EX,
+            offset: header,
+            ..PyMemberDef::default()
+        };
+        assert_eq!(storable_slot(&member, basicsize), Some(header));
+        member.offset = 0;
+        assert_eq!(storable_slot(&member, basicsize), None);
+        member.offset = header;
+        member.flags = 8; // Py_RELATIVE_OFFSET
+        assert_eq!(storable_slot(&member, basicsize), None);
+    }
 }
