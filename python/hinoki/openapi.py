@@ -41,6 +41,7 @@ from hinoki.ratelimit import RateLimit
 from hinoki.runtime.binding import Binding, Param
 from hinoki.runtime.responsecheck import union_arms
 from hinoki.schema import Schema, SchemaExtra
+from hinoki.schema.base import schema_computed_fields, schema_fields
 
 if TYPE_CHECKING:
     from hinoki.access import Access
@@ -409,7 +410,7 @@ class OpenAPIBuilder:
                     "required": spec.required,
                     "schema": self.field(spec.ftype),
                 }
-                for spec in param.schema.fields().values()
+                for spec in schema_fields(param.schema).values()
             ]
         return [self.single_parameter(param)]
 
@@ -579,14 +580,14 @@ class OpenAPIBuilder:
         return ref(name)
 
     def object_schema(self, schema: type[Schema]) -> dict[str, Any]:
-        specs = schema.fields()
+        specs = schema_fields(schema)
         result: dict[str, Any] = {
             "type": "object",
             "properties": {s.wire_name: self.field(s.ftype) for s in specs.values()},
             "additionalProperties": schema.__schema_config__.extra
             is SchemaExtra.IGNORE,
         }
-        for computed in schema.computed_fields().values():
+        for computed in schema_computed_fields(schema).values():
             result["properties"][computed.wire_name] = self.computed(schema, computed)
         required = [s.wire_name for s in specs.values() if s.required]
         if required:

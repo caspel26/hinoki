@@ -528,3 +528,14 @@ def with_assigned_notes(annotation: object, assigned: FieldInfo) -> object:
         deprecated=assigned.deprecated,
     )
     return Annotated[annotation, declared]
+
+
+def schema_fields(schema: type[Schema]) -> dict[str, FieldSpec]:
+    """Return ``schema``'s declared fields even if a field shadows ``fields``."""
+    return dict(cast(Any, Schema.specs).__func__(schema))
+
+
+def schema_computed_fields(schema: type[Schema]) -> dict[str, ComputedSpec]:
+    """Return ``schema``'s computed fields even if a field shadows
+    ``computed_fields``."""
+    return dict(schema.__computed_specs__)
