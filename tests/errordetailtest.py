@@ -174,3 +174,33 @@ async def test_a_pydantic_style_formatter_gets_the_documented_entry() -> None:
             }
         ]
     }
+
+
+async def test_scalar_path_and_query_params_include_loc_expected_and_got() -> None:
+    seen: list[ErrorEvent] = []
+
+    def formatter(event: ErrorEvent) -> Response | None:
+        seen.append(event)
+        return None
+
+    @http.get("/items/{item_id}")
+    async def get_item(item_id: int) -> dict[str, int]:
+        return {"id": item_id}
+
+    app = Hinoki(include=[get_item], error_formatter=formatter)
+    async with ASGIClient(app) as client:
+        reply = await client.get("/items/abc")
+    assert reply.status == 422
+    (problem,) = seen[0].problems
+    assert problem.loc == ("path", "item_id")
+    assert (problem.expected, problem.got) == ("int", "string")
+    assert errors.pydantic_entries(seen[0].problems) == [
+        {
+            "type": "int_parsing",
+            "loc": ["path", "item_id"],
+            "msg": (
+                "Input should be a valid integer, "
+                "unable to parse string as an integer"
+            ),
+        }
+    ]

@@ -1,154 +1,133 @@
 """``errors.pydantic_entries``: validation problems as pydantic-style entries."""
 
+from datetime import date, datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
 import pytest
 
-from hinoki.errors import ErrorDetail, pydantic_entries
+from hinoki import Field, Schema
+from hinoki.errors import ErrorDetail, ValidationError, pydantic_entries
+from hinoki.schemaconfig import SchemaConfig, SchemaExtra
 
 
-def detail(
-    code: str,
-    *,
-    expected: str | None = None,
-    got: str | None = None,
-    ctx: dict[str, object] | None = None,
-    loc: tuple[str | int, ...] = ("body", "payload", "count"),
-    message: str = "m",
-) -> ErrorDetail:
-    return ErrorDetail(
-        "count", code, message, expected=expected, got=got, ctx=ctx, loc=loc
-    )
+class Probe(Schema, config=SchemaConfig(extra=SchemaExtra.FORBID)):
+    count: Annotated[int, Field(ge=1, le=9)]
+    gt_lt: Annotated[int, Field(gt=0, lt=5)] = 1
+    ratio: float = 1.0
+    flag: bool = False
+    label: Annotated[str, Field(min_length=2, max_length=4)] = "ab"
+    pattern_s: Annotated[str, Field(pattern=r"^[a-z]+$")] = "ab"
+    choice: Literal["a", "b"] = "a"
+    tags: Annotated[list[int], Field(min_length=1, max_length=3)] | None = None
+    meta: dict[str, int] | None = None
+    uid: UUID | None = None
+    when: datetime | None = None
+    day: date | None = None
 
 
-CASES: list[tuple[ErrorDetail, str, str, dict[str, object] | None]] = [
-    (detail("required"), "missing", "Field required", None),
+def validated_problem(payload: dict[str, object]) -> ErrorDetail:
+    with pytest.raises(ValidationError) as exc_info:
+        Probe.validate(payload)
+    (problem,) = exc_info.value.details
+    return problem.under("payload", "body")
+
+
+CASES: list[tuple[dict[str, object], str, str, dict[str, object] | None]] = [
+    ({}, "missing", "Field required", None),
     (
-        detail("type", expected="int", got="string"),
+        {"count": "x"},
         "int_parsing",
         "Input should be a valid integer, unable to parse string as an integer",
         None,
     ),
+    ({"count": True}, "int_type", "Input should be a valid integer", None),
     (
-        detail("type", expected="int", got="bool"),
-        "int_type",
-        "Input should be a valid integer",
-        None,
-    ),
-    (
-        detail("type", expected="int", got="number"),
+        {"count": 1.5},
         "int_from_float",
         "Input should be a valid integer, got a number with a fractional part",
         None,
     ),
     (
-        detail("type", expected="float", got="string"),
+        {"count": 1, "ratio": "x"},
         "float_parsing",
         "Input should be a valid number, unable to parse string as a number",
         None,
     ),
     (
-        detail("type", expected="bool", got="string"),
+        {"count": 1, "flag": "x"},
         "bool_parsing",
         "Input should be a valid boolean, unable to interpret input",
         None,
     ),
+    ({"count": 1, "flag": 2}, "bool_type", "Input should be a valid boolean", None),
+    ({"count": 1, "label": 2}, "string_type", "Input should be a valid string", None),
+    ({"count": 1, "tags": "x"}, "list_type", "Input should be a valid list", None),
     (
-        detail("type", expected="bool", got="number"),
-        "bool_type",
-        "Input should be a valid boolean",
-        None,
-    ),
-    (
-        detail("type", expected="str", got="number"),
-        "string_type",
-        "Input should be a valid string",
-        None,
-    ),
-    (
-        detail("type", expected="array", got="string"),
-        "list_type",
-        "Input should be a valid list",
-        None,
-    ),
-    (
-        detail("type", expected="object", got="array"),
+        {"count": 1, "meta": []},
         "dict_type",
         "Input should be a valid dictionary or object to extract fields from",
         None,
     ),
+    ({"count": 1, "uid": "nope"}, "uuid_parsing", "Input should be a valid UUID", None),
     (
-        detail("uuid", expected="uuid", got="string"),
-        "uuid_parsing",
-        "Input should be a valid UUID",
-        None,
-    ),
-    (
-        detail("ge", ctx={"ge": 1}),
+        {"count": 0},
         "greater_than_equal",
         "Input should be greater than or equal to 1",
         {"ge": 1},
     ),
     (
-        detail("le", ctx={"le": 9}),
+        {"count": 10},
         "less_than_equal",
         "Input should be less than or equal to 9",
         {"le": 9},
     ),
+    ({"count": 1, "gt_lt": 0}, "greater_than", "Input should be greater than 0", {"gt": 0}),
+    ({"count": 1, "gt_lt": 5}, "less_than", "Input should be less than 5", {"lt": 5}),
     (
-        detail("gt", ctx={"gt": 0}),
-        "greater_than",
-        "Input should be greater than 0",
-        {"gt": 0},
-    ),
-    (
-        detail("lt", ctx={"lt": 5}),
-        "less_than",
-        "Input should be less than 5",
-        {"lt": 5},
-    ),
-    (
-        detail("min_length", expected="str", ctx={"min_length": 2}),
+        {"count": 1, "label": "a"},
         "string_too_short",
         "String should have at least 2 characters",
         {"min_length": 2},
     ),
     (
-        detail("max_length", expected="str", ctx={"max_length": 1}),
+        {"count": 1, "label": "abcde"},
         "string_too_long",
-        "String should have at most 1 character",
-        {"max_length": 1},
+        "String should have at most 4 characters",
+        {"max_length": 4},
     ),
     (
-        detail("min_length", expected="array", ctx={"min_length": 1}),
+        {"count": 1, "tags": []},
         "too_short",
         "List should have at least 1 item",
         {"min_length": 1},
     ),
     (
-        detail("max_length", expected="array", ctx={"max_length": 3}),
+        {"count": 1, "tags": [1, 2, 3, 4]},
         "too_long",
         "List should have at most 3 items",
         {"max_length": 3},
     ),
     (
-        detail("one_of"),
+        {"count": 1, "choice": "c"},
         "literal_error",
         "Input should be one of the allowed values",
         None,
     ),
     (
-        detail("pattern"),
+        {"count": 1, "pattern_s": "123"},
         "string_pattern_mismatch",
         "String should match the required pattern",
         None,
     ),
     (
-        detail("extra_forbidden"),
+        {"count": 1, "extra": 1},
         "extra_forbidden",
         "Extra inputs are not permitted",
         None,
     ),
     (
-        detail("datetime"),
+        {"count": 1, "when": "not-a-date"},
         "datetime_parsing",
         "Input should be a valid datetime",
         None,
@@ -156,14 +135,15 @@ CASES: list[tuple[ErrorDetail, str, str, dict[str, object] | None]] = [
 ]
 
 
-@pytest.mark.parametrize(("problem", "kind", "message", "ctx"), CASES)
+@pytest.mark.parametrize(("payload", "kind", "message", "ctx"), CASES)
 def test_each_code_maps_to_its_pydantic_entry(
-    problem: ErrorDetail, kind: str, message: str, ctx: dict[str, object] | None
+    payload: dict[str, object], kind: str, message: str, ctx: dict[str, object] | None
 ) -> None:
+    problem = validated_problem(payload)
     (entry,) = pydantic_entries([problem])
     expected: dict[str, object] = {
         "type": kind,
-        "loc": ["body", "payload", "count"],
+        "loc": list(problem.loc),
         "msg": message,
     }
     if ctx is not None:
@@ -172,14 +152,17 @@ def test_each_code_maps_to_its_pydantic_entry(
 
 
 def test_an_unknown_code_becomes_a_value_error_with_its_own_message() -> None:
-    (entry,) = pydantic_entries([detail("weird", message="odd thing")])
+    (entry,) = pydantic_entries([ErrorDetail("count", "weird", "odd thing")])
     assert (entry["type"], entry["msg"]) == ("value_error", "odd thing")
 
 
 def test_a_union_problem_is_a_generic_value_error() -> None:
-    (entry,) = pydantic_entries(
-        [detail("union", message="does not match any allowed type")]
-    )
+    class UnionProbe(Schema):
+        value: int | bool
+
+    with pytest.raises(ValidationError) as exc_info:
+        UnionProbe.validate({"value": "nope"})
+    (entry,) = pydantic_entries(exc_info.value.details)
     assert entry["type"] == "value_error"
 
 
@@ -190,8 +173,9 @@ def test_without_a_location_the_path_is_split() -> None:
 
 
 def test_the_entries_keep_the_order_of_the_problems() -> None:
-    first, second = detail("required"), detail("extra_forbidden")
-    assert [e["type"] for e in pydantic_entries([first, second])] == [
-        "missing",
+    with pytest.raises(ValidationError) as exc_info:
+        Probe.validate({"extra": 1})
+    assert [e["type"] for e in pydantic_entries(exc_info.value.details)] == [
         "extra_forbidden",
+        "missing",
     ]

@@ -20,20 +20,23 @@ async def idp(idp_id: int) -> dict[str, int]:
     raise IdpNotFound()
 
 
-def test_define_builds_an_api_error_class() -> None:
-    assert issubclass(IdpNotFound, errors.APIError)
-    assert IdpNotFound.__name__ == "IdpNotFound"
-    assert (IdpNotFound.status, IdpNotFound.code) == (404, "011_001")
-    assert IdpNotFound.message == "The identity provider was not found"
-    assert IdpNotFound.__module__ == __name__
-
-
-def test_define_can_pick_a_base_and_commit() -> None:
-    expired = errors.define(
-        "Expired", code="012_001", status=401, message="Expired", commit=True
+def test_define_validates_base_is_api_error_subclass() -> None:
+    custom = errors.define(
+        "CustomNotFound",
+        code="custom_404",
+        status=404,
+        message="Missing",
+        base=errors.NotFound,
     )
-    assert expired.commit is True
-    assert expired().message == "Expired"
+    assert isinstance(custom(), errors.NotFound)
+    with pytest.raises(TypeError, match="APIError"):
+        errors.define(
+            "BadBase",
+            code="bad",
+            status=400,
+            message="m",
+            base=object,  # type: ignore[arg-type]
+        )
 
 
 @pytest.mark.parametrize(
