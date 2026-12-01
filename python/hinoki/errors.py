@@ -201,6 +201,8 @@ class APIError(Exception):
     ) -> None:
         super().__init__(message or self.message)
         if commit is not None:
+            if not isinstance(commit, bool):
+                raise TypeError("commit must be a bool")
             self.commit = commit
         self.message = message or type(self).message
         self.status = status or type(self).status
