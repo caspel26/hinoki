@@ -656,6 +656,10 @@ routes: list[Includable] = [health, Mount(&quot;/billing&quot;, billing_routes)]
 <p><code>python/hinoki/runtime/binding.py</code>, <code>python/hinoki/runtime/requests.py</code>, <code>python/hinoki/openapi.py</code>, <code>docs/endpoints.md</code></p>
 </blockquote>
 <p>A <code>Form[Schema]</code> parameter binds the text parts of a multipart body next to <code>UploadedFile</code> parameters, and OpenAPI documents the body as one object with the schema's fields and the files.</p>
+<h4>🔑 Password hash upgrade on admin sign-in</h4>
+<ul>
+<li>After a successful sign-in <code>AdminAccounts</code> calls the hasher's <code>needs_rehash</code> (when it has one) and stores a fresh hash (<code>python/hinoki/admin/</code>, <code>docs/admin.md</code>).</li>
+</ul>
 <h4>🧩 Model lifecycle utilities</h4>
 <blockquote>
 <p><code>crates/bindings/src/crypto.rs</code>, <code>python/hinoki/utils.py</code>, <code>python/hinoki/orm/model.py</code>, <code>python/hinoki/orm/mixins.py</code>, <code>python/hinoki/orm/options.py</code>, <code>python/hinoki/orm/queryset.py</code>, <code>python/hinoki/admin/</code>, <code>docs/models.md</code>, <code>docs/queries.md</code></p>

@@ -128,7 +128,7 @@ A superuser sees a **Users** section in the sidebar: create a user, choose the m
 * You cannot deactivate yourself, remove your own superuser status or delete yourself. Every write checks that an active superuser remains; `hinoki admin create-superuser` recovers if two superusers demote each other at the same instant.
 * Deleting a user removes its sessions and grants.
 
-`Admin(users=AdminAccounts(), manage_users=False)` leaves the section out, for a site whose users are created another way. `AdminAccounts.set_active(user, False)` deactivates a user from code and ends its sessions.
+`Admin(users=AdminAccounts(), manage_users=False)` leaves the section out, for a site whose users are created another way. `AdminAccounts.set_active(user, False)` deactivates a user from code and ends its sessions. Passing `AdminAccounts(hasher=...)` accepts a custom password hasher (`hash_sync`, `hash`, `verify`, and optional `needs_rehash(stored) -> bool` to upgrade legacy hashes lazily on sign-in). For external user tables or SSO, pass `Admin(access=..., logout_url=...)` instead of `users=`.
 
 ## Limit sign-in attempts
 

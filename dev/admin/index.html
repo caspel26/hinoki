@@ -501,7 +501,7 @@
           <h1 id="add-an-admin">Add an admin<a class="headerlink" href="#add-an-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:39:22 UTC">December 1, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:39:23 UTC">December 1, 2026</span></span>
             <span>10 min read</span>
           </p>
           
@@ -688,7 +688,7 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
 <li>You cannot deactivate yourself, remove your own superuser status or delete yourself. Every write checks that an active superuser remains; <code>hinoki admin create-superuser</code> recovers if two superusers demote each other at the same instant.</li>
 <li>Deleting a user removes its sessions and grants.</li>
 </ul>
-<p><code>Admin(users=AdminAccounts(), manage_users=False)</code> leaves the section out, for a site whose users are created another way. <code>AdminAccounts.set_active(user, False)</code> deactivates a user from code and ends its sessions.</p>
+<p><code>Admin(users=AdminAccounts(), manage_users=False)</code> leaves the section out, for a site whose users are created another way. <code>AdminAccounts.set_active(user, False)</code> deactivates a user from code and ends its sessions. Passing <code>AdminAccounts(hasher=...)</code> accepts a custom password hasher (<code>hash_sync</code>, <code>hash</code>, <code>verify</code>, and optional <code>needs_rehash(stored) -&gt; bool</code> to upgrade legacy hashes lazily on sign-in). For external user tables or SSO, pass <code>Admin(access=..., logout_url=...)</code> instead of <code>users=</code>.</p>
 <h2 id="limit-sign-in-attempts">Limit sign-in attempts<a class="headerlink" href="#limit-sign-in-attempts" title="Permanent link">&para;</a></h2>
 <p>The sign-in and password forms pass through a rate limit policy before any password is hashed, and hold no database connection while hashing.</p>
 <table>
@@ -840,7 +840,7 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:39:22 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:39:23 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
