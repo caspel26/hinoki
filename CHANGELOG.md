@@ -96,6 +96,10 @@ Handlers annotated with a `Schema` return type no longer implicitly convert a re
 - Added `locale=` to `Template.render`, `Template.message`, `TemplateBase.load`, `TemplateBase.compiled`, `Layout.load`, and `Mailer.loaded_template`, with exact normalized tag, language-prefix, and `default_locale` fallback resolution.
 - Added `--locale` to `hinoki mail preview`.
 
+#### 🧯 `error_formatter` for error responses
+
+- Added `error_formatter`, which shapes framework and application error responses on ASGI, Kiso and the early answers rendered by the Rust core (404, 405 and other transport errors); `ErrorEvent` carries the method, path, route template and query (`python/hinoki/errors.py`, `docs/errors.md`).
+
 #### 🔌 Dedicated MCP prompt and `--mcp` / `--no-mcp` flag in `hinoki new`
 > `python/hinoki/cli/new.py`, `python/hinoki/scaffold.py`, `tests/scaffoldtest.py`, `docs/new-project.md`, `docs/quick-start.md`, `docs/cli.md`, `docs/dev-mcp.md`, `docs/ai-workflow.md`
 
@@ -130,6 +134,10 @@ Clarified that `hinoki.admin` (including its UI assets and user migrations) ship
 > `python/hinoki/project.py`, `python/hinoki/cli/project.py`, `python/hinoki/cli/migrations.py`, `python/hinoki/__main__.py`
 
 Apps registered in `hinoki.toml` may now omit both `models` and `migrations` to represent API-only apps (`hinoki app create <name> --no-models` or `hinoki app add <name>` without `--models`). Declaring only one of `models` or `migrations` is rejected with `ProjectError`. `ProjectManifest.persistent_apps()` computes topological order over the full app dependency graph before filtering to persistent apps, and `hinoki migrations plan/status/apply/sql` skip API-only apps unless explicitly targeted with `--app`.
+
+#### 📄 Limit/offset pagination
+
+- Added `LimitOffsetPagination`, `QuerySet.apaginate_offset`, `cap_page_size` and `cap_limit` to clamp sizes instead of rejecting them, and response envelopes whose return annotation drives validation, serialization and OpenAPI; generated `crud` lists use the offset strategy (`python/hinoki/pagination.py`, `docs/pagination.md`).
 
 #### ✂️ Uniform `crud(..., omit=...)` and removal of `replaces=`
 > `python/hinoki/resources.py`, `python/hinoki/runtime/crudplan.py`, `python/hinoki/routing.py`, `python/hinoki/api.py`, `python/hinoki/app.py`, `docs/crud.md`, `docs/class-endpoints.md`, `docs/endpoints.md`
@@ -455,8 +463,10 @@ The command line, the migration state files, the JSON log format, the MCP server
 - **Cookie-authenticated unsafe requests:** providers that read a cookie (`JWTAuth` and `ClaimsJWTAuth` with a cookie, or a `BaseAuth` with `uses_cookie`) now require an `Origin` or `Sec-Fetch-Site` same-origin signal on unsafe methods; such routes leave the native handler and claims lanes so the check runs before authentication (`python/hinoki/auth.py`, `docs/authentication.md`).
 - **Typed `RouteGroup` decorator options:** `RouteGroup.get`, `post`, `put`, `patch`, `delete`, and `query` now expose the same typed keyword-only options as `http.*` instead of `**options: Any`, so type checkers reject mistyped or misspelled route options at check time (`python/hinoki/routing.py`, `docs/typing.md`, `docs/function-endpoints.md`).
 - **Unresolved PEP 695 type aliases:** a PEP 695 `type` alias naming an undefined symbol in a return annotation (such as `type Bad = list[Undefined]`) now raises `RegistrationError` naming the action at startup, both with and without `validate_response`, instead of a raw `NameError` (`python/hinoki/runtime/responsecheck.py`, `python/hinoki/runtime/binding.py`).
+- **MCP tool response headers:** a nested MCP tool dispatch no longer overwrites the endpoint CORS and rate-limit headers, and `origin`, `sec-fetch-site` and `x-csrf-token` are forwarded to the dispatched route (`python/hinoki/ai/mcpapp.py`, `docs/app-mcp.md`).
 - **Test client query in the path:** `ASGIClient` and `SyncClient` (`request`, `stream` and the method shortcuts) raise `ValueError` when `path` contains `?` or `#`, instead of routing the whole string as a path and answering a confusing 404. Pass the query string as `query=` (`client.get("/b", query="n=999")`). `python/hinoki/testing.py`, `docs/testing.md`
 - **`@crud` owner reads:** `crud(..., owner=...)` constrains writes only; declaring it with generated `list` or `retrieve` and no `get_queryset` override now emits a `UserWarning` at registration, attributed to the declaring code, because every owner's rows are readable (`python/hinoki/resources.py`, `docs/crud.md`).
+- **ORM models in response annotations:** a `Model` anywhere in a return annotation now raises `RegistrationError` at startup, even with `validate_response=False` (`python/hinoki/runtime/binding.py`, `docs/endpoints.md`).
 - **Projected items as dataclasses:** `aget_as` / `get_as` results pass `dataclasses.is_dataclass` and work with `dataclasses.asdict` and `dataclasses.replace` (`python/hinoki/orm/projection.py`, `docs/queries.md`).
 - **OpenAPI names and decimals.** Security schemes, page envelopes and `Schema` classes that would share a component name get a numeric suffix instead of overwriting each other; page envelopes of scalar items are named after the item (`Page_integer`). `Decimal` bounds are written as `x-minimum`/`x-maximum`/`x-exclusiveMinimum`/`x-exclusiveMaximum` strings and decimal examples as text. `Field(description=..., examples=..., deprecated=..., discriminator=...)` used as a default now reaches the schema, and its overloads type-check as a default.
 - **Invalid stored rows in native CRUD:** a natively fetched row that no longer satisfies the read schema is answered with a generic `500 internal_error` that leaks no validation details (`python/hinoki/runtime/crudplan.py`).
@@ -468,6 +478,7 @@ The command line, the migration state files, the JSON log format, the MCP server
 - **Failed atomic commit:** a database error raised by `commit` (such as a deferred foreign key) is re-raised without a second rollback and without its misleading log line (`python/hinoki/runtime/`).
 - **SQLite lock waits:** the SQLite writer-lock wait now follows a larger `Database.connect(wait=...)` value instead of always ending after five seconds; the default remains five seconds (`crates/orm/src/sqlite.rs`).
 - **Long page indexes:** the sticky table of contents now scrolls within the viewport instead of extending over the footer (`theme/static/css/base.css`).
+- **Schema and ORM binding:** raw native slot stores require a plain absolute offset, `NativeInit` exposes the initializer signature, a `Schema` with a field named `fields` keeps its declared fields, and values assigned to a model JSON column bind as JSON on writes.
 - **Security review fixes:** WebSocket handshakes over ASGI route on the raw path and honour `allowed_hosts` and trusted proxies, and the same-origin check compares the scheme (also on Kiso over HTTPS); a duplicate `Host` on HTTP/1.0 is refused; a non-numeric `Host` port no longer breaks WSGI; the admin form uses the admin timezone; documentation URLs are escaped; a full sign-in table keeps blocked addresses, sign-in and password change count apart, and a user name is delayed after repeated failures; MySQL `require_ssl` precedes a URL fragment; Kiso's WSGI host bounds the body bytes being read; a remote PostgreSQL URL without `sslmode` and a world-readable TLS key log a warning.
 - **Manifests and scaffolds:** names and paths with characters above the Basic Multilingual Plane (for example emoji) are written as valid TOML; they used to be written as surrogate-pair escapes, which TOML rejects (`python/hinoki/projectcli.py`, `python/hinoki/scaffold.py`).
 - **Admin foreign keys and hooks:** a foreign-key field whose target is not registered in the admin or not viewable by the caller is read-only, and a save on a model with hooks updates through the admin queryset scope (`python/hinoki/admin/`, `docs/admin.md`).

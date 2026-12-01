@@ -332,8 +332,17 @@ def select_crud_plan(
     binding: Binding, pipeline: Any
 ) -> tuple[CrudPlanSelection | None, str]:
     """Build a dark native plan, or return a stable reason for lane C."""
-    if binding.route.middleware or binding.route.deprecated:
-        return None, "middleware" if binding.route.middleware else "deprecated"
+    if (
+        binding.route.middleware
+        or binding.route.deprecated
+        or pipeline.app.errors.formatter is not None
+    ):
+        reason = (
+            "middleware"
+            if binding.route.middleware
+            else ("deprecated" if binding.route.deprecated else "error_formatter")
+        )
+        return None, reason
     candidate, reason = crud_candidate(binding)
     if candidate is None:
         return None, reason
@@ -506,7 +515,10 @@ def public_route_is_plain(
 ) -> bool:
     route = binding.route
     return (
-        owner_is_plain(owner)
+        type(resource.pagination) is PageNumberPagination
+        and resource.pagination.envelope is None
+        and not resource.pagination.cap_page_size
+        and owner_is_plain(owner)
         and owner_scope_is_plain(resource)
         and scope_is_plain(resource)
         and assign_is_plain(resource)
@@ -1271,6 +1283,7 @@ def error_handlers_snapshot(app: Any) -> tuple[object, ...]:
         id(handlers),
         tuple(handlers.items()),
         tuple(errors.defaults.items()),
+        id(errors.formatter),
     )
 
 
@@ -1326,6 +1339,7 @@ def database_is_plain(app: Any, module: DatabaseModule, model: type[Model]) -> b
 def error_registry_is_plain(errors: Any) -> bool:
     return (
         type(errors) is ErrorRegistry
+        and errors.formatter is None
         and static_state_matches(
             ErrorRegistry, ERROR_REGISTRY_METHODS, ERROR_REGISTRY_METHODS_ORIGINAL
         )
@@ -1519,7 +1533,7 @@ def value_state(
         tuple(resource.links.items()),
         tuple(resource.link_scopes.items()),
         tuple(resource.assign.items()),
-        (resource.pagination.page_size, resource.pagination.max_page_size),
+        resource.pagination.limits,
         resource.filters,
         (
             (

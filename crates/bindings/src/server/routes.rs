@@ -402,6 +402,7 @@ impl Core {
             // documentation pages, are the Python pipeline's to answer.
             _ if !path.is_ascii() || self.is_python_path(method, path) => (None, Vec::new()),
             Resolved::Route(action, params) => (Some(action), params),
+            Resolved::Missing(_, _) if self.has_error_formatter => (None, Vec::new()),
             Resolved::Missing(early, extra) => return self.answer(&asked, early, extra),
         };
         if let (Some(trace), Some(number)) = (trace, action) {
@@ -957,19 +958,31 @@ impl Core {
         early: Early,
         extra: Vec<Header>,
     ) -> Result<Reply, String> {
-        let body = self
+        let (status, spec_headers, body) = self
             .bodies
-            .render(&early, &asked.request_id)
+            .render_spec(&early, &asked.request_id)
             .ok_or_else(|| format!("no early body registered for {early:?}"))?;
-        let mut own: Vec<Header> = vec![(b"content-type".to_vec(), b"application/json".to_vec())];
-        own.extend(
-            early
-                .headers()
+        let mut own: Vec<Header> = spec_headers.to_vec();
+        if !own
+            .iter()
+            .any(|(n, _)| n.eq_ignore_ascii_case(b"content-type"))
+        {
+            own.push((b"content-type".to_vec(), b"application/json".to_vec()));
+        }
+        for (n, v) in early.headers() {
+            if !own
                 .iter()
-                .map(|(n, v)| (n.as_bytes().to_vec(), v.as_bytes().to_vec())),
-        );
-        own.extend(extra);
-        self.policy_reply(asked, early.status(), own, body)
+                .any(|(k, _)| k.eq_ignore_ascii_case(n.as_bytes()))
+            {
+                own.push((n.as_bytes().to_vec(), v.as_bytes().to_vec()));
+            }
+        }
+        for (k, v) in extra {
+            if !own.iter().any(|(n, _)| n.eq_ignore_ascii_case(&k)) {
+                own.push((k, v));
+            }
+        }
+        self.policy_reply(asked, status, own, body)
     }
 
     fn policy_reply(

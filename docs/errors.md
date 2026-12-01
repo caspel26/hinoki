@@ -88,7 +88,52 @@ def card_declined(error: CardDeclined) -> errors.APIError:
 * `app.errors.handle(Kind)` is the same call without the `app` checks.
 * The decorator needs the module-level `app` ([Register routes](routes.md#the-application-module)); `app.error_handler(Kind)(handler)` registers a function defined elsewhere.
 
-Built in, with nothing to write: `ObjectNotFound` is answered with `404 not_found`, and a database `UniqueViolation` with `409 unique_conflict` (`errors.UniqueConflict`) without exposing the constraint name. Register your own handler to replace either.
+Built in, with nothing to write: `ObjectNotFound` is answered with `404 not_found`, and a database `UniqueViolation` with `409 unique_conflict` (`errors.UniqueConflict`) without exposing the constraint name. Register your own handler to replace either, or register `@app.error_handler(ForeignKeyViolation)` (imported from `hinoki.db`) to translate foreign-key constraint failures (such as `409`) instead of returning `500 internal_error`.
+
+## Customize the error response shape
+
+Pass a synchronous `error_formatter` to `Hinoki(..., error_formatter=...)` (or `app.errors.set_formatter(...)`) to replace the default JSON envelope, `Content-Type`, status or headers for both application and framework errors (`ValidationError`, `InvalidBody`, `APIError`, `404`, `405`, `400 disallowed_host`, and unhandled `500`):
+
+```python
+import json
+from hinoki import Hinoki
+from hinoki.errors import ErrorEvent
+from hinoki.http import Response
+
+
+def format_error(event: ErrorEvent) -> Response | None:
+    if event.status == 405:
+        return Response(
+            405,
+            b"<html><body>Method not allowed</body></html>",
+            headers={"allow": dict(event.headers).get("allow", "GET")},
+            content_type="text/html",
+        )
+    payload = {
+        "error_id": f"APP_{event.status}",
+        "error_description": event.message or event.code,
+    }
+    return Response(
+        event.status,
+        json.dumps(payload),
+        headers=event.headers,
+        content_type="application/json",
+    )
+
+
+app = Hinoki(error_formatter=format_error)
+```
+
+* Return `None` to keep Hinoki's default JSON response for that event. If the formatter raises, the exception is logged and the default response is sent.
+* `ErrorEvent` carries `method`, `path`, `route`, `query` and `allowed_methods`:
+  * `method`: HTTP method (e.g. `"GET"`), or `""` for startup/transport-level early answers without a request context.
+  * `path`: raw requested path (e.g. `"/items/42"`).
+  * `route`: registered route template (e.g. `"/items/{item_id}"`), or `None` before routing or when no route matched (unmatched `404` and `405`).
+  * `query`: raw query string without a leading `?`. Because query strings may carry user-supplied values, Hinoki never emits `query` automatically in default error responses or logs.
+  * `allowed_methods`: tuple of allowed HTTP methods on `405` responses (from the router's `Allow` header), or `()` otherwise.
+* On Kiso, when `error_formatter` is set, unmatched `404` and `405` answers are routed through the formatter just like Granian/ASGI so `method`, `path`, `route=None`, `query`, `allowed_methods` and `headers` match across both servers. Other early framework answers (`400`, `401`/`403` for `ClaimsJWTAuth`, `414`, `431`, `503`) are pre-rendered at startup through `error_formatter` with a placeholder `request_id`. Transport-level framing errors before an application context exists (malformed HTTP/1.1 request lines or headers) still close with a bare `400`.
+* A formatter registered during `on_startup` is active before the worker starts serving. A matched request that fails inside the pipeline carries its method, decoded path, route template and raw query to the formatter, including for a request execution timeout (`504`).
+* Generated `crud(...)` write/validation errors fall back to the Python lane when `error_formatter` is set so every `400`/`403`/`422` uses your formatter; `2xx` native handlers stay on Kiso's native lane.
 
 ## Validation and binding errors
 

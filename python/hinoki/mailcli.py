@@ -36,6 +36,7 @@ from hinoki.mail import (
 )
 from hinoki.project import ProjectError
 from hinoki.schema import Schema
+from hinoki.schema.base import schema_fields
 from hinoki.terminal import shown_path
 
 MAX_CONTEXT_BYTES = 1024 * 1024
@@ -131,7 +132,7 @@ def sample_value(ftype: FieldType, where: str) -> object:
 def sample_of(schema: type[Schema], where: str = "") -> dict[str, object]:
     prefix = f"{where}." if where else ""
     sample: dict[str, object] = {}
-    for name, spec in schema.fields().items():
+    for name, spec in schema_fields(schema).items():
         if spec.ftype.info.examples or spec.required:
             sample[spec.wire_name] = sample_value(spec.ftype, f"{prefix}{name}")
     return sample

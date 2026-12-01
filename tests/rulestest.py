@@ -1,7 +1,8 @@
 """Startup rules: typed, deterministic, optional."""
 
 from pathlib import Path
-from typing import Annotated, Any
+from types import SimpleNamespace
+from typing import Annotated, Any, cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -11,6 +12,7 @@ from hinoki.errors import RegistrationError
 from hinoki.http import Request
 from hinoki.orm import Model, OnDelete, field, foreign_key
 from hinoki.pagination import Page
+from hinoki.routing import route_of
 from hinoki.rules import (
     Actions,
     Diagnostic,
@@ -336,13 +338,15 @@ async def tidy(request: Request) -> list[RowOut]:
 
 
 def test_forbid_model_responses_finds_models_through_containers() -> None:
+    declarations = tuple(route_of(handler) for handler in (leaky, leaky_page, tidy))
+    inspected = Project(cast(Hinoki, SimpleNamespace(routes=declarations)))
     rules = RuleSet(Actions.forbid_model_responses())
-    found = rules.run(project(leaky, leaky_page, tidy))
+    found = rules.run(inspected)
     assert [d.rule_id for d in found] == ["HNK-API-001", "HNK-API-001"]
     assert {d.message.split(" (")[0] for d in found} == {"GET /rows", "GET /rows/one"}
     assert "returns the model Row" in found[0].message
     exempt = RuleSet(Actions.forbid_model_responses(except_=["*.leaky*"]))
-    assert exempt.run(project(leaky, leaky_page, tidy)) == []
+    assert exempt.run(inspected) == []
 
 
 @http.get("/typed/untyped", validate_response=False)

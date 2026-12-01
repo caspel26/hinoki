@@ -9,8 +9,15 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final
 
 from hinoki import core
-from hinoki.context import request_id
-from hinoki.errors import APIError, ErrorRegistry, InvalidBody, ValidationError
+from hinoki.context import request_id, request_meta
+from hinoki.errors import (
+    APIError,
+    ErrorEvent,
+    ErrorFormatter,
+    ErrorRegistry,
+    InvalidBody,
+    ValidationError,
+)
 
 if TYPE_CHECKING:
     from hinoki.http.stream import Streamed
@@ -80,17 +87,98 @@ class HTTPError(Exception):
         self, status: int, error: str, headers: Headers | None = None, **extra: object
     ) -> None:
         super().__init__(error)
-        body = {"error": error, "request_id": request_id.get(), **extra}
+        rid = str(extra.get("request_id", request_id.get()))
+        message = extra.get("message")
+        details = extra.get("details")
+        self.status = int(status)
+        self.code = error
+        self.extra_headers: Headers = list(headers or [])
+        self.message: str | None = message if isinstance(message, str) else None
+        self.details: list[dict[str, Any]] | None = (
+            details if isinstance(details, list) else None
+        )
+        self.rid = rid
+        body = {"error": error, "request_id": rid, **extra}
         self.response = Response.json(status, body, headers)
 
 
-def public_error(error: APIError) -> Response:
+def decode_headers(headers: Headers) -> tuple[tuple[str, str], ...]:
+    return tuple(
+        (name.decode("latin-1"), value.decode("latin-1")) for name, value in headers
+    )
+
+
+def format_error(
+    event: ErrorEvent, default: Response, formatter: ErrorFormatter | None
+) -> Response:
+    """Apply ``formatter`` to ``event``, falling back to ``default`` on ``None``
+    or when the formatter fails."""
+    if formatter is None:
+        return default
+    try:
+        custom = formatter(event)
+    except Exception:
+        log.exception("error_formatter failed; using default error response")
+        return default
+    if custom is not None:
+        # Local import avoids circular dependency with hinoki.http.response.
+        from hinoki.http.response import Response as HandlerResponse  # noqa: PLC0415
+
+        if isinstance(custom, HandlerResponse):
+            return Response(custom.status, custom.body, list(custom.headers))
+        log.warning(
+            "error_formatter returned %s instead of Response; using default",
+            type(custom).__name__,
+        )
+    return default
+
+
+def _allowed_methods(headers: Headers) -> tuple[str, ...]:
+    methods: list[str] = []
+    for name, value in headers:
+        if name.lower() == b"allow":
+            for part in value.decode("latin-1").split(","):
+                stripped = part.strip()
+                if stripped:
+                    methods.append(stripped)
+    return tuple(methods)
+
+
+def format_http_error(
+    err: HTTPError,
+    formatter: ErrorFormatter | None,
+    exc: Exception | None = None,
+) -> Response:
+    if formatter is None:
+        return err.response
+    method, path, route, query = request_meta.get()
+    event = ErrorEvent(
+        status=err.status,
+        code=err.code,
+        message=err.message,
+        details=err.details,
+        request_id=err.rid,
+        headers=decode_headers(err.extra_headers),
+        exc=exc,
+        method=method,
+        path=path,
+        route=route,
+        query=query,
+        allowed_methods=_allowed_methods(err.extra_headers),
+    )
+    return format_error(event, err.response, formatter)
+
+
+def public_error(
+    error: APIError,
+    formatter: ErrorFormatter | None = None,
+    exc: Exception | None = None,
+) -> Response:
     extra: dict[str, Any] = {"message": error.message}
     if error.details is not None:
         extra["details"] = error.details
-    return HTTPError(
-        error.status, error.code, checked_headers(error.headers), **extra
-    ).response
+    err = HTTPError(error.status, error.code, checked_headers(error.headers), **extra)
+    return format_http_error(err, formatter, exc=exc or error)
 
 
 def checked_headers(headers: dict[str, str]) -> list[tuple[bytes, bytes]]:
@@ -104,17 +192,23 @@ def checked_headers(headers: dict[str, str]) -> list[tuple[bytes, bytes]]:
     return kept
 
 
-def builtin_error(exc: Exception) -> Response | None:
+def builtin_error(
+    exc: Exception, formatter: ErrorFormatter | None = None
+) -> Response | None:
     """Answers for the framework's own request errors."""
     if isinstance(exc, HTTPError):
-        return exc.response
+        return format_http_error(exc, formatter, exc=exc)
     if isinstance(exc, ValidationError):
         details = [asdict(d) for d in exc.details]
         status = HTTPStatus.UNPROCESSABLE_ENTITY
-        return HTTPError(status, "validation_error", details=details).response
+        return format_http_error(
+            HTTPError(status, "validation_error", details=details), formatter, exc=exc
+        )
     if isinstance(exc, InvalidBody):
         status = INVALID_BODY_STATUS.get(exc.code, HTTPStatus.BAD_REQUEST)
-        return HTTPError(status, exc.code, message=exc.message).response
+        return format_http_error(
+            HTTPError(status, exc.code, message=exc.message), formatter, exc=exc
+        )
     return None
 
 
@@ -133,11 +227,11 @@ async def error_response(
 ) -> Response:
     """The HTTP answer for any exception raised while serving a request. With
     ``debug`` an unhandled exception is also described in the body."""
-    known = builtin_error(exc)
+    known = builtin_error(exc, registry.formatter)
     if known is not None:
         return known
     public = exc if isinstance(exc, APIError) else await registry.translate(exc)
-    return _translated(public, exc, rid, debug)
+    return _translated(public, exc, rid, debug, registry.formatter)
 
 
 def error_response_now(
@@ -145,26 +239,32 @@ def error_response_now(
 ) -> Response | None:
     """``error_response`` without a coroutine, or ``None`` when an application
     handler matches ``exc`` and may need to await."""
-    known = builtin_error(exc)
+    known = builtin_error(exc, registry.formatter)
     if known is not None:
         return known
     if isinstance(exc, APIError):
-        return public_error(exc)
+        return public_error(exc, registry.formatter)
     if not registry.is_builtin(exc):
         return None
-    return _translated(registry.translate_builtin(exc), exc, rid, debug)
+    return _translated(
+        registry.translate_builtin(exc), exc, rid, debug, registry.formatter
+    )
 
 
 def _translated(
-    public: APIError | None, exc: Exception, rid: str, debug: bool
+    public: APIError | None,
+    exc: Exception,
+    rid: str,
+    debug: bool,
+    formatter: ErrorFormatter | None = None,
 ) -> Response:
     if public is not None:
-        return public_error(public)
+        return public_error(public, formatter, exc=exc)
     log.error("unhandled error in request %s", rid, exc_info=exc)
     status = HTTPStatus.INTERNAL_SERVER_ERROR
     if debug:
         details = debug_details(exc)
-        return HTTPError(
-            status, "internal_error", request_id=rid, debug=details
-        ).response
-    return HTTPError(status, "internal_error", request_id=rid).response
+        err = HTTPError(status, "internal_error", request_id=rid, debug=details)
+    else:
+        err = HTTPError(status, "internal_error", request_id=rid)
+    return format_http_error(err, formatter, exc=exc)

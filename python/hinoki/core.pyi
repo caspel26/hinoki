@@ -416,6 +416,9 @@ def decode_json(raw: bytes) -> Any: ...
 
 class JsonDecodeError(ValueError): ...
 
+class JsonParam:
+    def __init__(self, value: object) -> None: ...
+
 def encode_json(
     value: Any,
     indent: int | None = None,
@@ -956,7 +959,7 @@ class ServerCore:
     def __init__(
         self,
         routes: list[RouteSpec],
-        early_bodies: list[tuple[str, bytes]],
+        early_bodies: list[tuple[str, int, bytes, list[tuple[bytes, bytes]]]],
         policies: tuple[list[tuple[bytes, bytes]], list[tuple[bytes, bytes]]],
         request_id_name: bytes,
         request_id_prefix: str,
@@ -980,6 +983,7 @@ class ServerCore:
         ] = ...,
         websockets: list[WebSocketSpec] = ...,
         ws_connections: int = 1000,
+        has_error_formatter: bool = False,
     ) -> None: ...
     def trusts(self, address: str) -> bool: ...
     def set_ready(self, ready: bool) -> None: ...

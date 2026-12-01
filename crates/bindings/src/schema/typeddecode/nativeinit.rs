@@ -68,6 +68,14 @@ impl NativeInit {
         self.slow.clone_ref(py)
     }
 
+    #[getter(__signature__)]
+    fn signature(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        Ok(py
+            .import("inspect")?
+            .call_method1("signature", (self.slow.bind(py),))?
+            .unbind())
+    }
+
     fn __getattr__(&self, py: Python<'_>, name: &Bound<'_, PyString>) -> PyResult<Py<PyAny>> {
         Ok(self.slow.bind(py).getattr(name)?.unbind())
     }

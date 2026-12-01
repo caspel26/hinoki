@@ -264,6 +264,7 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(waivers::validate_waiver, m)?)?;
     m.add_function(wrap_pyfunction!(openapidiff::openapi_breaking_changes, m)?)?;
     migrations::register(m)?;
+    m.add_class::<db::JsonParam>()?;
     m.add_function(wrap_pyfunction!(request::encode_json, m)?)?;
     Ok(())
 }

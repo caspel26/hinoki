@@ -21,6 +21,7 @@ from collections.abc import Awaitable, Callable, Iterator
 from http import HTTPStatus
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast
+from urllib.parse import unquote
 
 from hinoki import context, core
 from hinoki.ai.llms import render_llms
@@ -50,7 +51,7 @@ from hinoki.modules import ModuleContext
 from hinoki.orm.context import database_var
 from hinoki.orm.links import check_resolved
 from hinoki.orm.projection import _ProjectedItem, _ProjectedList, _ProjectedPage
-from hinoki.pagination import CursorPage
+from hinoki.pagination import CursorPage, OffsetPage
 from hinoki.pagination import Page as ResultPage
 from hinoki.parsers import JSONParser, Parser, choose, is_native_parser
 from hinoki.ratelimit import RateLimit, RateLimitContext
@@ -101,6 +102,7 @@ from hinoki.runtime.responses import (
     StreamHandle,
     error_response,
     error_response_now,
+    format_http_error,
 )
 from hinoki.runtime.security import headers_for, https_redirect
 from hinoki.runtime.streaming import (
@@ -366,8 +368,7 @@ class Pipeline:
         that already chose the request id passes it as ``rid``, and one that
         already matched the route passes ``route`` (the action number and the
         raw, still percent-encoded path parameters), so it is not looked up again."""
-        scope, rid, response = await self._answer(scope, source, rid, route)
-        return self.with_headers(response, scope, rid)
+        return await self._answer(scope, source, rid, route, finish=True)
 
     async def handle_unfinished(
         self,
@@ -384,7 +385,7 @@ class Pipeline:
         request whose transport already applied the readiness, size, host,
         preflight, HTTPS-redirect, probe and documentation policies of this
         pipeline (Kiso's ``ServerCore.classify``), so they are not repeated."""
-        return (await self._answer(scope, source, rid, route, vetted=vetted))[2]
+        return await self._answer(scope, source, rid, route, vetted=vetted)
 
     async def _answer(
         self,
@@ -394,13 +395,14 @@ class Pipeline:
         route: MatchedRoute | None,
         *,
         vetted: bool = False,
-    ) -> tuple[Scope, str, Response]:
+        finish: bool = False,
+    ) -> Response:
         scope, trusted = effective_scope(scope, self.proxy_policy)
         rid = rid or self._request_id(scope, trusted)
-        response = await self._in_request_context(
-            rid, self._respond(scope, source, rid, route, vetted=vetted)
+        work = self._respond(scope, source, rid, route, vetted=vetted)
+        return await self._in_request_context(
+            rid, work, finish_scope=scope if finish else None
         )
-        return scope, rid, response
 
     async def handle_native(
         self,
@@ -410,24 +412,43 @@ class Pipeline:
         input_error: tuple[str, str, str | None, list[tuple[str, str, str]]] | None,
         body: NativeBody | None = None,
         defer: bool = False,
+        *,
+        metadata: tuple[str, str, str | None, str] | None = None,
     ) -> Response:
         """Run an eligible handler with Rust-prepared path and query inputs;
         ``body`` supplies the request body and headers of a body method."""
         return await self._in_request_context(
-            rid, self._respond_native(binding, rid, args, input_error, body, defer)
+            rid,
+            self._respond_native(binding, rid, args, input_error, body, defer),
+            metadata=metadata,
         )
 
-    async def handle_native_error(self, exc: Exception, rid: str) -> Response:
+    async def handle_native_error(
+        self,
+        exc: Exception,
+        rid: str,
+        *,
+        metadata: tuple[str, str, str | None, str] | None = None,
+    ) -> Response:
         """Translate an error raised after a native handler returned (such as
         deferred JSON encoding) inside the request context."""
-        return await self._in_request_context(rid, self.native_failure(exc, rid))
+        return await self._in_request_context(
+            rid, self.native_failure(exc, rid), metadata=metadata
+        )
 
     async def handle_native_failure(
-        self, action: int, rid: str, failure: core.NativeFailure
+        self,
+        action: int,
+        rid: str,
+        failure: core.NativeFailure,
+        *,
+        metadata: tuple[str, str, str | None, str] | None = None,
     ) -> Response:
         """Translate a Rust CRUD failure through the application's error path."""
         return await self._in_request_context(
-            rid, self._respond_native_failure(action, rid, failure)
+            rid,
+            self._respond_native_failure(action, rid, failure),
+            metadata=metadata,
         )
 
     async def admit_websocket(
@@ -461,8 +482,12 @@ class Pipeline:
                 self._admit_with_session(route, scope, headers, params),
                 self.app.runtime.request_timeout,
             )
-        except RequestDeadline:
-            return HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
+        except RequestDeadline as exc:
+            return format_http_error(
+                HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"),
+                self.app.errors.formatter,
+                exc=exc,
+            )
         except ExecutorSaturated:
             return HTTPError(
                 HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER
@@ -510,18 +535,26 @@ class Pipeline:
         )
 
     async def handle_native_rows(
-        self, action: int, rid: str, fallback: core.NativeRows
+        self,
+        action: int,
+        rid: str,
+        fallback: core.NativeRows,
+        *,
+        metadata: tuple[str, str, str | None, str] | None = None,
     ) -> Response:
         """Hydrate a Rust-fetched row in Python without issuing another query."""
         return await self._in_request_context(
-            rid, self._respond_native_rows(action, rid, fallback)
+            rid, self._respond_native_rows(action, rid, fallback), metadata=metadata
         )
 
     async def _respond_native_failure(
         self, action: int, rid: str, failure: core.NativeFailure
     ) -> Response:
         if failure[0] == "timeout":
-            return HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
+            return format_http_error(
+                HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"),
+                self.app.errors.formatter,
+            )
         try:
             async with asyncio.timeout(self.app.runtime.request_timeout) as limit:
                 try:
@@ -533,7 +566,11 @@ class Pipeline:
                 return await self._native_error_response(exception, rid)
         except TimeoutError as exc:
             if limit.expired():
-                return HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
+                return format_http_error(
+                    HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"),
+                    self.app.errors.formatter,
+                    exc=exc,
+                )
             return await self._native_error_response(exc, rid)
 
     async def _native_error_response(self, error: Exception, rid: str) -> Response:
@@ -556,7 +593,11 @@ class Pipeline:
                     return await error_response(exc, rid, self.app.errors, self.debug)
         except TimeoutError as exc:
             if limit.expired():
-                return HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
+                return format_http_error(
+                    HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"),
+                    self.app.errors.formatter,
+                    exc=exc,
+                )
             return await error_response(exc, rid, self.app.errors, self.debug)
 
     async def _hydrate_native_rows(
@@ -627,23 +668,45 @@ class Pipeline:
         self._cached_services = (version, db, mailer)
         return db, mailer
 
-    async def _in_request_context[T](self, rid: str, response: Awaitable[T]) -> T:
+    async def _in_request_context[T](
+        self,
+        rid: str,
+        response: Awaitable[T],
+        *,
+        finish_scope: Scope | None = None,
+        metadata: tuple[str, str, str | None, str] | None = None,
+    ) -> T:
         db, mailer = self._services()
+        nested = finish_scope is not None and request_id.get() is not None
         token = request_id.set(rid)
-        context.route_headers.set(())
-        context.rate_limit_headers.set(())
-        context.route_cors.set(None)
+        meta_token = context.request_meta.set(metadata or ("", "", None, ""))
+        headers_token = context.route_headers.set(())
+        rate_token = context.rate_limit_headers.set(())
+        cors_token = context.route_cors.set(None)
         runner_token = context.sync_runner.set(self.executor.run)
         db_token = database_var.set(db)
         events_token = events_var.set(self.events)
         mailer_token = mailer_var.set(mailer)
         try:
-            return await response
+            result = await response
+            if finish_scope is not None:
+                return cast(
+                    "T", self.with_headers(cast("Response", result), finish_scope, rid)
+                )
+            return result
         finally:
             mailer_var.reset(mailer_token)
             events_var.reset(events_token)
             database_var.reset(db_token)
             context.sync_runner.reset(runner_token)
+            # Kiso's transport consumes the headers when it sends a response.
+            # ASGI has already finalized them and only needs resetting when
+            # nested inside another request (such as /mcp sub-dispatch).
+            if nested:
+                context.route_cors.reset(cors_token)
+                context.rate_limit_headers.reset(rate_token)
+                context.route_headers.reset(headers_token)
+            context.request_meta.reset(meta_token)
             request_id.reset(token)
 
     async def _respond_native(
@@ -665,7 +728,11 @@ class Pipeline:
                     response = await self._call_native(binding, args, body)
         except TimeoutError as exc:
             if limit.expired():
-                response = HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
+                response = format_http_error(
+                    HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"),
+                    self.app.errors.formatter,
+                    exc=exc,
+                )
             else:
                 response = await error_response(exc, rid, self.app.errors, self.debug)
         except Exception as exc:
@@ -676,24 +743,36 @@ class Pipeline:
         """``native_failure`` without a coroutine; ``None`` when an application
         error handler may need to await. Run it in the request's context."""
         if isinstance(exc, ExecutorSaturated):
-            return HTTPError(
-                HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER
-            ).response
+            return format_http_error(
+                HTTPError(HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER),
+                self.app.errors.formatter,
+                exc=exc,
+            )
         return error_response_now(exc, rid, self.app.errors, self.debug)
 
     def crud_failure_now(
-        self, action: int, rid: str, failure: core.NativeFailure
+        self,
+        action: int,
+        rid: str,
+        failure: core.NativeFailure,
+        *,
+        metadata: tuple[str, str, str | None, str] | None = None,
     ) -> Response | None:
         """The answer for a Rust CRUD failure that needs no coroutine, or
         ``None`` to translate it with ``handle_native_failure``."""
-        if failure[0] == "timeout":
-            return HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
         ctx = self.native_context(rid)
+        if metadata is not None:
+            ctx.run(context.request_meta.set, metadata)
         return ctx.run(self._crud_failure_now, action, rid, failure)
 
     def _crud_failure_now(
         self, action: int, rid: str, failure: core.NativeFailure
     ) -> Response | None:
+        if failure[0] == "timeout":
+            return format_http_error(
+                HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"),
+                self.app.errors.formatter,
+            )
         try:
             exception = self._default_error(
                 self._native_failure_exception(action, failure)
@@ -705,9 +784,11 @@ class Pipeline:
     async def native_failure(self, exc: Exception, rid: str) -> Response:
         """The answer for an error a native handler raised."""
         if isinstance(exc, ExecutorSaturated):
-            return HTTPError(
-                HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER
-            ).response
+            return format_http_error(
+                HTTPError(HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER),
+                self.app.errors.formatter,
+                exc=exc,
+            )
         return await error_response(exc, rid, self.app.errors, self.debug)
 
     def _ensure_base_context(self) -> contextvars.Context:
@@ -726,6 +807,20 @@ class Pipeline:
         ctx = self._ensure_base_context().copy()
         ctx.run(request_id.set, rid)
         return ctx
+
+    def native_metadata(
+        self, request: core.PreparedRequest
+    ) -> tuple[str, str, str | None, str] | None:
+        if self.app.errors.formatter is None:
+            return None
+        action = request.action
+        route = None if action is None else self.bindings[action].route.path
+        return (
+            request.method,
+            unquote(request.path),
+            route,
+            request.query.decode("latin-1"),
+        )
 
     def _set_static_context(self) -> None:
         db, mailer = self._services()
@@ -776,7 +871,11 @@ class Pipeline:
                 response = await work
         except TimeoutError as exc:
             if limit.expired():
-                response = HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
+                response = format_http_error(
+                    HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"),
+                    self.app.errors.formatter,
+                    exc=exc,
+                )
             else:
                 response = await error_response(exc, rid, self.app.errors, self.debug)
         except Exception as exc:
@@ -792,7 +891,10 @@ class Pipeline:
         except asyncio.CancelledError:  # NOSONAR
             task = asyncio.current_task()
             if reason == "deadline" and task is not None and task.cancelling() == 0:
-                return HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
+                return format_http_error(
+                    HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"),
+                    self.app.errors.formatter,
+                )
             raise
         except Exception as exc:
             return await self.native_failure(exc, rid)
@@ -883,12 +985,18 @@ class Pipeline:
                 self._serve(scope, source, route, vetted=vetted),
                 self.app.runtime.request_timeout,
             )
-        except RequestDeadline:
-            return HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
-        except ExecutorSaturated:  # a plain-def hook found the pool full
-            return HTTPError(
-                HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER
-            ).response
+        except RequestDeadline as exc:
+            return format_http_error(
+                HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"),
+                self.app.errors.formatter,
+                exc=exc,
+            )
+        except ExecutorSaturated as exc:  # a plain-def hook found the pool full
+            return format_http_error(
+                HTTPError(HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER),
+                self.app.errors.formatter,
+                exc=exc,
+            )
         except Exception as exc:
             return await error_response(
                 self._default_error(exc), rid, self.app.errors, self.debug
@@ -916,6 +1024,11 @@ class Pipeline:
         transport already applied."""
         if not self.lifespan.ready:
             raise HTTPError(HTTPStatus.SERVICE_UNAVAILABLE, "not_ready", RETRY_LATER)
+        raw_query = scope.get("query_string", b"")
+        query_str = raw_query.decode("latin-1") if isinstance(raw_query, bytes) else ""
+        req_method = str(scope.get("method", ""))
+        req_path = str(scope.get("path", ""))
+        context.request_meta.set((req_method, req_path, None, query_str))
         headers, header_total = core.request_headers(scope.get("headers", []))
         if not (vetted and route is not None):
             self._check_request_sizes(scope, header_total)
@@ -923,6 +1036,7 @@ class Pipeline:
             if early is not None:
                 return early
         binding, path_params = self._resolve_request(scope, route)
+        context.request_meta.set((req_method, req_path, binding.route.path, query_str))
         if binding.route.middleware:
             return await self._through_middleware(
                 scope, source, binding, path_params, headers
@@ -1037,9 +1151,11 @@ class Pipeline:
     async def _translated(self, exc: Exception, rid: str) -> Response:
         """The answer for an error raised while serving a request."""
         if isinstance(exc, ExecutorSaturated):
-            return HTTPError(
-                HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER
-            ).response
+            return format_http_error(
+                HTTPError(HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER),
+                self.app.errors.formatter,
+                exc=exc,
+            )
         return await error_response(
             self._default_error(exc), rid, self.app.errors, self.debug
         )
@@ -1915,6 +2031,14 @@ def valid_refusal(error: TooManyRequests) -> bool:
 BUILTIN_OBJECTS = frozenset({JSONRenderer, XMLRenderer})
 
 
+def _narrow_value(binding: Binding, result: object, exact: bool, view: bool) -> object:
+    if binding.narrow_schema is not None:
+        return narrow_result(binding.narrow_schema, result, exact, view)
+    if binding.narrow_guide is not None:
+        return binding.narrow_guide.narrow(result, view)
+    return project_response(binding.response_schema, result, view)
+
+
 def shape_result(
     binding: Binding, result: object, exact: bool = False, view: bool = False
 ) -> object:
@@ -1922,11 +2046,33 @@ def shape_result(
     Schema its annotation names, wherever the annotation holds one. ``view``: for
     a renderer that reads objects, a narrowed instance is a ``core.Narrowed``
     (it reads as the declared Schema) and not its dumped dict."""
-    if binding.narrow_schema is not None:
-        return narrow_result(binding.narrow_schema, result, exact, view)
-    if binding.narrow_guide is not None:
-        return binding.narrow_guide.narrow(result, view)
-    return project_response(binding.response_schema, result, view)
+    if isinstance(result, (ResultPage, OffsetPage)):
+        envelope = binding.page_envelope
+        attached = getattr(result, "envelope", None)
+        if attached is not None and attached is not envelope:
+            raise ResponseContractError(
+                f"{binding.route.name} returned a page with an undeclared envelope"
+            )
+        if envelope is not None:
+            narrowed = _narrow_value(binding, result, exact, view=True)
+            return shape_page_envelope(binding, envelope(narrowed), view)
+    return _narrow_value(binding, result, exact, view)
+
+
+def shape_page_envelope(binding: Binding, value: object, view: bool) -> object:
+    check = binding.page_envelope_check
+    if check is not None and not check(value):
+        raise ResponseContractError(
+            f"{binding.route.name} pagination envelope returned a "
+            f"{type(value).__name__} that does not match its return "
+            f"annotation {binding.page_envelope_annotation}"
+        )
+    schema = binding.page_envelope_schema
+    if schema is not None and isinstance(value, schema):
+        return narrow_instance(schema, value, view)
+    if binding.page_envelope_guide is not None:
+        return binding.page_envelope_guide.narrow(value, view)
+    return value
 
 
 def narrow_instance(schema: type[Schema], value: Schema, view: bool = False) -> object:
@@ -1962,7 +2108,7 @@ def narrow_result(
         value = list(value)
     if isinstance(value, list):
         return narrow_items(schema, value, view)
-    if isinstance(value, (ResultPage, CursorPage)):
+    if isinstance(value, (ResultPage, OffsetPage, CursorPage)):
         return narrow_page(schema, value, view)
     return narrow_instance(schema, value, view) if isinstance(value, schema) else value
 
@@ -1990,8 +2136,10 @@ def narrow_items(
 
 
 def narrow_page(
-    schema: type[Schema], page: ResultPage[Any] | CursorPage[Any], view: bool = False
-) -> ResultPage[Any] | CursorPage[Any]:
+    schema: type[Schema],
+    page: ResultPage[Any] | OffsetPage[Any] | CursorPage[Any],
+    view: bool = False,
+) -> ResultPage[Any] | OffsetPage[Any] | CursorPage[Any]:
     """The same narrowing for the items of a page (a new page when any changed)."""
     if (
         not view
@@ -2005,8 +2153,20 @@ def narrow_page(
     if narrowed is page.items:
         return page
     if isinstance(page, ResultPage):
-        return ResultPage(narrowed, page.page, page.page_size, page.total)
-    return CursorPage(narrowed, page.next, page.previous, page.page_size)
+        result: ResultPage[Any] | OffsetPage[Any] | CursorPage[Any] = ResultPage(
+            narrowed,
+            page.page,
+            page.page_size,
+            page.total,
+            getattr(page, "envelope", None),
+        )
+    elif isinstance(page, OffsetPage):
+        result = OffsetPage(
+            narrowed, page.limit, page.offset, page.total, page.envelope
+        )
+    else:
+        result = CursorPage(narrowed, page.next, page.previous, page.page_size)
+    return result
 
 
 def project_response(

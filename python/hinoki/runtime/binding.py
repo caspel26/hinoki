@@ -42,6 +42,9 @@ from hinoki.pagination import (
     CursorPage,
     CursorPagination,
     CursorParams,
+    LimitOffsetPagination,
+    OffsetPage,
+    OffsetParams,
     Page,
     PageNumberPagination,
     PageParams,
@@ -58,6 +61,7 @@ from hinoki.runtime.responsecheck import (
     Check,
     compile_response_check_arms,
     read_alias_value,
+    reject_model_response,
     union_arms,
     unwrap,
 )
@@ -277,6 +281,17 @@ class Binding:
     session_params: tuple[Param, ...] = field(init=False, repr=False, compare=False)
     needs_session: bool = field(init=False, repr=False, compare=False)
     is_unsafe_method: bool = field(init=False, repr=False, compare=False)
+    page_envelope: Callable[[object], object] | None = field(
+        init=False, repr=False, compare=False
+    )
+    page_envelope_check: Check | None = field(init=False, repr=False, compare=False)
+    page_envelope_annotation: str = field(init=False, repr=False, compare=False)
+    page_envelope_schema: type[Schema] | None = field(
+        init=False, repr=False, compare=False
+    )
+    page_envelope_guide: core._ReturnGuide | None = field(
+        init=False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         """Freeze handler execution shape with the request binding plan."""
@@ -335,6 +350,18 @@ class Binding:
             "is_unsafe_method",
             self.route.method not in {"GET", "HEAD", "OPTIONS"},
         )
+        (
+            envelope,
+            envelope_check,
+            envelope_annotation,
+            envelope_schema,
+            envelope_guide,
+        ) = page_envelope_contract(self.route)
+        object.__setattr__(self, "page_envelope", envelope)
+        object.__setattr__(self, "page_envelope_check", envelope_check)
+        object.__setattr__(self, "page_envelope_annotation", envelope_annotation)
+        object.__setattr__(self, "page_envelope_schema", envelope_schema)
+        object.__setattr__(self, "page_envelope_guide", envelope_guide)
         object.__setattr__(
             self,
             "takes_text",
@@ -416,6 +443,50 @@ class Binding:
         return values
 
 
+def page_envelope_contract(
+    route: Route,
+) -> tuple[
+    Callable[[object], object] | None,
+    Check | None,
+    str,
+    type[Schema] | None,
+    core._ReturnGuide | None,
+]:
+    """Compile an optional pagination envelope's declared response contract."""
+    envelope = (
+        typing.cast(
+            "Callable[[object], object] | None",
+            getattr(route.pagination, "envelope", None),
+        )
+        if route.pagination is not None
+        else None
+    )
+    if envelope is None:
+        return None, None, describe_annotation(NO_ANNOTATION), None, None
+    handler_annotation = hints_of(route.handler).get("return", NO_ANNOTATION)
+    if typing.get_origin(unwrap(handler_annotation)) not in {Page, OffsetPage}:
+        raise RegistrationError(
+            f"{route.name}: pagination envelopes require a direct "
+            "Page[T] or OffsetPage[T] handler return annotation"
+        )
+    annotation = hints_of(envelope).get("return", NO_ANNOTATION)
+    check, arms = compile_response_check_arms(
+        f"{route.name} pagination envelope", annotation
+    )
+    if type(None) in arms or Response in arms:
+        raise RegistrationError(
+            f"{route.name}: a pagination envelope must return a response value, "
+            "not None or Response"
+        )
+    schema: type[Schema] | None
+    guide: core._ReturnGuide | None
+    if isinstance(annotation, type) and issubclass(annotation, Schema):
+        schema, guide = annotation, None
+    else:
+        schema, guide = response_narrowing(annotation, None, arms)
+    return envelope, check, describe_annotation(annotation), schema, guide
+
+
 def handler_parameters(route: Route) -> list[inspect.Parameter]:
     """Every parameter after ``self``; the request is checked by ``bind``."""
     try:
@@ -461,7 +532,16 @@ def checked_pagination(route: Route, name: str, annotation: type) -> Pagination:
             f"{route.name}: {name!r} asks for {annotation.__name__} but the action "
             "has no pagination=... option"
         )
-    wanted = CursorPagination if annotation is CursorParams else PageNumberPagination
+    if annotation is CursorParams:
+        wanted: (
+            type[PageNumberPagination]
+            | type[LimitOffsetPagination]
+            | type[CursorPagination]
+        ) = CursorPagination
+    elif annotation is OffsetParams:
+        wanted = LimitOffsetPagination
+    else:
+        wanted = PageNumberPagination
     if not isinstance(route.pagination, wanted):
         raise RegistrationError(
             f"{route.name}: {name!r} is {annotation.__name__}, which needs "
@@ -472,7 +552,11 @@ def checked_pagination(route: Route, name: str, annotation: type) -> Pagination:
 
 def listing_param(route: Route, name: str, annotation: object) -> Param | None:
     """The page and filter parameters of a list action."""
-    if annotation is PageParams or annotation is CursorParams:
+    if isinstance(annotation, type) and annotation in {
+        PageParams,
+        OffsetParams,
+        CursorParams,
+    }:
         return Param(name, "page", strategy=checked_pagination(route, name, annotation))
     if isinstance(annotation, type) and issubclass(annotation, FilterSet):
         return Param(name, "filters", strategy=route.pagination, filters=annotation)
@@ -911,6 +995,7 @@ def bind_checked(route: Route) -> Binding:
     check_body_and_files(route, params, sources)
     needs_body = any(p.source in {"body", "file"} for p in params)
     response = hints.get("return")
+    reject_model_response(route.name, response)
     streams, stream_capable = check_streaming(route, response)
     response_schema = (
         response
@@ -985,7 +1070,7 @@ def collection_narrow_schema(
     if len(non_none) != 1:
         return None
     arm = non_none[0]
-    if typing.get_origin(arm) not in {list, Page, CursorPage}:
+    if typing.get_origin(arm) not in {list, Page, OffsetPage, CursorPage}:
         return arm if is_schema(arm) and arm is not unwrap(annotation) else None
     args = typing.get_args(arm)
     item = unwrap(args[0]) if len(args) == 1 else None

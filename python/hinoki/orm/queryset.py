@@ -31,6 +31,8 @@ from hinoki.pagination import (
     DEFAULT_PAGE_SIZE,
     CursorPage,
     CursorParams,
+    OffsetPage,
+    OffsetParams,
     Page,
     PageParams,
 )
@@ -1125,6 +1127,21 @@ class QuerySet[M: Model]:
         items, total = await self._fetch_page_concurrent(window)
         return Page(items, resolved.page, resolved.page_size, total)
 
+    async def apaginate_offset(
+        self,
+        params: OffsetParams | None = None,
+        *,
+        envelope: Callable[[OffsetPage[Any]], object] | None = None,
+    ) -> OffsetPage[M]:
+        """One limit/offset slice plus the total, ordered stably by primary key."""
+        resolved = OffsetParams(DEFAULT_PAGE_SIZE, 0) if params is None else params
+        ordered = self.stably_ordered()
+        total = await self.acount()
+        window = ordered.limit(resolved.limit).offset(resolved.offset)
+        return OffsetPage(
+            await window, resolved.limit, resolved.offset, total, envelope
+        )
+
     async def _fetch_page_concurrent(
         self, window: QuerySet[M]
     ) -> tuple[builtins.list[M], int]:
@@ -1374,6 +1391,19 @@ def write_statement(
             if track.field in assigned and track.changed_at not in assigned:
                 assigned[track.changed_at] = _read_utc(track.clock or model.__clock__)
         assignments = list(assigned.items())
+    if model.__json_columns__:
+        json_cols = frozenset(model.__json_columns__)
+        assignments = [
+            (
+                col,
+                core.JsonParam(val)
+                if col in json_cols
+                and val is not None
+                and not isinstance(val, core.JsonParam)
+                else val,
+            )
+            for col, val in assignments
+        ]
     refuse_sqlite_decimal(model, filters, (), dialect)
     return core.compile_query(
         kind,
