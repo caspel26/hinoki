@@ -86,6 +86,7 @@ export BLOG_ADMIN__SECRET="$(python -c 'import secrets; print(secrets.token_urls
 * Other users hold **grants** per model and action: `view`, `add`, `change`, `delete`. A bulk action needs `change`.
 * A model without a grant is missing from the sidebar, and its pages answer `404`.
 * Grants wrap each model admin's `can`: an override can narrow what a grant allows, never widen it.
+* A foreign-key field is read-only when its target has no registered admin or the caller cannot view that target. Posted values for that field are ignored; reference checks also refuse a target they cannot authorize.
 * An inactive user cannot sign in.
 
 To use your own identity instead (single sign-on, an existing user table), pass an access policy: `Admin(access=Access(auth=..., permissions=[...]))`. The admin then has no sign-in pages and no tables, and your callers' permissions decide what `ModelAdmin.can` allows. See [authentication and access](authentication.md).
@@ -135,7 +136,7 @@ A superuser sees a **Users** section in the sidebar: create a user, choose the m
 * You cannot deactivate yourself, remove your own superuser status or delete yourself. Every write checks that an active superuser remains; `hinoki admin create-superuser` recovers if two superusers demote each other at the same instant.
 * Deleting a user removes its sessions and grants.
 
-`Admin(users=AdminAccounts(), manage_users=False)` leaves the section out, for a site whose users are created another way. `AdminAccounts.set_active(user, False)` deactivates a user from code and ends its sessions.
+`Admin(users=AdminAccounts(), manage_users=False)` leaves the section out, for a site whose users are created another way. `AdminAccounts.set_active(user, False)` deactivates a user from code and ends its sessions. Passing `AdminAccounts(hasher=...)` accepts a custom password hasher (`hash_sync`, `hash`, `verify`, and optional `needs_rehash(stored) -> bool` to upgrade legacy hashes lazily on sign-in). For external user tables or SSO, pass `Admin(access=..., logout_url=...)` instead of `users=`.
 
 ## Limit sign-in attempts
 
@@ -157,7 +158,7 @@ site = Admin(users=AdminAccounts(login_limit=DatabaseLoginWindow()))
 
 Both count per client address and route (a flood on the sign-in never spends the password change's attempts). `DatabaseLoginWindow` is a `RateLimit` subclass, so it keeps its table within a bound, deletes expired rows while counting, and, while the table is full of live ones, counts every new address in one shared window per route, ten times as large. Separately, each user name is delayed after repeated wrong passwords, from any address: past five failures the delay doubles up to five minutes, before any hashing, in the memory of one worker. Unknown names are counted the same.
 
-An IPv6 address counts by its /64. Requests without a known address share one window ten times as large, so set `server.trusted_proxies` behind a proxy. With `DatabaseLoginWindow`, keep host clocks in sync: each host stamps the windows it opens. Any other policy works too; see [rate limit an action](endpoints.md#rate-limit-an-action).
+An IPv6 address counts by its /64. An IPv4-mapped IPv6 address such as `::ffff:203.0.113.1` shares the window for `203.0.113.1`. Requests without a known address share one window ten times as large, so set `server.trusted_proxies` behind a proxy. With `DatabaseLoginWindow`, keep host clocks in sync: each host stamps the windows it opens. Any other policy works too; see [rate limit an action](endpoints.md#rate-limit-an-action).
 
 ## Serve it under another path
 

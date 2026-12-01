@@ -41,7 +41,9 @@ def window_key(client: str | None) -> str:
     except ValueError:
         return client
     if isinstance(address, ipaddress.IPv6Address):
-        return str(ipaddress.ip_network(f"{address}/64", strict=False))
+        return str(
+            address.ipv4_mapped or ipaddress.ip_network(f"{address}/64", strict=False)
+        )
     return str(address)
 
 

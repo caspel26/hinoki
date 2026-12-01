@@ -3,6 +3,7 @@
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -265,3 +266,38 @@ async def test_deactivating_ends_the_sessions_and_reactivating_does_not_revive_t
     assert await accounts.user_for(token) is None
     assert await accounts.verify("ada", PASSWORD) is not None
     assert await accounts.user_for(await accounts.open_session(user)) is not None
+
+
+async def test_custom_hasher_lazy_rehash_upgrades_on_verify(
+    database: Database, clock: Clock
+) -> None:
+    class DualHasher:
+        def hash_sync(self, password: str) -> str:
+            return f"v2${password[::-1]}"
+
+        async def hash(self, password: str) -> str:
+            return self.hash_sync(password)
+
+        async def verify(self, password: str, stored: str) -> bool:
+            if stored.startswith("v1$"):
+                return stored == f"v1${password}"
+            return stored == f"v2${password[::-1]}"
+
+        def needs_rehash(self, stored: str) -> bool:
+            return stored.startswith("v1$")
+
+    svc = AdminAccounts(
+        AdminSettings(session_hours=2, idle_minutes=30),
+        hasher=cast(PasswordHasher, DualHasher()),
+        clock=clock,
+    )
+    user = await AdminUser.acreate(
+        username="legacy",
+        password_hash=f"v1${PASSWORD}",
+        is_active=True,
+        is_superuser=True,
+    )
+    verified = await svc.verify("legacy", PASSWORD)
+    assert verified is not None
+    reloaded = await AdminUser.aget(id=user.id)
+    assert reloaded.password_hash == f"v2${PASSWORD[::-1]}"
