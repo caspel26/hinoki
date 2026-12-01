@@ -1914,31 +1914,19 @@ mod tests {
         }
         let spec = Spec::new(
             vec![
-                Field {
-                    name: "name".to_owned(),
-                    kind: Kind::Str,
-                    shape: Shape::In,
-                    nullable: false,
-                    choices: Vec::new(),
-                },
-                Field {
-                    name: "price".to_owned(),
-                    kind: if dialect_decimal {
+                Field::plain("name".to_owned(), Kind::Str, Shape::In, false, Vec::new()),
+                Field::plain(
+                    "price".to_owned(),
+                    if dialect_decimal {
                         Kind::Decimal
                     } else {
                         Kind::Int
                     },
-                    shape: Shape::Range,
-                    nullable: false,
-                    choices: Vec::new(),
-                },
-                Field {
-                    name: "note".to_owned(),
-                    kind: Kind::Str,
-                    shape: Shape::Eq,
-                    nullable: true,
-                    choices: Vec::new(),
-                },
+                    Shape::Range,
+                    false,
+                    Vec::new(),
+                ),
+                Field::plain("note".to_owned(), Kind::Str, Shape::Eq, true, Vec::new()),
             ],
             vec!["name".to_owned(), "note".to_owned()],
             vec!["price".to_owned(), "name".to_owned()],

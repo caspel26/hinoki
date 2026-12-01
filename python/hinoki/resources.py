@@ -463,6 +463,7 @@ class _CrudConfig:
 
     model: type[Model]
     read: type[Schema]
+    detail: type[Schema] | None = None
     create: type[Schema] | None = None
     update: type[Schema] | None = None
     deletable: bool = False
@@ -480,6 +481,8 @@ class _CrudConfig:
     schema_shown: Mapping[str, bool] = dataclasses.field(default_factory=dict)
     tags: tuple[str, ...] = ()
     deprecated: bool | date = False
+    item_name: str = "item_id"
+    operation_ids: Mapping[str, str] = dataclasses.field(default_factory=dict)
     row_scope: RowScope[Any, Any] | None = None
     links: Mapping[str, Callable[[Any], QuerySet[Any]]] = dataclasses.field(
         default_factory=dict
@@ -507,13 +510,20 @@ class _CrudConfig:
             return []
         return [side for name, side in self.link_ids.items() if name in schema.specs()]
 
+    @functools.cached_property
+    def retrieve_schema(self) -> type[Schema]:
+        return self.detail or self.read
+
     def documentation(self, action: str) -> dict[str, Any]:
         """The OpenAPI options of one generated action."""
-        return {
+        doc: dict[str, Any] = {
             "include_in_schema": self.schema_shown.get(action, True),
             "tags": self.tags,
             "deprecated": self.deprecated,
         }
+        if action in self.operation_ids:
+            doc["operation_id"] = self.operation_ids[action]
+        return doc
 
     def access_for(self, action: str) -> Access | None:
         """The policy of one generated action: its own entry when ``crud(...)``
@@ -1105,11 +1115,14 @@ def _scoped_link_query(self: Any, side: LinkEnd, query: Any, principal: Any) -> 
 
 
 async def with_links(
-    self: CrudBase, query: QuerySet[Any], principal: Any
+    self: CrudBase,
+    query: QuerySet[Any],
+    principal: Any,
+    schema: type[Schema] | None = None,
 ) -> QuerySet[Any]:
     """Load the links the read schema shows, limited to the targets the caller
     may see; the serializer then reads them without I/O."""
-    sides = self.resource.link_fields(self.resource.read)
+    sides = self.resource.link_fields(schema or self.resource.read)
     if not sides:
         return query
     scopes = {
@@ -1166,8 +1179,10 @@ async def retrieve_row(
         principal,
         hook="get_queryset",
     )
-    query = await with_links(self, query, principal)
+    query = await with_links(self, query, principal, resource.retrieve_schema)
     item = await query.filter(**{resource.model.__primary_key__: item_id}).aget()
+    if resource.detail is not None and type(self).to_schema is CrudBase.to_schema:
+        return self._serialize_schema(item, resource.detail)
     return await self.call_hook("to_schema", item)
 
 
@@ -1254,11 +1269,16 @@ async def delete_row(
 
 
 def specialize(
-    template: Callable[..., Any], hints: dict[str, Any], name: str
+    template: Callable[..., Any],
+    hints: dict[str, Any],
+    name: str,
+    item_name: str = "item_id",
 ) -> Callable[..., Any]:
     """Copy ``template`` with concrete annotations, so binding and OpenAPI see
     this resource's schemas. Parameters without a hint are left out of the
     signature (the template accepts them as optional)."""
+    if item_name != "item_id" and item_name in hints:
+        return _specialize_renamed(template, hints, name, item_name)
     copy = types.FunctionType(
         template.__code__,
         template.__globals__,
@@ -1278,6 +1298,33 @@ def specialize(
         parameters=parameters, return_annotation=hints.get("return")
     )
     return copy
+
+
+def _specialize_renamed(
+    template: Callable[..., Any],
+    hints: dict[str, Any],
+    name: str,
+    item_name: str,
+) -> Callable[..., Any]:
+    async def wrapped(*args: Any, **kwargs: Any) -> Any:
+        if item_name in kwargs:
+            kwargs["item_id"] = kwargs.pop(item_name)
+        return await template(*args, **kwargs)
+
+    wrapped.__name__ = name
+    wrapped.__qualname__ = name
+    wrapped.__annotations__ = hints
+    signature = inspect.signature(template)
+    parameters: list[inspect.Parameter] = []
+    for p in signature.parameters.values():
+        if p.name == "item_id":
+            parameters.append(p.replace(name=item_name, annotation=hints[item_name]))
+        elif p.name in hints or p.name == "self":
+            parameters.append(p.replace(annotation=hints.get(p.name, p.annotation)))
+    wrapped.__signature__ = signature.replace(  # type: ignore[attr-defined]
+        parameters=parameters, return_annotation=hints.get("return")
+    )
+    return wrapped
 
 
 def _missing_handwritten_access(
@@ -1428,20 +1475,23 @@ class CrudBase(API):
         user = None if principal is None else principal.user
         return scope(user)
 
-    def to_schema(self, item: Any) -> Schema | Awaitable[Schema]:
-        read = self.resource.read
-        values = {name: getattr(item, name) for name in read.specs()}
-        for name in self.resource.read_links:
+    def _serialize_schema(self, item: Any, schema: type[Schema]) -> Schema:
+        link_names = {side.ids_name for side in self.resource.link_fields(schema)}
+        values = {name: getattr(item, name) for name in schema.specs()}
+        for name in link_names:
             values[name] = set(values[name])
         try:
-            return read(**values)
+            return schema(**values)
         except ValidationError as error:
             # The row came from the database, not from the client: a server fault.
             problems = ", ".join(f"{d.path} ({d.code})" for d in error.details)
             raise RuntimeError(
                 f"a stored {self.resource.model.__name__} row does not satisfy "
-                f"{read.__name__}: {problems}"
+                f"{schema.__name__}: {problems}"
             ) from None
+
+    def to_schema(self, item: Any) -> Schema | Awaitable[Schema]:
+        return self._serialize_schema(item, self.resource.read)
 
     def check_written(self, item: Any) -> None:
         if not isinstance(item, self.resource.model):
@@ -1544,10 +1594,11 @@ def declare(
     name: str,
     hints: dict[str, Any],
     route: tuple[str, str, Options],
+    item_name: str = "item_id",
 ) -> Callable[..., Any]:
     method, path, options = route
     function = RouteDeclaration(method, path, options)(
-        specialize(template, hints, name)
+        specialize(template, hints, name, item_name)
     )
     setattr(function, GENERATED, True)
     return function
@@ -1576,6 +1627,7 @@ def _list_shape(resource: _CrudConfig) -> tuple[Any, Any, Callable[..., Any]]:
 def read_routes(resource: _CrudConfig, key: Any) -> dict[str, Callable[..., Any]]:
     page_cls, params_cls, template = _list_shape(resource)
     page = page_cls[resource.read]
+    item_path = f"/{{{resource.item_name}}}"
     listed = Options(
         access=resource.access_for("list"),
         cors=resource.cors,
@@ -1605,11 +1657,12 @@ def read_routes(resource: _CrudConfig, key: Any) -> dict[str, Callable[..., Any]
             "retrieve",
             {
                 "request": Request,
-                "item_id": key,
+                resource.item_name: key,
                 **caller_hint(resource, "retrieve"),
-                "return": resource.read,
+                "return": resource.retrieve_schema,
             },
-            ("GET", ITEM, shown),
+            ("GET", item_path, shown),
+            resource.item_name,
         ),
     }
 
@@ -1628,6 +1681,7 @@ def write_routes(resource: _CrudConfig, key: Any) -> dict[str, Callable[..., Any
         )
         return dataclasses.replace(options, status=status) if status else options
 
+    item_path = f"/{{{resource.item_name}}}"
     found: dict[str, Callable[..., Any]] = {}
     if resource.create:
         hints = {"request": Request, "data": resource.create}
@@ -1635,16 +1689,22 @@ def write_routes(resource: _CrudConfig, key: Any) -> dict[str, Callable[..., Any
         route = ("POST", "/", writes("create", 201))
         found["create"] = declare(create_row, "create", hints, route)
     if resource.update:
-        hints = {"request": Request, "item_id": key, "data": resource.update}
+        hints = {"request": Request, resource.item_name: key, "data": resource.update}
         hints |= caller_hint(resource, "update") | {"return": resource.read}
         found["update"] = declare(
-            update_row, "update", hints, ("PATCH", ITEM, writes("update"))
+            update_row,
+            "update",
+            hints,
+            ("PATCH", item_path, writes("update")),
+            resource.item_name,
         )
     if resource.deletable:
-        hints = {"request": Request, "item_id": key}
+        hints = {"request": Request, resource.item_name: key}
         hints |= caller_hint(resource, "delete") | {"return": type(None)}
-        route = ("DELETE", ITEM, writes("delete", 204))
-        found["delete"] = declare(delete_row, "delete", hints, route)
+        route = ("DELETE", item_path, writes("delete", 204))
+        found["delete"] = declare(
+            delete_row, "delete", hints, route, resource.item_name
+        )
     return found
 
 
@@ -1772,11 +1832,45 @@ class CrudDeclaration:
         )
 
 
+RESERVED_ITEM_NAMES = frozenset(
+    {"self", "request", "data", "principal", "page", "filters"}
+)
+
+
+def check_item_name(item_name: str) -> str:
+    if (
+        not isinstance(item_name, str)
+        or not item_name.isidentifier()
+        or item_name in RESERVED_ITEM_NAMES
+    ):
+        raise RegistrationError(f"crud(...) invalid item_name={item_name!r}")
+    return item_name
+
+
+def check_operation_ids(operation_ids: Mapping[str, str] | None) -> dict[str, str]:
+    if operation_ids is None:
+        return {}
+    unknown = sorted(set(operation_ids) - set(ACTIONS))
+    if unknown:
+        raise RegistrationError(
+            f"crud(...) operation_ids= keys must be from {list(ACTIONS)}, not {unknown}"
+        )
+    result: dict[str, str] = {}
+    for action, op_id in operation_ids.items():
+        if not isinstance(op_id, str) or not op_id:
+            raise RegistrationError(
+                f"crud(...) operation_ids[{action!r}] must be a non-empty string"
+            )
+        result[action] = op_id
+    return result
+
+
 def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     model: type[Model],
     *,
     path: str,
     read: type[Schema],
+    detail: type[Schema] | None = None,
     create: type[Schema] | None = None,
     update: type[Schema] | None = None,
     delete: bool = False,
@@ -1796,6 +1890,8 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     scope: RowScope[Any, Any] | None = None,
     links: Mapping[str, Callable[[Any], QuerySet[Any]] | RowScope[Any, Any]]
     | None = None,
+    item_name: str = "item_id",
+    operation_ids: Mapping[str, str] | None = None,
 ) -> CrudDeclaration:
     """Declare generated CRUD for ``model``.
 
@@ -1858,9 +1954,12 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         for key, value in (links or {}).items()
         if isinstance(value, RowScope)
     }
+    checked_item_name = check_item_name(item_name)
+    checked_op_ids = check_operation_ids(operation_ids)
     config = _CrudConfig(
         model=model,
         read=read,
+        detail=detail,
         create=create,
         update=update,
         deletable=delete,
@@ -1881,6 +1980,8 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         row_scope=scope,
         links=callable_links,
         link_scopes=row_link_scopes,
+        item_name=checked_item_name,
+        operation_ids=checked_op_ids,
     )
     return CrudDeclaration(config, path, declaring_module(), name or "")
 
