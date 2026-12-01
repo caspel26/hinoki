@@ -234,6 +234,20 @@ impl PyMemoryCache {
         *self.lock()? = State::default();
         Ok(())
     }
+
+    fn scan_keys(&self, prefix: &str, limit: usize) -> PyResult<Vec<String>> {
+        let state = self.lock()?;
+        let now = Instant::now();
+        let mut keys: Vec<String> = state
+            .entries
+            .iter()
+            .filter(|(k, entry)| entry.expires_at > now && k.starts_with(prefix))
+            .map(|(k, _)| k.clone())
+            .collect();
+        keys.sort();
+        keys.truncate(limit);
+        Ok(keys)
+    }
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
