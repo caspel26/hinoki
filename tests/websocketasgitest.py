@@ -7,8 +7,10 @@ from typing import Any
 
 from hinoki import API, Access, Caller, Hinoki, http
 from hinoki.auth import BearerAuth
+from hinoki.runtime import RuntimeConfig
 from hinoki.runtime.asgi import ASGIAdapter
 from hinoki.settings import AppSettings
+from hinoki.testing import ASGIClient
 
 
 @http.websocket("/echo/{name}", origins=["https://app.example"], max_message_bytes=8)
@@ -58,10 +60,10 @@ async def run(
 ) -> list[dict[str, Any]]:
     app = Hinoki(settings=settings) if settings else Hinoki()
     app.include(echo, boom, private)
-    adapter = ASGIAdapter(app)
     for event in incoming:
         peer.inbox.put_nowait(event)
-    await asyncio.wait_for(adapter(peer.scope, peer.receive, peer.send), 5)
+    async with ASGIClient(app) as client:
+        await asyncio.wait_for(client.adapter(peer.scope, peer.receive, peer.send), 5)
     return peer.sent
 
 
@@ -87,6 +89,15 @@ async def test_messages_flow_and_the_handler_closes_normally() -> None:
 async def test_an_unknown_path_is_refused_before_accept() -> None:
     sent = await run(Peer("/nowhere", []), connect())
     assert [event["type"] for event in sent] == ["websocket.close"]
+
+
+async def test_a_known_websocket_is_refused_before_lifespan_startup() -> None:
+    app = Hinoki(include=[echo])
+    adapter = ASGIAdapter(app)
+    peer = Peer("/echo/a", [])
+    peer.inbox.put_nowait(connect())
+    await adapter(peer.scope, peer.receive, peer.send)
+    assert [event["type"] for event in peer.sent] == ["websocket.close"]
 
 
 async def test_a_foreign_origin_is_refused_and_a_listed_one_accepted() -> None:
@@ -119,6 +130,71 @@ async def test_the_origin_must_match_the_scheme_of_the_connection() -> None:
     secure.scope["scheme"] = "wss"
     sent = await run(secure, connect(), {"type": "websocket.disconnect", "code": 1000})
     assert sent[0]["type"] == "websocket.accept"
+
+
+async def test_repeated_origin_or_host_is_refused_even_for_an_explicit_origin() -> None:
+    origin = Peer(
+        "/echo/a",
+        [
+            (b"host", b"testserver"),
+            (b"origin", b"https://app.example"),
+            (b"origin", b"https://app.example"),
+        ],
+    )
+    assert [event["type"] for event in await run(origin, connect())] == [
+        "websocket.close"
+    ]
+    host = Peer(
+        "/echo/a",
+        [
+            (b"host", b"testserver"),
+            (b"host", b"testserver"),
+            (b"origin", b"https://app.example"),
+        ],
+    )
+    assert [event["type"] for event in await run(host, connect())] == [
+        "websocket.close"
+    ]
+
+
+async def test_asgi_websocket_connections_obey_the_configured_limit() -> None:
+    app = Hinoki(runtime=RuntimeConfig(max_websockets=1))
+    app.include(echo)
+    async with ASGIClient(app) as client:
+        adapter = client.adapter
+        first = Peer("/echo/first", [])
+        first.inbox.put_nowait(connect())
+        first_task = asyncio.create_task(
+            adapter(first.scope, first.receive, first.send)
+        )
+        for _ in range(100):
+            if first.sent:
+                break
+            await asyncio.sleep(0)
+        assert first.sent[0]["type"] == "websocket.accept"
+
+        second = Peer("/echo/second", [])
+        second.inbox.put_nowait(connect())
+        await adapter(second.scope, second.receive, second.send)
+        assert [event["type"] for event in second.sent] == ["websocket.close"]
+
+        first.inbox.put_nowait({"type": "websocket.disconnect", "code": 1000})
+        await first_task
+
+
+async def test_asgi_websocket_admission_obeys_query_and_header_byte_limits() -> None:
+    for runtime, query in (
+        (RuntimeConfig(max_query_bytes=1), b"a=1"),
+        (RuntimeConfig(max_header_bytes=1), b""),
+    ):
+        app = Hinoki(runtime=runtime)
+        app.include(echo)
+        peer = Peer("/echo/limit", [])
+        peer.scope["query_string"] = query
+        peer.inbox.put_nowait(connect())
+        async with ASGIClient(app) as client:
+            await client.adapter(peer.scope, peer.receive, peer.send)
+        assert [event["type"] for event in peer.sent] == ["websocket.close"]
 
 
 async def test_a_host_the_application_does_not_allow_is_refused() -> None:
@@ -191,6 +267,7 @@ async def test_an_api_class_declares_websockets_under_its_prefix() -> None:
     app = Hinoki(include=[Rooms])
     for event in (connect(), {"type": "websocket.disconnect", "code": 1000}):
         peer.inbox.put_nowait(event)
-    await asyncio.wait_for(ASGIAdapter(app)(peer.scope, peer.receive, peer.send), 5)
+    async with ASGIClient(app) as client:
+        await asyncio.wait_for(client.adapter(peer.scope, peer.receive, peer.send), 5)
     assert peer.sent[0]["type"] == "websocket.accept"
     assert peer.sent[1] == {"type": "websocket.send", "text": "hello lobby 4"}

@@ -469,6 +469,10 @@ class AtomicScope:
             return
         try:
             await state.native.commit()  # a failed commit is an error, not success
+        except core.DatabaseError:
+            # PyTransaction::finish already consumed and abandoned the transaction
+            # before the driver returned this error (e.g. deferred FK at COMMIT).
+            raise
         except BaseException:
             await self.rollback(state)  # make sure nothing stays open
             raise
