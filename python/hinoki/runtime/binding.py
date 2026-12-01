@@ -208,24 +208,19 @@ class Param:
     def from_body(self, request: RequestData) -> object:
         if type(request.body) is TypedBody:
             return request.body.value
-        return self.checked(request.body)
+        return self.checked(request.body, "body")
 
     def from_queryschema(self, request: RequestData) -> object:
-        return self.checked(request.query)
+        return self.checked(request.query, "query")
 
-    def checked(self, data: object) -> object:
+    def checked(self, data: object, source: str) -> object:
         assert self.schema is not None  # noqa: S101 - set for Schema params
         try:
             if self.text:
                 return self.schema.validate_text(data)
             return self.schema.validate(data)
         except ValidationError as exc:
-            prefixed = [
-                ErrorDetail(
-                    f"{self.name}.{d.path}" if d.path else self.name, d.code, d.message
-                )
-                for d in exc.details
-            ]
+            prefixed = [d.under(self.name, source) for d in exc.details]
             raise ValidationError(prefixed) from None
 
     def from_file(self, request: RequestData) -> object:
