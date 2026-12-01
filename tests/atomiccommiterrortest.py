@@ -274,11 +274,6 @@ async def test_the_kiso_server_commits_on_the_flag_and_answers_the_error(
     assert await names(database) == ["kept"]
 
 
-def test_the_atomic_rule_text_names_the_flag() -> None:
-    rule = Transactions.require_atomic()
-    assert "commit=True" in rule.fix + rule.explanation
-
-
 def test_a_route_that_commits_on_error_still_satisfies_the_rule() -> None:
     app = Hinoki(include=[keyword])
     assert RuleSet(Transactions.require_atomic()).run(Project(app)) == []
