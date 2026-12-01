@@ -501,7 +501,7 @@
           <h1 id="websockets">WebSockets<a class="headerlink" href="#websockets" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:40:08 UTC">November 28, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:38:23 UTC">December 1, 2026</span></span>
             <span>9 min read</span>
           </p>
           
@@ -533,10 +533,10 @@ the argument binding. Messages cross the Python boundary as <code>str</code> and
 WebSocket over HTTP/2, <code>permessage-deflate</code> and other extensions are not
 provided; a client that offers extensions gets none.</p>
 <p>Under Granian (any ASGI server) the same actions run through the ASGI
-<code>websocket</code> scope. The server owns the frames, so Hinoki enforces only what a
-Python layer can: the Origin check, the message size and the handler lifecycle.
-The ping interval, idle timeout, <code>max_websockets</code> and the queue size do not
-apply; use the server's own options.</p>
+<code>websocket</code> scope. The server owns the frames, so Hinoki enforces the Origin
+check, request size limits, the per-worker <code>max_websockets</code> limit and the
+handler lifecycle. The server controls ping and pong timers and frame queues;
+use its options for those.</p>
 <h2 id="the-handshake">The handshake<a class="headerlink" href="#the-handshake" title="Permanent link">&para;</a></h2>
 <p>The handshake is an HTTP <code>GET</code>, so the usual answers apply <strong>before</strong> the
 connection is upgraded and the handler never starts for a refused client:</p>
@@ -566,10 +566,14 @@ connection is upgraded and the handler never starts for a refused client:</p>
 </tr>
 <tr>
 <td><code>503</code></td>
-<td><code>execution.max_websockets</code> connections are open</td>
+<td>on Kiso, <code>execution.max_websockets</code> connections are open</td>
 </tr>
 </tbody>
 </table>
+<p>Kiso can refuse a WebSocket handshake with the HTTP status shown above. Under
+ASGI, Hinoki sends a WebSocket close before acceptance; the server normally
+answers the handshake with HTTP <code>403</code>. The handler does not start in either
+case.</p>
 <p>A WebSocket path may not also be an HTTP <code>GET</code> route with the same pattern. On
 Kiso a plain <code>GET</code> that a more specific HTTP route matches (<code>/rooms/stats</code>
 beside <code>/rooms/{room}</code>) goes to the HTTP route; only upgrade requests reach the
@@ -728,8 +732,8 @@ is not JSON closes with <code>1007</code>, JSON that fails validation with <code
         <span class="k">await</span> <span class="n">socket</span><span class="o">.</span><span class="n">send_json</span><span class="p">({</span><span class="s2">"x"</span><span class="p">:</span> <span class="n">move</span><span class="o">.</span><span class="n">x</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"y"</span><span class="p">:</span> <span class="n">move</span><span class="o">.</span><span class="n">y</span><span class="p">,</span> <span class="s2">"by"</span><span class="p">:</span> <span class="s2">"server"</span><span class="p">})</span>
 </code></pre></div>
 <h2 id="limits-and-back-pressure">Limits and back-pressure<a class="headerlink" href="#limits-and-back-pressure" title="Permanent link">&para;</a></h2>
-<p>Settings under <code>execution</code> (see <a href="../settings/">settings</a>); each is enforced by
-Kiso:</p>
+<p>Settings under <code>execution</code> (see <a href="../settings/">settings</a>); enforcement depends
+on the server:</p>
 <table>
 <thead>
 <tr>
@@ -742,32 +746,32 @@ Kiso:</p>
 <tr>
 <td><code>max_websockets</code></td>
 <td><code>1000</code></td>
-<td>open connections per worker; more are refused with <code>503</code> before the upgrade</td>
+<td>open connections per worker under Kiso and ASGI; Kiso refuses excess connections with <code>503</code>, ASGI refuses them before the handler starts (typically close <code>403</code>)</td>
 </tr>
 <tr>
 <td><code>ws_max_message_bytes</code></td>
 <td><code>1048576</code></td>
-<td>a message (reassembled from its frames) over this closes with <code>1009</code>; <code>max_message_bytes=</code> on the route overrides it</td>
+<td>a message (reassembled from its frames) over this closes with <code>1009</code>; enforced by Kiso and ASGI; <code>max_message_bytes=</code> on the route overrides it</td>
 </tr>
 <tr>
 <td><code>ws_queue</code></td>
 <td><code>64</code></td>
-<td>messages queued in each direction; a slow handler stops being read from, so TCP back-pressure reaches the client, and <code>send_*</code> waits while the client is slow</td>
+<td>Kiso message queue in each direction; a slow handler stops being read from, so TCP back-pressure reaches the client, and <code>send_*</code> waits while the client is slow</td>
 </tr>
 <tr>
 <td><code>ws_ping_interval</code></td>
 <td><code>20.0</code></td>
-<td>seconds between pings; <code>None</code> turns them off</td>
+<td>Kiso sends pings after this many seconds; <code>None</code> turns them off</td>
 </tr>
 <tr>
 <td><code>ws_pong_timeout</code></td>
 <td><code>20.0</code></td>
-<td>a peer that does not answer a ping within this is dropped (reported to the handler as <code>1006</code>)</td>
+<td>under Kiso, a peer that does not answer a ping within this is dropped (reported to the handler as <code>1006</code>)</td>
 </tr>
 <tr>
 <td><code>ws_close_timeout</code></td>
 <td><code>5.0</code></td>
-<td>how long the close handshake may take before the connection is dropped</td>
+<td>under Kiso, how long the close handshake may take before the connection is dropped</td>
 </tr>
 </tbody>
 </table>
@@ -827,7 +831,7 @@ group's <code>prefix</code> and <code>access</code>.)</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:40:08 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:38:23 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/websockets.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
