@@ -501,8 +501,8 @@
           <h1 id="errors">Errors<a class="headerlink" href="#errors" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 22, 2026 15:52:26 UTC">November 22, 2026</span></span>
-            <span>5 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:38:16 UTC">December 1, 2026</span></span>
+            <span>7 min read</span>
           </p>
           
         </header>
@@ -611,7 +611,49 @@
 <li><code>app.errors.handle(Kind)</code> is the same call without the <code>app</code> checks.</li>
 <li>The decorator needs the module-level <code>app</code> (<a href="../routes/#the-application-module">Register routes</a>); <code>app.error_handler(Kind)(handler)</code> registers a function defined elsewhere.</li>
 </ul>
-<p>Built in, with nothing to write: <code>ObjectNotFound</code> is answered with <code>404 not_found</code>, and a database <code>UniqueViolation</code> with <code>409 unique_conflict</code> (<code>errors.UniqueConflict</code>) without exposing the constraint name. Register your own handler to replace either.</p>
+<p>Built in, with nothing to write: <code>ObjectNotFound</code> is answered with <code>404 not_found</code>, and a database <code>UniqueViolation</code> with <code>409 unique_conflict</code> (<code>errors.UniqueConflict</code>) without exposing the constraint name. Register your own handler to replace either, or register <code>@app.error_handler(ForeignKeyViolation)</code> (imported from <code>hinoki.db</code>) to translate foreign-key constraint failures (such as <code>409</code>) instead of returning <code>500 internal_error</code>.</p>
+<h2 id="customize-the-error-response-shape">Customize the error response shape<a class="headerlink" href="#customize-the-error-response-shape" title="Permanent link">&para;</a></h2>
+<p>Pass a synchronous <code>error_formatter</code> to <code>Hinoki(..., error_formatter=...)</code> (or <code>app.errors.set_formatter(...)</code>) to replace the default JSON envelope, <code>Content-Type</code>, status or headers for both application and framework errors (<code>ValidationError</code>, <code>InvalidBody</code>, <code>APIError</code>, <code>404</code>, <code>405</code>, <code>400 disallowed_host</code>, and unhandled <code>500</code>):</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.errors</span><span class="w"> </span><span class="kn">import</span> <span class="n">ErrorEvent</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.http</span><span class="w"> </span><span class="kn">import</span> <span class="n">Response</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">format_error</span><span class="p">(</span><span class="n">event</span><span class="p">:</span> <span class="n">ErrorEvent</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Response</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">event</span><span class="o">.</span><span class="n">status</span> <span class="o">==</span> <span class="mi">405</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">Response</span><span class="p">(</span>
+            <span class="mi">405</span><span class="p">,</span>
+            <span class="sa">b</span><span class="s2">"&lt;html&gt;&lt;body&gt;Method not allowed&lt;/body&gt;&lt;/html&gt;"</span><span class="p">,</span>
+            <span class="n">headers</span><span class="o">=</span><span class="p">{</span><span class="s2">"allow"</span><span class="p">:</span> <span class="nb">dict</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">headers</span><span class="p">)</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"allow"</span><span class="p">,</span> <span class="s2">"GET"</span><span class="p">)},</span>
+            <span class="n">content_type</span><span class="o">=</span><span class="s2">"text/html"</span><span class="p">,</span>
+        <span class="p">)</span>
+    <span class="n">payload</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">"error_id"</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"APP_</span><span class="si">{</span><span class="n">event</span><span class="o">.</span><span class="n">status</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+        <span class="s2">"error_description"</span><span class="p">:</span> <span class="n">event</span><span class="o">.</span><span class="n">message</span> <span class="ow">or</span> <span class="n">event</span><span class="o">.</span><span class="n">code</span><span class="p">,</span>
+    <span class="p">}</span>
+    <span class="k">return</span> <span class="n">Response</span><span class="p">(</span>
+        <span class="n">event</span><span class="o">.</span><span class="n">status</span><span class="p">,</span>
+        <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">payload</span><span class="p">),</span>
+        <span class="n">headers</span><span class="o">=</span><span class="n">event</span><span class="o">.</span><span class="n">headers</span><span class="p">,</span>
+        <span class="n">content_type</span><span class="o">=</span><span class="s2">"application/json"</span><span class="p">,</span>
+    <span class="p">)</span>
+
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">Hinoki</span><span class="p">(</span><span class="n">error_formatter</span><span class="o">=</span><span class="n">format_error</span><span class="p">)</span>
+</code></pre></div>
+<ul>
+<li>Return <code>None</code> to keep Hinoki's default JSON response for that event. If the formatter raises, the exception is logged and the default response is sent.</li>
+<li><code>ErrorEvent</code> carries <code>method</code>, <code>path</code>, <code>route</code>, <code>query</code> and <code>allowed_methods</code>:</li>
+<li><code>method</code>: HTTP method (e.g. <code>"GET"</code>), or <code>""</code> for startup/transport-level early answers without a request context.</li>
+<li><code>path</code>: raw requested path (e.g. <code>"/items/42"</code>).</li>
+<li><code>route</code>: registered route template (e.g. <code>"/items/{item_id}"</code>), or <code>None</code> before routing or when no route matched (unmatched <code>404</code> and <code>405</code>).</li>
+<li><code>query</code>: raw query string without a leading <code>?</code>. Because query strings may carry user-supplied values, Hinoki never emits <code>query</code> automatically in default error responses or logs.</li>
+<li><code>allowed_methods</code>: tuple of allowed HTTP methods on <code>405</code> responses (from the router's <code>Allow</code> header), or <code>()</code> otherwise.</li>
+<li>On Kiso, when <code>error_formatter</code> is set, unmatched <code>404</code> and <code>405</code> answers are routed through the formatter just like Granian/ASGI so <code>method</code>, <code>path</code>, <code>route=None</code>, <code>query</code>, <code>allowed_methods</code> and <code>headers</code> match across both servers. Other early framework answers (<code>400</code>, <code>401</code>/<code>403</code> for <code>ClaimsJWTAuth</code>, <code>414</code>, <code>431</code>, <code>503</code>) are pre-rendered at startup through <code>error_formatter</code> with a placeholder <code>request_id</code>. Transport-level framing errors before an application context exists (malformed HTTP/1.1 request lines or headers) still close with a bare <code>400</code>.</li>
+<li>A formatter registered during <code>on_startup</code> is active before the worker starts serving. A matched request that fails inside the pipeline carries its method, decoded path, route template and raw query to the formatter, including for a request execution timeout (<code>504</code>).</li>
+<li>Generated <code>crud(...)</code> write/validation errors fall back to the Python lane when <code>error_formatter</code> is set so every <code>400</code>/<code>403</code>/<code>422</code> uses your formatter; <code>2xx</code> native handlers stay on Kiso's native lane.</li>
+</ul>
 <h2 id="validation-and-binding-errors">Validation and binding errors<a class="headerlink" href="#validation-and-binding-errors" title="Permanent link">&para;</a></h2>
 <p>Input that does not match a path, query, header or body annotation fails before the handler runs. Schema validation is strict and reports field paths with <code>422</code>. Unsupported content types receive <code>415</code>; malformed supported content receives a parser error. A body larger than <code>execution.max_body_bytes</code>, or a multipart part larger than its parser's <code>max_part_bytes</code>, receives <code>413 payload_too_large</code>. Query strings over <code>execution.max_query_bytes</code> receive <code>414 uri_too_long</code>; combined headers over <code>execution.max_header_bytes</code> receive <code>431 headers_too_large</code>. A <code>Host</code> outside the <code>allowed_hosts</code> setting receives <code>400 disallowed_host</code>, and a CORS preflight from an origin outside <code>cors.origins</code> receives <code>403 cors_origin_denied</code> (<a href="../web-security/#debug-allowed-hosts-and-cors">hosts, CORS and HTTPS</a>). These are framework-level failures and do not need to be listed in the action's <code>errors=</code>.</p>
 <p>When <code>security.redirect_https</code> is enabled, a plain HTTP request receives <code>308</code> with an HTTPS <code>Location</code> before routing or body parsing. The redirect requires an explicit <code>allowed_hosts</code> list and preserves the request method and target. A target that is not a path, such as <code>OPTIONS *</code>, is not redirected. See <a href="../web-security/#browser-security-headers-and-https">browser security settings</a>.</p>
@@ -637,13 +679,13 @@
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#built-in-http-errors">Built-in HTTP errors</a></li><li><a href="#your-own-errors-need-no-registration">Your own errors need no registration</a></li><li><a href="#exceptions-you-cannot-change">Exceptions you cannot change</a></li><li><a href="#validation-and-binding-errors">Validation and binding errors</a></li><li><a href="#check-the-contract">Check the contract</a></li></ul>
+            <ul><li><a href="#built-in-http-errors">Built-in HTTP errors</a></li><li><a href="#your-own-errors-need-no-registration">Your own errors need no registration</a></li><li><a href="#exceptions-you-cannot-change">Exceptions you cannot change</a></li><li><a href="#customize-the-error-response-shape">Customize the error response shape</a></li><li><a href="#validation-and-binding-errors">Validation and binding errors</a></li><li><a href="#check-the-contract">Check the contract</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 22, 2026 15:52:26 UTC">November 22, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:38:16 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/errors.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

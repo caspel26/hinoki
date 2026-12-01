@@ -581,6 +581,10 @@ routes: list[Includable] = [health, Mount(&quot;/billing&quot;, billing_routes)]
 <li>Added <code>locale=</code> to <code>Template.render</code>, <code>Template.message</code>, <code>TemplateBase.load</code>, <code>TemplateBase.compiled</code>, <code>Layout.load</code>, and <code>Mailer.loaded_template</code>, with exact normalized tag, language-prefix, and <code>default_locale</code> fallback resolution.</li>
 <li>Added <code>--locale</code> to <code>hinoki mail preview</code>.</li>
 </ul>
+<h4>🧯 <code>error_formatter</code> for error responses</h4>
+<ul>
+<li>Added <code>error_formatter</code>, which shapes framework and application error responses on ASGI, Kiso and the early answers rendered by the Rust core (404, 405 and other transport errors); <code>ErrorEvent</code> carries the method, path, route template and query (<code>python/hinoki/errors.py</code>, <code>docs/errors.md</code>).</li>
+</ul>
 <h4>🔌 Dedicated MCP prompt and <code>--mcp</code> / <code>--no-mcp</code> flag in <code>hinoki new</code></h4>
 <blockquote>
 <p><code>python/hinoki/cli/new.py</code>, <code>python/hinoki/scaffold.py</code>, <code>tests/scaffoldtest.py</code>, <code>docs/new-project.md</code>, <code>docs/quick-start.md</code>, <code>docs/cli.md</code>, <code>docs/dev-mcp.md</code>, <code>docs/ai-workflow.md</code></p>
