@@ -345,7 +345,9 @@ class OpenAPIBuilder:
         possible ``error`` codes listed. Errors sharing a status are merged."""
         if not errors:
             return
-        self.components.setdefault(ERROR, error_schema())
+        contract = self.app.errors.contract
+        code_field = contract.code_field if contract else "error"
+        self.components.setdefault(ERROR, self.error_component())
         by_status: dict[str, list[type[APIError]]] = {}
         for error in errors:
             by_status.setdefault(str(int(error.status)), []).append(error)
@@ -364,13 +366,28 @@ class OpenAPIBuilder:
                                 ref(ERROR),
                                 {
                                     "type": "object",
-                                    "properties": {"error": {"enum": codes}},
+                                    "properties": {code_field: {"enum": codes}},
                                 },
                             ]
                         }
                     }
                 },
             }
+
+    def error_component(self) -> dict[str, Any]:
+        """The ``Error`` component: the app's ``ErrorContract`` body if it
+        declared one, else Hinoki's default body."""
+        contract = self.app.errors.contract
+        if contract is None:
+            return error_schema()
+        return self.object_schema(contract.body)
+
+    def validation_component(self) -> dict[str, Any]:
+        """The ``ValidationError`` component, likewise."""
+        contract = self.app.errors.contract
+        if contract is None or contract.validation_body is None:
+            return validation_error_schema()
+        return self.object_schema(contract.validation_body)
 
     def secure(self, operation: dict[str, Any], access: Access) -> None:
         """Document the policy: security requirement plus its 401/403 answers."""
@@ -452,7 +469,7 @@ class OpenAPIBuilder:
             p.source in INPUTS or p.source in {"body", "file"} for p in binding.params
         )
         if has_inputs:
-            self.components.setdefault(VALIDATION_ERROR, validation_error_schema())
+            self.components.setdefault(VALIDATION_ERROR, self.validation_component())
             responses["422"] = {
                 "description": "Validation error",
                 "content": {"application/json": {"schema": ref(VALIDATION_ERROR)}},
