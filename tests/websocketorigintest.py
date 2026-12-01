@@ -18,6 +18,7 @@ from hinoki import Hinoki, http
 from hinoki.runtime.asgisocket import origin_allowed
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.settings import AppSettings, CorsSettings, ServerSettings
+from hinoki.testing import ASGIClient
 from hinoki.websocket import WebSocketRoute
 from tests.websockettest import Client
 
@@ -154,7 +155,8 @@ async def asgi_handshake(app: Hinoki, origin: str, proto: str | None) -> bool:
         "asgi": {"version": "3.0"},
         "subprotocols": [],
     }
-    await asyncio.wait_for(app.asgi()(scope, receive, send), 5)
+    async with ASGIClient(app) as client:
+        await asyncio.wait_for(client.adapter(scope, receive, send), 5)
     return "websocket.accept" in sent
 
 
