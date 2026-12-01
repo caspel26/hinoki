@@ -37,6 +37,7 @@ uv run hinoki migrations apply
 | | `hinoki llms` | Print, write or check the API as llms.txt Markdown for agents. | [Inspect](inspect.md#llms) |
 | | `hinoki version` | The Hinoki version; `--verbose` adds Python, platform, native core and Granian. | [Inspect](inspect.md#version) |
 | Data | `hinoki migrations plan\|status\|apply\|sql` | Plan and apply migrations for every registered app. | [below](#migrations) |
+| | `hinoki db introspect` | Print models for the tables of an existing database; read-only. | [below](#db) |
 | | `hinoki admin create-superuser\|set-password` | Manage admin users from the terminal. | [below](#admin) |
 | Integrate | `hinoki mcp` | Serve project context to an AI agent over MCP. | [below](#mcp) |
 | | `hinoki skills list\|install` | Write the optional agent skills. | [below](#skills) |
@@ -176,6 +177,48 @@ hinoki migrations --dir myapp/migrations sql 0001-initial
 `plan` requires `--models MODULE`; `--name` is an optional slug override and is derived from the first planned table change when omitted. `--dry-run` prints operations without writing files. Destructive operations require `--allow-destructive`. plan/status/apply target `--database`, then `HINOKI_DATABASE_URL`, then the `DatabaseModule` or `database` setting of the project's application, then the local SQLite file at `.hinoki/local.sqlite3` ([which database](migrations.md#which-database)); `plan`, `status` and `apply` print the chosen database and its source on standard error with the credentials masked, and stop with exit 2 when the project's application or database cannot be resolved. A URL given as an argument is visible in the process list and shell history, so keep a URL containing a password in the environment. When the connection fails, the command prints `error: database: …` with a `fix:` line and exits 1; the error itself does not repeat the URL. `sql NAME` prints a migration's SQL. Use a disposable database while reviewing migrations.
 
 On an animated terminal, `plan` and `apply` show a spinner while they work and finish with a timing line (`✔ applied   1.2s`); the commands' own output is printed unchanged before it. Piped output, `NO_COLOR`, `TERM=dumb`, `CI` and `HINOKI_ANIMATE=0` print only the commands' own output.
+
+## `db` {#db}
+
+```sh
+hinoki db introspect --database postgresql://reader@db.internal/legacy --output legacy/models.py
+hinoki db introspect --tables orgs,members
+```
+
+`introspect` reads the tables of a database the application did not create and
+prints Hinoki models for them: `@db.table("name")`, typed columns (`varchar(N)`
+as `max_length`, nullable as `| None`), `pk()`, `unique`, `@db.indexed`,
+`@db.unique` groups and `foreign_key(Target, on_delete=OnDelete.…)`. It runs
+`SELECT` statements only: on PostgreSQL inside a read-only transaction, on
+SQLite on a file opened read-only (which is never created), and it never
+creates `hinoki_migrations`. The same schema always prints the same source.
+
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `--database URL` | database to read; chosen as for `hinoki migrations` | `HINOKI_DATABASE_URL`, the application's database, local SQLite |
+| `--tables a,b` | only these tables | all tables |
+| `--schema NAME` | PostgreSQL schema | `public` |
+| `--output FILE` | write the source to this file | standard output |
+
+What it cannot model is written as a comment in the source, never guessed:
+database defaults (`# db default: now()`; define app-side values with
+`pk(default_factory=...)` or `field(default_factory=...)`), columns of a type
+without a Hinoki equivalent (such as `date` or `point`), expression and partial
+indexes, a foreign key to a composite key or to the table itself, and
+`ON DELETE SET DEFAULT`. Views, partitioned tables, tables without a primary key
+and tables with a composite primary key are skipped and listed at the top of the
+file and on standard error. Integer columns of any width are rendered as `int`
+(`bigint`), and `json` or `jsonb` as `dict[str, Any]`. PostgreSQL and SQLite are
+supported; MySQL and MariaDB are refused. Exit status is `0`, `1` when the
+database cannot be read and `2` for a missing SQLite file, an unknown table or
+an unsupported backend.
+
+`hinoki check --live [--database URL]` compares the project's models with the
+live database and reports rule `HNK-DB-003`, one violation for each missing
+table or column and each type, nullability, key, foreign key or index that
+differs. Live columns the models do not use are printed on standard error and do
+not fail the check. Plain `hinoki check` still opens no database. See
+[Adopt an existing database](migrations.md#adopt-an-existing-database).
 
 ## `mcp` {#mcp}
 
