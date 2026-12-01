@@ -1214,11 +1214,26 @@ impl Compiled {
             from_iso: &self.from_iso,
             typed: self.typed.as_deref(),
         };
-        Run::new(view, &self.definitions, &options).validate(self.root, data)
+        let data = self.read_lax(py, data, use_aliases)?;
+        Run::new(view, &self.definitions, &options).validate(self.root, &data)
     }
 }
 
 impl Compiled {
+    /// `data` read with the lax rules of the `coerce=LAX` schemas it reaches;
+    /// `data` itself when no schema of the graph is lax.
+    fn read_lax<'py>(
+        &self,
+        py: Python<'py>,
+        data: &Bound<'py, PyAny>,
+        use_aliases: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if !self.lax {
+            return Ok(data.clone());
+        }
+        coerce::coerce_lax_object(py, &self.definitions, self.root, data, use_aliases)
+    }
+
     fn build_checked<'py>(
         &self,
         py: Python<'py>,
@@ -1242,8 +1257,9 @@ impl Compiled {
             from_iso: &self.from_iso,
             typed: self.typed.as_deref(),
         };
+        let data = self.read_lax(py, data, true)?;
         let (instance, problems) =
-            Run::new(view, &self.definitions, &options).validate(self.root, data)?;
+            Run::new(view, &self.definitions, &options).validate(self.root, &data)?;
         match instance {
             Some(instance) if problems.is_empty() => Ok(instance),
             _ => Err(validation_error(py, problems)?),
