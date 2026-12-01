@@ -1343,6 +1343,24 @@ class ReferrerPolicy(StrEnum):
     UNSAFE_URL = "unsafe-url"
 
 
+class CookieFormat(StrEnum):
+    """How ``Response.set_cookie`` and ``Response.delete_cookie`` write the
+    ``Set-Cookie`` header."""
+
+    STANDARD = "standard"
+    DJANGO = "django"
+
+
+class WireSettings(Settings):
+    """The byte-level form of what Hinoki sends."""
+
+    cookie_format: CookieFormat = CookieFormat.STANDARD
+
+    def validate(self) -> None:
+        if not isinstance(self.cookie_format, CookieFormat):
+            raise ValueError("cookie_format must be a CookieFormat value")
+
+
 class SecuritySettings(Settings):
     """Browser response protections and an optional HTTPS redirect."""
 
@@ -1852,6 +1870,7 @@ class AppSettings(Settings):
     metrics: MetricsSettings = dataclasses.field(default_factory=MetricsSettings)
     events: EventsSettings = dataclasses.field(default_factory=EventsSettings)
     security: SecuritySettings = dataclasses.field(default_factory=SecuritySettings)
+    wire: WireSettings = dataclasses.field(default_factory=WireSettings)
     admin: AdminSettings = dataclasses.field(default_factory=AdminSettings)
     timezone: str = "UTC"
     debug: bool = False

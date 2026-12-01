@@ -25,7 +25,7 @@ from hinoki.filters import (
     FilterSet,
 )
 from hinoki.handlerhints import hints_of
-from hinoki.http.response import Response
+from hinoki.http.response import HTML, Redirect, Response
 from hinoki.http.stream import EventStream, Streamed
 from hinoki.pagination import (
     MAX_NUMBER,
@@ -468,6 +468,7 @@ class OpenAPIBuilder:
                 renderer.media_type: {"schema": schema} for renderer in route.renderers
             }
         responses: dict[str, Any] = {str(status): success}
+        self.document_redirect_and_html(annotation, str(status), responses)
         has_inputs = any(
             p.source in INPUTS or p.source in {"body", "file"} for p in binding.params
         )
@@ -479,6 +480,28 @@ class OpenAPIBuilder:
             }
         return responses
 
+    @staticmethod
+    def document_redirect_and_html(
+        annotation: object, status: str, responses: dict[str, Any]
+    ) -> None:
+        """``Redirect`` is a ``3XX`` with a ``Location`` header and no body;
+        ``HTML`` is ``text/html``. Both replace the generic success entry when
+        they are the whole annotation, and sit beside it in a union."""
+        arms = [arm for arm in union_arms(annotation) if arm is not type(None)]
+        redirect = any(is_class_of(arm, Redirect) for arm in arms)
+        html = any(is_class_of(arm, HTML) for arm in arms)
+        if html:
+            responses[status]["content"] = {"text/html": {"schema": {"type": "string"}}}
+        if redirect:
+            responses["3XX"] = {
+                "description": "Redirect",
+                "headers": {
+                    "Location": {"schema": {"type": "string"}, "required": True}
+                },
+            }
+        if all(is_class_of(arm, Redirect) for arm in arms) and redirect:
+            del responses[status]
+
     def plain_content(self, binding: Binding, annotation: object) -> dict[str, Any]:
         """The bodies of the arms that are not streamed (``Stream | NoteOut``),
         under the media types of the route's renderers."""
@@ -486,6 +509,7 @@ class OpenAPIBuilder:
             self.annotation(arm)
             for arm in union_arms(annotation)
             if arm not in {Response, None, type(None)}
+            and not is_class_of(arm, (HTML, Redirect))
             and not (isinstance(arm, type) and issubclass(arm, Streamed))
         ]
         if not schemas:
@@ -501,16 +525,25 @@ class OpenAPIBuilder:
         if isinstance(annotation, type) and issubclass(annotation, Schema):
             return self.component(annotation)
         if is_union(annotation):
-            typed = [arm for arm in union_arms(annotation) if arm is not Response]
-            if len(typed) == 1:  # ``T | Response``: a Response documents itself
-                return self.annotation(typed[0])
-            raise RegistrationError(
-                "bare union return annotations are unsupported; use a wrapper Schema"
-            )
+            return self.union_annotation(annotation)
         generic = self.generic(get_origin(annotation), get_args(annotation))
         if generic is not None:
             return generic
         return dict(SCALAR_TYPES.get(annotation, {}))  # type: ignore[call-overload]
+
+    def union_annotation(self, annotation: object) -> dict[str, Any]:
+        typed = [
+            arm
+            for arm in union_arms(annotation)
+            if arm is not Response and not is_class_of(arm, (HTML, Redirect))
+        ]
+        if len(typed) == 1:  # ``T | Response``: a Response documents itself
+            return self.annotation(typed[0])
+        if not typed:  # ``HTML | Redirect``: documented by their own entries
+            return {}
+        raise RegistrationError(
+            "bare union return annotations are unsupported; use a wrapper Schema"
+        )
 
     def generic(self, origin: object, args: tuple[Any, ...]) -> dict[str, Any] | None:
         if origin is list and args:
@@ -711,6 +744,10 @@ class OpenAPIBuilder:
                 # JSON Schema patterns are unanchored; the runtime matches fully.
                 base["pattern"] = f"^(?:{value})$"
         return base
+
+
+def is_class_of(arm: object, kinds: type | tuple[type, ...]) -> bool:
+    return isinstance(arm, type) and issubclass(arm, kinds)
 
 
 def streamed_content(annotation: object) -> dict[str, Any]:

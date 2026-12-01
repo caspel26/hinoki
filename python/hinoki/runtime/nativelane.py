@@ -561,7 +561,8 @@ class NativeLane:
             object.__setattr__(binding, "fused_check", False)
         try:
             if isinstance(value, HandlerResponse):
-                request.respond_final(value.status, value.headers, value.body)
+                headers = value.headers_in(self.pipeline.cookie_format)
+                request.respond_final(value.status, headers, value.body)
                 return
             exact = enforce_response(binding, value)
             status = binding.route.status
