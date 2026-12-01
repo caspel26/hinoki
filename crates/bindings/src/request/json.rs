@@ -1497,6 +1497,9 @@ impl<'py> Encoder<'py> {
         if !value.get_type().is(crate::pytypes::page_class(py)?) {
             return Ok(false);
         }
+        if !value.getattr(intern!(py, "envelope"))?.is_none() {
+            return Ok(false);
+        }
         let items = value.getattr(intern!(py, "items"))?;
         let Ok(rows) = items.cast::<PyList>() else {
             return Ok(false);

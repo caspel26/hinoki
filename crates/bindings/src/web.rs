@@ -489,9 +489,17 @@ fn parse_positive_param(
     }
     let raw: String = values.get_item(0)?.extract()?;
     let digits = !raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit());
+    let neg = raw.strip_prefix('-').is_some_and(|rest| {
+        !rest.is_empty()
+            && rest.bytes().all(|b| b.is_ascii_digit())
+            && rest.bytes().any(|b| b != b'0')
+    });
     let short = digits && raw.len() <= MAX_PAGE_DIGITS;
     let parsed = if short { raw.parse::<i64>().ok() } else { None };
-    if !digits || parsed.is_some_and(|v| v < 1) {
+    if neg || (digits && parsed.is_some_and(|v| v < 1)) {
+        errors.push((name, "ge", "must be at least 1".to_owned()));
+        Ok(default)
+    } else if !digits {
         errors.push((name, "type", "expected a positive integer".to_owned()));
         Ok(default)
     } else if !short || parsed.is_none_or(|v| v > limit) {

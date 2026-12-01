@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import inspect
 import re
+from collections.abc import Callable
 from decimal import Decimal
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, get_args, get_origin
@@ -31,6 +32,8 @@ from hinoki.pagination import (
     MAX_TOKEN,
     CursorPage,
     CursorPagination,
+    LimitOffsetPagination,
+    OffsetPage,
     Page,
     Pagination,
 )
@@ -425,6 +428,8 @@ class OpenAPIBuilder:
     def responses(self, binding: Binding) -> dict[str, Any]:
         route = binding.route
         annotation = hints_of(route.handler).get("return")
+        if binding.page_envelope is not None:
+            annotation = hints_of(binding.page_envelope)["return"]
         empty = annotation in {None, type(None)} or route.status in BODYLESS_STATUSES
         status = 204 if empty and route.status == HTTPStatus.OK else route.status
         success: dict[str, Any] = {"description": "Successful response"}
@@ -486,9 +491,14 @@ class OpenAPIBuilder:
     def generic(self, origin: object, args: tuple[Any, ...]) -> dict[str, Any] | None:
         if origin is list and args:
             return {"type": "array", "items": self.annotation(args[0])}
-        if origin in {Page, CursorPage} and args:
-            build = self.page_schema if origin is Page else self.cursor_page_schema
-            return build(args[0])
+        page_builders: dict[object, Callable[[object], dict[str, Any]]] = {
+            Page: self.page_schema,
+            OffsetPage: self.offset_page_schema,
+            CursorPage: self.cursor_page_schema,
+        }
+        builder = page_builders.get(origin)
+        if builder is not None and args:
+            return builder(args[0])
         if origin is dict and len(args) == DICT_ARGS:
             return {"type": "object", "additionalProperties": self.annotation(args[1])}
         return None
@@ -507,6 +517,21 @@ class OpenAPIBuilder:
             "required": ["items", "next", "previous", "page_size"],
         }
         return self.page_component("CursorPage_", items, page)
+
+    def offset_page_schema(self, item: object) -> dict[str, Any]:
+        items = self.annotation(item)
+        integer: dict[str, Any] = {"type": "integer"}
+        page = {
+            "type": "object",
+            "properties": {
+                "items": {"type": "array", "items": items},
+                "limit": integer,
+                "offset": integer,
+                "total": integer,
+            },
+            "required": ["items", "limit", "offset", "total"],
+        }
+        return self.page_component("OffsetPage_", items, page)
 
     def page_schema(self, item: object) -> dict[str, Any]:
         items = self.annotation(item)
@@ -812,6 +837,32 @@ def page_parameters(strategy: Pagination) -> list[dict[str, Any]]:
                 },
             },
         ]
+    if isinstance(strategy, LimitOffsetPagination):
+        size, upper = strategy.sizes()
+        return [
+            {
+                "name": "limit",
+                "in": "query",
+                "required": False,
+                "schema": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": MAX_NUMBER if strategy.cap_limit else upper,
+                    "default": size,
+                },
+            },
+            {
+                "name": "offset",
+                "in": "query",
+                "required": False,
+                "schema": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": MAX_NUMBER,
+                    "default": 0,
+                },
+            },
+        ]
     return [
         {
             "name": "page",
@@ -831,7 +882,9 @@ def page_parameters(strategy: Pagination) -> list[dict[str, Any]]:
             "schema": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": strategy.sizes()[1],
+                "maximum": MAX_NUMBER
+                if strategy.cap_page_size
+                else strategy.sizes()[1],
                 "default": strategy.sizes()[0],
             },
         },

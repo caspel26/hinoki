@@ -50,7 +50,7 @@ from hinoki.modules import ModuleContext
 from hinoki.orm.context import database_var
 from hinoki.orm.links import check_resolved
 from hinoki.orm.projection import _ProjectedItem, _ProjectedList, _ProjectedPage
-from hinoki.pagination import CursorPage
+from hinoki.pagination import CursorPage, OffsetPage
 from hinoki.pagination import Page as ResultPage
 from hinoki.parsers import JSONParser, Parser, choose, is_native_parser
 from hinoki.ratelimit import RateLimit, RateLimitContext
@@ -1915,6 +1915,14 @@ def valid_refusal(error: TooManyRequests) -> bool:
 BUILTIN_OBJECTS = frozenset({JSONRenderer, XMLRenderer})
 
 
+def _narrow_value(binding: Binding, result: object, exact: bool, view: bool) -> object:
+    if binding.narrow_schema is not None:
+        return narrow_result(binding.narrow_schema, result, exact, view)
+    if binding.narrow_guide is not None:
+        return binding.narrow_guide.narrow(result, view)
+    return project_response(binding.response_schema, result, view)
+
+
 def shape_result(
     binding: Binding, result: object, exact: bool = False, view: bool = False
 ) -> object:
@@ -1922,11 +1930,33 @@ def shape_result(
     Schema its annotation names, wherever the annotation holds one. ``view``: for
     a renderer that reads objects, a narrowed instance is a ``core.Narrowed``
     (it reads as the declared Schema) and not its dumped dict."""
-    if binding.narrow_schema is not None:
-        return narrow_result(binding.narrow_schema, result, exact, view)
-    if binding.narrow_guide is not None:
-        return binding.narrow_guide.narrow(result, view)
-    return project_response(binding.response_schema, result, view)
+    if isinstance(result, (ResultPage, OffsetPage)):
+        envelope = binding.page_envelope
+        attached = getattr(result, "envelope", None)
+        if attached is not None and attached is not envelope:
+            raise ResponseContractError(
+                f"{binding.route.name} returned a page with an undeclared envelope"
+            )
+        if envelope is not None:
+            narrowed = _narrow_value(binding, result, exact, view=True)
+            return shape_page_envelope(binding, envelope(narrowed), view)
+    return _narrow_value(binding, result, exact, view)
+
+
+def shape_page_envelope(binding: Binding, value: object, view: bool) -> object:
+    check = binding.page_envelope_check
+    if check is not None and not check(value):
+        raise ResponseContractError(
+            f"{binding.route.name} pagination envelope returned a "
+            f"{type(value).__name__} that does not match its return "
+            f"annotation {binding.page_envelope_annotation}"
+        )
+    schema = binding.page_envelope_schema
+    if schema is not None and isinstance(value, schema):
+        return narrow_instance(schema, value, view)
+    if binding.page_envelope_guide is not None:
+        return binding.page_envelope_guide.narrow(value, view)
+    return value
 
 
 def narrow_instance(schema: type[Schema], value: Schema, view: bool = False) -> object:
@@ -1962,7 +1992,7 @@ def narrow_result(
         value = list(value)
     if isinstance(value, list):
         return narrow_items(schema, value, view)
-    if isinstance(value, (ResultPage, CursorPage)):
+    if isinstance(value, (ResultPage, OffsetPage, CursorPage)):
         return narrow_page(schema, value, view)
     return narrow_instance(schema, value, view) if isinstance(value, schema) else value
 
@@ -1990,8 +2020,10 @@ def narrow_items(
 
 
 def narrow_page(
-    schema: type[Schema], page: ResultPage[Any] | CursorPage[Any], view: bool = False
-) -> ResultPage[Any] | CursorPage[Any]:
+    schema: type[Schema],
+    page: ResultPage[Any] | OffsetPage[Any] | CursorPage[Any],
+    view: bool = False,
+) -> ResultPage[Any] | OffsetPage[Any] | CursorPage[Any]:
     """The same narrowing for the items of a page (a new page when any changed)."""
     if (
         not view
@@ -2005,8 +2037,20 @@ def narrow_page(
     if narrowed is page.items:
         return page
     if isinstance(page, ResultPage):
-        return ResultPage(narrowed, page.page, page.page_size, page.total)
-    return CursorPage(narrowed, page.next, page.previous, page.page_size)
+        result: ResultPage[Any] | OffsetPage[Any] | CursorPage[Any] = ResultPage(
+            narrowed,
+            page.page,
+            page.page_size,
+            page.total,
+            getattr(page, "envelope", None),
+        )
+    elif isinstance(page, OffsetPage):
+        result = OffsetPage(
+            narrowed, page.limit, page.offset, page.total, page.envelope
+        )
+    else:
+        result = CursorPage(narrowed, page.next, page.previous, page.page_size)
+    return result
 
 
 def project_response(

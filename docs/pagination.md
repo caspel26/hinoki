@@ -110,3 +110,49 @@ export NOTES_PAGINATION__CURSOR_SECRET="$(openssl rand -hex 32)"
 * **Admin.** The admin lists keep page-number pagination.
 
 The `pagination` settings group also takes `cursor_secret` and `cursor_ttl_seconds`; sizes resolve as described above, and `page_size`/`max_page_size` apply to `limit`. The measurements are in `benchmarks/README.md` (`cursorbench.py`).
+
+## Limit/offset pagination, capping and custom envelopes
+
+Use `LimitOffsetPagination` with `OffsetParams` and `OffsetPage[T]` when an endpoint takes `?limit=N&offset=M`:
+
+```python
+from typing import Any
+
+from hinoki import http
+from hinoki.pagination import (
+    LimitOffsetPagination,
+    OffsetPage,
+    OffsetParams,
+)
+from hinoki.schema import Schema
+from notes.apps.notes.models import Note
+from notes.apps.notes.schemas import NoteOut
+
+
+class NoteEnvelope(Schema):
+    items: list[NoteOut]
+    count: int
+
+
+def note_envelope(page: OffsetPage[Any]) -> NoteEnvelope:
+    return NoteEnvelope(items=page.items, count=page.total)
+
+
+@http.get(
+    "/notes",
+    pagination=LimitOffsetPagination(
+        limit=20,
+        max_limit=100,
+        cap_limit=True,
+        envelope=note_envelope,
+    ),
+)
+async def list_notes(page: OffsetParams) -> OffsetPage[NoteOut]:
+    return (await Note.all().apaginate_offset(page)).map(NoteOut.from_model)
+```
+
+The envelope callable receives the page and must have a concrete return annotation. Hinoki validates and narrows the returned value against that annotation, which also defines the OpenAPI response. In this example, `NoteEnvelope.items` exposes the fields declared by `NoteOut`. A returned page uses the envelope declared on its `pagination=` strategy. A different per-page envelope is rejected.
+
+* `PageNumberPagination` also accepts `cap_page_size=True` (clamping `page_size` to `max_page_size` before computing `offset`) and `envelope=callable` (reshaping the page response).
+* On `LimitOffsetPagination`, `cap_limit=True` clamps `limit` to `max_limit` instead of raising `422`.
+* In generated `crud(...)` routes, plain `PageNumberPagination` without `envelope=` or `cap_page_size=True` uses Kiso's native CRUD lane (`wire_list_rows`). Setting `envelope=`, `cap_page_size=True`, or `LimitOffsetPagination` opts the list route into the Python lane (`python_list_rows`) so the callable can shape the response.

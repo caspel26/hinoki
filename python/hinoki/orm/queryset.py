@@ -31,6 +31,8 @@ from hinoki.pagination import (
     DEFAULT_PAGE_SIZE,
     CursorPage,
     CursorParams,
+    OffsetPage,
+    OffsetParams,
     Page,
     PageParams,
 )
@@ -1124,6 +1126,21 @@ class QuerySet[M: Model]:
         window = ordered.limit(resolved.page_size).offset(resolved.offset)
         items, total = await self._fetch_page_concurrent(window)
         return Page(items, resolved.page, resolved.page_size, total)
+
+    async def apaginate_offset(
+        self,
+        params: OffsetParams | None = None,
+        *,
+        envelope: Callable[[OffsetPage[Any]], object] | None = None,
+    ) -> OffsetPage[M]:
+        """One limit/offset slice plus the total, ordered stably by primary key."""
+        resolved = OffsetParams(DEFAULT_PAGE_SIZE, 0) if params is None else params
+        ordered = self.stably_ordered()
+        total = await self.acount()
+        window = ordered.limit(resolved.limit).offset(resolved.offset)
+        return OffsetPage(
+            await window, resolved.limit, resolved.offset, total, envelope
+        )
 
     async def _fetch_page_concurrent(
         self, window: QuerySet[M]

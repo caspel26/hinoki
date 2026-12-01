@@ -126,6 +126,10 @@ Clarified that `hinoki.admin` (including its UI assets and user migrations) ship
 
 Apps registered in `hinoki.toml` may now omit both `models` and `migrations` to represent API-only apps (`hinoki app create <name> --no-models` or `hinoki app add <name>` without `--models`). Declaring only one of `models` or `migrations` is rejected with `ProjectError`. `ProjectManifest.persistent_apps()` computes topological order over the full app dependency graph before filtering to persistent apps, and `hinoki migrations plan/status/apply/sql` skip API-only apps unless explicitly targeted with `--app`.
 
+#### 📄 Limit/offset pagination
+
+- Added `LimitOffsetPagination`, `QuerySet.apaginate_offset`, `cap_page_size` and `cap_limit` to clamp sizes instead of rejecting them, and response envelopes whose return annotation drives validation, serialization and OpenAPI; generated `crud` lists use the offset strategy (`python/hinoki/pagination.py`, `docs/pagination.md`).
+
 #### ✂️ Uniform `crud(..., omit=...)` and removal of `replaces=`
 > `python/hinoki/resources.py`, `python/hinoki/runtime/crudplan.py`, `python/hinoki/routing.py`, `python/hinoki/api.py`, `python/hinoki/app.py`, `docs/crud.md`, `docs/class-endpoints.md`, `docs/endpoints.md`
 
