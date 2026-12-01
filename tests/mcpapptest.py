@@ -108,6 +108,29 @@ async def tool(client: ASGIClient, name: str, **arguments: Any) -> dict[str, Any
     return reply.body["result"]  # type: ignore[no-any-return]
 
 
+async def test_mcp_keeps_the_endpoint_cors_policy_for_tool_responses() -> None:
+    origin = "http://app.example"
+
+    @http.get("/catalog", cors=http.Cors(origins=("*",)))
+    async def catalog() -> dict[str, int]:
+        return {"items": 1}
+
+    app = Hinoki(include=[catalog])
+    app.include(
+        *expose_as_mcp(
+            app, tools=["*.catalog"], access=reader, allowed_origins=[origin]
+        )
+    )
+    async with ASGIClient(app) as client:
+        listed = await call(client, rpc("tools/list"))
+        name = listed.body["result"]["tools"][0]["name"]
+        response = await call(
+            client, rpc("tools/call", {"name": name}), {**HEADERS, "origin": origin}
+        )
+        assert response.status == 200 and not response.body["result"]["isError"]
+        assert "access-control-allow-origin" not in response.headers
+
+
 async def test_initialize_and_listing_show_only_the_allowlisted_reads() -> None:
     async with ASGIClient(build()) as client:
         hello = (await call(client, rpc("initialize"))).body["result"]

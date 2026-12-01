@@ -58,6 +58,15 @@ def test_an_ipv6_host_counts_by_its_64_prefix() -> None:
     assert window_key("not an address") == "not an address"
 
 
+def test_ipv4_mapped_addresses_share_only_their_ipv4_hosts_window() -> None:
+    policy = LoginWindow(limit=1, window=60, clock=Clock())
+    policy.check(context("::ffff:203.0.113.1"))
+    policy.check(context("::ffff:198.51.100.2"))
+
+    with pytest.raises(errors.TooManyRequests):
+        policy.check(context("203.0.113.1"))
+
+
 def test_clients_without_an_address_share_a_larger_window() -> None:
     policy = LoginWindow(limit=2, window=60, clock=Clock())
 
