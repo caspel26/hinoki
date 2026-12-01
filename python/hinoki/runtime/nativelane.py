@@ -42,7 +42,11 @@ from hinoki.runtime.responses import (
     HTTPError,
     Response,
 )
-from hinoki.runtime.servercore import native_handler_eligible, route_guarded
+from hinoki.runtime.servercore import (
+    native_handler_eligible,
+    needs_cookie_origin,
+    route_guarded,
+)
 
 if TYPE_CHECKING:
     import contextvars
@@ -407,6 +411,7 @@ class NativeLane:
             action not in self.actions
             or not request.native_handler
             or request.native_error is not None
+            or needs_cookie_origin(self.pipeline.bindings[action])
         ):
             return False
         if request.id_ignored:
@@ -415,13 +420,13 @@ class NativeLane:
         if direct is not None:
             self._start_direct(request, direct)
             return True
+        binding = self.pipeline.bindings[action]
         auth_direct = self.auth_direct.get(action)
         if auth_direct is not None:
             self._start_direct_coro(
                 request, auth_direct, _run_auth_direct(request, auth_direct)
             )
             return True
-        binding = self.pipeline.bindings[action]
         rid = request.request_id
         run = Run(request, binding, self.pipeline.native_context(rid), rid)
         coro = self.pipeline.drive_native(

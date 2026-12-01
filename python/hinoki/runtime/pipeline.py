@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast
 
 from hinoki import context, core
 from hinoki.ai.llms import render_llms
-from hinoki.auth import Caller, _LazyHeaders
+from hinoki.auth import Caller, _LazyHeaders, cookie_auth_present
 from hinoki.context import request_id
 from hinoki.db import Database
 from hinoki.docsui import CSP, Page, llms_pages
@@ -1138,6 +1138,13 @@ class Pipeline:
         if binding.needs_session:
             session = await self._request_session(headers)
             self._check_session_csrf(binding, scope, headers, session)
+        if (
+            access is not None
+            and binding.is_unsafe_method
+            and (cookie_header := headers.get("cookie"))
+            and cookie_auth_present(access.auth, cookie_header)
+        ):
+            self._check_cookie_auth_origin(scope, headers)
         if access is not None:
             # Parsed once: authentication and the request share the result.
             query = parse_query(scope.get("query_string", b""))
@@ -1200,6 +1207,23 @@ class Pipeline:
             raise HTTPError(HTTPStatus.FORBIDDEN, "csrf_rejected")
         csrf = headers.get("x-csrf-token", "")
         if not csrf or not session.verify_csrf(csrf):
+            raise HTTPError(HTTPStatus.FORBIDDEN, "csrf_rejected")
+
+    def _check_cookie_auth_origin(self, scope: Scope, headers: dict[str, str]) -> None:
+        """Require browser same-origin evidence for unsafe cookie-auth requests.
+
+        Unlike SessionAuth, a JWT cookie has no server-side CSRF token to
+        verify. Require an Origin or Fetch Metadata signal and reject anything
+        that is not same-origin before credentials reach the provider.
+        """
+        origin = headers.get("origin")
+        fetch_site = headers.get("sec-fetch-site", "")
+        if (origin is None and fetch_site != "same-origin") or not same_site_origin(
+            origin,
+            fetch_site,
+            headers.get("host", ""),
+            str(scope.get("scheme") or "http"),
+        ):
             raise HTTPError(HTTPStatus.FORBIDDEN, "csrf_rejected")
 
     async def _rate_limit(
