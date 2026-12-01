@@ -293,6 +293,7 @@ class _ProjectedPage[S: Schema](Page[S]):
         object.__setattr__(self, "page", page)
         object.__setattr__(self, "page_size", page_size)
         object.__setattr__(self, "total", total)
+        object.__setattr__(self, "envelope", None)
         object.__setattr__(self, "_projected_handle", handle)
         object.__setattr__(self, "_schema", schema)
         object.__setattr__(self, "_materialize_fn", materialize)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from hinoki import core
 from hinoki.errors import ErrorDetail, ValidationError
@@ -42,6 +42,8 @@ class PageNumberPagination:
 
     page_size: int | None = None
     max_page_size: int | None = None
+    cap_page_size: bool = False
+    envelope: Callable[[Page[Any]], object] | None = None
     names: ClassVar[tuple[str, ...]] = ("page", "page_size")
 
     def __post_init__(self) -> None:
@@ -75,14 +77,19 @@ class PageNumberPagination:
         size = page_size if self.page_size is None else self.page_size
         upper = max_page_size if self.max_page_size is None else self.max_page_size
         self.check(size, upper)
-        return PageNumberPagination(size, upper)
+        return PageNumberPagination(
+            size, upper, cap_page_size=self.cap_page_size, envelope=self.envelope
+        )
 
     def parse(self, query: dict[str, list[str]]) -> PageParams:
         """Read and validate the query; every problem is reported at once."""
         default_size, upper = self.sizes()
-        page, size, errors = core.parse_page_params(query, default_size, upper)
+        parse_upper = MAX_NUMBER if self.cap_page_size else upper
+        page, size, errors = core.parse_page_params(query, default_size, parse_upper)
         if errors:
             raise ValidationError([ErrorDetail(*err) for err in errors])
+        if self.cap_page_size and size > upper:
+            size = upper
         return PageParams(page, size)
 
     @staticmethod
@@ -102,7 +109,9 @@ class PageNumberPagination:
         short = (
             digits and len(raw) <= MAX_DIGITS
         )  # no giant int(), no u64 offset overflow
-        if not digits or (short and int(raw) < 1):
+        if len(values) == 1 and (_is_negative_int(raw) or (short and int(raw) < 1)):
+            errors.append(ErrorDetail(name, "ge", "must be at least 1"))
+        elif not digits:
             errors.append(ErrorDetail(name, "type", "expected a positive integer"))
         elif not short or int(raw) > limit:
             errors.append(ErrorDetail(name, "le", f"must be at most {limit}"))
@@ -227,6 +236,127 @@ class CursorPage[T]:
 
 
 @dataclass(frozen=True, slots=True)
+class OffsetParams:
+    """Validated request for one limit/offset window."""
+
+    limit: int
+    offset: int
+
+    @property
+    def page_size(self) -> int:
+        return self.limit
+
+
+@dataclass(frozen=True, slots=True)
+class OffsetPage[T]:
+    """One limit/offset slice of results plus the total row count."""
+
+    items: list[T]
+    limit: int
+    offset: int
+    total: int
+    envelope: Callable[[OffsetPage[Any]], object] | None = None
+
+    def map[U](self, convert: Callable[[T], U]) -> OffsetPage[U]:
+        items = [convert(item) for item in self.items]
+        return OffsetPage(items, self.limit, self.offset, self.total, self.envelope)
+
+    def dump(self) -> object:
+        if self.envelope is not None:
+            return encode(self.envelope(self))
+        return {
+            "items": [encode(item) for item in self.items],
+            "limit": self.limit,
+            "offset": self.offset,
+            "total": self.total,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class LimitOffsetPagination:
+    """Strategy: ``?limit=N&offset=M`` with an upper bound on ``limit``."""
+
+    limit: int | None = None
+    max_limit: int | None = None
+    cap_limit: bool = False
+    envelope: Callable[[OffsetPage[Any]], object] | None = None
+    names: ClassVar[tuple[str, ...]] = ("limit", "offset")
+
+    def __post_init__(self) -> None:
+        if self.limit is not None and self.max_limit is not None:
+            PageNumberPagination.check(self.limit, self.max_limit)
+
+    @property
+    def limits(self) -> tuple[int, int]:
+        size = DEFAULT_PAGE_SIZE if self.limit is None else self.limit
+        upper = DEFAULT_MAX_PAGE_SIZE if self.max_limit is None else self.max_limit
+        return size, upper
+
+    def sizes(self) -> tuple[int, int]:
+        return self.resolved().limits
+
+    def resolved(
+        self,
+        page_size: int = DEFAULT_PAGE_SIZE,
+        max_page_size: int = DEFAULT_MAX_PAGE_SIZE,
+    ) -> LimitOffsetPagination:
+        size = page_size if self.limit is None else self.limit
+        upper = max_page_size if self.max_limit is None else self.max_limit
+        PageNumberPagination.check(size, upper)
+        return LimitOffsetPagination(
+            size, upper, cap_limit=self.cap_limit, envelope=self.envelope
+        )
+
+    def parse(self, query: dict[str, list[str]]) -> OffsetParams:
+        default_size, upper = self.sizes()
+        errors: list[ErrorDetail] = []
+        limit_upper = MAX_NUMBER if self.cap_limit else upper
+        limit = PageNumberPagination.number(
+            query, "limit", default_size, limit_upper, errors
+        )
+        offset = _non_negative_number(query, "offset", 0, MAX_NUMBER, errors)
+        if errors:
+            raise ValidationError(errors)
+        if self.cap_limit and limit > upper:
+            limit = upper
+        return OffsetParams(limit, offset)
+
+
+def _is_negative_int(raw: str) -> bool:
+    return (
+        raw.startswith("-")
+        and len(raw) > 1
+        and raw[1:].isascii()
+        and raw[1:].isdigit()
+        and any(ch != "0" for ch in raw[1:])
+    )
+
+
+def _non_negative_number(
+    query: dict[str, list[str]],
+    name: str,
+    default: int,
+    upper: int,
+    errors: list[ErrorDetail],
+) -> int:
+    values = query.get(name)
+    if values is None:
+        return default
+    raw = values[0]
+    digits = len(values) == 1 and raw.isascii() and raw.isdigit()
+    short = digits and len(raw) <= MAX_DIGITS
+    if len(values) == 1 and _is_negative_int(raw):
+        errors.append(ErrorDetail(name, "ge", "must be at least 0"))
+    elif not digits:
+        errors.append(ErrorDetail(name, "type", "expected a non-negative integer"))
+    elif not short or int(raw) > upper:
+        errors.append(ErrorDetail(name, "le", f"must be at most {upper}"))
+    else:
+        return int(raw)
+    return default
+
+
+@dataclass(frozen=True, slots=True)
 class Page[T]:
     """One page of results plus the totals needed to navigate."""
 
@@ -234,6 +364,7 @@ class Page[T]:
     page: int
     page_size: int
     total: int
+    envelope: Callable[[Page[Any]], object] | None = None
 
     @property
     def pages(self) -> int:
@@ -248,9 +379,11 @@ class Page[T]:
 
     def map[U](self, convert: Callable[[T], U]) -> Page[U]:
         items = [convert(item) for item in self.items]
-        return Page(items, self.page, self.page_size, self.total)
+        return Page(items, self.page, self.page_size, self.total, self.envelope)
 
-    def dump(self) -> dict[str, object]:
+    def dump(self) -> object:
+        if self.envelope is not None:
+            return encode(self.envelope(self))
         return {
             "items": [encode(item) for item in self.items],
             "page": self.page,
@@ -260,4 +393,4 @@ class Page[T]:
         }
 
 
-Pagination = PageNumberPagination | CursorPagination
+Pagination = PageNumberPagination | LimitOffsetPagination | CursorPagination

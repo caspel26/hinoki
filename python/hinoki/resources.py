@@ -46,6 +46,9 @@ from hinoki.pagination import (
     CursorPage,
     CursorPagination,
     CursorParams,
+    LimitOffsetPagination,
+    OffsetPage,
+    OffsetParams,
     Page,
     PageNumberPagination,
     PageParams,
@@ -930,8 +933,14 @@ async def list_rows(
     if not query.order:
         query = query.order_by(self.resource.model.__primary_key__)
     query = await with_links(self, query, principal)
+    envelope = (
+        self.resource.pagination.envelope
+        if isinstance(self.resource.pagination, PageNumberPagination)
+        else None
+    )
     if (
-        _row_plan is not None
+        envelope is None
+        and _row_plan is not None
         and _row_plan.armed_for(self)
         and _row_plan.valid_query(base)
     ):
@@ -944,7 +953,40 @@ async def python_list_rows(
 ) -> Any:
     result = await query.apaginate(page)
     items = await schema_items(self, result.items)
-    return Page(list(items), result.page, result.page_size, result.total)
+    envelope = (
+        self.resource.pagination.envelope
+        if isinstance(self.resource.pagination, PageNumberPagination)
+        else None
+    )
+    return Page(list(items), result.page, result.page_size, result.total, envelope)
+
+
+async def list_offset_rows(
+    self: CrudBase,
+    request: Request,
+    page: OffsetParams,
+    filters: FilterSet | None = None,
+    principal: Any = None,
+    _row_plan: RowWireSelection | None = None,
+) -> Any:
+    base = _scoped_query(
+        self,
+        await self.call_hook("get_queryset", principal),
+        principal,
+        hook="get_queryset",
+    )
+    query = await narrowed(self, base, filters, principal)
+    if not query.order:
+        query = query.order_by(self.resource.model.__primary_key__)
+    query = await with_links(self, query, principal)
+    envelope = (
+        self.resource.pagination.envelope
+        if isinstance(self.resource.pagination, LimitOffsetPagination)
+        else None
+    )
+    result = await query.apaginate_offset(page, envelope=envelope)
+    items = await schema_items(self, result.items)
+    return OffsetPage(list(items), result.limit, result.offset, result.total, envelope)
 
 
 async def wire_list_rows(
@@ -1522,12 +1564,18 @@ def check_cursor_order(resource: _CrudConfig) -> None:
         ) from exc
 
 
-def read_routes(resource: _CrudConfig, key: Any) -> dict[str, Callable[..., Any]]:
-    by_cursor = isinstance(resource.pagination, CursorPagination)
-    if by_cursor:
+def _list_shape(resource: _CrudConfig) -> tuple[Any, Any, Callable[..., Any]]:
+    if isinstance(resource.pagination, CursorPagination):
         check_cursor_order(resource)
-    page = (CursorPage if by_cursor else Page)[resource.read]
-    template = list_cursor_rows if by_cursor else list_rows
+        return CursorPage, CursorParams, list_cursor_rows
+    if isinstance(resource.pagination, LimitOffsetPagination):
+        return OffsetPage, OffsetParams, list_offset_rows
+    return Page, PageParams, list_rows
+
+
+def read_routes(resource: _CrudConfig, key: Any) -> dict[str, Callable[..., Any]]:
+    page_cls, params_cls, template = _list_shape(resource)
+    page = page_cls[resource.read]
     listed = Options(
         access=resource.access_for("list"),
         cors=resource.cors,
@@ -1545,7 +1593,7 @@ def read_routes(resource: _CrudConfig, key: Any) -> dict[str, Callable[..., Any]
             "list",
             {
                 "request": Request,
-                "page": CursorParams if by_cursor else PageParams,
+                "page": params_cls,
                 **({"filters": resource.filters} if resource.filters else {}),
                 **caller_hint(resource, "list"),
                 "return": page,

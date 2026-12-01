@@ -23,7 +23,7 @@ from hinoki.errors import RegistrationError
 from hinoki.http.response import Response
 from hinoki.orm.model import Model
 from hinoki.orm.projection import _ProjectedList, _ProjectedPage
-from hinoki.pagination import CursorPage, Page
+from hinoki.pagination import CursorPage, OffsetPage, Page
 from hinoki.schema import Schema
 
 Check = Callable[[object], bool]
@@ -230,10 +230,10 @@ def collection_check(name: str, arm: object) -> Check:
             isinstance(value, dict)
             and all(type(key) is str and values(item) for key, item in value.items())
         )
-    if origin not in {list, Page, CursorPage} or len(args) != 1:
+    if origin not in {list, Page, OffsetPage, CursorPage} or len(args) != 1:
         raise RegistrationError(
             f"{name}: the return type {arm!r} cannot be checked; use a Schema, "
-            "list, Page, CursorPage, dict[str, ...], a scalar, None or a "
+            "list, Page, OffsetPage, CursorPage, dict[str, ...], a scalar, None or a "
             "union, or declare the action with validate_response=False"
         )
     item = compile_item(name, args[0])
@@ -275,7 +275,7 @@ class PageCheck:
         return isinstance(value, list) and all(self.item(v) for v in value)
 
     def scan(self, value: object) -> int:
-        if not isinstance(value, Page):
+        if not isinstance(value, Page | OffsetPage):
             return 0
         if isinstance(value, _ProjectedPage) and value._projected_handle is not None:
             return (

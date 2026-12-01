@@ -506,7 +506,10 @@ def public_route_is_plain(
 ) -> bool:
     route = binding.route
     return (
-        owner_is_plain(owner)
+        type(resource.pagination) is PageNumberPagination
+        and resource.pagination.envelope is None
+        and not resource.pagination.cap_page_size
+        and owner_is_plain(owner)
         and owner_scope_is_plain(resource)
         and scope_is_plain(resource)
         and assign_is_plain(resource)
@@ -1519,7 +1522,7 @@ def value_state(
         tuple(resource.links.items()),
         tuple(resource.link_scopes.items()),
         tuple(resource.assign.items()),
-        (resource.pagination.page_size, resource.pagination.max_page_size),
+        resource.pagination.limits,
         resource.filters,
         (
             (
