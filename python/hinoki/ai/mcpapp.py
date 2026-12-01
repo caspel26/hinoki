@@ -18,6 +18,8 @@ from urllib.parse import quote, unquote, urlencode
 import hinoki
 from hinoki import http
 from hinoki.access import Access
+from hinoki.auth import Public
+from hinoki.errors import RegistrationError
 from hinoki.ai.mcp import (
     INVALID_PARAMS,
     NO_METHOD,
@@ -374,6 +376,11 @@ def expose_as_mcp(
     patterns = list(tools)
     if not patterns:
         raise ExposureError("name the actions to expose (tools=[...])")
+    if isinstance(access, Public):
+        raise RegistrationError(
+            f"MCP endpoint {path}: Public(...) is not supported; "
+            "pass access=None, public=True"
+        )
     if access is None and not public:
         raise ExposureError("protect the endpoint with access=..., or pass public=True")
     if not any(

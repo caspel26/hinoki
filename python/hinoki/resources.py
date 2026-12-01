@@ -22,7 +22,7 @@ from uuid import UUID
 from hinoki import context
 from hinoki.access import Access
 from hinoki.api import API
-from hinoki.auth import BaseAuth, Caller
+from hinoki.auth import BaseAuth, Caller, Public
 from hinoki.errors import (
     ErrorDetail,
     FieldError,
@@ -476,6 +476,7 @@ class _CrudConfig:
     pagination: Pagination = PageNumberPagination()  # noqa: RUF009
     filters: type[FilterSet] | None = None
     actions: Mapping[str, Access | None] | None = None
+    public_reasons: Mapping[str, str | None] = dataclasses.field(default_factory=dict)
     omit: frozenset[str] = frozenset()
     cors: Cors | None = None
     schema_shown: Mapping[str, bool] = dataclasses.field(default_factory=dict)
@@ -532,8 +533,25 @@ class _CrudConfig:
             return self.actions[action]
         return self.access if action in WRITE_ACTIONS else self.read_access
 
+    def public_reason_for(self, action: str) -> str | None:
+        """The ``Public(reason)`` for ``action``, if it was declared public."""
+        return self.public_reasons.get(action)
+
+    def access_explicit_for(self, action: str) -> bool:
+        """Whether ``action`` has an explicit policy or ``Public(reason)``."""
+        return (
+            self.access_for(action) is not None
+            or self.public_reason_for(action) is not None
+        )
+
     def unprotected_writes(self) -> bool:
         return any(self.access_for(a) is None for a in self.writes() or ["create"])
+
+    def undeclared_public_writes(self) -> bool:
+        return any(
+            self.access_for(a) is None and self.public_reason_for(a) is None
+            for a in self.writes() or ["create"]
+        )
 
     def is_protected(self) -> bool:
         """Whether any generated CRUD action declares an ``Access`` policy."""
@@ -580,7 +598,11 @@ class _CrudConfig:
                 f"{name} is abstract and has no table; generate CRUD for a model "
                 "that subclasses it"
             )
-        if self.writes() and self.unprotected_writes() and not self.public_writes:
+        if (
+            self.writes()
+            and self.undeclared_public_writes()
+            and not self.public_writes
+        ):
             raise RegistrationError(
                 f"{name}: write actions need access=... (or public_writes=True)"
             )
@@ -1635,12 +1657,16 @@ def read_routes(resource: _CrudConfig, key: Any) -> dict[str, Callable[..., Any]
     item_path = f"/{{{resource.item_name}}}"
     listed = Options(
         access=resource.access_for("list"),
+        access_explicit=resource.access_explicit_for("list"),
+        public_reason=resource.public_reason_for("list"),
         cors=resource.cors,
         **resource.documentation("list"),
     )
     listing = dataclasses.replace(listed, pagination=resource.pagination)
     shown = Options(
         access=resource.access_for("retrieve"),
+        access_explicit=resource.access_explicit_for("retrieve"),
+        public_reason=resource.public_reason_for("retrieve"),
         cors=resource.cors,
         **resource.documentation("retrieve"),
     )
@@ -1680,6 +1706,8 @@ def write_routes(resource: _CrudConfig, key: Any) -> dict[str, Callable[..., Any
     def writes(action: str, status: int | None = None) -> Options:
         options = Options(
             access=resource.access_for(action),
+            access_explicit=resource.access_explicit_for(action),
+            public_reason=resource.public_reason_for(action),
             atomic=True,
             cors=resource.cors,
             **resource.documentation(action),
@@ -1727,18 +1755,30 @@ class CrudAccess:
     An action without its own entry uses ``default``; ``None`` means public.
     """
 
-    default: Access | None = None
-    list: Access | Unset | None = UNSET
-    retrieve: Access | Unset | None = UNSET
-    create: Access | Unset | None = UNSET
-    update: Access | Unset | None = UNSET
-    delete: Access | Unset | None = UNSET
+    default: Access | Public | None = None
+    list: Access | Public | Unset | None = UNSET
+    retrieve: Access | Public | Unset | None = UNSET
+    create: Access | Public | Unset | None = UNSET
+    update: Access | Public | Unset | None = UNSET
+    delete: Access | Public | Unset | None = UNSET
 
-    def resolve(self) -> dict[str, Access | None]:
+    def _raw(self) -> dict[str, Access | Public | None]:
         found = {name: getattr(self, name) for name in ACTIONS}
         return {
             name: self.default if isinstance(value, Unset) else value
             for name, value in found.items()
+        }
+
+    def resolve(self) -> dict[str, Access | None]:
+        return {
+            name: None if isinstance(value, Public) else value
+            for name, value in self._raw().items()
+        }
+
+    def resolve_reasons(self) -> dict[str, str | None]:
+        return {
+            name: value.reason if isinstance(value, Public) else None
+            for name, value in self._raw().items()
         }
 
 
@@ -1879,7 +1919,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     create: type[Schema] | None = None,
     update: type[Schema] | None = None,
     delete: bool = False,
-    access: Access | CrudAccess | None = None,
+    access: Access | CrudAccess | Public | None = None,
     public_writes: bool = False,
     owner: str = "",
     identity_key: Callable[[Any], Any] = attrgetter("id"),
@@ -1944,11 +1984,15 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         shown = schema_visibility(include_in_schema)
     except ValueError as exc:
         raise RegistrationError(f"crud(...) {exc}") from exc
-    actions = (
-        access.resolve()
-        if isinstance(access, CrudAccess)
-        else dict.fromkeys(ACTIONS, access)
-    )
+    if isinstance(access, CrudAccess):
+        actions = access.resolve()
+        public_reasons = access.resolve_reasons()
+    elif isinstance(access, Public):
+        actions = dict.fromkeys(ACTIONS, None)
+        public_reasons = dict.fromkeys(ACTIONS, access.reason)
+    else:
+        actions = dict.fromkeys(ACTIONS, access)
+        public_reasons = dict.fromkeys(ACTIONS, None)
     callable_links = {
         key: value
         for key, value in (links or {}).items()
@@ -1977,6 +2021,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         pagination=pagination,
         filters=filters,
         actions=actions,
+        public_reasons=public_reasons,
         omit=frozenset(omitted),
         cors=cors,
         schema_shown=shown,

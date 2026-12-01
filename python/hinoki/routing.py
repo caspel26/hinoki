@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, ParamSpec, Protocol, TypedDict, TypeVar, 
 
 from hinoki.access import Access
 from hinoki.auth import Public
-from hinoki.errors import APIError, TooManyRequests
+from hinoki.errors import APIError, RegistrationError, TooManyRequests
 from hinoki.fields import UNSET, Unset
 from hinoki.pagination import Pagination
 from hinoki.parsers import DEFAULT_PARSERS, Parser, check_parsers
@@ -616,6 +616,11 @@ class RouteGroup:
     ) -> None:
         if prefix and (not prefix.startswith("/") or prefix.endswith("/")):
             raise ValueError("a prefix starts with '/' and does not end with one")
+        if isinstance(access, Public):
+            raise RegistrationError(
+                f"RouteGroup({prefix or '/'!r}): Public(...) is only for actions, "
+                "not RouteGroup"
+            )
         self.prefix = prefix
         self.access = access
         self.atomic = atomic
