@@ -16,7 +16,7 @@ from typing import Any
 from urllib.parse import quote, unquote, urlencode
 
 import hinoki
-from hinoki import context, http
+from hinoki import http
 from hinoki.access import Access
 from hinoki.ai.mcp import (
     INVALID_PARAMS,
@@ -37,7 +37,16 @@ from hinoki.routing import Route
 from hinoki.rules import qualified
 
 SAFE = frozenset({"GET", "HEAD", "QUERY"})
-FORWARDED = ("authorization", "cookie", "x-api-key", "host", "x-forwarded-for")
+FORWARDED = (
+    "authorization",
+    "cookie",
+    "x-api-key",
+    "host",
+    "x-forwarded-for",
+    "origin",
+    "sec-fetch-site",
+    "x-csrf-token",
+)
 MAX_OUTPUT = 100_000
 MAX_MESSAGE = 1_000_000
 HTTP_ERROR = 400
@@ -246,11 +255,7 @@ async def dispatch(
     async def send(message: dict[str, Any]) -> None:
         sent.append(message)
 
-    outer_headers = context.route_headers.get()
-    try:
-        await app.asgi()(scope, FeedBody(body), send)
-    finally:
-        context.route_headers.set(outer_headers)  # the inner route's must not leak out
+    await app.asgi()(scope, FeedBody(body), send)
     start = next(m for m in sent if m["type"] == "http.response.start")
     chunks = [m.get("body", b"") for m in sent if m["type"] == "http.response.body"]
     raw = b"".join(chunks)

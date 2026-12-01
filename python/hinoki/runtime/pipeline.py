@@ -366,8 +366,7 @@ class Pipeline:
         that already chose the request id passes it as ``rid``, and one that
         already matched the route passes ``route`` (the action number and the
         raw, still percent-encoded path parameters), so it is not looked up again."""
-        scope, rid, response = await self._answer(scope, source, rid, route)
-        return self.with_headers(response, scope, rid)
+        return await self._answer(scope, source, rid, route, finish=True)
 
     async def handle_unfinished(
         self,
@@ -384,7 +383,7 @@ class Pipeline:
         request whose transport already applied the readiness, size, host,
         preflight, HTTPS-redirect, probe and documentation policies of this
         pipeline (Kiso's ``ServerCore.classify``), so they are not repeated."""
-        return (await self._answer(scope, source, rid, route, vetted=vetted))[2]
+        return await self._answer(scope, source, rid, route, vetted=vetted)
 
     async def _answer(
         self,
@@ -394,13 +393,14 @@ class Pipeline:
         route: MatchedRoute | None,
         *,
         vetted: bool = False,
-    ) -> tuple[Scope, str, Response]:
+        finish: bool = False,
+    ) -> Response:
         scope, trusted = effective_scope(scope, self.proxy_policy)
         rid = rid or self._request_id(scope, trusted)
-        response = await self._in_request_context(
-            rid, self._respond(scope, source, rid, route, vetted=vetted)
+        work = self._respond(scope, source, rid, route, vetted=vetted)
+        return await self._in_request_context(
+            rid, work, finish_scope=scope if finish else None
         )
-        return scope, rid, response
 
     async def handle_native(
         self,
@@ -624,23 +624,42 @@ class Pipeline:
         self._cached_services = (version, db, mailer)
         return db, mailer
 
-    async def _in_request_context[T](self, rid: str, response: Awaitable[T]) -> T:
+    async def _in_request_context[T](
+        self,
+        rid: str,
+        response: Awaitable[T],
+        *,
+        finish_scope: Scope | None = None,
+    ) -> T:
         db, mailer = self._services()
+        nested = finish_scope is not None and request_id.get() is not None
         token = request_id.set(rid)
-        context.route_headers.set(())
-        context.rate_limit_headers.set(())
-        context.route_cors.set(None)
+        headers_token = context.route_headers.set(())
+        rate_token = context.rate_limit_headers.set(())
+        cors_token = context.route_cors.set(None)
         runner_token = context.sync_runner.set(self.executor.run)
         db_token = database_var.set(db)
         events_token = events_var.set(self.events)
         mailer_token = mailer_var.set(mailer)
         try:
-            return await response
+            result = await response
+            if finish_scope is not None:
+                return cast(
+                    "T", self.with_headers(cast("Response", result), finish_scope, rid)
+                )
+            return result
         finally:
             mailer_var.reset(mailer_token)
             events_var.reset(events_token)
             database_var.reset(db_token)
             context.sync_runner.reset(runner_token)
+            # Kiso's transport consumes the headers when it sends a response.
+            # ASGI has already finalized them and only needs resetting when
+            # nested inside another request (such as /mcp sub-dispatch).
+            if nested:
+                context.route_cors.reset(cors_token)
+                context.rate_limit_headers.reset(rate_token)
+                context.route_headers.reset(headers_token)
             request_id.reset(token)
 
     async def _respond_native(
