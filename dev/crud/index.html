@@ -501,7 +501,7 @@
           <h1 id="generate-crud-routes">Generate CRUD routes<a class="headerlink" href="#generate-crud-routes" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:39:07 UTC">December 1, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 21:02:20 UTC">December 1, 2026</span></span>
             <span>20 min read</span>
           </p>
           
@@ -708,6 +708,10 @@
 <p>The filters belong to the <code>list</code> action: <code>omit=("list",)</code> with <code>filters=</code> is refused. With <code>CursorPagination</code> the ordering columns must be non-null <code>int</code>, <code>str</code>, <code>UUID</code>, <code>datetime</code> or <code>float</code> columns, and a cursor is bound to the filters and ordering of the request that issued it (<a href="../pagination/#cursor-keyset-pagination">details</a>). On Kiso, a filtered list with <code>PageNumberPagination</code> and no custom <code>get_queryset</code> or <code>filter_queryset</code> hook runs on the native generated-CRUD list lane (with <code>CursorPagination</code> or custom hooks staying on the Python lane, where rows are still encoded in Rust); the <a href="../admin/">admin</a> lists have their own filters and do not use this one. A <code>FilterSet</code> also works on its own: <code>InvoiceFilters.parse({"paid": ["true"]})</code> returns the typed instance or raises <code>ValidationError</code>.</p>
 <h2 id="hooks-in-the-class-form">Hooks in the class form<a class="headerlink" href="#hooks-in-the-class-form" title="Permanent link">&para;</a></h2>
 <p>Apply <code>@crud(...)</code> to a class whose only base is <code>API</code>. These methods change what the generated actions do; every other decorated method is a handwritten action:</p>
+<p>When <code>detail=</code> supplies a retrieve schema, its model and fields are checked at
+registration just like the <code>read=</code> schema. Relation ID fields also need a link
+scope, for example <code>detail=InvoiceDetail, links={"tags": all_rows(Tag)}</code>.
+A custom <code>to_schema</code> hook may supply fields that are not model columns.</p>
 <table>
 <thead>
 <tr>
@@ -995,7 +999,7 @@ PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.bill
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:39:07 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 21:02:20 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/crud.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

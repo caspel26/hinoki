@@ -501,7 +501,7 @@
           <h1 id="protect-endpoints-with-authentication-and-access">Protect endpoints with authentication and access<a class="headerlink" href="#protect-endpoints-with-authentication-and-access" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 19:13:03 UTC">December 1, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 21:02:20 UTC">December 1, 2026</span></span>
             <span>10 min read</span>
           </p>
           
@@ -694,7 +694,7 @@ shows a complete login with constant-time behaviour for unknown users.</p>
 turns verified claims into a <code>Caller</code> (or <code>None</code>). Read secrets from a
 <code>settings.Secret</code> field and pass it as the key: <code>JWTKey("2026-11", "HS256", app_settings.jwt_key)</code> accepts <code>bytes</code>, text or a <code>Secret</code>, and the key never appears in its <code>repr</code>.</p>
 <p>For <code>JWTAuth</code>, Rust verifies the signature and registered claims using the current key snapshot. <code>now()</code> and the configured issuer, audience, leeway (0 to 120 seconds; a provider with another value fails when it is built) and expiry policy are read for each verification. A request already verifying with a captured key snapshot finishes with that snapshot; a later verification observes key rotation. Set <code>cookie = "access_token"</code> on a <code>JWTAuth</code> or <code>ClaimsJWTAuth</code> subclass to read the token from a cookie instead of <code>Authorization: Bearer</code> (its OpenAPI scheme becomes <code>apiKey</code> in <code>cookie</code>, and <code>challenge</code> defaults to <code>None</code>). Rust does not turn token claims into a <code>Caller</code> for <code>JWTAuth</code>: the application's <code>resolve_claims</code> hook still runs for every valid token, and remains responsible for loading or rejecting the identity and deciding its permissions. Sync, async and sync functions returning awaitables follow the normal hook execution path.</p>
-<p>Cookie authentication requires a same-origin <code>Origin</code> or <code>Sec-Fetch-Site</code> signal on unsafe HTTP methods. Unsafe cookie-backed JWT routes run through the Python request pipeline so this check is applied before authentication; safe methods can stay on Kiso's native lane. Custom <code>BaseAuth</code> providers that read cookies must set <code>uses_cookie = True</code>; composed providers inherit the check when any child declares cookie use. This check is separate from the session CSRF token used by <code>SessionAuth</code>.</p>
+<p>Cookie authentication requires a same-origin <code>Origin</code> or <code>Sec-Fetch-Site</code> signal on unsafe HTTP methods. Unsafe cookie-backed JWT routes run through the Python request pipeline so this check is applied before authentication; safe methods can stay on Kiso's native lane. Custom <code>BaseAuth</code> providers that read cookies must set <code>uses_cookie = True</code>. Composed providers inherit the check from children held in instance attributes, lists, tuples, sets or mapping values. This check is separate from the session CSRF token used by <code>SessionAuth</code>.</p>
 <h2 id="claims-only-tokens-on-the-native-lane">Claims-only tokens on the native lane<a class="headerlink" href="#claims-only-tokens-on-the-native-lane" title="Permanent link">&para;</a></h2>
 <p><code>ClaimsJWTAuth</code> is a <code>JWTAuth</code> whose caller comes from the token alone: <code>sub</code> (a
 non-empty string) becomes <code>Caller.id</code>, the claim named by <code>scope_claim</code> (default
@@ -823,7 +823,7 @@ that lacks the permission it is <code>403</code>.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 19:13:03 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 21:02:20 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/authentication.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

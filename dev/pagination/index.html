@@ -501,7 +501,7 @@
           <h1 id="pagination">Pagination<a class="headerlink" href="#pagination" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:38:59 UTC">December 1, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 21:02:20 UTC">December 1, 2026</span></span>
             <span>8 min read</span>
           </p>
           
@@ -583,7 +583,7 @@
 </ul>
 <p>The <code>pagination</code> settings group also takes <code>cursor_secret</code> and <code>cursor_ttl_seconds</code>; sizes resolve as described above, and <code>page_size</code>/<code>max_page_size</code> apply to <code>limit</code>. The measurements are in <code>benchmarks/README.md</code> (<code>cursorbench.py</code>).</p>
 <h2 id="limitoffset-pagination-capping-and-custom-envelopes">Limit/offset pagination, capping and custom envelopes<a class="headerlink" href="#limitoffset-pagination-capping-and-custom-envelopes" title="Permanent link">&para;</a></h2>
-<p>Use <code>LimitOffsetPagination</code> with <code>OffsetParams</code> and <code>OffsetPage[T]</code> when an endpoint takes <code>?limit=N&amp;offset=M</code>:</p>
+<p>Use <code>LimitOffsetPagination</code> with <code>OffsetParams</code> and <code>OffsetPage[T]</code> when an endpoint takes <code>?limit=N&amp;offset=M</code>. With response validation enabled, the return annotation must match the page type so the response and OpenAPI document describe the same fields.</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span>
@@ -649,7 +649,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:38:59 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 21:02:20 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/pagination.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

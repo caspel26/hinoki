@@ -170,6 +170,11 @@ The filters belong to the `list` action: `omit=("list",)` with `filters=` is ref
 
 Apply `@crud(...)` to a class whose only base is `API`. These methods change what the generated actions do; every other decorated method is a handwritten action:
 
+When `detail=` supplies a retrieve schema, its model and fields are checked at
+registration just like the `read=` schema. Relation ID fields also need a link
+scope, for example `detail=InvoiceDetail, links={"tags": all_rows(Tag)}`.
+A custom `to_schema` hook may supply fields that are not model columns.
+
 | Hook | Called for | Purpose |
 | --- | --- | --- |
 | `get_queryset(principal)` | every action | The base query: tenant or visibility filters. Builds a query, does no I/O |
