@@ -55,6 +55,7 @@ from hinoki.admin.forms import (
     render_field,
     to_datetime,
 )
+from hinoki.admin.linkfields import lock_unviewable
 from hinoki.admin.lists import apply_state, matching, pagination_for, table_head
 from hinoki.admin.modeladmin import OutOfScope
 from hinoki.admin.parts import Event
@@ -659,9 +660,21 @@ async def test_admin_form_helpers_cover_large_and_unregistered_relations() -> No
         models={}, templates=Templates(), timezone=datetime.UTC
     )
     absent_site = cast(Site, SimpleNamespace(admin=missing_admin, principal=object()))
-    assert (
-        await check_references(absent_site, [owner_field], {"owner_id": uuid4()}) == {}
+    unavailable, no_options = await option_lists(absent_site, [owner_field])
+    assert unavailable[0].shown_only and no_options == {}
+    assert await check_references(absent_site, unavailable, {"owner_id": None}) == {}
+    locked = lock_unviewable(absent_site, cast(Any, SimpleNamespace()), [owner_field])
+    assert locked[0].shown_only
+    assert collect(locked, {"owner_id": str(uuid4())}) == ({}, {})
+    original = uuid4()
+    title = FormField("title", "Title", "text", True, False, False, None, str)
+    values, errors = collect(
+        [*locked, title],
+        {"owner_id": "", "title": "Updated"},
+        {"owner_id": original, "title": "Existing"},
     )
+    assert values == {"title": "Updated"} and errors == {}
+    assert await check_references(absent_site, locked, values) == {}
 
 
 def test_admin_fieldsets_without_renderable_fields_are_skipped() -> None:
@@ -952,6 +965,31 @@ async def test_modeladmin_missing_scoped_rows_raise_not_found(
             await admin.save({"title": "updated"}, principal, row)
         with pytest.raises(Note.NotFound, match="Note not found"):
             await admin.remove(row, principal)
+
+
+@needs_database
+async def test_admin_write_with_hooks_keeps_the_queryset_scope(
+    site: tuple[Client, Database], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, database = site
+    observed: list[str] = []
+
+    def after_save(row: Secret) -> None:
+        observed.append(row.label)
+
+    monkeypatch.setattr(Secret, "after_save", after_save)
+    admin = SecretAdmin()
+    admin.model = Secret
+    principal = Caller(id="admin", user="admin")
+    await database.execute("INSERT INTO admin_secrets VALUES (1, 'original', false)")
+    with use_database(database):
+        row = await admin.queryset(principal).filter(id=1).aget()
+        await database.execute("UPDATE admin_secrets SET hidden = true WHERE id = 1")
+        with pytest.raises(Secret.NotFound):
+            await admin.save({"label": "updated"}, principal, row)
+        stored = await Secret.aget(id=1)
+    assert stored.hidden and stored.label == "original"
+    assert observed == []
 
 
 def test_unchanged_fields_are_never_rewritten_on_edit() -> None:
