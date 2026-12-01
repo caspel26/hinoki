@@ -484,6 +484,7 @@ class _CrudConfig:
     deprecated: bool | date = False
     item_name: str = "item_id"
     operation_ids: Mapping[str, str] = dataclasses.field(default_factory=dict)
+    stable_order: bool = True
     row_scope: RowScope[Any, Any] | None = None
     links: Mapping[str, Callable[[Any], QuerySet[Any]]] = dataclasses.field(
         default_factory=dict
@@ -739,6 +740,11 @@ class _CrudConfig:
         return any(self.access_for(a) is None for a in used if a not in self.omit)
 
     def check_filters(self) -> None:
+        if not self.stable_order and isinstance(self.pagination, CursorPagination):
+            raise RegistrationError(
+                f"{self.model.__name__}: stable_order=False cannot be used with "
+                "CursorPagination, which needs an order"
+            )
         if self.filters is None:
             return
         if "list" in self.omit:
@@ -945,7 +951,38 @@ async def narrowed(
         "filter_queryset", filters.apply(query), filters, principal
     )
     narrower = _scoped_query(self, narrower, principal, hook="filter_queryset")
-    return filters.arrange(narrower)
+    return filters.arrange(narrower, stable=self.resource.stable_order)
+
+
+async def paginate(self: CrudBase, query: QuerySet[Any], page: PageParams) -> Page[Any]:
+    """One page of ``query``; ``stable=False`` is passed only when asked for, so a
+    queryset that overrides ``apaginate`` keeps its signature."""
+    if self.resource.stable_order:
+        return await query.apaginate(page)
+    return await query.apaginate(page, stable=False)
+
+
+def check_crud_bases(cls: type, generated: Sequence[str]) -> None:
+    """A ``crud(...)`` class derives from ``API`` or from plain ``API`` subclasses
+    that hold shared helpers and routes: never a generated resource, and no base
+    may declare an action ``crud(...)`` generates."""
+    for base in cls.__bases__:
+        if not (isinstance(base, type) and issubclass(base, API)):
+            raise RegistrationError(
+                f"{cls.__name__}: a crud(...) class derives from API classes, "
+                f"not {base.__name__}"
+            )
+        if issubclass(base, CrudBase):
+            raise RegistrationError(
+                f"{cls.__name__}: base {base.__name__} is a crud(...) resource; "
+                "two generated resources cannot share a class"
+            )
+        clash = sorted(n for n in generated if n in dir(base))
+        if clash:
+            raise RegistrationError(
+                f"{cls.__name__}: base {base.__name__} declares {clash}, "
+                "which crud(...) generates; omit=... the action or rename it"
+            )
 
 
 async def list_rows(
@@ -963,7 +1000,7 @@ async def list_rows(
         hook="get_queryset",
     )
     query = await narrowed(self, base, filters, principal)
-    if not query.order:
+    if not query.order and self.resource.stable_order:
         query = query.order_by(self.resource.model.__primary_key__)
     query = await with_links(self, query, principal)
     envelope = (
@@ -984,7 +1021,7 @@ async def list_rows(
 async def python_list_rows(
     self: CrudBase, query: QuerySet[Any], page: PageParams
 ) -> Any:
-    result = await query.apaginate(page)
+    result = await paginate(self, query, page)
     items = await schema_items(self, result.items)
     envelope = (
         self.resource.pagination.envelope
@@ -1009,7 +1046,7 @@ async def list_offset_rows(
         hook="get_queryset",
     )
     query = await narrowed(self, base, filters, principal)
-    if not query.order:
+    if not query.order and self.resource.stable_order:
         query = query.order_by(self.resource.model.__primary_key__)
     query = await with_links(self, query, principal)
     envelope = (
@@ -1017,7 +1054,9 @@ async def list_offset_rows(
         if isinstance(self.resource.pagination, LimitOffsetPagination)
         else None
     )
-    result = await query.apaginate_offset(page, envelope=envelope)
+    result = await query.apaginate_offset(
+        page, envelope=envelope, stable=self.resource.stable_order
+    )
     items = await schema_items(self, result.items)
     return OffsetPage(list(items), result.limit, result.offset, result.total, envelope)
 
@@ -1036,7 +1075,7 @@ async def wire_list_rows(
         limit=page.page_size,
         offset=page.offset,
     ):
-        result = await query.apaginate(page)
+        result = await paginate(self, query, page)
         items = await schema_items(self, result.items)
         return Page(list(items), result.page, result.page_size, result.total)
     total = await query.acount()
@@ -1823,6 +1862,7 @@ class CrudDeclaration:
             if name not in config.omit and enabled(config, name)
         ]
         self.built: type[CrudBase] | None = None
+        self.bases: tuple[type[API], ...] = ()
 
     def api(self) -> type[CrudBase]:
         """The generated API class (built once), named after the module that
@@ -1837,10 +1877,7 @@ class CrudDeclaration:
                 f"{cls.__name__}: name= is for the function form; "
                 "the decorated class keeps its own name"
             )
-        if cls.__bases__ != (API,):
-            raise RegistrationError(
-                f"{cls.__name__}: a crud(...) class has exactly one base, API"
-            )
+        check_crud_bases(cls, self.generated)
         names = set(vars(cls))
         both = sorted(names & set(self.generated))
         if both:
@@ -1855,6 +1892,7 @@ class CrudDeclaration:
                 f"the hooks are {', '.join(HOOKS)}"
             )
         skip = {"__dict__", "__weakref__"}
+        self.bases = cast(tuple[type[API], ...], cls.__bases__)
         built = self.build(
             cls.__name__, {k: v for k, v in vars(cls).items() if k not in skip}
         )
@@ -1866,7 +1904,7 @@ class CrudDeclaration:
             type[CrudBase],
             types.new_class(
                 name,
-                (CrudBase,),
+                (CrudBase, *self.bases),
                 {"path": self.path, "resource": self.config},
                 lambda body: body.update(namespace),
             ),
@@ -1944,6 +1982,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     | None = None,
     item_name: str = "item_id",
     operation_ids: Mapping[str, str] | None = None,
+    stable_order: bool = True,
 ) -> CrudDeclaration:
     """Declare generated CRUD for ``model``.
 
@@ -1966,6 +2005,9 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     ``links={"tags": all_rows(Tag)}`` scopes the targets a many-to-many ids field
     (``tag_ids``) may link and show: a function of the caller's user that returns
     a ``QuerySet`` of the target. Every ids field needs an entry.
+    ``stable_order=False`` stops the list from appending the primary key to its
+    order, so an unordered query reaches the database unordered (``CursorPagination``
+    needs an order and refuses it); pages are then not stable under writes.
     """
     if isinstance(omit, str | bytes):
         raise RegistrationError(
@@ -2031,6 +2073,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         link_scopes=row_link_scopes,
         item_name=checked_item_name,
         operation_ids=checked_op_ids,
+        stable_order=stable_order,
     )
     return CrudDeclaration(config, path, declaring_module(), name or "")
 

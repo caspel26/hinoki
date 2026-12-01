@@ -420,10 +420,13 @@ class FilterSet:
             return query
         return query.derive(filters=(*query.filters, *self.conditions))
 
-    def arrange[M: Model](self, query: QuerySet[M]) -> QuerySet[M]:
+    def arrange[M: Model](
+        self, query: QuerySet[M], *, stable: bool = True
+    ) -> QuerySet[M]:
         """``query`` ordered as the client asked; its own order stays when the
         client did not ask. The primary key ends the order, so equal sort values
-        keep one position from page to page."""
+        keep one position from page to page (unless ``stable`` is false)."""
         if self.arranged is None:
             return query
-        return query.derive(order=tuple(self.arranged)).stably_ordered()
+        arranged = query.derive(order=tuple(self.arranged))
+        return arranged.stably_ordered() if stable else arranged

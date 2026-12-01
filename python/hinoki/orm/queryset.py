@@ -1107,7 +1107,11 @@ class QuerySet[M: Model]:
         return page
 
     async def apaginate(
-        self, params: PageParams | None = None, *, concurrent: bool = False
+        self,
+        params: PageParams | None = None,
+        *,
+        concurrent: bool = False,
+        stable: bool = True,
     ) -> Page[M]:
         """One page plus the total. The primary key is the final sort key so
         pages are stable.
@@ -1115,10 +1119,10 @@ class QuerySet[M: Model]:
         With ``concurrent=True``, the row and count queries run together on
         pools with capacity for at least two connections (outside an active
         transaction); SQLite, single-connection pools and active transactions
-        always run them sequentially.
+        always run them sequentially. ``stable=False`` leaves the order as it is.
         """
         resolved = PageParams(1, DEFAULT_PAGE_SIZE) if params is None else params
-        ordered = self.stably_ordered()
+        ordered = self.stably_ordered() if stable else self
         if not concurrent:
             total = await self.acount()
             window = ordered.limit(resolved.page_size).offset(resolved.offset)
@@ -1132,10 +1136,12 @@ class QuerySet[M: Model]:
         params: OffsetParams | None = None,
         *,
         envelope: Callable[[OffsetPage[Any]], object] | None = None,
+        stable: bool = True,
     ) -> OffsetPage[M]:
-        """One limit/offset slice plus the total, ordered stably by primary key."""
+        """One limit/offset slice plus the total, ordered stably by primary key
+        (unless ``stable`` is false)."""
         resolved = OffsetParams(DEFAULT_PAGE_SIZE, 0) if params is None else params
-        ordered = self.stably_ordered()
+        ordered = self.stably_ordered() if stable else self
         total = await self.acount()
         window = ordered.limit(resolved.limit).offset(resolved.offset)
         return OffsetPage(
