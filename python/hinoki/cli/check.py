@@ -8,6 +8,7 @@ network. Exit codes: 0 clean, 1 violations, 2 the check could not run.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import datetime
 import sys
 
@@ -17,6 +18,7 @@ from hinoki.cli.new import add_arguments as add_new_arguments
 from hinoki.cli.reportui import check_summary, check_text
 from hinoki.errors import RegistrationError
 from hinoki.mail import TemplateError
+from hinoki.orm.drift import unused_columns
 from hinoki.orm.links import check_resolved
 from hinoki.project import find_manifest_or_none, load_manifest
 from hinoki.rules import (
@@ -27,6 +29,7 @@ from hinoki.rules import (
     RuleSet,
     Status,
     failing,
+    project_models,
     qualified,
 )
 from hinoki.target import load_target
@@ -167,10 +170,10 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
         check_resolved()
         rules = build_rules(args.rules, app)
         project = Project(app, tuple(args.package or default_packages(args.target)))
+        project, rules = with_live(args, project, rules)
         phase = Phase(args.phase) if args.phase else None
         waivers = read_waivers(args.waivers or app.waiver_file)
         found = rules.run(project, phase, allow_effects=args.allow_effects)
-        found, drifted = with_live_drift(args, project, found)
         found = apply_waivers(found, waivers, today or utc_today())
     except (*USAGE_ERRORS, WaiverError, SystemExit) as exc:  # factories may exit
         print(f"error: {exc}", file=sys.stderr)
@@ -184,24 +187,32 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
             public_actions(app),
         )
     )
-    for extra in drifted:
+    for extra in unused_live_columns(project):
         print(f"note: live column {extra} is not used by the models", file=sys.stderr)
     if not rules.rules:
         print(NO_RULES_WARNING, file=sys.stderr)
     return 1 if failing(found) else 0
 
 
-def with_live_drift(
-    args: argparse.Namespace, project: Project, found: list[Diagnostic]
-) -> tuple[list[Diagnostic], list[str]]:
-    """``--live`` adds the models-vs-database drift diagnostics (HNK-DB-003)."""
+def with_live(
+    args: argparse.Namespace, project: Project, rules: RuleSet
+) -> tuple[Project, RuleSet]:
+    """``--live`` reads the live schema for ``HNK-DB-003`` and enables the rule
+    when the rule set does not list it; without it nothing is opened."""
     if not getattr(args, "live", False):
-        return found, []
+        return project, rules
     # Local import: livedrift needs the migration CLI, which imports this module.
-    from hinoki.cli.livedrift import live_drift  # noqa: PLC0415
+    from hinoki.cli.livedrift import read_live, with_live_rule  # noqa: PLC0415
 
-    drift, extras = live_drift(args, project.packages)
-    return [*found, *drift], extras
+    live = read_live(args, project)
+    return dataclasses.replace(project, live=live), with_live_rule(rules)
+
+
+def unused_live_columns(project: Project) -> list[str]:
+    """The live columns no model uses (empty without ``--live``)."""
+    if project.live is None:
+        return []
+    return unused_columns(project_models(project), project.live)
 
 
 def add_arguments(
