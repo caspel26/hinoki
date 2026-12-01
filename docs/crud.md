@@ -10,7 +10,7 @@ related:
 
 # Generate CRUD routes
 
-`crud(...)` generates model-backed routes: list and retrieve always, create, update and delete when you ask for them. Use it as a value in `routes.py` for plain CRUD, or apply it to an `API` class to add hooks and handwritten actions ([class-based APIs](class-endpoints.md)).
+`crud(...)` generates model-backed routes: list and retrieve always, create, update and delete when you ask for them. Use it as a value in `routes.py` for plain CRUD, or apply it to an `API` class to add hooks and handwritten actions ([class-based APIs](class-endpoints.md)). For public signatures and option details, see the [generated CRUD API reference](reference/crud.md).
 
 ```python
 # notes/apps/billing/routes.py

@@ -132,7 +132,12 @@ source .venv/bin/activate
 hinoki new notes --dir ..   # asks for database, server, agent files, MCP, skills, git, install and a first app
 cd ../notes
 hinoki dev                  # API docs at http://127.0.0.1:8000/docs
+curl http://127.0.0.1:8000/health
 ```
+
+The generated health endpoint responds with `{"status":"ok"}`. From a
+separate terminal, run the `curl` command after `hinoki dev` reports that it is
+listening.
 
 The [Quick start](docs/quick-start.md) walks through the prompts.
 
