@@ -4,9 +4,15 @@ import json
 
 import pytest
 
-from hinoki import API, Access, Hinoki, Public, RouteGroup, http
+from hinoki import API, Access, Hinoki, Public, RouteGroup, Schema, crud, http
 from hinoki.__main__ import main
+from hinoki.ai.mcpapp import expose_as_mcp
+from hinoki.errors import RegistrationError
 from hinoki.http.request import Request
+from hinoki.orm import Model, pk
+from hinoki.resources import CrudAccess
+from hinoki.rules import Actions, Project, RuleSet
+from hinoki.websocket import WebSocket, websocket
 from tests.harness import Pool
 from tests.providers import TokenAuth
 
@@ -118,3 +124,77 @@ def test_routes_json_carries_the_public_reason(
     assert rows["/info"]["access"] == "public"
     assert rows["/bare"]["public_reason"] is None
     assert rows["/secret"]["public_reason"] is None
+
+
+def test_websocket_resolves_public_reason() -> None:
+    @websocket("/ws", access=Public(REASON))
+    async def ws_handler(ws: WebSocket) -> None:
+        pass
+
+    app = Hinoki(include=[ws_handler])
+    (route,) = app.websockets
+    assert route.access is None
+    assert route.access_explicit is True
+    assert route.public_reason == REASON
+
+
+def test_crud_and_crud_access_resolve_public_reason_and_satisfy_rules() -> None:
+    class Item(Model, table="pa_item"):
+        id: int = pk()
+        name: str
+
+    class ItemOut(Schema):
+        id: int
+        name: str
+
+    class ItemIn(Schema):
+        id: int
+        name: str
+
+    open_crud = crud(
+        Item,
+        path="/open-items",
+        read=ItemOut,
+        create=ItemIn,
+        access=Public(REASON),
+    )
+    mixed_crud = crud(
+        Item,
+        path="/mixed-items",
+        read=ItemOut,
+        name="MixedItemCrud",
+        access=CrudAccess(default=editor, list=Public(REASON)),
+    )
+    app = Hinoki(include=[open_crud, mixed_crud])
+    by_path = {(r.method, r.path): r for r in app.routes}
+    assert by_path[("GET", "/open-items")].access is None
+    assert by_path[("GET", "/open-items")].public_reason == REASON
+    assert by_path[("POST", "/open-items")].access is None
+    assert by_path[("POST", "/open-items")].public_reason == REASON
+    assert by_path[("GET", "/mixed-items")].access is None
+    assert by_path[("GET", "/mixed-items")].public_reason == REASON
+    assert by_path[("GET", "/mixed-items/{item_id}")].access is editor
+    assert by_path[("GET", "/mixed-items/{item_id}")].public_reason is None
+
+    rules = RuleSet(Actions.require_access(), Actions.require_permissions())
+    assert rules.run(Project(app)) == []
+
+
+def test_route_group_refuses_public_with_registration_error() -> None:
+    with pytest.raises(RegistrationError, match="/bad-group"):
+        RouteGroup("/bad-group", access=Public(REASON))  # type: ignore[arg-type]
+
+
+def test_mcp_endpoint_refuses_public_with_registration_error() -> None:
+    @http.get("/tool", access=Public(REASON))
+    async def tool() -> dict[str, bool]:
+        return {"ok": True}
+
+    app = Hinoki(include=[tool])
+    with pytest.raises(RegistrationError, match="/my-mcp"):
+        expose_as_mcp(
+            app,
+            tools=["*.tool"],
+            access=Public(REASON),  # type: ignore[arg-type]
+            path="/my-mcp",
+        )
