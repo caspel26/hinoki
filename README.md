@@ -132,7 +132,12 @@ source .venv/bin/activate
 hinoki new notes --dir ..   # asks for database, server, agent files, MCP, skills, git, install and a first app
 cd ../notes
 hinoki dev                  # API docs at http://127.0.0.1:8000/docs
+curl http://127.0.0.1:8000/health
 ```
+
+The generated health endpoint responds with `{"status":"ok"}`. From a
+separate terminal, run the `curl` command after `hinoki dev` reports that it is
+listening.
 
 The [Quick start](docs/quick-start.md) walks through the prompts.
 
@@ -397,7 +402,7 @@ Kiso is part of the native extension and has no ASGI boundary: eligible routes s
 
 Pre-alpha, tested in CI on Linux with Python 3.12–3.14. The [status page](https://hinoki.caspel.dev/dev/status/) lists what is not available yet.
 
-The [benchmark report](docs/benchmarks.md) publishes retained measurements as evidence for the workloads tested — 9 stack setups (12 with the same-server Granian control) across 7 request types (`json-1k`, `json-10k`, `db`, `articles`, `article`, `auth-me`, `auth-articles`) backed by PostgreSQL 16.16 on one Linux host (`AMD EPYC-Milan Processor`, 16 logical CPUs, 61 GiB RAM, measured on 2026-11-28), with 8 workers (multi-process) and 1 worker (single-process), using `bombardier -c 100 -d 10s` after a 1,000-request warm-up at 10 connections and 2 server starts × 1 sample per scenario (median of 2 samples per cell). Every stack passed a response-oracle check and SQL statement-count verification before measurement; the results cover warm loopback data on that machine and are not a general ranking or production claim.
+The [benchmark report](docs/benchmarks.md) publishes retained measurements as evidence for the workloads tested — 9 stack setups (12 with the same-server Granian control) across 7 request types (`json-1k`, `json-10k`, `db`, `articles`, `article`, `auth-me`, `auth-articles`) backed by PostgreSQL 16.16 on one Linux host (`AMD EPYC-Milan Processor`, 16 logical CPUs, 61 GiB RAM, measured on 2026-11-29), with 8 workers (multi-process) and 1 worker (single-process), using `bombardier -c 100 -d 10s` after a 1,000-request warm-up at 10 connections and 2 server starts × 1 sample per scenario (median of 2 samples per cell). Every stack passed a response-oracle check and SQL statement-count verification before measurement; the results cover warm loopback data on that machine and are not a general ranking or production claim.
 
 <p align="center">
   <a href="https://hinoki.caspel.dev/dev/guides/">Guides</a> ·

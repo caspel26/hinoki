@@ -4,6 +4,9 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **Quickstart and CRUD navigation**: show the first `/health` request and expected response in the README quickstart, and link the CRUD guide directly to its API reference.
+> `README.md`, `docs/crud.md`
+
 - **Admin theme polish & accessibility**: Raised `line-strong` contrast to WCAG 1.4.11 (≥ 3:1) across `studio`, `console`, and `paper`, added `--hn-check` for high-contrast checkboxes on `bento` light, fixed `console` sticky table headers and drawer offset, refined `paper` editorial typography/measure and `bento` mobile rail/dark borders, and added drawer `Escape`/focus handling, `⌘K` macOS shortcut detection, `prefers-reduced-motion` guards, and optional `--hn-font-data`/`--hn-drawer-shadow`/`--hn-login-shadow`/`--hn-topbar-h` tokens.
 
 ---
@@ -319,6 +322,10 @@ class Posts(API):
     @http.get("/", access=None)  # public on purpose
     async def listing(self) -> list[PostOut]: ...
 ```
+
+#### 📦 Wheel and sdist smoke tests
+
+- The release workflow installs the built wheel in clean Python 3.12, 3.13 and 3.14 environments and builds and installs the source distribution outside the checkout; the smoke script exercises a JSON body round trip. The lockfile moves `curve25519-dalek` to 5.1.0.
 
 #### ⚡ Fewer allocations per native-lane response, and a one-pass response check
 > `crates/kiso/src/headers.rs`, `crates/bindings/src/server/core.rs`, `crates/bindings/src/server/routes.rs`, `crates/bindings/src/server/prepared.rs`, `crates/bindings/src/request/pyapi.rs`, `crates/bindings/src/request/json.rs`, `python/hinoki/runtime/pipeline.py`, `python/hinoki/runtime/nativelane.py`
