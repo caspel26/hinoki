@@ -1,0 +1,294 @@
+"""Tests for ``hinoki.outbound`` (HTTP/1.1, redirects, retries, fakes, sync twins)."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, ClassVar
+
+import pytest
+
+from hinoki import Hinoki, Schema, http
+from hinoki.outbound import (
+    Client,
+    ClientModule,
+    FakeReply,
+    OutboundRedirectError,
+    OutboundStatusError,
+    OutboundTimeoutError,
+    OutboundTooLargeError,
+    Retry,
+    Timeouts,
+)
+from hinoki.testing import ASGIClient
+
+
+class ItemPayload(Schema):
+    name: str
+    count: int
+
+
+class _StubServer:
+    def __init__(self, handler_cls: type[BaseHTTPRequestHandler]) -> None:
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+        self.port = self.httpd.server_address[1]
+        self.base_url = f"http://127.0.0.1:{self.port}"
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+class _SecondaryHandler(BaseHTTPRequestHandler):
+    state: ClassVar[dict[str, Any]] = {}
+
+    def do_GET(self) -> None:
+        self.state["cross_headers"] = {k.lower(): v for k, v in self.headers.items()}
+        payload = json.dumps({"origin": "secondary", "path": self.path}).encode()
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, format: str, *args: object) -> None:
+        return None
+
+
+class _PrimaryHandler(BaseHTTPRequestHandler):
+    state: ClassVar[dict[str, Any]] = {}
+    secondary_url: ClassVar[str] = ""
+
+    def _send_json(
+        self, status: int, obj: object, extra: dict[str, str] | None = None
+    ) -> None:
+        payload = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(payload)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def _send_redirect(self, location: str) -> None:
+        self.send_response(302)
+        self.send_header("location", location)
+        self.send_header("content-length", "0")
+        self.end_headers()
+
+    def _handle_flaky(self) -> None:
+        self.state["flaky_calls"] += 1
+        if self.state["flaky_calls"] < 2:
+            self._send_json(503, {"err": "busy"})
+        else:
+            self._send_json(200, {"ok": True, "attempt": self.state["flaky_calls"]})
+
+    def _handle_big(self) -> None:
+        body = b"x" * 2048
+        self.send_response(200)
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        path = self.path.split("?", 1)[0]
+        static: dict[str, tuple[int, object]] = {
+            "/echo": (200, {"method": "GET", "path": self.path}),
+            "/item": (200, {"name": "bolt", "count": 4}),
+            "/fail": (404, {"error": "missing"}),
+        }
+        if path in static:
+            status, payload = static[path]
+            self._send_json(status, payload)
+        elif path == "/flaky":
+            self._handle_flaky()
+        elif path == "/slow":
+            time.sleep(0.25)
+            self._send_json(200, {"slow": True})
+        elif path == "/big":
+            self._handle_big()
+        elif path == "/redirect-cross":
+            self._send_redirect(f"{self.secondary_url}/landed")
+        elif path == "/redirect-loop":
+            self._send_redirect("/redirect-loop")
+        else:
+            self._send_json(200, {"ok": True})
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("content-length", "0"))
+        raw = self.rfile.read(length) if length else b""
+        if self.path == "/flaky-post":
+            self.state["post_calls"] += 1
+            self._send_json(503, {"err": "no-retry"})
+        elif self.path == "/redirect-302":
+            self._send_redirect("/echo")
+        else:
+            self._send_json(201, {"method": "POST", "body": json.loads(raw.decode())})
+
+    def do_PUT(self) -> None:
+        self._send_json(200, {"method": "PUT"})
+
+    def do_PATCH(self) -> None:
+        self._send_json(200, {"method": "PATCH"})
+
+    def do_DELETE(self) -> None:
+        self._send_json(204, {})
+
+    def log_message(self, format: str, *args: object) -> None:
+        return None
+
+
+@pytest.fixture
+def http_servers() -> Iterator[tuple[str, str, dict[str, Any]]]:
+    state: dict[str, Any] = {
+        "flaky_calls": 0,
+        "post_calls": 0,
+        "cross_headers": {},
+    }
+
+    class Secondary(_SecondaryHandler):
+        pass
+
+    Secondary.state = state
+    secondary = _StubServer(Secondary)
+
+    class Primary(_PrimaryHandler):
+        pass
+
+    Primary.state = state
+    Primary.secondary_url = secondary.base_url
+    primary = _StubServer(Primary)
+    try:
+        yield primary.base_url, secondary.base_url, state
+    finally:
+        primary.close()
+        secondary.close()
+
+
+async def test_outbound_http_methods_schema_and_errors(
+    http_servers: tuple[str, str, dict[str, Any]],
+) -> None:
+    base_url, _, _ = http_servers
+    async with Client(base_url=base_url) as client:
+        res = await client.aget("/echo", params={"q": "hi", "n": 2})
+        assert res.status == 200
+        assert res.json() == {"method": "GET", "path": "/echo?q=hi&n=2"}
+
+        item = (await client.aget("/item")).schema(ItemPayload)
+        assert item == ItemPayload(name="bolt", count=4)
+
+        created = await client.apost("/items", json=ItemPayload(name="nut", count=9))
+        assert created.status == 201
+        assert created.json() == {"method": "POST", "body": {"name": "nut", "count": 9}}
+
+        assert (await client.aput("/items")).status == 200
+        assert (await client.apatch("/items")).status == 200
+        assert (await client.adelete("/items")).status == 204
+
+        err_resp = await client.aget("/fail", params={"secret": "tok"})
+        assert err_resp.status == 404
+        assert "tok" not in repr(err_resp)
+        with pytest.raises(OutboundStatusError) as exc_info:
+            err_resp.raise_for_status()
+        assert "tok" not in str(exc_info.value)
+
+
+async def test_outbound_retries_timeouts_and_size_limit(
+    http_servers: tuple[str, str, dict[str, Any]],
+) -> None:
+    base_url, _, state = http_servers
+    async with Client(
+        base_url=base_url,
+        retry=Retry(attempts=3),
+        timeouts=Timeouts(connect=1.0, read=0.08, total=2.0),
+        max_response_bytes=512,
+    ) as client:
+        ok = await client.aget("/flaky")
+        assert ok.status == 200
+        assert state["flaky_calls"] == 2
+
+        # POST is not retried by default
+        post_res = await client.apost("/flaky-post")
+        assert post_res.status == 503
+        assert state["post_calls"] == 1
+
+        with pytest.raises(OutboundTimeoutError):
+            await client.aget("/slow", retry=Retry(attempts=1))
+
+        with pytest.raises(OutboundTooLargeError):
+            await client.aget("/big")
+
+
+async def test_outbound_redirects_and_cross_origin_header_stripping(
+    http_servers: tuple[str, str, dict[str, Any]],
+) -> None:
+    base_url, _, state = http_servers
+    async with Client(base_url=base_url, follow_redirects=False) as no_follow:
+        r302 = await no_follow.aget("/redirect-cross")
+        assert r302.status == 302
+
+    async with Client(
+        base_url=base_url,
+        follow_redirects=True,
+        max_redirects=2,
+        headers={"Authorization": "Bearer top-secret", "X-Trace": "keep"},
+    ) as follow:
+        r_cross = await follow.aget("/redirect-cross")
+        assert r_cross.status == 200
+        assert r_cross.json()["origin"] == "secondary"
+        assert "authorization" not in state["cross_headers"]
+        assert state["cross_headers"].get("x-trace") == "keep"
+
+        r_post = await follow.apost("/redirect-302", json={"a": 1})
+        assert r_post.status == 200
+        assert r_post.json() == {"method": "GET", "path": "/echo"}
+
+        with pytest.raises(OutboundRedirectError):
+            await follow.aget("/redirect-loop")
+
+
+async def test_client_module_fake_routes_asgi_and_sync_handler() -> None:
+    @http.get("/downstream")
+    async def downstream() -> dict[str, str]:
+        return {"service": "ok"}
+
+    downstream_app = Hinoki(include=[downstream])
+
+    fake_mod = ClientModule.fake(
+        routes={
+            ("GET", "/static"): FakeReply(json={"hello": "world"}),
+            ("POST", "/echo"): lambda call: FakeReply(
+                status=201, json={"seen_auth": call.headers.get("authorization")}
+            ),
+        },
+        app=downstream_app,
+    )
+
+    @http.post("/proxy-sync")
+    def proxy_sync(client: Client) -> dict[str, Any]:
+        a = client.get("/static").json()
+        b = client.post(
+            "/echo?token=secret",
+            headers={"Authorization": "Bearer secret-key"},
+        ).json()
+        c = client.get("/downstream").json()
+        return {"a": a, "b": b, "c": c}
+
+    app = Hinoki(include=[proxy_sync], modules=[fake_mod])
+    async with ASGIClient(app) as asgi:
+        reply = await asgi.post("/proxy-sync")
+    assert reply.status == 200
+    assert reply.body == {
+        "a": {"hello": "world"},
+        "b": {"seen_auth": "[REDACTED]"},
+        "c": {"service": "ok"},
+    }
+    assert len(fake_mod.calls) == 3
+    assert "secret" not in fake_mod.calls[1].url
+    assert "secret-key" not in repr(fake_mod.calls[1])
