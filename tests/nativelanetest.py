@@ -881,7 +881,7 @@ class FakeRequest:
 
 class FakePipeline:
     def __init__(self) -> None:
-        self.bindings = {1: SimpleNamespace()}
+        self.bindings = {1: SimpleNamespace(route=SimpleNamespace(method="GET"))}
         self.app = SimpleNamespace(runtime=SimpleNamespace(request_timeout=None))
         self.failure: Response | Exception | None = None
         self.gate: asyncio.Event | None = None
