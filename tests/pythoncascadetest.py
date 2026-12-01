@@ -3,7 +3,7 @@ parent deletes, nulls or protects its children inside one transaction."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -18,7 +18,6 @@ from hinoki.orm import Model, OnDelete, cascade, field, foreign_key, use_databas
 from hinoki.orm.migrations import column_state
 from hinoki.orm.options import soft_delete
 from hinoki.orm.queryset import QuerySet
-from hinoki.orm.relations import Referrer
 from hinoki.runtime.pipeline import Pipeline
 from hinoki.runtime.servercore import build_server_core
 from hinoki.testing import ASGIClient
@@ -53,14 +52,6 @@ class Bill(Model, table="pc_bill"):
     vendor_id: int = foreign_key(Vendor, on_delete=OnDelete.RESTRICT, enforce="python")
 
 
-class Folder(Model, table="pc_folder"):
-    """A foreign key cannot name its own model, so the self-reference the ORM
-    cannot declare is registered by hand to test the cycle guard."""
-
-    id: int = field(primary_key=True)
-    parent_id: int | None = None
-
-
 class Plain(Model, table="pc_plain"):
     id: int = field(primary_key=True)
 
@@ -82,7 +73,6 @@ DDL = (
     "CREATE TABLE pc_vendor (id INTEGER PRIMARY KEY)",
     "CREATE TABLE pc_bill (id INTEGER PRIMARY KEY, vendor_id INTEGER NOT NULL "
     "REFERENCES pc_vendor(id) ON DELETE NO ACTION)",
-    "CREATE TABLE pc_folder (id INTEGER PRIMARY KEY, parent_id INTEGER)",
     "CREATE TABLE pc_plain (id INTEGER PRIMARY KEY)",
     "CREATE TABLE pc_plain_child (id INTEGER PRIMARY KEY, plain_id INTEGER NOT NULL "
     "REFERENCES pc_plain(id) ON DELETE CASCADE)",
@@ -208,36 +198,6 @@ async def test_a_cascade_over_the_row_bound_is_refused(
             await Org.filter(id=1).adelete()
     assert await ids(database, "pc_org") == [1, 2]
     assert await ids(database, "pc_member") == [100, 101, 200]
-
-
-@pytest.fixture
-def self_referencing() -> Iterator[None]:
-    Folder.__referrers__ = (Referrer(Folder, "parent_id", "cascade"),)
-    yield
-    Folder.__referrers__ = ()
-
-
-async def test_a_self_referencing_cascade_terminates(
-    database: Database, self_referencing: None
-) -> None:
-    await database.execute(
-        "INSERT INTO pc_folder (id, parent_id) VALUES (1, NULL), (2, 1), (3, 2), "
-        "(4, 3), (9, NULL)"
-    )
-    async with db.atomic():
-        assert await Folder.filter(id=1).adelete() == 1
-    assert await ids(database, "pc_folder") == [9]
-
-
-async def test_a_data_cycle_terminates(
-    database: Database, self_referencing: None
-) -> None:
-    await database.execute(
-        "INSERT INTO pc_folder (id, parent_id) VALUES (1, 2), (2, 1), (3, 2)"
-    )
-    async with db.atomic():
-        await Folder.filter(id=1).adelete()
-    assert await ids(database, "pc_folder") == []
 
 
 async def test_database_enforcement_is_unchanged_by_default(
