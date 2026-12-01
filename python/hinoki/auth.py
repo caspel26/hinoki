@@ -245,12 +245,14 @@ def _attribute_values(auth: object) -> list[object]:
 
 
 def _composed(auth: object) -> list[BaseAuth[object]]:
-    """The providers ``auth`` holds directly, as attributes or in sequences."""
+    """The providers held directly as attributes, sequence items or mapping values."""
     values = _attribute_values(auth)
     found: list[BaseAuth[object]] = []
     for value in values:
         if isinstance(value, BaseAuth):
             found.append(value)
+        elif isinstance(value, Mapping):
+            found.extend(item for item in value.values() if isinstance(item, BaseAuth))
         elif isinstance(value, list | tuple | set | frozenset):
             found.extend(item for item in value if isinstance(item, BaseAuth))
     return found

@@ -125,7 +125,7 @@ def test_worker_constructor_owns_adapter_limits_queues_and_state(
     adapter = SimpleNamespace(pipeline=pipeline)
     app = SimpleNamespace(asgi=lambda: adapter)
     monkeypatch.setattr(
-        "hinoki.runtime.kiso.build_server_core", lambda _pipeline: "core"
+        "hinoki.runtime.kiso.build_server_core", lambda _pipeline, **_kwargs: "core"
     )
     worker: Any = kiso.KisoWorker(
         cast(Any, app),
@@ -772,7 +772,8 @@ def test_module_entrypoint_exits_with_main_result(
 ) -> None:
     monkeypatch.setattr("hinoki.core.configure_runtime", lambda _threads: None)
     monkeypatch.setattr(
-        "hinoki.runtime.servercore.build_server_core", lambda _pipeline: object()
+        "hinoki.runtime.servercore.build_server_core",
+        lambda _pipeline, **_kwargs: object(),
     )
     app = SimpleNamespace(
         asgi=lambda: SimpleNamespace(

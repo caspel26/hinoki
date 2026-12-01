@@ -124,7 +124,7 @@ def format_error(event: ErrorEvent) -> Response | None:
 app = Hinoki(error_formatter=format_error)
 ```
 
-* Return `None` to keep Hinoki's default JSON response for that event. If the formatter raises, the exception is logged and the default response is sent.
+* Return `None` to keep Hinoki's default JSON response for that event. If the formatter raises or returns an invalid response, Hinoki logs a generic warning and sends the default response. Returned responses are validated again, including their status, body and headers. A formatted `405` retains the router's `Allow` header unless the formatter supplies one.
 * `ErrorEvent` carries `method`, `path`, `route`, `query` and `allowed_methods`:
   * `method`: HTTP method (e.g. `"GET"`), or `""` for startup/transport-level early answers without a request context.
   * `path`: raw requested path (e.g. `"/items/42"`).
@@ -132,7 +132,7 @@ app = Hinoki(error_formatter=format_error)
   * `query`: raw query string without a leading `?`. Because query strings may carry user-supplied values, Hinoki never emits `query` automatically in default error responses or logs.
   * `allowed_methods`: tuple of allowed HTTP methods on `405` responses (from the router's `Allow` header), or `()` otherwise.
 * On Kiso, when `error_formatter` is set, unmatched `404` and `405` answers are routed through the formatter just like Granian/ASGI so `method`, `path`, `route=None`, `query`, `allowed_methods` and `headers` match across both servers. Other early framework answers (`400`, `401`/`403` for `ClaimsJWTAuth`, `414`, `431`, `503`) are pre-rendered at startup through `error_formatter` with a placeholder `request_id`. Transport-level framing errors before an application context exists (malformed HTTP/1.1 request lines or headers) still close with a bare `400`.
-* A formatter registered during `on_startup` is active before the worker starts serving. A matched request that fails inside the pipeline carries its method, decoded path, route template and raw query to the formatter, including for a request execution timeout (`504`).
+* A formatter registered or configured during `on_startup` is rendered after startup and is active before the worker starts serving. A matched request that fails inside the pipeline carries its method, decoded path, route template and raw query to the formatter, including for a request execution timeout (`504`).
 * Generated `crud(...)` write/validation errors fall back to the Python lane when `error_formatter` is set so every `400`/`403`/`422` uses your formatter; `2xx` native handlers stay on Kiso's native lane.
 
 ## Validation and binding errors

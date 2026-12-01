@@ -113,7 +113,7 @@ The `pagination` settings group also takes `cursor_secret` and `cursor_ttl_secon
 
 ## Limit/offset pagination, capping and custom envelopes
 
-Use `LimitOffsetPagination` with `OffsetParams` and `OffsetPage[T]` when an endpoint takes `?limit=N&offset=M`:
+Use `LimitOffsetPagination` with `OffsetParams` and `OffsetPage[T]` when an endpoint takes `?limit=N&offset=M`. With response validation enabled, the return annotation must match the page type so the response and OpenAPI document describe the same fields.
 
 ```python
 from typing import Any
