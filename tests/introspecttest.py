@@ -1,0 +1,311 @@
+"""``hinoki db introspect``: live schema to state to model source."""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import sqlite3
+import sys
+from collections.abc import AsyncIterator
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+from hinoki.__main__ import main
+from hinoki.cli.db import introspect
+from hinoki.errors import MigrationError
+from hinoki.orm import Model
+from hinoki.orm.introspect import (
+    RawColumn,
+    RawForeignKey,
+    RawIndex,
+    RawSchema,
+    RawTable,
+    build_live,
+    column_type,
+)
+from hinoki.orm.migrations import state_of
+from hinoki.orm.modelsource import render_models
+
+SQLITE_DDL = """
+CREATE TABLE orgs (
+    id char(36) PRIMARY KEY,
+    name varchar(50) NOT NULL UNIQUE,
+    created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE members (
+    id integer PRIMARY KEY,
+    org_id char(36) NOT NULL REFERENCES orgs (id)
+        DEFERRABLE INITIALLY DEFERRED,
+    boss_id integer REFERENCES members (id) ON DELETE SET NULL,
+    email varchar(50),
+    note text NOT NULL,
+    score real,
+    active boolean NOT NULL,
+    meta json,
+    blob_data blob,
+    born date,
+    UNIQUE (org_id, email)
+);
+CREATE INDEX members_email ON members (email);
+CREATE INDEX members_org_note ON members (org_id, note);
+CREATE TABLE team_links (
+    member_id integer NOT NULL REFERENCES members (id) ON DELETE CASCADE,
+    team_id integer NOT NULL,
+    PRIMARY KEY (member_id, team_id)
+);
+CREATE TABLE no_key (value text);
+CREATE VIEW member_names AS SELECT note FROM members;
+"""
+# SQLite has no UUID type; "uuid" is accepted as a declared type name.
+SQLITE_DDL = SQLITE_DDL.replace("char(36)", "uuid")
+LOAD = 0
+
+
+def make_database(tmp_path: Path, ddl: str = SQLITE_DDL) -> str:
+    path = tmp_path / "live.sqlite3"
+    connection = sqlite3.connect(path)
+    connection.executescript(ddl)
+    connection.commit()
+    connection.close()
+    return f"sqlite://{path}"
+
+
+def load_source(source: str, tmp_path: Path) -> ModuleType:
+    global LOAD  # noqa: PLW0603 - unique module names across tests
+    LOAD += 1
+    name = f"generated_models_{LOAD}"
+    path = tmp_path / f"{name}.py"
+    path.write_text(source)
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def generated_models(module: ModuleType) -> list[type[Model]]:
+    return [
+        value
+        for value in vars(module).values()
+        if isinstance(value, type)
+        and issubclass(value, Model)
+        and value is not Model
+        and value.__module__ == module.__name__
+    ]
+
+
+async def test_sqlite_round_trip_matches_the_live_state(tmp_path: Path) -> None:
+    url = make_database(tmp_path)
+    live = await introspect(url, None, "public")
+    source = render_models(live, "test")
+    models = generated_models(load_source(source, tmp_path))
+    assert {m.__table__ for m in models} == {"orgs", "members"}
+    assert state_of(models) == live.state
+    table = live.state["tables"]["members"]
+    assert table["columns"]["org_id"]["references"] == {
+        "table": "orgs",
+        "column": "id",
+        "on_delete": "no_action",
+    }
+    assert table["columns"]["boss_id"]["references"] is None
+    assert table["columns"]["email"] == {
+        "type": "varchar(50)",
+        "nullable": True,
+        "primary_key": False,
+        "unique": False,
+        "references": None,
+    }
+    assert table["unique"] == [["org_id", "email"]]
+    assert table["indexes"] == [["email"], ["org_id", "note"]]
+    assert live.defaults == {"orgs": {"created_at": "CURRENT_TIMESTAMP"}}
+
+
+async def test_the_source_reports_what_it_could_not_model(tmp_path: Path) -> None:
+    live = await introspect(make_database(tmp_path), None, "public")
+    source = render_models(live)
+    assert "# db default: CURRENT_TIMESTAMP" in source
+    assert "# TODO: born (date) cannot be a field; omitted" in source
+    assert "# skipped: member_names: view" in source
+    assert "# skipped: no_key: no primary key" in source
+    assert "# skipped: team_links: composite primary key" in source
+    assert "boss_id" in source
+    assert "boss_id -> members skipped (a model cannot reference itself)" in source
+
+
+async def test_output_is_deterministic_and_read_only(tmp_path: Path) -> None:
+    url = make_database(tmp_path)
+    path = Path(url.removeprefix("sqlite://"))
+    before = path.read_bytes()
+    first = render_models(await introspect(url, None, "public"))
+    second = render_models(await introspect(url, None, "public"))
+    assert first == second
+    assert path.read_bytes() == before
+    connection = sqlite3.connect(path)
+    names = {r[0] for r in connection.execute("SELECT name FROM sqlite_master")}
+    connection.close()
+    assert "hinoki_migrations" not in names
+
+
+async def test_a_missing_sqlite_file_is_not_created(tmp_path: Path) -> None:
+    url = f"sqlite://{tmp_path}/absent.sqlite3"
+    with pytest.raises(MigrationError, match="not found"):
+        await introspect(url, None, "public")
+    assert not (tmp_path / "absent.sqlite3").exists()
+
+
+async def test_tables_filter_and_unknown_table(tmp_path: Path) -> None:
+    url = make_database(tmp_path)
+    live = await introspect(url, {"orgs"}, "public")
+    assert list(live.state["tables"]) == ["orgs"]
+    with pytest.raises(MigrationError, match="no such table: nope"):
+        await introspect(url, {"nope"}, "public")
+
+
+def test_the_command_prints_models_and_writes_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    url = make_database(tmp_path)
+    assert main(["db", "introspect", "--database", url]) == 0
+    out = capsys.readouterr()
+    assert '@db.table("orgs")' in out.out
+    assert "skipped no_key: no primary key" in out.err
+    target = tmp_path / "models.py"
+    assert main(["db", "introspect", "--database", url, "--output", str(target)]) == 0
+    assert target.read_text() == out.out
+    assert main(["db", "introspect", "--database", f"sqlite://{tmp_path}/no.db"]) == 2
+
+
+def fake_schema() -> RawSchema:
+    schema = RawSchema("postgres")
+    schema.tables["accounts"] = RawTable(
+        "accounts",
+        [
+            RawColumn("id", "uuid", False),
+            RawColumn("code", "character varying", False, 12),
+            RawColumn("balance", "numeric", False, None, "0"),
+            RawColumn("shape", "point", True),
+            RawColumn("class", "text", True),
+        ],
+        ("id",),
+        [RawIndex(("code",), True), RawIndex(("balance",), False)],
+    )
+    schema.tables["entries"] = RawTable(
+        "entries",
+        [
+            RawColumn("id", "bigint", False),
+            RawColumn("account_id", "uuid", True),
+            RawColumn("other_id", "uuid", True),
+            RawColumn("at", "timestamp with time zone", False),
+        ],
+        ("id",),
+        [],
+        [
+            RawForeignKey(("account_id",), "accounts", ("id",), "set_null"),
+            RawForeignKey(("other_id",), "accounts", ("id",), "set_default"),
+        ],
+    )
+    return schema
+
+
+def test_build_live_from_a_fake_introspection_result() -> None:
+    live = build_live(fake_schema())
+    accounts = live.state["tables"]["accounts"]
+    assert accounts["columns"]["code"]["type"] == "varchar(12)"
+    assert accounts["columns"]["code"]["unique"] is True
+    assert accounts["indexes"] == [["balance"]]
+    assert "shape" not in accounts["columns"]
+    assert live.unsupported["accounts"]["shape"] == "point"
+    assert live.defaults == {"accounts": {"balance": "0"}}
+    entries = live.state["tables"]["entries"]
+    assert entries["columns"]["account_id"]["references"]["on_delete"] == "set_null"
+    assert entries["columns"]["other_id"]["references"] is None
+    assert "unsupported rule ON DELETE set_default" in "".join(live.notes["entries"])
+
+
+def test_fake_result_renders_importable_models(tmp_path: Path) -> None:
+    live = build_live(fake_schema())
+    source = render_models(live)
+    # "class" is a keyword: omitted with a note, never emitted as a field.
+    assert "# TODO: class (text, not a usable field name)" in source
+    assert "account_id: UUID | None = foreign_key(" in source
+    assert "Account, on_delete=OnDelete.SET_NULL)" in source
+    assert source.index("class Account(") < source.index("class Entry(")
+    models = generated_models(load_source(source, tmp_path))
+    assert state_of(models) == live.state
+
+
+def test_unreferenced_or_cyclic_tables_still_render(tmp_path: Path) -> None:
+    schema = RawSchema("postgres")
+    for name, other in (("a_items", "b_items"), ("b_items", "a_items")):
+        schema.tables[name] = RawTable(
+            name,
+            [RawColumn("id", "bigint", False), RawColumn("peer_id", "bigint", True)],
+            ("id",),
+            [],
+            [RawForeignKey(("peer_id",), other, ("id",), "no_action")],
+        )
+    live = build_live(schema)
+    source = render_models(live)
+    assert "# TODO: references" in source
+    load_source(source, tmp_path)
+
+
+def test_column_types() -> None:
+    assert column_type(RawColumn("c", "VARCHAR(50)", True)) == "varchar(50)"
+    assert column_type(RawColumn("c", "character varying", True)) == "text"
+    assert column_type(RawColumn("c", "integer", True)) == "bigint"
+    assert column_type(RawColumn("c", "DOUBLE PRECISION", True)) == "double precision"
+    assert column_type(RawColumn("c", "geometry", True)) is None
+
+
+POSTGRES_URL = os.environ.get("HINOKI_TEST_DATABASE_URL")
+
+
+@pytest.fixture
+async def postgres() -> AsyncIterator[str]:
+    from hinoki.db import Database  # noqa: PLC0415
+
+    assert POSTGRES_URL is not None
+    database = await Database.connect(POSTGRES_URL)
+    ddl = [
+        "DROP SCHEMA IF EXISTS introspect_t CASCADE",
+        "CREATE SCHEMA introspect_t",
+        "CREATE TABLE introspect_t.orgs (id uuid PRIMARY KEY, "
+        "name varchar(50) NOT NULL UNIQUE, "
+        "created_at timestamptz NOT NULL DEFAULT now())",
+        "CREATE TABLE introspect_t.members (id bigint PRIMARY KEY, "
+        "org_id uuid NOT NULL REFERENCES introspect_t.orgs (id) "
+        "DEFERRABLE INITIALLY DEFERRED, "
+        "boss_id bigint REFERENCES introspect_t.members (id) ON DELETE SET NULL, "
+        "email varchar(50), note text NOT NULL, amount numeric(10, 2), "
+        "meta jsonb, UNIQUE (org_id, email))",
+        "CREATE INDEX members_org_note ON introspect_t.members (org_id, note)",
+        "CREATE INDEX members_lower_email ON introspect_t.members (lower(email))",
+        "CREATE VIEW introspect_t.v AS SELECT id FROM introspect_t.members",
+    ]
+    try:
+        for statement in ddl:
+            await database.execute(statement)
+        yield POSTGRES_URL
+    finally:
+        await database.execute("DROP SCHEMA IF EXISTS introspect_t CASCADE")
+        database.close()
+
+
+@pytest.mark.skipif(POSTGRES_URL is None, reason="HINOKI_TEST_DATABASE_URL is not set")
+async def test_postgres_round_trip(postgres: str, tmp_path: Path) -> None:
+    live = await introspect(postgres, None, "introspect_t")
+    members = live.state["tables"]["members"]
+    assert members["columns"]["org_id"]["references"]["on_delete"] == "no_action"
+    assert members["columns"]["boss_id"]["references"] is None  # self-reference
+    assert members["unique"] == [["org_id", "email"]]
+    assert members["indexes"] == [["org_id", "note"]]
+    assert "expression index" in "".join(live.notes["members"])
+    assert live.defaults == {"orgs": {"created_at": "now()"}}
+    assert "v: view" in live.skipped
+    models = generated_models(load_source(render_models(live), tmp_path))
+    assert state_of(models) == live.state
