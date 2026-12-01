@@ -9,11 +9,14 @@ import pytest
 
 from hinoki import Access, Caller, Hinoki, Schema, http
 from hinoki.auth import BearerAuth
+from hinoki.cache import Cache, DatabaseCache, MemoryCache
 from hinoki.context import request_id
 from hinoki.db import Database, DatabaseModule
 from hinoki.http import Request
 from hinoki.orm import Model, field, use_database
+from hinoki.ratelimit import RateLimit
 from hinoki.runtime.config import RuntimeConfig
+from hinoki.storage import FileStorage, LocalFileStorage, MemoryFileStorage
 from hinoki.testing import ASGIClient, SyncClient
 
 URL = os.environ.get("HINOKI_TEST_DATABASE_URL")
@@ -180,3 +183,24 @@ def test_sync_client_refuses_misuse_instead_of_hanging() -> None:
     client.__exit__(None, None, None)  # a second exit is a no-op
     with pytest.raises(RuntimeError, match="once"):
         client.__enter__()
+
+
+PAIRS = {
+    Cache: ("get", "set", "delete", "get_bytes", "set_bytes"),
+    MemoryCache: ("get", "set", "delete", "get_bytes", "set_bytes"),
+    DatabaseCache: ("get", "set", "delete", "get_bytes", "set_bytes"),
+    FileStorage: ("save", "read", "exists", "delete"),
+    MemoryFileStorage: ("save", "read", "exists", "delete"),
+    LocalFileStorage: ("save", "read", "exists", "delete"),
+    RateLimit: ("decide", "check"),
+}
+
+
+@pytest.mark.parametrize(("cls", "names"), PAIRS.items())
+def test_the_a_prefix_is_the_awaitable_and_the_bare_name_blocks(
+    cls: type, names: tuple[str, ...]
+) -> None:
+    for name in names:
+        assert asyncio.iscoroutinefunction(getattr(cls, f"a{name}"))
+        assert not asyncio.iscoroutinefunction(getattr(cls, name))
+        assert not hasattr(cls, f"{name}_sync")

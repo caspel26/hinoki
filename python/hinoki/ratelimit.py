@@ -341,7 +341,7 @@ class RateLimit:
                 "run `hinoki migrations apply` for the app that owns it"
             )
 
-    async def decide(self, context: RateLimitContext) -> core.RateDecision:
+    async def adecide(self, context: RateLimitContext) -> core.RateDecision:
         """Count one hit and return the decision; raises
         ``core.RateLimitUnavailable`` when storage fails and ``on_error`` is closed."""
         limiter = self._limiter(context)
@@ -353,7 +353,7 @@ class RateLimit:
             raise
         return self._note(decision)
 
-    def decide_sync(self, context: RateLimitContext) -> core.RateDecision:
+    def decide(self, context: RateLimitContext) -> core.RateDecision:
         """``decide`` for a thread with no event loop. Raises ``RuntimeError`` on
         an event loop thread."""
         limiter = self._limiter(context)
@@ -381,13 +381,13 @@ class RateLimit:
         error.headers.update(self.header_items(decision))
         return error
 
-    async def check(self, context: RateLimitContext) -> None:
-        decision = await self.decide(context)
+    async def acheck(self, context: RateLimitContext) -> None:
+        decision = await self.adecide(context)
         if not decision.allowed:
             raise self.refusal(decision)
 
-    def check_sync(self, context: RateLimitContext) -> None:
-        decision = self.decide_sync(context)
+    def check(self, context: RateLimitContext) -> None:
+        decision = self.decide(context)
         if not decision.allowed:
             raise self.refusal(decision)
 

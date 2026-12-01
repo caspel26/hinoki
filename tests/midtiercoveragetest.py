@@ -260,9 +260,9 @@ async def test_sync_orm_and_cache_wrappers(tmp_path: Path) -> None:
         got = _Parent.filter(id=1).get_as(_ChildOut).name
         missing = _Parent.filter(id=999).get_or_none_as(_ChildOut)
         deleted = _Parent.filter(id=1).hard_delete()
-        cache.set_bytes_sync("k", b"val", ttl=60)
-        cached = cache.get_bytes_sync("k")
-        removed = cache.delete_sync("k")
+        cache.set_bytes("k", b"val", ttl=60)
+        cached = cache.get_bytes("k")
+        removed = cache.delete("k")
         return {
             "got": got,
             "missing": missing,

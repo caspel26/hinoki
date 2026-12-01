@@ -24,7 +24,7 @@ class UploadResult(Schema):
 
 @http.post("/documents", status=201)
 async def upload(document: UploadedFile, storage: FileStorage) -> UploadResult:
-    saved = await storage.save(document)
+    saved = await storage.asave(document)
     return UploadResult(key=saved.key, size=saved.size, sha256=saved.sha256)
 
 
@@ -39,11 +39,12 @@ app = Hinoki(
 )
 ```
 
-`FileStorage` can also be used from a synchronous `def` handler with
-`save_sync`, `read_sync`, `exists_sync` and `delete_sync`. The async API is
-`save`, `read`, `exists`, `delete` and `open_response`. `save` accepts an
-`UploadedFile` or `bytes` and returns `StoredFile(key, size, content_type,
-sha256, filename)`. Empty files are allowed.
+Awaitable methods carry the `a` prefix: `asave`, `aread`, `aexists`, `adelete`.
+The same names without it (`save`, `read`, `exists`, `delete`) block and serve a
+synchronous `def` handler (see [sync and async code](sync-async.md)).
+`open_response` is async only. `asave` accepts an `UploadedFile` or `bytes` and
+returns `StoredFile(key, size, content_type, sha256, filename)`. Empty files are
+allowed.
 
 Pass the opaque key as the `key` query parameter. Generated keys contain `/`
 for filesystem sharding, so they do not fit a single `{key}` path segment.

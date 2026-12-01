@@ -34,17 +34,32 @@ app = Hinoki(
 )
 ```
 
-The API includes async `get`, `set`, `delete`, `get_bytes`, `set_bytes`,
-`get_schema`, `set_schema` and `get_or_set`, plus `get_sync`, `set_sync`,
-`delete_sync`, `get_bytes_sync` and `set_bytes_sync`. A sync handler can use the
-sync methods. The memory backend calls its Rust cache directly; the database
-backend bridges its sync methods to the worker event loop, so use those only in
-a Hinoki sync handler or another Hinoki sync execution context.
+The API follows the `a` prefix rule of [sync and async code](sync-async.md): an
+awaitable method has the prefix (`aget`, `aset`, `adelete`, `aget_bytes`,
+`aset_bytes`) and the same name without it is the blocking twin (`get`, `set`,
+`delete`, `get_bytes`, `set_bytes`). `get_schema`, `set_schema` and `get_or_set`
+are async only. A sync handler uses the blocking methods. The memory backend calls
+its Rust cache directly; the database backend bridges its blocking methods to the
+worker event loop, so use those only in a Hinoki sync handler or another Hinoki
+sync execution context.
 
-`get` returns `None` for a miss or expired value. `None` cannot be stored as a
+```python
+class Visits(Schema):
+    count: int
+
+
+@http.get("/visits")
+def visits(cache: Cache) -> Visits:  # a plain def runs on the sync executor
+    seen = cache.get("visits")  # blocking twin of ``await cache.aget("visits")``
+    count = seen if isinstance(seen, int) else 0
+    cache.set("visits", count + 1, ttl=timedelta(minutes=5))
+    return Visits(count=count)
+```
+
+`get` and `aget` return `None` for a miss or expired value. `None` cannot be stored as a
 JSON value because that would make a stored null indistinguishable from a miss;
-use a tagged object if the application needs that distinction. `set` always
-requires a TTL between a positive value and 366 days. Keys are UTF-8 strings of
+use a tagged object if the application needs that distinction. `set` and `aset` always
+require a TTL between a positive value and 366 days. Keys are UTF-8 strings of
 1–256 bytes without NUL. `cache.namespace("users")` returns a view that prefixes
 keys and enforces the same full-key limit. The view delegates to its cache, so a
 namespace taken from a `DatabaseCache` follows that cache's worker binding and

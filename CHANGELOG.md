@@ -21,6 +21,11 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 The sync and async forms now read as a pair: `hash_sync` -> `hash`, `verify_sync` -> `verify`, and the awaitable `hash` -> `ahash`, `verify` -> `averify`. The old names are gone, so `hasher.hash(...)` is now blocking: change `await hasher.hash(x)` to `await hasher.ahash(x)` and `hasher.hash_sync(x)` to `hasher.hash(x)` (same for `verify`). A custom hasher passed to `AdminAccounts(hasher=...)` must implement `hash`, `ahash` and `averify` (and optionally `needs_rehash`).
 
+#### 🔁 Cache, file storage and `RateLimit` sync/async pairs renamed, no aliases
+> `python/hinoki/cache.py`, `python/hinoki/storage.py`, `python/hinoki/ratelimit.py`, `docs/cache.md`, `docs/storage.md`, `docs/sync-async.md`
+
+Same convention as `PasswordHasher`: the `a` prefix is the awaitable and the bare name is the blocking twin; the `_sync` suffix is gone. `Cache`, `MemoryCache` and `DatabaseCache`: `get`, `set`, `delete`, `get_bytes`, `set_bytes` -> `aget`, `aset`, `adelete`, `aget_bytes`, `aset_bytes`, and `get_sync`, `set_sync`, `delete_sync`, `get_bytes_sync`, `set_bytes_sync` -> `get`, `set`, `delete`, `get_bytes`, `set_bytes`. `FileStorage`, `MemoryFileStorage` and `LocalFileStorage`: `save`, `read`, `exists`, `delete` -> `asave`, `aread`, `aexists`, `adelete`, and `save_sync`, `read_sync`, `exists_sync`, `delete_sync` -> `save`, `read`, `exists`, `delete`. `RateLimit`: `decide`, `check` -> `adecide`, `acheck`, and `decide_sync`, `check_sync` -> `decide`, `check`. `get_schema`, `set_schema`, `get_or_set` and `open_response` have no blocking twin and keep their names. Change `await cache.get(k)` to `await cache.aget(k)` and `cache.get_sync(k)` to `cache.get(k)` (likewise for the others); a custom `Cache` or `FileStorage` backend must implement the new names.
+
 #### 🧹 Slim top-level `hinoki` public surface and lazy exports ([ADR 0009](docs/adr/0009-public-api-surface.md))
 > `python/hinoki/__init__.py`, `python/hinoki/http/__init__.py`, `python/hinoki/schema/__init__.py`, `python/hinoki/auth.py`, `python/hinoki/runtime/__init__.py`, `docs/`, `examples/`, `tests/`
 

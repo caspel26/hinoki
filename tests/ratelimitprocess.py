@@ -23,7 +23,7 @@ async def main(url: str, limit: int, hits: int) -> int:
     # SQLite has one writer; allow this deliberately concurrent process test the
     # documented maximum storage wait instead of the 0.5s production default.
     policy = RateLimit(limit, 3600, storage=DatabaseLimits(timeout=5), clock=clock)
-    decisions = await asyncio.gather(*(policy.decide(context) for _ in range(hits)))
+    decisions = await asyncio.gather(*(policy.adecide(context) for _ in range(hits)))
     database.close()
     return sum(decision.allowed for decision in decisions)
 

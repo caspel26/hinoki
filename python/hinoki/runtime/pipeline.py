@@ -1440,7 +1440,7 @@ class Pipeline:
         native core. Any failure of the limiter or its storage fails closed with
         503 (``on_error="closed"``; ``"open"`` never raises)."""
         try:
-            decision = await policy.decide(limit_context)
+            decision = await policy.adecide(limit_context)
         except Exception as error:
             if not isinstance(error, core.RateLimitUnavailable):
                 self._record_limit("unavailable")  # Rust counted the storage ones

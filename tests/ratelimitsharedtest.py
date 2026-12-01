@@ -73,7 +73,7 @@ async def test_a_burst_is_admitted_then_refused_with_the_time_to_wait(
 ) -> None:
     now = clock()
     policy = RateLimit(3, 60, clock=now)
-    seen = [await policy.decide(context(database)) for _ in range(4)]
+    seen = [await policy.adecide(context(database)) for _ in range(4)]
 
     assert [d.allowed for d in seen] == [True, True, True, False]
     assert [d.remaining for d in seen] == [2, 1, 0, 0]
@@ -81,28 +81,28 @@ async def test_a_burst_is_admitted_then_refused_with_the_time_to_wait(
     assert seen[3].retry_after == 20
 
     now.advance(seconds=20)
-    assert (await policy.decide(context(database))).allowed
+    assert (await policy.adecide(context(database))).allowed
 
 
 async def test_a_refusal_consumes_nothing(database: Database) -> None:
     now = clock()
     policy = RateLimit(1, 60, clock=now)
-    await policy.decide(context(database))
+    await policy.adecide(context(database))
     for _ in range(5):
-        assert not (await policy.decide(context(database))).allowed
+        assert not (await policy.adecide(context(database))).allowed
 
     now.advance(seconds=60)
-    assert (await policy.decide(context(database))).allowed
+    assert (await policy.adecide(context(database))).allowed
 
 
 async def test_clients_and_routes_have_separate_buckets(database: Database) -> None:
     policy = RateLimit(1, 60, clock=clock())
     other = RateLimit(1, 60, scope="other", clock=clock())
 
-    assert (await policy.decide(context(database, "203.0.113.1"))).allowed
-    assert (await policy.decide(context(database, "203.0.113.2"))).allowed
-    assert (await other.decide(context(database, "203.0.113.1"))).allowed
-    assert not (await policy.decide(context(database, "203.0.113.1"))).allowed
+    assert (await policy.adecide(context(database, "203.0.113.1"))).allowed
+    assert (await policy.adecide(context(database, "203.0.113.2"))).allowed
+    assert (await other.adecide(context(database, "203.0.113.1"))).allowed
+    assert not (await policy.adecide(context(database, "203.0.113.1"))).allowed
     assert await count(database) == 3
 
 
@@ -114,11 +114,11 @@ async def test_the_same_path_under_two_methods_has_two_quotas(
     read = context(database)
     write = RateLimitContext("POST", "/items", "203.0.113.1", None, read.resource)
 
-    assert (await writes.decide(write)).allowed
-    assert [(await reads.decide(read)).allowed for _ in range(4)] == [True] * 3 + [
+    assert (await writes.adecide(write)).allowed
+    assert [(await reads.adecide(read)).allowed for _ in range(4)] == [True] * 3 + [
         False
     ]
-    assert not (await writes.decide(write)).allowed
+    assert not (await writes.adecide(write)).allowed
     assert await count(database) == 2
 
 
@@ -143,21 +143,21 @@ async def test_a_custom_key_is_normalised(database: Database) -> None:
     names = iter(["Alice", " alice ", "%41LICE", "bob"])
     policy = RateLimit(1, 60, key=lambda _: next(names), clock=clock())
 
-    assert (await policy.decide(context(database))).allowed
-    assert not (await policy.decide(context(database))).allowed
-    assert not (await policy.decide(context(database))).allowed
-    assert (await policy.decide(context(database))).allowed
+    assert (await policy.adecide(context(database))).allowed
+    assert not (await policy.adecide(context(database))).allowed
+    assert not (await policy.adecide(context(database))).allowed
+    assert (await policy.adecide(context(database))).allowed
 
 
 async def test_an_unknown_client_has_a_wider_shared_quota(database: Database) -> None:
     policy = RateLimit(1, 60, unknown_factor=3, clock=clock())
-    admitted = [await policy.decide(context(database, None)) for _ in range(4)]
+    admitted = [await policy.adecide(context(database, None)) for _ in range(4)]
 
     assert [d.allowed for d in admitted] == [True, True, True, False]
 
 
 async def test_stored_buckets_are_digests_not_addresses(database: Database) -> None:
-    await RateLimit(5, 60, clock=clock()).decide(context(database, "203.0.113.55"))
+    await RateLimit(5, 60, clock=clock()).adecide(context(database, "203.0.113.55"))
 
     rows = await database.fetch("SELECT bucket FROM hinoki_rate_limits")
     assert len(rows) == 1
@@ -169,15 +169,15 @@ async def test_stored_buckets_are_digests_not_addresses(database: Database) -> N
 async def test_a_new_limiter_on_the_same_table_keeps_the_count(
     database: Database,
 ) -> None:
-    await RateLimit(1, 3600, clock=clock()).decide(context(database))
+    await RateLimit(1, 3600, clock=clock()).adecide(context(database))
 
     restarted = RateLimit(1, 3600, clock=clock())
-    assert not (await restarted.decide(context(database))).allowed
+    assert not (await restarted.adecide(context(database))).allowed
 
 
 async def test_concurrent_hits_admit_exactly_the_limit(database: Database) -> None:
     policy = RateLimit(10, 3600, clock=clock())
-    seen = await asyncio.gather(*(policy.decide(context(database)) for _ in range(40)))
+    seen = await asyncio.gather(*(policy.adecide(context(database)) for _ in range(40)))
 
     assert sum(d.allowed for d in seen) == 10
 
@@ -187,7 +187,7 @@ async def test_sync_checks_from_threads_admit_exactly_the_limit(
 ) -> None:
     policy = RateLimit(7, 3600, clock=clock())
     seen = await asyncio.gather(
-        *(asyncio.to_thread(policy.decide_sync, context(database)) for _ in range(30))
+        *(asyncio.to_thread(policy.decide, context(database)) for _ in range(30))
     )
 
     assert sum(d.allowed for d in seen) == 7
@@ -195,7 +195,7 @@ async def test_sync_checks_from_threads_admit_exactly_the_limit(
 
 async def test_a_sync_check_is_refused_on_the_event_loop(database: Database) -> None:
     with pytest.raises(RuntimeError):
-        RateLimit(1, 60, clock=clock()).decide_sync(context(database))
+        RateLimit(1, 60, clock=clock()).decide(context(database))
 
 
 async def test_a_missing_table_fails_closed_or_open(database: Database) -> None:
@@ -204,8 +204,8 @@ async def test_a_missing_table_fails_closed_or_open(database: Database) -> None:
     permissive = RateLimit(1, 60, storage=storage, on_error="open", clock=clock())
 
     with pytest.raises(core.RateLimitUnavailable):
-        await closed.decide(context(database))
-    decision = await permissive.decide(context(database))
+        await closed.adecide(context(database))
+    decision = await permissive.adecide(context(database))
     assert decision.allowed and decision.failed_open
 
 
@@ -215,19 +215,19 @@ async def test_expired_rows_are_swept_and_the_table_is_capped(
     now = clock()
     storage = DatabaseLimits(max_rows=2, sweep_every=1)
     policy = RateLimit(1, 60, storage=storage, unknown_factor=2, clock=now)
-    assert (await policy.decide(context(database, "203.0.113.1"))).allowed
-    assert (await policy.decide(context(database, "203.0.113.2"))).allowed
+    assert (await policy.adecide(context(database, "203.0.113.1"))).allowed
+    assert (await policy.adecide(context(database, "203.0.113.2"))).allowed
 
     # New clients of a full table share one overflow bucket of the wider quota.
     overflow = [
-        await policy.decide(context(database, f"2001:db8:{n}::1")) for n in range(3)
+        await policy.adecide(context(database, f"2001:db8:{n}::1")) for n in range(3)
     ]
     assert [decision.allowed for decision in overflow] == [True, True, False]
     assert overflow[-1].retry_after == 30
     assert await count(database) == 3
 
     now.advance(seconds=61)
-    assert (await policy.decide(context(database, "203.0.113.3"))).allowed
+    assert (await policy.adecide(context(database, "203.0.113.3"))).allowed
     assert await count(database) <= 2
 
 

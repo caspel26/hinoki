@@ -47,15 +47,15 @@ async def test_the_bucket_refuses_with_the_seconds_left_and_then_refills(
 ) -> None:
     now = clock()
     policy = DatabaseLoginWindow(limit=2, window=60, clock=now)
-    await policy.check(context(database, "203.0.113.1"))
-    await policy.check(context(database, "203.0.113.1"))
+    await policy.acheck(context(database, "203.0.113.1"))
+    await policy.acheck(context(database, "203.0.113.1"))
     now.advance(seconds=10)
 
     with pytest.raises(errors.TooManyRequests) as refused:
-        await policy.check(context(database, "203.0.113.1"))
-    await policy.check(context(database, "203.0.113.2"))  # its own bucket
+        await policy.acheck(context(database, "203.0.113.1"))
+    await policy.acheck(context(database, "203.0.113.2"))  # its own bucket
     now.advance(seconds=60)
-    await policy.check(context(database, "203.0.113.1"))  # refilled
+    await policy.acheck(context(database, "203.0.113.1"))  # refilled
 
     assert refused.value.retry_after == 20
 
@@ -64,11 +64,11 @@ async def test_the_sign_in_and_the_password_change_count_apart(
     database: Database,
 ) -> None:
     policy = DatabaseLoginWindow(limit=1, window=60, clock=clock())
-    await policy.check(context(database, "203.0.113.1", "/admin/login"))
+    await policy.acheck(context(database, "203.0.113.1", "/admin/login"))
 
-    await policy.check(context(database, "203.0.113.1", "/admin/password"))
+    await policy.acheck(context(database, "203.0.113.1", "/admin/password"))
     with pytest.raises(errors.TooManyRequests):
-        await policy.check(context(database, "203.0.113.1", "/admin/login"))
+        await policy.acheck(context(database, "203.0.113.1", "/admin/login"))
 
 
 async def test_two_policies_on_one_database_share_the_count(
@@ -76,30 +76,30 @@ async def test_two_policies_on_one_database_share_the_count(
 ) -> None:
     first = DatabaseLoginWindow(limit=2, window=60, clock=clock())
     second = DatabaseLoginWindow(limit=2, window=60, clock=clock())
-    await first.check(context(database, "203.0.113.1"))
-    await second.check(context(database, "203.0.113.1"))
+    await first.acheck(context(database, "203.0.113.1"))
+    await second.acheck(context(database, "203.0.113.1"))
 
     with pytest.raises(errors.TooManyRequests):
-        await first.check(context(database, "203.0.113.1"))
+        await first.acheck(context(database, "203.0.113.1"))
 
 
 async def test_an_ipv6_host_counts_by_its_64_prefix_and_unknown_clients_share(
     database: Database,
 ) -> None:
     policy = DatabaseLoginWindow(limit=1, window=60, clock=clock())
-    await policy.check(context(database, "2001:db8:1:2::1"))
+    await policy.acheck(context(database, "2001:db8:1:2::1"))
     with pytest.raises(errors.TooManyRequests):
-        await policy.check(context(database, "2001:db8:1:2:ffff::9"))  # same /64
-    await policy.check(context(database, "2001:db8:1:3::1"))
+        await policy.acheck(context(database, "2001:db8:1:2:ffff::9"))  # same /64
+    await policy.acheck(context(database, "2001:db8:1:3::1"))
 
     for _ in range(limits.UNKNOWN_FACTOR):
-        await policy.check(context(database, None))
+        await policy.acheck(context(database, None))
     with pytest.raises(errors.TooManyRequests):
-        await policy.check(context(database, None))
+        await policy.acheck(context(database, None))
 
 
 async def test_stored_keys_are_digests_not_addresses(database: Database) -> None:
-    await DatabaseLoginWindow(clock=clock()).check(context(database, "203.0.113.1"))
+    await DatabaseLoginWindow(clock=clock()).acheck(context(database, "203.0.113.1"))
 
     rows = await AdminRateLimitRow.all()
     assert len(rows) == 1 and "203.0.113.1" not in rows[0].bucket
@@ -113,7 +113,7 @@ async def test_concurrent_checks_admit_exactly_the_limit(database: Database) -> 
 
     async def attempt() -> bool:
         try:
-            await policy.check(context(database, "203.0.113.9"))
+            await policy.acheck(context(database, "203.0.113.9"))
         except errors.TooManyRequests:
             return False
         return True
@@ -127,7 +127,7 @@ async def test_a_missing_table_refuses_the_attempt(tmp_path: Path) -> None:
     try:
         policy = DatabaseLoginWindow(clock=clock())
         with pytest.raises(RuntimeError, match="rate limit"):
-            await policy.check(context(bare, "203.0.113.1"))
+            await policy.acheck(context(bare, "203.0.113.1"))
     finally:
         bare.close()
 
