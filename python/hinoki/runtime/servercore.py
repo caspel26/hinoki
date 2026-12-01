@@ -394,7 +394,9 @@ def log_crud_refusal(
         )
 
 
-def build_server_core(pipeline: Pipeline) -> core.ServerCore:
+def build_server_core(
+    pipeline: Pipeline, *, render_formatter: bool = True
+) -> core.ServerCore:
     """The classifier for one worker. It starts not ready; the lifespan flips it."""
     app = pipeline.app
     runtime = app.runtime
@@ -423,7 +425,7 @@ def build_server_core(pipeline: Pipeline) -> core.ServerCore:
     pipeline.crud_plan_reasons = reasons
     return core.ServerCore(
         routes,
-        early_bodies(app.errors.formatter),
+        early_bodies(app.errors.formatter if render_formatter else None),
         (pipeline.policy[False], pipeline.policy[True]),
         pipeline.request_id_name,
         pipeline.request_id_prefix,

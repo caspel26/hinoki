@@ -260,7 +260,7 @@ class KisoWorker:
         self.inline_dispatch = inline_dispatch
         self.timer: asyncio.TimerHandle | None = None
         # Starts not ready; the lifespan startup flips it.
-        self._build_core()
+        self._build_core(render_formatter=False)
         self.server: core.KisoServer | None = None
         self.address = (host, port)
         self.scheme = "https" if tls_cert_file else "http"
@@ -271,9 +271,9 @@ class KisoWorker:
         self._lifespan_task: asyncio.Task[None] | None = None
         self._disarmed_crud_actions: set[int] = set()
 
-    def _build_core(self) -> None:
+    def _build_core(self, *, render_formatter: bool = True) -> None:
         self._core_formatter = self.pipeline.app.errors.formatter
-        self.core = build_server_core(self.pipeline)
+        self.core = build_server_core(self.pipeline, render_formatter=render_formatter)
         # Snapshot what Rust copied, so a change can disarm the native path.
         self._route_auth = {
             action: (access, route_auth_state(access))
@@ -305,7 +305,10 @@ class KisoWorker:
             raise RuntimeError(f"startup failed: {answer.get('message', '')}")
         runtime = self.pipeline.app.runtime
         try:
-            if self._core_formatter is not self.pipeline.app.errors.formatter:
+            if (
+                self._core_formatter is not None
+                or self.pipeline.app.errors.formatter is not None
+            ):
                 self._build_core()
             self._activate_crud_plans()
             self.lane = self._select_lane()
