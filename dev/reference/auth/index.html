@@ -526,6 +526,32 @@ session when any of them does.</p>
 
 </div>
 
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.auth.BaseAuth.uses_cookie" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">uses_cookie</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.auth.BaseAuth.uses_cookie" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">uses_cookie</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Set <code>True</code> when this provider reads authentication from a cookie.
+Unsafe HTTP requests then require same-origin browser evidence.</p>
+
+    </div>
+
+</div>
+
 
 
 
@@ -1274,7 +1300,7 @@ closed stops its pool when it is garbage-collected.</p>
           
           
             <ul><li><a href="#hinoki.auth.Caller">Caller</a></li><li><a href="#hinoki.auth.Permission">Permission</a></li><li><a href="#hinoki.auth.Credentials">Credentials</a></li><li><a href="#hinoki.auth.BaseAuth">BaseAuth</a>
-            <ul><li><a href="#hinoki.auth.BaseAuth.uses_session">uses_session</a></li><li><a href="#hinoki.auth.BaseAuth.openapi_scheme">openapi_scheme</a></li><li><a href="#hinoki.auth.BaseAuth.authenticate">authenticate</a></li></ul>
+            <ul><li><a href="#hinoki.auth.BaseAuth.uses_session">uses_session</a></li><li><a href="#hinoki.auth.BaseAuth.uses_cookie">uses_cookie</a></li><li><a href="#hinoki.auth.BaseAuth.openapi_scheme">openapi_scheme</a></li><li><a href="#hinoki.auth.BaseAuth.authenticate">authenticate</a></li></ul>
           </li><li><a href="#hinoki.auth.HeaderAuth">HeaderAuth</a>
             <ul><li><a href="#hinoki.auth.HeaderAuth.resolve">resolve</a></li></ul>
           </li><li><a href="#hinoki.auth.BearerAuth">BearerAuth</a>

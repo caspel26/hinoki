@@ -501,8 +501,8 @@
           <h1 id="protect-endpoints-with-authentication-and-access">Protect endpoints with authentication and access<a class="headerlink" href="#protect-endpoints-with-authentication-and-access" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 22:32:36 UTC">November 28, 2026</span></span>
-            <span>9 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:37:15 UTC">December 1, 2026</span></span>
+            <span>10 min read</span>
           </p>
           
         </header>
@@ -693,6 +693,7 @@ shows a complete login with constant-time behaviour for unknown users.</p>
 turns verified claims into a <code>Caller</code> (or <code>None</code>). Read secrets from a
 <code>settings.Secret</code> field and pass it as the key: <code>JWTKey("2026-11", "HS256", app_settings.jwt_key)</code> accepts <code>bytes</code>, text or a <code>Secret</code>, and the key never appears in its <code>repr</code>.</p>
 <p>For <code>JWTAuth</code>, Rust verifies the signature and registered claims using the current key snapshot. <code>now()</code> and the configured issuer, audience, leeway (0 to 120 seconds; a provider with another value fails when it is built) and expiry policy are read for each verification. A request already verifying with a captured key snapshot finishes with that snapshot; a later verification observes key rotation. Set <code>cookie = "access_token"</code> on a <code>JWTAuth</code> or <code>ClaimsJWTAuth</code> subclass to read the token from a cookie instead of <code>Authorization: Bearer</code> (its OpenAPI scheme becomes <code>apiKey</code> in <code>cookie</code>, and <code>challenge</code> defaults to <code>None</code>). Rust does not turn token claims into a <code>Caller</code> for <code>JWTAuth</code>: the application's <code>resolve_claims</code> hook still runs for every valid token, and remains responsible for loading or rejecting the identity and deciding its permissions. Sync, async and sync functions returning awaitables follow the normal hook execution path.</p>
+<p>Cookie authentication requires a same-origin <code>Origin</code> or <code>Sec-Fetch-Site</code> signal on unsafe HTTP methods. Unsafe cookie-backed JWT routes run through the Python request pipeline so this check is applied before authentication; safe methods can stay on Kiso's native lane. Custom <code>BaseAuth</code> providers that read cookies must set <code>uses_cookie = True</code>; composed providers inherit the check when any child declares cookie use. This check is separate from the session CSRF token used by <code>SessionAuth</code>.</p>
 <h2 id="claims-only-tokens-on-the-native-lane">Claims-only tokens on the native lane<a class="headerlink" href="#claims-only-tokens-on-the-native-lane" title="Permanent link">&para;</a></h2>
 <p><code>ClaimsJWTAuth</code> is a <code>JWTAuth</code> whose caller comes from the token alone: <code>sub</code> (a
 non-empty string) becomes <code>Caller.id</code>, the claim named by <code>scope_claim</code> (default
@@ -768,6 +769,15 @@ passes <code>billing_staff</code>; without a token the answer is <code>401</code
 that lacks the permission it is <code>403</code>.</p>
 <p>Generated CRUD routes protected by an unmodified <code>ClaimsJWTAuth</code> can run on the native lane. Rust only admits requests: a single <code>Authorization: Bearer &lt;token&gt;</code> header whose token verifies (signature, expiry, issuer, audience, <code>sub</code>) and carries every required permission goes straight to the native action. Every other request, including a missing, malformed, expired, forged or under-privileged one, is handed to the Python pipeline, which answers exactly as it does without the native lane (<code>401</code> with the challenge, or <code>403</code>). With <code>owner</code> and <code>identity_key = caller_id</code>, create, update and delete are native too: Rust sets the owner column from <code>sub</code>, and update/delete are constrained to rows that <code>sub</code> owns. Foreign or missing rows, and MySQL/MariaDB, are answered by the Python pipeline. A subclass that overrides a method, a modified instance, or any other auth class keeps the route on Python. The route's key, issuer, audience, leeway and permission snapshot is rechecked about once per second; reassigning them disarms the native plan until the worker restarts, so a rotation reaches native routes after that interval, not per verification. <code>hinoki routes --lanes</code> shows which lane each route uses.</p>
 <p>Rust verifies the token on these routes too: a handler route protected by an unmodified <code>ClaimsJWTAuth</code> (not generated CRUD) is authenticated by Rust, which admits the caller or answers <code>401</code> or <code>403</code> itself with the same body and <code>WWW-Authenticate</code> challenge as Python, in the same order relative to path/query errors, the rate limit and body validation. Rust defers to Python for anything it cannot decide identically: several <code>Authorization</code> headers, a value that is not a plain <code>Bearer &lt;token&gt;</code>, or a request Rust already found malformed. A rate limit still runs afterwards in Python, with the admitted caller. Error handlers registered with <code>app.errors</code> do not apply to these answers, on either path, because they translate other exceptions. The provider and policy are checked about once per second as for CRUD routes.</p>
+<h2 id="custom-multi-credential-providers-and-external-jwks">Custom multi-credential providers and external JWKS<a class="headerlink" href="#custom-multi-credential-providers-and-external-jwks" title="Permanent link">&para;</a></h2>
+<p>When an application accepts several credential types in priority order (for example a <code>Bearer</code> session token, an external OIDC JWT, and a cookie), subclass <code>BaseAuth</code> (<code>from hinoki.auth import BaseAuth, Credentials</code>):</p>
+<ul>
+<li><code>credentials.headers</code> has lowercased header names; read cookies with <code>core.extract_cookie(credentials.headers.get("cookie", ""), "cookie_name")</code>.</li>
+<li>Set <code>uses_cookie = True</code> when reading a cookie. Unsafe HTTP methods then require same-origin <code>Origin</code> or <code>Sec-Fetch-Site</code> evidence. Set <code>uses_session = True</code> only when the provider also reads <code>Credentials.session</code>, which additionally requires the session CSRF token.</li>
+<li>Set <code>challenge = None</code> to omit <code>WWW-Authenticate</code> on <code>401</code>.</li>
+<li><code>database_var</code> is active during <code>authenticate</code>, so ORM queries work directly. For external JWKS/HTTP clients with timeouts and TTL caches, manage the client in a worker-owned <code>Module.lifespan</code> (<a href="../modules/">modules</a>) and read it via a module-bound handle or <code>ContextVar</code>.</li>
+<li>Custom <code>BaseAuth</code> providers run in Python on both Granian and Kiso (Rust zero-Python auth is limited to unmodified <code>ClaimsJWTAuth</code>).</li>
+</ul>
 <h2 id="errors-and-edge-cases">Errors and edge cases<a class="headerlink" href="#errors-and-edge-cases" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Return <code>None</code> for an unknown credential; let unexpected exceptions propagate, they are server errors, not <code>401</code>.</li>
@@ -806,13 +816,13 @@ that lacks the permission it is <code>403</code>.</p>
           
             <ul><li><a href="#name-your-permissions">Name your permissions</a></li><li><a href="#define-a-provider">Define a provider</a></li><li><a href="#attach-a-policy">Attach a policy</a></li><li><a href="#what-clients-receive">What clients receive</a></li><li><a href="#hash-passwords">Hash passwords</a></li><li><a href="#verify-json-web-tokens">Verify JSON Web Tokens</a></li><li><a href="#claims-only-tokens-on-the-native-lane">Claims-only tokens on the native lane</a>
             <ul><li><a href="#billing-policies">The policies of the billing examples</a></li></ul>
-          </li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#custom-multi-credential-providers-and-external-jwks">Custom multi-credential providers and external JWKS</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 22:32:36 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:37:15 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/authentication.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
