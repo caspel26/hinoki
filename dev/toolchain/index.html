@@ -249,7 +249,7 @@
           <h1 id="toolchain-and-ci">Toolchain and CI<a class="headerlink" href="#toolchain-and-ci" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 25, 2026 17:02:00 UTC">November 25, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:36:52 UTC">December 1, 2026</span></span>
             <span>7 min read</span>
           </p>
           
@@ -360,7 +360,7 @@ end-to-end measurements, but benchmark runs are separate from the default CI
 test gate.</p>
 <h2 id="decisions">Decisions<a class="headerlink" href="#decisions" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>Python ≥ 3.12</strong>, dev interpreter 3.13 (<code>.python-version</code>), CI 3.12, 3.13 and 3.14, abi3 wheels (smoke-tested in a clean 3.12 environment by the <code>wheel</code> CI job).</li>
+<li><strong>Python ≥ 3.12</strong>, dev interpreter 3.13 (<code>.python-version</code>), CI 3.12, 3.13 and 3.14. The <code>wheel</code> CI job installs and smoke-tests the same abi3 wheel on all three versions.</li>
 <li><strong>Ruff</strong> is the only linter/formatter (<code>ruff check</code> with <code>--fix</code>, then <code>ruff format</code>), version pinned in <code>pyproject.toml</code> (<code>lint</code> group) and in <code>.pre-commit-config.yaml</code>; keep them equal when bumping.</li>
 <li><strong>mypy --strict</strong> is the separate type check. No overlapping tools (no black, isort, flake8, pylint).</li>
 <li><strong>maturin</strong> is the build backend (<code>python-source = "python"</code>, extension <code>hinoki.core</code>); uv rebuilds when Rust sources change (<code>tool.uv.cache-keys</code>).</li>
@@ -459,7 +459,7 @@ test gate.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 25, 2026 17:02:00 UTC">November 25, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:36:52 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/toolchain.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

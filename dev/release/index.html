@@ -249,8 +249,8 @@
           <h1 id="release-checklist">Release checklist<a class="headerlink" href="#release-checklist" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 24, 2026 02:26:33 UTC">November 24, 2026</span></span>
-            <span>2 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:36:52 UTC">December 1, 2026</span></span>
+            <span>3 min read</span>
           </p>
           
         </header>
@@ -314,9 +314,11 @@ default one. Measure a build before relying on its duration.</p>
 <ol>
 <li>Start <strong>Release build</strong> on <code>main</code> from the Actions tab (<code>workflow_dispatch</code>).
    A tag that starts with <code>v</code> starts the same workflow.</li>
-<li>Wait for the four wheel jobs and the sdist job. Each wheel job installs its
-   wheel in a clean Python 3.12 environment and serves a minimal app with
-   <code>scripts/smoke_wheel.py</code>.</li>
+<li>Wait for the four wheel jobs and the sdist job. Each wheel job installs the
+   same wheel in clean Python 3.12, 3.13 and 3.14 environments and serves a
+   minimal app with <code>scripts/smoke_wheel.py</code>. The sdist job installs the
+   source archive in a clean Python 3.12 environment outside the checkout
+   and runs the same smoke test.</li>
 <li>Download the artifacts and check them locally:</li>
 </ol>
 <div class="language-sh highlight"><pre><span></span><code>gh<span class="w"> </span>run<span class="w"> </span>download<span class="w"> </span>RUN_ID<span class="w"> </span>--dir<span class="w"> </span>dist
@@ -370,7 +372,7 @@ is the owner's action:</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 24, 2026 02:26:33 UTC">November 24, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:36:52 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/release.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -804,6 +804,10 @@ class Posts(API):
     @http.get(&quot;/&quot;, access=None)  # public on purpose
     async def listing(self) -&gt; list[PostOut]: ...
 </code></pre>
+<h4>📦 Wheel and sdist smoke tests</h4>
+<ul>
+<li>The release workflow installs the built wheel in clean Python 3.12, 3.13 and 3.14 environments and builds and installs the source distribution outside the checkout; the smoke script exercises a JSON body round trip. The lockfile moves <code>curve25519-dalek</code> to 5.1.0.</li>
+</ul>
 <h4>⚡ Fewer allocations per native-lane response, and a one-pass response check</h4>
 <blockquote>
 <p><code>crates/kiso/src/headers.rs</code>, <code>crates/bindings/src/server/core.rs</code>, <code>crates/bindings/src/server/routes.rs</code>, <code>crates/bindings/src/server/prepared.rs</code>, <code>crates/bindings/src/request/pyapi.rs</code>, <code>crates/bindings/src/request/json.rs</code>, <code>python/hinoki/runtime/pipeline.py</code>, <code>python/hinoki/runtime/nativelane.py</code></p>
