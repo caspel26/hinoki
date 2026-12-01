@@ -3,6 +3,8 @@
 import json
 from typing import Annotated
 
+import pytest
+
 from hinoki import Hinoki, Schema, errors, http
 from hinoki.errors import ErrorDetail, ErrorEvent
 from hinoki.fields import Field
@@ -174,6 +176,25 @@ async def test_a_pydantic_style_formatter_gets_the_documented_entry() -> None:
             }
         ]
     }
+
+
+def test_bytes_length_violation_reports_bytes_expected_and_pydantic_entry() -> None:
+    class Blob(Schema):
+        data: Annotated[bytes, Field(min_length=4)]
+
+    with pytest.raises(errors.ValidationError) as exc_info:
+        Blob.validate({"data": "YWI="})  # b"ab"
+    (detail,) = exc_info.value.details
+    assert detail.code == "min_length"
+    assert detail.expected == "bytes"
+    assert errors.pydantic_entries(exc_info.value.details) == [
+        {
+            "type": "bytes_too_short",
+            "loc": ["data"],
+            "msg": "Data should have at least 4 bytes",
+            "ctx": {"min_length": 4},
+        }
+    ]
 
 
 async def test_scalar_path_and_query_params_include_loc_expected_and_got() -> None:

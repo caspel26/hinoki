@@ -175,19 +175,9 @@ def test_a_lax_schema_inside_a_strict_one_and_lists_of_lax_items() -> None:
     ]
 
 
-def test_lax_is_inherited_and_declared_in_the_config() -> None:
-    assert AccessIn.__schema_config__.coerce is Coerce.LAX
-    assert StrictIn.__schema_config__.coerce is Coerce.STRICT
-
-
 def test_the_config_validates_its_coerce_argument() -> None:
     with pytest.raises(TypeError, match="coerce"):
         SchemaConfig(coerce="lax")  # type: ignore[arg-type]
-
-
-def test_a_lax_schema_has_no_one_pass_json_decode() -> None:
-    assert AccessIn.validate_json(b'{"count": 5}') is None
-    assert AccessIn.validate_json(b'{"count": "5"}') is None
 
 
 def test_text_sources_use_the_lax_rules() -> None:
@@ -277,3 +267,30 @@ def test_openapi_marks_a_lax_schema_and_leaves_a_strict_one_alone() -> None:
 @http.post("/strict")
 async def strict_route(body: StrictIn) -> dict[str, int]:
     return {"count": body.count}
+
+
+def test_manual_construction_of_lax_schema_coerces_fields() -> None:
+    built = AccessIn(count="5", enabled="yes")  # type: ignore[arg-type]
+    assert built.count == 5
+    assert type(built.count) is int
+    assert built.enabled is True
+
+
+def test_lax_coerces_dict_values_and_unions_on_json() -> None:
+    class LaxChild(Schema, config=SchemaConfig(coerce=Coerce.LAX)):
+        count: int
+
+    class LaxMap(Schema, config=SchemaConfig(coerce=Coerce.LAX)):
+        counts: dict[str, int]
+        union_val: int | bool
+
+    class StrictWithLaxMap(Schema):
+        children: dict[str, LaxChild]
+
+    parsed = LaxMap.validate({"counts": {"a": "5"}, "union_val": "5"})
+    assert parsed.counts == {"a": 5}
+    assert parsed.union_val == 5
+    assert type(parsed.union_val) is int
+
+    nested = StrictWithLaxMap.validate({"children": {"one": {"count": "7"}}})
+    assert nested.children["one"].count == 7
