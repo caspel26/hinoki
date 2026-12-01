@@ -58,7 +58,8 @@ pub fn parse_query(raw: &[u8], max_pairs: usize) -> Result<Vec<(String, String)>
 }
 
 /// `Cookie` header into a map; the first value of a repeated name wins and
-/// surrounding quotes are stripped. Malformed parts are ignored.
+/// surrounding quotes are stripped; spaces around the name and value are
+/// dropped. Malformed parts (no `=`, empty name) are ignored.
 pub fn parse_cookies(header: &str) -> Vec<(String, String)> {
     let mut seen = HashMap::new();
     let mut cookies = Vec::new();
@@ -66,6 +67,7 @@ pub fn parse_cookies(header: &str) -> Vec<(String, String)> {
         let Some((name, value)) = part.trim().split_once('=') else {
             continue;
         };
+        let name = name.trim_end();
         if name.is_empty() || seen.contains_key(name) {
             continue;
         }
@@ -299,6 +301,31 @@ mod tests {
     fn cookies_first_wins_and_junk_is_ignored() {
         let got = parse_cookies("a=1; b=\"two\"; a=3; junk; =x");
         assert_eq!(got, vec![pair("a", "1"), pair("b", "two")]);
+    }
+
+    #[test]
+    fn cookie_values_keep_equals_empty_and_lone_quotes() {
+        let got = parse_cookies("a=b=c; e=; q=\"\"; l=\"x; s = 1 ; t=\"y");
+        assert_eq!(
+            got,
+            vec![
+                pair("a", "b=c"),
+                pair("e", ""),
+                pair("q", ""),
+                pair("l", "\"x"),
+                pair("s", "1"),
+                pair("t", "\"y"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_huge_cookie_header_parses_in_one_pass() {
+        let header = (0..20_000)
+            .map(|i| format!("k{i}=v"))
+            .collect::<Vec<_>>()
+            .join("; ");
+        assert_eq!(parse_cookies(&header).len(), 20_000);
     }
 
     #[test]
