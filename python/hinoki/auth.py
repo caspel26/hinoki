@@ -161,6 +161,9 @@ class BaseAuth[T](ABC):
     methods carrying a session cookie must pass the session CSRF check. A
     provider that holds others (as attributes, or in a list or tuple) uses the
     session when any of them does."""
+    uses_cookie: bool = False
+    """Set ``True`` when this provider reads authentication from a cookie.
+    Unsafe HTTP requests then require same-origin browser evidence."""
 
     def openapi_scheme(self) -> dict[str, object] | None:
         """OpenAPI security scheme describing this provider, if it has one."""
@@ -186,6 +189,42 @@ def session_auth(auth: object, depth: int = 0) -> bool:
     if depth >= MAX_AUTH_NESTING:
         return False
     return any(session_auth(part, depth + 1) for part in _composed(auth))
+
+
+def cookie_auth(auth: object, depth: int = 0) -> bool:
+    """Whether ``auth``, or a provider it is composed of, reads a cookie.
+
+    Cookie backed credentials need an origin check on unsafe methods even when
+    they do not use Hinoki's server side session and its CSRF token.
+    """
+    if (
+        getattr(auth, "uses_cookie", False) is True
+        or getattr(auth, "cookie", None) is not None
+    ):
+        return True
+    if depth >= MAX_AUTH_NESTING:
+        return False
+    return any(cookie_auth(part, depth + 1) for part in _composed(auth))
+
+
+def cookie_auth_present(auth: object, cookie_header: str, depth: int = 0) -> bool:
+    """Whether ``cookie_header`` carries a cookie that ``auth`` (or a composed
+    provider) reads for authentication."""
+    if not cookie_header:
+        return False
+    name = getattr(auth, "cookie", None)
+    direct = (
+        core.extract_cookie(cookie_header, name) is not None
+        if isinstance(name, str) and name
+        else getattr(auth, "uses_cookie", False) is True
+    )
+    if direct:
+        return True
+    if depth >= MAX_AUTH_NESTING:
+        return False
+    return any(
+        cookie_auth_present(part, cookie_header, depth + 1) for part in _composed(auth)
+    )
 
 
 def _slot_names(cls: type) -> Iterator[str]:

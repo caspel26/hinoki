@@ -4,6 +4,9 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **Quickstart and CRUD navigation**: show the first `/health` request and expected response in the README quickstart, and link the CRUD guide directly to its API reference.
+> `README.md`, `docs/crud.md`
+
 - **Admin theme polish & accessibility**: Raised `line-strong` contrast to WCAG 1.4.11 (≥ 3:1) across `studio`, `console`, and `paper`, added `--hn-check` for high-contrast checkboxes on `bento` light, fixed `console` sticky table headers and drawer offset, refined `paper` editorial typography/measure and `bento` mobile rail/dark borders, and added drawer `Escape`/focus handling, `⌘K` macOS shortcut detection, `prefers-reduced-motion` guards, and optional `--hn-font-data`/`--hn-drawer-shadow`/`--hn-login-shadow`/`--hn-topbar-h` tokens.
 
 ---
@@ -320,6 +323,10 @@ class Posts(API):
     async def listing(self) -> list[PostOut]: ...
 ```
 
+#### 📦 Wheel and sdist smoke tests
+
+- The release workflow installs the built wheel in clean Python 3.12, 3.13 and 3.14 environments and builds and installs the source distribution outside the checkout; the smoke script exercises a JSON body round trip. The lockfile moves `curve25519-dalek` to 5.1.0.
+
 #### ⚡ Fewer allocations per native-lane response, and a one-pass response check
 > `crates/kiso/src/headers.rs`, `crates/bindings/src/server/core.rs`, `crates/bindings/src/server/routes.rs`, `crates/bindings/src/server/prepared.rs`, `crates/bindings/src/request/pyapi.rs`, `crates/bindings/src/request/json.rs`, `python/hinoki/runtime/pipeline.py`, `python/hinoki/runtime/nativelane.py`
 
@@ -436,12 +443,14 @@ The command line, the migration state files, the JSON log format, the MCP server
 ### 🐛 Fixes
 
 - **Atomic stream rollback:** returning a streamed response (`Stream`, `EventStream`, or `File`) from an `atomic=True` action annotated `-> http.Response` now discards the stream and raises `ResponseContractError` inside the transaction block so the SQL transaction rolls back before translating the `500` response; intentional non-stream `Response` returns such as `409` still commit (`python/hinoki/runtime/pipeline.py`, `docs/transactions.md`, `docs/sessions.md`).
+- **Cookie-authenticated unsafe requests:** providers that read a cookie (`JWTAuth` and `ClaimsJWTAuth` with a cookie, or a `BaseAuth` with `uses_cookie`) now require an `Origin` or `Sec-Fetch-Site` same-origin signal on unsafe methods; such routes leave the native handler and claims lanes so the check runs before authentication (`python/hinoki/auth.py`, `docs/authentication.md`).
 - **Typed `RouteGroup` decorator options:** `RouteGroup.get`, `post`, `put`, `patch`, `delete`, and `query` now expose the same typed keyword-only options as `http.*` instead of `**options: Any`, so type checkers reject mistyped or misspelled route options at check time (`python/hinoki/routing.py`, `docs/typing.md`, `docs/function-endpoints.md`).
 - **Unresolved PEP 695 type aliases:** a PEP 695 `type` alias naming an undefined symbol in a return annotation (such as `type Bad = list[Undefined]`) now raises `RegistrationError` naming the action at startup, both with and without `validate_response`, instead of a raw `NameError` (`python/hinoki/runtime/responsecheck.py`, `python/hinoki/runtime/binding.py`).
 - **Test client query in the path:** `ASGIClient` and `SyncClient` (`request`, `stream` and the method shortcuts) raise `ValueError` when `path` contains `?` or `#`, instead of routing the whole string as a path and answering a confusing 404. Pass the query string as `query=` (`client.get("/b", query="n=999")`). `python/hinoki/testing.py`, `docs/testing.md`
 - **`@crud` owner reads:** `crud(..., owner=...)` constrains writes only; declaring it with generated `list` or `retrieve` and no `get_queryset` override now emits a `UserWarning` at registration, attributed to the declaring code, because every owner's rows are readable (`python/hinoki/resources.py`, `docs/crud.md`).
 - **Projected items as dataclasses:** `aget_as` / `get_as` results pass `dataclasses.is_dataclass` and work with `dataclasses.asdict` and `dataclasses.replace` (`python/hinoki/orm/projection.py`, `docs/queries.md`).
 - **OpenAPI names and decimals.** Security schemes, page envelopes and `Schema` classes that would share a component name get a numeric suffix instead of overwriting each other; page envelopes of scalar items are named after the item (`Page_integer`). `Decimal` bounds are written as `x-minimum`/`x-maximum`/`x-exclusiveMinimum`/`x-exclusiveMaximum` strings and decimal examples as text. `Field(description=..., examples=..., deprecated=..., discriminator=...)` used as a default now reaches the schema, and its overloads type-check as a default.
+- **Invalid stored rows in native CRUD:** a natively fetched row that no longer satisfies the read schema is answered with a generic `500 internal_error` that leaks no validation details (`python/hinoki/runtime/crudplan.py`).
 - **Kiso request heads:** blank lines before the request line now count toward `execution.max_header_bytes`, so the head bound matches what the HTTP parser reads (`crates/kiso/src/framing.rs`).
 - **Admin forms and lists:** create and edit forms accept `date`, `time`, `Decimal` and `Enum` columns (a select of member names); required columns of these types no longer make creation fail. A soft-delete model with custom `tabs` keeps its Deleted tab, an admin at `Admin(prefix="")` links to `/`, the bento theme keeps Sign out and Change password on phones, the bulk bar works without JavaScript, and the paper and bento lists keep column sorting and select-all. Navigation links drop a stale success banner, the search form and tab bar are omitted when there is nothing to search or choose, and the admin UI reads its component and icon files on first use instead of at import (`python/hinoki/admin/`).
 - **WebSocket admission limits over ASGI:** the ASGI adapter refuses a handshake before the app is ready, over the request size bounds or past `max_websockets`, and both the ASGI and Kiso origin checks refuse a repeated `Origin` or `Host` header (`docs/websockets.md`).

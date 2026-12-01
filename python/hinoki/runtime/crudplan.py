@@ -584,12 +584,13 @@ CLAIMS_AUTH_METHODS = (
 CLAIMS_AUTH_METHODS_ORIGINAL = static_state(ClaimsJWTAuth, CLAIMS_AUTH_METHODS)
 
 
-def claims_access_is_plain(declared: Any) -> bool:
+def claims_access_is_plain(declared: Any, method: str | None = None) -> bool:
     """The access policy's provider is an unmodified claims-only provider Rust
     can verify without running application code."""
     auth = declared.auth
     return bool(
-        type(auth).__mro__.count(ClaimsJWTAuth) == 1
+        (getattr(auth, "cookie", None) is None or method in {"GET", "HEAD", "OPTIONS"})
+        and type(auth).__mro__.count(ClaimsJWTAuth) == 1
         and not (vars(auth).keys() - {"_verifier_entry"})
         and auth.header == "authorization"
         and static_state_matches(
@@ -607,7 +608,7 @@ def access_is_plain(route: Any, resource: _CrudConfig, action: str) -> bool:
     declared = resource.access_for(action)
     if route.access is not declared:
         return False
-    return declared is None or claims_access_is_plain(declared)
+    return declared is None or claims_access_is_plain(declared, route.method)
 
 
 def auth_snapshot(access: Any) -> tuple[object, ...]:

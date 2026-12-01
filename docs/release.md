@@ -55,9 +55,11 @@ default one. Measure a build before relying on its duration.
 
 1. Start **Release build** on `main` from the Actions tab (`workflow_dispatch`).
    A tag that starts with `v` starts the same workflow.
-2. Wait for the four wheel jobs and the sdist job. Each wheel job installs its
-   wheel in a clean Python 3.12 environment and serves a minimal app with
-   `scripts/smoke_wheel.py`.
+2. Wait for the four wheel jobs and the sdist job. Each wheel job installs the
+   same wheel in clean Python 3.12, 3.13 and 3.14 environments and serves a
+   minimal app with `scripts/smoke_wheel.py`. The sdist job installs the
+   source archive in a clean Python 3.12 environment outside the checkout
+   and runs the same smoke test.
 3. Download the artifacts and check them locally:
 
    ```sh
