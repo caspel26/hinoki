@@ -83,6 +83,16 @@ class Search:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class FilterParam:
+    """Custom query parameter names for a ``FilterSet`` field."""
+
+    alias: str | None = None
+    from_name: str | None = None
+    to_name: str | None = None
+    null_name: str | None = None
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class FilterField:
     """One declared filter, as the plan and the OpenAPI document read it."""
 
@@ -91,6 +101,20 @@ class FilterField:
     shape: str
     nullable: bool
     choices: tuple[str, ...] = ()
+    param_name: str = ""
+    from_name: str = ""
+    to_name: str = ""
+    null_name: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.param_name:
+            object.__setattr__(self, "param_name", self.name)
+        if not self.from_name:
+            object.__setattr__(self, "from_name", f"{self.name}.from")
+        if not self.to_name:
+            object.__setattr__(self, "to_name", f"{self.name}.to")
+        if not self.null_name:
+            object.__setattr__(self, "null_name", f"{self.name}.null")
 
 
 def unwrap_nullable(argument: object) -> tuple[object, bool]:
@@ -118,7 +142,12 @@ def kind_of(where: str, argument: object) -> tuple[str, tuple[str, ...]]:
     return kind, ()
 
 
-def declared_field(owner: str, name: str, annotation: object) -> FilterField:
+def declared_field(
+    owner: str,
+    name: str,
+    annotation: object,
+    param: FilterParam | None = None,
+) -> FilterField:
     where = f"{owner}.{name}"
     shape = SHAPES.get(typing.get_origin(annotation))
     if shape is None:
@@ -132,7 +161,17 @@ def declared_field(owner: str, name: str, annotation: object) -> FilterField:
         raise RegistrationError(f"{where}: a {kind} has no range; use Eq or In")
     if shape == "range" and choices:
         raise RegistrationError(f"{where}: a Literal has no range; use Eq or In")
-    return FilterField(name, kind, shape, nullable, choices)
+    return FilterField(
+        name,
+        kind,
+        shape,
+        nullable,
+        choices,
+        param_name=(param.alias or "") if param else "",
+        from_name=(param.from_name or "") if param else "",
+        to_name=(param.to_name or "") if param else "",
+        null_name=(param.null_name or "") if param else "",
+    )
 
 
 # Attributes of an instance; a filter cannot take one of these names.
@@ -159,6 +198,7 @@ class FilterSet:
 
     search: ClassVar[Search | None] = None
     ordering: ClassVar[tuple[str, ...]] = ()
+    extra: ClassVar[Literal["forbid", "ignore"]] = "forbid"
     fields: ClassVar[tuple[FilterField, ...]] = ()
     plan: ClassVar[core._FilterPlan]
 
@@ -185,13 +225,28 @@ class FilterSet:
                 raise RegistrationError(
                     f"{cls.__name__}.{name} is a name FilterSet uses; rename the filter"
                 )
-            found.append(declared_field(cls.__name__, name, annotation))
+            default_val = cls.__dict__.get(name)
+            param = default_val if isinstance(default_val, FilterParam) else None
+            field_ann: object = annotation
+            if typing.get_origin(annotation) is typing.Annotated:
+                base, *meta = typing.get_args(annotation)
+                field_ann = base
+                annotated_param = next(
+                    (m for m in meta if isinstance(m, FilterParam)), None
+                )
+                if annotated_param is not None:
+                    param = annotated_param
+            found.append(declared_field(cls.__name__, name, field_ann, param))
         return tuple(found)
 
     @classmethod
     def build(
         cls, found: tuple[FilterField, ...], search: tuple[str, ...]
     ) -> core._FilterPlan:
+        if cls.extra not in {"forbid", "ignore"}:
+            raise RegistrationError(
+                f"{cls.__name__}.extra must be 'forbid' or 'ignore'"
+            )
         if cls.search is not None and not isinstance(cls.search, Search):
             raise RegistrationError(f"{cls.__name__}.search must be Search(...)")
         if cls.search is not None and not search:
@@ -203,6 +258,9 @@ class FilterSet:
         declared = [
             (f.name, f.kind, f.shape, f.nullable, list(f.choices)) for f in found
         ]
+        wire_names = [
+            (f.param_name, f.from_name, f.to_name, f.null_name) for f in found
+        ]
         try:
             return core._FilterPlan(
                 declared,
@@ -211,6 +269,8 @@ class FilterSet:
                 MAX_IN_ITEMS,
                 MAX_TEXT_CHARS,
                 MAX_SEARCH_CHARS,
+                cls.extra == "ignore",
+                wire_names,
             )
         except ValueError as exc:
             raise RegistrationError(f"{cls.__name__}: {exc}") from exc
@@ -239,17 +299,17 @@ class FilterSet:
 
     @classmethod
     def produced_names(cls) -> frozenset[str]:
-        """Every query parameter name this FilterSet reads: each field's own
-        name and its ``.from``/``.to``/``.null`` suffixes, plus ``search`` and
-        ``ordering`` when declared."""
+        """Every query parameter name this FilterSet reads: each field's wire
+        names, plus ``search`` and ``ordering`` when declared."""
         names: set[str] = set()
         for item in cls.fields:
-            names.add(item.name)
             if item.shape == "range":
-                names.add(f"{item.name}.from")
-                names.add(f"{item.name}.to")
+                names.add(item.from_name)
+                names.add(item.to_name)
+            else:
+                names.add(item.param_name)
             if item.nullable:
-                names.add(f"{item.name}.null")
+                names.add(item.null_name)
         if cls.search is not None:
             names.add("search")
         if cls.ordering:

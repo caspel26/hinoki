@@ -769,20 +769,23 @@ def field_parameters(item: FilterField) -> list[dict[str, Any]]:
     if item.shape == "in":
         found = [
             list_parameter(
-                item.name, value, "Comma-separated values; any may match.", MAX_IN_ITEMS
+                item.param_name,
+                value,
+                "Comma-separated values; any may match.",
+                MAX_IN_ITEMS,
             )
         ]
     elif item.shape == "range":
         found = [
-            query_parameter(f"{item.name}.from", value, "Inclusive lower bound."),
-            query_parameter(f"{item.name}.to", value, "Inclusive upper bound."),
+            query_parameter(item.from_name, value, "Inclusive lower bound."),
+            query_parameter(item.to_name, value, "Inclusive upper bound."),
         ]
     else:
-        found = [query_parameter(item.name, value)]
+        found = [query_parameter(item.param_name, value)]
     if item.nullable:
         found.append(
             query_parameter(
-                f"{item.name}.null",
+                item.null_name,
                 {"type": "boolean"},
                 "`true` for rows without a value, `false` for rows with one.",
             )

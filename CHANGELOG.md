@@ -159,6 +159,10 @@ Apps registered in `hinoki.toml` may now omit both `models` and `migrations` to 
 
 The `AGENTS.md` that `hinoki new` writes names `https://hinoki.caspel.dev/llms.txt`, `llms-full.txt` and the per-page Markdown, and tells the agent to prefer them and the development MCP over guessing from other frameworks.
 
+#### 🧰 Detail schemas, `item_name`, `operation_ids` and filter parameter names
+
+- `crud(...)` takes `detail=`, `item_name=` and `operation_ids=`, and `FilterSet` gains `extra="ignore"` and `FilterParam` to rename a field's query parameters (`python/hinoki/resources.py`, `docs/crud.md`).
+
 #### 🔌 WebSockets on `API` classes and typed decorators
 > `python/hinoki/websocket.py`, `python/hinoki/api.py`, `python/hinoki/app.py`, `python/hinoki/runtime/asgi.py`, `docs/websockets.md`
 

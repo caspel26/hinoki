@@ -178,6 +178,8 @@ class _FilterPlan:
         max_in: int,
         max_text: int,
         max_search: int,
+        ignore_unknown: bool = False,
+        wire_names: list[tuple[str, str, str, str]] = ...,
     ) -> None: ...
     def parse(
         self, query: dict[str, list[str]], reserved: list[str]
