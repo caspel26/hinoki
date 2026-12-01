@@ -6689,10 +6689,10 @@ WebSocket over HTTP/2, `permessage-deflate` and other extensions are not
 provided; a client that offers extensions gets none.
 
 Under Granian (any ASGI server) the same actions run through the ASGI
-`websocket` scope. The server owns the frames, so Hinoki enforces only what a
-Python layer can: the Origin check, the message size and the handler lifecycle.
-The ping interval, idle timeout, `max_websockets` and the queue size do not
-apply; use the server's own options.
+`websocket` scope. The server owns the frames, so Hinoki enforces the Origin
+check, request size limits, the per-worker `max_websockets` limit and the
+handler lifecycle. The server controls ping and pong timers and frame queues;
+use its options for those.
 
 ## The handshake
 
@@ -6705,7 +6705,12 @@ connection is upgraded and the handler never starts for a refused client:
 | `400` | an invalid `Sec-WebSocket-Key`, an unsupported subprotocol, or a path or query value that is not valid |
 | `401`, `403` | `access` refused the caller |
 | `403` | the `Origin` is not allowed |
-| `503` | `execution.max_websockets` connections are open |
+| `503` | on Kiso, `execution.max_websockets` connections are open |
+
+Kiso can refuse a WebSocket handshake with the HTTP status shown above. Under
+ASGI, Hinoki sends a WebSocket close before acceptance; the server normally
+answers the handshake with HTTP `403`. The handler does not start in either
+case.
 
 A WebSocket path may not also be an HTTP `GET` route with the same pattern. On
 Kiso a plain `GET` that a more specific HTTP route matches (`/rooms/stats`
@@ -6860,17 +6865,17 @@ async def board(socket: http.WebSocket) -> None:
 
 ## Limits and back-pressure
 
-Settings under `execution` (see [settings](https://hinoki.caspel.dev/dev/settings.md)); each is enforced by
-Kiso:
+Settings under `execution` (see [settings](https://hinoki.caspel.dev/dev/settings.md)); enforcement depends
+on the server:
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `max_websockets` | `1000` | open connections per worker; more are refused with `503` before the upgrade |
-| `ws_max_message_bytes` | `1048576` | a message (reassembled from its frames) over this closes with `1009`; `max_message_bytes=` on the route overrides it |
-| `ws_queue` | `64` | messages queued in each direction; a slow handler stops being read from, so TCP back-pressure reaches the client, and `send_*` waits while the client is slow |
-| `ws_ping_interval` | `20.0` | seconds between pings; `None` turns them off |
-| `ws_pong_timeout` | `20.0` | a peer that does not answer a ping within this is dropped (reported to the handler as `1006`) |
-| `ws_close_timeout` | `5.0` | how long the close handshake may take before the connection is dropped |
+| `max_websockets` | `1000` | open connections per worker under Kiso and ASGI; Kiso refuses excess connections with `503`, ASGI refuses them before the handler starts (typically close `403`) |
+| `ws_max_message_bytes` | `1048576` | a message (reassembled from its frames) over this closes with `1009`; enforced by Kiso and ASGI; `max_message_bytes=` on the route overrides it |
+| `ws_queue` | `64` | Kiso message queue in each direction; a slow handler stops being read from, so TCP back-pressure reaches the client, and `send_*` waits while the client is slow |
+| `ws_ping_interval` | `20.0` | Kiso sends pings after this many seconds; `None` turns them off |
+| `ws_pong_timeout` | `20.0` | under Kiso, a peer that does not answer a ping within this is dropped (reported to the handler as `1006`) |
+| `ws_close_timeout` | `5.0` | under Kiso, how long the close handshake may take before the connection is dropped |
 
 `idle_timeout=` on the route (seconds without a data message from the client,
 closing with `1001`) is off by default, since a server-push connection can be
