@@ -6023,16 +6023,16 @@ with their <code>MemoryLimits</code>.</p>
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.ratelimit.RateLimit.decide" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">decide</span>
+<h3 id="hinoki.ratelimit.RateLimit.adecide" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">adecide</span>
 
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
   </span>
 
-<a href="#hinoki.ratelimit.RateLimit.decide" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">decide</span><span class="p">(</span><span class="n">context</span><span class="p">:</span> <span class="n">RateLimitContext</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">core</span><span class="o">.</span><span class="n">RateDecision</span>
+<a href="#hinoki.ratelimit.RateLimit.adecide" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">adecide</span><span class="p">(</span><span class="n">context</span><span class="p">:</span> <span class="n">RateLimitContext</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">core</span><span class="o">.</span><span class="n">RateDecision</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -6048,12 +6048,12 @@ with their <code>MemoryLimits</code>.</p>
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.ratelimit.RateLimit.decide_sync" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">decide_sync</span>
+<h3 id="hinoki.ratelimit.RateLimit.decide" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">decide</span>
 
 
-<a href="#hinoki.ratelimit.RateLimit.decide_sync" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">decide_sync</span><span class="p">(</span><span class="n">context</span><span class="p">:</span> <span class="n">RateLimitContext</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">core</span><span class="o">.</span><span class="n">RateDecision</span>
+<a href="#hinoki.ratelimit.RateLimit.decide" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">decide</span><span class="p">(</span><span class="n">context</span><span class="p">:</span> <span class="n">RateLimitContext</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">core</span><span class="o">.</span><span class="n">RateDecision</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -6111,16 +6111,16 @@ an event loop thread.</p>
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.ratelimit.RateLimit.check" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">check</span>
+<h3 id="hinoki.ratelimit.RateLimit.acheck" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">acheck</span>
 
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
   </span>
 
-<a href="#hinoki.ratelimit.RateLimit.check" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">check</span><span class="p">(</span><span class="n">context</span><span class="p">:</span> <span class="n">RateLimitContext</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+<a href="#hinoki.ratelimit.RateLimit.acheck" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">acheck</span><span class="p">(</span><span class="n">context</span><span class="p">:</span> <span class="n">RateLimitContext</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -6133,12 +6133,12 @@ an event loop thread.</p>
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.ratelimit.RateLimit.check_sync" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">check_sync</span>
+<h3 id="hinoki.ratelimit.RateLimit.check" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">check</span>
 
 
-<a href="#hinoki.ratelimit.RateLimit.check_sync" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">check_sync</span><span class="p">(</span><span class="n">context</span><span class="p">:</span> <span class="n">RateLimitContext</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+<a href="#hinoki.ratelimit.RateLimit.check" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">check</span><span class="p">(</span><span class="n">context</span><span class="p">:</span> <span class="n">RateLimitContext</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -6321,7 +6321,7 @@ first request, so routes given the same instance and the same <code>scope</code>
           </li><li><a href="#hinoki.http.WebSocketClosed">WebSocketClosed</a></li><li><a href="#hinoki.http.CloseCode">CloseCode</a></li><li><a href="#rate-limits">Rate limits</a></li><li><a href="#hinoki.ratelimit.RateLimitPolicy">RateLimitPolicy</a></li><li><a href="#hinoki.ratelimit.RateLimitContext">RateLimitContext</a>
             <ul><li><a href="#hinoki.ratelimit.RateLimitContext.resource">resource</a></li></ul>
           </li><li><a href="#hinoki.ratelimit.RateLimit">RateLimit</a>
-            <ul><li><a href="#hinoki.ratelimit.RateLimit.storage">storage</a></li><li><a href="#hinoki.ratelimit.RateLimit.limit">limit</a></li><li><a href="#hinoki.ratelimit.RateLimit.window">window</a></li><li><a href="#hinoki.ratelimit.RateLimit.key">key</a></li><li><a href="#hinoki.ratelimit.RateLimit.tenant">tenant</a></li><li><a href="#hinoki.ratelimit.RateLimit.scope">scope</a></li><li><a href="#hinoki.ratelimit.RateLimit.headers">headers</a></li><li><a href="#hinoki.ratelimit.RateLimit.on_error">on_error</a></li><li><a href="#hinoki.ratelimit.RateLimit.clock">clock</a></li><li><a href="#hinoki.ratelimit.RateLimit.rule">rule</a></li><li><a href="#hinoki.ratelimit.RateLimit.attach_metrics">attach_metrics</a></li><li><a href="#hinoki.ratelimit.RateLimit.release">release</a></li><li><a href="#hinoki.ratelimit.RateLimit.decide">decide</a></li><li><a href="#hinoki.ratelimit.RateLimit.decide_sync">decide_sync</a></li><li><a href="#hinoki.ratelimit.RateLimit.header_items">header_items</a></li><li><a href="#hinoki.ratelimit.RateLimit.refusal">refusal</a></li><li><a href="#hinoki.ratelimit.RateLimit.check">check</a></li><li><a href="#hinoki.ratelimit.RateLimit.check_sync">check_sync</a></li></ul>
+            <ul><li><a href="#hinoki.ratelimit.RateLimit.storage">storage</a></li><li><a href="#hinoki.ratelimit.RateLimit.limit">limit</a></li><li><a href="#hinoki.ratelimit.RateLimit.window">window</a></li><li><a href="#hinoki.ratelimit.RateLimit.key">key</a></li><li><a href="#hinoki.ratelimit.RateLimit.tenant">tenant</a></li><li><a href="#hinoki.ratelimit.RateLimit.scope">scope</a></li><li><a href="#hinoki.ratelimit.RateLimit.headers">headers</a></li><li><a href="#hinoki.ratelimit.RateLimit.on_error">on_error</a></li><li><a href="#hinoki.ratelimit.RateLimit.clock">clock</a></li><li><a href="#hinoki.ratelimit.RateLimit.rule">rule</a></li><li><a href="#hinoki.ratelimit.RateLimit.attach_metrics">attach_metrics</a></li><li><a href="#hinoki.ratelimit.RateLimit.release">release</a></li><li><a href="#hinoki.ratelimit.RateLimit.adecide">adecide</a></li><li><a href="#hinoki.ratelimit.RateLimit.decide">decide</a></li><li><a href="#hinoki.ratelimit.RateLimit.header_items">header_items</a></li><li><a href="#hinoki.ratelimit.RateLimit.refusal">refusal</a></li><li><a href="#hinoki.ratelimit.RateLimit.acheck">acheck</a></li><li><a href="#hinoki.ratelimit.RateLimit.check">check</a></li></ul>
           </li><li><a href="#hinoki.ratelimit.DatabaseLimits">DatabaseLimits</a></li><li><a href="#hinoki.ratelimit.MemoryLimits">MemoryLimits</a></li></ul>
           
         </nav>

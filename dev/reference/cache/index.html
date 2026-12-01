@@ -324,7 +324,7 @@
 
 
 
-        <p>Base resource API with async methods and explicit sync counterparts.</p>
+        <p>Base resource API: <code>a</code>-prefixed coroutines and blocking twins without it.</p>
 
 
 
@@ -371,13 +371,31 @@ so the backend's worker binding and cleanup still apply to it.</p>
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.cache.Cache.get_bytes" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">get_bytes</span>
+<h3 id="hinoki.cache.Cache.aget_bytes" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aget_bytes</span>
 
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
   </span>
+
+<a href="#hinoki.cache.Cache.aget_bytes" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aget_bytes</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.get_bytes" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">get_bytes</span>
+
 
 <a href="#hinoki.cache.Cache.get_bytes" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">get_bytes</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span>
@@ -393,12 +411,18 @@ so the backend's worker binding and cleanup still apply to it.</p>
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.cache.Cache.get_bytes_sync" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">get_bytes_sync</span>
+<h3 id="hinoki.cache.Cache.aset_bytes" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aset_bytes</span>
 
 
-<a href="#hinoki.cache.Cache.get_bytes_sync" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">get_bytes_sync</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span>
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.cache.Cache.aset_bytes" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aset_bytes</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -414,10 +438,6 @@ so the backend's worker binding and cleanup still apply to it.</p>
 <h3 id="hinoki.cache.Cache.set_bytes" class="doc doc-heading">
             <span class="doc doc-object-name doc-function-name">set_bytes</span>
 
-
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-async"><code>async</code></small>
-  </span>
 
 <a href="#hinoki.cache.Cache.set_bytes" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">set_bytes</span><span class="p">(</span>
@@ -435,14 +455,16 @@ so the backend's worker binding and cleanup still apply to it.</p>
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.cache.Cache.set_bytes_sync" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">set_bytes_sync</span>
+<h3 id="hinoki.cache.Cache.adelete" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">adelete</span>
 
 
-<a href="#hinoki.cache.Cache.set_bytes_sync" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">set_bytes_sync</span><span class="p">(</span>
-    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.cache.Cache.adelete" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">adelete</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -459,10 +481,6 @@ so the backend's worker binding and cleanup still apply to it.</p>
             <span class="doc doc-object-name doc-function-name">delete</span>
 
 
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-async"><code>async</code></small>
-  </span>
-
 <a href="#hinoki.cache.Cache.delete" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">delete</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
 </code></pre></div>
@@ -477,12 +495,16 @@ so the backend's worker binding and cleanup still apply to it.</p>
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.cache.Cache.delete_sync" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">delete_sync</span>
+<h3 id="hinoki.cache.Cache.aget" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aget</span>
 
 
-<a href="#hinoki.cache.Cache.delete_sync" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">delete_sync</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.cache.Cache.aget" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aget</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span> <span class="o">|</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -499,10 +521,6 @@ so the backend's worker binding and cleanup still apply to it.</p>
             <span class="doc doc-object-name doc-function-name">get</span>
 
 
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-async"><code>async</code></small>
-  </span>
-
 <a href="#hinoki.cache.Cache.get" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">get</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span> <span class="o">|</span> <span class="kc">None</span>
 </code></pre></div>
@@ -517,12 +535,18 @@ so the backend's worker binding and cleanup still apply to it.</p>
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.cache.Cache.get_sync" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">get_sync</span>
+<h3 id="hinoki.cache.Cache.aset" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aset</span>
 
 
-<a href="#hinoki.cache.Cache.get_sync" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">get_sync</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span> <span class="o">|</span> <span class="kc">None</span>
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.cache.Cache.aset" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aset</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -539,32 +563,8 @@ so the backend's worker binding and cleanup still apply to it.</p>
             <span class="doc doc-object-name doc-function-name">set</span>
 
 
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-async"><code>async</code></small>
-  </span>
-
 <a href="#hinoki.cache.Cache.set" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">set</span><span class="p">(</span>
-    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
-</code></pre></div>
-
-    <div class="doc doc-contents ">
-
-
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-function">
-
-
-<h3 id="hinoki.cache.Cache.set_sync" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">set_sync</span>
-
-
-<a href="#hinoki.cache.Cache.set_sync" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">set_sync</span><span class="p">(</span>
     <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
 </code></pre></div>
@@ -1200,7 +1200,7 @@ field is refused: the cache would only ever hold its mask.</p>
           
           
             <ul><li><a href="#hinoki.cache.Cache">Cache</a>
-            <ul><li><a href="#hinoki.cache.Cache.namespace">namespace</a></li><li><a href="#hinoki.cache.Cache.get_bytes">get_bytes</a></li><li><a href="#hinoki.cache.Cache.get_bytes_sync">get_bytes_sync</a></li><li><a href="#hinoki.cache.Cache.set_bytes">set_bytes</a></li><li><a href="#hinoki.cache.Cache.set_bytes_sync">set_bytes_sync</a></li><li><a href="#hinoki.cache.Cache.delete">delete</a></li><li><a href="#hinoki.cache.Cache.delete_sync">delete_sync</a></li><li><a href="#hinoki.cache.Cache.get">get</a></li><li><a href="#hinoki.cache.Cache.get_sync">get_sync</a></li><li><a href="#hinoki.cache.Cache.set">set</a></li><li><a href="#hinoki.cache.Cache.set_sync">set_sync</a></li><li><a href="#hinoki.cache.Cache.get_or_set">get_or_set</a></li><li><a href="#hinoki.cache.Cache.get_schema">get_schema</a></li><li><a href="#hinoki.cache.Cache.set_schema">set_schema</a></li></ul>
+            <ul><li><a href="#hinoki.cache.Cache.namespace">namespace</a></li><li><a href="#hinoki.cache.Cache.aget_bytes">aget_bytes</a></li><li><a href="#hinoki.cache.Cache.get_bytes">get_bytes</a></li><li><a href="#hinoki.cache.Cache.aset_bytes">aset_bytes</a></li><li><a href="#hinoki.cache.Cache.set_bytes">set_bytes</a></li><li><a href="#hinoki.cache.Cache.adelete">adelete</a></li><li><a href="#hinoki.cache.Cache.delete">delete</a></li><li><a href="#hinoki.cache.Cache.aget">aget</a></li><li><a href="#hinoki.cache.Cache.get">get</a></li><li><a href="#hinoki.cache.Cache.aset">aset</a></li><li><a href="#hinoki.cache.Cache.set">set</a></li><li><a href="#hinoki.cache.Cache.get_or_set">get_or_set</a></li><li><a href="#hinoki.cache.Cache.get_schema">get_schema</a></li><li><a href="#hinoki.cache.Cache.set_schema">set_schema</a></li></ul>
           </li><li><a href="#hinoki.cache.CacheModule">CacheModule</a>
             <ul><li><a href="#hinoki.cache.CacheModule.name">name</a></li><li><a href="#hinoki.cache.CacheModule.cache">cache</a></li><li><a href="#hinoki.cache.CacheModule.lifespan">lifespan</a></li></ul>
           </li><li><a href="#hinoki.cache.MemoryCache">MemoryCache</a></li><li><a href="#hinoki.cache.DatabaseCache">DatabaseCache</a></li><li><a href="#hinoki.cache.CacheError">CacheError</a></li><li><a href="#hinoki.cache.CacheUnavailable">CacheUnavailable</a></li><li><a href="#hinoki.cache.InvalidCacheKey">InvalidCacheKey</a></li><li><a href="#hinoki.cache.CacheValueTooLarge">CacheValueTooLarge</a></li><li><a href="#hinoki.cache.CacheDecodeError">CacheDecodeError</a></li><li><a href="#hinoki.cache.migrations_path">migrations_path</a></li></ul>

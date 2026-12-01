@@ -501,7 +501,7 @@
           <h1 id="store-uploaded-files">Store uploaded files<a class="headerlink" href="#store-uploaded-files" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 21:39:19 UTC">December 1, 2026</span></span>
             <span>3 min read</span>
           </p>
           
@@ -525,7 +525,7 @@
 
 <span class="nd">@http</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/documents"</span><span class="p">,</span> <span class="n">status</span><span class="o">=</span><span class="mi">201</span><span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">upload</span><span class="p">(</span><span class="n">document</span><span class="p">:</span> <span class="n">UploadedFile</span><span class="p">,</span> <span class="n">storage</span><span class="p">:</span> <span class="n">FileStorage</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">UploadResult</span><span class="p">:</span>
-    <span class="n">saved</span> <span class="o">=</span> <span class="k">await</span> <span class="n">storage</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
+    <span class="n">saved</span> <span class="o">=</span> <span class="k">await</span> <span class="n">storage</span><span class="o">.</span><span class="n">asave</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">UploadResult</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="n">saved</span><span class="o">.</span><span class="n">key</span><span class="p">,</span> <span class="n">size</span><span class="o">=</span><span class="n">saved</span><span class="o">.</span><span class="n">size</span><span class="p">,</span> <span class="n">sha256</span><span class="o">=</span><span class="n">saved</span><span class="o">.</span><span class="n">sha256</span><span class="p">)</span>
 
 
@@ -539,11 +539,12 @@
     <span class="n">modules</span><span class="o">=</span><span class="p">[</span><span class="n">FileStorageModule</span><span class="p">(</span><span class="n">LocalFileStorage</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="s2">"var/uploads"</span><span class="p">)))],</span>
 <span class="p">)</span>
 </code></pre></div>
-<p><code>FileStorage</code> can also be used from a synchronous <code>def</code> handler with
-<code>save_sync</code>, <code>read_sync</code>, <code>exists_sync</code> and <code>delete_sync</code>. The async API is
-<code>save</code>, <code>read</code>, <code>exists</code>, <code>delete</code> and <code>open_response</code>. <code>save</code> accepts an
-<code>UploadedFile</code> or <code>bytes</code> and returns <code>StoredFile(key, size, content_type,
-sha256, filename)</code>. Empty files are allowed.</p>
+<p>Awaitable methods carry the <code>a</code> prefix: <code>asave</code>, <code>aread</code>, <code>aexists</code>, <code>adelete</code>.
+The same names without it (<code>save</code>, <code>read</code>, <code>exists</code>, <code>delete</code>) block and serve a
+synchronous <code>def</code> handler (see <a href="../sync-async/">sync and async code</a>).
+<code>open_response</code> is async only. <code>asave</code> accepts an <code>UploadedFile</code> or <code>bytes</code> and
+returns <code>StoredFile(key, size, content_type, sha256, filename)</code>. Empty files are
+allowed.</p>
 <p>Pass the opaque key as the <code>key</code> query parameter. Generated keys contain <code>/</code>
 for filesystem sharding, so they do not fit a single <code>{key}</code> path segment.</p>
 <h2 id="choose-a-backend">Choose a backend<a class="headerlink" href="#choose-a-backend" title="Permanent link">&para;</a></h2>
@@ -628,7 +629,7 @@ values; storage does not stream request uploads directly to disk.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 21:39:19 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/storage.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

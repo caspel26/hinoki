@@ -501,7 +501,7 @@
           <h1 id="sync-and-async-code">Sync and async code<a class="headerlink" href="#sync-and-async-code" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 19:13:03 UTC">December 1, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 21:39:19 UTC">December 1, 2026</span></span>
             <span>4 min read</span>
           </p>
           
@@ -613,6 +613,24 @@
 <td>No I/O</td>
 </tr>
 <tr>
+<td>Cache (<code>Cache</code>, <code>MemoryCache</code>, <code>DatabaseCache</code>)</td>
+<td><code>aget</code>, <code>aset</code>, <code>adelete</code>, <code>aget_bytes</code>, <code>aset_bytes</code></td>
+<td><code>get</code>, <code>set</code>, <code>delete</code>, <code>get_bytes</code>, <code>set_bytes</code></td>
+<td><code>get_schema</code>, <code>set_schema</code>, <code>get_or_set</code> are async only; the database backend's sync calls work only in a sync handler or hook served by Hinoki</td>
+</tr>
+<tr>
+<td>File storage (<code>MemoryFileStorage</code>, <code>LocalFileStorage</code>)</td>
+<td><code>asave</code>, <code>aread</code>, <code>aexists</code>, <code>adelete</code></td>
+<td><code>save</code>, <code>read</code>, <code>exists</code>, <code>delete</code></td>
+<td><code>open_response</code> is async only; <code>LocalFileStorage</code> sync calls run in the caller's thread</td>
+</tr>
+<tr>
+<td>Rate limit (<code>RateLimit</code>)</td>
+<td><code>adecide</code>, <code>acheck</code></td>
+<td><code>decide</code>, <code>check</code></td>
+<td>A custom <code>RateLimitPolicy.check</code> may be <code>def</code> or <code>async def</code></td>
+</tr>
+<tr>
 <td>Password hashing</td>
 <td><code>await hasher.ahash/averify</code></td>
 <td><code>hash</code>, <code>verify</code></td>
@@ -695,7 +713,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 19:13:03 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 21:39:19 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/sync-async.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

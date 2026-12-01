@@ -2,7 +2,7 @@
 
 `from hinoki.cache import Cache, CacheModule, MemoryCache, DatabaseCache`. The [cache guide](https://hinoki.caspel.dev/dev/cache.md) explains backends, TTLs and migrations.
 
-- `hinoki.cache.Cache() -> 'None'`: Base resource API with async methods and explicit sync counterparts. [reference](https://hinoki.caspel.dev/dev/reference/cache/#hinoki.cache.Cache)
+- `hinoki.cache.Cache() -> 'None'`: Base resource API: ``a``-prefixed coroutines and blocking twins without it. [reference](https://hinoki.caspel.dev/dev/reference/cache/#hinoki.cache.Cache)
 
 - `hinoki.cache.CacheModule(cache: 'Cache') -> 'None'`: Provides a worker-owned cache backend to annotated route handlers. [reference](https://hinoki.caspel.dev/dev/reference/cache/#hinoki.cache.CacheModule)
 

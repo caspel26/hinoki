@@ -349,13 +349,37 @@
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.storage.FileStorage.save" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">save</span>
+<h3 id="hinoki.storage.FileStorage.asave" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">asave</span>
 
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
   </span>
+
+<a href="#hinoki.storage.FileStorage.asave" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">asave</span><span class="p">(</span>
+    <span class="n">file</span><span class="p">:</span> <span class="n">UploadedFile</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">content_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">filename</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">StoredFile</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.storage.FileStorage.save" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">save</span>
+
 
 <a href="#hinoki.storage.FileStorage.save" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">save</span><span class="p">(</span>
@@ -377,18 +401,16 @@
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.storage.FileStorage.save_sync" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">save_sync</span>
+<h3 id="hinoki.storage.FileStorage.aread" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aread</span>
 
 
-<a href="#hinoki.storage.FileStorage.save_sync" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">save_sync</span><span class="p">(</span>
-    <span class="n">file</span><span class="p">:</span> <span class="n">UploadedFile</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
-    <span class="o">*</span><span class="p">,</span>
-    <span class="n">content_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">filename</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">StoredFile</span>
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.storage.FileStorage.aread" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aread</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -405,10 +427,6 @@
             <span class="doc doc-object-name doc-function-name">read</span>
 
 
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-async"><code>async</code></small>
-  </span>
-
 <a href="#hinoki.storage.FileStorage.read" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">read</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span>
 </code></pre></div>
@@ -423,14 +441,16 @@
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.storage.FileStorage.read_sync" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">read_sync</span>
+<h3 id="hinoki.storage.FileStorage.aexists" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aexists</span>
 
 
-<a href="#hinoki.storage.FileStorage.read_sync" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">read_sync</span><span class="p">(</span>
-    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span>
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.storage.FileStorage.aexists" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aexists</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -447,10 +467,6 @@
             <span class="doc doc-object-name doc-function-name">exists</span>
 
 
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-async"><code>async</code></small>
-  </span>
-
 <a href="#hinoki.storage.FileStorage.exists" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">exists</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
 </code></pre></div>
@@ -465,12 +481,16 @@
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.storage.FileStorage.exists_sync" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">exists_sync</span>
+<h3 id="hinoki.storage.FileStorage.adelete" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">adelete</span>
 
 
-<a href="#hinoki.storage.FileStorage.exists_sync" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">exists_sync</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.storage.FileStorage.adelete" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">adelete</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -487,30 +507,8 @@
             <span class="doc doc-object-name doc-function-name">delete</span>
 
 
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-async"><code>async</code></small>
-  </span>
-
 <a href="#hinoki.storage.FileStorage.delete" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">delete</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
-</code></pre></div>
-
-    <div class="doc doc-contents ">
-
-
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-function">
-
-
-<h3 id="hinoki.storage.FileStorage.delete_sync" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">delete_sync</span>
-
-
-<a href="#hinoki.storage.FileStorage.delete_sync" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">delete_sync</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -1183,7 +1181,7 @@
           
           
             <ul><li><a href="#hinoki.storage.FileStorage">FileStorage</a>
-            <ul><li><a href="#hinoki.storage.FileStorage.save">save</a></li><li><a href="#hinoki.storage.FileStorage.save_sync">save_sync</a></li><li><a href="#hinoki.storage.FileStorage.read">read</a></li><li><a href="#hinoki.storage.FileStorage.read_sync">read_sync</a></li><li><a href="#hinoki.storage.FileStorage.exists">exists</a></li><li><a href="#hinoki.storage.FileStorage.exists_sync">exists_sync</a></li><li><a href="#hinoki.storage.FileStorage.delete">delete</a></li><li><a href="#hinoki.storage.FileStorage.delete_sync">delete_sync</a></li><li><a href="#hinoki.storage.FileStorage.open_response">open_response</a></li></ul>
+            <ul><li><a href="#hinoki.storage.FileStorage.asave">asave</a></li><li><a href="#hinoki.storage.FileStorage.save">save</a></li><li><a href="#hinoki.storage.FileStorage.aread">aread</a></li><li><a href="#hinoki.storage.FileStorage.read">read</a></li><li><a href="#hinoki.storage.FileStorage.aexists">aexists</a></li><li><a href="#hinoki.storage.FileStorage.exists">exists</a></li><li><a href="#hinoki.storage.FileStorage.adelete">adelete</a></li><li><a href="#hinoki.storage.FileStorage.delete">delete</a></li><li><a href="#hinoki.storage.FileStorage.open_response">open_response</a></li></ul>
           </li><li><a href="#hinoki.storage.FileStorageModule">FileStorageModule</a>
             <ul><li><a href="#hinoki.storage.FileStorageModule.name">name</a></li><li><a href="#hinoki.storage.FileStorageModule.storage">storage</a></li><li><a href="#hinoki.storage.FileStorageModule.lifespan">lifespan</a></li></ul>
           </li><li><a href="#hinoki.storage.LocalFileStorage">LocalFileStorage</a></li><li><a href="#hinoki.storage.MemoryFileStorage">MemoryFileStorage</a></li><li><a href="#hinoki.storage.StoredFile">StoredFile</a></li><li><a href="#hinoki.storage.StorageError">StorageError</a></li><li><a href="#hinoki.storage.FileTooLarge">FileTooLarge</a></li><li><a href="#hinoki.storage.StorageQuotaExceeded">StorageQuotaExceeded</a></li><li><a href="#hinoki.storage.InvalidStorageKey">InvalidStorageKey</a></li><li><a href="#hinoki.storage.StoredFileNotFound">StoredFileNotFound</a></li><li><a href="#hinoki.storage.StorageUnavailable">StorageUnavailable</a></li></ul>

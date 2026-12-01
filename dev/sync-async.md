@@ -49,6 +49,9 @@ A name with the `a` prefix awaits the database (`aget`, `acreate`, `acount`); th
 | Transactions | `atomic=True` | same | The runtime owns it |
 | Atomic blocks | `async with db.atomic():`, `@db.atomic` on `async def` | `with db.atomic():`, `@db.atomic` on `def` | Sync forms raise `RuntimeError` on the loop ([transactions](https://hinoki.caspel.dev/dev/transactions.md#atomic-blocks-and-functions-in-application-code)) |
 | `Schema`, `Request`, `Response`, parsers, renderers | plain code | same | No I/O |
+| Cache (`Cache`, `MemoryCache`, `DatabaseCache`) | `aget`, `aset`, `adelete`, `aget_bytes`, `aset_bytes` | `get`, `set`, `delete`, `get_bytes`, `set_bytes` | `get_schema`, `set_schema`, `get_or_set` are async only; the database backend's sync calls work only in a sync handler or hook served by Hinoki |
+| File storage (`MemoryFileStorage`, `LocalFileStorage`) | `asave`, `aread`, `aexists`, `adelete` | `save`, `read`, `exists`, `delete` | `open_response` is async only; `LocalFileStorage` sync calls run in the caller's thread |
+| Rate limit (`RateLimit`) | `adecide`, `acheck` | `decide`, `check` | A custom `RateLimitPolicy.check` may be `def` or `async def` |
 | Password hashing | `await hasher.ahash/averify` | `hash`, `verify` | Async calls use their own bounded pool |
 | Error handlers (`app.error_handler`) | `async def` | `def` | Run on the loop: no blocking calls |
 | Module lifespans | async context manager | none | Resources belong to the worker's loop |

@@ -501,8 +501,8 @@
           <h1 id="cache-values">Cache values<a class="headerlink" href="#cache-values" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 24, 2026 04:48:42 UTC">November 24, 2026</span></span>
-            <span>3 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 21:39:19 UTC">December 1, 2026</span></span>
+            <span>4 min read</span>
           </p>
           
         </header>
@@ -534,16 +534,29 @@ finite TTL. Install a backend module and request <code>Cache</code> in the handl
     <span class="n">modules</span><span class="o">=</span><span class="p">[</span><span class="n">CacheModule</span><span class="p">(</span><span class="n">MemoryCache</span><span class="p">(</span><span class="n">max_entries</span><span class="o">=</span><span class="mi">5_000</span><span class="p">,</span> <span class="n">max_bytes</span><span class="o">=</span><span class="mi">32</span> <span class="o">*</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span><span class="p">))],</span>
 <span class="p">)</span>
 </code></pre></div>
-<p>The API includes async <code>get</code>, <code>set</code>, <code>delete</code>, <code>get_bytes</code>, <code>set_bytes</code>,
-<code>get_schema</code>, <code>set_schema</code> and <code>get_or_set</code>, plus <code>get_sync</code>, <code>set_sync</code>,
-<code>delete_sync</code>, <code>get_bytes_sync</code> and <code>set_bytes_sync</code>. A sync handler can use the
-sync methods. The memory backend calls its Rust cache directly; the database
-backend bridges its sync methods to the worker event loop, so use those only in
-a Hinoki sync handler or another Hinoki sync execution context.</p>
-<p><code>get</code> returns <code>None</code> for a miss or expired value. <code>None</code> cannot be stored as a
+<p>The API follows the <code>a</code> prefix rule of <a href="../sync-async/">sync and async code</a>: an
+awaitable method has the prefix (<code>aget</code>, <code>aset</code>, <code>adelete</code>, <code>aget_bytes</code>,
+<code>aset_bytes</code>) and the same name without it is the blocking twin (<code>get</code>, <code>set</code>,
+<code>delete</code>, <code>get_bytes</code>, <code>set_bytes</code>). <code>get_schema</code>, <code>set_schema</code> and <code>get_or_set</code>
+are async only. A sync handler uses the blocking methods. The memory backend calls
+its Rust cache directly; the database backend bridges its blocking methods to the
+worker event loop, so use those only in a Hinoki sync handler or another Hinoki
+sync execution context.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Visits</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">count</span><span class="p">:</span> <span class="nb">int</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/visits"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">visits</span><span class="p">(</span><span class="n">cache</span><span class="p">:</span> <span class="n">Cache</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Visits</span><span class="p">:</span>  <span class="c1"># a plain def runs on the sync executor</span>
+    <span class="n">seen</span> <span class="o">=</span> <span class="n">cache</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"visits"</span><span class="p">)</span>  <span class="c1"># blocking twin of ``await cache.aget("visits")``</span>
+    <span class="n">count</span> <span class="o">=</span> <span class="n">seen</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">seen</span><span class="p">,</span> <span class="nb">int</span><span class="p">)</span> <span class="k">else</span> <span class="mi">0</span>
+    <span class="n">cache</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="s2">"visits"</span><span class="p">,</span> <span class="n">count</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">ttl</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="n">minutes</span><span class="o">=</span><span class="mi">5</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">Visits</span><span class="p">(</span><span class="n">count</span><span class="o">=</span><span class="n">count</span><span class="p">)</span>
+</code></pre></div>
+<p><code>get</code> and <code>aget</code> return <code>None</code> for a miss or expired value. <code>None</code> cannot be stored as a
 JSON value because that would make a stored null indistinguishable from a miss;
-use a tagged object if the application needs that distinction. <code>set</code> always
-requires a TTL between a positive value and 366 days. Keys are UTF-8 strings of
+use a tagged object if the application needs that distinction. <code>set</code> and <code>aset</code> always
+require a TTL between a positive value and 366 days. Keys are UTF-8 strings of
 1–256 bytes without NUL. <code>cache.namespace("users")</code> returns a view that prefixes
 keys and enforces the same full-key limit. The view delegates to its cache, so a
 namespace taken from a <code>DatabaseCache</code> follows that cache's worker binding and
@@ -627,7 +640,7 @@ query caching, distributed invalidation, or security-sensitive rate limiting.</p
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 24, 2026 04:48:42 UTC">November 24, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 21:39:19 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cache.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
