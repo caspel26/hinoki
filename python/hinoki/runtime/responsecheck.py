@@ -68,6 +68,7 @@ def compile_response_check_arms(
 ) -> tuple[Check, list[object]]:
     """Compile the check for ``annotation`` and return it with its split union
     arms so route binding reuses them without unwrapping a second time."""
+    reject_model_response(name, annotation)
     if annotation is NO_ANNOTATION or annotation is Any or annotation is object:
         raise RegistrationError(
             f"{name}: the return annotation must name a concrete type so the "
@@ -88,6 +89,30 @@ def compile_response_check_arms(
     if Response in arms:
         checks.append(lambda value: isinstance(value, Response))
     return any_arm(checks), arms
+
+
+def reject_model_response(name: str, annotation: object) -> None:
+    """Reject ORM models anywhere in a response annotation.
+
+    Models carry persistence behavior and can expose unloaded relations during
+    serialization. Convert them to an explicit ``Schema`` at the handler edge.
+    """
+    if annotation is NO_ANNOTATION:
+        return
+    pending = [annotation]
+    seen: set[int] = set()
+    while pending:
+        found = unwrap(pending.pop())
+        identity = id(found)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        if isinstance(found, type) and issubclass(found, Model):
+            raise RegistrationError(
+                f"{name}: ORM Model types cannot be response annotations; "
+                "return a Schema or an explicit mapping instead"
+            )
+        pending.extend(typing.get_args(found))
 
 
 def any_arm(checks: list[Check]) -> Check:
@@ -190,7 +215,7 @@ def simple_check(arm: object) -> Check | None:
 def class_check(arm: type) -> Check | None:
     if arm in SCALARS:
         return lambda value: type(value) is arm  # exact: True is not an int
-    if arm in {dict, list} or issubclass(arm, (Response, Model, Schema)):
+    if arm in {dict, list} or issubclass(arm, (Response, Schema)):
         return lambda value: isinstance(value, arm)
     return None
 
@@ -208,7 +233,7 @@ def collection_check(name: str, arm: object) -> Check:
     if origin not in {list, Page, CursorPage} or len(args) != 1:
         raise RegistrationError(
             f"{name}: the return type {arm!r} cannot be checked; use a Schema, "
-            "Model, list, Page, CursorPage, dict[str, ...], a scalar, None or a "
+            "list, Page, CursorPage, dict[str, ...], a scalar, None or a "
             "union, or declare the action with validate_response=False"
         )
     item = compile_item(name, args[0])

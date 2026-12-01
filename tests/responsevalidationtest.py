@@ -234,6 +234,20 @@ async def test_the_opt_out_lets_an_unchecked_annotation_start() -> None:
     Hinoki(include=[free]).asgi()  # no RegistrationError
 
 
+def test_model_response_annotations_are_rejected_even_with_opt_out() -> None:
+    @http.get("/raw-model", validate_response=False)
+    async def raw() -> Row:
+        return Row(id=1, title="hidden")
+
+    @http.get("/nested-model")
+    async def nested() -> dict[str, list[Row]]:
+        return {"rows": []}
+
+    for action in (raw, nested):
+        with pytest.raises(RegistrationError, match="ORM Model types"):
+            Hinoki(include=[action]).asgi()
+
+
 async def test_response_only_none_and_collections_of_anything_are_checkable() -> None:
     @http.get("/r")
     async def only_response() -> Response:
