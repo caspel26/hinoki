@@ -34,44 +34,44 @@ class Summary(Schema):
 
 @http.get("/cache/async")
 async def async_cached(cache: Cache) -> dict[str, object]:
-    value = await cache.get("value")
+    value = await cache.aget("value")
     return {"value": value}
 
 
 @http.get("/cache/sync")
 def sync_cached(cache: Cache) -> dict[str, object]:
-    return {"value": cache.get_sync("value")}
+    return {"value": cache.get("value")}
 
 
 async def test_memory_cache_typed_bytes_schema_and_namespaces() -> None:
     cache = MemoryCache(max_entries=4, max_bytes=1024)
-    await cache.set("value", {"count": 3}, ttl=timedelta(seconds=30))
-    assert await cache.get("value") == {"count": 3}
+    await cache.aset("value", {"count": 3}, ttl=timedelta(seconds=30))
+    assert await cache.aget("value") == {"count": 3}
     namespaced = cache.namespace("users")
-    await namespaced.set("value", "separate", ttl=30)
-    assert await namespaced.get("value") == "separate"
-    assert await cache.get("value") == {"count": 3}
+    await namespaced.aset("value", "separate", ttl=30)
+    assert await namespaced.aget("value") == "separate"
+    assert await cache.aget("value") == {"count": 3}
     await cache.set_schema("summary", Summary(total=7), ttl=30)
     assert await cache.get_schema("summary", Summary) == Summary(total=7)
-    await cache.set_bytes("raw", b"", ttl=30)
-    assert await cache.get_bytes("raw") == b""
-    assert await cache.delete("raw")
-    assert not await cache.delete("raw")
+    await cache.aset_bytes("raw", b"", ttl=30)
+    assert await cache.aget_bytes("raw") == b""
+    assert await cache.adelete("raw")
+    assert not await cache.adelete("raw")
 
 
 async def test_cache_validates_limits_ttl_keys_and_decode() -> None:
     cache = MemoryCache(max_entries=2, max_bytes=16, max_value_bytes=8)
     with pytest.raises(CacheValueTooLarge):
-        await cache.set_bytes("large", b"123456789", ttl=2)
+        await cache.aset_bytes("large", b"123456789", ttl=2)
     with pytest.raises(InvalidCacheKey):
-        await cache.set("", "x", ttl=2)
+        await cache.aset("", "x", ttl=2)
     with pytest.raises(ValueError, match="ttl"):
-        await cache.set("bad-ttl", "x", ttl=float("nan"))
+        await cache.aset("bad-ttl", "x", ttl=float("nan"))
     with pytest.raises(TypeError, match="None is reserved"):
-        await cache.set("none", None, ttl=2)
-    await cache.set_bytes("corrupt", b"not-json", ttl=2)
+        await cache.aset("none", None, ttl=2)
+    await cache.aset_bytes("corrupt", b"not-json", ttl=2)
     with pytest.raises(CacheDecodeError):
-        await cache.get("corrupt")
+        await cache.aget("corrupt")
 
 
 async def test_memory_cache_ttl_and_get_or_set() -> None:
@@ -85,9 +85,9 @@ async def test_memory_cache_ttl_and_get_or_set() -> None:
 
     assert await cache.get_or_set("lazy", make_value, ttl=30) == {"count": 1}
     assert await cache.get_or_set("lazy", make_value, ttl=30) == {"count": 1}
-    await cache.set("short", "expires", ttl=0.001)
+    await cache.aset("short", "expires", ttl=0.001)
     await asyncio.sleep(0.01)
-    assert await cache.get("short") is None
+    assert await cache.aget("short") is None
 
 
 async def test_schema_version_mismatch_is_a_cache_miss() -> None:
@@ -100,12 +100,12 @@ async def test_schema_version_mismatch_is_a_cache_miss() -> None:
     cache = MemoryCache(max_entries=4, max_bytes=1024)
     await cache.set_schema("record", Old(title="old"), ttl=30)
     assert await cache.get_schema("record", New) is None
-    assert await cache.get("record") is None
+    assert await cache.aget("record") is None
 
 
 async def test_memory_cache_injected_into_async_and_sync_handlers() -> None:
     cache = MemoryCache(max_entries=4, max_bytes=1024)
-    await cache.set("value", "hit", ttl=30)
+    await cache.aset("value", "hit", ttl=30)
     app = Hinoki(include=[async_cached, sync_cached], modules=[CacheModule(cache)])
     async with ASGIClient(app) as client:
         assert (await client.get("/cache/async")).body == {"value": "hit"}
@@ -121,14 +121,14 @@ async def test_database_cache_is_shared_and_expires(tmp_path: object) -> None:
             "value_hex text NOT NULL, expires_at text NOT NULL)"
         )
         cache = DatabaseCache(database)
-        await cache.set("value", {"shared": True}, ttl=20)
+        await cache.aset("value", {"shared": True}, ttl=20)
         peer = DatabaseCache(database)
-        assert await peer.get("value") == {"shared": True}
-        assert await cache.delete("value")
-        assert await peer.get("value") is None
-        await cache.set("expired", "old", ttl=0.001)
+        assert await peer.aget("value") == {"shared": True}
+        assert await cache.adelete("value")
+        assert await peer.aget("value") is None
+        await cache.aset("expired", "old", ttl=0.001)
         await asyncio.sleep(0.01)
-        assert await cache.get("expired") is None
+        assert await cache.aget("expired") is None
         assert await cache.purge_expired() == 0
     finally:
         database.close()
@@ -145,7 +145,7 @@ async def test_database_cache_rejects_corrupt_expiry(tmp_path: object) -> None:
             "INSERT INTO hinoki_cache VALUES (?, ?, ?)", "broken", b"ok".hex(), "bad"
         )
         with pytest.raises(CacheDecodeError, match="expiry"):
-            await DatabaseCache(database).get_bytes("broken")
+            await DatabaseCache(database).aget_bytes("broken")
     finally:
         database.close()
 
@@ -171,13 +171,13 @@ async def test_expired_read_does_not_delete_concurrent_refresh(
         async def read_then_refresh(sql: str, *params: Param) -> Row | None:
             row = await original_fetch_one(sql, *params)
             if sql.startswith("SELECT value_hex"):
-                await cache.set_bytes("race", b"fresh", ttl=30)
+                await cache.aset_bytes("race", b"fresh", ttl=30)
             return row
 
         monkeypatch.setattr(database, "fetch_one", read_then_refresh)
-        assert await cache.get_bytes("race") is None
+        assert await cache.aget_bytes("race") is None
         monkeypatch.undo()
-        assert await cache.get_bytes("race") == b"fresh"
+        assert await cache.aget_bytes("race") == b"fresh"
     finally:
         database.close()
 
@@ -212,7 +212,7 @@ async def test_cached_schemas_round_trip_without_computed_values() -> None:
     cache = MemoryCache(max_entries=4, max_bytes=4096)
     order = Order(lines=[Line(quantity=2)], first=Line(quantity=3))
     await cache.set_schema("order", order, ttl=30)
-    assert await cache.get("order") == {
+    assert await cache.aget("order") == {
         "lines": [{"quantity": 2}],
         "first": {"quantity": 3},
     }
@@ -226,8 +226,8 @@ async def test_schemas_with_secrets_are_not_cached() -> None:
         await cache.set_schema("login", login, ttl=30)
     with pytest.raises(ValueError, match=r"Login\.password is a Secret"):
         await cache.set_schema("wrapped", Wrapped(), ttl=30)
-    assert await cache.get("login") is None
-    assert await cache.get("wrapped") is None
+    assert await cache.aget("login") is None
+    assert await cache.aget("wrapped") is None
 
 
 async def test_a_namespace_follows_its_database_cache_binding(
@@ -242,12 +242,12 @@ async def test_a_namespace_follows_its_database_cache_binding(
         cache = DatabaseCache()
         users = cache.namespace("users")
         cache.bind(database)
-        await users.set("value", "scoped", ttl=30)
-        assert await cache.get("users:value") == "scoped"
-        assert await users.namespace("admins").delete("value") is False
+        await users.aset("value", "scoped", ttl=30)
+        assert await cache.aget("users:value") == "scoped"
+        assert await users.namespace("admins").adelete("value") is False
         assert await users.purge_expired() == 0  # type: ignore[attr-defined]
         cache.unbind()
         with pytest.raises(CacheUnavailable):
-            await users.get("value")
+            await users.aget("value")
     finally:
         database.close()

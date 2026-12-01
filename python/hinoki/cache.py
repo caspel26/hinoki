@@ -111,7 +111,7 @@ def _key(value: str, prefix: str = "") -> str:
 
 
 class Cache(Resource):
-    """Base resource API with async methods and explicit sync counterparts."""
+    """Base resource API: ``a``-prefixed coroutines and blocking twins without it."""
 
     def __init__(self) -> None:
         self._prefix = ""
@@ -124,39 +124,39 @@ class Cache(Resource):
     def _name(self, key: str) -> str:
         return _key(key, self._prefix)
 
-    async def get_bytes(self, key: str) -> bytes | None:
+    async def aget_bytes(self, key: str) -> bytes | None:
         raise NotImplementedError
 
-    def get_bytes_sync(self, key: str) -> bytes | None:
+    def get_bytes(self, key: str) -> bytes | None:
         raise NotImplementedError
 
-    async def set_bytes(
+    async def aset_bytes(
         self, key: str, value: bytes, *, ttl: float | timedelta
     ) -> None:
         raise NotImplementedError
 
-    def set_bytes_sync(self, key: str, value: bytes, *, ttl: float | timedelta) -> None:
+    def set_bytes(self, key: str, value: bytes, *, ttl: float | timedelta) -> None:
         raise NotImplementedError
 
-    async def delete(self, key: str) -> bool:
+    async def adelete(self, key: str) -> bool:
         raise NotImplementedError
 
-    def delete_sync(self, key: str) -> bool:
+    def delete(self, key: str) -> bool:
         raise NotImplementedError
 
-    async def get(self, key: str) -> object | None:
-        raw = await self.get_bytes(key)
+    async def aget(self, key: str) -> object | None:
+        raw = await self.aget_bytes(key)
         return None if raw is None else _decode_json(raw)
 
-    def get_sync(self, key: str) -> object | None:
-        raw = self.get_bytes_sync(key)
+    def get(self, key: str) -> object | None:
+        raw = self.get_bytes(key)
         return None if raw is None else _decode_json(raw)
 
-    async def set(self, key: str, value: object, *, ttl: float | timedelta) -> None:
-        await self.set_bytes(key, _json_bytes(value), ttl=ttl)
+    async def aset(self, key: str, value: object, *, ttl: float | timedelta) -> None:
+        await self.aset_bytes(key, _json_bytes(value), ttl=ttl)
 
-    def set_sync(self, key: str, value: object, *, ttl: float | timedelta) -> None:
-        self.set_bytes_sync(key, _json_bytes(value), ttl=ttl)
+    def set(self, key: str, value: object, *, ttl: float | timedelta) -> None:
+        self.set_bytes(key, _json_bytes(value), ttl=ttl)
 
     async def get_or_set[T](
         self,
@@ -165,28 +165,28 @@ class Cache(Resource):
         *,
         ttl: float | timedelta,
     ) -> T:
-        found = await self.get(key)
+        found = await self.aget(key)
         if found is not None:
             return cast(T, found)
         value = await factory()
-        await self.set(key, value, ttl=ttl)
+        await self.aset(key, value, ttl=ttl)
         return value
 
     async def get_schema(self, key: str, schema: type[S]) -> S | None:
-        value = await self.get(key)
+        value = await self.aget(key)
         if value is None:
             return None
         try:
             return schema.validate(value)
         except ValidationError:
-            await self.delete(key)
+            await self.adelete(key)
             return None
 
     async def set_schema(self, key: str, value: S, *, ttl: float | timedelta) -> None:
         """Store the declared fields of ``value``; computed values are left out
         so ``get_schema`` validates them back. A schema with a ``Secret``
         field is refused: the cache would only ever hold its mask."""
-        await self.set_bytes(key, _schema_bytes(value), ttl=ttl)
+        await self.aset_bytes(key, _schema_bytes(value), ttl=ttl)
 
 
 def _schema_bytes(value: Schema) -> bytes:
@@ -248,25 +248,25 @@ class _NamespacedCache(Cache):
             raise AttributeError(name)
         return getattr(self._backend, name)
 
-    async def get_bytes(self, key: str) -> bytes | None:
-        return await self._backend.get_bytes(self._name(key))
+    async def aget_bytes(self, key: str) -> bytes | None:
+        return await self._backend.aget_bytes(self._name(key))
 
-    def get_bytes_sync(self, key: str) -> bytes | None:
-        return self._backend.get_bytes_sync(self._name(key))
+    def get_bytes(self, key: str) -> bytes | None:
+        return self._backend.get_bytes(self._name(key))
 
-    async def set_bytes(
+    async def aset_bytes(
         self, key: str, value: bytes, *, ttl: float | timedelta
     ) -> None:
-        await self._backend.set_bytes(self._name(key), value, ttl=ttl)
+        await self._backend.aset_bytes(self._name(key), value, ttl=ttl)
 
-    def set_bytes_sync(self, key: str, value: bytes, *, ttl: float | timedelta) -> None:
-        self._backend.set_bytes_sync(self._name(key), value, ttl=ttl)
+    def set_bytes(self, key: str, value: bytes, *, ttl: float | timedelta) -> None:
+        self._backend.set_bytes(self._name(key), value, ttl=ttl)
 
-    async def delete(self, key: str) -> bool:
-        return await self._backend.delete(self._name(key))
+    async def adelete(self, key: str) -> bool:
+        return await self._backend.adelete(self._name(key))
 
-    def delete_sync(self, key: str) -> bool:
-        return self._backend.delete_sync(self._name(key))
+    def delete(self, key: str) -> bool:
+        return self._backend.delete(self._name(key))
 
 
 class MemoryCache(Cache):
@@ -290,26 +290,26 @@ class MemoryCache(Cache):
         self.max_value_bytes = value_limit
         self._native = core.MemoryCache(max_entries, max_bytes)
 
-    async def get_bytes(self, key: str) -> bytes | None:
-        return self.get_bytes_sync(key)
+    async def aget_bytes(self, key: str) -> bytes | None:
+        return self.get_bytes(key)
 
-    def get_bytes_sync(self, key: str) -> bytes | None:
+    def get_bytes(self, key: str) -> bytes | None:
         return self._native.get(self._name(key))
 
-    async def set_bytes(
+    async def aset_bytes(
         self, key: str, value: bytes, *, ttl: float | timedelta
     ) -> None:
-        self.set_bytes_sync(key, value, ttl=ttl)
+        self.set_bytes(key, value, ttl=ttl)
 
-    def set_bytes_sync(self, key: str, value: bytes, *, ttl: float | timedelta) -> None:
+    def set_bytes(self, key: str, value: bytes, *, ttl: float | timedelta) -> None:
         if len(value) > self.max_value_bytes:
             raise CacheValueTooLarge
         self._native.set(self._name(key), bytes(value), _ttl_seconds(ttl))
 
-    async def delete(self, key: str) -> bool:
-        return self.delete_sync(key)
+    async def adelete(self, key: str) -> bool:
+        return self.delete(key)
 
-    def delete_sync(self, key: str) -> bool:
+    def delete(self, key: str) -> bool:
         return self._native.delete(self._name(key))
 
 
@@ -342,7 +342,7 @@ class DatabaseCache(Cache):
         if not self._configured_database:
             self._database = None
 
-    async def get_bytes(self, key: str) -> bytes | None:
+    async def aget_bytes(self, key: str) -> bytes | None:
         full_key = self._name(key)
         row = await _cache_db(
             self.database.fetch_one(
@@ -375,10 +375,10 @@ class DatabaseCache(Cache):
             )
         )
 
-    def get_bytes_sync(self, key: str) -> bytes | None:
-        return run_sync(self.get_bytes(key))
+    def get_bytes(self, key: str) -> bytes | None:
+        return run_sync(self.aget_bytes(key))
 
-    async def set_bytes(
+    async def aset_bytes(
         self, key: str, value: bytes, *, ttl: float | timedelta
     ) -> None:
         full_key = self._name(key)
@@ -394,10 +394,10 @@ class DatabaseCache(Cache):
             self.database.execute(sql, full_key, bytes(value).hex(), expiry)
         )
 
-    def set_bytes_sync(self, key: str, value: bytes, *, ttl: float | timedelta) -> None:
-        run_sync(self.set_bytes(key, value, ttl=ttl))
+    def set_bytes(self, key: str, value: bytes, *, ttl: float | timedelta) -> None:
+        run_sync(self.aset_bytes(key, value, ttl=ttl))
 
-    async def delete(self, key: str) -> bool:
+    async def adelete(self, key: str) -> bool:
         return bool(
             await _cache_db(
                 self.database.execute(
@@ -406,8 +406,8 @@ class DatabaseCache(Cache):
             )
         )
 
-    def delete_sync(self, key: str) -> bool:
-        return run_sync(self.delete(key))
+    def delete(self, key: str) -> bool:
+        return run_sync(self.adelete(key))
 
     async def purge_expired(self, now: datetime | None = None) -> int:
         return await _cache_db(

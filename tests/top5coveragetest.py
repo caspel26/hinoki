@@ -327,17 +327,17 @@ async def test_local_storage_error_paths(
 async def test_cache_contract_and_memory_edge_cases() -> None:
     base = Cache()
     for coro in (
-        base.get_bytes("k"),
-        base.set_bytes("k", b"1", ttl=1),
-        base.delete("k"),
+        base.aget_bytes("k"),
+        base.aset_bytes("k", b"1", ttl=1),
+        base.adelete("k"),
     ):
         with pytest.raises(NotImplementedError):
             await coro
     for fn in (
-        lambda: base.get_bytes_sync("k"),
-        lambda: base.set_bytes_sync("k", b"1", ttl=1),
-        lambda: base.delete_sync("k"),
-        lambda: base.set_sync("k", {"a": 1}, ttl=1),
+        lambda: base.get_bytes("k"),
+        lambda: base.set_bytes("k", b"1", ttl=1),
+        lambda: base.delete("k"),
+        lambda: base.set("k", {"a": 1}, ttl=1),
     ):
         with pytest.raises(NotImplementedError):
             fn()
@@ -355,9 +355,9 @@ async def test_cache_contract_and_memory_edge_cases() -> None:
 
     mem = MemoryCache()
     ns = mem.namespace("ns")
-    ns.set_bytes_sync("k1", b"v1", ttl=60)
-    assert ns.get_bytes_sync("k1") == b"v1"
-    assert ns.delete_sync("k1") is True
+    ns.set_bytes("k1", b"v1", ttl=60)
+    assert ns.get_bytes("k1") == b"v1"
+    assert ns.delete("k1") is True
     assert await mem.get_schema("missing", _ProjRowOut) is None
     with pytest.raises(AttributeError):
         _ = ns._private  # type: ignore[attr-defined]
@@ -376,9 +376,9 @@ async def test_database_cache_corrupt_and_expired_rows(tmp_path: Path) -> None:
         for stmt in [s.strip() for s in sql_body.split(";") if s.strip()]:
             await db.execute(stmt)
         db_cache.bind(db)
-        await db_cache.set_bytes("ok", b"hi", ttl=60)
-        assert await db_cache.get_bytes("ok") == b"hi"
-        assert await db_cache.delete("ok") is True
+        await db_cache.aset_bytes("ok", b"hi", ttl=60)
+        assert await db_cache.aget_bytes("ok") == b"hi"
+        assert await db_cache.adelete("ok") is True
 
         past = (datetime.now(UTC) - timedelta(seconds=10)).isoformat()
         future = (datetime.now(UTC) + timedelta(seconds=60)).isoformat()
@@ -387,16 +387,16 @@ async def test_database_cache_corrupt_and_expired_rows(tmp_path: Path) -> None:
             "VALUES (?, ?, ?)"
         )
         await db.execute(ins, "exp", b"1".hex(), past)
-        assert await db_cache.get_bytes("exp") is None
+        assert await db_cache.aget_bytes("exp") is None
         await db.execute(ins, "badhex", "zzzz", future)
         with pytest.raises(CacheDecodeError):
-            await db_cache.get_bytes("badhex")
+            await db_cache.aget_bytes("badhex")
         await db.execute(ins, "big", b"123456".hex(), future)
         with pytest.raises(CacheValueTooLarge):
-            await db_cache.get_bytes("big")
+            await db_cache.aget_bytes("big")
         await db.execute(ins, "badts", b"1".hex(), "not-a-timestamp")
         with pytest.raises(CacheDecodeError):
-            await db_cache.get_bytes("badts")
+            await db_cache.aget_bytes("badts")
         await db_cache.purge_expired()
         db_cache.unbind()
         assert CacheModule(DatabaseCache()).requires != ()
