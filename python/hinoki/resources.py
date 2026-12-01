@@ -1900,11 +1900,12 @@ class CrudDeclaration:
         return cast(type[T], built)
 
     def build(self, name: str, namespace: dict[str, Any]) -> type[CrudBase]:
+        bases = tuple(base for base in self.bases if base is not API)
         return cast(
             type[CrudBase],
             types.new_class(
                 name,
-                (CrudBase, *self.bases),
+                (*bases, CrudBase),
                 {"path": self.path, "resource": self.config},
                 lambda body: body.update(namespace),
             ),
