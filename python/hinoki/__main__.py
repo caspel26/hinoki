@@ -10,6 +10,7 @@ from hinoki import mailcli, serve
 from hinoki.cli import (
     admin,
     completion,
+    db,
     doctor,
     events,
     llms,
@@ -82,6 +83,7 @@ def parser() -> argparse.ArgumentParser:
     version.add_arguments(commands)
     project.add_arguments(commands)
     admin.add_arguments(commands)
+    db.add_arguments(commands)
     doctor.add_arguments(commands)
     shell.add_arguments(commands)
     skills.add_arguments(commands)
@@ -415,6 +417,7 @@ def main(argv: list[str] | None = None) -> int:
         "check": run_check,
         "new": run_new,
         "admin": admin.run,
+        "db": db.run,
         "app": project.run,
         "doctor": doctor.run_doctor,
         "events": events.run_events,
