@@ -14,6 +14,7 @@ and applying SQL).
 Everything most code needs is importable from ``hinoki.orm`` itself.
 """
 
+from hinoki.orm.cascade import CascadeTooLarge, ProtectedError
 from hinoki.orm.context import current_database, use_database
 from hinoki.orm.links import LinkChange, LinkKey, LinkSet, ManyToMany, many_to_many
 from hinoki.orm.mixins import SoftDeleteModel, TimestampedModel, UUIDModel
@@ -44,6 +45,7 @@ from hinoki.orm.relations import OnDelete, Related, Relation
 from hinoki.utils import uuid7
 
 __all__ = [
+    "CascadeTooLarge",
     "Change",
     "LinkChange",
     "LinkKey",
@@ -52,6 +54,7 @@ __all__ = [
     "ManyToMany",
     "Model",
     "OnDelete",
+    "ProtectedError",
     "QuerySet",
     "Related",
     "Relation",

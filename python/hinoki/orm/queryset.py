@@ -851,6 +851,16 @@ class QuerySet[M: Model]:
             raise FieldError(
                 "adelete cannot filter across a relation; look the keys up first"
             )
+        if self.model.__referrers__:
+            # local import: cascade imports this module
+            from hinoki.orm.cascade import cascade_delete  # noqa: PLC0415
+
+            return await cascade_delete(self, self.delete_rows)
+        return await self.delete_rows()
+
+    async def delete_rows(self) -> int:
+        """The delete (or soft delete) itself, without python-enforced
+        ``on_delete`` rules."""
         database = current_database()
         refuse_sqlite_decimal(self.model, self.filters, (), database.dialect)
         soft_column = self.model.__soft_delete__
@@ -907,6 +917,15 @@ class QuerySet[M: Model]:
         self.refuse_window("ahard_delete")
         if self.loading.joined or self.subfilters:
             raise FieldError("ahard_delete cannot filter across a relation")
+        if self.model.__referrers__:
+            # local import: cascade imports this module
+            from hinoki.orm.cascade import cascade_delete  # noqa: PLC0415
+
+            return await cascade_delete(self, self.hard_delete_rows)
+        return await self.hard_delete_rows()
+
+    async def hard_delete_rows(self) -> int:
+        """The physical delete itself, without python-enforced ``on_delete``."""
         database = current_database()
         refuse_sqlite_decimal(self.model, self.filters, (), database.dialect)
         sql, params = core.compile_query(

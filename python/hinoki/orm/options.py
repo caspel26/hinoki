@@ -30,7 +30,7 @@ from datetime import datetime
 from typing import get_type_hints
 
 from hinoki.errors import RegistrationError
-from hinoki.orm.model import Model, StatusTrack
+from hinoki.orm.model import Model, StatusTrack, python_on_delete_in_use
 from hinoki.utils import Clock, utc_now
 
 MIN_UNIQUE = 2
@@ -260,6 +260,11 @@ def soft_delete[M: type[Model]](
         if clock is not None and not callable(clock):
             raise RegistrationError(
                 f"{model.__name__}: soft-delete clock must be callable"
+            )
+        if python_on_delete_in_use(model):
+            raise RegistrationError(
+                f"{model.__name__}: @soft_delete does not support "
+                'foreign_key(enforce="python")'
             )
         model.replace_inherited("soft_delete")
         model.__soft_delete__ = column

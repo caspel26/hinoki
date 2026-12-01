@@ -31,6 +31,17 @@ class OnDelete(enum.Enum):
     """Like ``RESTRICT``, checked by the database at the end of the statement."""
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class Referrer:
+    """A python-enforced foreign key seen from the model it references: deleting a
+    row of that model applies ``rule`` to the rows of ``model`` whose ``column``
+    holds its key."""
+
+    model: type[Model]
+    column: str
+    rule: str
+
+
 # The SQL keyword for each rule, by the value stored in the migration state.
 ON_DELETE = {
     "restrict": "RESTRICT",
