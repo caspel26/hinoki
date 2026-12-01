@@ -113,10 +113,10 @@ fn coerce_node<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     match &node.kind {
         Kind::List(item) => coerce_list(py, walk, item, value, depth),
+        Kind::Map { value: item, .. } => coerce_map(py, walk, item, value, depth),
         Kind::Tuple(positions) => coerce_tuple(py, walk, positions, value, depth),
         Kind::Any => Ok(single(walk, value)),
-        Kind::AnyOf(variants) if walk.text => Ok(coerce_union(py, walk, variants, value)),
-        Kind::AnyOf(_) => Ok(value.clone()),
+        Kind::AnyOf(variants) => Ok(coerce_union(py, walk, variants, value)),
         Kind::Schema(index) => walk_object(py, walk, *index, value, depth + 1),
         Kind::TaggedUnion {
             discriminator_wire_name,
@@ -158,6 +158,23 @@ fn coerce_list<'py>(
         return Ok(value.clone());
     }
     Ok(items.into_any())
+}
+
+fn coerce_map<'py>(
+    py: Python<'py>,
+    walk: Walk<'_>,
+    item: &Node<PyRules>,
+    value: &Bound<'py, PyAny>,
+    depth: usize,
+) -> PyResult<Bound<'py, PyAny>> {
+    let Ok(dict) = value.cast::<PyDict>() else {
+        return Ok(value.clone());
+    };
+    let out = PyDict::new(py);
+    for (key, entry) in dict.iter() {
+        out.set_item(key, coerce_node(py, walk, item, &entry, depth + 1)?)?;
+    }
+    Ok(out.into_any())
 }
 
 /// A fixed tuple: each text of a list of the right length is read as its

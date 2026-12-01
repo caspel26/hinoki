@@ -255,9 +255,9 @@ impl<'a, V: View> Run<'a, V> {
         unit: &str,
     ) -> Result<bool, Abort<V::Error>> {
         let size = i64::try_from(size).unwrap_or(i64::MAX);
-        // Text is the only caller that counts characters; the rest count items.
         let kind = Some(match unit {
             "character" => "str",
+            "byte" => "bytes",
             _ => "array",
         });
         if let Some(least) = node.min_length {
