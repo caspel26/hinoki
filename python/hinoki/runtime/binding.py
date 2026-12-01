@@ -58,6 +58,7 @@ from hinoki.runtime.responsecheck import (
     Check,
     compile_response_check_arms,
     read_alias_value,
+    reject_model_response,
     union_arms,
     unwrap,
 )
@@ -911,6 +912,7 @@ def bind_checked(route: Route) -> Binding:
     check_body_and_files(route, params, sources)
     needs_body = any(p.source in {"body", "file"} for p in params)
     response = hints.get("return")
+    reject_model_response(route.name, response)
     streams, stream_capable = check_streaming(route, response)
     response_schema = (
         response
