@@ -145,8 +145,15 @@ class AdminAccounts:
         if user is None or not genuine or not user.is_active:
             self.backoff.failed(name)
             return None
+        await self._maybe_rehash(user, password)
         self.backoff.succeeded(name)
         return user
+
+    async def _maybe_rehash(self, user: AdminUser, password: str) -> None:
+        needs_rehash = getattr(self.hasher, "needs_rehash", None)
+        if callable(needs_rehash) and needs_rehash(user.password_hash):
+            user.password_hash = await self.hash_password(password)
+            await user.asave()
 
     # -- sessions --------------------------------------------------------------
 

@@ -4,6 +4,9 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **Quickstart and CRUD navigation**: show the first `/health` request and expected response in the README quickstart, and link the CRUD guide directly to its API reference.
+> `README.md`, `docs/crud.md`
+
 - **Admin theme polish & accessibility**: Raised `line-strong` contrast to WCAG 1.4.11 (≥ 3:1) across `studio`, `console`, and `paper`, added `--hn-check` for high-contrast checkboxes on `bento` light, fixed `console` sticky table headers and drawer offset, refined `paper` editorial typography/measure and `bento` mobile rail/dark borders, and added drawer `Escape`/focus handling, `⌘K` macOS shortcut detection, `prefers-reduced-motion` guards, and optional `--hn-font-data`/`--hn-drawer-shadow`/`--hn-login-shadow`/`--hn-topbar-h` tokens.
 
 ---
@@ -161,6 +164,10 @@ The `AGENTS.md` that `hinoki new` writes names `https://hinoki.caspel.dev/llms.t
 > `python/hinoki/runtime/binding.py`, `python/hinoki/runtime/requests.py`, `python/hinoki/openapi.py`, `docs/endpoints.md`
 
 A `Form[Schema]` parameter binds the text parts of a multipart body next to `UploadedFile` parameters, and OpenAPI documents the body as one object with the schema's fields and the files.
+
+#### 🔑 Password hash upgrade on admin sign-in
+
+- After a successful sign-in `AdminAccounts` calls the hasher's `needs_rehash` (when it has one) and stores a fresh hash (`python/hinoki/admin/`, `docs/admin.md`).
 
 #### 🧩 Model lifecycle utilities
 > `crates/bindings/src/crypto.rs`, `python/hinoki/utils.py`, `python/hinoki/orm/model.py`, `python/hinoki/orm/mixins.py`, `python/hinoki/orm/options.py`, `python/hinoki/orm/queryset.py`, `python/hinoki/admin/`, `docs/models.md`, `docs/queries.md`
@@ -324,6 +331,10 @@ class Posts(API):
     async def listing(self) -> list[PostOut]: ...
 ```
 
+#### 📦 Wheel and sdist smoke tests
+
+- The release workflow installs the built wheel in clean Python 3.12, 3.13 and 3.14 environments and builds and installs the source distribution outside the checkout; the smoke script exercises a JSON body round trip. The lockfile moves `curve25519-dalek` to 5.1.0.
+
 #### ⚡ Fewer allocations per native-lane response, and a one-pass response check
 > `crates/kiso/src/headers.rs`, `crates/bindings/src/server/core.rs`, `crates/bindings/src/server/routes.rs`, `crates/bindings/src/server/prepared.rs`, `crates/bindings/src/request/pyapi.rs`, `crates/bindings/src/request/json.rs`, `python/hinoki/runtime/pipeline.py`, `python/hinoki/runtime/nativelane.py`
 
@@ -448,17 +459,22 @@ The command line, the migration state files, the JSON log format, the MCP server
 - **ORM models in response annotations:** a `Model` anywhere in a return annotation now raises `RegistrationError` at startup, even with `validate_response=False` (`python/hinoki/runtime/binding.py`, `docs/endpoints.md`).
 - **Projected items as dataclasses:** `aget_as` / `get_as` results pass `dataclasses.is_dataclass` and work with `dataclasses.asdict` and `dataclasses.replace` (`python/hinoki/orm/projection.py`, `docs/queries.md`).
 - **OpenAPI names and decimals.** Security schemes, page envelopes and `Schema` classes that would share a component name get a numeric suffix instead of overwriting each other; page envelopes of scalar items are named after the item (`Page_integer`). `Decimal` bounds are written as `x-minimum`/`x-maximum`/`x-exclusiveMinimum`/`x-exclusiveMaximum` strings and decimal examples as text. `Field(description=..., examples=..., deprecated=..., discriminator=...)` used as a default now reaches the schema, and its overloads type-check as a default.
+- **Invalid stored rows in native CRUD:** a natively fetched row that no longer satisfies the read schema is answered with a generic `500 internal_error` that leaks no validation details (`python/hinoki/runtime/crudplan.py`).
 - **Kiso request heads:** blank lines before the request line now count toward `execution.max_header_bytes`, so the head bound matches what the HTTP parser reads (`crates/kiso/src/framing.rs`).
 - **Admin forms and lists:** create and edit forms accept `date`, `time`, `Decimal` and `Enum` columns (a select of member names); required columns of these types no longer make creation fail. A soft-delete model with custom `tabs` keeps its Deleted tab, an admin at `Admin(prefix="")` links to `/`, the bento theme keeps Sign out and Change password on phones, the bulk bar works without JavaScript, and the paper and bento lists keep column sorting and select-all. Navigation links drop a stale success banner, the search form and tab bar are omitted when there is nothing to search or choose, and the admin UI reads its component and icon files on first use instead of at import (`python/hinoki/admin/`).
+- **WebSocket admission limits over ASGI:** the ASGI adapter refuses a handshake before the app is ready, over the request size bounds or past `max_websockets`, and both the ASGI and Kiso origin checks refuse a repeated `Origin` or `Host` header (`docs/websockets.md`).
 - **`hinoki admin`:** the command builds `AdminAccounts` from the project's `admin` settings, so `admin.min_password_length` applies to `create-superuser` and `set-password` (`python/hinoki/cli/admin.py`).
 - **MCP, OpenAPI diff and rules:** `expose_as_mcp()` refuses an exposure that selects no allowed action, a streaming action or an action left out of the schema when it is built, not on the first call; `hinoki openapi --breaking-against` also reports a parameter that becomes required or changes type, a newly required request body and a dropped response body; generated `time` samples carry a UTC offset; `Schemas.forbid_exposure` reports a `dict` return as unverifiable (`python/hinoki/ai/`, `python/hinoki/rules.py`).
+- **Failed atomic commit:** a database error raised by `commit` (such as a deferred foreign key) is re-raised without a second rollback and without its misleading log line (`python/hinoki/runtime/`).
 - **SQLite lock waits:** the SQLite writer-lock wait now follows a larger `Database.connect(wait=...)` value instead of always ending after five seconds; the default remains five seconds (`crates/orm/src/sqlite.rs`).
 - **Long page indexes:** the sticky table of contents now scrolls within the viewport instead of extending over the footer (`theme/static/css/base.css`).
 - **Schema and ORM binding:** raw native slot stores require a plain absolute offset, `NativeInit` exposes the initializer signature, a `Schema` with a field named `fields` keeps its declared fields, and values assigned to a model JSON column bind as JSON on writes.
 - **Security review fixes:** WebSocket handshakes over ASGI route on the raw path and honour `allowed_hosts` and trusted proxies, and the same-origin check compares the scheme (also on Kiso over HTTPS); a duplicate `Host` on HTTP/1.0 is refused; a non-numeric `Host` port no longer breaks WSGI; the admin form uses the admin timezone; documentation URLs are escaped; a full sign-in table keeps blocked addresses, sign-in and password change count apart, and a user name is delayed after repeated failures; MySQL `require_ssl` precedes a URL fragment; Kiso's WSGI host bounds the body bytes being read; a remote PostgreSQL URL without `sslmode` and a world-readable TLS key log a warning.
 - **Manifests and scaffolds:** names and paths with characters above the Basic Multilingual Plane (for example emoji) are written as valid TOML; they used to be written as surrogate-pair escapes, which TOML rejects (`python/hinoki/projectcli.py`, `python/hinoki/scaffold.py`).
+- **Admin foreign keys and hooks:** a foreign-key field whose target is not registered in the admin or not viewable by the caller is read-only, and a save on a model with hooks updates through the admin queryset scope (`python/hinoki/admin/`, `docs/admin.md`).
 - **`hinoki check`:** it imports the manifest's models before running the rules and warns when it ran no rules (`python/hinoki/checkcli.py`, #391, #393).
 - **Migrations:** a plan error no longer suggests running `migrations plan` (#392).
+- **Admin login window:** IPv4-mapped IPv6 clients count in their IPv4 login window (`python/hinoki/admin/`).
 - **Model validation:** text length errors count characters, not items (`python/hinoki/orm/model.py`, #396).
 - **WSGI:** a plain WSGI callable reads its settings from the environment (`python/hinoki/runtime/wsgiworker.py`, #400).
 - **Admin secret error:** the error for an app with no admin secret names the real environment variable (for example `BLOG_ADMIN__SECRET`, from the settings class prefix) instead of a placeholder (`python/hinoki/admin/core.py`, `python/hinoki/app.py`).

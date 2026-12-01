@@ -55,9 +55,12 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Smoke-test the wheel in a clean environment
         run: |
-          uv venv --python 3.12 "$RUNNER_TEMP/wheel-env"
-          uv pip install --python "$RUNNER_TEMP/wheel-env/bin/python" dist/*.whl
-          "$RUNNER_TEMP/wheel-env/bin/python" scripts/smoke_wheel.py
+          for version in 3.12 3.13 3.14; do
+            env_dir="$RUNNER_TEMP/wheel-$version"
+            uv venv --python "$version" "$env_dir"
+            uv pip install --python "$env_dir/bin/python" dist/*.whl
+            "$env_dir/bin/python" scripts/smoke_wheel.py
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wheel-${{ matrix.name }}
@@ -74,6 +77,14 @@ jobs:
         with:
           command: sdist
           args: --out dist
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Build and smoke-test the source distribution
+        run: |
+          uv venv --python 3.12 "$RUNNER_TEMP/sdist-env"
+          cd "$RUNNER_TEMP"
+          uv pip install --python sdist-env/bin/python "$GITHUB_WORKSPACE"/dist/*.tar.gz
+          sdist-env/bin/python "$GITHUB_WORKSPACE/scripts/smoke_wheel.py"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sdist

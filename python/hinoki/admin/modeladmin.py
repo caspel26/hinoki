@@ -209,17 +209,12 @@ class ModelAdmin[M: Model]:
             return created
         if not values:
             return row
+        scope = self.active_scope(principal).filter(**{key: getattr(row, key)})
         if row.has_save_effects():
-            # The row was loaded through this admin's queryset: save the instance
-            # so its hooks and events run, then check it is still visible.
-            saved = await row.aupdate_from(**values)
+            saved = await row.aupdate_within(scope, **values)
             await self.ensure_visible(saved, principal)
             return saved
-        found = (
-            await self.active_scope(principal)
-            .filter(**{key: getattr(row, key)})
-            .aupdate(values)
-        )
+        found = await scope.aupdate(values)
         if not found:
             raise self.model.NotFound(f"{self.model.__name__} not found")
         await self.ensure_visible(found[0], principal)
