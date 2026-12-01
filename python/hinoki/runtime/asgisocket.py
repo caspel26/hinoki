@@ -82,7 +82,14 @@ def origin_allowed(
     handshake carries cookies and a browser does not hide its answer. The route
     and CORS origins are lower case already (registration and policy build), so
     they are passed as is."""
-    headers = {k.decode("latin-1").lower(): v for k, v in scope.get("headers", [])}
+    values: dict[str, list[bytes]] = {}
+    for name, value in scope.get("headers", []):
+        key = name.decode("latin-1").lower()
+        if key in {"origin", "host"}:
+            values.setdefault(key, []).append(value)
+    if any(len(found) > 1 for found in values.values()):
+        return False
+    headers = {name: found[0] for name, found in values.items() if found}
     origin = headers.get("origin")
     host = headers.get("host")
     return core.websocket_origin_allowed(

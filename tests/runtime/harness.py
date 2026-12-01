@@ -25,7 +25,7 @@ class Server(subprocess.Popen[bytes]):
     the test."""
 
     def kill(self) -> None:
-        with contextlib.suppress(ProcessLookupError):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(self.pid, signal.SIGKILL)
 
     def wait(self, timeout: float | None = None) -> int:
@@ -49,6 +49,11 @@ def group_is_gone(pid: int) -> bool:
             os.killpg(pid, 0)
         except ProcessLookupError:
             return True
+        except PermissionError:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return True
         time.sleep(0.05)
     return False
 
