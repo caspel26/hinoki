@@ -279,7 +279,7 @@ async def test_generated_crud_delete_cascades_and_declines_the_native_plan(
         check.close()
 
 
-async def test_sync_handler_cascade_rolls_back_on_root_delete_failure_even_with_commit_true(
+async def test_sync_handler_cascade_rolls_back_on_root_delete_failure_with_commit_true(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     url = f"sqlite://{tmp_path / 'sync-cascade.sqlite3'}"
@@ -362,15 +362,20 @@ async def test_inherited_python_enforced_fk_on_concrete_subclass_cascades_and_re
         "CREATE TABLE pc_base_cascade (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL)"
     )
     await database.execute(
-        "CREATE TABLE pc_sub_cascade (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, extra TEXT NOT NULL)"
+        "CREATE TABLE pc_sub_cascade ("
+        "id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, extra TEXT NOT NULL)"
     )
     await database.execute(
-        "CREATE TABLE pc_base_restrict (id INTEGER PRIMARY KEY, vendor_id INTEGER NOT NULL)"
+        "CREATE TABLE pc_base_restrict ("
+        "id INTEGER PRIMARY KEY, vendor_id INTEGER NOT NULL)"
     )
     await database.execute(
-        "CREATE TABLE pc_sub_restrict (id INTEGER PRIMARY KEY, vendor_id INTEGER NOT NULL, extra TEXT NOT NULL)"
+        "CREATE TABLE pc_sub_restrict ("
+        "id INTEGER PRIMARY KEY, vendor_id INTEGER NOT NULL, extra TEXT NOT NULL)"
     )
-    await database.execute("INSERT INTO pc_sub_cascade (id, org_id, extra) VALUES (1, 1, 'x')")
+    await database.execute(
+        "INSERT INTO pc_sub_cascade (id, org_id, extra) VALUES (1, 1, 'x')"
+    )
     await database.execute("INSERT INTO pc_vendor (id) VALUES (1)")
     await database.execute(
         "INSERT INTO pc_sub_restrict (id, vendor_id, extra) VALUES (1, 1, 'y')"
@@ -387,7 +392,9 @@ async def test_inherited_python_enforced_fk_on_concrete_subclass_cascades_and_re
             r for r in Org.__referrers__ if r.model not in (BaseCascade, SubCascade)
         )
         Vendor.__referrers__ = tuple(
-            r for r in Vendor.__referrers__ if r.model not in (BaseRestrict, SubRestrict)
+            r
+            for r in Vendor.__referrers__
+            if r.model not in (BaseRestrict, SubRestrict)
         )
 
 

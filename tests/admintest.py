@@ -80,6 +80,7 @@ from hinoki.orm import (
     timestamps,
     use_database,
 )
+from hinoki.orm.cascade import CascadeTooLarge, ProtectedError
 from hinoki.settings import AppSettings
 from hinoki.testing import ASGIClient
 from hinoki.utils import utc_now
@@ -743,8 +744,6 @@ async def test_admin_guarded_writes_summarize_validation_and_database_errors(
 async def test_admin_guarded_catches_protected_error_and_cascade_too_large(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from hinoki.orm.cascade import CascadeTooLarge, ProtectedError
-
     @asynccontextmanager
     async def atomic() -> AsyncIterator[None]:
         yield
