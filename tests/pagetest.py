@@ -61,7 +61,8 @@ async def test_explicit_page_and_size(pool: Pool) -> None:
 @pytest.mark.parametrize(
     ("query", "path", "code"),
     [
-        ("page=0", "page", "type"),
+        ("page=0", "page", "ge"),
+        ("page=-1", "page", "ge"),
         ("page_size=6", "page_size", "le"),
         ("page=x", "page", "type"),
     ],

@@ -1,10 +1,13 @@
+from typing import Any
+
 import pytest
 
 from hinoki import Hinoki, http
 from hinoki.errors import RegistrationError, ValidationError
 from hinoki.pagination import Page, PageNumberPagination, PageParams
-from hinoki.schema import encode
+from hinoki.schema import Schema, encode
 from hinoki.settings import AppSettings, SettingsError
+from hinoki.testing import ASGIClient
 
 strategy = PageNumberPagination(page_size=2, max_page_size=5)
 
@@ -25,14 +28,107 @@ def test_defaults_and_offsets() -> None:
     assert parse(page="3", page_size="4").offset == 8
 
 
-@pytest.mark.parametrize("value", ["0", "-1", "x", "1.5", " 2", "٣", ""])
+class PublicItem(Schema):
+    id: int
+
+
+class PrivateItem(PublicItem):
+    secret: str
+
+
+class ItemEnvelope(Schema):
+    items: list[PublicItem]
+    count: int
+
+
+def item_envelope(page: Page[Any]) -> ItemEnvelope:
+    return ItemEnvelope(items=page.items, count=page.total)
+
+
+async def test_page_envelopes_receive_typed_items_then_narrow_to_their_schema() -> None:
+    @http.get(
+        "/enveloped",
+        pagination=PageNumberPagination(10, 20, envelope=item_envelope),
+    )
+    async def enveloped(page: PageParams) -> Page[PublicItem]:
+        return Page(
+            [PrivateItem(id=1, secret="hidden")],  # noqa: S106 - synthetic field
+            page.page,
+            page.page_size,
+            1,
+        )
+
+    app = Hinoki(include=[enveloped], openapi_url="/openapi.json")
+    async with ASGIClient(app) as client:
+        response = await client.get("/enveloped")
+        assert response.status == 200
+        assert response.body == {"items": [{"id": 1}], "count": 1}
+        schema = (await client.get("/openapi.json")).body["paths"]["/enveloped"]["get"][
+            "responses"
+        ]["200"]["content"]["application/json"]["schema"]
+        assert schema["$ref"].endswith("/ItemEnvelope")
+
+
+async def test_dict_page_envelope_narrows_items_before_serialization() -> None:
+    def dict_envelope(page: Page[Any]) -> dict[str, Any]:
+        return {"items": page.items, "count": page.total}
+
+    @http.get(
+        "/dict-enveloped",
+        pagination=PageNumberPagination(10, 20, envelope=dict_envelope),
+    )
+    async def enveloped(page: PageParams) -> Page[PublicItem]:
+        return Page(
+            [PrivateItem(id=1, secret="hidden")],  # noqa: S106 - synthetic field
+            page.page,
+            page.page_size,
+            1,
+        )
+
+    app = Hinoki(include=[enveloped])
+    async with ASGIClient(app) as client:
+        response = await client.get("/dict-enveloped")
+        assert response.status == 200
+        assert response.body == {"items": [{"id": 1}], "count": 1}
+
+
+def test_page_envelope_rejects_union_handler_and_empty_envelope_contracts() -> None:
+    strategy_with_envelope = PageNumberPagination(10, 20, envelope=item_envelope)
+
+    @http.get("/optional-page", pagination=strategy_with_envelope)
+    async def optional_page(page: PageParams) -> Page[PublicItem] | None:
+        return None
+
+    with pytest.raises(RegistrationError, match="direct Page"):
+        Hinoki(include=[optional_page])
+
+    def empty_envelope(page: Page[Any]) -> None:
+        del page
+
+    @http.get(
+        "/empty-envelope",
+        pagination=PageNumberPagination(10, 20, envelope=empty_envelope),
+    )
+    async def ordinary_page(page: PageParams) -> Page[PublicItem]:
+        return Page([], page.page, page.page_size, 0)
+
+    with pytest.raises(RegistrationError, match="must return a response value"):
+        Hinoki(include=[ordinary_page])
+
+
+@pytest.mark.parametrize("value", ["0", "-1"])
+def test_below_minimum_numbers_are_rejected(value: str) -> None:
+    assert codes(page=value) == {"page": "ge"}
+
+
+@pytest.mark.parametrize("value", ["x", "1.5", " 2", "٣", ""])
 def test_invalid_numbers_are_rejected(value: str) -> None:
     assert codes(page=value) == {"page": "type"}
 
 
 def test_page_size_is_bounded_and_all_errors_are_reported() -> None:
     assert codes(page_size="6") == {"page_size": "le"}
-    assert codes(page="0", page_size="9") == {"page": "type", "page_size": "le"}
+    assert codes(page="0", page_size="9") == {"page": "ge", "page_size": "le"}
 
 
 def test_repeated_parameters_are_rejected() -> None:
