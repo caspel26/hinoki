@@ -30,7 +30,12 @@ APP = textwrap.dedent(
         return Health(status="ok")
 
 
-    app = Hinoki(include=[health])
+    @http.post("/echo")
+    async def echo(data: Health) -> Health:
+        return data
+
+
+    app = Hinoki(include=[health, echo])
     """
 )
 
@@ -64,11 +69,20 @@ def main() -> None:
         )
         try:
             body = fetch(f"http://127.0.0.1:{port}/health")
+            echo = urllib.request.Request(
+                f"http://127.0.0.1:{port}/echo",
+                data=b'{"status":"ready"}',
+                headers={"content-type": "application/json"},
+            )
+            with urllib.request.urlopen(echo, timeout=2) as reply:  # noqa: S310
+                echoed = reply.read()
         finally:
             server.terminate()
             server.wait(timeout=30)
     if body != b'{"status":"ok"}':
         raise SystemExit(f"unexpected answer: {body!r}")
+    if echoed != b'{"status":"ready"}':
+        raise SystemExit(f"unexpected echo: {echoed!r}")
     print("wheel smoke ok")
 
 
