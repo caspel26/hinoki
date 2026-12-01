@@ -18,8 +18,6 @@ from urllib.parse import quote, unquote, urlencode
 import hinoki
 from hinoki import http
 from hinoki.access import Access
-from hinoki.auth import Public
-from hinoki.errors import RegistrationError
 from hinoki.ai.mcp import (
     INVALID_PARAMS,
     NO_METHOD,
@@ -31,7 +29,9 @@ from hinoki.ai.mcp import (
     reply,
 )
 from hinoki.app import Hinoki
+from hinoki.auth import Public
 from hinoki.core import decode_json, encode_json
+from hinoki.errors import RegistrationError
 from hinoki.http.request import Request
 from hinoki.http.response import Response
 from hinoki.openapi import operation_key

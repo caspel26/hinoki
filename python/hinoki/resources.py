@@ -598,11 +598,7 @@ class _CrudConfig:
                 f"{name} is abstract and has no table; generate CRUD for a model "
                 "that subclasses it"
             )
-        if (
-            self.writes()
-            and self.undeclared_public_writes()
-            and not self.public_writes
-        ):
+        if self.writes() and self.undeclared_public_writes() and not self.public_writes:
             raise RegistrationError(
                 f"{name}: write actions need access=... (or public_writes=True)"
             )
@@ -1910,6 +1906,17 @@ def check_operation_ids(operation_ids: Mapping[str, str] | None) -> dict[str, st
     return result
 
 
+def resolve_crud_access(
+    access: Access | CrudAccess | Public | None,
+) -> tuple[dict[str, Access | None], dict[str, str | None]]:
+    """Per-action policy and ``Public`` reason maps for ``crud(...)``."""
+    if isinstance(access, CrudAccess):
+        return access.resolve(), access.resolve_reasons()
+    if isinstance(access, Public):
+        return dict.fromkeys(ACTIONS, None), dict.fromkeys(ACTIONS, access.reason)
+    return dict.fromkeys(ACTIONS, access), dict.fromkeys(ACTIONS, None)
+
+
 def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     model: type[Model],
     *,
@@ -1984,15 +1991,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         shown = schema_visibility(include_in_schema)
     except ValueError as exc:
         raise RegistrationError(f"crud(...) {exc}") from exc
-    if isinstance(access, CrudAccess):
-        actions = access.resolve()
-        public_reasons = access.resolve_reasons()
-    elif isinstance(access, Public):
-        actions = dict.fromkeys(ACTIONS, None)
-        public_reasons = dict.fromkeys(ACTIONS, access.reason)
-    else:
-        actions = dict.fromkeys(ACTIONS, access)
-        public_reasons = dict.fromkeys(ACTIONS, None)
+    actions, public_reasons = resolve_crud_access(access)
     callable_links = {
         key: value
         for key, value in (links or {}).items()
