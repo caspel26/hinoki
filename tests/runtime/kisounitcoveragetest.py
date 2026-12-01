@@ -108,7 +108,8 @@ def _worker() -> Any:
     worker._lifespan_task = None
     worker.listener_fd = None
     worker.ready_fd = None
-    worker.pipeline = SimpleNamespace()
+    worker.pipeline = SimpleNamespace(native_metadata=lambda _request: None)
+    worker._core_formatter = None
     worker.core = SimpleNamespace()
     worker._inbox = asyncio.Queue()
     worker._outbox = asyncio.Queue()
@@ -118,7 +119,9 @@ def _worker() -> Any:
 def test_worker_constructor_owns_adapter_limits_queues_and_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pipeline = SimpleNamespace(bindings=())
+    pipeline = SimpleNamespace(
+        bindings=(), app=SimpleNamespace(errors=SimpleNamespace(formatter=None))
+    )
     adapter = SimpleNamespace(pipeline=pipeline)
     app = SimpleNamespace(asgi=lambda: adapter)
     monkeypatch.setattr(
@@ -339,7 +342,9 @@ async def test_serve_handles_pipeline_errors_head_and_native_final_responses(
     worker.pipeline.handle_unfinished = lambda *_args, **_kwargs: asyncio.sleep(
         0, result=response
     )
-    worker.pipeline.handle_native = lambda *_args: asyncio.sleep(0, result=response)
+    worker.pipeline.handle_native = lambda *_args, **_kwargs: asyncio.sleep(
+        0, result=response
+    )
     failed: list[Any] = []
 
     def fail(request: Any) -> None:
@@ -466,9 +471,10 @@ async def test_start_failure_paths_never_leave_lifespan_running(
     worker.pipeline = SimpleNamespace(
         crud_plan_selections=(),
         app=SimpleNamespace(
+            errors=SimpleNamespace(formatter=None),
             runtime=SimpleNamespace(
                 shutdown_timeout=4.0, max_header_bytes=8192, request_timeout=20.0
-            )
+            ),
         ),
     )
     worker.listener_fd = 11
@@ -510,9 +516,10 @@ async def test_start_binds_only_after_success_and_registers_housekeeping(
         crud_plan_selections=(),
         bindings=[],
         app=SimpleNamespace(
+            errors=SimpleNamespace(formatter=None),
             runtime=SimpleNamespace(
                 shutdown_timeout=4.0, max_header_bytes=8192, request_timeout=20.0
-            )
+            ),
         ),
     )
     worker.body_read_timeout = 8.0
@@ -768,7 +775,11 @@ def test_module_entrypoint_exits_with_main_result(
         "hinoki.runtime.servercore.build_server_core", lambda _pipeline: object()
     )
     app = SimpleNamespace(
-        asgi=lambda: SimpleNamespace(pipeline=SimpleNamespace(bindings=())),
+        asgi=lambda: SimpleNamespace(
+            pipeline=SimpleNamespace(
+                bindings=(), app=SimpleNamespace(errors=SimpleNamespace(formatter=None))
+            )
+        ),
         settings=ServerSettings(),
     )
     monkeypatch.setattr("hinoki.serve.load_target", lambda _target: (app, False))
@@ -869,14 +880,14 @@ def test_a_native_failure_is_answered_in_place_only_when_nothing_can_match(
 
     answers: list[Any] = [RuntimeError("boom"), None]
 
-    def crud_failure_now(*_args: Any) -> Any:
+    def crud_failure_now(*_args: Any, **_kwargs: Any) -> Any:
         answer = answers.pop(0) if answers else response
         if isinstance(answer, Exception):
             raise answer
         return answer
 
     response = SimpleNamespace(status=503, headers=[], body=b"later")
-    worker.pipeline = SimpleNamespace(crud_failure_now=crud_failure_now)
+    worker.pipeline.crud_failure_now = crud_failure_now
     raising = _Request(action=1)
     assert worker._answer_failure(cast(Any, raising), failure) is True
     assert failed == [raising]

@@ -10,9 +10,12 @@ import inspect
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from http import HTTPStatus
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from hinoki.core import UniqueViolation
+
+if TYPE_CHECKING:
+    from hinoki.http.response import Response
 
 
 class RegistrationError(Exception):
@@ -254,6 +257,53 @@ class TooManyRequests(APIError):
 Handler = Callable[[Any], APIError | Awaitable[APIError]]
 
 
+@dataclass(frozen=True, slots=True)
+class ErrorEvent:
+    """A framework or application error ready to be formatted into an HTTP response.
+
+    Contract for request context fields:
+
+    - ``method``: HTTP method (e.g. ``"GET"``), or ``""`` for startup/transport-level
+      early answers without a matched request context.
+    - ``path``: raw requested path (e.g. ``"/items/42"``).
+    - ``route``: registered route template (e.g. ``"/items/{item_id}"``), or ``None``
+      before routing or when no route matched (unmatched 404, 405).
+    - ``query``: raw query string without a leading ``?``. May contain user-supplied
+      values and is never emitted automatically in default error responses or logs.
+    - ``allowed_methods``: allowed HTTP methods on ``405`` responses (from the
+      router's ``Allow`` header), or ``()`` otherwise.
+    """
+
+    status: int
+    code: str
+    message: str | None = None
+    details: list[dict[str, Any]] | None = None
+    request_id: str = ""
+    headers: tuple[tuple[str, str], ...] = ()
+    exc: Exception | None = None
+    method: str = ""
+    path: str = ""
+    route: str | None = None
+    query: str = ""
+    allowed_methods: tuple[str, ...] = ()
+
+
+ErrorFormatter = Callable[[ErrorEvent], "Response | None"]
+
+
+def checked_formatter(formatter: object) -> ErrorFormatter | None:
+    """``formatter`` if it is ``None`` or a synchronous callable, else ``TypeError``."""
+    if formatter is None:
+        return None
+    if (
+        isinstance(formatter, type)
+        or not callable(formatter)
+        or inspect.iscoroutinefunction(formatter)
+    ):
+        raise TypeError("error_formatter must be a synchronous function of ErrorEvent")
+    return cast(ErrorFormatter, formatter)
+
+
 class UniqueConflict(Conflict):
     """A unique value is already in use: the answer to a ``UniqueViolation``."""
 
@@ -300,6 +350,10 @@ class ErrorRegistry:
             ObjectNotFound: not_found,
             UniqueViolation: unique_conflict,
         }
+        self.formatter: ErrorFormatter | None = None
+
+    def set_formatter(self, formatter: ErrorFormatter | None) -> None:
+        self.formatter = checked_formatter(formatter)
 
     def handle(self, kind: type[Exception]) -> ErrorRegistrar:
         return ErrorRegistrar(self, kind)

@@ -528,14 +528,17 @@ def test_native_policies_run_before_unrouted_answers() -> None:
     assert normalized(*denied.early)[0] == 400
 
 
-def test_a_body_without_one_sentinel_is_refused() -> None:
-    bad = [(kind, b"{}") for kind, _ in early_bodies()]
+def test_a_body_with_two_sentinels_is_refused() -> None:
+    bad = [
+        (kind, status, SENTINEL.encode() * 2, headers)
+        for kind, status, _body, headers in early_bodies()
+    ]
     with pytest.raises(ValueError, match="sentinels"):
         core.ServerCore([], bad, ([], []), b"x-request-id", "0123456789abcdef")
 
 
 def test_bodies_are_rendered_with_the_sentinel() -> None:
-    for kind, body in early_bodies():
+    for kind, _status, body, _headers in early_bodies():
         assert body.count(SENTINEL.encode()) == 1, kind
 
 
