@@ -740,6 +740,37 @@ async def test_native_retrieve_empty_rows_uses_model_not_found() -> None:
         await pipeline._hydrate_native_rows(action, ([], None))
 
 
+async def test_invalid_stored_native_row_is_a_generic_server_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pipeline = plan_pipeline()
+    build_server_core(pipeline)
+    action = next(
+        index
+        for index, selection in enumerate(pipeline.crud_plan_selections)
+        if selection is not None and selection.action == "list"
+    )
+    selection = pipeline.crud_plan_selections[action]
+    assert selection is not None
+
+    async def hydrate(_rows: list[object]) -> list[object]:
+        return [SimpleNamespace(id=uuid4(), name="private", label=1)]
+
+    monkeypatch.setattr(
+        selection.model,
+        "all",
+        classmethod(lambda _cls: SimpleNamespace(_hydrate=hydrate)),
+    )
+    response = await pipeline.handle_native_rows(
+        action, "request-id", ([{}], (1, 10, 0))
+    )
+    assert response.status == 500
+    assert json.loads(response.body) == {
+        "error": "internal_error",
+        "request_id": "request-id",
+    }
+
+
 async def test_native_rows_shape_errors_use_the_error_registry() -> None:
     @http.get("/manual-native-rows")
     async def manual() -> dict[str, bool]:

@@ -473,7 +473,7 @@ impl Core {
                 return self.answer(&asked, Early::UpgradeRequired, Vec::new())
             }
         }
-        if !self.origin_allowed(&head.headers, &asked.origin, asked.https, plan) {
+        if !self.origin_allowed(&head.headers, asked.https, plan) {
             return self.answer(&asked, Early::CorsOriginDenied, Vec::new());
         }
         let Ok(hold) = Arc::clone(&self.ws_slots).try_acquire_owned() else {
@@ -502,16 +502,15 @@ impl Core {
     }
 
     /// The rule is `web::websocket_origin_allowed`, which the Python lane calls too.
-    fn origin_allowed(
-        &self,
-        headers: &RequestHeaders,
-        origin: &[u8],
-        https: bool,
-        plan: &WsPlan,
-    ) -> bool {
-        let host = headers.joined("host");
+    fn origin_allowed(&self, headers: &RequestHeaders, https: bool, plan: &WsPlan) -> bool {
+        let Ok(origin) = headers.single("origin") else {
+            return false;
+        };
+        let Ok(host) = headers.single("host") else {
+            return false;
+        };
         let cors: &[Vec<u8>] = self.cors.as_ref().map_or(&[], |cors| &cors.origins);
-        websocket_origin_allowed(origin, host.as_deref(), https, &plan.origins, cors)
+        websocket_origin_allowed(origin.unwrap_or_default(), host, https, &plan.origins, cors)
     }
 
     /// Authenticate a native route that uses a claims-only provider, in the order

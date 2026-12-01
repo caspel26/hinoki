@@ -407,6 +407,14 @@ jobs:
           assert core.verify_password("a", core.hash_password("a", 19456, 2, 1))
           print("wheel smoke ok")
           PY
+      - name: Smoke-test the same wheel on Python 3.13 and 3.14
+        run: |
+          for version in 3.13 3.14; do
+            env_dir="$RUNNER_TEMP/wheel-$version"
+            uv venv --python "$version" "$env_dir"
+            uv pip install --python "$env_dir/bin/python" dist/*.whl
+            "$env_dir/bin/python" scripts/smoke_wheel.py
+          done
       - name: Dry-run scaffold, migrations, admin assets and serve from the clean wheel
         run: |
           rm -rf /tmp/wheel_demo
