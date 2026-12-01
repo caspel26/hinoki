@@ -1693,7 +1693,9 @@ class Pipeline:
         if result is not None and route.status not in BODYLESS:
             # a built-in renderer encodes the declared fields itself (one type
             # lookup per request); any other takes objects as a readable view
-            view = renderer.consumes_objects and type(renderer) not in BUILTIN_OBJECTS
+            view = renderer.consumes_objects and (
+                type(renderer) not in BUILTIN_OBJECTS or binding.wire_view
+            )
             result = shape_result(binding, result, exact, view)
             shown = result if renderer.consumes_objects else encode(result)
             if request is None:  # only the stock JSON renderer runs without one
@@ -1701,7 +1703,7 @@ class Pipeline:
             else:
                 body = renderer.render(shown, request)
             many = len(route.renderers) > 1
-            return Response.rendered(route.status, body, renderer.media_type, many)
+            return Response.rendered(route.status, body, renderer.content_type, many)
         no_content = route.status == HTTPStatus.OK
         return Response(HTTPStatus.NO_CONTENT if no_content else route.status)
 
@@ -1906,7 +1908,7 @@ class Pipeline:
         fused = defer and binding.fused_check and type(result) is list
         exact = False if fused else enforce_response(binding, result)
         if result is not None and route.status not in BODYLESS:
-            result = shape_result(binding, result, exact)
+            result = shape_result(binding, result, exact, binding.wire_view)
             return self._native_rendered(
                 binding, result, native, defer=defer, strict=fused
             )
@@ -1962,7 +1964,7 @@ class Pipeline:
         shown = result if renderer.consumes_objects else encode(result)
         body = renderer.render(shown, cast("Request", None))
         many = len(route.renderers) > 1
-        return Response.rendered(route.status, body, renderer.media_type, many)
+        return Response.rendered(route.status, body, renderer.content_type, many)
 
     async def _handler_result(
         self,

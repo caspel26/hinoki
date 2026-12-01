@@ -19,6 +19,7 @@ from hinoki.core import UniqueViolation
 
 if TYPE_CHECKING:
     from hinoki.http.response import Response
+    from hinoki.renderers import JSONRenderer
     from hinoki.schema.base import Schema
 
 
@@ -365,6 +366,27 @@ class ErrorEvent:
 ErrorFormatter = Callable[[ErrorEvent], "Response | None"]
 
 
+class WireFormatter:
+    """The error formatter an application with non-default JSON wire settings
+    hands to the runtime: it answers with the application's own formatter (if
+    any) and carries the renderer that writes the default error body."""
+
+    __slots__ = ("inner", "renderer")
+
+    def __init__(self, inner: ErrorFormatter | None, renderer: JSONRenderer) -> None:
+        self.inner = inner
+        self.renderer = renderer
+
+    def __call__(self, event: ErrorEvent) -> Response | None:
+        return None if self.inner is None else self.inner(event)
+
+
+def is_wire_only(formatter: object) -> bool:
+    """Whether ``formatter`` only carries the JSON wire settings: the
+    application wrote no formatter of its own."""
+    return isinstance(formatter, WireFormatter) and formatter.inner is None
+
+
 def checked_formatter(formatter: object) -> ErrorFormatter | None:
     """``formatter`` if it is ``None`` or a synchronous callable, else ``TypeError``."""
     if formatter is None:
@@ -647,8 +669,32 @@ class ErrorRegistry:
             ProtectedError: protected_conflict,
             CascadeTooLarge: cascade_too_large_conflict,
         }
-        self.formatter: ErrorFormatter | None = None
+        self._formatter: ErrorFormatter | None = None
+        self._wire: JSONRenderer | None = None
+        self._bound: ErrorFormatter | None = None
         self.contract: ErrorContract | None = None
+
+    @property
+    def formatter(self) -> ErrorFormatter | None:
+        """What the runtime calls for an error: the application's formatter,
+        wrapped when JSON wire settings change the default body."""
+        return self._bound
+
+    @formatter.setter
+    def formatter(self, formatter: ErrorFormatter | None) -> None:
+        self._formatter = formatter
+        self._bind()
+
+    def set_wire(self, renderer: JSONRenderer | None) -> None:
+        """Write default error bodies with ``renderer`` (``None``: the stock form)."""
+        self._wire = renderer
+        self._bind()
+
+    def _bind(self) -> None:
+        wire = self._wire
+        self._bound = (
+            self._formatter if wire is None else WireFormatter(self._formatter, wire)
+        )
 
     def set_contract(self, contract: ErrorContract | None) -> None:
         self.contract = checked_contract(contract)

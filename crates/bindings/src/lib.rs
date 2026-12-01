@@ -270,5 +270,6 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     migrations::register(m)?;
     m.add_class::<db::JsonParam>()?;
     m.add_function(wrap_pyfunction!(request::encode_json, m)?)?;
+    m.add_class::<request::PyJsonWire>()?;
     Ok(())
 }

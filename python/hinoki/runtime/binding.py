@@ -288,6 +288,9 @@ class Binding:
     body_param: Param | None = field(init=False, repr=False, compare=False)
     principal_name: str | None = field(init=False, repr=False, compare=False)
     default_json: bool = field(init=False, repr=False, compare=False)
+    # A JSON renderer with wire options: a narrowed result stays an object view
+    # for it (``dump()`` would have written its datetimes as text already).
+    wire_view: bool = field(init=False, repr=False, compare=False)
     fused_check: bool = field(init=False, repr=False, compare=False)
     # the response check and the narrowing scan of a `list[S]` in one native pass
     response_scan: Callable[[object], int] | None = field(
@@ -332,6 +335,11 @@ class Binding:
             self,
             "default_json",
             len(renderers) == 1 and is_default_json_renderer(renderers[0]),
+        )
+        object.__setattr__(
+            self,
+            "wire_view",
+            any(getattr(r, "wire", None) is not None for r in renderers),
         )
         object.__setattr__(
             self,

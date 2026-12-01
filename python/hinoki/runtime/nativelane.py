@@ -632,7 +632,7 @@ class NativeLane:
         exact = False if fused else enforce_response(binding, result)
         route = binding.route
         if result is not None and route.status not in BODYLESS:
-            shaped = shape_result(binding, result, exact)
+            shaped = shape_result(binding, result, exact, binding.wire_view)
             return self.pipeline._native_rendered(
                 binding, shaped, None, defer=True, strict=fused
             )

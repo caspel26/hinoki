@@ -19,7 +19,7 @@ from hinoki import context, core
 from hinoki import pagination as pagination_module
 from hinoki.crypto import ClaimsJWTAuth
 from hinoki.db import Database, DatabaseModule
-from hinoki.errors import ErrorDetail, ErrorRegistry
+from hinoki.errors import ErrorDetail, ErrorRegistry, is_wire_only
 from hinoki.events import (
     AuthRejected,
     Created,
@@ -328,6 +328,13 @@ PAGINATION_DEFAULTS = (
 )
 
 
+def formatter_reason(formatter: object) -> str:
+    """Why a custom error formatter keeps a route off the native lane: JSON wire
+    settings alone ("wire_options", the Rust encoders write the default form
+    only) or an application formatter."""
+    return "wire_options" if is_wire_only(formatter) else "error_formatter"
+
+
 def select_crud_plan(
     binding: Binding, pipeline: Any
 ) -> tuple[CrudPlanSelection | None, str]:
@@ -340,7 +347,11 @@ def select_crud_plan(
         reason = (
             "middleware"
             if binding.route.middleware
-            else ("deprecated" if binding.route.deprecated else "error_formatter")
+            else (
+                "deprecated"
+                if binding.route.deprecated
+                else formatter_reason(pipeline.app.errors.formatter)
+            )
         )
         return None, reason
     candidate, reason = crud_candidate(binding)
