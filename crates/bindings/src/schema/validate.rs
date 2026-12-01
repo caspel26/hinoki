@@ -81,8 +81,8 @@ impl<'a, V: View> Run<'a, V> {
             Ok(value) => Ok((value, self.problems)),
             Err(Abort::TooMany) => {
                 let mut problems = self.problems;
-                problems.push((
-                    String::new(),
+                problems.push(Problem::new(
+                    "",
                     "too_many_errors",
                     "further errors omitted".to_owned(),
                 ));
@@ -90,8 +90,8 @@ impl<'a, V: View> Run<'a, V> {
             }
             Err(Abort::Depth) => Ok((
                 None,
-                vec![(
-                    String::new(),
+                vec![Problem::new(
+                    "",
                     "depth",
                     "input is nested too deeply".to_owned(),
                 )],
@@ -101,7 +101,37 @@ impl<'a, V: View> Run<'a, V> {
     }
 
     fn fail(&mut self, path: &str, code: &'static str, message: String) -> Checked<V> {
-        self.problems.push((path.to_owned(), code, message));
+        self.report(Problem::new(path, code, message))
+    }
+
+    /// A `type` problem: what the field declares and the kind of value it got.
+    fn fail_type(
+        &mut self,
+        path: &str,
+        expected: &'static str,
+        data: &V::Data,
+        message: String,
+    ) -> Checked<V> {
+        let problem = Problem::new(path, "type", message).typed(expected, self.view.kind(data));
+        self.report(problem)
+    }
+
+    /// A bound problem: `limit` is the bound as text, the `ctx` of the entry.
+    fn fail_limit(
+        &mut self,
+        path: &str,
+        code: &'static str,
+        message: String,
+        limit: String,
+        expected: Option<&'static str>,
+    ) -> Checked<V> {
+        let mut problem = Problem::new(path, code, message).limited(limit);
+        problem.expected = expected;
+        self.report(problem)
+    }
+
+    fn report(&mut self, problem: Problem) -> Checked<V> {
+        self.problems.push(problem);
         if self.problems.len() >= MAX_ERRORS {
             return Err(Abort::TooMany);
         }
@@ -225,6 +255,8 @@ impl<'a, V: View> Run<'a, V> {
         unit: &str,
     ) -> Result<bool, Abort<V::Error>> {
         let size = i64::try_from(size).unwrap_or(i64::MAX);
+        // Text is the only caller that counts characters; the rest count items.
+        let kind = Some(if unit == "character" { "str" } else { "array" });
         if let Some(least) = node.min_length {
             if size < least {
                 let unit = if least == 1 {
@@ -232,7 +264,8 @@ impl<'a, V: View> Run<'a, V> {
                 } else {
                     format!("{unit}s")
                 };
-                self.fail(path, "min_length", format!("at least {least} {unit}"))?;
+                let message = format!("at least {least} {unit}");
+                self.fail_limit(path, "min_length", message, least.to_string(), kind)?;
                 return Ok(false);
             }
         }
@@ -243,7 +276,8 @@ impl<'a, V: View> Run<'a, V> {
                 } else {
                     format!("{unit}s")
                 };
-                self.fail(path, "max_length", format!("at most {most} {unit}"))?;
+                let message = format!("at most {most} {unit}");
+                self.fail_limit(path, "max_length", message, most.to_string(), kind)?;
                 return Ok(false);
             }
         }
@@ -252,7 +286,7 @@ impl<'a, V: View> Run<'a, V> {
 
     fn text(&mut self, node: &Node<V::Rules>, data: &V::Data, path: &str) -> Checked<V> {
         let Some(text) = self.view.string(data) else {
-            return self.fail(path, "type", "expected a string".to_owned());
+            return self.fail_type(path, "str", data, "expected a string".to_owned());
         };
         let text = if node.normalize.is_set() {
             self.view
@@ -291,7 +325,8 @@ impl<'a, V: View> Run<'a, V> {
                     .limit_fails(&value, limit, op)
                     .map_err(Abort::View)?;
                 if let Some(shown) = failed {
-                    return self.fail(path, name, format!("must be {words} {shown}"));
+                    let message = format!("must be {words} {shown}");
+                    return self.fail_limit(path, name, message, shown, None);
                 }
             }
         }
@@ -301,11 +336,8 @@ impl<'a, V: View> Run<'a, V> {
                 .multiple_fails(&value, step)
                 .map_err(Abort::View)?;
             if let Some(shown) = failed {
-                return self.fail(
-                    path,
-                    "multiple_of",
-                    format!("must be a multiple of {shown}"),
-                );
+                let message = format!("must be a multiple of {shown}");
+                return self.fail_limit(path, "multiple_of", message, shown, None);
             }
         }
         Ok(Some(value))
@@ -313,14 +345,14 @@ impl<'a, V: View> Run<'a, V> {
 
     fn integer(&mut self, node: &Node<V::Rules>, data: &V::Data, path: &str) -> Checked<V> {
         let Some(value) = self.view.integer(data).map_err(Abort::View)? else {
-            return self.fail(path, "type", "expected an integer".to_owned());
+            return self.fail_type(path, "int", data, "expected an integer".to_owned());
         };
         self.bounds(node, value, path)
     }
 
     fn number(&mut self, node: &Node<V::Rules>, data: &V::Data, path: &str) -> Checked<V> {
         let Some(number) = self.view.number(data).map_err(Abort::View)? else {
-            return self.fail(path, "type", "expected a number".to_owned());
+            return self.fail_type(path, "float", data, "expected a number".to_owned());
         };
         let Some(value) = number else {
             return self.fail(path, "finite", "number is out of range".to_owned());
@@ -334,7 +366,7 @@ impl<'a, V: View> Run<'a, V> {
 
     fn boolean(&mut self, data: &V::Data, path: &str) -> Checked<V> {
         let Some(value) = self.view.boolean(data) else {
-            return self.fail(path, "type", "expected a boolean".to_owned());
+            return self.fail_type(path, "bool", data, "expected a boolean".to_owned());
         };
         Ok(Some(value))
     }
@@ -426,7 +458,7 @@ impl<'a, V: View> Run<'a, V> {
             return Ok(None);
         }
         let Some(text) = self.plain_text(data) else {
-            return self.fail(path, "type", "expected a string".to_owned());
+            return self.fail_type(path, "str", data, "expected a string".to_owned());
         };
         Ok(Some(
             self.view.wire(Wire::Secret, &text).map_err(Abort::View)?,
@@ -575,7 +607,7 @@ impl<'a, V: View> Run<'a, V> {
         depth: usize,
     ) -> Checked<V> {
         let Some(list) = self.view.list(data) else {
-            return self.fail(path, "type", "expected an array".to_owned());
+            return self.fail_type(path, "array", data, "expected an array".to_owned());
         };
         if !self.length(node, self.view.list_len(&list), path, "item")? {
             return Ok(None);
@@ -652,7 +684,7 @@ impl<'a, V: View> Run<'a, V> {
         depth: usize,
     ) -> Checked<V> {
         let Some(list) = self.view.list(data) else {
-            return self.fail(path, "type", "expected an array".to_owned());
+            return self.fail_type(path, "array", data, "expected an array".to_owned());
         };
         if !self.length(node, self.view.list_len(&list), path, "item")? {
             return Ok(None);
@@ -685,7 +717,7 @@ impl<'a, V: View> Run<'a, V> {
         depth: usize,
     ) -> Checked<V> {
         let Some(object) = self.view.object(data) else {
-            return self.fail(path, "type", "expected an object".to_owned());
+            return self.fail_type(path, "object", data, "expected an object".to_owned());
         };
         let before = self.problems.len();
         self.validate_object_key_types(&object, path)?;
@@ -761,7 +793,7 @@ impl<'a, V: View> Run<'a, V> {
 
     fn schema(&mut self, index: usize, data: &V::Data, path: &str, depth: usize) -> Checked<V> {
         let Some(object) = self.view.object(data) else {
-            return self.fail(path, "type", "expected an object".to_owned());
+            return self.fail_type(path, "object", data, "expected an object".to_owned());
         };
         let definitions = self.definitions;
         let definition = &definitions[index];
@@ -812,7 +844,7 @@ impl<'a, V: View> Run<'a, V> {
         depth: usize,
     ) -> Checked<V> {
         let Some(object) = self.view.object(data) else {
-            return self.fail(path, "type", "expected an object".to_owned());
+            return self.fail_type(path, "object", data, "expected an object".to_owned());
         };
         let before = self.problems.len();
         self.validate_object_key_types(&object, path)?;
@@ -1221,8 +1253,8 @@ fn validation_error(py: Python<'_>, problems: Vec<Problem>) -> PyResult<PyErr> {
     let errors = py.import("hinoki.errors")?;
     let detail = errors.getattr("ErrorDetail")?;
     let details = PyList::empty(py);
-    for (path, code, message) in problems {
-        details.append(detail.call1((path, code, message))?)?;
+    for problem in problems {
+        details.append(detail.call1(problem.into_pyobject(py)?)?)?;
     }
     Ok(PyErr::from_value(
         errors.getattr("ValidationError")?.call1((details,))?,
