@@ -340,7 +340,8 @@ class ProtectedConflict(Conflict):
 
 
 class CascadeTooLargeConflict(Conflict):
-    """A python-enforced cascade exceeded its bound: the answer to ``CascadeTooLarge``."""
+    """A python-enforced cascade exceeded its bound: the answer to
+    ``CascadeTooLarge``."""
 
     code = "cascade_too_large"
     message = "Deleting this record would affect too many related records."

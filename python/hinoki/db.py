@@ -363,9 +363,7 @@ class Database(Resource):
     ) -> AtomicScope:
         """``async with database.atomic():`` — commit on success, roll back on
         any exception; inside an open scope of the same task, a savepoint."""
-        return AtomicScope(
-            self, commit_on_error=commit_on_error, shared=shared
-        )
+        return AtomicScope(self, commit_on_error=commit_on_error, shared=shared)
 
     def after_commit(self, callback: Callable[[], object]) -> None:
         """Run ``callback`` (sync or async) after the outermost transaction

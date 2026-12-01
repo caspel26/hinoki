@@ -26,6 +26,18 @@ MAX_CASCADE_ROWS = 10_000
 MAX_CASCADE_DEPTH = 8
 """Deepest chain of python-enforced cascades one delete may follow."""
 
+__all__ = [
+    "MAX_CASCADE_DEPTH",
+    "MAX_CASCADE_ROWS",
+    "CascadeTooLarge",
+    "Plan",
+    "ProtectedError",
+    "cascade_delete",
+    "collect",
+    "keys_where",
+    "run_step",
+]
+
 
 @dataclasses.dataclass(slots=True)
 class Plan:
@@ -138,9 +150,7 @@ def ordered_steps(
                 place(ref.model, visiting)
         visiting.remove(model)
         placed.add(model)
-        for step in deletes:
-            if step[1] is model:
-                ordered.append(step)
+        ordered.extend(step for step in deletes if step[1] is model)
 
     for step in deletes:
         place(step[1], set())
