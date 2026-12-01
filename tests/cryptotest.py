@@ -616,7 +616,9 @@ def test_claims_jwt_auth_cookie_arms_native_claims_auth() -> None:
         cookie: ClassVar[str | None] = "session_jwt"
 
     access = Access(auth=CookieClaims())
-    assert claims_access_is_plain(access)
+    assert not claims_access_is_plain(access)
+    assert claims_access_is_plain(access, "GET")
+    assert not claims_access_is_plain(access, "POST")
     assert "session_jwt" in auth_snapshot(access)
     assert native_claims_auth(access) is not None
 
