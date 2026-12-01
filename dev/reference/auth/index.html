@@ -1120,12 +1120,12 @@ method keeps the routes on the Python request pipeline.</p>
         <p>Argon2id hashes in PHC format, computed off the event loop.</p>
 <p>Parameters below the OWASP floor are refused unless <code>allow_weak=True</code>
 (tests only). <code>workers</code> bounds concurrent hashing, <code>max_pending</code> the
-queue; beyond that <code>hash</code>/<code>verify</code> raise <code>HashingBusy</code> (503). A task
+queue; beyond that <code>ahash</code>/<code>averify</code> raise <code>HashingBusy</code> (503). A task
 cancelled while its hash runs frees its slot but the thread finishes, so at
-most <code>workers</code> extra hashes can be in flight; <code>hash_sync</code>/<code>verify_sync</code>
+most <code>workers</code> extra hashes can be in flight; <code>hash</code>/<code>verify</code>
 are not bounded. Only argon2id hashes are verified. For unknown users, verify
 against a fixed dummy hash so timing does not reveal who exists.</p>
-<p>The thread pool starts with the first <code>hash</code>/<code>verify</code> and stops with
+<p>The thread pool starts with the first <code>ahash</code>/<code>averify</code> and stops with
 <code>close()</code> (or at the end of a <code>with</code>/<code>async with</code> block); a closed
 hasher starts a new pool when it is used again. A hasher that is never
 closed stops its pool when it is garbage-collected.</p>
@@ -1178,12 +1178,12 @@ closed stops its pool when it is garbage-collected.</p>
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.crypto.PasswordHasher.hash_sync" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">hash_sync</span>
+<h3 id="hinoki.crypto.PasswordHasher.hash" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hash</span>
 
 
-<a href="#hinoki.crypto.PasswordHasher.hash_sync" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">hash_sync</span><span class="p">(</span><span class="n">password</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+<a href="#hinoki.crypto.PasswordHasher.hash" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">hash</span><span class="p">(</span><span class="n">password</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -1198,12 +1198,12 @@ closed stops its pool when it is garbage-collected.</p>
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.crypto.PasswordHasher.verify_sync" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">verify_sync</span>
+<h3 id="hinoki.crypto.PasswordHasher.verify" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">verify</span>
 
 
-<a href="#hinoki.crypto.PasswordHasher.verify_sync" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">verify_sync</span><span class="p">(</span><span class="n">password</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">stored</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+<a href="#hinoki.crypto.PasswordHasher.verify" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">verify</span><span class="p">(</span><span class="n">password</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">stored</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -1310,7 +1310,7 @@ closed stops its pool when it is garbage-collected.</p>
           </li><li><a href="#hinoki.crypto.JWTAuth">JWTAuth</a>
             <ul><li><a href="#hinoki.crypto.JWTAuth.now">now</a></li><li><a href="#hinoki.crypto.JWTAuth.resolve_claims">resolve_claims</a></li><li><a href="#hinoki.crypto.JWTAuth.issue">issue</a></li></ul>
           </li><li><a href="#hinoki.crypto.ClaimsJWTAuth">ClaimsJWTAuth</a></li><li><a href="#hinoki.crypto.PasswordHasher">PasswordHasher</a>
-            <ul><li><a href="#hinoki.crypto.PasswordHasher.pool">pool</a></li><li><a href="#hinoki.crypto.PasswordHasher.hash_sync">hash_sync</a></li><li><a href="#hinoki.crypto.PasswordHasher.verify_sync">verify_sync</a></li><li><a href="#hinoki.crypto.PasswordHasher.needs_rehash">needs_rehash</a></li><li><a href="#hinoki.crypto.PasswordHasher.close">close</a></li></ul>
+            <ul><li><a href="#hinoki.crypto.PasswordHasher.pool">pool</a></li><li><a href="#hinoki.crypto.PasswordHasher.hash">hash</a></li><li><a href="#hinoki.crypto.PasswordHasher.verify">verify</a></li><li><a href="#hinoki.crypto.PasswordHasher.needs_rehash">needs_rehash</a></li><li><a href="#hinoki.crypto.PasswordHasher.close">close</a></li></ul>
           </li><li><a href="#hinoki.crypto.random_token">random_token</a></li></ul>
           
         </nav>

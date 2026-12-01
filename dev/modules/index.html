@@ -501,7 +501,7 @@
           <h1 id="own-resources-with-modules">Own resources with modules<a class="headerlink" href="#own-resources-with-modules" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:16:03 UTC">November 28, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 19:13:03 UTC">December 1, 2026</span></span>
             <span>8 min read</span>
           </p>
           
@@ -595,7 +595,7 @@ The value is reachable from:</p>
         <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"password"</span><span class="p">)</span>
 
     <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">handle</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="n">CommandContext</span><span class="p">,</span> <span class="n">args</span><span class="p">:</span> <span class="n">Namespace</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="nb">print</span><span class="p">(</span><span class="k">await</span> <span class="n">context</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">PasswordHasher</span><span class="p">)</span><span class="o">.</span><span class="n">hash</span><span class="p">(</span><span class="n">args</span><span class="o">.</span><span class="n">password</span><span class="p">))</span>
+        <span class="nb">print</span><span class="p">(</span><span class="k">await</span> <span class="n">context</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">PasswordHasher</span><span class="p">)</span><span class="o">.</span><span class="n">ahash</span><span class="p">(</span><span class="n">args</span><span class="o">.</span><span class="n">password</span><span class="p">))</span>
 </code></pre></div>
 <p>With <code>commands=[HashPassword]</code> on the application (or declared in <code>hinoki.toml</code> via <code>[project] commands = ["notes.commands:commands"]</code> or per-app <code>[[apps]] commands = "notes.app.commands:commands"</code>, which <code>Hinoki()</code> loads automatically when <code>commands</code> is omitted, or via <code>hinoki.project.manifest_commands()</code>), <code>hinoki manage hash-password s3cret</code>
 starts only <code>Passwords</code> (and what it requires), runs the command and closes it.
@@ -776,7 +776,7 @@ application instead of writing a module (<code>ProjectSettings</code> here decla
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:16:03 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 19:13:03 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/modules.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
