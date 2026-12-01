@@ -502,7 +502,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 23, 2026 19:06:38 UTC">November 23, 2026</span></span>
-            <span>47 min read</span>
+            <span>48 min read</span>
           </p>
           
         </header>
@@ -942,6 +942,7 @@ key = JWTKey(&quot;2026-11&quot;, &quot;HS256&quot;, Secret(&quot;from-a-secret-
 <li><strong>Failed atomic commit:</strong> a database error raised by <code>commit</code> (such as a deferred foreign key) is re-raised without a second rollback and without its misleading log line (<code>python/hinoki/runtime/</code>).</li>
 <li><strong>SQLite lock waits:</strong> the SQLite writer-lock wait now follows a larger <code>Database.connect(wait=...)</code> value instead of always ending after five seconds; the default remains five seconds (<code>crates/orm/src/sqlite.rs</code>).</li>
 <li><strong>Long page indexes:</strong> the sticky table of contents now scrolls within the viewport instead of extending over the footer (<code>theme/static/css/base.css</code>).</li>
+<li><strong>Schema and ORM binding:</strong> raw native slot stores require a plain absolute offset, <code>NativeInit</code> exposes the initializer signature, a <code>Schema</code> with a field named <code>fields</code> keeps its declared fields, and values assigned to a model JSON column bind as JSON on writes.</li>
 <li><strong>Security review fixes:</strong> WebSocket handshakes over ASGI route on the raw path and honour <code>allowed_hosts</code> and trusted proxies, and the same-origin check compares the scheme (also on Kiso over HTTPS); a duplicate <code>Host</code> on HTTP/1.0 is refused; a non-numeric <code>Host</code> port no longer breaks WSGI; the admin form uses the admin timezone; documentation URLs are escaped; a full sign-in table keeps blocked addresses, sign-in and password change count apart, and a user name is delayed after repeated failures; MySQL <code>require_ssl</code> precedes a URL fragment; Kiso's WSGI host bounds the body bytes being read; a remote PostgreSQL URL without <code>sslmode</code> and a world-readable TLS key log a warning.</li>
 <li><strong>Manifests and scaffolds:</strong> names and paths with characters above the Basic Multilingual Plane (for example emoji) are written as valid TOML; they used to be written as surrogate-pair escapes, which TOML rejects (<code>python/hinoki/projectcli.py</code>, <code>python/hinoki/scaffold.py</code>).</li>
 <li><strong>Admin foreign keys and hooks:</strong> a foreign-key field whose target is not registered in the admin or not viewable by the caller is read-only, and a save on a model with hooks updates through the admin queryset scope (<code>python/hinoki/admin/</code>, <code>docs/admin.md</code>).</li>
