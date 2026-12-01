@@ -31,6 +31,7 @@ import inspect
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 
+from hinoki import core
 from hinoki.http.response import Response
 
 __all__ = ["Middleware", "MiddlewareRequest", "Next"]
@@ -48,6 +49,12 @@ class MiddlewareRequest:
     client: tuple[str, int] | None
     scheme: str
     request_id: str
+
+    @property
+    def cookies(self) -> Mapping[str, str]:
+        """The cookies of the request (first value of a repeated name)."""
+        raw = self.headers.get("cookie", "")
+        return core.parse_cookie_header(raw) if raw else {}
 
 
 Next = Callable[[], Awaitable[Response]]
