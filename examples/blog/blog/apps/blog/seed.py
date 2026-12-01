@@ -47,7 +47,7 @@ async def seed(url: str) -> dict[str, str]:
     try:
         await migrator.apply(database, MIGRATIONS)
         with use_database(database):
-            hashed = await hasher.hash(DEMO_PASSWORD)
+            hashed = await hasher.ahash(DEMO_PASSWORD)
             press = await Publication.acreate(name="Hinoki Press", slug="hinoki-press")
             other = await Publication.acreate(name="Cedar Weekly", slug="cedar-weekly")
             ada = await User.acreate(

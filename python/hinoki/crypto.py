@@ -55,13 +55,13 @@ class PasswordHasher:
 
     Parameters below the OWASP floor are refused unless ``allow_weak=True``
     (tests only). ``workers`` bounds concurrent hashing, ``max_pending`` the
-    queue; beyond that ``hash``/``verify`` raise ``HashingBusy`` (503). A task
+    queue; beyond that ``ahash``/``averify`` raise ``HashingBusy`` (503). A task
     cancelled while its hash runs frees its slot but the thread finishes, so at
-    most ``workers`` extra hashes can be in flight; ``hash_sync``/``verify_sync``
+    most ``workers`` extra hashes can be in flight; ``hash``/``verify``
     are not bounded. Only argon2id hashes are verified. For unknown users, verify
     against a fixed dummy hash so timing does not reveal who exists.
 
-    The thread pool starts with the first ``hash``/``verify`` and stops with
+    The thread pool starts with the first ``ahash``/``averify`` and stops with
     ``close()`` (or at the end of a ``with``/``async with`` block); a closed
     hasher starts a new pool when it is used again. A hasher that is never
     closed stops its pool when it is garbage-collected.
@@ -110,11 +110,11 @@ class PasswordHasher:
                 )
             return self._pool
 
-    def hash_sync(self, password: str) -> str:
+    def hash(self, password: str) -> str:
         """Blocking hash (for scripts and sync handlers)."""
         return core.hash_password(password, self.memory_kib, self.time_cost, self.lanes)
 
-    def verify_sync(self, password: str, stored: str) -> bool:
+    def verify(self, password: str, stored: str) -> bool:
         """``False`` for a wrong password; ``ValueError`` for a malformed hash."""
         return core.verify_password(password, stored)
 
@@ -129,11 +129,11 @@ class PasswordHasher:
         finally:
             self.pending -= 1
 
-    async def hash(self, password: str) -> str:
-        return str(await self.run(self.hash_sync, password))
+    async def ahash(self, password: str) -> str:
+        return str(await self.run(self.hash, password))
 
-    async def verify(self, password: str, stored: str) -> bool:
-        return bool(await self.run(self.verify_sync, password, stored))
+    async def averify(self, password: str, stored: str) -> bool:
+        return bool(await self.run(self.verify, password, stored))
 
     def needs_rehash(self, stored: str) -> bool:
         """True when ``stored`` was made with other parameters than these."""

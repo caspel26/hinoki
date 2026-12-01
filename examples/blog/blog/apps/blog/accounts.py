@@ -63,7 +63,7 @@ class Passwords(Module):
     @asynccontextmanager
     async def lifespan(self, ctx: ModuleContext) -> AsyncIterator[None]:
         hasher = PasswordHasher()
-        unknown_user = await hasher.hash("not-a-real-password")
+        unknown_user = await hasher.ahash("not-a-real-password")
         ctx.provide(PasswordService, PasswordService(hasher, unknown_user))
         try:
             yield
@@ -111,7 +111,7 @@ def build_accounts(secret: Secret) -> tuple[list[Callable[..., Any]], Module]:
             if user and user.password_hash
             else passwords.unknown_user
         )
-        genuine = await passwords.hasher.verify(data.password, stored)
+        genuine = await passwords.hasher.averify(data.password, stored)
         if user is None or not user.password_hash or not genuine:
             raise errors.Unauthorized(
                 "Invalid credentials."

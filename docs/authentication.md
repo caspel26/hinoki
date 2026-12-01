@@ -159,16 +159,17 @@ Inject `PasswordService` into handlers (see [Application modules](modules.md)):
 
 ```python
 async def change_password(new_password: str, passwords: PasswordService) -> str:
-    return await passwords.hasher.hash(new_password)
+    return await passwords.hasher.ahash(new_password)
 
 
 async def password_matches(
     password: str, stored: str, passwords: PasswordService
 ) -> bool:
-    return await passwords.hasher.verify(password, stored)
+    return await passwords.hasher.averify(password, stored)
 ```
 
-`hash_sync` and `verify_sync` exist for scripts and seeds; `needs_rehash(stored)`
+`hash` and `verify` are the blocking forms, for scripts and seeds (`ahash` and
+`averify` are the awaitable ones used above); `needs_rehash(stored)`
 tells you when to rehash after a parameter change, and `random_token()` returns a
 URL-safe random token for opaque credentials. When the hashing queue is full, the
 hasher raises `HashingBusy`, a `503`. The Blog's
