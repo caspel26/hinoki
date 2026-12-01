@@ -44,7 +44,7 @@ async def world(tmp_path: Path) -> AsyncIterator[World]:
             token_hash=hash_token("ada-token"),
             is_editor=True,
             username="ada",
-            password_hash=await hasher.hash(PASSWORD),
+            password_hash=await hasher.ahash(PASSWORD),
         )
         await models.User.acreate(
             publication_id=press.id, name="Rae", token_hash=hash_token("rae-token")

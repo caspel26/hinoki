@@ -62,7 +62,7 @@ class AdminAccounts:
     def decoy(self) -> str:
         """A hash to verify against for an unknown user, made on first use."""
         if self.decoy_hash is None:
-            self.decoy_hash = self.hasher.hash_sync("not-the-password-of-anyone")
+            self.decoy_hash = self.hasher.hash("not-the-password-of-anyone")
         return self.decoy_hash
 
     # -- users ---------------------------------------------------------------
@@ -96,7 +96,7 @@ class AdminAccounts:
         name = self.clean_username(username)
         if hashed is None:
             self.check_password(password)
-            hashed = await self.hasher.hash(password)
+            hashed = await self.hasher.ahash(password)
         if await AdminUser.filter(username=name).acount():
             raise AdminUserError("That username is already taken.")
         return await AdminUser.acreate(
@@ -110,7 +110,7 @@ class AdminAccounts:
     async def hash_password(self, password: str) -> str:
         """Check a password against the rules and hash it, holding no connection."""
         self.check_password(password)
-        return await self.hasher.hash(password)
+        return await self.hasher.ahash(password)
 
     async def set_password(
         self, user: AdminUser, password: str, *, hashed: str | None = None
@@ -141,7 +141,7 @@ class AdminAccounts:
         if len(password.encode()) <= MAX_PASSWORD_BYTES:
             user = await AdminUser.aget_or_none(username=name)
         stored = user.password_hash if user is not None else self.decoy
-        genuine = await self.hasher.verify(password, stored)
+        genuine = await self.hasher.averify(password, stored)
         if user is None or not genuine or not user.is_active:
             self.backoff.failed(name)
             return None

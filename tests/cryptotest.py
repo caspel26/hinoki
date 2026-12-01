@@ -132,14 +132,12 @@ async def test_jwt_key_spec_list_mutation_keeps_python_iteration_semantics() -> 
 
 def test_argon2_matches_the_reference_implementation() -> None:
     hasher = PasswordHasher()
-    assert hasher.verify_sync(
-        "correct horse battery", REFERENCE_HASH
-    )  # made by argon2-cffi
-    assert not hasher.verify_sync("wrong", REFERENCE_HASH)
-    mine = hasher.hash_sync("correct horse battery")
-    assert mine.startswith(
-        "$argon2id$v=19$m=19456,t=2,p=1$"
-    ) and mine != hasher.hash_sync("correct horse battery")
+    assert hasher.verify("correct horse battery", REFERENCE_HASH)  # made by argon2-cffi
+    assert not hasher.verify("wrong", REFERENCE_HASH)
+    mine = hasher.hash("correct horse battery")
+    assert mine.startswith("$argon2id$v=19$m=19456,t=2,p=1$") and mine != hasher.hash(
+        "correct horse battery"
+    )
     assert not hasher.needs_rehash(mine) and PasswordHasher(
         memory_kib=32768
     ).needs_rehash(mine)
@@ -154,27 +152,25 @@ def test_malformed_hashes_are_data_errors_and_parameters_have_a_floor() -> None:
         "$argon2id$v=19$m=4194304,t=1,p=1$c2FsdHNhbHQ$aGFzaGhhc2g",
     ):
         with pytest.raises(ValueError):  # noqa: PT011
-            hasher.verify_sync("x", bad)
+            hasher.verify("x", bad)
     with pytest.raises(ValueError, match="refused"):
         PasswordHasher(memory_kib=64)
     with pytest.raises(ValueError, match="at least 1"):
         PasswordHasher(workers=0, **WEAK)
-    assert (
-        hasher.verify_sync("x" * 5000, hasher.hash_sync("x")) is False
-    )  # over-long: no work
+    assert hasher.verify("x" * 5000, hasher.hash("x")) is False  # over-long: no work
     with pytest.raises(ValueError, match="too long"):
-        hasher.hash_sync("x" * 5000)
+        hasher.hash("x" * 5000)
 
 
 async def test_hashing_runs_off_the_loop_and_is_bounded() -> None:
     hasher = PasswordHasher(workers=1, max_pending=2, **WEAK)
-    stored = await hasher.hash("pw")
-    assert await hasher.verify("pw", stored) and not await hasher.verify("no", stored)
-    first = asyncio.create_task(hasher.hash("a"))
-    second = asyncio.create_task(hasher.hash("b"))
+    stored = await hasher.ahash("pw")
+    assert await hasher.averify("pw", stored) and not await hasher.averify("no", stored)
+    first = asyncio.create_task(hasher.ahash("a"))
+    second = asyncio.create_task(hasher.ahash("b"))
     await asyncio.sleep(0)
     with pytest.raises(HashingBusy):
-        await hasher.hash("c")
+        await hasher.ahash("c")
     await asyncio.gather(first, second)
     hasher.close()
 
@@ -182,18 +178,18 @@ async def test_hashing_runs_off_the_loop_and_is_bounded() -> None:
 async def test_hasher_threads_start_on_use_and_stop_on_close() -> None:
     async with PasswordHasher(workers=1, **WEAK) as hasher:
         assert hasher._pool is None
-        stored = await hasher.hash("pw")
+        stored = await hasher.ahash("pw")
         pool = hasher._pool
         assert pool is not None
     assert hasher._pool is None and pool._shutdown
     hasher.close()  # idempotent
-    assert await hasher.verify("pw", stored)  # a closed hasher starts again
+    assert await hasher.averify("pw", stored)  # a closed hasher starts again
     hasher.close()
     with PasswordHasher(**WEAK) as sync_hasher:
-        assert await sync_hasher.verify("pw", stored)
+        assert await sync_hasher.averify("pw", stored)
     assert sync_hasher._pool is None
     forgotten = PasswordHasher(**WEAK)
-    await forgotten.hash("pw")
+    await forgotten.ahash("pw")
     orphan = forgotten._pool
     del forgotten
     gc.collect()
@@ -442,13 +438,11 @@ def test_argon2_only_verifies_argon2id_and_flags_old_versions() -> None:
     hasher = PasswordHasher(**WEAK)
     argon2i = "$argon2i$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$" + "A" * 43
     with pytest.raises(ValueError, match="argon2id"):
-        hasher.verify_sync("x", argon2i)
+        hasher.verify("x", argon2i)
     old = "$argon2id$v=16$m=64,t=1,p=1$c29tZXNhbHQ$" + "A" * 43
     assert hasher.needs_rehash(old)
     with pytest.raises(ValueError):  # noqa: PT011
-        hasher.verify_sync(
-            "x", "$argon2id$v=19$m=1048576,t=1,p=1$c29tZXNhbHQ$" + "A" * 43
-        )
+        hasher.verify("x", "$argon2id$v=19$m=1048576,t=1,p=1$c29tZXNhbHQ$" + "A" * 43)
 
 
 async def test_a_token_is_refused_exactly_at_its_expiry_second() -> None:

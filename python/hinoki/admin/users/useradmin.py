@@ -94,7 +94,7 @@ class UserAdmin(ModelAdmin[AdminUser], model=AdminUser):
         if not errors and "password" in values:
             # Hash here, outside the write's transaction: no connection is held
             # while Argon2 runs, and ``save`` receives the finished hash.
-            values["hashed"] = await self.accounts.hasher.hash(values.pop("password"))
+            values["hashed"] = await self.accounts.hasher.ahash(values.pop("password"))
         return errors
 
     def check_texts(self, values: dict[str, Any]) -> dict[str, str]:

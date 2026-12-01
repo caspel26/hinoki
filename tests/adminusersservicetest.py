@@ -272,13 +272,13 @@ async def test_custom_hasher_lazy_rehash_upgrades_on_verify(
     database: Database, clock: Clock
 ) -> None:
     class DualHasher:
-        def hash_sync(self, password: str) -> str:
+        def hash(self, password: str) -> str:
             return f"v2${password[::-1]}"
 
-        async def hash(self, password: str) -> str:
-            return self.hash_sync(password)
+        async def ahash(self, password: str) -> str:
+            return self.hash(password)
 
-        async def verify(self, password: str, stored: str) -> bool:
+        async def averify(self, password: str, stored: str) -> bool:
             if stored.startswith("v1$"):
                 return stored == f"v1${password}"
             return stored == f"v2${password[::-1]}"
@@ -301,3 +301,30 @@ async def test_custom_hasher_lazy_rehash_upgrades_on_verify(
     assert verified is not None
     reloaded = await AdminUser.aget(id=user.id)
     assert reloaded.password_hash == f"v2${PASSWORD[::-1]}"
+
+
+async def test_custom_hasher_uses_the_sync_async_pair_names(
+    database: Database, clock: Clock
+) -> None:
+    class Reversing:
+        def hash(self, password: str) -> str:
+            return f"rev${password[::-1]}"
+
+        async def ahash(self, password: str) -> str:
+            return self.hash(password)
+
+        async def averify(self, password: str, stored: str) -> bool:
+            return stored == self.hash(password)
+
+    svc = AdminAccounts(
+        AdminSettings(session_hours=2, idle_minutes=30),
+        hasher=cast(PasswordHasher, Reversing()),
+        clock=clock,
+    )
+    user = await svc.create_user("grace", PASSWORD)
+
+    assert user.password_hash == f"rev${PASSWORD[::-1]}"
+    assert await svc.verify("grace", PASSWORD) is not None
+    assert await svc.verify("grace", "wrong") is None
+    for removed in ("hash_sync", "verify_sync"):
+        assert not hasattr(PasswordHasher, removed)
