@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -15,9 +15,11 @@ from hinoki import Access, Caller, Hinoki, http
 from hinoki.admin.csrf import Csrf
 from hinoki.ai.mcpapp import select
 from hinoki.auth import BaseAuth, BearerAuth, Credentials
+from hinoki.crypto import ClaimsJWTAuth, JWTKey
 from hinoki.db import Database
 from hinoki.errors import RegistrationError, Unauthorized
 from hinoki.modules import ModuleContext
+from hinoki.runtime.servercore import native_handler_eligible
 from hinoki.schema import Secret
 from hinoki.sessions import (
     DatabaseSessionStore,
@@ -716,6 +718,123 @@ async def test_a_slotted_composite_auth_loads_the_session_and_checks_csrf() -> N
         )
         assert allowed.status == 200
         assert allowed.body == {"user": "Alice"}
+
+
+class CookieTokens(ClaimsJWTAuth):
+    keys: ClassVar[tuple[JWTKey, ...]] = (JWTKey("csrf", "HS256", b"j" * 32),)
+    cookie: ClassVar[str | None] = "access_token"
+
+
+@http.post("/cookie-auth/write", access=Access(auth=CookieTokens()))
+async def cookie_auth_write(caller: Caller[None]) -> dict[str, str]:
+    return {"caller": caller.id}
+
+
+@http.delete("/cookie-auth/delete", access=Access(auth=CookieTokens()))
+async def cookie_auth_delete(caller: Caller[None]) -> dict[str, str]:
+    return {"caller": caller.id}
+
+
+async def test_cookie_jwt_requires_same_origin_evidence_on_unsafe_requests() -> None:
+    auth = CookieTokens()
+    token = auth.issue({"sub": "alice"})
+    app = Hinoki(include=[cookie_auth_write])
+    async with ASGIClient(app, host="testserver") as client:
+        cookie = {"cookie": f"access_token={token}"}
+        assert (await client.post("/cookie-auth/write", headers=cookie)).status == 403
+        cross_site = await client.post(
+            "/cookie-auth/write",
+            headers={**cookie, "origin": "https://attacker.example"},
+        )
+        assert cross_site.status == 403
+        same_origin = await client.post(
+            "/cookie-auth/write",
+            headers={**cookie, "origin": "http://testserver"},
+        )
+        assert same_origin.status == 200
+        fetch_same_origin = await client.post(
+            "/cookie-auth/write",
+            headers={**cookie, "sec-fetch-site": "same-origin"},
+        )
+        assert fetch_same_origin.status == 200
+        ambiguous_fetch = await client.post(
+            "/cookie-auth/write",
+            headers={**cookie, "sec-fetch-site": "none"},
+        )
+        assert ambiguous_fetch.status == 403
+
+
+async def test_cookie_jwt_delete_uses_python_origin_guard() -> None:
+    auth = CookieTokens()
+    token = auth.issue({"sub": "alice"})
+    app = Hinoki(include=[cookie_auth_delete])
+    assert not native_handler_eligible(app.bindings[0])
+    async with ASGIClient(app, host="testserver") as client:
+        cookie = {"cookie": f"access_token={token}"}
+        refused = await client.delete("/cookie-auth/delete", headers=cookie)
+        assert refused.status == 403
+        allowed = await client.delete(
+            "/cookie-auth/delete",
+            headers={**cookie, "origin": "http://testserver"},
+        )
+        assert allowed.status == 200
+        assert allowed.body == {"caller": "alice"}
+
+
+async def test_composite_bearer_and_cookie_auth_ignores_unrelated_cookies() -> None:
+    cookie_tokens = CookieTokens()
+
+    class HeaderTokens(BearerAuth[None]):
+        async def resolve_token(self, token: str) -> Caller[None] | None:
+            return (
+                Caller("bearer", None)
+                if token == "valid-bearer"  # noqa: S105 - synthetic test token
+                else None
+            )
+
+    class BearerOrCookie(BaseAuth[None]):
+        def __init__(self) -> None:
+            self.bearer = HeaderTokens()
+            self.cookie_auth = cookie_tokens
+
+        async def authenticate(self, credentials: Credentials) -> Caller[None] | None:
+            caller = await self.bearer.authenticate(credentials)
+            if caller is not None:
+                return caller
+            return await self.cookie_auth.authenticate(credentials)
+
+    @http.post("/composite-auth/write", access=Access(auth=BearerOrCookie()))
+    async def composite_write(caller: Caller[None]) -> dict[str, str]:
+        return {"caller": caller.id}
+
+    cookie_token = cookie_tokens.issue({"sub": "alice"})
+    app = Hinoki(include=[composite_write])
+    async with ASGIClient(app, host="testserver") as client:
+        bearer_with_unrelated_cookie = await client.post(
+            "/composite-auth/write",
+            headers={
+                "authorization": "Bearer valid-bearer",
+                "cookie": "locale=it",
+            },
+        )
+        assert bearer_with_unrelated_cookie.status == 200
+        assert bearer_with_unrelated_cookie.body == {"caller": "bearer"}
+
+        cookie_without_origin = await client.post(
+            "/composite-auth/write",
+            headers={"cookie": f"locale=it; access_token={cookie_token}"},
+        )
+        assert cookie_without_origin.status == 403
+
+        cookie_with_origin = await client.post(
+            "/composite-auth/write",
+            headers={
+                "cookie": f"locale=it; access_token={cookie_token}",
+                "origin": "http://testserver",
+            },
+        )
+        assert cookie_with_origin.status == 200
+        assert cookie_with_origin.body == {"caller": "alice"}
 
 
 async def test_settings_take_a_secret_and_the_module_provides_the_store_type() -> None:

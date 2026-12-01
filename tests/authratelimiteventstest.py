@@ -11,7 +11,6 @@ from hinoki.auth import BearerAuth
 from hinoki.errors import EventRegistrationError
 from hinoki.events import AuthRejected, Handlers, RateLimited
 from hinoki.ratelimit import RateLimitContext
-from hinoki.runtime.asgi import ASGIAdapter
 from hinoki.settings import AppSettings, EventsSettings
 from hinoki.testing import ASGIClient
 
@@ -180,7 +179,8 @@ async def test_a_websocket_handshake_refusal_emits_with_its_own_method() -> None
     async def send(event: dict[str, object]) -> None:
         sent.append(event)
 
-    await ASGIAdapter(app)(scope, receive, send)
+    async with ASGIClient(app) as client:
+        await client.adapter(scope, receive, send)
 
     assert [e["type"] for e in sent] == ["websocket.close"]
     assert seen == [AuthRejected("missing", "/live", "WEBSOCKET")]
