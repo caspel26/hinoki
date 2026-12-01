@@ -855,7 +855,7 @@ class QuerySet[M: Model]:
             # local import: cascade imports this module
             from hinoki.orm.cascade import cascade_delete  # noqa: PLC0415
 
-            return await cascade_delete(self, self.delete_rows)
+            return await cascade_delete(self)
         return await self.delete_rows()
 
     async def delete_rows(self) -> int:
@@ -921,7 +921,7 @@ class QuerySet[M: Model]:
             # local import: cascade imports this module
             from hinoki.orm.cascade import cascade_delete  # noqa: PLC0415
 
-            return await cascade_delete(self, self.hard_delete_rows)
+            return await cascade_delete(self, hard=True)
         return await self.hard_delete_rows()
 
     async def hard_delete_rows(self) -> int:

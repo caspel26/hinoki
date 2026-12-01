@@ -1317,22 +1317,16 @@ class Model:
             owner.check_attach(relation.name, relation)
         for owner, relation in pending:
             owner.attach(relation.name, relation)
-        cls.register_referrers(fields, copied)
+        cls.register_referrers(fields)
 
     @classmethod
-    def register_referrers(
-        cls, fields: tuple[dataclasses.Field[Any], ...], copied: set[str]
-    ) -> None:
+    def register_referrers(cls, fields: tuple[dataclasses.Field[Any], ...]) -> None:
         """Tell each model this one references through a python-enforced foreign
         key, so deleting a row of it applies the ``on_delete`` rule."""
         for column in fields:
             meta: FieldMeta = column.metadata.get(MARK, FieldMeta())
             target = meta.references
-            if (
-                meta.enforce == "python"
-                and target is not None
-                and column.name not in copied
-            ):
+            if meta.enforce == "python" and target is not None:
                 target.__referrers__ = (
                     *target.__referrers__,
                     Referrer(cls, column.name, meta.on_delete),

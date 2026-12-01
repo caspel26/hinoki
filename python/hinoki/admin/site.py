@@ -21,7 +21,7 @@ from hinoki.db import (
     NotNullViolation,
     UniqueViolation,
 )
-from hinoki.errors import ModelValidationError
+from hinoki.errors import CascadeTooLarge, ModelValidationError, ProtectedError
 from hinoki.http.request import Request
 from hinoki.http.response import Response
 from hinoki.orm import current_database
@@ -336,7 +336,7 @@ async def guarded(operation: Awaitable[Any]) -> str:
             await operation
     except UniqueViolation:
         return "That value is already in use."
-    except ForeignKeyViolation:
+    except (ForeignKeyViolation, ProtectedError, CascadeTooLarge):
         return "That refers to, or is used by, another row."
     except Refusal as error:
         return str(error)

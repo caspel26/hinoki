@@ -162,6 +162,16 @@ class RelationNotLoaded(ModelError, AttributeError):
     fetched lazily; name them in ``select_related`` or ``prefetch_related``."""
 
 
+class ProtectedError(ModelError):
+    """A row still references the one being deleted through a ``RESTRICT`` or
+    ``NO_ACTION`` python-enforced foreign key. Nothing was deleted."""
+
+
+class CascadeTooLarge(ModelError):
+    """A python-enforced delete would touch more than ``MAX_CASCADE_ROWS`` rows or
+    follow more than ``MAX_CASCADE_DEPTH`` levels. Nothing was deleted."""
+
+
 class MigrationError(Exception):
     """A migration cannot be planned, verified or applied."""
 
@@ -322,12 +332,34 @@ class UniqueConflict(Conflict):
     message = "A unique value is already in use."
 
 
+class ProtectedConflict(Conflict):
+    """A row is still referenced: the answer to a ``ProtectedError``."""
+
+    code = "protected"
+    message = "This record is referenced by other records and cannot be deleted."
+
+
+class CascadeTooLargeConflict(Conflict):
+    """A python-enforced cascade exceeded its bound: the answer to ``CascadeTooLarge``."""
+
+    code = "cascade_too_large"
+    message = "Deleting this record would affect too many related records."
+
+
 def not_found(_error: ObjectNotFound) -> APIError:
     return NotFound()
 
 
 def unique_conflict(_error: UniqueViolation) -> APIError:
     return UniqueConflict()
+
+
+def protected_conflict(_error: ProtectedError) -> APIError:
+    return ProtectedConflict()
+
+
+def cascade_too_large_conflict(_error: CascadeTooLarge) -> APIError:
+    return CascadeTooLargeConflict()
 
 
 def checked_handler(kind: object, handler: object) -> Handler:
@@ -360,6 +392,8 @@ class ErrorRegistry:
         self.defaults: dict[type[Exception], Handler] = {
             ObjectNotFound: not_found,
             UniqueViolation: unique_conflict,
+            ProtectedError: protected_conflict,
+            CascadeTooLarge: cascade_too_large_conflict,
         }
         self.formatter: ErrorFormatter | None = None
 

@@ -13,14 +13,12 @@ import dataclasses
 from typing import TYPE_CHECKING, Any
 
 from hinoki import core
-from hinoki.errors import ModelError
+from hinoki.errors import CascadeTooLarge, ProtectedError
 from hinoki.orm.context import current_database
-from hinoki.orm.queryset import IN_CHUNK, QuerySet, write_transaction
+from hinoki.orm.queryset import IN_CHUNK, QuerySet
 from hinoki.orm.relations import OnDelete
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
-
     from hinoki.orm.model import Model
 
 MAX_CASCADE_ROWS = 10_000
@@ -29,22 +27,15 @@ MAX_CASCADE_DEPTH = 8
 """Deepest chain of python-enforced cascades one delete may follow."""
 
 
-class ProtectedError(ModelError):
-    """A row still references the one being deleted through a ``RESTRICT`` or
-    ``NO_ACTION`` python-enforced foreign key. Nothing was deleted."""
-
-
-class CascadeTooLarge(ModelError):
-    """A python-enforced delete would touch more than ``MAX_CASCADE_ROWS`` rows or
-    follow more than ``MAX_CASCADE_DEPTH`` levels. Nothing was deleted."""
-
-
 @dataclasses.dataclass(slots=True)
 class Plan:
     """What a cascade does, in the order it must run: children before parents."""
 
     steps: list[tuple[str, type[Model], str, list[Any]]] = dataclasses.field(
         default_factory=list
+    )
+    restrictions: list[tuple[type[Model], type[Model], str, list[Any]]] = (
+        dataclasses.field(default_factory=list)
     )
     seen: dict[type[Model], set[Any]] = dataclasses.field(default_factory=dict)
     rows: int = 0
@@ -65,10 +56,16 @@ class Plan:
             )
 
 
+def lock_clause(dialect: str) -> str:
+    """``FOR UPDATE`` where the backend supports row locks on ``SELECT``."""
+    return " FOR UPDATE" if dialect != "sqlite" else ""
+
+
 async def keys_where(model: type[Model], column: str, values: list[Any]) -> list[Any]:
     """Primary keys of the ``model`` rows whose ``column`` is one of ``values``."""
     key = model.__primary_key__
     database = current_database()
+    suffix = lock_clause(database.dialect)
     found: list[Any] = []
     for start in range(0, len(values), IN_CHUNK):
         sql, params = core.compile_query(
@@ -76,10 +73,11 @@ async def keys_where(model: type[Model], column: str, values: list[Any]) -> list
             model.__table__,
             columns=[key],
             filters=[(column, "in", values[start : start + IN_CHUNK])],
+            order=[(key, False)],
             limit=MAX_CASCADE_ROWS + 1,
             dialect=database.dialect,
         )
-        found.extend(row[key] for row in await database.fetch(sql, *params))
+        found.extend(row[key] for row in await database.fetch(sql + suffix, *params))
     return found
 
 
@@ -96,10 +94,8 @@ async def collect(
         if not found:
             continue
         if ref.rule in (OnDelete.RESTRICT.value, OnDelete.NO_ACTION.value):
-            raise ProtectedError(
-                f"cannot delete {model.__name__}: {ref.model.__name__}.{ref.column} "
-                "still references it"
-            )
+            plan.restrictions.append((model, ref.model, ref.column, found))
+            continue
         if ref.rule == OnDelete.SET_NULL.value:
             plan.charge(len(found))
             plan.steps.append(("null", ref.model, ref.column, found))
@@ -108,6 +104,47 @@ async def collect(
         if fresh:
             await collect(plan, ref.model, fresh, depth + 1)
             plan.steps.append(("delete", ref.model, "", fresh))
+
+
+def check_restrictions(plan: Plan) -> None:
+    """Refuse ``RESTRICT`` / ``NO_ACTION`` referrers unless every restricting row
+    is itself deleted by this cascade."""
+    for parent, child, column, found in plan.restrictions:
+        deleted = plan.seen.get(child, set())
+        if any(key not in deleted for key in found):
+            raise ProtectedError(
+                f"cannot delete {parent.__name__}: {child.__name__}.{column} "
+                "still references it"
+            )
+
+
+def ordered_steps(
+    steps: list[tuple[str, type[Model], str, list[Any]]],
+) -> list[tuple[str, type[Model], str, list[Any]]]:
+    """Run ``null`` updates first, then ``delete`` steps with referrers before
+    their parents so database ``NO ACTION`` constraints see children gone first."""
+    nulls = [step for step in steps if step[0] == "null"]
+    deletes = [step for step in steps if step[0] == "delete"]
+    delete_models = {step[1] for step in deletes}
+    placed: set[type[Model]] = set()
+    ordered: list[tuple[str, type[Model], str, list[Any]]] = []
+
+    def place(model: type[Model], visiting: set[type[Model]]) -> None:
+        if model in placed or model in visiting:
+            return
+        visiting.add(model)
+        for ref in model.__referrers__:
+            if ref.model in delete_models and ref.model is not model:
+                place(ref.model, visiting)
+        visiting.remove(model)
+        placed.add(model)
+        for step in deletes:
+            if step[1] is model:
+                ordered.append(step)
+
+    for step in deletes:
+        place(step[1], set())
+    return [*nulls, *ordered]
 
 
 async def run_step(kind: str, model: type[Model], column: str, keys: list[Any]) -> None:
@@ -124,11 +161,20 @@ async def run_step(kind: str, model: type[Model], column: str, keys: list[Any]) 
             await QuerySet(model).filter(**{f"{key}__in": chunk}).delete_rows()
 
 
-async def cascade_delete(
-    query: QuerySet[Any], delete_root: Callable[[], Awaitable[int]]
-) -> int:
-    """``delete_root`` (the delete ``query`` stands for) after applying the
-    python-enforced ``on_delete`` rules of the models that reference its rows."""
+async def delete_root_keys(model: type[Model], roots: list[Any], *, hard: bool) -> int:
+    """Delete the collected ``roots`` by primary key."""
+    key = model.__primary_key__
+    deleted = 0
+    for start in range(0, len(roots), IN_CHUNK):
+        chunk = roots[start : start + IN_CHUNK]
+        qs = QuerySet(model).filter(**{f"{key}__in": chunk})
+        deleted += await (qs.hard_delete_rows() if hard else qs.delete_rows())
+    return deleted
+
+
+async def cascade_delete(query: QuerySet[Any], *, hard: bool = False) -> int:
+    """Delete the rows ``query`` selects after applying the python-enforced
+    ``on_delete`` rules of the models that reference them."""
     database = current_database()
     if database.active() is None:
         raise core.DatabaseError(
@@ -142,14 +188,19 @@ async def cascade_delete(
         model.__table__,
         columns=[key],
         filters=list(query.filters),
+        order=[(key, False)],
         limit=MAX_CASCADE_ROWS + 1,
         dialect=database.dialect,
     )
-    roots = [row[key] for row in await database.fetch(sql, *params)]
+    rows = await database.fetch(sql + lock_clause(database.dialect), *params)
+    roots = [row[key] for row in rows]
+    if not roots:
+        return 0
     plan = Plan()
     plan.take(model, roots)
     await collect(plan, model, roots)
-    async with write_transaction(database):
-        for step in plan.steps:
+    check_restrictions(plan)
+    async with database.atomic(shared=True):
+        for step in ordered_steps(plan.steps):
             await run_step(*step)
-        return await delete_root()
+        return await delete_root_keys(model, roots, hard=hard)
