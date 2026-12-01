@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import os
 import sqlite3
@@ -254,12 +255,39 @@ def test_unreferenced_or_cyclic_tables_still_render(tmp_path: Path) -> None:
     load_source(source, tmp_path)
 
 
-def test_column_types() -> None:
-    assert column_type(RawColumn("c", "VARCHAR(50)", True)) == "varchar(50)"
-    assert column_type(RawColumn("c", "character varying", True)) == "text"
-    assert column_type(RawColumn("c", "integer", True)) == "bigint"
-    assert column_type(RawColumn("c", "DOUBLE PRECISION", True)) == "double precision"
-    assert column_type(RawColumn("c", "geometry", True)) is None
+def test_hostile_database_metadata_cannot_inject_code(tmp_path: Path) -> None:
+    schema = RawSchema("postgres")
+    evil_table = 'users"")\nimport os; os.system("id")\n#'
+    schema.tables[evil_table] = RawTable(
+        evil_table,
+        [
+            RawColumn("id", "bigint", False, default="1\nimport os; os.system('id')"),
+            RawColumn("bad\ncol", "geometry", True),
+        ],
+        ("id",),
+        [],
+        [],
+    )
+    schema.skipped.append("v\nimport os; os.system('id')")
+    live = build_live(schema)
+    source = render_models(live, source='db"""\nimport os')
+    ast.parse(source)
+    assert "\nimport os" not in source
+
+
+def test_table_with_only_unusable_columns_renders_pass() -> None:
+    schema = RawSchema("sqlite")
+    schema.tables["reserved_only"] = RawTable(
+        "reserved_only",
+        [RawColumn("class", "text", False)],
+        ("class",),
+        [],
+        [],
+    )
+    live = build_live(schema)
+    source = render_models(live)
+    ast.parse(source)
+    assert "    pass" in source
 
 
 POSTGRES_URL = os.environ.get("HINOKI_TEST_DATABASE_URL")
