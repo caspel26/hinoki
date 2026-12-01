@@ -19,7 +19,12 @@ from hinoki.core import Router
 from hinoki.db import DatabaseModule
 from hinoki.docsui import check_llms_url
 from hinoki.docsui import pages as docs_pages
-from hinoki.errors import ErrorRegistrar, ErrorRegistry, RegistrationError
+from hinoki.errors import (
+    ErrorFormatter,
+    ErrorRegistrar,
+    ErrorRegistry,
+    RegistrationError,
+)
 from hinoki.events import EventBus, Handlers
 from hinoki.fields import UNSET, Unset
 from hinoki.http.middleware import Middleware, check_middleware
@@ -215,6 +220,7 @@ class Hinoki:
         parsers: Sequence[Parser] | None = None,
         renderers: Sequence[Renderer] | None = None,
         middleware: Sequence[Middleware] | None = None,
+        error_formatter: ErrorFormatter | None = None,
     ) -> None:
         include, events, middleware, rules, email_templates, commands = (
             self._manifest_defaults(

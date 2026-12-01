@@ -21,6 +21,7 @@ from collections.abc import Awaitable, Callable, Iterator
 from http import HTTPStatus
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast
+from urllib.parse import unquote
 
 from hinoki import context, core
 from hinoki.ai.llms import render_llms
@@ -101,6 +102,7 @@ from hinoki.runtime.responses import (
     StreamHandle,
     error_response,
     error_response_now,
+    format_http_error,
 )
 from hinoki.runtime.security import headers_for, https_redirect
 from hinoki.runtime.streaming import (
@@ -410,24 +412,43 @@ class Pipeline:
         input_error: tuple[str, str, str | None, list[tuple[str, str, str]]] | None,
         body: NativeBody | None = None,
         defer: bool = False,
+        *,
+        metadata: tuple[str, str, str | None, str] | None = None,
     ) -> Response:
         """Run an eligible handler with Rust-prepared path and query inputs;
         ``body`` supplies the request body and headers of a body method."""
         return await self._in_request_context(
-            rid, self._respond_native(binding, rid, args, input_error, body, defer)
+            rid,
+            self._respond_native(binding, rid, args, input_error, body, defer),
+            metadata=metadata,
         )
 
-    async def handle_native_error(self, exc: Exception, rid: str) -> Response:
+    async def handle_native_error(
+        self,
+        exc: Exception,
+        rid: str,
+        *,
+        metadata: tuple[str, str, str | None, str] | None = None,
+    ) -> Response:
         """Translate an error raised after a native handler returned (such as
         deferred JSON encoding) inside the request context."""
-        return await self._in_request_context(rid, self.native_failure(exc, rid))
+        return await self._in_request_context(
+            rid, self.native_failure(exc, rid), metadata=metadata
+        )
 
     async def handle_native_failure(
-        self, action: int, rid: str, failure: core.NativeFailure
+        self,
+        action: int,
+        rid: str,
+        failure: core.NativeFailure,
+        *,
+        metadata: tuple[str, str, str | None, str] | None = None,
     ) -> Response:
         """Translate a Rust CRUD failure through the application's error path."""
         return await self._in_request_context(
-            rid, self._respond_native_failure(action, rid, failure)
+            rid,
+            self._respond_native_failure(action, rid, failure),
+            metadata=metadata,
         )
 
     async def admit_websocket(
@@ -461,8 +482,12 @@ class Pipeline:
                 self._admit_with_session(route, scope, headers, params),
                 self.app.runtime.request_timeout,
             )
-        except RequestDeadline:
-            return HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
+        except RequestDeadline as exc:
+            return format_http_error(
+                HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"),
+                self.app.errors.formatter,
+                exc=exc,
+            )
         except ExecutorSaturated:
             return HTTPError(
                 HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER
@@ -510,18 +535,26 @@ class Pipeline:
         )
 
     async def handle_native_rows(
-        self, action: int, rid: str, fallback: core.NativeRows
+        self,
+        action: int,
+        rid: str,
+        fallback: core.NativeRows,
+        *,
+        metadata: tuple[str, str, str | None, str] | None = None,
     ) -> Response:
         """Hydrate a Rust-fetched row in Python without issuing another query."""
         return await self._in_request_context(
-            rid, self._respond_native_rows(action, rid, fallback)
+            rid, self._respond_native_rows(action, rid, fallback), metadata=metadata
         )
 
     async def _respond_native_failure(
         self, action: int, rid: str, failure: core.NativeFailure
     ) -> Response:
         if failure[0] == "timeout":
-            return HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
+            return format_http_error(
+                HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"),
+                self.app.errors.formatter,
+            )
         try:
             async with asyncio.timeout(self.app.runtime.request_timeout) as limit:
                 try:
@@ -533,7 +566,11 @@ class Pipeline:
                 return await self._native_error_response(exception, rid)
         except TimeoutError as exc:
             if limit.expired():
-                return HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
+                return format_http_error(
+                    HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"),
+                    self.app.errors.formatter,
+                    exc=exc,
+                )
             return await self._native_error_response(exc, rid)
 
     async def _native_error_response(self, error: Exception, rid: str) -> Response:
@@ -556,7 +593,11 @@ class Pipeline:
                     return await error_response(exc, rid, self.app.errors, self.debug)
         except TimeoutError as exc:
             if limit.expired():
-                return HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
+                return format_http_error(
+                    HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"),
+                    self.app.errors.formatter,
+                    exc=exc,
+                )
             return await error_response(exc, rid, self.app.errors, self.debug)
 
     async def _hydrate_native_rows(
@@ -630,10 +671,12 @@ class Pipeline:
         response: Awaitable[T],
         *,
         finish_scope: Scope | None = None,
+        metadata: tuple[str, str, str | None, str] | None = None,
     ) -> T:
         db, mailer = self._services()
         nested = finish_scope is not None and request_id.get() is not None
         token = request_id.set(rid)
+        meta_token = context.request_meta.set(metadata or ("", "", None, ""))
         headers_token = context.route_headers.set(())
         rate_token = context.rate_limit_headers.set(())
         cors_token = context.route_cors.set(None)
@@ -660,6 +703,7 @@ class Pipeline:
                 context.route_cors.reset(cors_token)
                 context.rate_limit_headers.reset(rate_token)
                 context.route_headers.reset(headers_token)
+            context.request_meta.reset(meta_token)
             request_id.reset(token)
 
     async def _respond_native(
@@ -681,7 +725,11 @@ class Pipeline:
                     response = await self._call_native(binding, args, body)
         except TimeoutError as exc:
             if limit.expired():
-                response = HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
+                response = format_http_error(
+                    HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"),
+                    self.app.errors.formatter,
+                    exc=exc,
+                )
             else:
                 response = await error_response(exc, rid, self.app.errors, self.debug)
         except Exception as exc:
@@ -692,24 +740,36 @@ class Pipeline:
         """``native_failure`` without a coroutine; ``None`` when an application
         error handler may need to await. Run it in the request's context."""
         if isinstance(exc, ExecutorSaturated):
-            return HTTPError(
-                HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER
-            ).response
+            return format_http_error(
+                HTTPError(HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER),
+                self.app.errors.formatter,
+                exc=exc,
+            )
         return error_response_now(exc, rid, self.app.errors, self.debug)
 
     def crud_failure_now(
-        self, action: int, rid: str, failure: core.NativeFailure
+        self,
+        action: int,
+        rid: str,
+        failure: core.NativeFailure,
+        *,
+        metadata: tuple[str, str, str | None, str] | None = None,
     ) -> Response | None:
         """The answer for a Rust CRUD failure that needs no coroutine, or
         ``None`` to translate it with ``handle_native_failure``."""
-        if failure[0] == "timeout":
-            return HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
         ctx = self.native_context(rid)
+        if metadata is not None:
+            ctx.run(context.request_meta.set, metadata)
         return ctx.run(self._crud_failure_now, action, rid, failure)
 
     def _crud_failure_now(
         self, action: int, rid: str, failure: core.NativeFailure
     ) -> Response | None:
+        if failure[0] == "timeout":
+            return format_http_error(
+                HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"),
+                self.app.errors.formatter,
+            )
         try:
             exception = self._default_error(
                 self._native_failure_exception(action, failure)
@@ -721,9 +781,11 @@ class Pipeline:
     async def native_failure(self, exc: Exception, rid: str) -> Response:
         """The answer for an error a native handler raised."""
         if isinstance(exc, ExecutorSaturated):
-            return HTTPError(
-                HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER
-            ).response
+            return format_http_error(
+                HTTPError(HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER),
+                self.app.errors.formatter,
+                exc=exc,
+            )
         return await error_response(exc, rid, self.app.errors, self.debug)
 
     def _ensure_base_context(self) -> contextvars.Context:
@@ -742,6 +804,20 @@ class Pipeline:
         ctx = self._ensure_base_context().copy()
         ctx.run(request_id.set, rid)
         return ctx
+
+    def native_metadata(
+        self, request: core.PreparedRequest
+    ) -> tuple[str, str, str | None, str] | None:
+        if self.app.errors.formatter is None:
+            return None
+        action = request.action
+        route = None if action is None else self.bindings[action].route.path
+        return (
+            request.method,
+            unquote(request.path),
+            route,
+            request.query.decode("latin-1"),
+        )
 
     def _set_static_context(self) -> None:
         db, mailer = self._services()
@@ -792,7 +868,11 @@ class Pipeline:
                 response = await work
         except TimeoutError as exc:
             if limit.expired():
-                response = HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
+                response = format_http_error(
+                    HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"),
+                    self.app.errors.formatter,
+                    exc=exc,
+                )
             else:
                 response = await error_response(exc, rid, self.app.errors, self.debug)
         except Exception as exc:
@@ -808,7 +888,10 @@ class Pipeline:
         except asyncio.CancelledError:  # NOSONAR
             task = asyncio.current_task()
             if reason == "deadline" and task is not None and task.cancelling() == 0:
-                return HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
+                return format_http_error(
+                    HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"),
+                    self.app.errors.formatter,
+                )
             raise
         except Exception as exc:
             return await self.native_failure(exc, rid)
@@ -899,12 +982,18 @@ class Pipeline:
                 self._serve(scope, source, route, vetted=vetted),
                 self.app.runtime.request_timeout,
             )
-        except RequestDeadline:
-            return HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout").response
-        except ExecutorSaturated:  # a plain-def hook found the pool full
-            return HTTPError(
-                HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER
-            ).response
+        except RequestDeadline as exc:
+            return format_http_error(
+                HTTPError(HTTPStatus.GATEWAY_TIMEOUT, "timeout"),
+                self.app.errors.formatter,
+                exc=exc,
+            )
+        except ExecutorSaturated as exc:  # a plain-def hook found the pool full
+            return format_http_error(
+                HTTPError(HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER),
+                self.app.errors.formatter,
+                exc=exc,
+            )
         except Exception as exc:
             return await error_response(
                 self._default_error(exc), rid, self.app.errors, self.debug
@@ -932,6 +1021,11 @@ class Pipeline:
         transport already applied."""
         if not self.lifespan.ready:
             raise HTTPError(HTTPStatus.SERVICE_UNAVAILABLE, "not_ready", RETRY_LATER)
+        raw_query = scope.get("query_string", b"")
+        query_str = raw_query.decode("latin-1") if isinstance(raw_query, bytes) else ""
+        req_method = str(scope.get("method", ""))
+        req_path = str(scope.get("path", ""))
+        context.request_meta.set((req_method, req_path, None, query_str))
         headers, header_total = core.request_headers(scope.get("headers", []))
         if not (vetted and route is not None):
             self._check_request_sizes(scope, header_total)
@@ -939,6 +1033,7 @@ class Pipeline:
             if early is not None:
                 return early
         binding, path_params = self._resolve_request(scope, route)
+        context.request_meta.set((req_method, req_path, binding.route.path, query_str))
         if binding.route.middleware:
             return await self._through_middleware(
                 scope, source, binding, path_params, headers
@@ -1053,9 +1148,11 @@ class Pipeline:
     async def _translated(self, exc: Exception, rid: str) -> Response:
         """The answer for an error raised while serving a request."""
         if isinstance(exc, ExecutorSaturated):
-            return HTTPError(
-                HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER
-            ).response
+            return format_http_error(
+                HTTPError(HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER),
+                self.app.errors.formatter,
+                exc=exc,
+            )
         return await error_response(
             self._default_error(exc), rid, self.app.errors, self.debug
         )

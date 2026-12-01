@@ -50,7 +50,13 @@ from hinoki.runtime.nativelane import (
 )
 from hinoki.runtime.pipeline import enforce_response
 from hinoki.runtime.recent import RequestRecorder
-from hinoki.runtime.responses import NO_PAYLOAD, HTTPError, Response, StreamHandle
+from hinoki.runtime.responses import (
+    NO_PAYLOAD,
+    HTTPError,
+    Response,
+    StreamHandle,
+    format_http_error,
+)
 from hinoki.runtime.servercore import (
     build_server_core,
     claims_route_access,
@@ -254,14 +260,7 @@ class KisoWorker:
         self.inline_dispatch = inline_dispatch
         self.timer: asyncio.TimerHandle | None = None
         # Starts not ready; the lifespan startup flips it.
-        self.core = build_server_core(self.pipeline)
-        # Taken with the core, before the startup hooks run: what Rust copied.
-        self._route_auth = {
-            action: (access, route_auth_state(access))
-            for action, binding in enumerate(self.pipeline.bindings)
-            if (access := claims_route_access(binding, self.pipeline.events))
-            is not None
-        }
+        self._build_core()
         self.server: core.KisoServer | None = None
         self.address = (host, port)
         self.scheme = "https" if tls_cert_file else "http"
@@ -271,6 +270,17 @@ class KisoWorker:
         self._outbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self._lifespan_task: asyncio.Task[None] | None = None
         self._disarmed_crud_actions: set[int] = set()
+
+    def _build_core(self) -> None:
+        self._core_formatter = self.pipeline.app.errors.formatter
+        self.core = build_server_core(self.pipeline)
+        # Snapshot what Rust copied, so a change can disarm the native path.
+        self._route_auth = {
+            action: (access, route_auth_state(access))
+            for action, binding in enumerate(self.pipeline.bindings)
+            if (access := claims_route_access(binding, self.pipeline.events))
+            is not None
+        }
 
     async def _lifespan(self, event: str) -> dict[str, Any]:
         """Send one lifespan event through the ASGI adapter and wait for its answer."""
@@ -295,6 +305,8 @@ class KisoWorker:
             raise RuntimeError(f"startup failed: {answer.get('message', '')}")
         runtime = self.pipeline.app.runtime
         try:
+            if self._core_formatter is not self.pipeline.app.errors.formatter:
+                self._build_core()
             self._activate_crud_plans()
             self.lane = self._select_lane()
             self._direct_dispatch = (
@@ -640,7 +652,10 @@ class KisoWorker:
             return False
         try:
             response = self.pipeline.crud_failure_now(
-                action, request.request_id, failure
+                action,
+                request.request_id,
+                failure,
+                metadata=self.pipeline.native_metadata(request),
             )
         except Exception:
             log.exception("request %s failed", request.request_id)
@@ -661,8 +676,14 @@ class KisoWorker:
         """Answer a request the worker could not serve with the usual 500."""
         rid = request.request_id
         try:
+            app = getattr(self.pipeline, "app", None)
+            errors = getattr(app, "errors", None)
+            fmt = getattr(errors, "formatter", None)
             response = self.pipeline.with_headers(
-                HTTPError(500, "internal_error", request_id=rid).response,
+                format_http_error(
+                    HTTPError(500, "internal_error", request_id=rid),
+                    fmt,
+                ),
                 scope_of(request, self.address, self.scheme),
                 rid,
             )
@@ -678,7 +699,10 @@ class KisoWorker:
         if action is None:
             raise RuntimeError("native failure request has no action or failure")
         return await self.pipeline.handle_native_failure(
-            action, request.request_id, failure
+            action,
+            request.request_id,
+            failure,
+            metadata=self.pipeline.native_metadata(request),
         )
 
     async def _serve_native_rows(
@@ -688,7 +712,10 @@ class KisoWorker:
         if action is None:
             raise RuntimeError("native rows request has no action or rows")
         return await self.pipeline.handle_native_rows(
-            action, request.request_id, fallback
+            action,
+            request.request_id,
+            fallback,
+            metadata=self.pipeline.native_metadata(request),
         )
 
     async def _pipeline_response(
@@ -740,6 +767,7 @@ class KisoWorker:
             request.native_error,
             body,
             True,
+            metadata=self.pipeline.native_metadata(request),
         )
 
     async def _serve(self, request: core.PreparedRequest) -> None:
@@ -781,7 +809,11 @@ class KisoWorker:
                 else:
                     request.respond_final_json(response.status, headers, payload)
             except Exception as error:
-                err = await self.pipeline.handle_native_error(error, request.request_id)
+                err = await self.pipeline.handle_native_error(
+                    error,
+                    request.request_id,
+                    metadata=self.pipeline.native_metadata(request),
+                )
                 request.respond_final(err.status, err.headers, err.body)
             return
         request.respond_final(response.status, headers, response.body)

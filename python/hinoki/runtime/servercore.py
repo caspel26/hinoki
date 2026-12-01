@@ -16,7 +16,7 @@ from typing import Any
 from hinoki import core
 from hinoki.auth import cookie_auth
 from hinoki.context import request_id
-from hinoki.errors import Forbidden, Unauthorized
+from hinoki.errors import ErrorFormatter, Forbidden, Unauthorized
 from hinoki.events import AuthRejected, EventBus
 from hinoki.parsers import is_native_parser
 from hinoki.renderers import is_native_renderer
@@ -37,7 +37,13 @@ from hinoki.runtime.crudplan import (
 )
 from hinoki.runtime.origins import CorsPolicy
 from hinoki.runtime.pipeline import Pipeline, docs_response
-from hinoki.runtime.responses import RETRY_LATER, HTTPError, Response, public_error
+from hinoki.runtime.responses import (
+    RETRY_LATER,
+    HTTPError,
+    Response,
+    format_http_error,
+    public_error,
+)
 
 log = logging.getLogger("hinoki.server")
 
@@ -70,35 +76,46 @@ EARLY_ERRORS: dict[str, tuple[int, str, list[tuple[bytes, bytes]] | None]] = {
 }
 
 
-def early_bodies() -> list[tuple[str, bytes]]:
-    """The JSON body of each early answer, rendered by ``HTTPError`` itself with
-    the sentinel as request id."""
+def early_bodies(
+    formatter: ErrorFormatter | None = None,
+) -> list[tuple[str, int, bytes, list[tuple[bytes, bytes]]]]:
+    """The status, headers and body of each early answer, rendered by ``HTTPError``
+    and ``error_formatter`` (if any) with the sentinel as request id."""
     token = request_id.set(SENTINEL)
     try:
-        rendered = [
-            (kind, HTTPError(status, error, headers).response.body)
+        rendered: list[tuple[str, Response]] = [
+            (
+                kind,
+                format_http_error(HTTPError(status, error, headers), formatter),
+            )
             for kind, (status, error, headers) in EARLY_ERRORS.items()
         ]
         rendered.extend(
             [
                 (
                     "invalid_query",
-                    HTTPError(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_query",
-                        message="malformed query string",
-                    ).response.body,
+                    format_http_error(
+                        HTTPError(
+                            HTTPStatus.BAD_REQUEST,
+                            "invalid_query",
+                            message="malformed query string",
+                        ),
+                        formatter,
+                    ),
                 ),
                 (
                     "not_acceptable",
-                    HTTPError(
-                        HTTPStatus.NOT_ACCEPTABLE,
-                        "not_acceptable",
-                        available="application/json",
-                    ).response.body,
+                    format_http_error(
+                        HTTPError(
+                            HTTPStatus.NOT_ACCEPTABLE,
+                            "not_acceptable",
+                            available="application/json",
+                        ),
+                        formatter,
+                    ),
                 ),
                 *(
-                    (kind, public_error(error).body)
+                    (kind, public_error(error, formatter))
                     for kind, error in (
                         ("unauthorized", Unauthorized()),
                         ("invalid_credentials", Unauthorized("Invalid credentials.")),
@@ -107,7 +124,10 @@ def early_bodies() -> list[tuple[str, bytes]]:
                 ),
             ]
         )
-        return rendered
+        return [
+            (kind, resp.status, resp.body, list(resp.headers))
+            for kind, resp in rendered
+        ]
     finally:
         request_id.reset(token)
 
@@ -403,7 +423,7 @@ def build_server_core(pipeline: Pipeline) -> core.ServerCore:
     pipeline.crud_plan_reasons = reasons
     return core.ServerCore(
         routes,
-        early_bodies(),
+        early_bodies(app.errors.formatter),
         (pipeline.policy[False], pipeline.policy[True]),
         pipeline.request_id_name,
         pipeline.request_id_prefix,
@@ -432,4 +452,5 @@ def build_server_core(pipeline: Pipeline) -> core.ServerCore:
         route_cors=route_cors_of(pipeline),
         websockets=websockets_of(pipeline),
         ws_connections=runtime.max_websockets,
+        has_error_formatter=app.errors.formatter is not None,
     )

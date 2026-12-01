@@ -354,6 +354,7 @@ pub struct Core {
     /// NativeLane object + eligible direct action numbers for zero-wakeup inline
     /// dispatch from the Tokio thread (eliminates socketpair ping-pong).
     pub(super) inline_lane: RwLock<Option<(Py<PyAny>, HashSet<u32>)>>,
+    pub(super) has_error_formatter: bool,
 }
 
 impl Core {
@@ -489,6 +490,8 @@ impl ServerCore {
     }
 }
 
+type EarlySpec = (String, u16, Vec<u8>, Vec<Header>);
+
 #[pymethods]
 impl ServerCore {
     #[new]
@@ -499,13 +502,14 @@ impl ServerCore {
         trust_request_id=false, python_paths=Vec::new(),
         cors=None, trusted_proxies=Vec::new(), startup_path=None, startup_body=Vec::new(),
         hosts=None, redirect_https=false, static_pages=Vec::new(), route_auth=Vec::new(),
-        route_cors=Vec::new(), websockets=Vec::new(), ws_connections=1000
+        route_cors=Vec::new(), websockets=Vec::new(), ws_connections=1000,
+        has_error_formatter=false
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
         routes: Vec<RouteSpec>,
-        early_bodies: Vec<(String, Vec<u8>)>,
+        early_bodies: Vec<EarlySpec>,
         policies: (Vec<Header>, Vec<Header>),
         request_id_name: Vec<u8>,
         request_id_prefix: String,
@@ -525,6 +529,7 @@ impl ServerCore {
         route_cors: Vec<RouteCorsSpec>,
         websockets: Vec<Py<WebSocketSpec>>,
         ws_connections: usize,
+        has_error_formatter: bool,
     ) -> PyResult<Self> {
         if redirect_https && hosts.is_none() {
             return Err(PyValueError::new_err(
@@ -553,10 +558,10 @@ impl ServerCore {
         let (router, plan, crud_plans) = build_routes(py, routes)?;
         let rendered = early_bodies
             .into_iter()
-            .map(|(kind, body)| kind_of(&kind).map(|k| (k, body)))
+            .map(|(kind, status, body, headers)| kind_of(&kind).map(|k| (k, status, body, headers)))
             .collect::<PyResult<Vec<_>>>()?;
-        let bodies = EarlyBodies::new(&rendered).map_err(|TemplateError::Sentinel(n)| {
-            PyValueError::new_err(format!("early body has {n} sentinels, expected 1"))
+        let bodies = EarlyBodies::from_specs(rendered).map_err(|TemplateError::Sentinel(n)| {
+            PyValueError::new_err(format!("early body has {n} sentinels, expected at most 1"))
         })?;
         let compiled_policies = [
             kiso::headers::compile_headers(&policies.0).map(Arc::from),
@@ -644,6 +649,7 @@ impl ServerCore {
                 ws_plans,
                 ws_slots: Arc::new(Semaphore::new(ws_connections)),
                 inline_lane: RwLock::new(None),
+                has_error_formatter,
             }),
         })
     }
