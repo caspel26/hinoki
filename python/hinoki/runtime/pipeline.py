@@ -302,6 +302,10 @@ class Pipeline:
             self.trusted_proxies,
             forwarded_host=bool(settings and settings.server.trust_forwarded_host),
         )
+        # Set only while a proxy may name the host, so requests ask nothing else.
+        self.host_proxies = (
+            self.proxy_policy if self.proxy_policy.trusts_forwarded_host() else None
+        )
         self.request_id_header = (
             settings.server.request_id_header.lower() if settings else "x-request-id"
         )

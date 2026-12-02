@@ -95,7 +95,7 @@ def forwarded_host(
 ) -> str | None:
     """The host a trusted proxy forwards for this request, if the application
     trusts one."""
-    if proxies is None or not proxies.trusts_forwarded_host():
+    if proxies is None:
         return None
     client = request.client
     if client is None:
@@ -331,7 +331,7 @@ class NativeLane:
             if action in self.with_data
             and is_auth_direct_route(pipeline.bindings[action])
         }
-        if self.auth_direct and pipeline.proxy_policy.trusts_forwarded_host():
+        if self.auth_direct and pipeline.host_proxies is not None:
             # Authentication must see the forwarded host: take the path that
             # carries it.
             self.auth_direct = {}
