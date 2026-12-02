@@ -36,8 +36,31 @@ class Renderer:
     # they are; otherwise it receives the JSON-compatible form.
     consumes_objects: ClassVar[bool] = False
 
+    @property
+    def content_type(self) -> str:
+        """The ``Content-Type`` header value of an answer (default: the media
+        type). Negotiation and the OpenAPI document use ``media_type``."""
+        return self.media_type
+
     def render(self, value: object, request: Request) -> bytes:
         raise NotImplementedError
+
+
+DATETIME_UTC = ("+00:00", "Z")
+DATETIME_PRECISION = ("us", "ms")
+JSON_SEPARATORS = ("compact", "spaced")
+
+
+def _choice(name: str, value: object, allowed: tuple[str, ...]) -> str:
+    if not isinstance(value, str) or value not in allowed:
+        raise ValueError(f"{name} must be one of: {', '.join(allowed)}")
+    return value
+
+
+def _flag(name: str, value: object) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError(f"{name} must be True or False")
+    return value
 
 
 class JSONRenderer(Renderer):
@@ -46,6 +69,13 @@ class JSONRenderer(Renderer):
     * options: ``JSONRenderer(indent=2, sort_keys=True, default=fn)`` where
       ``default`` turns a value that is not JSON (a ``Decimal``, a ``Path``) into
       one that is;
+    * byte form: ``datetime_utc="Z"`` writes ``Z`` for a zero offset,
+      ``datetime_precision="ms"`` truncates a fraction of a second to
+      milliseconds, ``json_separators="spaced"`` writes ``", "`` and ``": "``,
+      ``ensure_ascii=True`` escapes non-ASCII text and ``json_charset=True``
+      sends ``application/json; charset=utf-8``, as ``json.dumps`` and Django
+      do (the settings ``wire.*`` build the application's default renderer from
+      the same options);
     * a subclass overriding ``prepare(value, request)`` to reshape the result
       (envelopes, key renaming) before it is encoded, and/or ``media_type`` (for
       ``application/vnd.api+json``).
@@ -54,17 +84,48 @@ class JSONRenderer(Renderer):
     media_type = "application/json"
     consumes_objects = True
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - the byte-form options are named public options
         self,
         indent: int | None = None,
         sort_keys: bool = False,
         default: Callable[[Any], Any] | None = None,
+        *,
+        datetime_utc: str = "+00:00",
+        datetime_precision: str = "us",
+        json_separators: str = "compact",
+        ensure_ascii: bool = False,
+        json_charset: bool = False,
     ) -> None:
         if indent is not None and not 0 <= indent <= MAX_INDENT:
             raise ValueError(f"indent must be 0 to {MAX_INDENT} or None")
+        utc = _choice("datetime_utc", datetime_utc, DATETIME_UTC)
+        precision = _choice(
+            "datetime_precision", datetime_precision, DATETIME_PRECISION
+        )
+        separators = _choice("json_separators", json_separators, JSON_SEPARATORS)
         self.indent = indent
         self.sort_keys = sort_keys
         self.default = default
+        self.ensure_ascii = _flag("ensure_ascii", ensure_ascii)
+        self.json_charset = _flag("json_charset", json_charset)
+        # None keeps the encoder on exactly the bytes it always wrote.
+        self.wire: core.JsonWire | None = (
+            core.JsonWire(
+                spaced=separators == "spaced",
+                utc_z=utc == "Z",
+                millis=precision == "ms",
+            )
+            if (utc, precision, separators) != ("+00:00", "us", "compact")
+            else None
+        )
+
+    @property
+    def content_type(self) -> str:
+        return (
+            f"{self.media_type}; charset=utf-8"
+            if self.json_charset
+            else self.media_type
+        )
 
     def prepare(self, value: object, request: Request) -> object:  # noqa: ARG002
         """Hook: the value to encode (default: unchanged)."""
@@ -72,7 +133,12 @@ class JSONRenderer(Renderer):
 
     def render(self, value: object, request: Request) -> bytes:
         return core.encode_json(
-            self.prepare(value, request), self.indent, self.sort_keys, self.default
+            self.prepare(value, request),
+            self.indent,
+            self.sort_keys,
+            self.default,
+            self.ensure_ascii,
+            self.wire,
         )
 
 
@@ -84,7 +150,10 @@ def is_default_json_renderer(renderer: Renderer) -> bool:
         and renderer.indent is None
         and not renderer.sort_keys
         and renderer.default is None
-        and set(vars(renderer)) == {"indent", "sort_keys", "default"}
+        and renderer.wire is None
+        and not renderer.ensure_ascii
+        and not renderer.json_charset
+        and set(vars(renderer)) == JSON_RENDERER_STATE
     )
 
 
@@ -139,8 +208,17 @@ class XMLRenderer(Renderer):
         return core.encode_xml(value, self.root, self.item)
 
 
+JSON_RENDERER_STATE = {
+    "indent",
+    "sort_keys",
+    "default",
+    "wire",
+    "ensure_ascii",
+    "json_charset",
+}
+
 _PLAIN_RENDERER_STATE: dict[type[Renderer], set[str]] = {
-    JSONRenderer: {"indent", "sort_keys", "default"},
+    JSONRenderer: JSON_RENDERER_STATE,
     HTMLRenderer: set(),
     TextRenderer: set(),
     XMLRenderer: {"root", "item"},

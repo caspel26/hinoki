@@ -48,7 +48,7 @@ app.include(*mcp)  # POST /mcp
 `access` is required. An intentionally public endpoint says so twice: `access=None, public=True`.
 
 * Prefer bearer credentials for a remote client; cookie authentication with write tools needs particular care.
-* The endpoint accepts JSON `POST` requests. Set `allowed_origins` to the exact browser origins when browser clients are expected; other cross-site browser requests are refused.
+* The endpoint accepts JSON `POST` requests. Its JSON-RPC envelopes use the application’s default `wire` JSON settings; notifications receive an empty 202 response. Set `allowed_origins` to the exact browser origins when browser clients are expected; other cross-site browser requests are refused.
 * The HTTP response uses the MCP endpoint's own CORS and rate-limit policy. For example, a catalog tool whose HTTP route allows every origin does not add a CORS header to a call made through an MCP endpoint with CORS disabled.
 * Tool output is capped at 100,000 bytes (longer text is cut and marked `truncated`); a request message over 1,000,000 bytes answers `413`.
 

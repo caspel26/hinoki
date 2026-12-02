@@ -21,6 +21,7 @@ from hinoki.orm.migrations import (
     EMPTY,
     Plan,
     State,
+    adopt,
     check_constraint_names,
     family,
     migration_files,
@@ -266,6 +267,7 @@ def plan_project(
     *,
     all_app_preview: bool = False,
     dialect: str | None = None,
+    baseline: bool = False,
 ) -> Plan:
     app = manifest.app(args.app if app_name is None else app_name)
     if not app.has_persistence:
@@ -297,6 +299,15 @@ def plan_project(
     if not all_app_preview:
         _validate_recorded_prerequisites(app.name, candidate, owners, latest)
     _reject_cross_app_teardown(app.name, latest[app.name], candidate, owners, history)
+    if baseline:
+        return adopt(
+            models[app.name],
+            directories[app.name],
+            args.name or "adopted",
+            write=not args.dry_run,
+            dialect=dialect,
+            reference_models=external,
+        )
     return plan(
         models[app.name],
         directories[app.name],

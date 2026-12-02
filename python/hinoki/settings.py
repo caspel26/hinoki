@@ -36,6 +36,7 @@ from hinoki import core, jsontext
 from hinoki.context import request_id
 from hinoki.fields import Secret as Secret  # noqa: PLC0414 - re-exported
 from hinoki.fields import secret_keys
+from hinoki.renderers import JSONRenderer, is_default_json_renderer
 from hinoki.runtime.config import MAX_REQUEST_INPUT_BYTES, RuntimeConfig
 from hinoki.target import load_target
 
@@ -1351,14 +1352,37 @@ class CookieFormat(StrEnum):
     DJANGO = "django"
 
 
-class WireSettings(Settings):
-    """The byte-level form of what Hinoki sends."""
+class ResponseSettings(Settings):
+    """The byte-level form of what Hinoki sends.
+
+    Every field defaults to what Hinoki always wrote. The JSON fields apply to
+    the answers of routes that have no renderers of their own, and to error
+    bodies; a route or an application that lists its own ``renderers`` keeps
+    them as given."""
 
     cookie_format: CookieFormat = CookieFormat.STANDARD
+    datetime_utc: Literal["+00:00", "Z"] = "+00:00"
+    datetime_precision: Literal["us", "ms"] = "us"
+    json_separators: Literal["compact", "spaced"] = "compact"
+    ensure_ascii: bool = False
+    json_charset: bool = False
 
     def validate(self) -> None:
         if not isinstance(self.cookie_format, CookieFormat):
             raise ValueError("cookie_format must be a CookieFormat value")
+        self.json_renderer()
+
+    def json_renderer(self) -> JSONRenderer | None:
+        """The renderer that writes these JSON options, or ``None`` when every
+        one is at its default (the stock renderer then writes the answer)."""
+        renderer = JSONRenderer(
+            datetime_utc=self.datetime_utc,
+            datetime_precision=self.datetime_precision,
+            json_separators=self.json_separators,
+            ensure_ascii=self.ensure_ascii,
+            json_charset=self.json_charset,
+        )
+        return None if is_default_json_renderer(renderer) else renderer
 
 
 class SecuritySettings(Settings):
@@ -1870,7 +1894,7 @@ class AppSettings(Settings):
     metrics: MetricsSettings = dataclasses.field(default_factory=MetricsSettings)
     events: EventsSettings = dataclasses.field(default_factory=EventsSettings)
     security: SecuritySettings = dataclasses.field(default_factory=SecuritySettings)
-    wire: WireSettings = dataclasses.field(default_factory=WireSettings)
+    response: ResponseSettings = dataclasses.field(default_factory=ResponseSettings)
     admin: AdminSettings = dataclasses.field(default_factory=AdminSettings)
     timezone: str = "UTC"
     debug: bool = False

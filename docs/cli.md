@@ -37,9 +37,12 @@ uv run hinoki migrations apply
 | | `hinoki llms` | Print, write or check the API as llms.txt Markdown for agents. | [Inspect](inspect.md#llms) |
 | | `hinoki version` | The Hinoki version; `--verbose` adds Python, platform, native core and Granian. | [Inspect](inspect.md#version) |
 | Data | `hinoki migrations plan\|status\|apply\|sql` | Plan and apply migrations for every registered app. | [below](#migrations) |
+| | `hinoki migrations adopt` | Record an existing database as an app's baseline migration; read-only on the database. | [below](#migrations) |
 | | `hinoki db introspect` | Print models for the tables of an existing database; read-only. | [below](#db) |
 | | `hinoki admin create-superuser\|set-password` | Manage admin users from the terminal. | [below](#admin) |
-| Integrate | `hinoki mcp` | Serve project context to an AI agent over MCP. | [below](#mcp) |
+| Integrate | `hinoki import openapi SPEC` | Generate a route package from an OpenAPI JSON document; handlers raise `NotImplementedError`. | [Import an OpenAPI document](import-openapi.md) |
+| | `hinoki parity run\|init` | Send one request catalogue to two servers and compare status, headers and body; write a starter catalogue from OpenAPI. | [Compare two servers](parity.md) |
+| | `hinoki mcp` | Serve project context to an AI agent over MCP. | [below](#mcp) |
 | | `hinoki skills list\|install` | Write the optional agent skills. | [below](#skills) |
 | | `hinoki manage [COMMAND]` | Run a command your application defines. | [below](#manage) |
 | | `hinoki completion SHELL` | Print a completion script. | [below](#help-and-completion) |
@@ -159,6 +162,8 @@ filenames do not collide; a project whose root package was
 registered as an app (older scaffolds) retains its unprefixed migration keys. `apply billing` includes its declared prerequisite
 apps for migration application.
 
+`adopt` records tables the application did not create: `hinoki migrations adopt billing [--database URL] [--schema NAME] [--name SLUG] [--dry-run]` reads the live schema (PostgreSQL and SQLite; MySQL and MariaDB are refused before any connection), checks that it has every table, column, key and index the app's models name, and writes `0001-adopted.sql` with `adopted = true` and no SQL, plus its state file. No table is created or altered and the ledger is not touched; `apply` later records the baseline like any migration. It refuses an app that already has migrations, and a database that lacks something the models need (exit 1, nothing written, the differences listed). Live columns the models do not use are listed on standard error. `--dry-run` prints what it would write. A worked example is in [Adopt an existing database](migrations.md#adopt-an-existing-database).
+
 `plan --check` fails CI (exit 1) when the models have changes that no migration
 file records, and exits 2 when the database it plans for cannot be resolved; it
 never connects to a database. In a project it imports the application to read
@@ -217,7 +222,10 @@ an unsupported backend.
 live database and reports rule `HNK-DB-003`, one violation for each missing
 table or column and each type, nullability, key, foreign key or index that
 differs. Live columns the models do not use are printed on standard error and do
-not fail the check. Plain `hinoki check` still opens no database. See
+not fail the check. The rule is [`HNK-DB-003`](rules.md#an-opt-in-rule-the-live-schema):
+a waiver in `hinoki-rules.toml` accepts a known drift, and a rule set that lists
+`Models.match_live_schema()` reports it as unverifiable without `--live`. Plain
+`hinoki check` still opens no database. See
 [Adopt an existing database](migrations.md#adopt-an-existing-database).
 
 ## `mcp` {#mcp}

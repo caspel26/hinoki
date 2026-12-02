@@ -138,7 +138,7 @@ pub struct JsonParam {
 impl JsonParam {
     #[new]
     fn new(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let text = crate::request::encode_json(py, value, None, false, None, false)?;
+        let text = crate::request::encode_json(py, value, None, false, None, false, None)?;
         let inner = serde_json::from_slice(text.as_bytes())
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok(Self { inner })
@@ -206,7 +206,7 @@ pub(crate) fn to_value(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
         return Ok(value);
     }
     if obj.is_instance_of::<PyDict>() || obj.is_instance_of::<PyList>() {
-        let text = crate::request::encode_json(py, obj, None, false, None, false)?;
+        let text = crate::request::encode_json(py, obj, None, false, None, false, None)?;
         return serde_json::from_slice(text.as_bytes())
             .map(Value::Json)
             .map_err(|e| PyValueError::new_err(e.to_string()));

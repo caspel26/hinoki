@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import os
 import sqlite3
 import sys
 import textwrap
@@ -11,23 +13,27 @@ from uuid import UUID
 
 import pytest
 
-from hinoki import db
+from hinoki import Hinoki, db
 from hinoki.__main__ import main
-from hinoki.cli.livedrift import drift
+from hinoki.db import Database
 from hinoki.orm import Model, field, pk
+from hinoki.orm.drift import unused_columns
 from hinoki.orm.introspect import (
+    Live,
     RawColumn,
     RawIndex,
     RawSchema,
     RawTable,
     build_live,
 )
+from hinoki.rules import Diagnostic, Models, Project, RuleSet, Severity, Status
 
 APP = """
 from uuid import UUID
 
 from hinoki import Hinoki, db
 from hinoki.orm import Model, field, pk
+from hinoki.rules import Models, RuleSet
 
 
 @db.table("drift_items")
@@ -39,6 +45,10 @@ class Item(Model):
 
 def create_app() -> Hinoki:
     return Hinoki()
+
+
+def create_ruled_app() -> Hinoki:
+    return Hinoki(rules=RuleSet(Models.match_live_schema()))
 """
 
 
@@ -48,6 +58,13 @@ class Drifting(Model):
     title: str = field(max_length=40)
     code: str = field(unique=True)
     note: str | None
+
+
+def drift(models: list[type[Model]], live: Live) -> tuple[list[Diagnostic], list[str]]:
+    """What the rule reports for these models, and the unused live columns."""
+    rule = Models.match_live_schema(match=__name__)
+    found = list(rule.check(Project(Hinoki(), live=live)))
+    return found, unused_columns(models, live)
 
 
 def live_table(*columns: RawColumn, indexes: list[RawIndex] | None = None) -> RawSchema:
@@ -197,3 +214,171 @@ def test_check_live_with_an_unreachable_database_is_a_usage_error(
     assert code == 2
     assert "not found" in capsys.readouterr().err
     assert not (tmp_path / "nothing.sqlite3").exists()
+
+
+def test_without_a_live_read_the_rule_is_unverifiable() -> None:
+    rule = Models.match_live_schema(match=__name__)
+    (found,) = rule.check(Project(Hinoki()))
+    assert found.rule_id == "HNK-DB-003"
+    assert found.status is Status.UNVERIFIABLE
+    assert found.severity is Severity.ERROR
+    assert "--live" in found.message
+    assert found.subject == ""  # it could not do its job: nothing to waive
+
+
+def test_the_rule_is_described_like_the_others() -> None:
+    described = Models.match_live_schema().describe()
+    assert described["id"] == "HNK-DB-003"
+    assert described["effects"] == []
+    assert described["summary"] == "Models.match_live_schema(match='*')"
+    assert "run time" in described["explanation"]
+
+
+def test_the_rule_never_runs_at_application_startup() -> None:
+    app = Hinoki(rules=RuleSet(Models.match_live_schema(match=__name__)))
+    app.enforce()  # a startup rule with no database would fail here
+    assert Models.match_live_schema().describe()["phase"] == "static"
+
+
+def test_a_rule_that_matches_no_model_says_so() -> None:
+    rule = Models.match_live_schema(match="nowhere.*")
+    live = build_live(live_table(*MATCHING, indexes=MATCHING_INDEXES))
+    (found,) = rule.check(Project(Hinoki(), live=live))
+    assert found.status is Status.UNVERIFIABLE
+    assert "names no model" in found.message
+
+
+def test_the_violations_carry_a_fix_and_a_waivable_subject() -> None:
+    found, _ = drift([Drifting], build_live(live_table(*MATCHING)))
+    (only,) = found
+    assert only.status is Status.VIOLATED
+    assert only.fix.startswith("change the model or migrate the database")
+    assert only.subject == f"{__name__}.Drifting.code"
+    assert ":" in only.location
+
+
+def test_check_without_live_reports_an_enabled_rule_as_unverifiable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    make_project(tmp_path, monkeypatch)
+    missing = tmp_path / "does-not-exist.sqlite3"
+    monkeypatch.setenv("HINOKI_DATABASE_URL", f"sqlite://{missing}")
+    code = main(["check", "driftapp:create_ruled_app", "--format", "json"])
+    report = json.loads(capsys.readouterr().out)
+    assert code == 1
+    (found,) = report["diagnostics"]
+    assert (found["rule"], found["status"]) == ("HNK-DB-003", "unverifiable")
+    assert report["rules"] == 1
+    assert not missing.exists()
+
+
+def test_check_live_uses_the_enabled_rule_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    make_project(tmp_path, monkeypatch)
+    url = sqlite_url(tmp_path, BAD)
+    args = ["check", "driftapp:create_ruled_app", "--live", "--database", url]
+    code = main([*args, "--format", "json"])
+    report = json.loads(capsys.readouterr().out)
+    assert code == 1
+    assert report["rules"] == 1
+    assert {d["rule"] for d in report["diagnostics"]} == {"HNK-DB-003"}
+    assert {d["status"] for d in report["diagnostics"]} == {"violated"}
+
+
+def test_a_waiver_in_hinoki_rules_toml_accepts_a_drift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    make_project(tmp_path, monkeypatch)
+    waivers = tmp_path / "hinoki-rules.toml"
+    waivers.write_text(
+        textwrap.dedent(
+            """
+            [[waiver]]
+            rule = "HNK-DB-003"
+            target = "driftapp.Item.note"
+            reason = "the column arrives with the next release"
+            owner = "data-team"
+            """
+        )
+    )
+    url = sqlite_url(tmp_path, BAD)
+    code = main(
+        [
+            "check",
+            "driftapp:create_app",
+            "--live",
+            "--database",
+            url,
+            "--waivers",
+            str(waivers),
+            "--format",
+            "json",
+        ]
+    )
+    report = json.loads(capsys.readouterr().out)
+    assert code == 0
+    (found,) = report["diagnostics"]
+    assert found["status"] == "waived"
+    assert "data-team" in found["waiver"]
+
+
+POSTGRES_URL = os.environ.get("HINOKI_TEST_DATABASE_URL")
+
+
+@pytest.mark.skipif(POSTGRES_URL is None, reason="HINOKI_TEST_DATABASE_URL is not set")
+def test_check_live_reports_a_drift_on_postgresql(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert POSTGRES_URL is not None
+
+    async def run(statements: list[str]) -> None:
+        database = await Database.connect(POSTGRES_URL)
+        try:
+            for statement in statements:
+                await database.execute(statement)
+        finally:
+            database.close()
+
+    make_project(tmp_path, monkeypatch)
+    asyncio.run(run(["DROP TABLE IF EXISTS drift_items", BAD]))
+    try:
+        code = main(
+            [
+                "check",
+                "driftapp:create_ruled_app",
+                "--live",
+                "--database",
+                POSTGRES_URL,
+                "--format",
+                "json",
+            ]
+        )
+        report = json.loads(capsys.readouterr().out)
+        assert code == 1
+        assert [d["message"] for d in report["diagnostics"]] == [
+            "drift_items.note is missing in the database"
+        ]
+        asyncio.run(run(["DROP TABLE drift_items", GOOD]))
+        assert (
+            main(
+                [
+                    "check",
+                    "driftapp:create_ruled_app",
+                    "--live",
+                    "--database",
+                    POSTGRES_URL,
+                ]
+            )
+            == 0
+        )
+    finally:
+        asyncio.run(run(["DROP TABLE IF EXISTS drift_items"]))

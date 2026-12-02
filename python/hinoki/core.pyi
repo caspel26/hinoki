@@ -423,12 +423,25 @@ class JsonDecodeError(ValueError): ...
 class JsonParam:
     def __init__(self, value: object) -> None: ...
 
+class JsonWire:
+    """Byte forms of JSON output, built once and passed to :func:`encode_json`:
+    ``spaced`` writes ``", "`` and ``": "``, ``utc_z`` writes ``Z`` for a zero
+    offset, ``millis`` truncates a fraction of a second to three digits."""
+
+    spaced: bool
+    utc_z: bool
+    millis: bool
+    def __init__(
+        self, spaced: bool = False, utc_z: bool = False, millis: bool = False
+    ) -> None: ...
+
 def encode_json(
     value: Any,
     indent: int | None = None,
     sort_keys: bool = False,
     default: Callable[[Any], Any] | None = None,
     ensure_ascii: bool = False,
+    wire: JsonWire | None = None,
 ) -> bytes: ...
 
 class Router:
