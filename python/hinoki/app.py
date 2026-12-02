@@ -15,6 +15,7 @@ from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from hinoki.api import API
+from hinoki.cache import CacheModule
 from hinoki.core import Router
 from hinoki.db import DatabaseModule
 from hinoki.docsui import check_llms_url
@@ -72,6 +73,7 @@ from hinoki.runtime.lifespan import Hook
 from hinoki.settings import (
     AdminSettings,
     AppSettings,
+    CacheSettings,
     DatabaseSettings,
     DocsSettings,
     EmailSettings,
@@ -269,11 +271,15 @@ class Hinoki:
         declared = [self.module_of(m) for m in modules]
         automatic = self.settings_database(declared)
         automatic_email = self.settings_email(declared, email_templates)
-        implied = [m for m in (automatic, automatic_email) if m is not None]
+        automatic_cache = self.settings_cache(declared)
+        implied = [
+            m for m in (automatic, automatic_email, automatic_cache) if m is not None
+        ]
         if implied or declared:
             self.install(*implied, *declared)
         self._automatic_database: DatabaseModule | None = automatic
         self._automatic_email: EmailModule | None = automatic_email
+        self._automatic_cache: CacheModule | None = automatic_cache
         if include:
             self.include(*include)
 
@@ -444,6 +450,7 @@ class Hinoki:
         self._modules: list[Module] = []
         self._automatic_database = None
         self._automatic_email = None
+        self._automatic_cache = None
         self._commands = _normalize_commands(commands)
         self._on_startup = check_hooks("on_startup", on_startup)
         self._on_shutdown = check_hooks("on_shutdown", on_shutdown)
@@ -494,6 +501,33 @@ class Hinoki:
         if own:
             return None
         return EmailModule.from_settings(self.settings, templates)
+
+    def settings_cache(self, declared: list[Module]) -> CacheModule | None:
+        """The cache module implied by a ``cache: CacheSettings`` field in the
+        settings. A ``CacheModule`` in ``modules=`` next to it would be a second
+        cache, so that is an error rather than a silent winner."""
+        group = getattr(self.settings, "cache", None)
+        if not isinstance(group, CacheSettings):
+            return None
+        if any(
+            isinstance(module, CacheModule) or module.name == CacheModule.name
+            for module in declared
+        ):
+            raise RegistrationError(
+                "the settings declare `cache: CacheSettings` and modules= also "
+                "has a CacheModule: use one cache, either the settings group or "
+                "your own CacheModule"
+            )
+        if group.backend == "database" and not (
+            isinstance(getattr(self.settings, "database", None), DatabaseSettings)
+            or any(isinstance(module, DatabaseModule) for module in declared)
+        ):
+            raise RegistrationError(
+                "cache.backend is database, which needs a "
+                "`database: DatabaseSettings` field in the settings (or a "
+                "DatabaseModule in modules=)"
+            )
+        return CacheModule.from_settings(self.settings)
 
     def module_of(self, module: Module | type[Module]) -> Module:
         """An instance as given, or a class built from this app's settings."""
@@ -743,7 +777,11 @@ class Hinoki:
         installed = self._modules
         replaced = [
             automatic
-            for automatic in (self._automatic_database, self._automatic_email)
+            for automatic in (
+                self._automatic_database,
+                self._automatic_email,
+                self._automatic_cache,
+            )
             if automatic is not None
             and any(isinstance(module, type(automatic)) for module in modules)
         ]
@@ -757,6 +795,8 @@ class Hinoki:
             self._automatic_database = None
         if self._automatic_email in replaced:
             self._automatic_email = None
+        if self._automatic_cache in replaced:
+            self._automatic_cache = None
 
     def lookup(self, method: str, path: str) -> Found | MethodNotAllowed | None:
         """Distinguish a match, a wrong method and an unknown path.

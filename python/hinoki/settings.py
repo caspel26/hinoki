@@ -1876,6 +1876,99 @@ class EmailSettings(Settings):
         return options
 
 
+CACHE_BACKENDS = ("memory", "database", "redis")
+CACHE_MAX_SECONDS = 3600
+CACHE_DEFAULT_MAX_BYTES = 64 * 1024 * 1024
+CACHE_DEFAULT_MAX_ENTRIES = 10_000
+CACHE_DEFAULT_POOL_SIZE = 8
+CACHE_DEFAULT_TIMEOUT = 2.0
+
+
+def positive_cache_limits(group: Settings, names: tuple[str, ...]) -> None:
+    for name in names:
+        value = getattr(group, name)
+        if value is not None and value < 1:
+            raise ValueError(f"{name} must be at least 1")
+
+
+class MemoryCacheSettings(Settings):
+    """The in-process cache. Unset fields take ``MemoryCache``'s defaults:
+    10000 entries and 64 MiB."""
+
+    max_entries: int | None = None
+    max_bytes: int | None = None
+
+    def validate(self) -> None:
+        positive_cache_limits(self, ("max_entries", "max_bytes"))
+
+
+class RedisCacheSettings(Settings):
+    """The shared Redis cache. ``url`` is a secret and required for
+    ``backend="redis"``. Unset fields take ``RedisCache``'s defaults: 8
+    connections, a 2 second timeout and TLS from the URL scheme."""
+
+    url: Secret | None = None
+    pool_size: int | None = None
+    timeout: float | None = None
+    tls: bool | None = None
+
+    def validate(self) -> None:
+        positive_cache_limits(self, ("pool_size",))
+        if self.timeout is not None and (
+            not math.isfinite(self.timeout) or not 0 < self.timeout <= CACHE_MAX_SECONDS
+        ):
+            raise ValueError(
+                f"timeout must be more than 0 and at most {CACHE_MAX_SECONDS} seconds"
+            )
+        if self.url is not None:
+            # The native client parses the URL without connecting, and its
+            # message never repeats the URL.
+            try:
+                core.RedisClient(self.url.reveal(), tls=self.tls)
+            except ValueError as error:
+                raise ValueError(f"url: {error}") from None
+
+
+class CacheSettings(Settings):
+    """The cache the application installs. ``backend`` is ``memory`` (default,
+    per process: workers and hosts do not share it), ``database`` (the
+    application's ``database`` group) or ``redis`` (shared; needs
+    ``redis.url``). Each backend has its own group, and setting a field of a
+    backend that is not selected is an error. ``max_value_bytes`` bounds one
+    value on any backend; unset takes the backend's default (1 MiB). A custom
+    ``Cache`` subclass is installed with ``modules=[CacheModule(MyCache())]``."""
+
+    backend: Literal["memory", "database", "redis"] = "memory"
+    max_value_bytes: int | None = None
+    memory: MemoryCacheSettings = dataclasses.field(default_factory=MemoryCacheSettings)
+    redis: RedisCacheSettings = dataclasses.field(default_factory=RedisCacheSettings)
+
+    def validate(self) -> None:
+        if self.backend not in CACHE_BACKENDS:
+            raise ValueError(f"backend must be one of {list(CACHE_BACKENDS)}")
+        positive_cache_limits(self, ("max_value_bytes",))
+        stray = [
+            f"{group}.{field.name}"
+            for group in ("memory", "redis")
+            if group != self.backend
+            for field in dataclasses.fields(getattr(self, group))
+            if getattr(getattr(self, group), field.name) is not None
+        ]
+        if stray:
+            raise ValueError(
+                f"{', '.join(stray)} do not apply to backend {self.backend}"
+            )
+        if self.backend == "redis" and self.redis.url is None:
+            raise ValueError("redis.url is required when backend is redis")
+        limit = self.memory.max_bytes or CACHE_DEFAULT_MAX_BYTES
+        if (
+            self.backend == "memory"
+            and self.max_value_bytes is not None
+            and self.max_value_bytes > limit
+        ):
+            raise ValueError("max_value_bytes must be within memory.max_bytes")
+
+
 class AppSettings(Settings):
     """The built-in groups every application has; subclass to add your own."""
 
