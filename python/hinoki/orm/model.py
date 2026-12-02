@@ -841,6 +841,75 @@ def _base_all_query[M: Model](cls: type[M]) -> QuerySet[M]:
     return query
 
 
+# Model methods the framework calls on every subclass and that are no extension
+# point: a method of the same name would silently replace one of them.
+_INTERNAL_METHODS = frozenset(
+    {
+        "add_inherited_track",
+        "adopt_mixin_fields",
+        "attach",
+        "bulk_instances",
+        "check_attach",
+        "check_field",
+        "check_field_conflicts",
+        "check_field_validations",
+        "check_names",
+        "check_python_enforced",
+        "check_set_null",
+        "check_table",
+        "check_unique",
+        "concrete",
+        "delete_key",
+        "event_transaction",
+        "has_save_effects",
+        "hook_transaction",
+        "inherit_options",
+        "inherited_status_tracks",
+        "insert_all",
+        "insert_observed",
+        "keeps_index",
+        "load_stored",
+        "merged_values",
+        "option_bases",
+        "register_referrers",
+        "register_relations",
+        "remember",
+        "replace_inherited",
+        "reverse_name",
+        "row_plan",
+        "run_hooks",
+        "save_all",
+        "save_observed",
+        "save_with",
+        "saved_rows",
+        "validate_inherited_managed_columns",
+        "validate_values",
+        "write_hooks",
+        "write_update",
+    }
+)
+
+
+def _refuse_internal_overrides(cls: type[Model]) -> None:
+    """Refuse a class or mixin attribute that hides an internal Model method."""
+    own = (
+        klass
+        for klass in cls.__mro__
+        if (klass is cls or not issubclass(klass, Model))
+        and not klass.__module__.startswith("hinoki.")
+    )
+    clashes = sorted(
+        f"{klass.__name__}.{name}"
+        for klass in own
+        for name in _INTERNAL_METHODS & vars(klass).keys()
+    )
+    if clashes:
+        raise RegistrationError(
+            f"{cls.__name__}: {', '.join(clashes)} would hide internal Model "
+            "methods of the same name; rename them"
+        )
+
+
 @dataclass_transform(kw_only_default=True, field_specifiers=(field, pk, foreign_key))
 class Model:
     _all_query_cache: ClassVar[
@@ -949,6 +1018,7 @@ class Model:
         )
         cls.__primary_key__ = keys[0] if keys else ""
         cls.check_names(cls.__columns__)
+        _refuse_internal_overrides(cls)
         cls.__field_indexes__ = tuple(
             (item.name,)
             for item in fields
