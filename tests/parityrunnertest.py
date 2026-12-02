@@ -562,9 +562,9 @@ async def test_library_form_and_partial_report_on_cancellation(
     ref.delay["/two"] = 5
     catalogue = Catalogue.load(catalogue_file(tmp_path, GETS))
     async with Runner(ref=ref.url, cand=cand.url, catalogue=catalogue) as runner:
-        first = await runner.run_case(catalogue.cases[0])
+        first = await runner.arun_case(catalogue.cases[0])
         assert first.ok and first.explain().startswith("one: equal")
-        task = asyncio.create_task(runner.run_all())
+        task = asyncio.create_task(runner.arun_all())
         await asyncio.sleep(0.8)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -696,3 +696,25 @@ def test_extra_redactions_apply_to_every_output(
         assert "session-one-1234" not in output
         assert "session-two-5678" not in output
     assert "[REDACTED]" in json.dumps(document)
+
+
+def test_blocking_twins_open_their_own_clients(
+    servers: Servers, tmp_path: Path
+) -> None:
+    ref, cand = servers(same_routes(), same_routes())
+    catalogue = Catalogue.load(catalogue_file(tmp_path, GETS))
+    runner = Runner(ref=ref.url, cand=cand.url, catalogue=catalogue)
+    assert runner.run_case(catalogue.cases[0]).outcome == "equal"
+    report = runner.run_all()
+    assert [r.outcome for r in report.results] == ["equal", "equal"]
+    assert report.exit_code == 0
+
+
+async def test_blocking_twins_refuse_the_event_loop(
+    servers: Servers, tmp_path: Path
+) -> None:
+    ref, cand = servers(same_routes(), same_routes())
+    catalogue = Catalogue.load(catalogue_file(tmp_path, GETS))
+    runner = Runner(ref=ref.url, cand=cand.url, catalogue=catalogue)
+    with pytest.raises(RuntimeError, match="event loop"):
+        runner.run_all()
