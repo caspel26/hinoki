@@ -69,7 +69,7 @@ Four effects change the application (the first four rows), and four are building
 
 | Id | Effect | Level | What it does |
 | --- | --- | --- | --- |
-| E1 | `error_formatter` | app | an application error or a framework 4xx becomes `{"detail": "text"}`; a `422` becomes `{"detail": [entries]}` with pydantic's `type`, `loc`, `msg` and, for a broken bound, `ctx`; an unmatched route, a `405`, a `500` and a `504` keep Hinoki's body |
+| E1 | `error_formatter` | app | an application error (any status it raises) or a framework 4xx becomes `{"detail": "text"}`; a `422` becomes `{"detail": [entries]}` with pydantic's `type`, `loc`, `msg` and, for a broken bound, `ctx`; an unmatched route, a `405`, a `500` and a `504` keep Hinoki's body |
 | E2 | `error_contract` | app | the OpenAPI document describes those bodies, with no `enum` of codes (`ErrorContract(code_field=None)`, see [errors](errors.md#describe-the-error-body-in-openapi)) |
 | E3 | `wire` | app | JSON with `, ` and `: ` separators, ASCII escapes, `application/json; charset=utf-8`, a UTC datetime as `Z`, fractions of a second cut to milliseconds ([JSON bytes](codecs.md#match-another-stacks-json-bytes)) |
 | E4 | `cookies` | app | `Set-Cookie` written in the form Django writes it ([cookie header form](cookies.md#header-form)) |
@@ -158,7 +158,7 @@ Each row is a request sent to a small django-ninja application (debug off) and t
 | `GET /q?n=abc&b=maybe` (plain query parameters) | `422` with `"loc": ["query", "n"]` and `["query", "b"]` | the same bytes on the ASGI server; on the Kiso server the entries of a plain query parameter are generic `value_error` entries without a `query` source (pinned as an expected failure in the tests) |
 | a body that is not JSON; a `text/plain` body | `400 {"detail": "Cannot parse request body"}` for both | `400` for malformed JSON with that text; a `text/plain` body is `415` |
 | a request without a valid bearer token | `401 {"detail": "Unauthorized"}` | the same bytes |
-| `raise HttpError(404, "Nope")` | `404 {"detail": "Nope"}` | `raise` an `APIError` with that message: the same bytes |
+| `raise HttpError(404, "Nope")`; the same with `401`, `403`, `429`, `500`, `502`, `503` or `504` | `{"detail": "Nope"}` with that status, whatever it is | `raise` an `APIError` with that status and message: the same bytes, a 5xx included. Hinoki's own `401` texts (`Authentication is required.`, `Invalid credentials.`) are written as `Unauthorized`; a text your code chose is kept |
 | `raise Http404` | `404 {"detail": "Not Found"}` | an `errors.NotFound` answers `{"detail": <its message>}`; the default message of `ObjectNotFound` is `Not found.`, so give the error the message `Not Found` to match |
 | `PermissionDenied`, an unhandled exception, an unmatched URL | Django's HTML pages (`403`, `500`, `404`, `Content-Type: text/html; charset=utf-8`) | Hinoki's JSON body (`404`, `405`, `500` are not emulated) |
 | a wrong method on a ninja path | `405`, body `Method not allowed`, `Allow` header | Hinoki's `405` with an `Allow` header |
@@ -204,7 +204,7 @@ Each item was checked against `docs/` and `python/hinoki` when this page was wri
 - **Header and cookie parameter binding**, and their OpenAPI entries.
 - **Django ORM features without a documented counterpart.** The filter lookups are exactly `exact`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `isnull` and `contains` ([filter operators](queries.md#filter-operators)). A search of `docs/` and `python/hinoki/orm` finds no `Q` objects or OR conditions, `F` expressions, `annotate`, `aggregate` (only `acount`), `values` and `values_list` (use `aproject(Schema)`), `distinct`, `exclude` (use `ne` or `isnull`), `get_or_create`, `update_or_create`, `select_for_update`, `union`, the lookups `iexact`, `startswith`, `endswith`, `range`, `regex`, `year` and `date`, generic foreign keys or content types, or multi-table model inheritance (abstract models and mixins exist: [share fields](models.md#share-fields-abstract-models-and-mixins)). Raw SQL is available ([database reference](reference/database.md)).
 - **Django's HTML 403, 404, 405 and 500 pages.** Hinoki answers its own JSON body; list each as an accepted divergence in the parity catalogue, or write the page in your own `error_formatter`.
-- **Management commands that depend on Django internals.** `hinoki manage` runs the `Command` classes your application declares; `manage.py` built-ins such as `shell`, `dumpdata` and `collectstatic` have no direct counterpart, and `hinoki shell` is a separate command ([shell](shell.md)).
+- **Management commands that depend on Django internals.** `hinoki manage` runs the `Command` classes your application declares; `manage.py` built-ins such as `dumpdata` and `collectstatic` have no direct counterpart.
 
 ## Known divergences to expect
 
