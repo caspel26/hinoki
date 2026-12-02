@@ -4,6 +4,8 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **Response cookies, `Redirect`, `HTML` and `request.cookies`**: `Response.set_cookie(...)` and `Response.delete_cookie(...)` write `Max-Age`, `Expires`, `Path`, `Domain`, `Secure`, `HttpOnly` and `SameSite` (an empty value is allowed), `wire.cookie_format = "django"` writes the header in the `http.cookies` form (`bff_token=""; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/`), `http.Redirect(url, status=302)` refuses absolute targets and control characters unless `allow_external=True`, `http.HTML(body)` sends `text/html; charset=utf-8`, and `request.cookies`, `MiddlewareRequest.cookies` and `Credentials.cookies` expose the parsed `Cookie` header (trailing spaces of a cookie name are now dropped).
+> `python/hinoki/http/response.py`, `crates/bindings/src/web.rs`, `docs/cookies.md`
 - **Rust outbound HTTP client (`hinoki.outbound`)**: added `crates/outbound` (`hyper` + `tokio-rustls`) with `Client`, `ClientModule`, `ClientModule.fake(...)`, bounded per-origin pooling, mandatory timeouts, jittered retries, opt-in redirects, and secret redaction.
 - **Outbound deadline, pool and retry fixes**: the total timeout covers pool wait, connect, retry delays, redirects and the body, TCP and TLS setup share the connect timeout, idle connections expire and are capped at 256 across origins, a cross-origin redirect also drops `Set-Cookie`, the per-request `Retry` (statuses and methods) reaches the transport, and `ClientModule.fake(...)` enforces `max_response_bytes`.
 > `crates/outbound/`, `crates/bindings/src/outbound.rs`, `python/hinoki/outbound.py`, `docs/outbound-http.md`
