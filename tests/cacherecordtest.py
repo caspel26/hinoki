@@ -198,3 +198,26 @@ async def test_sync_record_twins_work_inside_sync_handler() -> None:
         reply = await client.post("/sync-record")
     assert reply.status == 200
     assert reply.body == {"attempts": 3, "consumed": True, "val": "ok"}
+
+
+async def test_hash_update_validates_without_exposing_values(cache: Cache) -> None:
+    key = await Otp(user_id=uuid4()).acreate("validated", cache=cache)
+    with pytest.raises(ValueError, match="invalid hash record update") as error:
+        await Otp.aupdate(key, cache=cache, attempts="private-value")
+    assert "private-value" not in str(error.value)
+    assert (await Otp.aread(key, cache=cache)).attempts == 0
+
+
+async def test_scan_prefix_is_case_sensitive_before_limit(cache: Cache) -> None:
+    await Otp(user_id=uuid4()).acreate("A-first", cache=cache)
+    await Otp(user_id=uuid4()).acreate("a-second", cache=cache)
+    found = await Otp.ascan("a-", limit=1, cache=cache)
+    assert len(found) == 1
+    assert found[0].endswith("a-second")
+
+
+async def test_large_hash_update_and_consume(cache: Cache) -> None:
+    fields = {f"field-{i}": "x" for i in range(5000)}
+    await cache.aset_hash("large", fields, ttl=60)
+    assert await cache.aupdate_hash("large", fields)
+    assert await cache.apop_hash("large") == fields
