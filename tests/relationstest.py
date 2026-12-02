@@ -543,3 +543,39 @@ def test_a_forward_relation_loaded_as_none_goes_stale_when_a_key_is_set() -> Non
     note.article_id = uuid4()
     with pytest.raises(RelationNotLoaded, match="another article_id"):
         _ = note.article
+
+
+@pytest.mark.parametrize("name", ["remember", "concrete", "write_update"])
+def test_a_method_named_like_an_internal_model_method_is_refused(name: str) -> None:
+    namespace = {
+        "__annotations__": {"id": int},
+        "id": field(primary_key=True),
+        name: lambda _self: None,
+    }
+
+    with pytest.raises(RegistrationError, match=rf"Hiding\.{name} would hide"):
+        type("Hiding", (Model,), namespace, table="hiding")
+
+
+def test_a_mixin_cannot_hide_an_internal_model_method_either() -> None:
+    class Remembers:
+        def remember(self) -> None:
+            """A domain method that happens to share the name."""
+
+    with pytest.raises(RegistrationError, match=r"Remembers\.remember would hide"):
+
+        class Session(Remembers, Model, table="sessions"):
+            id: int = field(primary_key=True)
+
+
+def test_extension_points_and_related_stay_free_to_override() -> None:
+    class Draft(Model, table="drafts"):
+        id: int = field(primary_key=True)
+
+        def related(self, name: str) -> str:
+            return name
+
+        def before_save(self) -> None:
+            """A write hook."""
+
+    assert Draft(id=1).related("x") == "x"
