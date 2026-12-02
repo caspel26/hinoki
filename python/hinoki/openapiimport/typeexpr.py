@@ -661,7 +661,11 @@ class Converter:
             f"field:{out.py}",
             wire,
             lambda taken: snake_name(
-                wire, taken, fallback="field", reserved=RESERVED_FIELDS
+                wire,
+                taken,
+                fallback="field",
+                reserved=RESERVED_FIELDS,
+                builtins=True,
             ),
         )
         out.fields.append(

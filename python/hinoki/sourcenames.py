@@ -95,8 +95,11 @@ def snake_name(
     *,
     fallback: str,
     reserved: Collection[str] = (),
+    builtins: bool = False,
 ) -> str:
-    """A snake_case name (function, field, module) that is not in ``taken``."""
+    """A snake_case name (function, field, module) that is not in ``taken``.
+    ``builtins=True`` allows a builtin's name, for attributes that cannot
+    shadow it where it is used."""
     parts = [w.lower() for part in words(text) for w in _CAMEL.split(part)]
     name = "_".join(parts) or fallback
     if not name[0].isalpha():
@@ -104,7 +107,7 @@ def snake_name(
     if (
         keyword.iskeyword(name)
         or keyword.issoftkeyword(name)
-        or name in _BUILTINS
+        or (name in _BUILTINS and not builtins)
         or name in reserved
     ):
         name = f"{name}_"
