@@ -152,17 +152,17 @@ These are never guessed: each is written as a `# TODO(...)` comment (and in the 
 * A property name that cannot be a `Schema` alias (it contains `.`, `[`, `]` or a control character): the field is omitted.
 * A bare union as a response (Hinoki refuses it; the handler returns `http.Response`).
 * Header and cookie parameters, `HEAD`/`OPTIONS`/`TRACE` operations, other 2xx statuses than the lowest, `default` and 3xx responses, and links between operations.
-* An operation id used twice: the second keeps no `operation_id=` and a TODO says so.
+* A date or date-time path parameter is typed `str` with a TODO: the router binds only `str`, `int`, `float`, `bool` and `UUID`.
 
 ## Limits
 
-The command refuses the document with exit `2`, naming the limit: more than 16 MiB, JSON nested deeper than 64 levels (checked before the document is parsed), more than 2000 operations, 5000 schemas, 500 properties in an object, 1000 enum values or 64 path segments, a `$ref` to a missing node, and two paths that are the same route (`/a/{x}` and `/a/{y}`).
+The command refuses the document with exit `2`, naming the limit: more than 16 MiB, JSON nested deeper than 64 levels (checked before the document is parsed), more than 2000 operations, 5000 schemas, 500 properties in an object, 1000 enum values or 64 path segments, a `$ref` to a missing node, two paths that are the same route (`/a/{x}` and `/a/{y}`), and an `operationId` used by two operations (Hinoki refuses a repeated one). Nothing is written in any of these cases.
 
 ## Verify
 
 `--verify` imports the generated package in a `python -I` subprocess (generated code never runs in the command's own process), builds the application with the generated error contract, runs the access, atomic, pagination and string-limit rules, and compares the regenerated OpenAPI document with the input. The comparison passes when:
 
-* the set of `(method, path with each {x} as {}, operationId)` is equal, minus the skipped operations and the operation ids that were omitted as duplicates;
+* the set of `(method, path with each {x} as {}, operationId)` is equal, minus the skipped operations;
 * path parameter names are equal after the manifest's renames, query parameter names are equal, and the header and cookie parameters are exactly the `not_bound` ones;
 * a bound request body has the same media types;
 * every status of the input (minus the TODO-listed ones) is present, and the regenerated document adds only `401`, `403`, `422` and `429`.
