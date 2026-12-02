@@ -4,6 +4,8 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **`ValueRecord[Schema]` stores the schema it names**: `ValueRecord[Profile](...)` and subclasses of `ValueRecord[Profile]` store `Profile` without `schema=` (before, they silently stored `str`) and type-check under mypy. **Breaking:** a `schema=` that contradicts the type argument, or a union, string reference or bare `Schema` argument without `schema=`, raises `TypeError` on first use. Text that such a record already stored in a database or Redis cache now reads as `CacheDecodeError` until it expires, and writing a `str` into it raises `TypeError`.
+> `python/hinoki/cache.py`, `docs/cache.md`
 - **`RateLimit.acheck` overrides**: a `RateLimit` subclass that overrides `acheck(context)` is awaited on the event loop and keeps the refusal handling (`TooManyRequests(60)` gives `429`); only the stock `check`/`acheck` pair takes the native decision path, and a check-only custom policy still works.
 > `python/hinoki/runtime/pipeline.py`, `docs/endpoints.md`
 - **`settings.CacheSettings`**: a `cache: settings.CacheSettings` field installs `CacheModule` with the `memory` (default, per process), `database` or `redis` backend, each with its own group (`cache.memory`, `cache.redis`, `redis.url` is a `Secret` that also reads `*_FILE`); a field of an unselected backend, `redis` without a URL, `database` without a `database` group and a second `CacheModule` in `modules=` are startup errors.
