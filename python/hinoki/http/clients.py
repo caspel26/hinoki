@@ -387,9 +387,13 @@ class _FakeTransport:
             await client.__aexit__(None, None, None)
 
 
-@dataclass(slots=True)
+@dataclass
 class HTTPClient(Resource):
-    """Bounded, pooling HTTP/1.1 client backed by Rust."""
+    """Bounded, pooling HTTP/1.1 client backed by Rust.
+
+    Declare one subclass per service you call: handlers then ask for that class,
+    and ``ClientsModule`` can hold several.
+    """
 
     base_url: str | None = None
     headers: Mapping[str, str] | None = None
@@ -420,16 +424,31 @@ class HTTPClient(Resource):
         )
 
     @classmethod
-    def _with_fake(
+    def fake(
         cls,
-        fake: _FakeTransport,
+        routes: Mapping[tuple[str, str], RouteHandler] | None = None,
         *,
-        base_url: str | None = None,
+        app: Any = None,
+        base_url: str | None = "https://fake.local",
         headers: Mapping[str, str] | None = None,
     ) -> Self:
-        inst = cls(base_url=base_url, headers=headers)
-        inst._transport = fake
-        return inst
+        """A client of this class that opens no socket: it answers from
+        ``routes`` or an in-memory app and records every call."""
+        client = cls(base_url=base_url, headers=headers)
+        client._transport = _FakeTransport(base_url=base_url, routes=routes, app=app)
+        return client
+
+    @property
+    def calls(self) -> list[RecordedCall]:
+        """What a fake client was asked to send; empty on a real one."""
+        if isinstance(self._transport, _FakeTransport):
+            return self._transport.calls
+        return []
+
+    def reset(self) -> None:
+        """Forget the recorded calls of a fake client."""
+        if isinstance(self._transport, _FakeTransport):
+            self._transport.reset()
 
     async def _arequest_fake(
         self,
@@ -588,50 +607,36 @@ class HTTPClient(Resource):
 
     def __repr__(self) -> str:
         safe = redact_url_text(self.base_url) if self.base_url else None
-        return f"HTTPClient(base_url={safe!r}, max_per_origin={self.max_per_origin})"
+        name = type(self).__name__
+        return f"{name}(base_url={safe!r}, max_per_origin={self.max_per_origin})"
 
 
 class ClientsModule(Module):
-    """Hinoki module providing an ``HTTPClient`` and closing it at shutdown."""
+    """Provides each client to handlers under its own class and closes them all
+    at worker shutdown."""
 
     name = "clients"
 
-    def __init__(
-        self, client: HTTPClient, *, fake: _FakeTransport | None = None
-    ) -> None:
-        self.client = client
-        self._fake = fake
-
-    @property
-    def calls(self) -> list[RecordedCall]:
-        if self._fake is None:
-            return []
-        return self._fake.calls
-
-    def reset(self) -> None:
-        if self._fake is not None:
-            self._fake.reset()
-
-    @classmethod
-    def fake(
-        cls,
-        routes: Mapping[tuple[str, str], RouteHandler] | None = None,
-        *,
-        app: Any = None,
-        base_url: str | None = "https://fake.local",
-        headers: Mapping[str, str] | None = None,
-    ) -> Self:
-        transport = _FakeTransport(base_url=base_url, routes=routes, app=app)
-        client = HTTPClient._with_fake(transport, base_url=base_url, headers=headers)
-        return cls(client, fake=transport)
+    def __init__(self, *clients: HTTPClient) -> None:
+        if not clients:
+            raise ValueError("ClientsModule needs at least one client")
+        kinds = [type(client) for client in clients]
+        for kind in kinds:
+            if kinds.count(kind) > 1:
+                raise ValueError(
+                    f"two clients of class {kind.__name__}; "
+                    "declare one subclass for each"
+                )
+        self.clients = clients
 
     @asynccontextmanager
     async def lifespan(self, ctx: ModuleContext) -> AsyncIterator[None]:
-        ctx.provide(HTTPClient, self.client)
+        for client in self.clients:
+            ctx.provide(type(client), client)
         try:
             yield
         finally:
-            await self.client.aclose()
+            await asyncio.gather(*(client.aclose() for client in self.clients))
 
 
 __all__ = [
