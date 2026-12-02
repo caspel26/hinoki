@@ -220,6 +220,7 @@ class Converter:
             "class",
             key,
             lambda taken: class_name(label, taken, reserved=RESERVED_CLASSES),
+            RESERVED_CLASSES,
         )
 
     def inline_scope(self) -> str:
@@ -723,6 +724,7 @@ class Converter:
                 reserved=RESERVED_FIELDS,
                 builtins=True,
             ),
+            RESERVED_FIELDS,
         )
         out.fields.append(
             FieldDef(

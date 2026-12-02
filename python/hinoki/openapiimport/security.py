@@ -62,6 +62,7 @@ class SecurityBuilder:
             lambda taken: class_name(
                 scheme, taken, fallback="Auth", reserved=PROVIDER_RESERVED
             ),
+            PROVIDER_RESERVED,
         )
         if py in self.plan.providers:
             return self.plan.providers[py]
@@ -106,6 +107,7 @@ class SecurityBuilder:
                 fallback="Auth",
                 reserved=PROVIDER_RESERVED,
             ),
+            PROVIDER_RESERVED,
         )
         self.plan.providers.setdefault(
             py,

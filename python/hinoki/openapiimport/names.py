@@ -8,8 +8,10 @@ refers to never moves to another class.
 from __future__ import annotations
 
 import keyword
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any
+
+from hinoki.openapiimport.spec import SpecError
 
 MAX_RECORDED = 100_000
 MAX_IDENTIFIER = 80
@@ -21,10 +23,21 @@ class NameBook:
             scope: dict(mapping) for scope, mapping in (recorded or {}).items()
         }
 
-    def get(self, scope: str, original: str, make: Callable[[set[str]], str]) -> str:
-        """The recorded name of ``original`` in ``scope``, else ``make(taken)``."""
+    def get(
+        self,
+        scope: str,
+        original: str,
+        make: Callable[[set[str]], str],
+        reserved: Collection[str] = (),
+    ) -> str:
+        """The recorded name of ``original`` in ``scope``, else ``make(taken)``.
+        ``reserved`` holds names no generator run records in this scope."""
         mapping = self.maps.setdefault(scope, {})
         if original in mapping:
+            if mapping[original] in reserved:
+                raise SpecError(
+                    f"the manifest records the reserved name {mapping[original]!r}"
+                )
             return mapping[original]
         name = make(set(mapping.values()))
         mapping[original] = name
@@ -46,6 +59,14 @@ def valid_name(value: object) -> bool:
     )
 
 
+def refuse_repeats(mapping: dict[str, str]) -> None:
+    seen: set[str] = set()
+    for name in mapping.values():
+        if name in seen:
+            raise ValueError(f"a scope records the name {name!r} twice")
+        seen.add(name)
+
+
 def recorded_names(raw: Any) -> dict[str, dict[str, str]]:
     """Names read back from a manifest file, checked: a tampered file cannot
     put anything but an identifier into generated source."""
@@ -58,5 +79,6 @@ def recorded_names(raw: Any) -> dict[str, dict[str, str]]:
         for original, name in mapping.items():
             if not isinstance(original, str) or not valid_name(name):
                 raise ValueError(f"the recorded name {name!r} is not an identifier")
+        refuse_repeats(mapping)
         checked[scope] = dict(mapping)
     return checked

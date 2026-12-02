@@ -41,6 +41,9 @@ MODULE_RESERVED = RESERVED_NAMES | {
 }
 CODE_FIELDS = ("code", "error", "error_id", "type")
 PARAM_RESERVED = frozenset({"request", "query", "body", "form", "self"})
+QUERY_CLASS_RESERVED = frozenset(
+    {"Schema", "Field", "Unset", "UNSET", "UUID", "Literal", "Annotated"}
+)
 ERROR_ENUM_CAP = 200
 MIN_ERROR = 400
 OK = 200
@@ -167,11 +170,17 @@ class Builder:
         text: str,
         fallback: str,
         reserved: frozenset[str] | set[str],
+        avoid: frozenset[str] = frozenset(),
     ) -> str:
+        """``reserved`` is fixed for the scope; ``avoid`` depends on the
+        document and only steers new names."""
         return self.names.get(
             scope,
             original,
-            lambda taken: snake_name(text, taken, fallback=fallback, reserved=reserved),
+            lambda taken: snake_name(
+                text, taken, fallback=fallback, reserved=reserved | avoid
+            ),
+            reserved,
         )
 
     # -- entry -----------------------------------------------------------
@@ -325,8 +334,10 @@ class Builder:
     ) -> None:
         types = {str(p.get("name")): p.get("schema") for p in declared}
         for name in dict.fromkeys(PLACEHOLDER.findall(op.path)):
-            reserved = PARAM_RESERVED | set(self.names.maps.get("module", {}).values())
-            py = self.snake(f"param:{plan.key}", name, name, "param", reserved)
+            modules = frozenset(self.names.maps.get("module", {}).values())
+            py = self.snake(
+                f"param:{plan.key}", name, name, "param", PARAM_RESERVED, modules
+            )
             if py != name:
                 plan.renames[name] = py
             plan.params.append(f"{py}: {self.path_type(types.get(name), plan)}")
@@ -367,20 +378,9 @@ class Builder:
             "class",
             key,
             lambda taken: class_name(
-                f"{plan.func} query",
-                taken,
-                reserved=frozenset(
-                    {
-                        "Schema",
-                        "Field",
-                        "Unset",
-                        "UNSET",
-                        "UUID",
-                        "Literal",
-                        "Annotated",
-                    }
-                ),
+                f"{plan.func} query", taken, reserved=QUERY_CLASS_RESERVED
             ),
+            QUERY_CLASS_RESERVED,
         )
         definition = ClassDef(py)
         previous, self.conv.prefix = self.conv.prefix, ""
