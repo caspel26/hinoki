@@ -55,7 +55,8 @@ handlers.
   bounds every connect, per-frame read, and whole-request deadline (including
   retries and redirects).
 - **Bounded pooling**: at most `max_per_origin` (default `16`) concurrent
-  connections per `(scheme, host, port)` origin, with a 60-second idle timeout.
+  connections per `(scheme, host, port)` origin. Idle connections expire after
+  60 seconds and at most 256 idle connections are retained across origins.
 - **Bounded replies**: `max_response_bytes` (default `16 MiB`) aborts oversized
   responses with `OutboundTooLargeError` before buffering them into memory.
 - **Opt-in redirects**: `follow_redirects` is `False` by default. When enabled,
@@ -70,6 +71,12 @@ handlers.
   (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-API-Key`,
   `X-Auth-Token`, `API-Key`) are replaced with `"[REDACTED]"`.
 
+A request's total deadline includes waiting for a pool slot, opening the TCP/TLS
+connection, retry delays, redirects, and reading the response body. TCP setup
+and TLS negotiation share the configured connect timeout. Cross-origin
+redirects also remove `Set-Cookie` alongside the other known sensitive request
+headers.
+
 ## Testing with `ClientModule.fake`
 
 Use `ClientModule.fake(...)` to stub external services or dispatch against an
@@ -83,3 +90,7 @@ fake = ClientModule.fake(
 
 Inspect `fake.calls` (`list[RecordedCall]`) to assert outbound requests;
 sensitive headers and query strings are redacted in recorded calls.
+Fake responses enforce `max_response_bytes` and retry status/method settings.
+The fake dispatches directly to a registered route or in-memory ASGI app, so it
+does not model sockets, pool contention, connection/read timeouts, redirects, or
+network retry delays; use a loopback server for those transport behaviors.
