@@ -185,17 +185,24 @@ fn check_cookie_text(name: &str, value: &str, attrs: &CookieAttrs) -> Result<(),
     Ok(())
 }
 
+fn has_cookie_prefix(name: &str, prefix: &str) -> bool {
+    name.as_bytes()
+        .get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+}
+
 /// The `__Http-`, `__Secure-` and `__Host-` name prefix rules.
 fn check_cookie_prefix(name: &str, attrs: &CookieAttrs) -> Result<(), &'static str> {
-    if (name.starts_with("__Http-") || name.starts_with("__Host-Http-"))
+    if (has_cookie_prefix(name, "__Http-") || has_cookie_prefix(name, "__Host-Http-"))
         && (!attrs.secure || !attrs.http_only)
     {
         return Err("__Http- cookies require secure and HttpOnly");
     }
-    if name.starts_with("__Secure-") && !attrs.secure {
+    if has_cookie_prefix(name, "__Secure-") && !attrs.secure {
         return Err("__Secure- cookies require secure");
     }
-    if name.starts_with("__Host-") && (!attrs.secure || attrs.path != "/" || attrs.domain.is_some())
+    if has_cookie_prefix(name, "__Host-")
+        && (!attrs.secure || attrs.path != "/" || attrs.domain.is_some())
     {
         return Err("__Host- cookies require secure, path /, and no domain");
     }
