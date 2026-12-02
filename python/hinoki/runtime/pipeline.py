@@ -1380,8 +1380,12 @@ class Pipeline:
             caller=cast("Caller[Any] | None", principal),
             lookup=self.ctx.get,
         )
-        if type(policy).check is RateLimit.check:
-            await self._builtin_limit(cast("RateLimit", policy), context, route)
+        if (
+            isinstance(policy, RateLimit)
+            and type(policy).check is RateLimit.check
+            and type(policy).acheck is RateLimit.acheck
+        ):
+            await self._builtin_limit(policy, context, route)
             return
         try:
             await self._call_policy(policy, context)
@@ -1415,6 +1419,12 @@ class Pipeline:
     async def _call_policy(
         self, policy: RateLimitPolicy, context: RateLimitContext
     ) -> None:
+        if (
+            isinstance(policy, RateLimit)
+            and type(policy).acheck is not RateLimit.acheck
+        ):
+            await policy.acheck(context)
+            return
         if inspect.iscoroutinefunction(policy.check):
             await policy.check(context)
             return
@@ -1429,7 +1439,11 @@ class Pipeline:
     def _builtin_limiters(self) -> Iterator[RateLimit]:
         for binding in self.bindings:
             policy = binding.route.rate_limit
-            if isinstance(policy, RateLimit) and type(policy).check is RateLimit.check:
+            if (
+                isinstance(policy, RateLimit)
+                and type(policy).check is RateLimit.check
+                and type(policy).acheck is RateLimit.acheck
+            ):
                 yield policy
 
     def attach_rate_limit_metrics(self, metrics: core.RateLimitMetrics | None) -> None:
