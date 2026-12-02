@@ -4,6 +4,8 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **Python-side `on_delete`**: `foreign_key(..., enforce="python")` applies `CASCADE`, `SET_NULL` and `RESTRICT` in the ORM for schemas whose foreign keys have no `ON DELETE` rule, inside a transaction, bounded in depth and rows; `ProtectedError` and `CascadeTooLarge` answer `409`.
+> `python/hinoki/orm/cascade.py`, `python/hinoki/orm/queryset.py`, `docs/relations.md`, `docs/models.md`
 - **`auth.AnyOf`**: combines 1 to 8 providers for one action: the first `Caller` wins, a wrong credential stops the chain (unless `on_invalid="continue"`), a request without credentials gets one `401` with one `WWW-Authenticate` challenge, and OpenAPI lists the members as alternatives.
 > `python/hinoki/auth.py`, `python/hinoki/openapi.py`, `docs/authentication.md`
 - **`APIError(commit=True)`**: an error raised with `commit=True` (or from a class with `commit = True`) commits the writes of the action's transaction and is then answered as usual; only route and user `atomic` scopes honour it, and any other exception still rolls back.
