@@ -1168,6 +1168,61 @@ def parse_redis_url(
 def encode_resp_command(args: list[object]) -> bytes: ...
 def parse_resp_reply(data: bytes) -> object: ...
 
+class HTTPClientError(Exception): ...
+class ClientTimeoutError(HTTPClientError): ...
+class ClientConnectError(HTTPClientError): ...
+class ClientTLSError(HTTPClientError): ...
+class ClientResponseTooLargeError(HTTPClientError): ...
+class ClientRedirectError(HTTPClientError): ...
+class ClientProtocolError(HTTPClientError): ...
+
+class NativeHTTPClient:
+    def __init__(
+        self,
+        base_url: str | None = None,
+        default_headers: list[tuple[str, str]] = ...,
+        connect_timeout_ms: int = 5_000,
+        read_timeout_ms: int = 30_000,
+        total_timeout_ms: int = 60_000,
+        retry_attempts: int = 1,
+        retry_statuses: list[int] = ...,
+        retry_methods: list[str] = ...,
+        max_per_origin: int = 16,
+        follow_redirects: bool = False,
+        max_redirects: int = 5,
+        max_response_bytes: int = ...,
+        tls_cert: str | None = ...,
+        tls_key: str | None = ...,
+        tls_ca: str | None = ...,
+        tls_verify: bool = ...,
+    ) -> None: ...
+    async def request(
+        self,
+        method: str,
+        url: str,
+        headers: list[tuple[str, str]] = ...,
+        body: bytes = b"",
+        host: str | None = None,
+        connect_timeout_ms: int | None = None,
+        read_timeout_ms: int | None = None,
+        total_timeout_ms: int | None = None,
+        retry_attempts: int | None = None,
+        retry_statuses: list[int] | None = None,
+        retry_methods: list[str] | None = None,
+        follow_redirects: bool | None = None,
+        max_response_bytes: int | None = None,
+    ) -> tuple[int, list[tuple[str, str]], bytes, str]: ...
+    async def close(self) -> None: ...
+
+def prepare_request(
+    base_url: str | None,
+    url: str,
+    default_headers: list[tuple[str, str]],
+    headers: list[tuple[str, str]],
+) -> tuple[str, list[tuple[str, str]]]: ...
+def redact_url_text(raw: str) -> str: ...
+def redact_header_text(name: str, value: str) -> str: ...
+
 class NativeMemorySessionStore:
     def __init__(self, max_sessions: int) -> None: ...
     def load(
