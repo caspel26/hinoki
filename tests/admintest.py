@@ -80,6 +80,7 @@ from hinoki.orm import (
     timestamps,
     use_database,
 )
+from hinoki.orm.cascade import CascadeTooLarge, ProtectedError
 from hinoki.settings import AppSettings
 from hinoki.testing import ASGIClient
 from hinoki.utils import utc_now
@@ -738,6 +739,28 @@ async def test_admin_guarded_writes_summarize_validation_and_database_errors(
 
     assert await guarded(invalid()) == "title: is invalid"
     assert await guarded(rejected()) == "The database rejected these values."
+
+
+async def test_admin_guarded_catches_protected_error_and_cascade_too_large(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    @asynccontextmanager
+    async def atomic() -> AsyncIterator[None]:
+        yield
+
+    monkeypatch.setattr(
+        "hinoki.admin.site.current_database",
+        lambda: SimpleNamespace(atomic=atomic),
+    )
+
+    async def protected() -> None:
+        raise ProtectedError("referenced")
+
+    async def too_large() -> None:
+        raise CascadeTooLarge("too many rows")
+
+    assert await guarded(protected()) == "That refers to, or is used by, another row."
+    assert await guarded(too_large()) == "That refers to, or is used by, another row."
 
 
 async def test_admin_bulk_resolution_rejects_bad_or_inaccessible_selections() -> None:

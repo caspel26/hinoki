@@ -58,7 +58,7 @@ never changes the database: create the tables with
 | `created_at: datetime = field(default_factory=utc_now, index=True)` | factory default, single-column index |
 | `customer_id: UUID = foreign_key(Customer, on_delete=...)` | a reference ([relations](relations.md)) |
 
-`on_delete` is a database-level constraint rule emitted in migrations (`CASCADE`, `SET NULL`, `RESTRICT`, `NO ACTION`). Hinoki's ORM issues a single-table `DELETE` and does not perform Python-side cascades. When running against an existing database whose foreign keys are `NO ACTION DEFERRABLE INITIALLY DEFERRED` (such as a Django-created PostgreSQL schema), delete or update child rows explicitly inside `db.atomic()` (or migrate the database constraints to `ON DELETE ...`) and register `@app.error_handler(ForeignKeyViolation)` if you want `23503` mapped to `409`.
+`on_delete` is a database-level constraint rule emitted in migrations (`CASCADE`, `SET NULL`, `RESTRICT`, `NO ACTION`). By default Hinoki's ORM issues a single-table `DELETE` and leaves the rule to the database. When running against an existing database whose foreign keys are `NO ACTION DEFERRABLE INITIALLY DEFERRED` (such as a Django-created PostgreSQL schema), opt in to [Python-side `on_delete`](relations.md#python-side-on_delete-for-adopted-schemas) with `enforce="python"`, delete or update child rows explicitly inside `db.atomic()`, or migrate the database constraints to `ON DELETE ...`; register `@app.error_handler(ForeignKeyViolation)` if you want `23503` mapped to `409`.
 
 `field()` takes `unique`, `index`, `max_length`, `default`, `default_factory`,
 `constraints` and `validators`. The annotation gives the type and nullability.

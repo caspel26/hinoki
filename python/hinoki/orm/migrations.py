@@ -128,7 +128,8 @@ def column_state(model: type[Model], name: str, hint: Any, meta: FieldMeta) -> S
         references = {
             "table": meta.references.__table__,
             "column": meta.references.__primary_key__,
-            "on_delete": meta.on_delete,
+            # A python-enforced rule lives in the application, not the database.
+            "on_delete": "no_action" if meta.enforce == "python" else meta.on_delete,
         }
         # Keep this check for string/forward annotations which were unresolved
         # when the model class was declared; get_type_hints() above resolves them.

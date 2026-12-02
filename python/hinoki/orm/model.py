@@ -67,7 +67,7 @@ from hinoki.orm.queryset import (
     write_transaction,
     written_rows,
 )
-from hinoki.orm.relations import LinkEnd, OnDelete, Related, Relation
+from hinoki.orm.relations import LinkEnd, OnDelete, Referrer, Related, Relation
 from hinoki.utils import Clock, _read_utc, utc_now, uuid7
 
 if sys.version_info >= (3, 14):
@@ -569,6 +569,7 @@ class FieldMeta:
     references: type[Model] | None = None
     on_delete: str = ""
     related_name: str = ""
+    enforce: str = "database"
     validation: FieldInfo = dataclasses.field(default_factory=FieldInfo)
     validators: tuple[Callable[..., None], ...] = ()
     index: bool = False
@@ -753,6 +754,7 @@ def foreign_key(
     unique: bool = False,
     validators: Sequence[Callable[..., None]] = (),
     default: Any = dataclasses.MISSING,
+    enforce: Literal["database", "python"] = "database",
 ) -> Any:
     """Declare a column that references ``model``'s primary key.
 
@@ -764,7 +766,14 @@ def foreign_key(
     column annotated ``| None``. The relation is
     named after the column without ``_id`` and is loaded only by
     ``select_related`` / ``prefetch_related``.
+
+    ``enforce="python"`` is for a schema adopted from another framework whose
+    database holds no ``ON DELETE`` rule: deleting the referenced row applies
+    ``on_delete`` in Python, inside one transaction, and a migration declares
+    the constraint as ``NO ACTION``. See ``docs/relations.md``.
     """
+    if enforce not in ("database", "python"):
+        raise RegistrationError('foreign_key enforce takes "database" or "python"')
     if not isinstance(on_delete, OnDelete):
         raise RegistrationError(
             "on_delete takes an OnDelete member, such as OnDelete.RESTRICT "
@@ -780,6 +789,7 @@ def foreign_key(
         references=model,
         on_delete=on_delete.value,
         related_name=related_name,
+        enforce=enforce,
         validators=tuple(validators),
     )
     return dataclasses.field(default=default, metadata={MARK: meta})
@@ -864,6 +874,7 @@ class Model:
     __clock__: ClassVar[Clock] = utc_now
     __soft_delete__: ClassVar[str | None] = None
     __soft_delete_clock__: ClassVar[Clock | None] = None
+    __referrers__: ClassVar[tuple[Referrer, ...]] = ()
     __status_tracks__: ClassVar[tuple[StatusTrack, ...]] = ()
     __abstract__: ClassVar[bool] = False
     __inherited_options__: ClassVar[frozenset[str]] = frozenset()
@@ -1099,6 +1110,7 @@ class Model:
         deleted = next((b for b in bases if b.__soft_delete__ is not None), None)
         cls.__soft_delete__ = deleted.__soft_delete__ if deleted else None
         cls.__soft_delete_clock__ = deleted.__soft_delete_clock__ if deleted else None
+        cls.__referrers__ = ()  # python-enforced foreign keys belong to one table
         cls.__status_tracks__ = cls.inherited_status_tracks(bases)
         cls.validate_inherited_managed_columns()
         inherited = {
@@ -1249,6 +1261,19 @@ class Model:
         )
 
     @classmethod
+    def check_python_enforced(cls, meta: FieldMeta) -> None:
+        """A python-enforced foreign key and a soft-deleted model do not mix: a
+        soft delete runs no ``DELETE``, so there is nothing to cascade."""
+        target = meta.references
+        if meta.enforce == "python" and target is not None:
+            soft = [m.__name__ for m in (cls, target) if m.__soft_delete__ is not None]
+            if soft:
+                raise RegistrationError(
+                    f'{cls.__name__}: foreign_key(enforce="python") does not '
+                    f"support soft-deleted models ({', '.join(soft)})"
+                )
+
+    @classmethod
     def register_relations(cls, fields: tuple[dataclasses.Field[Any], ...]) -> None:
         """Foreign keys this class declares or takes from an abstract base or a
         mixin (those of a concrete parent come with it). Every check runs
@@ -1264,6 +1289,7 @@ class Model:
                 continue
             meta.references.check_table()
             cls.check_set_null(column, meta)
+            cls.check_python_enforced(meta)
             if column.name in copied:
                 # The parent owns a fixed reverse name; a placeholder gives
                 # this model one of its own.
@@ -1291,6 +1317,20 @@ class Model:
             owner.check_attach(relation.name, relation)
         for owner, relation in pending:
             owner.attach(relation.name, relation)
+        cls.register_referrers(fields)
+
+    @classmethod
+    def register_referrers(cls, fields: tuple[dataclasses.Field[Any], ...]) -> None:
+        """Tell each model this one references through a python-enforced foreign
+        key, so deleting a row of it applies the ``on_delete`` rule."""
+        for column in fields:
+            meta: FieldMeta = column.metadata.get(MARK, FieldMeta())
+            target = meta.references
+            if meta.enforce == "python" and target is not None:
+                target.__referrers__ = (
+                    *target.__referrers__,
+                    Referrer(cls, column.name, meta.on_delete),
+                )
 
     @classmethod
     def reverse_name(cls, column: str, related_name: str) -> str:
@@ -2163,3 +2203,12 @@ class Model:
     def check_field(cls, name: str) -> None:
         if name not in cls.__columns__:
             raise FieldError(f"{cls.__name__} has no field {name!r}")
+
+
+def python_on_delete_in_use(model: type[Model]) -> bool:
+    """Whether ``model`` references, or is referenced by, a python-enforced
+    foreign key."""
+    return bool(model.__referrers__) or any(
+        item.metadata.get(MARK, FieldMeta()).enforce == "python"
+        for item in dataclasses.fields(model)  # type: ignore[arg-type]
+    )

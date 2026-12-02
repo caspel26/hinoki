@@ -358,10 +358,12 @@ class Database(Resource):
         target = active.native if active else self.engine
         return await target.execute(sql, list(params))
 
-    def atomic(self, *, commit_on_error: bool = False) -> AtomicScope:
+    def atomic(
+        self, *, commit_on_error: bool = False, shared: bool = False
+    ) -> AtomicScope:
         """``async with database.atomic():`` — commit on success, roll back on
         any exception; inside an open scope of the same task, a savepoint."""
-        return AtomicScope(self, commit_on_error=commit_on_error)
+        return AtomicScope(self, commit_on_error=commit_on_error, shared=shared)
 
     def after_commit(self, callback: Callable[[], object]) -> None:
         """Run ``callback`` (sync or async) after the outermost transaction
@@ -400,17 +402,19 @@ class AtomicScope:
         *,
         migration: bool = False,
         commit_on_error: bool = False,
+        shared: bool = False,
     ) -> None:
         self.database = database
         self.migration = migration
         self.commit_on_error = commit_on_error
+        self.shared = shared
         self.state: ActiveTransaction | None = None
         self.token: Token[ActiveTransaction | None] | None = None
         self.savepoint: str | None = None
         self.callback_mark = 0
 
     async def __aenter__(self) -> AtomicScope:
-        await self.open(shared=False)
+        await self.open(shared=self.shared)
         if self.savepoint is None:
             self.token = current.set(self.state)
         return self

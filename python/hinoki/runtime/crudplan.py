@@ -351,6 +351,10 @@ def select_crud_plan(
     checks = (
         (resource.stable_order, "unordered"),
         (
+            action != "delete" or not resource.model.__referrers__,
+            "python_on_delete",
+        ),
+        (
             public_route_is_plain(binding, owner, resource, action),
             "custom_route_or_access_policy",
         ),
@@ -1471,9 +1475,8 @@ def validation_error_template() -> bytes:
     token = context.request_id.set(sentinel)
     try:
         detail = ErrorDetail("data.value", "type", "invalid value")
-        return HTTPError(
-            422, "validation_error", details=[dataclasses.asdict(detail)]
-        ).response.body
+        wire = {"path": detail.path, "code": detail.code, "message": detail.message}
+        return HTTPError(422, "validation_error", details=[wire]).response.body
     finally:
         context.request_id.reset(token)
 
