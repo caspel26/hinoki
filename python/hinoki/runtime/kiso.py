@@ -49,6 +49,7 @@ from hinoki.runtime.nativelane import (
     needs_request_data,
 )
 from hinoki.runtime.pipeline import enforce_response
+from hinoki.runtime.proxy import Scope, effective_scope
 from hinoki.runtime.recent import RequestRecorder
 from hinoki.runtime.responses import (
     NO_PAYLOAD,
@@ -599,6 +600,13 @@ class KisoWorker:
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
 
+    def _websocket_scope(self, request: core.PreparedRequest) -> Scope:
+        """The handshake scope, with ``Host`` as a trusted proxy forwards it.
+        The client and scheme stay those of the socket."""
+        scope = scope_of(request, self.address, self.scheme)
+        effective, _ = effective_scope(scope, self.pipeline.proxy_policy)
+        return {**scope, "headers": effective["headers"]}
+
     async def _serve_websocket(self, request: core.PreparedRequest) -> None:
         """Judge the handshake like an HTTP action; a refusal is answered
         instead of the upgrade, an admitted one switches the connection and runs
@@ -614,7 +622,7 @@ class KisoWorker:
             admitted = await self.pipeline.admit_websocket(
                 rid,
                 route,
-                scope_of(request, self.address, self.scheme),
+                self._websocket_scope(request),
                 request.prepared_path_params,
             )
             if isinstance(admitted, Response):
@@ -759,6 +767,7 @@ class KisoWorker:
                 RustBody(request) if binding.body_param is not None else None,
                 binding,
                 request,
+                self.pipeline.proxy_policy,
             )
             if needs_request_data(binding)
             else None
