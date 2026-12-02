@@ -15,10 +15,10 @@ import pytest
 
 from hinoki import Access, Hinoki, Schema, http
 from hinoki.auth import BearerAuth, Caller
-from hinoki.compat import django_rest_framework as drf
-from hinoki.compat import fastapi, litestar
 from hinoki.errors import ErrorContract, NotFound
 from hinoki.fields import Field
+from hinoki.porting import django_rest_framework as drf
+from hinoki.porting import fastapi, litestar
 from hinoki.profiles import Profile
 from hinoki.testing import ASGIClient, Response
 

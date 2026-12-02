@@ -1,8 +1,8 @@
 """Applications with and without the django-ninja profile, for the check tests."""
 
 from hinoki import Hinoki, http
-from hinoki.compat import django_ninja as ninja
 from hinoki.http import Request
+from hinoki.porting import django_ninja as ninja
 
 
 @http.get("/health")

@@ -23,7 +23,6 @@ import pytest
 from hinoki import Access, Caller, Hinoki, Schema, db, errors, http
 from hinoki.__main__ import main
 from hinoki.auth import BearerAuth
-from hinoki.compat import django_ninja as ninja
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import ErrorEvent, RegistrationError, ValidationError
 from hinoki.fields import Field
@@ -37,6 +36,7 @@ from hinoki.pagination import (
     PageNumberPagination,
     PageParams,
 )
+from hinoki.porting import django_ninja as ninja
 from hinoki.profiles import Profile
 from hinoki.routing import Includable
 from hinoki.rules import qualified
@@ -728,7 +728,7 @@ PROBE = textwrap.dedent(
     import asyncio, hashlib, json, sys
     sys.path.insert(0, {root!r})
     if {imported!r}:
-        import hinoki.compat.django_ninja  # noqa: F401
+        import hinoki.porting.django_ninja  # noqa: F401
     from tests.profiletest import make, raw
 
     async def main():
@@ -962,9 +962,9 @@ def test_the_importer_derives_schemas_from_the_profile_base(tmp_path: Path) -> N
     assert generate(spec, plain) == 0
     assert generate(spec, ported, "--profile", "django-ninja") == 0
     text = (ported / "schemas.py").read_text()
-    assert "from hinoki.compat.django_ninja import Schema" in text
+    assert "from hinoki.porting.django_ninja import Schema" in text
     assert "from hinoki import UNSET, Field, Unset" in text
-    assert "from hinoki.compat" not in (plain / "schemas.py").read_text()
+    assert "from hinoki.porting" not in (plain / "schemas.py").read_text()
     assert generate(spec, ported, "--profile", "django-ninja", "--check") == 0
     assert generate(spec, ported, "--profile", "django-ninja", "--verify") == 0
 

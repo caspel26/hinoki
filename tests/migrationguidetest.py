@@ -72,14 +72,14 @@ NAMED: dict[str, str] = {
     "acount": "hinoki.orm.QuerySet.acount",
     "request.headers": "hinoki.http.Request.headers",
     "request.cookies": "hinoki.http.Request.cookies",
-    "hinoki.compat.django_ninja.PROFILE": "hinoki.compat.django_ninja.PROFILE",
+    "hinoki.porting.django_ninja.PROFILE": "hinoki.porting.django_ninja.PROFILE",
     "ErrorContract(code_field=None)": "hinoki.errors.ErrorContract",
     'foreign_key(..., enforce="python")': "hinoki.orm.foreign_key",
-    "ninja.LimitOffset": "hinoki.compat.django_ninja.LimitOffset",
-    "ninja.crud(...)": "hinoki.compat.django_ninja.crud",
-    "ninja.Schema": "hinoki.compat.django_ninja.Schema",
-    "ninja.FilterSet": "hinoki.compat.django_ninja.FilterSet",
-    "items_and_count": "hinoki.compat.django_ninja.items_and_count",
+    "ninja.LimitOffset": "hinoki.porting.django_ninja.LimitOffset",
+    "ninja.crud(...)": "hinoki.porting.django_ninja.crud",
+    "ninja.Schema": "hinoki.porting.django_ninja.Schema",
+    "ninja.FilterSet": "hinoki.porting.django_ninja.FilterSet",
+    "items_and_count": "hinoki.porting.django_ninja.items_and_count",
 }
 
 
