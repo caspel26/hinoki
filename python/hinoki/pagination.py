@@ -13,6 +13,20 @@ from hinoki.schema import encode
 MIN_SECRET = 32  # bytes; the Rust codec enforces the same floor
 
 
+def query_problem(
+    name: str, code: str, message: str, *, minimum: int, upper: int
+) -> ErrorDetail:
+    """A pagination problem with what an ``error_formatter`` describes it by:
+    the query source, the integer type that failed to parse, or the bound broken
+    (``minimum`` or ``upper``). The default response body does not carry them."""
+    loc = ("query", name)
+    if code == "type":
+        return ErrorDetail(name, code, message, expected="int", got="string", loc=loc)
+    bound = {"ge": minimum, "le": upper}.get(code)
+    ctx = None if bound is None else {code: bound}
+    return ErrorDetail(name, code, message, ctx=ctx, loc=loc)
+
+
 @dataclass(frozen=True, slots=True)
 class PageParams:
     """Validated request for one page (1-based)."""
@@ -87,7 +101,9 @@ class PageNumberPagination:
         parse_upper = MAX_NUMBER if self.cap_page_size else upper
         page, size, errors = core.parse_page_params(query, default_size, parse_upper)
         if errors:
-            raise ValidationError([ErrorDetail(*err) for err in errors])
+            raise ValidationError(
+                [query_problem(*err, minimum=1, upper=parse_upper) for err in errors]
+            )
         if self.cap_page_size and size > upper:
             size = upper
         return PageParams(page, size)
@@ -110,11 +126,21 @@ class PageNumberPagination:
             digits and len(raw) <= MAX_DIGITS
         )  # no giant int(), no u64 offset overflow
         if len(values) == 1 and (_is_negative_int(raw) or (short and int(raw) < 1)):
-            errors.append(ErrorDetail(name, "ge", "must be at least 1"))
+            errors.append(
+                query_problem(name, "ge", "must be at least 1", minimum=1, upper=limit)
+            )
         elif not digits:
-            errors.append(ErrorDetail(name, "type", "expected a positive integer"))
+            errors.append(
+                query_problem(
+                    name, "type", "expected a positive integer", minimum=1, upper=limit
+                )
+            )
         elif not short or int(raw) > limit:
-            errors.append(ErrorDetail(name, "le", f"must be at most {limit}"))
+            errors.append(
+                query_problem(
+                    name, "le", f"must be at most {limit}", minimum=1, upper=limit
+                )
+            )
         else:
             return int(raw)
         return default
@@ -368,11 +394,21 @@ def _non_negative_number(
     digits = len(values) == 1 and raw.isascii() and raw.isdigit()
     short = digits and len(raw) <= MAX_DIGITS
     if len(values) == 1 and _is_negative_int(raw):
-        errors.append(ErrorDetail(name, "ge", "must be at least 0"))
+        errors.append(
+            query_problem(name, "ge", "must be at least 0", minimum=0, upper=upper)
+        )
     elif not digits:
-        errors.append(ErrorDetail(name, "type", "expected a non-negative integer"))
+        errors.append(
+            query_problem(
+                name, "type", "expected a non-negative integer", minimum=0, upper=upper
+            )
+        )
     elif not short or int(raw) > upper:
-        errors.append(ErrorDetail(name, "le", f"must be at most {upper}"))
+        errors.append(
+            query_problem(
+                name, "le", f"must be at most {upper}", minimum=0, upper=upper
+            )
+        )
     else:
         return int(raw)
     return default
