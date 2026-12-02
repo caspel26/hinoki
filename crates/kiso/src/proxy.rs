@@ -178,7 +178,7 @@ pub fn parse_forwarded_host<'a>(values: &[&'a [u8]]) -> Forwarded<&'a [u8]> {
         [] => Forwarded::Missing,
         [raw] => {
             let trimmed = raw.trim_ascii();
-            if trimmed.is_ascii() && host_name(trimmed).is_some() {
+            if trimmed.iter().all(u8::is_ascii_graphic) && host_name(trimmed).is_some() {
                 Forwarded::Valid(trimmed)
             } else {
                 Forwarded::Invalid
