@@ -4,6 +4,9 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **Rust outbound HTTP client (`hinoki.outbound`)**: added `crates/outbound` (`hyper` + `tokio-rustls`) with `Client`, `ClientModule`, `ClientModule.fake(...)`, bounded per-origin pooling, mandatory timeouts, jittered retries, opt-in redirects, and secret redaction.
+- **Outbound deadline, pool and retry fixes**: the total timeout covers pool wait, connect, retry delays, redirects and the body, TCP and TLS setup share the connect timeout, idle connections expire and are capped at 256 across origins, a cross-origin redirect also drops `Set-Cookie`, the per-request `Retry` (statuses and methods) reaches the transport, and `ClientModule.fake(...)` enforces `max_response_bytes`.
+> `crates/outbound/`, `crates/bindings/src/outbound.rs`, `python/hinoki/outbound.py`, `docs/outbound-http.md`
 - **Cache `pop`, hashes, `ttl`, `ping` and `RedisCache`**: the cache API gains an atomic `pop`, hash fields, `ttl` and `ping`, and `RedisCache` is a bounded Redis backend that never pickles values.
 > `python/hinoki/cache.py`, `docs/cache.md`
 - **Rust RESP2 Redis client & typed cache records**: moved `RedisCache` transport to Rust (`crates/bindings/src/resp.rs` with `tokio` + `rustls`), added `HashRecord` and `ValueRecord` in `hinoki.cache`, and added `a`-prefixed async / unprefixed sync twins.
