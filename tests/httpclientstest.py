@@ -1,4 +1,4 @@
-"""Tests for ``hinoki.outbound`` (HTTP/1.1, redirects, retries, fakes, sync twins)."""
+"""Tests for ``hinoki.http.clients`` (redirects, retries, fakes, sync twins)."""
 
 from __future__ import annotations
 
@@ -12,14 +12,14 @@ from typing import Any, ClassVar
 import pytest
 
 from hinoki import Hinoki, Schema, http
-from hinoki.outbound import (
-    Client,
-    ClientModule,
+from hinoki.http.clients import (
+    ClientRedirectError,
+    ClientResponseTooLargeError,
+    ClientsModule,
+    ClientStatusError,
+    ClientTimeoutError,
     FakeReply,
-    OutboundRedirectError,
-    OutboundStatusError,
-    OutboundTimeoutError,
-    OutboundTooLargeError,
+    HTTPClient,
     Retry,
     Timeouts,
 )
@@ -171,11 +171,11 @@ def http_servers() -> Iterator[tuple[str, str, dict[str, Any]]]:
         secondary.close()
 
 
-async def test_outbound_http_methods_schema_and_errors(
+async def test_http_client_http_methods_schema_and_errors(
     http_servers: tuple[str, str, dict[str, Any]],
 ) -> None:
     base_url, _, _ = http_servers
-    async with Client(base_url=base_url) as client:
+    async with HTTPClient(base_url=base_url) as client:
         res = await client.aget("/echo", params={"q": "hi", "n": 2})
         assert res.status == 200
         assert res.json() == {"method": "GET", "path": "/echo?q=hi&n=2"}
@@ -194,16 +194,16 @@ async def test_outbound_http_methods_schema_and_errors(
         err_resp = await client.aget("/fail", params={"secret": "tok"})
         assert err_resp.status == 404
         assert "tok" not in repr(err_resp)
-        with pytest.raises(OutboundStatusError) as exc_info:
+        with pytest.raises(ClientStatusError) as exc_info:
             err_resp.raise_for_status()
         assert "tok" not in str(exc_info.value)
 
 
-async def test_outbound_retries_timeouts_and_size_limit(
+async def test_http_client_retries_timeouts_and_size_limit(
     http_servers: tuple[str, str, dict[str, Any]],
 ) -> None:
     base_url, _, state = http_servers
-    async with Client(
+    async with HTTPClient(
         base_url=base_url,
         retry=Retry(attempts=3),
         timeouts=Timeouts(connect=1.0, read=0.08, total=2.0),
@@ -218,22 +218,22 @@ async def test_outbound_retries_timeouts_and_size_limit(
         assert post_res.status == 503
         assert state["post_calls"] == 1
 
-        with pytest.raises(OutboundTimeoutError):
+        with pytest.raises(ClientTimeoutError):
             await client.aget("/slow", retry=Retry(attempts=1))
 
-        with pytest.raises(OutboundTooLargeError):
+        with pytest.raises(ClientResponseTooLargeError):
             await client.aget("/big")
 
 
-async def test_outbound_redirects_and_cross_origin_header_stripping(
+async def test_http_client_redirects_and_cross_origin_header_stripping(
     http_servers: tuple[str, str, dict[str, Any]],
 ) -> None:
     base_url, _, state = http_servers
-    async with Client(base_url=base_url, follow_redirects=False) as no_follow:
+    async with HTTPClient(base_url=base_url, follow_redirects=False) as no_follow:
         r302 = await no_follow.aget("/redirect-cross")
         assert r302.status == 302
 
-    async with Client(
+    async with HTTPClient(
         base_url=base_url,
         follow_redirects=True,
         max_redirects=2,
@@ -258,7 +258,7 @@ async def test_outbound_redirects_and_cross_origin_header_stripping(
         assert r_post.status == 200
         assert r_post.json() == {"method": "GET", "path": "/echo"}
 
-        with pytest.raises(OutboundRedirectError):
+        with pytest.raises(ClientRedirectError):
             await follow.aget("/redirect-loop")
 
 
@@ -269,7 +269,7 @@ async def test_client_module_fake_routes_asgi_and_sync_handler() -> None:
 
     downstream_app = Hinoki(include=[downstream])
 
-    fake_mod = ClientModule.fake(
+    fake_mod = ClientsModule.fake(
         routes={
             ("GET", "/static"): FakeReply(json={"hello": "world"}),
             ("POST", "/echo"): lambda call: FakeReply(
@@ -280,7 +280,7 @@ async def test_client_module_fake_routes_asgi_and_sync_handler() -> None:
     )
 
     @http.post("/proxy-sync")
-    def proxy_sync(client: Client) -> dict[str, Any]:
+    def proxy_sync(client: HTTPClient) -> dict[str, Any]:
         a = client.get("/static").json()
         b = client.post(
             "/echo?token=secret",
@@ -311,13 +311,13 @@ async def test_fake_enforces_response_cap_and_request_retry_override() -> None:
         calls += 1
         return FakeReply(status=503 if calls == 1 else 200, body=b"ok")
 
-    module = ClientModule.fake(
+    module = ClientsModule.fake(
         routes={
             ("POST", "/flaky"): flaky,
             ("GET", "/oversized"): FakeReply(body=b"too large"),
         }
     )
-    with pytest.raises(OutboundTooLargeError):
+    with pytest.raises(ClientResponseTooLargeError):
         await module.client.aget("/oversized", max_response_bytes=1)
 
     response = await module.client.apost(
