@@ -100,7 +100,7 @@ def test_nan_is_refused_and_reported_as_a_decode_difference() -> None:
 def test_duplicate_keys_are_detected() -> None:
     document = parse_json(b'{"a": 1, "a": 2, "b": {"c": 1, "c": 1}}')
     assert document.value == {"a": 2, "b": {"c": 1}}
-    assert document.duplicates == ("$", "$.b")
+    assert document.duplicates == ("$.a", "$.b.c")
     found = diff(reply(b'{"a": 1, "a": 2}'), reply(b'{"a": 2}'))
     assert aspects(found) == ["body-duplicate-keys"]
 
@@ -266,3 +266,43 @@ def test_reprs_do_not_hold_bodies_or_headers() -> None:
     assert "LEAKME" not in repr(answer)
     assert "LEAKME" not in repr(parse_json(b'{"k": "LEAKME"}'))
     assert "LEAKME" not in repr(Redactor({"LEAKME": "[env:X]"}))
+
+
+def test_different_repeated_keys_are_not_equal() -> None:
+    left = reply(b'{"items":[{"a":1,"a":2,"b":3}]}')
+    right = reply(b'{"items":[{"a":2,"b":3,"b":3}]}')
+    assert diff(left, right) == [
+        Difference("body-duplicate-keys", "$", "$.items[0].a", "$.items[0].b")
+    ]
+
+
+def test_unordered_elements_compare_without_property_fields() -> None:
+    rules = BodyRules(unordered=("$.items",), properties=(("$.items[*].id", "uuid"),))
+    left = reply(
+        b'{"items":[{"id":"12345678-1000-4000-8000-000000000001","n":1},{"id":"12345678-1000-4000-8000-000000000002","n":2}]}'
+    )
+    right = reply(
+        b'{"items":[{"id":"12345678-2000-4000-8000-000000000001","n":2},{"id":"12345678-2000-4000-8000-000000000002","n":1}]}'
+    )
+    invalid = reply(right.body.replace(b"12345678", b"no-uuid", 1))
+    changed = reply(right.body.replace(b'"n":1', b'"n":2'))
+    assert diff(left, right, body=rules) == []
+    assert aspects(diff(left, invalid, body=rules)) == ["body-property"]
+    assert aspects(diff(left, changed, body=rules)) == ["body"]
+
+
+def test_malformed_set_cookie_is_masked_in_differences() -> None:
+    left = reply(b"{}", items=(*JSON, ("Set-Cookie", "unlabelled-secret; HttpOnly")))
+    right = reply(b"{}", items=(*JSON, ("Set-Cookie", "sid=other; HttpOnly")))
+    found = diff(left, right)
+    assert aspects(found) == ["header:set-cookie"]
+    assert "unlabelled-secret" not in repr(found)
+    assert "[redacted sha256:" in found[0].ref
+
+
+def test_integer_header_property_allows_one_minus_sign() -> None:
+    rule = HeaderRules(properties={"x-count": "int"})
+    valid = reply(b"{}", items=(*JSON, ("x-count", "-5")))
+    invalid = reply(b"{}", items=(*JSON, ("x-count", "---5")))
+    assert diff(valid, valid, headers=rule) == []
+    assert aspects(diff(valid, invalid, headers=rule)) == ["header-property:x-count"]

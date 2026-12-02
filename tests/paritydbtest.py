@@ -233,5 +233,46 @@ async def test_postgres_time_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(dbrows, "TIMEOUT_SECONDS", 0.5)
     started = time.monotonic()
     with pytest.raises(DbError):
-        await afetch_rows(POSTGRES, guard("select pg_sleep(10)"), [])
+        await afetch_rows(POSTGRES, CheckedSql("select pg_sleep(10)", 0), [])
     assert time.monotonic() - started < 5
+
+
+@pytest.mark.parametrize(
+    "function",
+    [
+        "set_config",
+        "pg_sleep",
+        "pg_advisory_lock",
+        "pg_advisory_lock_shared",
+        "pg_try_advisory_lock",
+        "pg_try_advisory_lock_shared",
+        "pg_advisory_xact_lock",
+        "lo_export",
+        "lo_import",
+        "loread",
+        "lowrite",
+    ],
+)
+def test_guard_refuses_known_side_effect_functions_even_when_quoted(
+    function: str,
+) -> None:
+    for name in (function.upper(), f'pg_catalog."{function}"'):
+        with pytest.raises(SqlRefused, match=rf"function {function}"):
+            guard(f"select {name}(1)")
+    assert guard(f"select '{function}(1)'").placeholders == 0
+
+
+@needs_postgres
+async def test_postgres_caps_rows_before_evaluating_an_extra_row() -> None:
+    assert POSTGRES is not None
+    limit = dbrows.MAX_ROWS
+    query = (
+        "select case when i > $1 then 1 / (i-i) else i end as n "
+        "from generate_series(1, $2) as s(i)"
+    )
+    checked = guard(query, 2)
+    rows = await afetch_rows(POSTGRES, checked, [limit, limit])
+    assert len(rows) == limit
+    assert rows[-1] == {"n": limit}
+    with pytest.raises(RowCapError, match=f"more than {limit} rows"):
+        await afetch_rows(POSTGRES, checked, [limit + 1, limit + 2])

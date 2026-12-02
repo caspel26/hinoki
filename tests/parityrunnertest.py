@@ -768,3 +768,41 @@ headers = { authorization = { env = "PARITY_TRICKY", prefix = "Bearer " } }
     for form in forms:
         assert form not in outputs, form
     assert len(document["cases"][0]["differences"]) >= 2
+
+
+def test_parity_refuses_override_headers_before_sending_requests(
+    servers: Servers, tmp_path: Path
+) -> None:
+    ref, cand = servers(same_routes(), same_routes())
+    text = '[defaults]\nheaders = { "X-HTTP-Method-Override" = "DELETE" }\n' + GETS
+    code, _, _ = run(
+        tmp_path, catalogue_file(tmp_path, text), ref, cand, "--concurrency", "2"
+    )
+    assert code == 2
+    assert ref.seen == cand.seen == []
+
+
+def test_encoded_dsn_password_and_its_decoded_form_are_masked_in_reports(
+    servers: Servers,
+    tmp_path: Path,
+) -> None:
+    password = "Synthetic:/Password"  # noqa: S105 - synthetic fixture
+    encoded = quote(password, safe="")
+    lower_escapes = "Synthetic%3a%2fPassword"
+    route: Routes = {("GET", "/one"): ok({"echo": [password, encoded, lower_escapes]})}
+    ref, cand = servers(route, {("GET", "/one"): ok({"echo": ["a", "b", "c"]})})
+    url = f"postgres://parity:{encoded}@127.0.0.1:1/unused"
+    code, document, matrix = run(
+        tmp_path,
+        catalogue_file(tmp_path, GETS),
+        ref,
+        cand,
+        "--ref-db",
+        url,
+        "--cand-db",
+        url,
+    )
+    assert code == 1
+    text = matrix + json.dumps(document)
+    assert "[password]" in text
+    assert all(value not in text for value in (password, encoded, lower_escapes))

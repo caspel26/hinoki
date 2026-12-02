@@ -192,3 +192,17 @@ def test_skip_and_display_path() -> None:
     case = catalogue.cases[0]
     assert case.skip == "needs a value for id"
     assert repr(EnvRef("A", "Bearer ")) == "EnvRef('A')"
+
+
+@pytest.mark.parametrize(
+    "header", ["X-HTTP-Method-Override", "x-hTtP-mEtHoD", "X-Method-Override"]
+)
+def test_method_override_headers_are_rejected_in_defaults_and_cases(
+    header: str,
+) -> None:
+    for catalogue in (
+        minimal(headers={header: "DELETE"}),
+        {**minimal(), "defaults": {"headers": {header: {"env": "METHOD"}}}},
+    ):
+        with pytest.raises(CatalogueError, match="method override header"):
+            Catalogue.parse(catalogue)
