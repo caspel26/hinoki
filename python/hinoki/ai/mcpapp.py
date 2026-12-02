@@ -291,8 +291,13 @@ def refuse(request: Request, origins: frozenset[str]) -> Response | None:
     return None
 
 
-def json_reply(payload: dict[str, Any]) -> Response:
-    return Response(200, encode_json(payload), content_type="application/json")
+def json_reply(payload: dict[str, Any], app: Hinoki, request: Request) -> Response:
+    renderer = app.wire_renderer
+    if renderer is None:
+        return Response(200, encode_json(payload), content_type="application/json")
+    return Response(
+        200, renderer.render(payload, request), content_type=renderer.content_type
+    )
 
 
 def initialize(params: dict[str, Any], app: Hinoki) -> dict[str, Any]:
@@ -406,7 +411,9 @@ def expose_as_mcp(
         if refused is not None:
             return refused
         answer = await respond(request, tool_table, app)
-        return Response(202) if answer is None else json_reply(answer)
+        if answer is None:
+            return Response(202)
+        return json_reply(answer, app, request)
 
     setattr(mcp_endpoint, MARKER, True)
     return [mcp_endpoint]
