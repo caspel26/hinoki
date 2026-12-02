@@ -25,8 +25,7 @@ Implement the outbound HTTP/1.1 client in a dedicated pure-Rust workspace crate
    streaming `max_response_bytes` limit (`16 MiB` default), and full-jitter
    exponential backoff retries limited to idempotent methods by default.
 3. **Security defaults**: `follow_redirects=False` by default; cross-origin
-   redirects strip `Authorization`, `Proxy-Authorization`, `Cookie`, and
-   `Set-Cookie`;
+   redirects strip every header the module treats as sensitive;
    URLs with embedded userinfo are rejected; query strings and sensitive headers
    are redacted in errors and logs.
 4. **Instances, optionally typed**: a client is a plain instance and

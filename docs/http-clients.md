@@ -175,8 +175,8 @@ handlers.
 - **Bounded replies**: `max_response_bytes` (default `16 MiB`) aborts oversized
   responses with `ClientResponseTooLargeError` before buffering them into memory.
 - **Opt-in redirects**: `follow_redirects` is `False` by default. When enabled,
-  at most `max_redirects` (default `5`) hops are followed; `Authorization`,
-  `Proxy-Authorization`, and `Cookie` headers are stripped on cross-origin
+  at most `max_redirects` (default `5`) hops are followed; `Authorization` and
+  every other sensitive header listed below are stripped on cross-origin
   redirects; `301`/`302`/`303` convert non-`GET`/`HEAD` requests to `GET`.
 - **Bounded retries**: `Retry(attempts=1, on_status=(502, 503, 504),
   methods=("GET", "HEAD", "OPTIONS", "PUT", "DELETE"))` uses full-jitter
@@ -188,9 +188,20 @@ handlers.
 
 A request's total deadline includes waiting for a pool slot, opening the TCP/TLS
 connection, retry delays, redirects, and reading the response body. TCP setup
-and TLS negotiation share the configured connect timeout. Cross-origin
-redirects also remove `Set-Cookie` alongside the other known sensitive request
-headers.
+and TLS negotiation share the configured connect timeout. A redirect to another
+origin drops every header in the sensitive list above, whether it was set on the
+client or on the call; credentials under other header names are not recognised.
+A redirect whose `Location` cannot be used raises `ClientProtocolError`.
+
+## URLs
+
+A request URL is absolute, or is resolved against `base_url`. A path starting
+with `/` replaces the whole path of `base_url`; any other relative path replaces
+its last segment. To keep a prefix, end `base_url` with `/` and use relative
+paths: with `base_url="https://billing.example.com/v2/"`, `aget("invoices")`
+requests `/v2/invoices` and `aget("/health")` requests `/health`. URLs carrying
+userinfo are refused, in `base_url` when the client is built. Fake clients
+resolve URLs and validate headers exactly as real ones do.
 
 ## Host override and repeated response headers
 
