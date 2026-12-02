@@ -1,4 +1,4 @@
-# ADR 0010: Pure-Rust Outbound HTTP Client
+# ADR 0010: Pure-Rust HTTP Client
 
 ## Status
 
@@ -16,7 +16,7 @@ invites production outages and credential leaks.
 ## Decision
 
 Implement the outbound HTTP/1.1 client in a dedicated pure-Rust workspace crate
-(`crates/outbound`, exposed via `crates/bindings` and `python/hinoki/outbound.py`):
+(`crates/outbound`, exposed via `crates/bindings` and `python/hinoki/http/clients.py`):
 
 1. **Transport**: `hyper` (`client` + `http1`) over `tokio` TCP and
    `tokio-rustls` + `webpki-roots` for HTTPS.
@@ -25,12 +25,18 @@ Implement the outbound HTTP/1.1 client in a dedicated pure-Rust workspace crate
    streaming `max_response_bytes` limit (`16 MiB` default), and full-jitter
    exponential backoff retries limited to idempotent methods by default.
 3. **Security defaults**: `follow_redirects=False` by default; cross-origin
-   redirects strip `Authorization`, `Proxy-Authorization`, `Cookie`, and
-   `Set-Cookie`;
+   redirects strip every header the module treats as sensitive;
    URLs with embedded userinfo are rejected; query strings and sensitive headers
    are redacted in errors and logs.
-4. **Testing & sync twins**: `ClientModule.fake(routes=..., app=...)` supports
-   static/dynamic stubs and in-memory ASGI app dispatch, and `Client` exposes
+4. **Instances, optionally typed**: a client is a plain instance and
+   `ClientsModule` owns the shutdown of any number of them. A subclass is only
+   needed for injection by type, without names or a registry. A client may name
+   the exception its failed calls raise; single statuses are mapped per call.
+5. **TLS per client**: each client owns its rustls configuration and pool, so a
+   client certificate, extra CA roots or disabled verification never leak into
+   another client. PEM text is parsed in memory.
+6. **Testing & sync twins**: `HTTPClient.fake(routes=..., app=...)` supports
+   static/dynamic stubs and in-memory ASGI app dispatch, and `HTTPClient` exposes
    `a`-prefixed async methods alongside unprefixed blocking twins.
 
 ## Consequences

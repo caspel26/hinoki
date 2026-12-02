@@ -262,7 +262,7 @@ class Pipeline:
         settings = app.settings if isinstance(app.settings, AppSettings) else None
         self.security = settings.security if settings else SecuritySettings()
         self.cookie_format = (
-            settings.wire.cookie_format if settings else CookieFormat.STANDARD
+            settings.response.cookie_format if settings else CookieFormat.STANDARD
         )
         self.trusted_proxies = tuple(
             ipaddress.ip_network(value, strict=False)

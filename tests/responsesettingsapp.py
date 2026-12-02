@@ -1,5 +1,5 @@
 """One small application that answers the same JSON shapes on every encode path,
-built with any ``WireSettings``: the subject of ``wiresettingstest``."""
+built with any ``ResponseSettings``: the subject of ``responsesettingstest``."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from hinoki.pagination import (
     PageParams,
 )
 from hinoki.routing import Includable
-from hinoki.settings import AppSettings, WireSettings
+from hinoki.settings import AppSettings, ResponseSettings
 
 MICRO = datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC)
 PLUS_TWO = datetime(2026, 1, 2, 5, 4, 5, 678901, tzinfo=timezone(timedelta(hours=2)))
@@ -153,7 +153,7 @@ async def nothing() -> None:
 
 
 def build_app(
-    wire: WireSettings | None = None,
+    wire: ResponseSettings | None = None,
     db_url: str = "",
     *,
     host: str = "localhost",
@@ -162,7 +162,7 @@ def build_app(
     class Settings(AppSettings):
         allowed_hosts: tuple[str, ...] = (host,)
 
-    settings = Settings() if wire is None else Settings(wire=wire)
+    settings = Settings() if wire is None else Settings(response=wire)
     include: list[Includable] = [
         stamps,
         plain,
