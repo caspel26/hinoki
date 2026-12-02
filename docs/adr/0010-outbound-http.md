@@ -29,7 +29,14 @@ Implement the outbound HTTP/1.1 client in a dedicated pure-Rust workspace crate
    `Set-Cookie`;
    URLs with embedded userinfo are rejected; query strings and sensitive headers
    are redacted in errors and logs.
-4. **Testing & sync twins**: `ClientsModule.fake(routes=..., app=...)` supports
+4. **One class per service**: applications subclass `HTTPClient` and
+   `ClientsModule` provides each instance under its class, so several clients are
+   injected by type without names or a registry. A class may name the exception
+   its failed calls raise; single statuses are mapped per call.
+5. **TLS per client**: each client owns its rustls configuration and pool, so a
+   client certificate, extra CA roots or disabled verification never leak into
+   another client. PEM text is parsed in memory.
+6. **Testing & sync twins**: `HTTPClient.fake(routes=..., app=...)` supports
    static/dynamic stubs and in-memory ASGI app dispatch, and `HTTPClient` exposes
    `a`-prefixed async methods alongside unprefixed blocking twins.
 

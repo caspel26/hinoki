@@ -54,7 +54,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 
 - [Application modules](modules.md): resources that live as long as a worker, such as a database pool.
 - [Cache values](cache.md): bounded Rust memory cache, Rust RESP2 Redis client, typed records, or a shared database backend with explicit TTL and failure behavior.
-- [HTTP clients](http-clients.md): pure-Rust HTTP/1.1 client with bounded pooling, timeouts, retries, secret redaction, and `ClientsModule.fake(...)`.
+- [HTTP clients](http-clients.md): several typed HTTP/1.1 clients in Rust with bounded pooling, timeouts, retries, mutual TLS, error mapping, secret redaction and fakes.
 - [Transactions](transactions.md): `atomic=True` on actions, `db.atomic` in application code.
 - [Settings](settings.md): typed, immutable settings from the environment, dotenv and TOML, with redacted secrets.
 - [Serve an application](serving.md): `hinoki dev` while you work, `hinoki serve` in production, on Kiso (the default) or Granian.

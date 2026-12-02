@@ -4,45 +4,124 @@ status: implemented
 
 # HTTP clients
 
-`hinoki.http.clients` provides a bounded, pooling HTTP/1.1 client backed by Rust
+`hinoki.http.clients` provides bounded, pooling HTTP/1.1 clients backed by Rust
 (`hinoki-outbound` using `hyper`, `tokio-rustls`, and `webpki-roots`). No
 external Python HTTP client dependency is added.
 
-## Using `ClientsModule`
+## Declaring clients
 
-Register `ClientsModule` on your `Hinoki` app so a shared `HTTPClient` is provided
-to handlers and closed cleanly at worker shutdown:
+Declare one `HTTPClient` subclass per service you call and give the instances to
+`ClientsModule`. A handler asks for the class it needs, and the module closes
+every client at worker shutdown:
 
 ```python
 from hinoki import Hinoki, Schema, http
-from hinoki.http.clients import HTTPClient, ClientsModule, Retry, Timeouts
+from hinoki.http.clients import ClientsModule, HTTPClient, Retry, Timeouts
 
 
-class Profile(Schema):
+class Billing(HTTPClient):
+    pass
+
+
+class Ledger(HTTPClient):
+    pass
+
+
+class Invoice(Schema):
     id: str
-    email: str
+    total: int
 
 
-@http.get("/users/{user_id}")
-async def fetch_profile(user_id: str, client: HTTPClient) -> Profile:
-    res = await client.aget(f"/users/{user_id}")
+@http.get("/invoices/{invoice_id}")
+async def read_invoice(invoice_id: str, billing: Billing) -> Invoice:
+    res = await billing.aget(f"/invoices/{invoice_id}")
     res.raise_for_status()
-    return res.schema(Profile)
+    return res.schema(Invoice)
 
 
 app = Hinoki(
-    include=[fetch_profile],
+    include=[read_invoice],
     modules=[
         ClientsModule(
-            HTTPClient(
-                base_url="https://api.example.com",
+            Billing(
+                base_url="https://billing.example.com",
                 timeouts=Timeouts(connect=2.0, read=10.0, total=20.0),
                 retry=Retry(attempts=3),
-            )
+            ),
+            Ledger(base_url="https://ledger.example.com"),
         )
     ],
 )
 ```
+
+An application that calls a single service can pass a plain `HTTPClient(...)` and
+ask for `HTTPClient`. `ClientsModule` takes at most one instance of each class.
+A service function outside a handler takes the client as an argument; a client
+also works on its own, as an `async with` block.
+
+## Errors
+
+A client returns every reply it receives; failures to get one raise a subclass of
+`HTTPClientError` (`ClientConnectError`, `ClientTimeoutError`, `ClientTLSError`,
+`ClientProtocolError`, `ClientRedirectError`, `ClientResponseTooLargeError`).
+Give a client class an `error=` to turn both kinds of failure into one
+application exception, and map single statuses per call:
+
+```python
+class BillingUnavailable(Exception):
+    pass
+
+
+class InvoiceMissing(Exception):
+    pass
+
+
+class Billing(HTTPClient, error=BillingUnavailable):
+    pass
+
+
+async def total(billing: Billing, invoice_id: str) -> int:
+    res = await billing.aget(f"/invoices/{invoice_id}", errors={404: InvoiceMissing})
+    return res.schema(Invoice).total
+```
+
+- With `error=`, a call that gets no reply, or a status of `400` and above,
+  raises `BillingUnavailable()`. Subclasses inherit it.
+- `errors={status: ExceptionClass}` wins over the class error, works without one
+  and may name any status. `errors={404: None}` returns that reply.
+- The exceptions are built without arguments. The cause is chained: an
+  `HTTPClientError`, or a `ClientStatusError` carrying the status.
+- Each mapped failure is logged on the `hinoki.http.clients` logger, as a warning
+  below `500` and an error otherwise, with the class, method and redacted URL.
+  Bodies and headers are never logged.
+
+## TLS
+
+By default a client verifies servers against the public `webpki-roots` bundle and
+presents no certificate. `TLS` changes that for one client:
+
+```python
+from hinoki.fields import Secret
+from hinoki.http.clients import TLS, HTTPClient
+
+
+def ledger(url: str, cert: str, key: Secret, private_ca: str) -> HTTPClient:
+    return HTTPClient(base_url=url, tls=TLS(cert=cert, key=key, ca=private_ca))
+```
+
+- `cert` and `key` are PEM text (the certificate may carry its chain), given
+  together, for servers that require mutual TLS. Encrypted keys are not
+  supported. `key` accepts a `Secret` (`from hinoki.fields import Secret`) and
+  never appears in `repr` or error messages. Nothing is written to disk.
+- `ca` is a PEM bundle added to the public roots.
+- `verify=False` accepts any server certificate and logs a warning when the
+  client is built: anyone on the network path can then impersonate the service.
+- Unreadable material, or a key that does not match its certificate, raises
+  `ValueError` when the client is built.
+- Each client keeps its own TLS configuration and connection pool. Its
+  certificate is offered to every server it connects to that asks for one,
+  including absolute URLs and followed redirects: use a client with a
+  certificate only for the service that expects it.
 
 Following Hinoki's `a`-prefix convention, awaitable methods (`aget`, `apost`,
 `aput`, `apatch`, `adelete`, `arequest`, `aclose`) have unprefixed blocking
@@ -88,22 +167,27 @@ res = await client.aget("https://api.example.com/login", host="tenant.example.te
 cookies = [value for name, value in res.header_items if name == "set-cookie"]
 ```
 
-`ClientsModule.fake(...)` accepts the same `host=` (recorded as a `host` header and passed to an in-memory app) and `FakeReply(header_items=(("set-cookie", "a=1"), ("set-cookie", "b=2")))` for repeated headers.
+A fake client accepts the same `host=` (recorded as a `host` header and passed to an in-memory app) and `FakeReply(header_items=(("set-cookie", "a=1"), ("set-cookie", "b=2")))` for repeated headers.
 
-## Testing with `ClientsModule.fake`
+## Testing with fake clients
 
-Use `ClientsModule.fake(...)` to stub external services or dispatch against an
-in-memory `Hinoki` ASGI app without opening sockets:
+`HTTPClient.fake(...)`, called on your client class, returns a client that opens
+no socket: it answers from registered routes or an in-memory `Hinoki` app. Give it
+to `ClientsModule` in place of the real one:
 
 ```python
-fake = ClientsModule.fake(
-    routes={("GET", "/users/1"): FakeReply(json={"id": "1", "email": "a@b.test"})}
+from hinoki.http.clients import ClientsModule, FakeReply
+
+billing = Billing.fake(
+    {("GET", "/invoices/1"): FakeReply(json={"id": "1", "total": 40})}
 )
+module = ClientsModule(billing)
 ```
 
-Inspect `fake.calls` (`list[RecordedCall]`) to assert requests;
-sensitive headers and query strings are redacted in recorded calls.
-Fake responses enforce `max_response_bytes` and retry status/method settings.
-The fake dispatches directly to a registered route or in-memory ASGI app, so it
-does not model sockets, pool contention, connection/read timeouts, redirects, or
-network retry delays; use a loopback server for those transport behaviors.
+Inspect `billing.calls` (`list[RecordedCall]`) to assert requests, and clear them
+with `billing.reset()`; sensitive headers and query strings are redacted in
+recorded calls. Fake replies enforce `max_response_bytes`, retry status and
+method settings, and error mapping. The fake dispatches directly to a registered
+route or in-memory app, so it does not model sockets, TLS, pool contention,
+connection or read timeouts, redirects, or network retry delays; use a loopback
+server for those transport behaviors.
