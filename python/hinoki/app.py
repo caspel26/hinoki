@@ -261,6 +261,8 @@ class Hinoki:
         self._initialize_registries(commands, on_startup, on_shutdown)
         self.errors.set_formatter(error_formatter)
         self.errors.set_wire(self.wire_renderer)
+        if built_in is not None:
+            self.errors.set_cookie_format(built_in.wire.cookie_format)
         self.errors.set_contract(error_contract)
         self._events = EventBus(events, built_in.events if built_in else None)
         # The declared form: ``Hinoki(include=[...], modules=[...])``.
