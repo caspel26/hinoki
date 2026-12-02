@@ -262,6 +262,27 @@ def test_guard_refuses_known_side_effect_functions_even_when_quoted(
     assert guard(f"select '{function}(1)'").placeholders == 0
 
 
+@pytest.mark.parametrize(
+    "sql",
+    [
+        """select U&"set!005Fconfig" UESCAPE '!' ('statement_timeout', '0', true)""",
+        """select u&"pg!005Fsleep" uescape '!' (1)""",
+    ],
+)
+def test_guard_refuses_unicode_escaped_identifiers(sql: str) -> None:
+    with pytest.raises(SqlRefused, match="Unicode-escaped"):
+        guard(sql)
+
+
+@pytest.mark.parametrize(
+    "function",
+    ["query_to_xml", "query_to_xmlschema", "query_to_xml_and_xmlschema", "ts_stat"],
+)
+def test_guard_refuses_functions_that_run_sql_given_as_text(function: str) -> None:
+    with pytest.raises(SqlRefused, match=rf"function {function}"):
+        guard(f"select {function}('select 1')")
+
+
 @needs_postgres
 async def test_postgres_caps_rows_before_evaluating_an_extra_row() -> None:
     assert POSTGRES is not None
