@@ -77,6 +77,19 @@ and TLS negotiation share the configured connect timeout. Cross-origin
 redirects also remove `Set-Cookie` alongside the other known sensitive request
 headers.
 
+## Host override and repeated response headers
+
+`Client.arequest(..., host="tenant.example.test")` (and the `aget`, `apost`, ... twins) writes that value as the `Host` header while the connection, the TLS server name and the pool key still use the URL. The value must be `name[:port]`, an IPv4 address or a bracketed IPv6 address with an optional port; a CR, LF, NUL, space, `@` or `/` raises `ValueError` before any connection is made. A `host` entry in `headers=` is still ignored, and the override is dropped if a followed redirect leaves the origin.
+
+`OutboundResponse.headers` keeps the last value of a repeated header. `OutboundResponse.header_items` lists every header in wire order with repeats kept, so several `Set-Cookie` headers are all there:
+
+```python
+res = await client.aget("https://api.example.com/login", host="tenant.example.test")
+cookies = [value for name, value in res.header_items if name == "set-cookie"]
+```
+
+`ClientModule.fake(...)` accepts the same `host=` (recorded as a `host` header and passed to an in-memory app) and `FakeReply(header_items=(("set-cookie", "a=1"), ("set-cookie", "b=2")))` for repeated headers.
+
 ## Testing with `ClientModule.fake`
 
 Use `ClientModule.fake(...)` to stub external services or dispatch against an
