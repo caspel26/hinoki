@@ -162,6 +162,10 @@ Cluster, Sentinel and pub/sub are not supported. A Redis outage raises
 `CacheUnavailable` after the timeout. Call `await cache.aclose()` to close the
 pool yourself; `CacheModule` does it at shutdown.
 
+Use a positive `pool_size` within the native pool limit and a finite, positive
+`timeout` that the native clock can represent. For example,
+`RedisCache("redis://cache.internal", pool_size=0)` raises `ValueError`.
+
 ## Typed records (`HashRecord` and `ValueRecord`)
 
 `HashRecord` is a `Schema` subclass with `namespace` and `ttl` class attributes
