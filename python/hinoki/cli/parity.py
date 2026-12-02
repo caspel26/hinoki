@@ -139,7 +139,7 @@ def build_runner(args: argparse.Namespace) -> Runner:
     )
 
 
-async def execute(runner: Runner) -> Report:
+async def aexecute(runner: Runner) -> Report:
     async with runner:
         return await runner.arun_all()
 
@@ -157,7 +157,7 @@ def write_outputs(args: argparse.Namespace, report: Report) -> None:
 def run_catalogue(args: argparse.Namespace) -> int:
     runner = build_runner(args)
     try:
-        report = asyncio.run(execute(runner))
+        report = asyncio.run(aexecute(runner))
     except KeyboardInterrupt:
         report = dataclasses.replace(runner.partial_report(), interrupted=True)
     write_outputs(args, report)

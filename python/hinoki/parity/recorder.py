@@ -55,7 +55,7 @@ def _call(raw: Any) -> Call:
         raise RecorderError("a recorded call lacks method, url or headers") from error
 
 
-async def read_calls(client: Client, url: str, timeout: float) -> list[Call]:
+async def aread_calls(client: Client, url: str, timeout: float) -> list[Call]:
     """All calls the recorder holds now."""
     response = await client.arequest(
         "GET",

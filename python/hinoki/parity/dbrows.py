@@ -249,7 +249,7 @@ def _mysql_limit(dialect: str) -> str:
     return f"SET SESSION max_execution_time = {int(TIMEOUT_SECONDS * 1000)}"
 
 
-async def fetch_rows(
+async def afetch_rows(
     dsn: str, checked: CheckedSql, params: Sequence[Any]
 ) -> list[dict[str, Any]]:
     """The query's rows from a read-only transaction; ``DbError`` otherwise.

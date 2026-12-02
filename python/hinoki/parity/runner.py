@@ -287,7 +287,7 @@ class Runner:
     async def _calls(self, index: int) -> list[recorder.Call] | None:
         if self.recorders is None or self._clients is None:
             return None
-        return await recorder.read_calls(
+        return await recorder.aread_calls(
             self._clients[index], self.recorders[index], self.catalogue.default_timeout
         )
 
@@ -306,7 +306,7 @@ class Runner:
             for p in check.params
         ]
         try:
-            return await dbrows.fetch_rows(dsn, checked, params)
+            return await dbrows.afetch_rows(dsn, checked, params)
         except dbrows.DbError as error:
             raise dbrows.DbError(f"database: {error}") from None
 
