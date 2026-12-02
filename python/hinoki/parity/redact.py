@@ -8,8 +8,10 @@ goes through it before it leaves the process.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Iterable, Mapping
+from urllib.parse import quote, quote_plus
 
 from hinoki.core import redact_outbound_header
 
@@ -32,6 +34,20 @@ SHORT_HASH = 8
 URLISH_HEADERS = frozenset({"location", "link", "content-location", "referer"})
 
 
+def forms_of(value: str) -> set[str]:
+    """A secret as it can appear on the wire: raw, percent-encoded, form-encoded
+    and as the inside of a JSON string, so an echoed copy is masked too."""
+    if not value:
+        return set()
+    return {
+        value,
+        quote(value, safe=""),
+        quote_plus(value),
+        json.dumps(value)[1:-1],
+        json.dumps(value, ensure_ascii=False)[1:-1],
+    } - {""}
+
+
 def short_hash(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8", "replace")).hexdigest()[:SHORT_HASH]
 
@@ -46,8 +62,12 @@ class Redactor:
         headers: Iterable[str] = (),
         queries: Iterable[str] = (),
     ) -> None:
-        pairs = [(v, label) for v, label in (replacements or {}).items() if v]
-        self._pairs = sorted(pairs, key=lambda pair: -len(pair[0]))
+        pairs = {
+            form: label
+            for value, label in (replacements or {}).items()
+            for form in forms_of(value)
+        }
+        self._pairs = sorted(pairs.items(), key=lambda pair: -len(pair[0]))
         self._headers = frozenset(h.lower() for h in headers)
         keys = DEFAULT_QUERY_KEYS | {q.lower() for q in queries}
         self._query_keys = keys
