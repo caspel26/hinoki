@@ -501,7 +501,7 @@
           <h1 id="define-models">Define models<a class="headerlink" href="#define-models" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:39:28 UTC">December 1, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:31:18 UTC">December 1, 2026</span></span>
             <span>11 min read</span>
           </p>
           
@@ -579,7 +579,7 @@ never changes the database: create the tables with
 </tr>
 </tbody>
 </table>
-<p><code>on_delete</code> is a database-level constraint rule emitted in migrations (<code>CASCADE</code>, <code>SET NULL</code>, <code>RESTRICT</code>, <code>NO ACTION</code>). Hinoki's ORM issues a single-table <code>DELETE</code> and does not perform Python-side cascades. When running against an existing database whose foreign keys are <code>NO ACTION DEFERRABLE INITIALLY DEFERRED</code> (such as a Django-created PostgreSQL schema), delete or update child rows explicitly inside <code>db.atomic()</code> (or migrate the database constraints to <code>ON DELETE ...</code>) and register <code>@app.error_handler(ForeignKeyViolation)</code> if you want <code>23503</code> mapped to <code>409</code>.</p>
+<p><code>on_delete</code> is a database-level constraint rule emitted in migrations (<code>CASCADE</code>, <code>SET NULL</code>, <code>RESTRICT</code>, <code>NO ACTION</code>). By default Hinoki's ORM issues a single-table <code>DELETE</code> and leaves the rule to the database. When running against an existing database whose foreign keys are <code>NO ACTION DEFERRABLE INITIALLY DEFERRED</code> (such as a Django-created PostgreSQL schema), opt in to <a href="../relations/#python-side-on_delete-for-adopted-schemas">Python-side <code>on_delete</code></a> with <code>enforce="python"</code>, delete or update child rows explicitly inside <code>db.atomic()</code>, or migrate the database constraints to <code>ON DELETE ...</code>; register <code>@app.error_handler(ForeignKeyViolation)</code> if you want <code>23503</code> mapped to <code>409</code>.</p>
 <p><code>field()</code> takes <code>unique</code>, <code>index</code>, <code>max_length</code>, <code>default</code>, <code>default_factory</code>,
 <code>constraints</code> and <code>validators</code>. The annotation gives the type and nullability.</p>
 <ul>
@@ -981,7 +981,7 @@ partial unique index for live rows needs a custom SQL migration.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:39:28 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:31:18 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/models.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
