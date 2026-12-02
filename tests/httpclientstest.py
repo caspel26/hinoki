@@ -368,3 +368,87 @@ async def test_a_real_client_records_nothing() -> None:
     async with Billing(base_url="http://127.0.0.1:9") as client:
         client.reset()
         assert client.calls == []
+
+
+class BillingUnavailable(Exception):
+    pass
+
+
+class InvoiceMissing(Exception):
+    pass
+
+
+class Invoices(HTTPClient, error=BillingUnavailable):
+    pass
+
+
+class _Regional(Invoices):
+    pass
+
+
+def _invoices(**routes: int) -> Invoices:
+    return Invoices.fake(
+        {("GET", f"/{name}"): FakeReply(status=code) for name, code in routes.items()}
+    )
+
+
+@pytest.mark.parametrize(("code", "level"), [(403, "WARNING"), (503, "ERROR")])
+async def test_a_failed_status_raises_the_class_error_and_is_logged(
+    code: int, level: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = _invoices(x=code)
+    with pytest.raises(BillingUnavailable) as raised:
+        await client.aget("/x", params={"token": "hidden-value"})
+    cause = raised.value.__cause__
+    assert isinstance(cause, ClientStatusError)
+    assert cause.status == code
+    [record] = [r for r in caplog.records if r.name == "hinoki.http.clients"]
+    assert record.levelname == level
+    assert f"Invoices: GET https://fake.local/x failed: status {code}" in (
+        record.getMessage()
+    )
+    assert "hidden-value" not in caplog.text
+
+
+async def test_single_statuses_can_be_mapped_or_returned() -> None:
+    client = _invoices(gone=404, ok=200, moved=302)
+    with pytest.raises(InvoiceMissing):
+        await client.aget("/gone", errors={404: InvoiceMissing})
+    assert (await client.aget("/gone", errors={404: None})).status == 404
+    assert (await client.aget("/ok")).status == 200
+    assert (await client.aget("/moved")).status == 302
+    with pytest.raises(InvoiceMissing):
+        await client.aget("/ok", errors={200: InvoiceMissing})
+
+
+async def test_without_a_class_error_replies_are_returned_unless_mapped() -> None:
+    client = HTTPClient.fake({("GET", "/x"): FakeReply(status=500)})
+    assert (await client.aget("/x")).status == 500
+    with pytest.raises(InvoiceMissing):
+        await client.aget("/x", errors={500: InvoiceMissing})
+    with pytest.raises(ClientConnectError):
+        await client.aget("/unknown")
+
+
+async def test_a_call_without_reply_raises_the_class_error_in_subclasses_too(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = _Regional.fake()
+    with pytest.raises(BillingUnavailable) as raised:
+        await client.aget("/unknown?token=hidden-value")
+    assert isinstance(raised.value.__cause__, ClientConnectError)
+    assert "hidden-value" not in caplog.text
+
+
+async def test_the_class_error_applies_to_blocking_calls() -> None:
+    @http.get("/read")
+    def read(invoices: Invoices) -> str:
+        try:
+            invoices.get("/x")
+        except BillingUnavailable:
+            return "mapped"
+        return "passed through"
+
+    app = Hinoki(include=[read], modules=[ClientsModule(_invoices(x=500))])
+    async with ASGIClient(app) as asgi:
+        assert (await asgi.get("/read")).body == "mapped"
