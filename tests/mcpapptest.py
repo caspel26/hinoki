@@ -12,6 +12,7 @@ from hinoki.errors import Conflict
 from hinoki.http import Request, Response
 from hinoki.orm import Model, field
 from hinoki.rules import qualified
+from hinoki.settings import AppSettings, WireSettings
 from hinoki.testing import ASGIClient
 from tests.providers import TokenAuth
 
@@ -406,3 +407,21 @@ async def test_declared_errors_appear_in_the_tool_description() -> None:
     async with ASGIClient(app) as client:
         listed = (await call(client, rpc("tools/list"))).body["result"]["tools"]
         assert "May fail with: 409 gone_already" in listed[0]["description"]
+
+
+async def test_mcp_envelope_uses_configured_wire_json() -> None:
+    app = Hinoki(
+        settings=AppSettings(
+            wire=WireSettings(json_separators="spaced", ensure_ascii=True)
+        )
+    )
+    app.include(read_note)
+    app.include(*expose_as_mcp(app, tools=["*.read_note"], access=reader))
+    async with ASGIClient(app) as client:
+        reply = await call(client, rpc("initialize"))
+        note = await call(
+            client, {"jsonrpc": "2.0", "method": "notifications/initialized"}
+        )
+    assert reply.status == 200
+    assert b'"jsonrpc": "2.0"' in reply.raw
+    assert note.status == 202 and note.raw == b""
