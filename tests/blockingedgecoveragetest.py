@@ -47,8 +47,8 @@ async def test_missing_context_names_the_blocking_twin() -> None:
     with use_cache(MemoryCache()), pytest.raises(RuntimeError) as refused:
         await asyncio.to_thread(record.get, "k")
     assert str(refused.value) == (
-        "`ValueRecord.get` needs a Hinoki sync context (a sync handler, hook "
-        "or command); in async code await `ValueRecord.aget`"
+        "`ValueRecord.get` needs a Hinoki sync context (a sync handler, hook, "
+        "command or `with app.blocking():`); in async code await `ValueRecord.aget`"
     )
     with pytest.raises(RuntimeError, match=r"await `Cache\.aget` instead"):
         run_sync(namespaced.aget("k"))
