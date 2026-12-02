@@ -670,7 +670,7 @@ class NativeLane:
         if action not in self.with_data:
             return None
         source = self.source(request) if binding.body_param is not None else None
-        return build_native_body(source, binding, request, self.pipeline.proxy_policy)
+        return build_native_body(source, binding, request, self.pipeline.host_proxies)
 
     def cancel_all(self) -> None:
         """Cancel every driven handler, as shutdown cancels the request tasks."""

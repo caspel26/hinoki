@@ -767,7 +767,7 @@ class KisoWorker:
                 RustBody(request) if binding.body_param is not None else None,
                 binding,
                 request,
-                self.pipeline.proxy_policy,
+                self.pipeline.host_proxies,
             )
             if needs_request_data(binding)
             else None
