@@ -237,12 +237,21 @@ async def test_outbound_redirects_and_cross_origin_header_stripping(
         base_url=base_url,
         follow_redirects=True,
         max_redirects=2,
-        headers={"Authorization": "Bearer top-secret", "X-Trace": "keep"},
+        headers={
+            "Authorization": "Bearer top-secret",
+            "Proxy-Authorization": "Basic proxy-secret",
+            "Cookie": "session=secret",
+            "Set-Cookie": "session=secret",
+            "X-Trace": "keep",
+        },
     ) as follow:
         r_cross = await follow.aget("/redirect-cross")
         assert r_cross.status == 200
         assert r_cross.json()["origin"] == "secondary"
         assert "authorization" not in state["cross_headers"]
+        assert "proxy-authorization" not in state["cross_headers"]
+        assert "cookie" not in state["cross_headers"]
+        assert "set-cookie" not in state["cross_headers"]
         assert state["cross_headers"].get("x-trace") == "keep"
 
         r_post = await follow.apost("/redirect-302", json={"a": 1})
@@ -292,3 +301,27 @@ async def test_client_module_fake_routes_asgi_and_sync_handler() -> None:
     assert len(fake_mod.calls) == 3
     assert "secret" not in fake_mod.calls[1].url
     assert "secret-key" not in repr(fake_mod.calls[1])
+
+
+async def test_fake_enforces_response_cap_and_request_retry_override() -> None:
+    calls = 0
+
+    def flaky(_call: object) -> FakeReply:
+        nonlocal calls
+        calls += 1
+        return FakeReply(status=503 if calls == 1 else 200, body=b"ok")
+
+    module = ClientModule.fake(
+        routes={
+            ("POST", "/flaky"): flaky,
+            ("GET", "/oversized"): FakeReply(body=b"too large"),
+        }
+    )
+    with pytest.raises(OutboundTooLargeError):
+        await module.client.aget("/oversized", max_response_bytes=1)
+
+    response = await module.client.apost(
+        "/flaky", retry=Retry(attempts=2, on_status=(503,), methods=("POST",))
+    )
+    assert response.status == 200
+    assert calls == 2
