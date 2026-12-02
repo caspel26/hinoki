@@ -189,8 +189,28 @@ def origin_of(scope: Scope) -> str:
     return b", ".join(found).decode("latin-1")
 
 
+def native_detail(
+    name: str,
+    code: str,
+    message: str,
+    source: str,
+    expected: str | None,
+    got: str | None,
+) -> ErrorDetail:
+    """The problem Rust found in a path or query parameter, as Python's binding
+    builds it for the same input."""
+    return ErrorDetail(
+        name, code, message, expected=expected, got=got, loc=(source, name)
+    )
+
+
 def native_input_exception(
-    error: tuple[str, str, str | None, list[tuple[str, str, str]]],
+    error: tuple[
+        str,
+        str,
+        str | None,
+        list[tuple[str, str, str, str, str | None, str | None]],
+    ],
 ) -> Exception:
     """Map Rust's bounded native input errors to the public pipeline errors."""
     code, message, available, details = error
@@ -205,12 +225,7 @@ def native_input_exception(
     elif code == "invalid_query":
         mapped = InvalidBody(code, message)
     elif code == "validation_error":
-        mapped = ValidationError(
-            [
-                ErrorDetail(path, item_code, item_message)
-                for path, item_code, item_message in details
-            ]
-        )
+        mapped = ValidationError([native_detail(*item) for item in details])
     else:
         mapped = RuntimeError(message)
     return mapped
