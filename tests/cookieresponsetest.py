@@ -521,3 +521,21 @@ def test_django_cookie_quotes_values_like_python_morsel() -> None:
     assert only_cookie(Response().set_cookie("token", "a=b/c"), "django").startswith(
         'token="a=b/c";'
     )
+
+
+@pytest.mark.parametrize(
+    ("name", "flags"),
+    [
+        ("__SeCuRe-session", {"secure": False}),
+        ("__hOsT-session", {"path": "/private"}),
+        ("__hTtP-session", {"http_only": False}),
+        ("__hOsT-hTtP-session", {"http_only": False}),
+        ("__hOsT-hTtP-session", {"domain": "example.test"}),
+    ],
+)
+def test_protected_cookie_prefixes_are_ascii_case_insensitive(
+    name: str, flags: dict[str, Any]
+) -> None:
+    with pytest.raises(ValueError, match="cookies require"):
+        Response().set_cookie(name, "x", **flags)
+    assert only_cookie(Response().set_cookie(name, "x")).startswith(f"{name}=x;")
