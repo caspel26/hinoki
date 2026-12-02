@@ -63,14 +63,22 @@ FORBIDDEN_FUNCTIONS = frozenset(
         "get_lock",
         "release_lock",
         "release_all_locks",
+        "ts_stat",
+        "ts_rewrite",
     }
 )
-FORBIDDEN_FUNCTION_PREFIXES = ("pg_advisory_", "pg_try_advisory_", "lo_")
+FORBIDDEN_FUNCTION_PREFIXES = (
+    "pg_advisory_",
+    "pg_try_advisory_",
+    "lo_",
+    "query_to_xml",
+)
 _TOKEN = re.compile(
     r"""(?P<space>\s+)
     |(?P<string>'(?:[^']|'')*')
     |(?P<quoted>"(?:[^"]|"")*"|`[^`]*`)
     |(?P<dollar>\$(?:[^\W\d]\w*)?\$)
+    |(?P<escaped>[Uu]&")
     |(?P<param>\$[0-9]+)
     |(?P<word>[^\W\d]\w*)
     |(?P<number>[0-9][0-9._a-zA-Z]*)
@@ -126,6 +134,8 @@ def _tokens(sql: str) -> list[tuple[str, str]]:
         kind = match.lastgroup or ""
         if kind == "punct" and sql.startswith(("--", "/*"), match.start()):
             raise SqlRefused("comments are not allowed in the SQL")
+        if kind == "escaped":
+            raise SqlRefused("Unicode-escaped identifiers are not allowed in the SQL")
         position = match.end()
         text = match.group()
         if kind == "dollar":
