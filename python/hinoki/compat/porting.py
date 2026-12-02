@@ -10,9 +10,9 @@ from hinoki.http import Response
 from hinoki.schema import Coerce, SchemaConfig, SchemaExtra
 from hinoki.schema import Schema as HinokiSchema
 
-# The two texts Hinoki gives a request without a usable credential; each
-# framework writes its own for those, and the text an application chose otherwise.
-CREDENTIAL_TEXTS = frozenset({Unauthorized.message, "Invalid credentials."})
+# The text Hinoki gives a request that carries no credential; each framework
+# writes its own for it. A rejected credential keeps its text.
+NO_CREDENTIAL = Unauthorized.message
 
 
 class Schema(

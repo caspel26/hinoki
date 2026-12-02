@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from hinoki.compat.django_ninja import FilterSet
 from hinoki.compat.porting import (
-    CREDENTIAL_TEXTS,
+    NO_CREDENTIAL,
     Schema,
     bound_of,
     field_keys,
@@ -130,7 +130,7 @@ def detail_text(event: ErrorEvent) -> str:
         text = FIXED_DETAILS[event.status]
     elif unmatched or (event.status == NOT_FOUND and text == NotFound.message):
         text = "Not Found"
-    elif event.status == UNAUTHORIZED and text in CREDENTIAL_TEXTS:
+    elif event.status == UNAUTHORIZED and text == NO_CREDENTIAL:
         text = "Unauthorized"
     elif event.code == "invalid_json":
         text = "JSON is malformed"
