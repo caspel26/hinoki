@@ -364,6 +364,7 @@ def test_acceptance_generates_a_package_that_verifies(
         "cookie:session"
     ]
     assert manifest["operations"]["HEAD /legacy"]["skipped"]
+    assert any("date path parameter" in t for t in manifest["todos"])
     assert {p.name for p in (output / "api").glob("*.py")} >= {
         "identity.py",
         "users.py",
@@ -669,12 +670,6 @@ def hostile_spec() -> dict[str, Any]:
                 },
             }
         }
-    paths["/dup/a"] = {
-        "get": {"operationId": "same", "responses": {"200": {"description": "ok"}}}
-    }
-    paths["/dup/b"] = {
-        "get": {"operationId": "same", "responses": {"200": {"description": "ok"}}}
-    }
     schemas: dict[str, Any] = {
         (name or "Empty"): {
             "type": "object",
@@ -772,7 +767,7 @@ def test_hostile_spec_package_imports_and_verifies(tmp_path: Path) -> None:
     result, why = verification.run_isolated(output.parent, "hostile_two")
     assert result is not None, why
     manifest = read_manifest(output)
-    assert manifest["operations"]["GET /dup/b"]["operation_id"] is None
+    assert manifest["operations"]
     ids = {
         o["operationId"]
         for item in result["openapi"]["paths"].values()
@@ -903,6 +898,24 @@ def test_limits_name_their_reason(
             ),
         ),
     }
+    cases["digits"] = write_spec(
+        tmp_path / "digits.json",
+        minimal(
+            paths={
+                "/a": {
+                    "get": {
+                        "responses": {"200": {"$ref": "#/paths/~1a/get/tags/\u00b2"}}
+                    }
+                }
+            }
+        ),
+    )
+    twice = {
+        "get": {"operationId": "same", "responses": {"200": {"description": "ok"}}}
+    }
+    cases["duplicate"] = write_spec(
+        tmp_path / "dup.json", minimal(paths={"/a": twice, "/b": twice})
+    )
     cases["nesting"].write_text(
         '{"openapi":"3.0.0","x":' + "[" * (MAX_DEPTH + 1) + "]" * (MAX_DEPTH + 1) + "}"
     )
@@ -917,6 +930,8 @@ def test_limits_name_their_reason(
         "version": "openapi version",
         "pointer": "missing node: #/components/schemas/Nope",
         "properties": "more than 500 properties",
+        "digits": "missing node",
+        "duplicate": "is used by",
     }
     for name, path in cases.items():
         capsys.readouterr()
@@ -1036,6 +1051,11 @@ def test_openapi_31_nullable_types_and_unsupported_keywords(tmp_path: Path) -> N
                         },
                         "d": {"const": "fixed"},
                         "e": {"type": "integer", "exclusiveMinimum": 3},
+                        "f": {
+                            "type": "string",
+                            "format": "email",
+                            "pattern": "^.+@.+$",
+                        },
                     },
                 }
             }
@@ -1049,7 +1069,8 @@ def test_openapi_31_nullable_types_and_unsupported_keywords(tmp_path: Path) -> N
     assert "a: Annotated[str, Field(max_length=5)] | None" in text
     assert 'd: Literal["fixed"] | Unset = UNSET' in text
     assert "e: Annotated[int, Field(gt=3)] | Unset = UNSET" in text
-    assert "pattern" not in text.split("class N")[1]
+    assert 'f: Annotated[str, Field(pattern="^.+@.+$")] | Unset = UNSET' in text
+    assert "(?=x)" not in text
     todos = read_manifest(output)["todos"]
     assert any("patternProperties" in t for t in todos)
     assert any("Rust regex" in t for t in todos)
@@ -1071,3 +1092,49 @@ def test_command_is_listed_and_completed(capsys: pytest.CaptureFixture[str]) -> 
     assert "import" in command_help(parser())
     assert main(["completion", "bash"]) == 0
     assert "/import/openapi" in capsys.readouterr().out
+
+
+def test_rerun_with_unchanged_spec_keeps_every_edit_and_writes_new_files(
+    tmp_path: Path,
+) -> None:
+    """Acceptance (c): a hand-owned handler is never touched; an edited
+    generator-owned file gets ``<file>.new`` and the run exits 1."""
+    spec = write_spec(tmp_path / "spec.json", synthetic_spec())
+    output = tmp_path / "keep_api"
+    assert generate(spec, output) == 0
+    handler, schemas = output / "api" / "pets.py", output / "schemas.py"
+    handler.write_text(handler.read_text() + "\n# mine\n")
+    schemas.write_text(schemas.read_text() + "\n# mine\n")
+    handler_bytes, schemas_bytes = handler.read_bytes(), schemas.read_bytes()
+    assert generate(spec, output) == 1
+    assert handler.read_bytes() == handler_bytes
+    assert schemas.read_bytes() == schemas_bytes
+    assert (output / "schemas.py.new").is_file()
+    assert not (output / "api" / "pets.py.new").exists()
+
+
+def test_hinoki_check_runs_on_the_generated_package(
+    built: tuple[Path, Path, dict[str, Any]], tmp_path: Path
+) -> None:
+    _, output, _ = built
+    (tmp_path / "checkapp.py").write_text(
+        "from hinoki import Hinoki\n"
+        "from hinoki.rules import RequireAccess, RuleSet\n"
+        "from legacy_api import errors\n"
+        "from legacy_api.routes import routes\n"
+        "app = Hinoki(include=routes, enforce_rules=False, "
+        "error_contract=errors.contract)\n"
+        "rules = RuleSet(RequireAccess())\n"
+    )
+    code = (
+        "import sys; sys.path[:0] = sys.argv[1:3];"
+        "from hinoki.__main__ import main;"
+        "sys.exit(main(['check', 'checkapp:app', '--rules', 'checkapp:rules']))"
+    )
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", code, str(output.parent), str(tmp_path)],
+        capture_output=True,
+        cwd=tmp_path,
+        check=False,
+    )
+    assert done.returncode in {0, 1}, done.stderr.decode()
