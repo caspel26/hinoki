@@ -905,7 +905,7 @@ def _refuse_internal_overrides(cls: type[Model]) -> None:
     )
     if clashes:
         raise RegistrationError(
-            f"{cls.__name__}: {', '.join(clashes)} would hide internal Model "
+            f"{cls.__name__}: {', '.join(clashes)} collide with internal Model "
             "methods of the same name; rename them"
         )
 
@@ -962,6 +962,8 @@ class Model:
         **kwargs: object,
     ) -> None:
         super().__init_subclass__(**kwargs)
+        # First, so a refused class registers nothing.
+        _refuse_internal_overrides(cls)
         table, label, plural, implicit_table, problem = resolve_model_names(
             cls.__name__,
             table,
@@ -1018,7 +1020,6 @@ class Model:
         )
         cls.__primary_key__ = keys[0] if keys else ""
         cls.check_names(cls.__columns__)
-        _refuse_internal_overrides(cls)
         cls.__field_indexes__ = tuple(
             (item.name,)
             for item in fields
