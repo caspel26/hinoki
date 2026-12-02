@@ -22,6 +22,14 @@ from hinoki.errors import APIError, ValidationError
 from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.schema import Schema
 from hinoki.schemaconfig import Coerce, SchemaConfig
+from hinoki.settings import (
+    CACHE_DEFAULT_MAX_BYTES,
+    CACHE_DEFAULT_MAX_ENTRIES,
+    CACHE_DEFAULT_POOL_SIZE,
+    CACHE_DEFAULT_TIMEOUT,
+    CacheSettings,
+    Secret,
+)
 from hinoki.utils import utc_now
 
 if TYPE_CHECKING:
@@ -1195,6 +1203,19 @@ class CacheModule(Module):
         )
         object.__setattr__(self, "requires", requirements)
 
+    @classmethod
+    def from_settings(cls, settings: object) -> CacheModule:
+        """The module for ``settings.cache`` (a ``CacheSettings``), so
+        ``Hinoki(settings=...)`` installs it and ``CacheModule`` in ``modules=``
+        works. Nothing connects until a worker starts."""
+        group = getattr(settings, "cache", None)
+        if not isinstance(group, CacheSettings):
+            raise TypeError(
+                "CacheModule needs a `cache: CacheSettings` field in the "
+                "application's settings"
+            )
+        return cls(_cache_from_settings(group))
+
     @asynccontextmanager
     async def lifespan(self, ctx: ModuleContext) -> AsyncIterator[None]:
         backend = _backend_cache(self.cache)
@@ -1213,6 +1234,29 @@ class CacheModule(Module):
                 backend.unbind()
             if isinstance(backend, RedisCache):
                 await backend.aclose()
+
+
+def _cache_from_settings(group: CacheSettings) -> Cache:
+    value_limit = group.max_value_bytes or DEFAULT_MAX_VALUE_BYTES
+    if group.backend == "database":
+        return DatabaseCache(max_value_bytes=value_limit)
+    if group.backend == "memory":
+        memory = group.memory
+        return MemoryCache(
+            max_entries=memory.max_entries or CACHE_DEFAULT_MAX_ENTRIES,
+            max_bytes=memory.max_bytes or CACHE_DEFAULT_MAX_BYTES,
+            # unset: MemoryCache's own default, 1 MiB or its whole budget
+            max_value_bytes=group.max_value_bytes,
+        )
+    redis = group.redis
+    url = cast(Secret, redis.url)  # CacheSettings refuses redis without a URL
+    return RedisCache(
+        url.reveal(),
+        tls=redis.tls,
+        pool_size=redis.pool_size or CACHE_DEFAULT_POOL_SIZE,
+        timeout=redis.timeout or CACHE_DEFAULT_TIMEOUT,
+        max_value_bytes=value_limit,
+    )
 
 
 def _checked_scan_limit(limit: int) -> int:
