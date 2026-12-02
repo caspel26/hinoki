@@ -357,11 +357,50 @@ async def test_several_typed_clients_are_injected_by_class_and_closed() -> None:
             await client.aget("/who")
 
 
-def test_clients_module_refuses_none_and_duplicates() -> None:
+def test_clients_module_needs_a_client() -> None:
     with pytest.raises(ValueError, match="at least one"):
         ClientsModule()
-    with pytest.raises(ValueError, match="two clients of class Billing"):
-        ClientsModule(Billing(), Billing())
+
+
+async def test_plain_instances_are_used_directly_and_closed_by_the_module() -> None:
+    billing = HTTPClient.fake({("GET", "/who"): FakeReply(text="billing")})
+    ledger = HTTPClient.fake(
+        {("GET", "/who"): FakeReply(status=500)}, error=BillingUnavailable
+    )
+
+    @http.get("/both")
+    async def both() -> list[str]:
+        first = (await billing.aget("/who")).text
+        try:
+            await ledger.aget("/who")
+        except BillingUnavailable:
+            return [first, "ledger failed"]
+        return [first]
+
+    app = Hinoki(include=[both], modules=[ClientsModule(billing, ledger)])
+    async with ASGIClient(app) as asgi:
+        assert (await asgi.get("/both")).body == ["billing", "ledger failed"]
+    for client in (billing, ledger):
+        with pytest.raises((ClientConnectError, BillingUnavailable)):
+            await client.aget("/who")
+
+
+async def test_two_clients_of_one_class_are_not_injected() -> None:
+    @http.get("/ask")
+    async def ask(client: Billing) -> str:
+        return "unreachable"
+
+    module = ClientsModule(Billing.fake(), Billing.fake())
+    app = Hinoki(include=[ask], modules=[module])
+    with pytest.raises(RuntimeError, match="requires Resource Billing"):
+        async with ASGIClient(app):
+            pass
+
+
+def test_an_instance_error_wins_over_the_class_error() -> None:
+    client = Invoices.fake(error=InvoiceMissing)
+    assert client._mapped(500, {}) is InvoiceMissing
+    assert Invoices.fake()._mapped(500, {}) is BillingUnavailable
 
 
 async def test_a_real_client_records_nothing() -> None:
