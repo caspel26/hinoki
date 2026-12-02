@@ -99,6 +99,34 @@ pool. The database backend needs the `hinoki_cache` table. Apply the SQL at
 `migrations_path() / "0001-initial.sql"` through an explicit reviewed project
 migration; neither import nor lifespan creates a table.
 
+## Configure the cache from settings
+
+Declare a `cache: settings.CacheSettings` field and Hinoki installs `CacheModule` for you, like the database module. With nothing set it is a `MemoryCache`:
+
+```python
+# notes/settings.py
+from hinoki import settings
+
+
+class ProjectSettings(settings.AppSettings, prefix="NOTES_"):
+    cache: settings.CacheSettings
+```
+
+```sh
+NOTES_CACHE__BACKEND=redis
+NOTES_CACHE__REDIS__URL_FILE=/run/secrets/redis-url
+NOTES_CACHE__REDIS__POOL_SIZE=16
+NOTES_CACHE__MAX_VALUE_BYTES=262144
+```
+
+A handler then asks for `Cache` as usual; nothing in it names the backend. The fields, defaults and limits are in the [settings table](settings.md#built-in-fields-and-defaults).
+
+- `memory` (the default) lives **in each worker process**. It is not shared between workers or hosts, so one worker's `set` is invisible to another and nothing invalidates across them. Use it for a per-process cache that may differ between workers.
+- `redis` is the shared choice: every worker and host reads one server. `url` is a `settings.Secret`, shown as `**********` in `repr`, logs, error messages and `hinoki settings`.
+- `database` stores values in the application's `database` group and needs the `hinoki_cache` migration ([above](#backends-and-ownership)). Without a `database` group the application refuses to start.
+
+Each backend has its own group (`cache.memory`, `cache.redis`). A field of a backend that is not selected, such as `NOTES_CACHE__REDIS__POOL_SIZE` with `memory`, or `redis` without a `url`, is a settings error naming the fields. Pass a `CacheModule` in `modules=` as well and the application refuses to start: use one cache. A custom `Cache` subclass is not loaded by name from settings; leave the settings group out and install it explicitly with `modules=[CacheModule(MyCache())]`.
+
 ## One-time state: pop, hashes, TTL and health
 
 Short-lived state such as a login `state` that must be used once needs an
