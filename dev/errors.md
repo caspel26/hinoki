@@ -167,7 +167,7 @@ For a `422`, `ErrorEvent.problems` holds the validation problems as `ErrorDetail
 | `expected` | the declared type of a `type` problem: `"int"`, `"float"`, `"bool"`, `"str"`, `"array"`, `"object"` |
 | `got` | the JSON kind received: `"string"`, `"number"`, `"bool"`, `"array"`, `"object"` |
 | `ctx` | the limit a bound broke: `{"ge": 1}`, `{"max_length": 50}` |
-| `loc` | where it was read: `("body", "payload", "count")`, set when a body or `Query[...]` schema parameter is bound |
+| `loc` | where it was read: `("body", "payload", "count")`, set when a body, a `Query[...]` schema or a plain path or query parameter (`("query", "n")`) is bound; the Kiso server and the ASGI server give a plain parameter the same problem |
 
 `errors.pydantic_entries(event.problems)` converts them to pydantic-style entries `{"type", "loc", "msg"[, "ctx"]}` for a client that expects that shape:
 
@@ -190,7 +190,7 @@ A body `{"count": "x"}` for `count: int` becomes `{"type": "int_parsing", "loc":
 
 ### Describe the error body in OpenAPI
 
-The OpenAPI document describes Hinoki's default error bodies. When a formatter changes the shape, declare it with an `ErrorContract` so the document matches:
+The OpenAPI document describes Hinoki's default error bodies (a formatter that answers invalid input with another status than `422` also sets `ErrorContract(validation_status=400)`). When a formatter changes the shape, declare it with an `ErrorContract` so the document matches:
 
 ```python
 from typing import Annotated
@@ -211,6 +211,8 @@ app = Hinoki(
 ```
 
 `body` becomes the `Error` component, the codes an action declares in `errors=(...)` are listed as an `enum` under `code_field`, and `validation_body` (optional) replaces the `422` body. The contract changes only the document; the formatter produces the actual answers.
+
+`code_field=None` is for a body that carries no code, such as `{"detail": "text"}`: an action's declared errors then refer to the `Error` component and list no `enum`. [The `django-ninja` profile](https://hinoki.caspel.dev/dev/migrating-from-django-ninja.md#the-profile) sets it.
 
 ## Validation and binding errors
 

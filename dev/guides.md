@@ -89,6 +89,8 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Structure an application](https://hinoki.caspel.dev/dev/patterns.md): layers, where each concern lives, and why.
 - [Glossary](https://hinoki.caspel.dev/dev/glossary.md): one word, one meaning.
 - [Use other libraries](https://hinoki.caspel.dev/dev/ecosystem.md): what owning `Schema` and `Model` means, and the extension points.
+- [Migrate from Django and django-ninja](https://hinoki.caspel.dev/dev/migrating-from-django-ninja.md): a concept map, the `django-ninja` compatibility profile, a step-by-step port and what has no equivalent.
+- [Porting profiles](https://hinoki.caspel.dev/dev/porting-profiles.md): answer like FastAPI, Django REST framework, Litestar or django-ninja while an API moves to Hinoki.
 - [Reference](https://hinoki.caspel.dev/dev/reference/index.md): public names, signatures and docstrings.
 - [Status](https://hinoki.caspel.dev/dev/status.md): what works today and what does not yet.
 - [Documentation versions](https://hinoki.caspel.dev/dev/documentation-versions.md): how `dev` and release docs are published.

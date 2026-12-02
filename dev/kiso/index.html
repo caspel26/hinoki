@@ -517,8 +517,8 @@
           <h1 id="kiso-hinokis-rust-server">Kiso, Hinoki's Rust server<a class="headerlink" href="#kiso-hinokis-rust-server" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:40:08 UTC">November 28, 2026</span></span>
-            <span>27 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 22:57:28 UTC">December 1, 2026</span></span>
+            <span>28 min read</span>
           </p>
           
         </header>
@@ -679,6 +679,7 @@ reloaded 4 workers (generation 2)
 <ul>
 <li>Entries are IP addresses or CIDRs. An IPv6 address with a zone id such as <code>fe80::1%lo0</code> is refused when settings load, for either server (earlier versions loaded it and the ASGI path matched it; Kiso cannot take it).</li>
 <li>On a listener bound to <code>::</code> that also accepts IPv4 (the default on many systems, for example Linux with <code>bindv6only=0</code> and macOS), an IPv4 peer appears as <code>::ffff:a.b.c.d</code>. A plain IPv4 entry such as <code>10.0.0.5</code> or <code>10.0.0.0/8</code> then never matches, and the proxy is treated as untrusted. That fails closed, and the ASGI path behaves the same. Either bind an IPv4 host (<code>--host 0.0.0.0</code>) or list the mapped form, for example <code>::ffff:10.0.0.0/104</code>.</li>
+<li>With <code>server.trust_forwarded_host</code>, the native layer replaces <code>Host</code> by a trusted proxy's single valid <code>X-Forwarded-Host</code> before the <code>allowed_hosts</code> check, the HTTPS redirect and the WebSocket <code>Origin</code> rule, exactly as the request pipeline does for <code>Request.host</code> (<a href="../web-security/#forwarded-host">forwarded host</a>). Kiso refuses an HTTP/1.1 request that has no single <code>Host</code> header before any of this, so a forwarded host cannot stand in for a missing one there.</li>
 <li>A request ID that a trusted proxy sent and Hinoki refused is logged as <code>ignored invalid request ID from trusted proxy</code>; for requests answered natively the warning is aggregated once a second with a count.</li>
 </ul>
 <h2 id="errors-and-edge-cases">Errors and edge cases<a class="headerlink" href="#errors-and-edge-cases" title="Permanent link">&para;</a></h2>
@@ -721,7 +722,7 @@ reloaded 4 workers (generation 2)
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:40:08 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 22:57:28 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/kiso.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -517,7 +517,7 @@
           <h1 id="import-an-openapi-document">Import an OpenAPI document<a class="headerlink" href="#import-an-openapi-document" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 10:40:40 UTC">December 2, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 16:47:36 UTC">December 2, 2026</span></span>
             <span>11 min read</span>
           </p>
           
@@ -557,6 +557,14 @@ hinoki<span class="w"> </span>import<span class="w"> </span>openapi<span class="
 <tr>
 <td><code>--verify</code></td>
 <td>After writing, import the package in an isolated interpreter and compare (below).</td>
+</tr>
+<tr>
+<td><code>--profile django-ninja</code></td>
+<td>Derive the generated schemas and query classes from the <a href="../migrating-from-django-ninja/#the-profile">profile's</a> <code>Schema</code> (<code>hinoki.porting.django_ninja.Schema</code>: loose input, unknown keys ignored) instead of <code>hinoki.Schema</code>. Nothing else changes.</td>
+</tr>
+<tr>
+<td><code>--profile fastapi</code>, <code>django-rest-framework</code>, <code>litestar</code></td>
+<td>The same with that <a href="../porting-profiles/">porting profile's</a> <code>Schema</code>.</td>
 </tr>
 </tbody>
 </table>
@@ -758,7 +766,7 @@ legacy_api/hinoki-import.json manifest: spec hash, file hashes, names, renames, 
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 10:40:40 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 16:47:36 UTC">December 2, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/import-openapi.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

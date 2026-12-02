@@ -155,7 +155,26 @@ request_id_header = "x-correlation-id"
 trust_request_id = true
 ```
 
-From a trusted peer, Hinoki accepts a single `X-Forwarded-Proto` value of `http` or `https` and walks a bounded `X-Forwarded-For` chain from the peer side to the first untrusted address. `Request.scheme` and `Request.client` use those validated values. Invalid, repeated or ambiguous values fall back to the socket scope. `X-Forwarded-Host` is never used: `Host`, `allowed_hosts` and generated URLs continue to use the original Host header.
+From a trusted peer, Hinoki accepts a single `X-Forwarded-Proto` value of `http` or `https` and walks a bounded `X-Forwarded-For` chain from the peer side to the first untrusted address. `Request.scheme` and `Request.client` use those validated values. Invalid, repeated or ambiguous values fall back to the socket scope. `X-Forwarded-Host` is not used unless you opt in (below): `Host` stays the host of the request.
+
+### Forwarded host
+
+Behind a proxy that rewrites `Host` (for example to the service's internal name), set `server.trust_forwarded_host` so the host the browser used is the host Hinoki sees:
+
+```toml
+# settings.toml
+allowed_hosts = ["app.example.com"]
+
+[server]
+trusted_proxies = ["10.20.0.0/16"]
+trust_forwarded_host = true
+```
+
+The setting needs `trusted_proxies` (an empty list is refused when settings load). For a request from a trusted peer, the effective host is the single `X-Forwarded-Host` value, trimmed, when it is one host name or bracketed IPv6 address with an optional port; case, a port and a trailing dot are as acceptable as in `Host`. Several `X-Forwarded-Host` headers, a comma list, an empty value or anything that is not a host fall back to `Host` (requests Python handles log it as a warning; answers Kiso gives natively do not). A request from any other peer keeps its `Host`: the header is ignored, never an error.
+
+`WSGIAdapter` refuses to start with the setting: a WSGI environ files `X_Forwarded_Host` and `X-Forwarded-Host` under one key, so a client header could replace the proxy's value. Serve with ASGI or Kiso.
+
+One effective host feeds everything that reads the host, on Kiso and on Granian's ASGI interface alike: the `allowed_hosts` check (an effective host that is not listed answers `400 disallowed_host`), `Request.host` and `request.headers["host"]`, the `redirect_https` `Location`, the same-origin test of session and cookie-authenticated unsafe requests, the admin's CSRF check, the WebSocket `Origin` rule and the application MCP's in-process calls. A request without a `Host` header (HTTP/1.0; Kiso refuses it on HTTP/1.1) takes the forwarded host. The proxy must overwrite `X-Forwarded-Host` with its own value, as it does for `X-Forwarded-For`, and list only that proxy in `trusted_proxies`.
 
 On a listener bound to `::`, an IPv4 peer can appear as `::ffff:a.b.c.d`, which a plain IPv4 entry does not match (the proxy is then untrusted); see [behind a reverse proxy](https://hinoki.caspel.dev/dev/kiso.md#behind-a-reverse-proxy).
 

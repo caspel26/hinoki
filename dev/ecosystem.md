@@ -11,7 +11,7 @@ Hinoki has its own `Schema` and `Model` classes. It does not accept Pydantic, SQ
 ## What this costs
 
 - A library that expects its own model type does not plug in: a Pydantic-based SDK, a SQLAlchemy extension or a Django app cannot be given a Hinoki `Model` or `Schema`.
-- There is no adapter from SQLAlchemy, Django or Pydantic models, and no plugin system.
+- There is no adapter from SQLAlchemy, Django or Pydantic models, and no plugin system. A Django and django-ninja API is ported endpoint by endpoint: see [migrate from Django and django-ninja](https://hinoki.caspel.dev/dev/migrating-from-django-ninja.md). For FastAPI, Django REST framework and Litestar there are [porting profiles](https://hinoki.caspel.dev/dev/porting-profiles.md).
 - Databases are SQLite, PostgreSQL, MySQL and MariaDB through Hinoki's own drivers; another ORM's connections are not shared with its pool.
 
 ## Bring a library anyway

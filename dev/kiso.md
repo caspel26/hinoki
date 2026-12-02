@@ -191,6 +191,7 @@ The supervisor watches the project directory (`*.py`, `*.toml` and `.env` files;
 
 * Entries are IP addresses or CIDRs. An IPv6 address with a zone id such as `fe80::1%lo0` is refused when settings load, for either server (earlier versions loaded it and the ASGI path matched it; Kiso cannot take it).
 * On a listener bound to `::` that also accepts IPv4 (the default on many systems, for example Linux with `bindv6only=0` and macOS), an IPv4 peer appears as `::ffff:a.b.c.d`. A plain IPv4 entry such as `10.0.0.5` or `10.0.0.0/8` then never matches, and the proxy is treated as untrusted. That fails closed, and the ASGI path behaves the same. Either bind an IPv4 host (`--host 0.0.0.0`) or list the mapped form, for example `::ffff:10.0.0.0/104`.
+* With `server.trust_forwarded_host`, the native layer replaces `Host` by a trusted proxy's single valid `X-Forwarded-Host` before the `allowed_hosts` check, the HTTPS redirect and the WebSocket `Origin` rule, exactly as the request pipeline does for `Request.host` ([forwarded host](https://hinoki.caspel.dev/dev/web-security.md#forwarded-host)). Kiso refuses an HTTP/1.1 request that has no single `Host` header before any of this, so a forwarded host cannot stand in for a missing one there.
 * A request ID that a trusted proxy sent and Hinoki refused is logged as `ignored invalid request ID from trusted proxy`; for requests answered natively the warning is aggregated once a second with a count.
 
 ## Errors and edge cases

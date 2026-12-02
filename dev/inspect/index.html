@@ -517,7 +517,7 @@
           <h1 id="inspect-an-application">Inspect an application<a class="headerlink" href="#inspect-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 23:10:59 UTC">December 1, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 01:19:56 UTC">December 2, 2026</span></span>
             <span>7 min read</span>
           </p>
           
@@ -617,6 +617,14 @@ the models name, a missing SQLite file is an error and never created, and the
 live columns no model uses are listed on standard error without failing
 (<a href="../rules/#an-opt-in-rule-the-live-schema"><code>HNK-DB-003</code></a>). Without <code>--live</code>, <code>check</code>
 opens nothing.</p>
+<p>When the application passes a <a href="../migrating-from-django-ninja/#the-profile">profile</a>
+(<code>Hinoki(profile=...)</code>), <code>check</code> also prints a <code>Profile NAME:</code> section that lists
+every effect with its level (<code>app</code> or <code>declaration</code>), where its value comes from
+(<code>profile</code>, <code>argument</code> for an explicit <code>Hinoki(...)</code> argument that replaced it,
+or <code>removed</code> by <code>Profile.without</code>) and the value. The JSON report gains a
+<code>"profile"</code> object (<code>{"name", "effects": [{"id", "field", "level", "value",
+"origin"}]}</code>) only in that case; an application without a profile prints the same
+output as before.</p>
 <p>Exit status is <code>0</code> when no rule fails, <code>1</code> for violations and <code>2</code> when the target
 or the checks cannot run. An application with no rules passes with <code>0 rule(s)</code> and
 a warning on standard error, since nothing was checked. What each rule checks, and
@@ -741,7 +749,7 @@ values with no printable default (secrets, unset values). See
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 23:10:59 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 01:19:56 UTC">December 2, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/inspect.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

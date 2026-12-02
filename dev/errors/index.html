@@ -517,8 +517,8 @@
           <h1 id="errors">Errors<a class="headerlink" href="#errors" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 22:40:34 UTC">December 1, 2026</span></span>
-            <span>10 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 15:20:00 UTC">December 2, 2026</span></span>
+            <span>11 min read</span>
           </p>
           
         </header>
@@ -713,7 +713,7 @@
 </tr>
 <tr>
 <td><code>loc</code></td>
-<td>where it was read: <code>("body", "payload", "count")</code>, set when a body or <code>Query[...]</code> schema parameter is bound</td>
+<td>where it was read: <code>("body", "payload", "count")</code>, set when a body, a <code>Query[...]</code> schema or a plain path or query parameter (<code>("query", "n")</code>) is bound; the Kiso server and the ASGI server give a plain parameter the same problem</td>
 </tr>
 </tbody>
 </table>
@@ -733,7 +733,7 @@
 </code></pre></div>
 <p>A body <code>{"count": "x"}</code> for <code>count: int</code> becomes <code>{"type": "int_parsing", "loc": ["body", "payload", "count"], "msg": "Input should be a valid integer, unable to parse string as an integer"}</code>. The mapping covers <code>required</code>, type mismatches, <code>ge</code>/<code>le</code>/<code>gt</code>/<code>lt</code>, <code>min_length</code>/<code>max_length</code>, <code>one_of</code>, <code>pattern</code>, <code>extra_forbidden</code> and <code>datetime</code>. Anything else, and a union failure, becomes a generic <code>value_error</code> with Hinoki's own message. Messages are pydantic's English templates; the detailed text of the UUID parser is not reproduced, and a length bound on a mapping reads as a list's.</p>
 <h3 id="describe-the-error-body-in-openapi">Describe the error body in OpenAPI<a class="headerlink" href="#describe-the-error-body-in-openapi" title="Permanent link">&para;</a></h3>
-<p>The OpenAPI document describes Hinoki's default error bodies. When a formatter changes the shape, declare it with an <code>ErrorContract</code> so the document matches:</p>
+<p>The OpenAPI document describes Hinoki's default error bodies (a formatter that answers invalid input with another status than <code>422</code> also sets <code>ErrorContract(validation_status=400)</code>). When a formatter changes the shape, declare it with an <code>ErrorContract</code> so the document matches:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">errors</span>
@@ -751,6 +751,7 @@
 <span class="p">)</span>
 </code></pre></div>
 <p><code>body</code> becomes the <code>Error</code> component, the codes an action declares in <code>errors=(...)</code> are listed as an <code>enum</code> under <code>code_field</code>, and <code>validation_body</code> (optional) replaces the <code>422</code> body. The contract changes only the document; the formatter produces the actual answers.</p>
+<p><code>code_field=None</code> is for a body that carries no code, such as <code>{"detail": "text"}</code>: an action's declared errors then refer to the <code>Error</code> component and list no <code>enum</code>. <a href="../migrating-from-django-ninja/#the-profile">The <code>django-ninja</code> profile</a> sets it.</p>
 <h2 id="validation-and-binding-errors">Validation and binding errors<a class="headerlink" href="#validation-and-binding-errors" title="Permanent link">&para;</a></h2>
 <p>Input that does not match a path, query, header or body annotation fails before the handler runs. Schema validation is strict and reports field paths with <code>422</code>. Unsupported content types receive <code>415</code>; malformed supported content receives a parser error. A body larger than <code>execution.max_body_bytes</code>, or a multipart part larger than its parser's <code>max_part_bytes</code>, receives <code>413 payload_too_large</code>. Query strings over <code>execution.max_query_bytes</code> receive <code>414 uri_too_long</code>; combined headers over <code>execution.max_header_bytes</code> receive <code>431 headers_too_large</code>. A <code>Host</code> outside the <code>allowed_hosts</code> setting receives <code>400 disallowed_host</code>, and a CORS preflight from an origin outside <code>cors.origins</code> receives <code>403 cors_origin_denied</code> (<a href="../web-security/#debug-allowed-hosts-and-cors">hosts, CORS and HTTPS</a>). These are framework-level failures and do not need to be listed in the action's <code>errors=</code>.</p>
 <p>When <code>security.redirect_https</code> is enabled, a plain HTTP request receives <code>308</code> with an HTTPS <code>Location</code> before routing or body parsing. The redirect requires an explicit <code>allowed_hosts</code> list and preserves the request method and target. A target that is not a path, such as <code>OPTIONS *</code>, is not redirected. See <a href="../web-security/#browser-security-headers-and-https">browser security settings</a>.</p>
@@ -786,7 +787,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 22:40:34 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 15:20:00 UTC">December 2, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/errors.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
