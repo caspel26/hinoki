@@ -17,7 +17,8 @@ import ipaddress
 import itertools
 import logging
 import secrets
-from collections.abc import Awaitable, Callable, Iterator
+from collections import ChainMap
+from collections.abc import Awaitable, Callable, Iterator, Mapping, MutableMapping
 from http import HTTPStatus
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast
@@ -153,12 +154,29 @@ class NativeBody(NamedTuple):
     # Request handle used for lazy, single-header auth lookups without
     # materializing `header_dict`.
     header_request: core.PreparedRequest | None = None
+    # The host a trusted proxy forwards, which authentication reads as ``Host``.
+    forwarded_host: str | None = None
 
 
 def _native_headers(native: NativeBody) -> dict[str, str]:
     if native.header_dict is not None:
         return native.header_dict
     return core.header_dict(native.headers)
+
+
+def _auth_headers(native: NativeBody) -> Mapping[str, str]:
+    """The headers authentication reads, with ``Host`` as forwarded."""
+    headers: Mapping[str, str] = (
+        _LazyHeaders(native.header_request)
+        if native.header_dict is None and native.header_request is not None
+        else _native_headers(native)
+    )
+    if native.forwarded_host is None:
+        return headers
+    # ChainMap is only read here; the first mapping holds the replacement.
+    return ChainMap(
+        {"host": native.forwarded_host}, cast("MutableMapping[str, str]", headers)
+    )
 
 
 class BodySource(Protocol):
@@ -189,9 +207,28 @@ def origin_of(scope: Scope) -> str:
     return b", ".join(found).decode("latin-1")
 
 
-def native_input_exception(
-    error: tuple[str, str, str | None, list[tuple[str, str, str]]],
-) -> Exception:
+# (name, code, message, source, expected, got), as the Rust server core reports it.
+type NativeDetail = tuple[str, str, str, str, str | None, str | None]
+# (code, message, available media types, details) of a request Rust rejected.
+type NativeInputError = tuple[str, str, str | None, list[NativeDetail]]
+
+
+def native_detail(
+    name: str,
+    code: str,
+    message: str,
+    source: str,
+    expected: str | None,
+    got: str | None,
+) -> ErrorDetail:
+    """The problem Rust found in a path or query parameter, as Python's binding
+    builds it for the same input."""
+    return ErrorDetail(
+        name, code, message, expected=expected, got=got, loc=(source, name)
+    )
+
+
+def native_input_exception(error: NativeInputError) -> Exception:
     """Map Rust's bounded native input errors to the public pipeline errors."""
     code, message, available, details = error
     if code == "bad_path_encoding":
@@ -205,12 +242,7 @@ def native_input_exception(
     elif code == "invalid_query":
         mapped = InvalidBody(code, message)
     elif code == "validation_error":
-        mapped = ValidationError(
-            [
-                ErrorDetail(path, item_code, item_message)
-                for path, item_code, item_message in details
-            ]
-        )
+        mapped = ValidationError([native_detail(*item) for item in details])
     else:
         mapped = RuntimeError(message)
     return mapped
@@ -266,7 +298,14 @@ class Pipeline:
             ipaddress.ip_network(value, strict=False)
             for value in (settings.server.trusted_proxies if settings else ())
         )
-        self.proxy_policy = build_proxy_policy(self.trusted_proxies)
+        self.proxy_policy = build_proxy_policy(
+            self.trusted_proxies,
+            forwarded_host=bool(settings and settings.server.trust_forwarded_host),
+        )
+        # Set only while a proxy may name the host, so requests ask nothing else.
+        self.host_proxies = (
+            self.proxy_policy if self.proxy_policy.trusts_forwarded_host() else None
+        )
         self.request_id_header = (
             settings.server.request_id_header.lower() if settings else "x-request-id"
         )
@@ -413,7 +452,7 @@ class Pipeline:
         binding: Binding,
         rid: str,
         args: dict[str, object],
-        input_error: tuple[str, str, str | None, list[tuple[str, str, str]]] | None,
+        input_error: NativeInputError | None,
         body: NativeBody | None = None,
         defer: bool = False,
         *,
@@ -721,7 +760,7 @@ class Pipeline:
         binding: Binding,
         rid: str,
         args: dict[str, object],
-        input_error: tuple[str, str, str | None, list[tuple[str, str, str]]] | None,
+        input_error: NativeInputError | None,
         body: NativeBody | None = None,
         defer: bool = False,
     ) -> Response:
@@ -1723,7 +1762,7 @@ class Pipeline:
         self,
         binding: Binding,
         args: dict[str, object],
-        input_error: tuple[str, str, str | None, list[tuple[str, str, str]]] | None,
+        input_error: NativeInputError | None,
         native: NativeBody | None,
     ) -> dict[str, object]:
         """Authenticate before anything else the request carries is judged, in
@@ -1744,14 +1783,9 @@ class Pipeline:
             principal = Caller(subject, None, frozenset(scopes), claims=claims)
         elif access is not None:
             query = parse_query(native.query) if native.query else {}
-            headers = (
-                _LazyHeaders(native.header_request)
-                if native.header_dict is None and native.header_request is not None
-                else _native_headers(native)
-            )
             principal = await authorize(
                 access,
-                headers,
+                _auth_headers(native),
                 query,
                 route=binding.route.path,
                 method=binding.route.method,
@@ -1766,7 +1800,7 @@ class Pipeline:
         self,
         binding: Binding,
         args: dict[str, object],
-        input_error: tuple[str, str, str | None, list[tuple[str, str, str]]] | None,
+        input_error: NativeInputError | None,
         body: NativeBody | None,
     ) -> dict[str, object]:
         """Admit the caller, then judge the request values: the handler
@@ -1786,7 +1820,7 @@ class Pipeline:
         self,
         binding: Binding,
         args: dict[str, object],
-        input_error: tuple[str, str, str | None, list[tuple[str, str, str]]] | None,
+        input_error: NativeInputError | None,
         native: NativeBody | None,
     ) -> dict[str, object]:
         """The handler arguments of a ``Query[Schema]`` action: a malformed
@@ -1802,7 +1836,7 @@ class Pipeline:
             raise native_input_exception(input_error)
         query = parse_query(native.query)
         errors = (
-            [ErrorDetail(*item) for item in input_error[3]]
+            [native_detail(*item) for item in input_error[3]]
             if invalid and input_error
             else []
         )
@@ -1831,7 +1865,7 @@ class Pipeline:
         self,
         binding: Binding,
         args: dict[str, object],
-        input_error: tuple[str, str, str | None, list[tuple[str, str, str]]] | None,
+        input_error: NativeInputError | None,
         body: NativeBody | None,
     ) -> dict[str, object]:
         """The handler arguments of a body method, failing in the order of the
@@ -1857,7 +1891,7 @@ class Pipeline:
         content_type = headers.get("content-type", "")
         parser = choose(binding.route.parsers, media_type(content_type))
         errors = (
-            [ErrorDetail(*item) for item in input_error[3]]
+            [native_detail(*item) for item in input_error[3]]
             if invalid and input_error
             else []
         )

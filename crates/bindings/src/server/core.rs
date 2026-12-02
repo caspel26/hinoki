@@ -20,8 +20,8 @@ use pyo3::types::PyList;
 use tokio::sync::Semaphore;
 
 use super::prepared::{
-    poisoned, NativeArgs, NativeDetails, NativeInputError, PreparedPathParams, PreparedRequest,
-    Submission,
+    poisoned, NativeArgs, NativeDetail, NativeDetails, NativeInputError, PreparedPathParams,
+    PreparedRequest, Submission,
 };
 use super::reply::Reply;
 use super::routes::{
@@ -218,6 +218,25 @@ fn lookup<'a>(
     }
 }
 
+fn input_problem(input: &InputParam, code: &str, message: &str) -> NativeDetail {
+    (
+        input.name.clone(),
+        code.into(),
+        message.into(),
+        input.source.clone(),
+        None,
+        None,
+    )
+}
+
+/// The `type` problem the Python lane raises for text its converter refuses.
+fn invalid_value(input: &InputParam) -> NativeDetail {
+    let mut problem = input_problem(input, "type", "invalid value");
+    problem.4 = Some(input.kind.name().to_owned());
+    problem.5 = Some("string".to_owned());
+    problem
+}
+
 fn collect_native_args(
     plan: &RoutePlan,
     path: &HashMap<String, String>,
@@ -230,21 +249,19 @@ fn collect_native_args(
         match lookup(input, path, query) {
             Lookup::Found(value) => match convert(input.kind, value.clone()) {
                 Converted::Value(value) => args.push((name.clone(), value)),
-                Converted::Invalid => {
-                    errors.push((name.clone(), "type".into(), "invalid value".into()));
-                }
+                Converted::Invalid => errors.push(invalid_value(input)),
                 Converted::Defer => return None,
             },
-            Lookup::Duplicate => errors.push((
-                name.clone(),
-                "duplicate".into(),
-                "given more than once".into(),
-            )),
-            Lookup::Absent if input.source == "query" && !input.has_default => errors.push((
-                name.clone(),
-                "required".into(),
-                "query parameter is required".into(),
-            )),
+            Lookup::Duplicate => {
+                errors.push(input_problem(input, "duplicate", "given more than once"))
+            }
+            Lookup::Absent if input.source == "query" && !input.has_default => {
+                errors.push(input_problem(
+                    input,
+                    "required",
+                    "query parameter is required",
+                ));
+            }
             Lookup::Absent => {}
         }
     }
@@ -343,6 +360,8 @@ pub struct Core {
     pub(super) ignored_ids: AtomicU64,
     pub(super) trust_request_id: bool,
     pub(super) proxies: Networks,
+    /// Whether a trusted proxy's `X-Forwarded-Host` replaces `Host`.
+    pub(super) trust_forwarded_host: bool,
     pub(super) python_paths: Vec<String>,
     pub(super) static_pages: Vec<StaticPage>,
     pub(super) route_auth: HashMap<u32, RouteAuth>,
@@ -503,7 +522,7 @@ impl ServerCore {
         cors=None, trusted_proxies=Vec::new(), startup_path=None, startup_body=Vec::new(),
         hosts=None, redirect_https=false, static_pages=Vec::new(), route_auth=Vec::new(),
         route_cors=Vec::new(), websockets=Vec::new(), ws_connections=1000,
-        has_error_formatter=false
+        has_error_formatter=false, trust_forwarded_host=false
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -530,6 +549,7 @@ impl ServerCore {
         websockets: Vec<Py<WebSocketSpec>>,
         ws_connections: usize,
         has_error_formatter: bool,
+        trust_forwarded_host: bool,
     ) -> PyResult<Self> {
         if redirect_https && hosts.is_none() {
             return Err(PyValueError::new_err(
@@ -621,6 +641,7 @@ impl ServerCore {
                 ignored_ids: AtomicU64::new(0),
                 trust_request_id,
                 proxies,
+                trust_forwarded_host,
                 python_paths,
                 static_pages: static_pages
                     .into_iter()

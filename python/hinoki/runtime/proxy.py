@@ -16,6 +16,7 @@ from typing import Any, Protocol, cast
 from hinoki import core
 
 Scope = MutableMapping[str, Any]
+Header = tuple[bytes, bytes]
 ProxyNetworks = tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]
 MAX_FORWARDED_HOPS = 32
 MAX_REQUEST_ID_BYTES = 128
@@ -25,13 +26,17 @@ log = logging.getLogger("hinoki.runtime")
 class NativeProxyPolicy(Protocol):
     """Compiled Rust proxy network matcher (``hinoki.core.ProxyPolicy``)."""
 
-    def __init__(self, networks: list[str]) -> None: ...
+    def __init__(self, networks: list[str], forwarded_host: bool = False) -> None: ...
     def is_empty(self) -> bool: ...
     def trusts(self, peer: str) -> bool: ...
     def forwarded_client(self, raw: bytes, peer: str) -> str | None: ...
     def resolve(
         self, peer: str | None, headers: Iterable[tuple[bytes, bytes]]
     ) -> tuple[bool, str | None, str | None, str | None, str | None]: ...
+    def trusts_forwarded_host(self) -> bool: ...
+    def resolve_host(
+        self, peer: str | None, headers: Iterable[tuple[bytes, bytes]]
+    ) -> tuple[str | None, str | None]: ...
     def resolve_client(
         self, peer: str | None, headers: Iterable[tuple[bytes, bytes]]
     ) -> tuple[bool, str | None, str | None]: ...
@@ -48,9 +53,12 @@ _ProxyPolicyCls = cast("type[NativeProxyPolicy]", _native.ProxyPolicy)
 _inbound_request_id = cast("_InboundRequestId", _native.inbound_request_id)
 
 
-def build_proxy_policy(networks: ProxyNetworks | Iterable[str]) -> NativeProxyPolicy:
-    """Compile trusted proxy networks once for reuse across requests."""
-    return _ProxyPolicyCls([str(network) for network in networks])
+def build_proxy_policy(
+    networks: ProxyNetworks | Iterable[str], *, forwarded_host: bool = False
+) -> NativeProxyPolicy:
+    """Compile trusted proxy networks once for reuse across requests.
+    ``forwarded_host`` lets a trusted peer's ``X-Forwarded-Host`` replace ``Host``."""
+    return _ProxyPolicyCls([str(network) for network in networks], forwarded_host)
 
 
 @functools.lru_cache(maxsize=32)
@@ -84,14 +92,25 @@ def trusted_peer(scope: Scope, networks: ProxyNetworks | NativeProxyPolicy) -> b
     return _as_policy(networks).trusts(peer)
 
 
+def _with_host(headers: Iterable[tuple[bytes, bytes]], host: str) -> list[Header]:
+    """The headers with ``Host`` replaced by the effective host."""
+    kept = [pair for pair in headers if pair[0].lower() != b"host"]
+    kept.append((b"host", host.encode("ascii")))
+    return kept
+
+
 def effective_scope(
     scope: Scope,
     networks: ProxyNetworks | NativeProxyPolicy,
 ) -> tuple[Scope, bool]:
     """Copy a scope and apply valid forwarded proto/client values from a trusted peer.
 
-    Host and all headers are preserved. Forwarded values are accepted only once;
-    malformed or ambiguous values leave their corresponding socket value intact.
+    The headers are preserved, except that a policy built with
+    ``forwarded_host`` replaces ``Host`` by a trusted peer's single valid
+    ``X-Forwarded-Host``: every later reader of the host (the host policy,
+    the HTTPS redirect, the origin checks, ``Request.host``) then sees the
+    effective host. Forwarded values are accepted only once; malformed or
+    ambiguous values leave their corresponding socket value intact.
     """
     policy = _as_policy(networks)
     if policy.is_empty():
@@ -110,6 +129,11 @@ def effective_scope(
         resolved["scheme"] = proto
     if client is not None:
         resolved["client"] = (client, 0)
+    if policy.trusts_forwarded_host():
+        host, host_warn = policy.resolve_host(peer, headers)
+        _warn_forwarded("X-Forwarded-Host", host_warn)
+        if host is not None:
+            resolved["headers"] = _with_host(headers, host)
     return resolved, True
 
 

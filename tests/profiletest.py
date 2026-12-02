@@ -942,11 +942,6 @@ def test_check_prints_no_profile_for_an_app_without_one(
     assert "Profile" not in capsys.readouterr().out
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a plain query parameter judged by the native Kiso router reaches the "
-    "formatter as a generic problem, so the entry is value_error without a source",
-)
 async def test_a_query_422_on_kiso_equals_ninja() -> None:
     async with kiso_server(profiled()) as port:
         reply = await fetch(port, "GET", "/q?n=abc&b=maybe", host="localhost")
