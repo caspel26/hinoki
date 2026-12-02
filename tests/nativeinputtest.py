@@ -52,6 +52,20 @@ async def filtered(query: http.Query[Filters]) -> dict[str, object]:
     return {"limit": query.limit}
 
 
+class Payload(Schema):
+    count: int
+
+
+@http.get("/g/{k}")
+async def grouped(k: int, query: http.Query[Filters]) -> dict[str, object]:
+    return {"k": k, "limit": query.limit}
+
+
+@http.post("/b/{k}")
+async def posted(k: int, data: Payload, tag: str = "") -> dict[str, object]:
+    return {"k": k, "count": data.count}
+
+
 class Settings(AppSettings):
     allowed_hosts: tuple[str, ...] = ("localhost", "testserver")
 
@@ -69,21 +83,36 @@ def formatter(event: ErrorEvent) -> Response | None:
 def make(*, formatted: bool = True) -> Hinoki:
     return Hinoki(
         settings=Settings,
-        include=[plain, floats, by_path, filtered],
+        include=[plain, floats, by_path, filtered, grouped, posted],
         error_formatter=formatter if formatted else None,
     )
 
 
+JSON = {"content-type": "application/json"}
+
+
+def method_of(target: str) -> tuple[str, bytes]:
+    """A target under ``/b/`` is a POST with a body that is itself invalid."""
+    return ("POST", b'{"count": "x"}') if target.startswith("/b/") else ("GET", b"")
+
+
 async def on_asgi(app: Hinoki, target: str) -> tuple[int, bytes]:
     path, _, query = target.partition("?")
+    method, body = method_of(target)
     async with ASGIClient(app, host="localhost") as client:
-        reply = await client.request("GET", path, query=query)
+        reply = await client.request(
+            method, path, query=query, body=body, headers=JSON if body else None
+        )
     return reply.status, reply.raw
 
 
 async def on_kiso(app: Hinoki, target: str) -> tuple[int, bytes]:
+    method, body = method_of(target)
+    extra = f"content-type: application/json\r\ncontent-length: {len(body)}\r\n"
     async with kiso_server(app) as port:
-        reply = await fetch(port, "GET", target, host="localhost")
+        reply = await fetch(
+            port, method, target, extra if body else "", host="localhost", body=body
+        )
     return reply.status, reply.body
 
 
@@ -101,6 +130,10 @@ CASES = [
     "/filters?limit=0&name=toolong&color=blue",
     "/filters?limit=11",
     "/filters?limit=abc",
+    "/g/abc?limit=0",
+    "/g/1?limit=0&limit=2",
+    "/b/abc",
+    "/b/1?tag=a&tag=b",
 ]
 
 
@@ -193,6 +226,21 @@ DEFAULT: dict[str, bytes] = {
     ),
     "/filters?limit=abc": (
         b'{"error":"validation_error","request_id":"-","details":[{"path":"query.limit","code":"type","message":"expected an integer"}]}'
+    ),
+    "/g/abc?limit=0": (
+        b'{"error":"validation_error","request_id":"-","details":[{"path":"k","code":"type","message":"invalid value"},'
+        b'{"path":"query.limit","code":"ge","message":"must be greater than or equal to 1"}]}'
+    ),
+    "/g/1?limit=0&limit=2": (
+        b'{"error":"validation_error","request_id":"-","details":[{"path":"query.limit","code":"type","message":"expected an integer"}]}'
+    ),
+    "/b/abc": (
+        b'{"error":"validation_error","request_id":"-","details":[{"path":"k","code":"type","message":"invalid value"},'
+        b'{"path":"data.count","code":"type","message":"expected an integer"}]}'
+    ),
+    "/b/1?tag=a&tag=b": (
+        b'{"error":"validation_error","request_id":"-","details":[{"path":"data.count","code":"type","message":"expected an integer"},'
+        b'{"path":"tag","code":"duplicate","message":"given more than once"}]}'
     ),
 }
 
