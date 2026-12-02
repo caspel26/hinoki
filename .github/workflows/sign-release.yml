@@ -1,0 +1,49 @@
+name: Sign release assets
+
+# Attaches a keyless Sigstore bundle (<asset>.sigstore.json) to the assets of a
+# release. A bundle proves this workflow signed those bytes when it ran; it says
+# nothing about where or how the assets were built.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of an existing release to sign
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: sign-release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign the assets that have no bundle yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir assets
+          gh release download "$TAG" --repo "$REPO" --dir assets
+          signed=0
+          for asset in assets/*; do
+            case "$asset" in *.sigstore.json) continue ;; esac
+            if [ -e "$asset.sigstore.json" ]; then continue; fi
+            cosign sign-blob --yes --bundle "$asset.sigstore.json" "$asset"
+            gh release upload "$TAG" --repo "$REPO" "$asset.sigstore.json"
+            signed=$((signed + 1))
+          done
+          echo "signed $signed asset(s) of $TAG"
