@@ -143,6 +143,8 @@ app = Hinoki(profile=standard_cookies, error_formatter=envelope)
 
 `hinoki check` shows the formatter above as `argument` and the cookies as `removed`. A profile that sets `wire` while `settings.wire` differs from the default is a startup error that names both; `without("wire", "cookies")` lets the settings decide.
 
+For a custom profile such as `Profile(name="legacy", wire=WireSettings(cookie_format=CookieFormat.DJANGO))`, `hinoki check` shows `cookie_format = "django"` under the wire effect. If the profile sets the `cookies` effect explicitly, the report shows the effective format there.
+
 ### What the profile never changes
 
 It does not touch access rules, same-origin and CSRF checks, `allowed_hosts`, CORS or the secure defaults of cookies: an unauthenticated route still answers `401`, a `Host` outside `allowed_hosts` is still refused, and `set_cookie` still writes `HttpOnly`, `Secure` and `SameSite=Lax` unless you pass otherwise. Importing `hinoki.compat.django_ninja` registers nothing, and an application that does not pass the profile writes the same bytes as before (both are tested).
