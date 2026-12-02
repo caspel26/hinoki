@@ -347,7 +347,7 @@ class RateLimit:
         limiter = self._limiter(context)
         scope, target, tenant, now = self._arguments(context)
         try:
-            decision = await limiter.check(self.rule, scope, target, tenant, now)
+            decision = await limiter.acheck(self.rule, scope, target, tenant, now)
         except core.RateLimitUnavailable as error:
             self._unavailable(error)
             raise
@@ -359,7 +359,7 @@ class RateLimit:
         limiter = self._limiter(context)
         scope, target, tenant, now = self._arguments(context)
         try:
-            decision = limiter.check_blocking(self.rule, scope, target, tenant, now)
+            decision = limiter.check(self.rule, scope, target, tenant, now)
         except core.RateLimitUnavailable as error:
             self._unavailable(error)
             raise
