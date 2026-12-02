@@ -116,7 +116,9 @@ class LegacyError(Schema):
 def legacy_errors(event: ErrorEvent) -> Response:
     status = 400 if event.status == 422 else event.status
     body = json.dumps({"message": event.message or event.code})
-    return Response(status, body, headers=event.headers, content_type="application/json")
+    return Response(
+        status, body, headers=event.headers, content_type="application/json"
+    )
 
 
 LEGACY = Profile(
