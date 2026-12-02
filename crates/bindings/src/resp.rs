@@ -337,6 +337,7 @@ pub(crate) fn read_reply<'a, R: AsyncBufRead + Unpin + Send>(
             return Err(RespErr::Protocol("reply is nested too deeply"));
         }
         let line = read_line_crlf(reader).await?;
+        budget.take_bytes(line.len() + 2)?;
         if line.is_empty() {
             return Err(RespErr::Protocol("empty reply line"));
         }
@@ -459,15 +460,25 @@ impl RespConn {
             .await
             .map_err(|_| RespErr::Io)?;
         let mut budget = ReplyBudget::new();
-        // Read MULTI (+OK) and each queued (+QUEUED) reply.
-        for _ in 0..=cmds.len() {
-            if let RespValue::Error(msg) = read_reply(&mut self.stream, 0, &mut budget).await? {
-                return Err(RespErr::Command(msg));
+        for index in 0..=cmds.len() {
+            let expected = if index == 0 { "OK" } else { "QUEUED" };
+            match read_reply(&mut self.stream, 0, &mut budget).await? {
+                RespValue::SimpleString(value) if value == expected => {}
+                _ => return Err(RespErr::Protocol("unexpected transaction reply")),
             }
         }
-        let exec_reply = read_reply(&mut self.stream, 0, &mut budget).await?;
-        match exec_reply {
-            RespValue::Array(items) => Ok(items),
+        // The EXEC envelope adds one item per command around their replies.
+        budget.items_left = budget.items_left.saturating_add(cmds.len());
+        match read_reply(&mut self.stream, 0, &mut budget).await? {
+            RespValue::Array(items) if items.len() == cmds.len() => {
+                if let Some(msg) = items.iter().find_map(|item| match item {
+                    RespValue::Error(msg) => Some(msg.clone()),
+                    _ => None,
+                }) {
+                    return Err(RespErr::Command(msg));
+                }
+                Ok(items)
+            }
             RespValue::Error(msg) => Err(RespErr::Command(msg)),
             _ => Err(RespErr::Protocol("unexpected EXEC reply")),
         }
@@ -500,7 +511,11 @@ impl RedisClient {
             &'a mut RespConn,
         ) -> Pin<Box<dyn Future<Output = Result<T, RespErr>> + Send + 'a>>,
     {
-        let _permit = slots.acquire().await.map_err(|_| RespErr::Io)?;
+        let deadline = tokio::time::Instant::now() + timeout;
+        let _permit = tokio::time::timeout_at(deadline, slots.acquire())
+            .await
+            .map_err(|_| RespErr::Timeout)?
+            .map_err(|_| RespErr::Io)?;
         let mut conn = {
             let mut guard = pool.lock().await;
             if guard.closed {
@@ -518,7 +533,7 @@ impl RedisClient {
             };
             op(active).await
         };
-        let result = tokio::time::timeout(timeout, work)
+        let result = tokio::time::timeout_at(deadline, work)
             .await
             .map_err(|_| RespErr::Timeout)?;
         match result {
@@ -693,15 +708,19 @@ impl RedisClient {
     ) -> PyResult<Bound<'py, PyAny>> {
         self.future_run(py, move |conn| {
             Box::pin(async move {
-                let mut args: Vec<Vec<u8>> = Vec::with_capacity(2 + flat.len());
-                args.push(b"HSET".to_vec());
+                let mut args: Vec<Vec<u8>> = Vec::with_capacity(5 + flat.len());
+                args.push(b"EVAL".to_vec());
+                args.push(b"if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end for i=1,#ARGV,1000 do redis.call('HSET', KEYS[1], unpack(ARGV, i, math.min(i+999,#ARGV))) end return 1".to_vec());
+                args.push(b"1".to_vec());
                 args.push(key.into_bytes());
                 for item in flat {
                     args.push(item.into_bytes());
                 }
                 let refs: Vec<&[u8]> = args.iter().map(Vec::as_slice).collect();
-                conn.command(&refs).await?;
-                Ok(())
+                match conn.command(&refs).await? {
+                    RespValue::Integer(n) if n == 0 || n == 1 => Ok(n == 1),
+                    _ => Err(RespErr::Protocol("unexpected Redis reply")),
+                }
             })
         })
     }
@@ -811,7 +830,17 @@ impl RedisClient {
                         ttl_ms.to_string().into_bytes(),
                     ],
                 ];
-                conn.transaction(&cmds).await?;
+                let replies = conn.transaction(&cmds).await?;
+                if !matches!(
+                    replies.as_slice(),
+                    [
+                        RespValue::Integer(_),
+                        RespValue::Integer(_),
+                        RespValue::Integer(1)
+                    ]
+                ) {
+                    return Err(RespErr::Protocol("unexpected hash transaction result"));
+                }
                 Ok(())
             })
         })
@@ -1001,6 +1030,35 @@ mod tests {
         let mut reader = BufReader::new(raw);
         let mut budget = ReplyBudget::new();
         read_reply(&mut reader, 0, &mut budget).await
+    }
+
+    #[tokio::test]
+    async fn reply_budget_includes_aggregate_lines() {
+        let mut reader = BufReader::new(&b"*2\r\n+abc\r\n+def\r\n"[..]);
+        let mut budget = ReplyBudget {
+            bytes_left: 12,
+            items_left: 2,
+        };
+        assert!(matches!(
+            read_reply(&mut reader, 0, &mut budget).await,
+            Err(RespErr::Protocol(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn pool_wait_obeys_operation_deadline() {
+        let address = parse_url_inner("redis://127.0.0.1:6379/0", None).unwrap();
+        let slots = Semaphore::new(0);
+        let pool = Mutex::new(PoolState {
+            idle: vec![],
+            closed: false,
+        });
+        let result =
+            RedisClient::run_op(&address, Duration::from_millis(10), &slots, &pool, |_| {
+                Box::pin(async { Ok(()) })
+            })
+            .await;
+        assert!(matches!(result, Err(RespErr::Timeout)));
     }
 
     #[tokio::test]

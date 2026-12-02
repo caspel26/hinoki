@@ -753,21 +753,24 @@ class DatabaseCache(Cache):
 
     async def apop_bytes(self, key: str) -> bytes | None:
         full_key = self._name(key)
-        found = await self._live_row(full_key)
-        if found is None:
-            return None
-        row, value = found
-        # Compare-and-delete: of concurrent callers only one removes the row.
-        removed = await _cache_db(
-            self.database.execute(
-                "DELETE FROM hinoki_cache WHERE cache_key = ? "
-                "AND value_hex = ? AND expires_at = ?",
-                full_key,
-                row["value_hex"],
-                row["expires_at"],
+        for _ in range(8):
+            found = await self._live_row(full_key)
+            if found is None:
+                return None
+            row, value = found
+            removed = await _cache_db(
+                self.database.execute(
+                    "DELETE FROM hinoki_cache WHERE cache_key = ? "
+                    "AND value_hex = ? AND expires_at = ? AND expires_at > ?",
+                    full_key,
+                    row["value_hex"],
+                    row["expires_at"],
+                    utc_now().isoformat(),
+                )
             )
-        )
-        return value if removed else None
+            if removed:
+                return value
+        raise CacheUnavailable("cache consume contention")
 
     def pop_bytes(self, key: str) -> bytes | None:
         return run_sync(self.apop_bytes(key))
@@ -889,27 +892,31 @@ class DatabaseCache(Cache):
     async def aupdate_hash(self, key: str, fields: Mapping[str, str]) -> bool:
         _check_fields(fields)
         full_key = self._name(key)
-        async with self.database.atomic():
+        for _ in range(8):
             found = await self._live_row(full_key)
             if found is None:
                 return False
             row, raw = found
             current = _decode_hash(raw)
             assert current is not None  # noqa: S101 - raw was checked non-None
-            merged = {**current, **fields}
-            encoded = _hash_bytes(merged)
+            encoded = _hash_bytes({**current, **fields})
             if len(encoded) > self.max_value_bytes:
                 raise CacheValueTooLarge
-            await _cache_db(
+            updated = await _cache_db(
                 self.database.execute(
                     "UPDATE hinoki_cache SET value_hex = ? "
-                    "WHERE cache_key = ? AND expires_at = ?",
+                    "WHERE cache_key = ? AND expires_at = ? AND value_hex = ? "
+                    "AND expires_at > ?",
                     encoded.hex(),
                     full_key,
                     row["expires_at"],
+                    row["value_hex"],
+                    utc_now().isoformat(),
                 )
             )
-            return True
+            if updated:
+                return True
+        raise CacheUnavailable("cache update contention")
 
     def _scan_prefix(self, prefix: str) -> str:
         if prefix:
@@ -919,15 +926,18 @@ class DatabaseCache(Cache):
     async def ascan(self, prefix: str = "", *, limit: int = 100) -> list[str]:
         bounded = _checked_scan_limit(limit)
         full_prefix = self._scan_prefix(prefix)
-        escaped = (
-            full_prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        )
+        if self.database.dialect in {"mysql", "mariadb"}:
+            predicate = "BINARY substr(cache_key, 1, ?) = BINARY ?"
+        elif self.database.dialect == "postgres":
+            predicate = 'substr(cache_key, 1, ?) COLLATE "C" = ?'
+        else:
+            predicate = "substr(cache_key, 1, ?) COLLATE BINARY = ?"
         rows = await _cache_db(
             self.database.fetch(
-                "SELECT cache_key FROM hinoki_cache "
-                "WHERE cache_key LIKE ? ESCAPE '\\' AND expires_at > ? "
-                "ORDER BY cache_key LIMIT ?",
-                f"{escaped}%",
+                "SELECT cache_key FROM hinoki_cache WHERE "  # noqa: S608 - fixed dialect predicate
+                f"{predicate} AND expires_at > ? ORDER BY cache_key LIMIT ?",
+                len(full_prefix),
+                full_prefix,
                 utc_now().isoformat(),
                 bounded,
             )
@@ -1109,13 +1119,10 @@ class RedisCache(Cache):
         if len(fields) * 2 > MAX_ARRAY_ITEMS:
             raise CacheValueTooLarge
         full_key = self._name(key)
-        if not await self._run(self._native.exists(full_key)):
-            return False
         flat: list[str] = []
         for name, value in fields.items():
             flat.extend((name, value))
-        await self._run(self._native.update_hash(full_key, flat))
-        return True
+        return await self._run(self._native.update_hash(full_key, flat))
 
     def _scan_prefix(self, prefix: str) -> str:
         if prefix:
@@ -1225,7 +1232,7 @@ def _encode_hash_field(value: object) -> str:
         encoded = value.isoformat()
     elif isinstance(value, Schema):
         encoded = core.encode_json(core.dump_for_storage(value)).decode()
-    elif isinstance(value, (dict, list)):
+    elif isinstance(value, (dict, list, tuple, set, frozenset)):
         encoded = core.encode_json(value).decode()
     elif isinstance(value, str):
         encoded = value
@@ -1334,14 +1341,24 @@ class HashRecord(Schema, config=SchemaConfig(coerce=Coerce.LAX)):
         unknown = sorted(set(fields) - set(specs))
         if unknown:
             raise ValueError(f"{cls.__name__}: unknown fields {unknown}")
-        encoded = {
-            name: _encode_hash_field(value)
-            for name, value in fields.items()
-            if value is not None
-        }
-        if not encoded:
+        supplied = {name: value for name, value in fields.items() if value is not None}
+        if not supplied:
             raise ValueError("update needs at least one non-None field")
-        return await cls._store(cache).aupdate_hash(key, encoded)
+        store = cls._store(cache)
+        raw = await store.aget_hash(key)
+        if raw is None:
+            return False
+        current = cls._from_hash_fields(raw)
+        values = core.dump_for_storage(current)
+        values.update(supplied)
+        try:
+            validated = cls.validate(values)
+        except ValidationError:
+            raise ValueError("invalid hash record update") from None
+        encoded = {
+            name: _encode_hash_field(getattr(validated, name)) for name in supplied
+        }
+        return await store.aupdate_hash(key, encoded)
 
     @classmethod
     def update(cls, key: str, *, cache: Cache | None = None, **fields: object) -> bool:
