@@ -1,4 +1,4 @@
-# ADR 0010: Pure-Rust Outbound HTTP Client
+# ADR 0010: Pure-Rust HTTP Client
 
 ## Status
 
@@ -16,7 +16,7 @@ invites production outages and credential leaks.
 ## Decision
 
 Implement the outbound HTTP/1.1 client in a dedicated pure-Rust workspace crate
-(`crates/outbound`, exposed via `crates/bindings` and `python/hinoki/outbound.py`):
+(`crates/outbound`, exposed via `crates/bindings` and `python/hinoki/http/clients.py`):
 
 1. **Transport**: `hyper` (`client` + `http1`) over `tokio` TCP and
    `tokio-rustls` + `webpki-roots` for HTTPS.
@@ -29,8 +29,8 @@ Implement the outbound HTTP/1.1 client in a dedicated pure-Rust workspace crate
    `Set-Cookie`;
    URLs with embedded userinfo are rejected; query strings and sensitive headers
    are redacted in errors and logs.
-4. **Testing & sync twins**: `ClientModule.fake(routes=..., app=...)` supports
-   static/dynamic stubs and in-memory ASGI app dispatch, and `Client` exposes
+4. **Testing & sync twins**: `ClientsModule.fake(routes=..., app=...)` supports
+   static/dynamic stubs and in-memory ASGI app dispatch, and `HTTPClient` exposes
    `a`-prefixed async methods alongside unprefixed blocking twins.
 
 ## Consequences
