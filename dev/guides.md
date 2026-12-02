@@ -48,7 +48,8 @@ One page per task. Start with data and endpoints, then add access, rules and run
 ## Runtime
 
 - [Application modules](https://hinoki.caspel.dev/dev/modules.md): resources that live as long as a worker, such as a database pool.
-- [Cache values](https://hinoki.caspel.dev/dev/cache.md): bounded Rust memory cache or a shared database backend with explicit TTL and failure behavior.
+- [Cache values](https://hinoki.caspel.dev/dev/cache.md): bounded Rust memory cache, Rust RESP2 Redis client, typed records, or a shared database backend with explicit TTL and failure behavior.
+- [HTTP clients](https://hinoki.caspel.dev/dev/http-clients.md): several typed HTTP/1.1 clients in Rust with bounded pooling, timeouts, retries, mutual TLS, error mapping, secret redaction and fakes.
 - [Transactions](https://hinoki.caspel.dev/dev/transactions.md): `atomic=True` on actions, `db.atomic` in application code.
 - [Settings](https://hinoki.caspel.dev/dev/settings.md): typed, immutable settings from the environment, dotenv and TOML, with redacted secrets.
 - [Serve an application](https://hinoki.caspel.dev/dev/serving.md): `hinoki dev` while you work, `hinoki serve` in production, on Kiso (the default) or Granian.
