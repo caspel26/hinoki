@@ -21,10 +21,16 @@ Each framework ran with debug off, and the expected bodies are pinned as literal
 
 A profile never changes access rules, CSRF, `allowed_hosts`, CORS or the secure defaults of cookies. An explicit `Hinoki(...)` argument wins over the profile, and `replace` and `without` adjust one ([precedence](migrating-from-django-ninja.md#the-profile)).
 
-## FastAPI
+## One application, any profile
+
+The tables below are the answers of this application. Only the `profile` argument changes between them.
 
 ```python
-from hinoki import Hinoki, http
+from datetime import UTC, date, datetime
+from decimal import Decimal
+
+from hinoki import Access, Hinoki, http
+from hinoki.auth import BearerAuth, Caller
 from hinoki.compat import fastapi
 from hinoki.errors import NotFound
 
@@ -34,9 +40,16 @@ class ItemIn(fastapi.Schema):  # reads "5" as 5, ignores unknown keys
     qty: int
 
 
+class Tokens(BearerAuth[None]):
+    def resolve_token(self, token: str) -> Caller[None] | None:
+        return Caller("ada", None) if token == "good" else None
+
+
 @http.get("/items/{item_id}")
 async def read(item_id: int) -> ItemIn:
-    raise NotFound("no such item")
+    if item_id == 0:
+        raise NotFound("no such item")
+    return ItemIn(name="tea", qty=item_id)
 
 
 @http.post("/items")
@@ -44,56 +57,144 @@ async def create(data: ItemIn) -> ItemIn:
     return data
 
 
-app = Hinoki(include=[read, create], profile=fastapi.PROFILE)
+@http.get("/values")
+async def values() -> dict[str, object]:
+    return {
+        "at": datetime(2026, 1, 2, 3, 4, 5, 123456, UTC),
+        "day": date(2026, 1, 2),
+        "price": Decimal("1.50"),
+        "name": "tè",
+    }
+
+
+@http.get("/me", access=Access(Tokens()))
+async def me() -> str:
+    return "ada"
+
+
+app = Hinoki(include=[read, create, values, me], profile=fastapi.PROFILE)
 ```
 
-| Request | Answer |
+## What every profile does and does not change
+
+| Changed by the profile | Left to your code |
 | --- | --- |
-| `GET /items/1` | `404 {"detail":"no such item"}` |
-| `POST /items` with `{"name": "a", "qty": "x"}` | `422 {"detail":[{"type":"int_parsing","loc":["body","qty"],"msg":"Input should be a valid integer, unable to parse string as an integer"}]}` |
-| `GET /nope` | `404 {"detail":"Not Found"}` |
-| an unhandled exception | `500 Internal Server Error` as plain text |
+| error bodies, and for DRF and Litestar the status of invalid input | success status codes (`@http.post(..., status=201)`) |
+| their description in the OpenAPI document | paths, parameter names and response models |
+| the datetime form (DRF, Litestar) and cookie writing (DRF) | pagination, authentication providers and their `WWW-Authenticate` challenge |
 
-JSON spacing and the datetime form (`+00:00`) are already Hinoki's defaults.
+A profile never changes access rules, CSRF, `allowed_hosts`, CORS or the secure defaults of cookies. An explicit `Hinoki(...)` argument wins over it, and `replace` and `without` adjust one ([precedence](migrating-from-django-ninja.md#the-profile)). `hinoki check` lists every effect with where it came from.
 
-Not emulated: the `input` key of a `422` entry (Hinoki never echoes rejected input), the position and parser text of a JSON error, and the answer to a request without a body.
+Differences that are the same under all three profiles:
+
+- A request that needs a JSON body and sends none, or another content type, answers `415`.
+- A `Decimal` in a plain dictionary is written as a string (`"1.50"`).
+- A rejected credential answers with Hinoki's `Invalid credentials.` text; only a missing one takes the framework's wording.
+- A timeout keeps Hinoki's error body.
+
+## FastAPI
+
+`Hinoki(..., profile=fastapi.PROFILE)` with `from hinoki.compat import fastapi`.
+
+| Request | Status | Body |
+| --- | --- | --- |
+| `GET /items/0` | `404` | `{"detail":"no such item"}` |
+| `GET /items/x` | `422` | `{"detail":[{"type":"int_parsing","loc":["path","item_id"],"msg":"Input should be a valid integer, unable to parse string as an integer"}]}` |
+| `POST /items {"name":"a","qty":"x"}` | `422` | `{"detail":[{"type":"int_parsing","loc":["body","qty"],"msg":"Input should be a valid integer, unable to parse string as an integer"}]}` |
+| `POST /items {"name":"a"}` | `422` | `{"detail":[{"type":"missing","loc":["body","qty"],"msg":"Field required"}]}` |
+| `GET /me` | `401` | `{"detail":"Not authenticated"}` |
+| `GET /nope` | `404` | `{"detail":"Not Found"}` |
+| `DELETE /items/1` | `405` | `{"detail":"Method Not Allowed"}` |
+| `GET /values` | `200` | `{"at":"2026-01-02T03:04:05.123456+00:00","day":"2026-01-02","price":"1.50","name":"tè"}` |
+
+A body that is not JSON answers `422` with one entry, `{"type":"json_invalid","loc":["body"],"msg":"JSON decode error"}`. An unhandled exception answers `500` with the plain text `Internal Server Error`.
+
+### Differences from FastAPI
+
+| FastAPI wrote | Hinoki with the profile |
+| --- | --- |
+| an `input` key in each `422` entry | no `input`: rejected input is never echoed |
+| the position and parser message of a JSON error | `loc` is `["body"]`, without position |
+| `422` `missing` for a request without a body | `415` |
+| `1.5` for a `Decimal` in a plain dictionary | `"1.50"` |
+| `HTTPException(detail={...})` with structured detail | an application error carries a text message; write another shape with your own `error_formatter` |
+
+Messages of rules that have no pydantic twin in `errors.pydantic_entries` become `value_error` entries with Hinoki's text.
 
 ## Django REST framework
 
-```python
-from hinoki.compat import django_rest_framework as drf
+`Hinoki(..., profile=drf.PROFILE)` with `from hinoki.compat import django_rest_framework as drf`.
 
-app = Hinoki(include=[read, create], profile=drf.PROFILE)
-```
+| Request | Status | Body |
+| --- | --- | --- |
+| `GET /items/0` | `404` | `{"detail":"no such item"}` |
+| `GET /items/x` | `400` | `{"item_id":["A valid integer is required."]}` |
+| `POST /items {"name":"a","qty":"x"}` | `400` | `{"qty":["A valid integer is required."]}` |
+| `POST /items {"name":"a"}` | `400` | `{"qty":["This field is required."]}` |
+| `POST /items [1]` | `400` | `{"non_field_errors":["Invalid data. Expected a dictionary, but got list."]}` |
+| `GET /me` | `401` | `{"detail":"Authentication credentials were not provided."}` |
+| `DELETE /items/1` | `405` | `{"detail":"Method \"DELETE\" not allowed."}` |
+| `GET /values` | `200` | `{"at":"2026-01-02T03:04:05.123456Z","day":"2026-01-02","price":"1.50","name":"tè"}` |
 
-| Request | Answer |
+Nested objects and list positions become nested keys: `{"items":{"1":{"qty":["A valid integer is required."]}}}`.
+
+| Rule | Message |
 | --- | --- |
-| `GET /items/1` | `404 {"detail":"no such item"}` |
-| `POST /items` with `{"name": "a", "qty": "x"}` | `400 {"qty":["A valid integer is required."]}` |
-| `POST /items` with `[1]` | `400 {"non_field_errors":["Invalid data. Expected a dictionary, but got list."]}` |
-| `DELETE /items` | `405 {"detail":"Method \"DELETE\" not allowed."}` |
+| missing field | `This field is required.` |
+| `null` | `This field may not be null.` |
+| wrong integer, number, boolean, string | `A valid integer is required.`, `A valid number is required.`, `Must be a valid boolean.`, `Not a valid string.` |
+| wrong UUID, date, datetime | `Must be a valid UUID.`, `Date has wrong format. ...`, `Datetime has wrong format. ...` |
+| `ge`, `le` | `Ensure this value is greater than or equal to N.`, `... less than or equal to N.` |
+| `min_length`, `max_length` | `Ensure this field has at least N characters.`, `... no more than N characters.` (`elements` for a list) |
+| any other rule | Hinoki's own text |
 
-Nested objects and list positions become nested keys: `{"items":{"1":{"qty":["A valid integer is required."]}}}`. Messages are reproduced for a missing or null field, a wrong type (integer, number, boolean, string, UUID, date, datetime, object) and the bounds `ge`, `le`, `min_length`, `max_length`; other rules keep Hinoki's text. A UTC datetime ends in `Z` and `Set-Cookie` is written the way Django writes it.
+A UTC datetime ends in `Z` and `Set-Cookie` is written the way Django writes it.
 
-An unmatched route and a `500` keep Hinoki's body (Django answers HTML). Not emulated: pagination with `next` and `previous` links, and the parser text of a JSON error.
+### Differences from Django REST framework
+
+| DRF wrote | Hinoki with the profile |
+| --- | --- |
+| `next` and `previous` links in paginated lists | not provided: pagination keeps Hinoki's shape |
+| `404` for a path that does not match a converter | `400` keyed by the parameter name |
+| an HTML page for an unmatched URL or a `500` | Hinoki's JSON error body |
+| `1.5` for a `Decimal` in a plain dictionary | `"1.50"` |
+| `Unsupported media type "text/plain" in request.` | `415` with Hinoki's text |
+| the parser message after `JSON parse error - ` | Hinoki's text after the same prefix |
+| `201` where a view returns it | declare it: `@http.post(..., status=201)` |
 
 ## Litestar
 
-```python
-from hinoki.compat import litestar
+`Hinoki(..., profile=litestar.PROFILE)` with `from hinoki.compat import litestar`.
 
-app = Hinoki(include=[read, create], profile=litestar.PROFILE)
-```
+| Request | Status | Body |
+| --- | --- | --- |
+| `GET /items/0` | `404` | `{"status_code":404,"detail":"no such item"}` |
+| `POST /items {"name":"a","qty":"x"}` | `400` | `{"status_code":400,"detail":"Validation failed for POST /items","extra":[{"message":"Expected `int`, got `str`","key":"qty","source":"body"}]}` |
+| `POST /items {"name":"a"}` | `400` | `{"status_code":400,"detail":"Validation failed for POST /items","extra":[{"message":"Object missing required field `qty`","key":"data","source":"body"}]}` |
+| `GET /me` | `401` | `{"status_code":401,"detail":"Unauthorized"}` |
+| `GET /nope` | `404` | `{"status_code":404,"detail":"Not Found"}` |
+| `DELETE /items/1` | `405` | `{"status_code":405,"detail":"Method Not Allowed"}` |
+| `GET /values` | `200` | `{"at":"2026-01-02T03:04:05.123456Z","day":"2026-01-02","price":"1.50","name":"tè"}` |
 
-| Request | Answer |
+As in Litestar, only the first problem is reported. An unhandled exception answers `500 {"status_code":500,"detail":"Internal Server Error"}`.
+
+Messages are reproduced for a missing field, a wrong type and the bounds `ge`, `le`, `min_length`, `max_length`; other rules keep Hinoki's text.
+
+### Differences from Litestar
+
+| Litestar wrote | Hinoki with the profile |
 | --- | --- |
-| `GET /items/1` | `404 {"status_code":404,"detail":"no such item"}` |
-| `POST /items` with `{"name": "a", "qty": "x"}` | `400 {"status_code":400,"detail":"Validation failed for POST /items","extra":[{"message":"Expected \`int\`, got \`str\`","key":"qty","source":"body"}]}` |
-| `GET /nope` | `404 {"status_code":404,"detail":"Not Found"}` |
+| `201` for every successful `POST` | declare it: `@http.post(..., status=201)` |
+| `404` for a path parameter of the wrong type | `400` naming the parameter |
+| the position in a JSON error | `JSON is malformed`, without position |
+| `400` for a request without a body | `415` |
 
-As in Litestar, only the first problem is reported. A UTC datetime ends in `Z`.
+## Moving an API step by step
 
-Not emulated: a path parameter of the wrong type (Litestar answers `404`, Hinoki `400`), messages for rules other than a missing field, a wrong type and the four bounds, the position in a JSON error and the answer to a request without a body.
+1. Export the old OpenAPI document and generate the routes and schemas: `hinoki import openapi spec.json --output src/legacy_api --profile fastapi` (or `django-rest-framework`, `litestar`). The generated schemas derive from that profile's `Schema`; handlers raise `NotImplementedError` ([import](import-openapi.md)). A FastAPI document also lists `HTTPValidationError` and `ValidationError` schemas, which the application does not need.
+2. Pass the profile: `Hinoki(include=..., profile=fastapi.PROFILE)`.
+3. Fill in the handlers, declaring success statuses that differ from Hinoki's.
+4. Send the same requests to the old and the new server with [`hinoki parity`](parity.md) and read every difference against the tables above.
 
 ## Your own profile
 
@@ -131,6 +232,12 @@ LEGACY = Profile(
 )
 ```
 
-## Importing an OpenAPI document
+## Reference
 
-[`hinoki import openapi`](import-openapi.md) accepts `--profile fastapi`, `--profile django-rest-framework` and `--profile litestar`, so the generated schemas derive from that profile's `Schema`.
+| Module | Names |
+| --- | --- |
+| `hinoki.compat.fastapi` | `PROFILE`, `Schema`, `FilterSet`, `error_formatter`, `FastAPIError`, `FastAPIValidationError` |
+| `hinoki.compat.django_rest_framework` | `PROFILE`, `Schema`, `FilterSet`, `error_formatter`, `DRFError`, `DRFValidationError` |
+| `hinoki.compat.litestar` | `PROFILE`, `Schema`, `FilterSet`, `error_formatter`, `LitestarError`, `LitestarValidationError` |
+
+`Schema` reads loose input and ignores unknown keys; `FilterSet` ignores unknown query keys. Both are opt-in: the profile does not change schemas declared on `hinoki.Schema`.

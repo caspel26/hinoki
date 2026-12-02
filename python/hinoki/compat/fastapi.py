@@ -18,7 +18,7 @@ request without a body. Not verified: other FastAPI or pydantic versions.
 from __future__ import annotations
 
 from hinoki.compat.django_ninja import FilterSet
-from hinoki.compat.porting import CREDENTIAL_TEXTS, Schema, json_response
+from hinoki.compat.porting import NO_CREDENTIAL, Schema, json_response
 from hinoki.errors import ErrorContract, ErrorDetail, ErrorEvent, pydantic_entries
 from hinoki.http import Response
 from hinoki.profiles import Profile
@@ -66,7 +66,7 @@ def detail_of(event: ErrorEvent) -> object:
         return "Method Not Allowed"
     if event.code == "not_found" and event.route is None:
         return "Not Found"
-    if event.status == UNAUTHORIZED and event.message in CREDENTIAL_TEXTS:
+    if event.status == UNAUTHORIZED and event.message == NO_CREDENTIAL:
         return "Not authenticated"
     return event.message or event.code
 
