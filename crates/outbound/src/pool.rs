@@ -2,13 +2,13 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
 use rustls::pki_types::ServerName;
-use rustls::{ClientConfig, RootCertStore};
+use rustls::ClientConfig;
 use tokio::net::TcpStream;
 use tokio::sync::{watch, Mutex, Semaphore};
 use tokio_rustls::TlsConnector;
@@ -55,19 +55,8 @@ pub struct Pool {
     cleanup_started: AtomicBool,
     cleanup_stop: watch::Sender<bool>,
     idle_count: Arc<AtomicUsize>,
-}
-
-fn tls_config() -> &'static Arc<ClientConfig> {
-    static CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
-    CONFIG.get_or_init(|| {
-        let mut roots = RootCertStore::empty();
-        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        Arc::new(
-            ClientConfig::builder()
-                .with_root_certificates(roots)
-                .with_no_client_auth(),
-        )
-    })
+    /// This client's own TLS configuration: pools are never shared between clients.
+    tls: Arc<ClientConfig>,
 }
 
 #[derive(Debug)]
@@ -80,6 +69,10 @@ pub enum ConnectErr {
 
 impl Pool {
     pub fn new(max_per_origin: usize) -> Self {
+        Self::with_tls(max_per_origin, crate::tls::default_config())
+    }
+
+    pub fn with_tls(max_per_origin: usize, tls: Arc<ClientConfig>) -> Self {
         let origins = Arc::new(Mutex::new(HashMap::<Origin, Arc<OriginPool>>::new()));
         let closed = Arc::new(Mutex::new(false));
         let (cleanup_stop, _) = watch::channel(false);
@@ -91,6 +84,7 @@ impl Pool {
             cleanup_started: AtomicBool::new(false),
             cleanup_stop,
             idle_count,
+            tls,
         }
     }
 
@@ -188,7 +182,7 @@ impl Pool {
             }
         }
         let deadline = Instant::now() + connect_timeout;
-        let conn = open_conn(origin, deadline).await?;
+        let conn = open_conn(origin, deadline, &self.tls).await?;
         Ok((conn, permit))
     }
 
@@ -254,7 +248,11 @@ impl Drop for Pool {
     }
 }
 
-async fn open_conn(origin: &Origin, deadline: Instant) -> Result<PooledConn, ConnectErr> {
+async fn open_conn(
+    origin: &Origin,
+    deadline: Instant,
+    config: &Arc<ClientConfig>,
+) -> Result<PooledConn, ConnectErr> {
     let remaining = || deadline.saturating_duration_since(Instant::now());
     let addr = (origin.host.as_str(), origin.port);
     let tcp = tokio::time::timeout(remaining(), TcpStream::connect(addr))
@@ -265,7 +263,7 @@ async fn open_conn(origin: &Origin, deadline: Instant) -> Result<PooledConn, Con
         let server_name = ServerName::try_from(origin.host.clone()).map_err(|_| ConnectErr::Tls)?;
         let tls = tokio::time::timeout(
             remaining(),
-            TlsConnector::from(Arc::clone(tls_config())).connect(server_name, tcp),
+            TlsConnector::from(Arc::clone(config)).connect(server_name, tcp),
         )
         .await
         .map_err(|_| ConnectErr::Timeout)?

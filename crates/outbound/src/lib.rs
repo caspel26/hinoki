@@ -3,6 +3,7 @@
 
 pub mod pool;
 pub mod retry;
+pub mod tls;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -13,6 +14,8 @@ use http_body_util::{BodyExt, Full};
 
 use pool::{ConnectErr, Origin, Pool};
 pub use retry::RetryPolicy;
+
+pub use tls::{TlsSettings, TlsSettingsError};
 
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(30);
@@ -178,6 +181,12 @@ impl OutboundClient {
     pub fn new(config: ClientConfig) -> Self {
         let pool = Arc::new(Pool::new(config.max_per_origin));
         Self { config, pool }
+    }
+
+    /// A client with its own TLS identity, roots or verification setting.
+    pub fn with_tls(config: ClientConfig, tls: &TlsSettings) -> Result<Self, TlsSettingsError> {
+        let pool = Arc::new(Pool::with_tls(config.max_per_origin, tls::build(tls)?));
+        Ok(Self { config, pool })
     }
 
     pub async fn close(&self) {

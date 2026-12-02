@@ -4,6 +4,7 @@ and fakes."""
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
@@ -28,9 +29,11 @@ from hinoki.core import (
 from hinoki.core import (
     NativeHTTPClient as _NativeClient,
 )
+from hinoki.fields import Secret
 from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.schema import Schema
 
+_log = logging.getLogger(__name__)
 _UNSET = object()
 _HTTP_ERROR_STATUS = 400
 _HOST = re.compile(r"(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?", re.ASCII)
@@ -387,6 +390,30 @@ class _FakeTransport:
             await client.__aexit__(None, None, None)
 
 
+@dataclass(frozen=True, slots=True)
+class TLS:
+    """TLS settings of one client. The certificate, key and CA bundle are PEM text.
+
+    ``cert`` and ``key`` identify this client to servers that ask for it (mutual
+    TLS). ``ca`` adds roots to the public ones. ``verify=False`` accepts any
+    server certificate, so anyone on the path can impersonate the service."""
+
+    cert: str | Secret | None = None
+    key: str | Secret | None = field(default=None, repr=False)
+    ca: str | None = None
+    verify: bool = True
+
+    def __post_init__(self) -> None:
+        if (self.cert is None) != (self.key is None):
+            raise ValueError("TLS cert and key are given together")
+        if not self.verify and self.ca is not None:
+            raise ValueError("TLS ca has no effect with verify=False")
+
+
+def _pem(value: str | Secret | None) -> str | None:
+    return value.reveal() if isinstance(value, Secret) else value
+
+
 @dataclass
 class HTTPClient(Resource):
     """Bounded, pooling HTTP/1.1 client backed by Rust.
@@ -403,6 +430,7 @@ class HTTPClient(Resource):
     follow_redirects: bool = False
     max_redirects: int = 5
     max_response_bytes: int = 16 * 1024 * 1024
+    tls: TLS = field(default_factory=TLS)
     _transport: _NativeClient | _FakeTransport = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -421,7 +449,13 @@ class HTTPClient(Resource):
             follow_redirects=self.follow_redirects,
             max_redirects=self.max_redirects,
             max_response_bytes=self.max_response_bytes,
+            tls_cert=_pem(self.tls.cert),
+            tls_key=_pem(self.tls.key),
+            tls_ca=self.tls.ca,
+            tls_verify=self.tls.verify,
         )
+        if not self.tls.verify:
+            _log.warning("%s does not verify server certificates", type(self).__name__)
 
     @classmethod
     def fake(
@@ -640,6 +674,7 @@ class ClientsModule(Module):
 
 
 __all__ = [
+    "TLS",
     "ClientConnectError",
     "ClientProtocolError",
     "ClientRedirectError",

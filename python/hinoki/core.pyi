@@ -1191,6 +1191,10 @@ class NativeHTTPClient:
         follow_redirects: bool = False,
         max_redirects: int = 5,
         max_response_bytes: int = ...,
+        tls_cert: str | None = ...,
+        tls_key: str | None = ...,
+        tls_ca: str | None = ...,
+        tls_verify: bool = ...,
     ) -> None: ...
     async def request(
         self,

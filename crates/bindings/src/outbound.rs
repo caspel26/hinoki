@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use hinoki_outbound::{
     redact_header_value, redact_url, ClientConfig, OutboundClient as RustClient,
-    OutboundError as RustErr, RequestSpec, RetryPolicy, Timeouts,
+    OutboundError as RustErr, RequestSpec, RetryPolicy, Timeouts, TlsSettings,
 };
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyValueError};
@@ -45,6 +45,10 @@ impl PyHttpClient {
         follow_redirects=false,
         max_redirects=5,
         max_response_bytes=16 * 1024 * 1024,
+        tls_cert=None,
+        tls_key=None,
+        tls_ca=None,
+        tls_verify=true,
     ))]
     fn new(
         base_url: Option<String>,
@@ -59,7 +63,11 @@ impl PyHttpClient {
         follow_redirects: bool,
         max_redirects: usize,
         max_response_bytes: usize,
-    ) -> Self {
+        tls_cert: Option<String>,
+        tls_key: Option<String>,
+        tls_ca: Option<String>,
+        tls_verify: bool,
+    ) -> PyResult<Self> {
         let timeouts = Timeouts {
             connect: Duration::from_millis(connect_timeout_ms.max(1)),
             read: Duration::from_millis(read_timeout_ms.max(1)),
@@ -83,11 +91,19 @@ impl PyHttpClient {
             max_redirects,
             max_response_bytes: max_response_bytes.max(1),
         };
-        Self {
-            inner: Arc::new(RustClient::new(config)),
+        let tls = TlsSettings {
+            cert_pem: tls_cert,
+            key_pem: tls_key,
+            ca_pem: tls_ca,
+            verify: tls_verify,
+        };
+        let client = RustClient::with_tls(config, &tls)
+            .map_err(|err| PyValueError::new_err(err.to_string()))?;
+        Ok(Self {
+            inner: Arc::new(client),
             default_retry: retry,
             default_timeouts: timeouts,
-        }
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
