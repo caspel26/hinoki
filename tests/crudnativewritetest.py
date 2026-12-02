@@ -1,7 +1,10 @@
 """Native generated-CRUD writes against the forced Python lane, per backend."""
 
 import asyncio
+import json
 import os
+import sys
+import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import Path
@@ -13,7 +16,7 @@ import pytest
 from hinoki import API, Hinoki, Schema, Unset, core, crud
 from hinoki.db import Database, DatabaseModule
 from hinoki.fields import UNSET
-from hinoki.orm import Model, field, timestamps
+from hinoki.orm import Model, field, pk, timestamps
 from hinoki.orm.migrations import create_table_sql, table_state
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.settings import AppSettings, ServerSettings
@@ -288,3 +291,58 @@ async def test_schema_defaults_of_another_kind_than_the_column_match_python(
     assert native == python
     assert native[0][2]["score"] == 1.0
     assert native[0][2]["count"] == 0
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="uuid.uuid7 needs Python 3.14")
+async def test_stdlib_uuid7_key_is_generated_on_the_native_lane(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if sys.version_info >= (3, 14):
+
+        class Ticket(Model, table="crud_parity_tickets"):
+            id: UUID = pk(default_factory=uuid.uuid7)
+            name: str
+
+        class TicketOut(Schema):
+            id: UUID
+            name: str
+
+        class TicketIn(Schema):
+            name: str
+
+        tickets = crud(
+            Ticket,
+            path="/tickets",
+            read=TicketOut,
+            create=TicketIn,
+            public_writes=True,
+        ).api()
+        url = f"sqlite:///{tmp_path / 'tickets.db'}"
+        database = await Database.connect(url, max_size=1, wait=1)
+        await database.execute(
+            create_table_sql(Ticket.__table__, table_state(Ticket), "sqlite")
+        )
+        database.close()
+        started = KisoWorker(
+            Hinoki(include=[tickets], modules=[DatabaseModule(url)]), "127.0.0.1", 0
+        )
+        await started.start()
+        try:
+            monkeypatch.setattr(started, "_check_crud_snapshots", lambda: None)
+            assert "create" in selected(started, "/tickets")
+            created = ("POST", "/tickets", b'{"name":"a"}')
+            with monkeypatch.context() as patched:
+                patched.setattr(
+                    tickets,
+                    "store",
+                    lambda *_a, **_k: pytest.fail("native create called Python"),
+                )
+                native = await request(started.address[1], *created)
+            started.core._disarm_crud_plans()
+            python = await request(started.address[1], *created)
+        finally:
+            await started.stop()
+        assert masked(native) == masked(python)
+        for status, _headers, body in (native, python):
+            assert status == 201
+            assert UUID(json.loads(body)["id"]).version == 7
