@@ -1,6 +1,6 @@
 """Send each case to both servers and settle the outcome.
 
-Python orchestrates; the network I/O is the Rust ``hinoki-outbound`` client with
+Python orchestrates; the network I/O is the Rust HTTP client with
 one attempt, no redirects, bounded timeouts and an 8 MiB response cap, so a
 divergence is never retried away or followed. Nothing in a catalogue is
 executed; the only dynamic text is the environment values behind ``env``
@@ -18,7 +18,7 @@ from typing import Any, Self
 from urllib.parse import unquote, urlsplit
 
 from hinoki.blocking import refuse_event_loop
-from hinoki.outbound import Client, Retry, Timeouts
+from hinoki.http.clients import HTTPClient, Retry, Timeouts
 from hinoki.parity import dbrows, recorder
 from hinoki.parity.catalogue import (
     Case,
@@ -115,7 +115,7 @@ class Runner:
         self._check_limits()
         self._secrets = catalogue.secrets(os.environ if environ is None else environ)
         self.redactor = self._redactor(redact_headers, redact_queries)
-        self._clients: tuple[Client, Client] | None = None
+        self._clients: tuple[HTTPClient, HTTPClient] | None = None
         self._done: dict[str, Result] = {}
         self._stopped = ""
         self._interrupted = False
@@ -174,7 +174,7 @@ class Runner:
         return Redactor(replacements, headers=headers, queries=queries)
 
     async def __aenter__(self) -> Self:
-        self._clients = (Client(), Client())
+        self._clients = (HTTPClient(), HTTPClient())
         return self
 
     async def __aexit__(
@@ -270,7 +270,7 @@ class Runner:
             side.error = self.redactor.shown(f"{type(error).__name__}: {error}")
         return side
 
-    async def _send(self, client: Client, base: str, request: Request) -> Reply:
+    async def _send(self, client: HTTPClient, base: str, request: Request) -> Reply:
         limit = request.timeout
         response = await client.arequest(
             request.method,

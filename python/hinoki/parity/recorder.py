@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from hinoki.outbound import Client, Retry, Timeouts
+from hinoki.http.clients import HTTPClient, Retry, Timeouts
 from hinoki.parity.compare import (
     BodyRules,
     Difference,
@@ -55,7 +55,7 @@ def _call(raw: Any) -> Call:
         raise RecorderError("a recorded call lacks method, url or headers") from error
 
 
-async def aread_calls(client: Client, url: str, timeout: float) -> list[Call]:
+async def aread_calls(client: HTTPClient, url: str, timeout: float) -> list[Call]:
     """All calls the recorder holds now."""
     response = await client.arequest(
         "GET",

@@ -10,7 +10,7 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from hinoki.core import redact_outbound_url
+from hinoki.core import redact_url_text
 from hinoki.parity.catalogue import Case, Divergence, EnvRef, resolve_value
 from hinoki.parity.compare import Difference
 from hinoki.parity.redact import Redactor
@@ -99,8 +99,8 @@ class Report:
     def to_json(self) -> str:
         document = {
             "version": SCHEMA_VERSION,
-            "ref": redact_outbound_url(self.ref),
-            "cand": redact_outbound_url(self.cand),
+            "ref": redact_url_text(self.ref),
+            "cand": redact_url_text(self.cand),
             "totals": {**self.totals(), "interrupted": self.interrupted},
             "cases": [_case_json(r) for r in self.results],
         }
