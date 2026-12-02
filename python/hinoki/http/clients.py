@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Any, Self, TypedDict, Unpack
+from typing import Any, ClassVar, Self, TypedDict, Unpack
 from urllib.parse import urlencode, urlsplit
 
 from hinoki import core
@@ -36,6 +36,7 @@ from hinoki.schema import Schema
 _log = logging.getLogger(__name__)
 _UNSET = object()
 _HTTP_ERROR_STATUS = 400
+_HTTP_SERVER_ERROR_STATUS = 500
 _HOST = re.compile(r"(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?", re.ASCII)
 _MAX_HOST = 255
 _MAX_PORT = 65535
@@ -53,6 +54,7 @@ class RequestOptions(TypedDict, total=False):
     follow_redirects: bool | None
     max_response_bytes: int | None
     host: str | None
+    errors: Mapping[int, type[Exception] | None] | None
 
 
 class ClientStatusError(HTTPClientError):
@@ -419,8 +421,14 @@ class HTTPClient(Resource):
     """Bounded, pooling HTTP/1.1 client backed by Rust.
 
     Declare one subclass per service you call: handlers then ask for that class,
-    and ``ClientsModule`` can hold several.
+    and ``ClientsModule`` can hold several. ``class Billing(HTTPClient,
+    error=BillingUnavailable)`` makes every failed call of that class (no reply,
+    or a status of 400 and above) raise ``BillingUnavailable()`` after logging
+    it. ``errors={404: InvoiceMissing}`` on a call maps single statuses, and
+    ``{404: None}`` returns that reply instead.
     """
+
+    _error_type: ClassVar[type[Exception] | None] = None
 
     base_url: str | None = None
     headers: Mapping[str, str] | None = None
@@ -456,6 +464,30 @@ class HTTPClient(Resource):
         )
         if not self.tls.verify:
             _log.warning("%s does not verify server certificates", type(self).__name__)
+
+    def __init_subclass__(
+        cls, *, error: type[Exception] | None = None, **kwargs: Any
+    ) -> None:
+        super().__init_subclass__(**kwargs)
+        if error is not None:
+            cls._error_type = error
+
+    def _mapped(
+        self, status: int, errors: Mapping[int, type[Exception] | None]
+    ) -> type[Exception] | None:
+        if status in errors:
+            return errors[status]
+        return self._error_type if status >= _HTTP_ERROR_STATUS else None
+
+    def _log_failure(self, level: int, method: str, url: str, reason: object) -> None:
+        _log.log(
+            level,
+            "%s: %s %s failed: %s",
+            type(self).__name__,
+            method.upper(),
+            redact_url_text(url),
+            reason,
+        )
 
     @classmethod
     def fake(
@@ -535,6 +567,24 @@ class HTTPClient(Resource):
         method: str,
         url: str,
         **options: Unpack[RequestOptions],
+    ) -> ClientResponse:
+        try:
+            response = await self._send(method, url, options)
+        except HTTPClientError as exc:
+            if self._error_type is None:
+                raise
+            self._log_failure(logging.ERROR, method, url, exc)
+            raise self._error_type() from exc
+        mapped = self._mapped(response.status, options.get("errors") or {})
+        if mapped is None:
+            return response
+        expected = response.status < _HTTP_SERVER_ERROR_STATUS
+        level = logging.WARNING if expected else logging.ERROR
+        self._log_failure(level, method, response.url, f"status {response.status}")
+        raise mapped() from ClientStatusError(response.status, response.url)
+
+    async def _send(
+        self, method: str, url: str, options: RequestOptions
     ) -> ClientResponse:
         params = options.get("params")
         headers = options.get("headers")
