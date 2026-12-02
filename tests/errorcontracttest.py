@@ -105,3 +105,16 @@ async def test_the_runtime_answer_is_untouched_by_the_contract() -> None:
         left = await a.get("/missing")
         right = await b.get("/missing")
     assert (left.status, left.body["error"]) == (right.status, right.body["error"])
+
+
+def test_a_contract_without_a_code_field_lists_no_enum() -> None:
+    plain = ErrorContract(body=Reference, code_field=None)
+    responses = document(plain)["paths"]["/thing"]["get"]["responses"]
+    schema = responses["404"]["content"]["application/json"]["schema"]
+    assert schema == {"$ref": "#/components/schemas/Error"}
+    assert "Gone" in responses["404"]["description"]
+
+
+def test_the_default_code_field_is_still_error() -> None:
+    assert ErrorContract(body=Entry, code_field="type").code_field == "type"
+    assert ErrorContract.__dataclass_fields__["code_field"].default == "error"
