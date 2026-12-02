@@ -46,7 +46,7 @@ The left column of every table names a Django or django-ninja concept as the por
 | throttling | `rate_limit=RateLimit(...)` | [rate limit an action](endpoints.md#rate-limit-an-action) |
 | `request.session` | `SessionModule` with `MemorySessionStore` or `DatabaseSessionStore` | [sessions](sessions.md) |
 | default file storage | `hinoki.storage` | [storage](storage.md) |
-| outbound calls with `requests` or `httpx` | `hinoki.outbound.Client`, `ClientModule.fake` in tests | [outbound HTTP](outbound-http.md) |
+| outbound calls with `requests` or `httpx` | `hinoki.http.clients.HTTPClient`, `HTTPClient.fake` in tests | [HTTP clients](http-clients.md) |
 
 ## The profile
 
@@ -71,7 +71,7 @@ Four effects change the application (the first four rows), and four are building
 | --- | --- | --- | --- |
 | E1 | `error_formatter` | app | an application error (any status it raises) or a framework 4xx becomes `{"detail": "text"}`; a `422` becomes `{"detail": [entries]}` with pydantic's `type`, `loc`, `msg` and, for a broken bound, `ctx`; an unmatched route, a `405`, a `500` and a `504` keep Hinoki's body |
 | E2 | `error_contract` | app | the OpenAPI document describes those bodies, with no `enum` of codes (`ErrorContract(code_field=None)`, see [errors](errors.md#describe-the-error-body-in-openapi)) |
-| E3 | `wire` | app | JSON with `, ` and `: ` separators, ASCII escapes, `application/json; charset=utf-8`, a UTC datetime as `Z`, fractions of a second cut to milliseconds ([JSON bytes](codecs.md#match-another-stacks-json-bytes)) |
+| E3 | `response` | app | JSON with `, ` and `: ` separators, ASCII escapes, `application/json; charset=utf-8`, a UTC datetime as `Z`, fractions of a second cut to milliseconds ([JSON bytes](codecs.md#match-another-stacks-json-bytes)) |
 | E4 | `cookies` | app | `Set-Cookie` written in the form Django writes it ([cookie header form](cookies.md#header-form)) |
 | E5 | `schema_base` | declaration | `ninja.Schema`: reads `"5"` as `5` and `"yes"` as `True`, ignores unknown keys ([read loose input](schema-validation.md#read-loose-input-coercelax)) |
 | E6 | `filterset_base` | declaration | `ninja.FilterSet`: ignores unknown query keys |
@@ -141,9 +141,9 @@ standard_cookies = ninja.PROFILE.without("cookies")
 app = Hinoki(profile=standard_cookies, error_formatter=envelope)
 ```
 
-`hinoki check` shows the formatter above as `argument` and the cookies as `removed`. A profile that sets `wire` while `settings.wire` differs from the default is a startup error that names both; `without("wire", "cookies")` lets the settings decide.
+`hinoki check` shows the formatter above as `argument` and the cookies as `removed`. A profile that sets `response` while `settings.response` differs from the default is a startup error that names both; `without("wire", "cookies")` lets the settings decide.
 
-For a custom profile such as `Profile(name="legacy", wire=WireSettings(cookie_format=CookieFormat.DJANGO))`, `hinoki check` shows `cookie_format = "django"` under the wire effect. If the profile sets the `cookies` effect explicitly, the report shows the effective format there.
+For a custom profile such as `Profile(name="legacy", response=ResponseSettings(cookie_format=CookieFormat.DJANGO))`, `hinoki check` shows `cookie_format = "django"` under the response effect. If the profile sets the `cookies` effect explicitly, the report shows the effective format there.
 
 ### What the profile never changes
 
