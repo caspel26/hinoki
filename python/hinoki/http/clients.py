@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from collections import Counter
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -420,12 +421,14 @@ def _pem(value: str | Secret | None) -> str | None:
 class HTTPClient(Resource):
     """Bounded, pooling HTTP/1.1 client backed by Rust.
 
-    Declare one subclass per service you call: handlers then ask for that class,
-    and ``ClientsModule`` can hold several. ``class Billing(HTTPClient,
-    error=BillingUnavailable)`` makes every failed call of that class (no reply,
-    or a status of 400 and above) raise ``BillingUnavailable()`` after logging
-    it. ``errors={404: InvoiceMissing}`` on a call maps single statuses, and
-    ``{404: None}`` returns that reply instead.
+    Create one instance per service you call and use it directly; give the
+    instances to ``ClientsModule`` so they close at worker shutdown. To have
+    handlers receive a client as a parameter, declare a subclass for it.
+
+    ``error=BillingUnavailable`` (an argument, or a class keyword of a subclass)
+    makes every failed call (no reply, or a status of 400 and above) raise
+    ``BillingUnavailable()`` after logging it. ``errors={404: InvoiceMissing}``
+    on a call maps single statuses, and ``{404: None}`` returns that reply.
     """
 
     _error_type: ClassVar[type[Exception] | None] = None
@@ -439,6 +442,7 @@ class HTTPClient(Resource):
     max_redirects: int = 5
     max_response_bytes: int = 16 * 1024 * 1024
     tls: TLS = field(default_factory=TLS)
+    error: type[Exception] | None = None
     _transport: _NativeClient | _FakeTransport = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -472,12 +476,16 @@ class HTTPClient(Resource):
         if error is not None:
             cls._error_type = error
 
+    @property
+    def _failure(self) -> type[Exception] | None:
+        return self.error or type(self)._error_type
+
     def _mapped(
         self, status: int, errors: Mapping[int, type[Exception] | None]
     ) -> type[Exception] | None:
         if status in errors:
             return errors[status]
-        return self._error_type if status >= _HTTP_ERROR_STATUS else None
+        return self._failure if status >= _HTTP_ERROR_STATUS else None
 
     def _log_failure(self, level: int, method: str, url: str, reason: object) -> None:
         _log.log(
@@ -497,10 +505,11 @@ class HTTPClient(Resource):
         app: Any = None,
         base_url: str | None = "https://fake.local",
         headers: Mapping[str, str] | None = None,
+        error: type[Exception] | None = None,
     ) -> Self:
         """A client of this class that opens no socket: it answers from
         ``routes`` or an in-memory app and records every call."""
-        client = cls(base_url=base_url, headers=headers)
+        client = cls(base_url=base_url, headers=headers, error=error)
         client._transport = _FakeTransport(base_url=base_url, routes=routes, app=app)
         return client
 
@@ -571,10 +580,11 @@ class HTTPClient(Resource):
         try:
             response = await self._send(method, url, options)
         except HTTPClientError as exc:
-            if self._error_type is None:
+            failure = self._failure
+            if failure is None:
                 raise
             self._log_failure(logging.ERROR, method, url, exc)
-            raise self._error_type() from exc
+            raise failure() from exc
         mapped = self._mapped(response.status, options.get("errors") or {})
         if mapped is None:
             return response
@@ -696,27 +706,22 @@ class HTTPClient(Resource):
 
 
 class ClientsModule(Module):
-    """Provides each client to handlers under its own class and closes them all
-    at worker shutdown."""
+    """Closes its clients at worker shutdown. A client that is the only one of
+    its class is also provided to handlers under that class."""
 
     name = "clients"
 
     def __init__(self, *clients: HTTPClient) -> None:
         if not clients:
             raise ValueError("ClientsModule needs at least one client")
-        kinds = [type(client) for client in clients]
-        for kind in kinds:
-            if kinds.count(kind) > 1:
-                raise ValueError(
-                    f"two clients of class {kind.__name__}; "
-                    "declare one subclass for each"
-                )
         self.clients = clients
 
     @asynccontextmanager
     async def lifespan(self, ctx: ModuleContext) -> AsyncIterator[None]:
+        kinds = Counter(type(client) for client in self.clients)
         for client in self.clients:
-            ctx.provide(type(client), client)
+            if kinds[type(client)] == 1:
+                ctx.provide(type(client), client)
         try:
             yield
         finally:
