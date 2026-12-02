@@ -553,7 +553,7 @@ def test_a_method_named_like_an_internal_model_method_is_refused(name: str) -> N
         name: lambda _self: None,
     }
 
-    with pytest.raises(RegistrationError, match=rf"Hiding\.{name} would hide"):
+    with pytest.raises(RegistrationError, match=rf"Hiding\.{name} collide with"):
         type("Hiding", (Model,), namespace, table="hiding")
 
 
@@ -562,7 +562,7 @@ def test_a_mixin_cannot_hide_an_internal_model_method_either() -> None:
         def remember(self) -> None:
             """A domain method that happens to share the name."""
 
-    with pytest.raises(RegistrationError, match=r"Remembers\.remember would hide"):
+    with pytest.raises(RegistrationError, match=r"Remembers\.remember collide with"):
 
         class Session(Remembers, Model, table="sessions"):
             id: int = field(primary_key=True)
