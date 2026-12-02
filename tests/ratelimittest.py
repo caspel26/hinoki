@@ -12,7 +12,7 @@ import pytest
 from hinoki import Access, Caller, Hinoki, Schema, errors, http
 from hinoki.auth import BearerAuth
 from hinoki.modules import Module, ModuleContext
-from hinoki.ratelimit import RateLimitContext, RateLimitPolicy
+from hinoki.ratelimit import RateLimit, RateLimitContext, RateLimitPolicy
 from hinoki.runtime.executor import ExecutorSaturated
 from hinoki.runtime.pipeline import Pipeline
 from hinoki.runtime.servercore import native_handler_eligible
@@ -350,3 +350,14 @@ async def test_a_sync_check_that_returns_an_awaitable_is_awaited() -> None:
         reply = await client.post("/items/5", json={"value": "x"})
 
     assert (reply.status, reply.headers["retry-after"]) == (429, "9")
+
+
+async def test_rate_limit_subclass_async_override_is_honored() -> None:
+    class RefusingLimit(RateLimit):
+        async def acheck(self, context: RateLimitContext) -> None:
+            raise errors.TooManyRequests(60)
+
+    async with ASGIClient(build(RefusingLimit(1, 60))) as client:
+        reply = await client.post("/items/a", json={"value": "test"})
+    assert reply.status == 429
+    assert reply.headers["retry-after"] == "60"
