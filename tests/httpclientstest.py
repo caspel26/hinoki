@@ -13,6 +13,7 @@ import pytest
 
 from hinoki import Hinoki, Schema, http
 from hinoki.http.clients import (
+    ClientConnectError,
     ClientRedirectError,
     ClientResponseTooLargeError,
     ClientsModule,
@@ -262,14 +263,14 @@ async def test_http_client_redirects_and_cross_origin_header_stripping(
             await follow.aget("/redirect-loop")
 
 
-async def test_client_module_fake_routes_asgi_and_sync_handler() -> None:
+async def test_fake_client_routes_asgi_and_sync_handler() -> None:
     @http.get("/downstream")
     async def downstream() -> dict[str, str]:
         return {"service": "ok"}
 
     downstream_app = Hinoki(include=[downstream])
 
-    fake_mod = ClientsModule.fake(
+    fake_client = HTTPClient.fake(
         routes={
             ("GET", "/static"): FakeReply(json={"hello": "world"}),
             ("POST", "/echo"): lambda call: FakeReply(
@@ -289,7 +290,7 @@ async def test_client_module_fake_routes_asgi_and_sync_handler() -> None:
         c = client.get("/downstream").json()
         return {"a": a, "b": b, "c": c}
 
-    app = Hinoki(include=[proxy_sync], modules=[fake_mod])
+    app = Hinoki(include=[proxy_sync], modules=[ClientsModule(fake_client)])
     async with ASGIClient(app) as asgi:
         reply = await asgi.post("/proxy-sync")
     assert reply.status == 200
@@ -298,9 +299,9 @@ async def test_client_module_fake_routes_asgi_and_sync_handler() -> None:
         "b": {"seen_auth": "[REDACTED]"},
         "c": {"service": "ok"},
     }
-    assert len(fake_mod.calls) == 3
-    assert "secret" not in fake_mod.calls[1].url
-    assert "secret-key" not in repr(fake_mod.calls[1])
+    assert len(fake_client.calls) == 3
+    assert "secret" not in fake_client.calls[1].url
+    assert "secret-key" not in repr(fake_client.calls[1])
 
 
 async def test_fake_enforces_response_cap_and_request_retry_override() -> None:
@@ -311,17 +312,59 @@ async def test_fake_enforces_response_cap_and_request_retry_override() -> None:
         calls += 1
         return FakeReply(status=503 if calls == 1 else 200, body=b"ok")
 
-    module = ClientsModule.fake(
+    client = HTTPClient.fake(
         routes={
             ("POST", "/flaky"): flaky,
             ("GET", "/oversized"): FakeReply(body=b"too large"),
         }
     )
     with pytest.raises(ClientResponseTooLargeError):
-        await module.client.aget("/oversized", max_response_bytes=1)
+        await client.aget("/oversized", max_response_bytes=1)
 
-    response = await module.client.apost(
+    response = await client.apost(
         "/flaky", retry=Retry(attempts=2, on_status=(503,), methods=("POST",))
     )
     assert response.status == 200
     assert calls == 2
+
+
+class Billing(HTTPClient):
+    pass
+
+
+class Ledger(HTTPClient):
+    pass
+
+
+async def test_several_typed_clients_are_injected_by_class_and_closed() -> None:
+    billing = Billing.fake({("GET", "/who"): FakeReply(text="billing")})
+    ledger = Ledger.fake({("GET", "/who"): FakeReply(text="ledger")})
+
+    @http.get("/both")
+    async def both(first: Billing, second: Ledger) -> list[str]:
+        return [(await first.aget("/who")).text, (await second.aget("/who")).text]
+
+    app = Hinoki(include=[both], modules=[ClientsModule(billing, ledger)])
+    async with ASGIClient(app) as asgi:
+        reply = await asgi.get("/both")
+    assert reply.body == ["billing", "ledger"]
+    assert repr(billing).startswith("Billing(")
+    assert len(billing.calls) == len(ledger.calls) == 1
+    billing.reset()
+    assert billing.calls == []
+    for client in (billing, ledger):
+        with pytest.raises(ClientConnectError, match="closed"):
+            await client.aget("/who")
+
+
+def test_clients_module_refuses_none_and_duplicates() -> None:
+    with pytest.raises(ValueError, match="at least one"):
+        ClientsModule()
+    with pytest.raises(ValueError, match="two clients of class Billing"):
+        ClientsModule(Billing(), Billing())
+
+
+async def test_a_real_client_records_nothing() -> None:
+    async with Billing(base_url="http://127.0.0.1:9") as client:
+        client.reset()
+        assert client.calls == []

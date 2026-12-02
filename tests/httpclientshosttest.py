@@ -9,7 +9,7 @@ from typing import ClassVar
 
 import pytest
 
-from hinoki.http.clients import ClientsModule, FakeReply, HTTPClient
+from hinoki.http.clients import FakeReply, HTTPClient
 
 
 class _Echo(BaseHTTPRequestHandler):
@@ -80,7 +80,7 @@ async def test_header_items_keep_repeated_headers_in_order(echo_url: str) -> Non
 
 
 async def test_fake_transport_sends_host_and_keeps_repeated_headers() -> None:
-    fake = ClientsModule.fake(
+    fake = HTTPClient.fake(
         {
             ("GET", "/x"): FakeReply(
                 headers={"a": "1"},
@@ -88,7 +88,7 @@ async def test_fake_transport_sends_host_and_keeps_repeated_headers() -> None:
             )
         }
     )
-    response = await fake.client.arequest("GET", "/x", host="tenant.example.test")
+    response = await fake.arequest("GET", "/x", host="tenant.example.test")
     assert fake.calls[0].headers["host"] == "tenant.example.test"
     assert [v for k, v in response.header_items if k == "set-cookie"] == [
         "a=1",
@@ -96,4 +96,4 @@ async def test_fake_transport_sends_host_and_keeps_repeated_headers() -> None:
     ]
     assert ("a", "1") in response.header_items
     with pytest.raises(ValueError, match="Host"):
-        await fake.client.arequest("GET", "/x", host="a\r\nb")
+        await fake.arequest("GET", "/x", host="a\r\nb")
