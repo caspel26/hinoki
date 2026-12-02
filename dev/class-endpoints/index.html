@@ -501,8 +501,8 @@
           <h1 id="class-based-apis">Class-based APIs<a class="headerlink" href="#class-based-apis" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 16:28:45 UTC">November 26, 2026</span></span>
-            <span>6 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:22:34 UTC">December 1, 2026</span></span>
+            <span>7 min read</span>
           </p>
           
         </header>
@@ -555,6 +555,12 @@
         <span class="p">)</span>
 </code></pre></div>
 <p><code>path=</code> is the class prefix; each action's path is relative to it, so this action is served at <code>/billing/reports/counts</code> once <code>Reports</code> is in <code>routes.py</code>.</p>
+<p>An action whose path is <code>""</code> (or <code>"/"</code>) takes the class prefix exactly, so a single-endpoint class maps to its own path:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Logout</span><span class="p">(</span><span class="n">API</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"/auth/logout"</span><span class="p">):</span>
+    <span class="nd">@http</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">""</span><span class="p">)</span>  <span class="c1"># served at POST /auth/logout</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">logout</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span> <span class="o">...</span>
+</code></pre></div>
+<p>Outside a class or <code>RouteGroup</code>, an empty path is refused when the route is included.</p>
 <h2 id="inherit-and-override">Inherit and override<a class="headerlink" href="#inherit-and-override" title="Permanent link">&para;</a></h2>
 <p>A subclass inherits every routed method. Members are resolved by name, most derived first:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/reports.py (continued)</span>
@@ -795,7 +801,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 16:28:45 UTC">November 26, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:22:34 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/class-endpoints.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

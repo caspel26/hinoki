@@ -39,6 +39,16 @@ class Reports(API, path="/reports"):
 
 `path=` is the class prefix; each action's path is relative to it, so this action is served at `/billing/reports/counts` once `Reports` is in `routes.py`.
 
+An action whose path is `""` (or `"/"`) takes the class prefix exactly, so a single-endpoint class maps to its own path:
+
+```python
+class Logout(API, path="/auth/logout"):
+    @http.post("")  # served at POST /auth/logout
+    def logout(self) -> None: ...
+```
+
+Outside a class or `RouteGroup`, an empty path is refused when the route is included.
+
 ## Inherit and override
 
 A subclass inherits every routed method. Members are resolved by name, most derived first:
