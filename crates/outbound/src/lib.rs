@@ -451,37 +451,45 @@ fn parse_target(raw: &str) -> Result<ParsedTarget, OutboundError> {
 /// userinfo, paths) is refused, so the value cannot split the request head.
 fn validate_host(raw: &str) -> Result<String, OutboundError> {
     let invalid = || OutboundError::InvalidUrl("invalid Host override".to_owned());
-    let (name, port) = split_host_port(raw).ok_or_else(invalid)?;
+    let (name, port, bracketed) = split_host_port(raw).ok_or_else(invalid)?;
     let port_ok = port.is_none_or(|p| {
         !p.is_empty() && p.len() <= 5 && p.bytes().all(|b| b.is_ascii_digit()) && {
             p.parse::<u32>().is_ok_and(|n| n <= 65535)
         }
     });
-    if raw.len() > 255 || !port_ok || !valid_host_name(name) {
+    if raw.len() > 255 || !port_ok || !valid_host_name(name, bracketed) {
         return Err(invalid());
     }
     Ok(raw.to_owned())
 }
 
-fn split_host_port(raw: &str) -> Option<(&str, Option<&str>)> {
+type HostParts<'a> = (&'a str, Option<&'a str>, bool);
+
+fn split_host_port(raw: &str) -> Option<HostParts<'_>> {
     if let Some(rest) = raw.strip_prefix('[') {
         let (inner, tail) = rest.split_once(']')?;
         return match tail {
-            "" => Some((inner, None)),
-            _ => Some((inner, Some(tail.strip_prefix(':')?))),
+            "" => Some((inner, None, true)),
+            _ => Some((inner, Some(tail.strip_prefix(':')?), true)),
         };
     }
     Some(match raw.split_once(':') {
-        Some((name, port)) => (name, Some(port)),
-        None => (raw, None),
+        Some((name, port)) => (name, Some(port), false),
+        None => (raw, None, false),
     })
 }
 
-fn valid_host_name(name: &str) -> bool {
+/// A bracketed value holds only what an IPv6 literal holds; a bare name holds
+/// letters, digits, `.`, `-` and `_`.
+fn valid_host_name(name: &str, bracketed: bool) -> bool {
     !name.is_empty()
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b':'))
+        && name.bytes().all(|b| {
+            if bracketed {
+                b.is_ascii_hexdigit() || matches!(b, b':' | b'.')
+            } else {
+                b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_')
+            }
+        })
 }
 
 fn merge_headers(
@@ -779,6 +787,9 @@ mod tests {
             "host:80:80",
             "[::1",
             "[::1]x",
+            "[a_b]",
+            "[zz]",
+            "[]",
             "host\u{e9}",
         ] {
             assert!(
