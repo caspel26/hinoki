@@ -41,7 +41,14 @@ awaitable method has the prefix (`aget`, `aset`, `adelete`, `aget_bytes`,
 are async only. A sync handler uses the blocking methods. The memory backend calls
 its Rust cache directly; the database backend bridges its blocking methods to the
 worker event loop, so use those only in a Hinoki sync handler or another Hinoki
-sync execution context.
+sync execution context. Calling a bridged blocking method anywhere else raises
+`RuntimeError` with both names, on the event loop and in a thread without a
+Hinoki sync context:
+
+```text
+`ValueRecord.get` was called on the event loop; await `ValueRecord.aget` instead
+`ValueRecord.get` needs a Hinoki sync context (a sync handler, hook or command); in async code await `ValueRecord.aget`
+```
 
 ```python
 class Visits(Schema):
