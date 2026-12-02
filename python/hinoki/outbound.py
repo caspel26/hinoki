@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Callable, Mapping
+import re
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -31,6 +32,9 @@ from hinoki.schema import Schema
 
 _UNSET = object()
 _HTTP_ERROR_STATUS = 400
+_HOST = re.compile(r"(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?", re.ASCII)
+_MAX_HOST = 255
+_MAX_PORT = 65535
 
 
 class RequestOptions(TypedDict, total=False):
@@ -44,6 +48,7 @@ class RequestOptions(TypedDict, total=False):
     retry: Retry | None
     follow_redirects: bool | None
     max_response_bytes: int | None
+    host: str | None
 
 
 class OutboundStatusError(OutboundError):
@@ -53,6 +58,21 @@ class OutboundStatusError(OutboundError):
         self.status = status
         self.url = redact_outbound_url(url)
         super().__init__(f"HTTP {status} from {self.url}")
+
+
+def _check_host(host: str) -> str:
+    """A caller-chosen ``Host`` value: ``name[:port]`` or ``[ipv6][:port]``.
+
+    The native client applies the same rule; the fake transport shares it so a
+    test cannot pass with a value the real client would refuse."""
+    port = host.rpartition(":")[2] if _HOST.fullmatch(host) else ""
+    if (
+        len(host) > _MAX_HOST
+        or not _HOST.fullmatch(host)
+        or (port.isdigit() and int(port) > _MAX_PORT)
+    ):
+        raise ValueError("invalid URL: invalid Host override")
+    return host
 
 
 def _to_ms(value: float | timedelta, label: str) -> int:
@@ -103,6 +123,9 @@ class OutboundResponse:
     headers: dict[str, str]
     body: bytes
     url: str
+    header_items: tuple[tuple[str, str], ...] = ()
+    """Every response header in wire order, repeats kept (``set-cookie``);
+    ``headers`` keeps only the last value of a repeated name."""
 
     @property
     def text(self) -> str:
@@ -139,6 +162,8 @@ class FakeReply:
     text: str | None = None
     body: bytes = b""
     headers: Mapping[str, str] | None = None
+    header_items: Sequence[tuple[str, str]] = ()
+    """Repeated headers appended after ``headers``, e.g. two ``set-cookie``."""
 
     def to_response(self, url: str) -> OutboundResponse:
         hdrs: dict[str, str] = {}
@@ -152,11 +177,14 @@ class FakeReply:
             hdrs.setdefault("content-type", "text/plain; charset=utf-8")
         else:
             payload = self.body
+        items = [*hdrs.items(), *((k.lower(), v) for k, v in self.header_items)]
+        hdrs.update(dict(items))
         return OutboundResponse(
             status=self.status,
             headers=hdrs,
             body=payload,
             url=redact_outbound_url(url),
+            header_items=tuple(items),
         )
 
 
@@ -320,6 +348,7 @@ class _FakeTransport:
         sent = False
         status_code = 500
         resp_headers: dict[str, str] = {}
+        resp_items: list[tuple[str, str]] = []
         chunks: list[bytes] = []
 
         async def receive() -> dict[str, Any]:
@@ -334,7 +363,9 @@ class _FakeTransport:
             if message["type"] == "http.response.start":
                 status_code = int(message["status"])
                 for k, v in message.get("headers", ()):
-                    resp_headers[k.decode("latin-1").lower()] = v.decode("latin-1")
+                    name = k.decode("latin-1").lower()
+                    resp_headers[name] = v.decode("latin-1")
+                    resp_items.append((name, resp_headers[name]))
             elif message["type"] == "http.response.body":
                 chunks.append(bytes(message.get("body", b"")))
 
@@ -344,6 +375,7 @@ class _FakeTransport:
             headers=resp_headers,
             body=b"".join(chunks),
             url=redact_outbound_url(full_url),
+            header_items=tuple(resp_items),
         )
 
     async def close(self) -> None:
@@ -412,6 +444,9 @@ class Client(Resource):
         timeouts = options.get("timeouts")
         max_response_bytes = options.get("max_response_bytes")
         merged = list((self.headers or {}).items()) + hdrs
+        host = options.get("host")
+        if host is not None:
+            merged.append(("host", _check_host(host)))
         active_retry = retry or self.retry
         active_timeouts = timeouts or self.timeouts
         total = _to_ms(active_timeouts.total, "total timeout") / 1000
@@ -455,6 +490,7 @@ class Client(Resource):
         retry = options.get("retry")
         follow_redirects = options.get("follow_redirects")
         max_response_bytes = options.get("max_response_bytes")
+        host = options.get("host")
         hdrs = list((headers or {}).items())
         body = _encode_body(json, data, hdrs)
         full_url = _append_params(url, params)
@@ -475,6 +511,7 @@ class Client(Resource):
             url=full_url,
             headers=hdrs,
             body=body,
+            host=host,
             connect_timeout_ms=c_ms,
             read_timeout_ms=r_ms,
             total_timeout_ms=t_ms,
@@ -489,6 +526,7 @@ class Client(Resource):
             headers={k.lower(): v for k, v in raw_hdrs},
             body=resp_body,
             url=clean_url,
+            header_items=tuple((k.lower(), v) for k, v in raw_hdrs),
         )
 
     def request(
