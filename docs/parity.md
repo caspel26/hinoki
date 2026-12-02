@@ -144,7 +144,7 @@ Hinoki checks the catalogue SQL before sending it to the database.
 
 The list of refused functions is not exhaustive (extensions and user functions are unknown to it), so the `SELECT`-only role remains the protection. The guard is a small lexer, not a parser: it accepts one `select` or `with` statement, lets `;` and `--` appear inside quoted strings, quoted identifiers and dollar quotes, and refuses a word such as `update` even as an unquoted column name (quote it). Placeholders are `$1`, `$2`, ... and must match `params` exactly.
 
-On PostgreSQL, MySQL and MariaDB, Hinoki wraps the query in a derived table with `LIMIT 1001`. Give the result columns distinct names, for example `SELECT a.id AS account_id, p.id AS plan_id FROM account a JOIN plan p ON p.id = a.plan_id`.
+On PostgreSQL, MySQL and MariaDB, Hinoki wraps the query in a derived table with `LIMIT 1001`. Give the result columns distinct names, for example `SELECT a.id AS account_id, p.id AS plan_id FROM account a JOIN plan p ON p.id = a.plan_id`. Whether an inner `ORDER BY` survives this wrapping on MySQL and MariaDB is not verified: set `db.unordered = true` for cases on those servers.
 
 The server then refuses writes itself. PostgreSQL: `SET TRANSACTION READ ONLY` and `SET LOCAL statement_timeout` in a transaction that is always rolled back. SQLite: the file is opened `mode=ro` with `query_only` and a progress handler that stops after 5 s (an in-memory database or a missing file is an error, never created). MySQL and MariaDB: `SET SESSION TRANSACTION READ ONLY` with `max_execution_time` or `max_statement_time`; this path is covered by no automated test in this repository.
 
