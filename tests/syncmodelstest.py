@@ -189,7 +189,7 @@ async def test_blocking_on_the_event_loop_is_refused_not_deadlocked(
 
 
 def test_sync_methods_outside_a_served_handler_are_refused() -> None:
-    with pytest.raises(RuntimeError, match="only work inside sync handlers"):
+    with pytest.raises(RuntimeError, match="needs a Hinoki sync context"):
         Gadget.get(id=uuid4())
 
 
