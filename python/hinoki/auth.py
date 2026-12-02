@@ -456,7 +456,13 @@ class Access:
     _auth_fn: object = field(init=False, repr=False, compare=False)
     _auth_is_async: bool = field(init=False, repr=False, compare=False)
 
-    def __init__(self, auth: BaseAuth[Any], permissions: Iterable[str] = ()) -> None:
+    def __init__(
+        self,
+        auth: BaseAuth[Any] | list[Any] | tuple[Any, ...],
+        permissions: Iterable[str] = (),
+    ) -> None:
+        if isinstance(auth, list | tuple):
+            auth = AnyOf(*auth)  # alternatives: the first that authenticates wins
         if not isinstance(auth, BaseAuth):
             raise TypeError("Access(auth=...) needs a BaseAuth provider")
         object.__setattr__(self, "auth", auth)
