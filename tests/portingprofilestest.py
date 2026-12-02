@@ -363,6 +363,15 @@ def test_a_validation_status_is_a_client_error(status: Any) -> None:
 
 
 @pytest.mark.parametrize("profile", PROFILES, ids=lambda p: p.name)
+async def test_a_rejected_credential_keeps_its_text(profile: Profile) -> None:
+    reply = await call(
+        profile, "GET", "/secret", headers={"authorization": "Bearer no"}
+    )
+    assert reply.status == 401
+    assert b"Invalid credentials." in reply.raw
+
+
+@pytest.mark.parametrize("profile", PROFILES, ids=lambda p: p.name)
 async def test_a_good_request_is_untouched(profile: Profile) -> None:
     reply = await call(profile, "POST", "/items", json={"name": "a", "qty": 2})
     assert (reply.status, reply.body) == (200, {"name": "a", "qty": 2})
