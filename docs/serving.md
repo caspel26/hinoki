@@ -259,6 +259,7 @@ Before the first deployment:
 - `hinoki dev` reloads with `watchfiles`, also part of the `server` extra, on either server; without it `dev` exits with that message and `serve` still works.
 - `--workers` outside the supported range is refused on Kiso; `0` means "use `server.workers`".
 - `--interface wsgi` with `server.native_dispatch` or `server.trusted_proxies` set on Kiso exits with status `2` and names the setting.
+- `WSGIAdapter` raises `WSGIStartupError` when `server.trust_forwarded_host` is set, on every WSGI server (see [forwarded host](web-security.md#forwarded-host)).
 - `--interface wsgi` with a `Hinoki` application or a non-callable exits with an error that points to `WSGIAdapter`. A factory exits with status `2`: `error: wsgi:create_app is a factory; for --interface wsgi name a WSGI callable, such as WSGIAdapter(app) from hinoki.wsgi`. Build the application at import time instead, as in `wsgi_app = WSGIAdapter(create_app())`.
 - A Kiso-only setting under `--server granian` exits with status `2` and names the setting.
 
