@@ -215,3 +215,7 @@ the normal Python handler boundary when its cache calls are ordinary Python
 awaitables; the Rust memory backend only moves byte storage, expiry and
 eviction into Rust. The cache does not implement HTTP response caching, ORM
 query caching, distributed invalidation, or security-sensitive rate limiting.
+
+`HashRecord.update` validates the merged record before writing supplied fields. Concurrent updates to different fields are combined, but cross-field validators are not a transactional constraint across concurrent callers.
+
+Redis hash updates use `EVAL` with `EXISTS` and `HSET`; the Redis user needs permission for these commands. The update preserves the existing expiration and returns false if the key no longer exists.
