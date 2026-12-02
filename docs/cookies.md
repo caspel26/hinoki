@@ -51,6 +51,8 @@ async def logout() -> http.Response:
 
 Names starting with `__Secure-` require `secure=True`. Names starting with `__Host-` also require `path="/"` and no domain. `__Http-` and `__Host-Http-` also require `HttpOnly`; deletion includes that attribute. Pass `secure=True` when deleting any protected prefix.
 
+Prefix matching is ASCII case-insensitive. For example, `response.set_cookie("__hOsT-session", "abc", path="/private")` raises `ValueError`. Hinoki preserves the name's original casing in the header.
+
 Calling `set_cookie` twice for the same name keeps both headers and the browser keeps the last. `delete_cookie` writes an empty value, an `Expires` in 1970 and `Max-Age=0`; give it the same `path` and `domain` the cookie was set with, or the browser keeps the original. The session middleware appends its own cookie after the handler and is not affected.
 
 The older function `http.set_cookie(...)`, which returns a header tuple for `Response(headers=[...])`, keeps working; it cannot set `domain` or `expires`.
