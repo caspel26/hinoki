@@ -4,8 +4,10 @@ route.
 
 Application-level effects apply through ``Hinoki(profile=PROFILE)``:
 
-* ``error_formatter``: an error as ``{"detail": ...}``; a 422 as pydantic's
-  entries; an unmatched route, a 405, a 500 and a 504 keep Hinoki's body.
+* ``error_formatter``: an error as ``{"detail": ...}`` (any status an
+  application error raises, as ``HttpError`` writes it); a 422 as pydantic's
+  entries; an unmatched route, a 405, an unhandled exception (500) and a timeout
+  (504) keep Hinoki's body.
 * ``error_contract``: the OpenAPI document describes those bodies.
 * ``wire``: JSON with ``", "`` and ``": "`` separators, ASCII escapes,
   ``application/json; charset=utf-8``, a UTC datetime as ``Z`` and fractions cut
@@ -36,13 +38,13 @@ from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any, ClassVar, cast
 
-from hinoki.errors import ErrorContract, ErrorEvent, pydantic_entries
+from hinoki.errors import ErrorContract, ErrorEvent, Unauthorized, pydantic_entries
 from hinoki.filters import FilterSet as HinokiFilterSet
 from hinoki.http import Response
 from hinoki.pagination import LimitOffsetPagination, OffsetPage, Page
 from hinoki.profiles import Profile
 from hinoki.resources import crud as hinoki_crud
-from hinoki.schema import Coerce, SchemaConfig, SchemaExtra, Unset
+from hinoki.schema import UNSET, Coerce, SchemaConfig, SchemaExtra, Unset
 from hinoki.schema import Schema as HinokiSchema
 from hinoki.settings import CookieFormat, WireSettings
 
@@ -51,7 +53,12 @@ UNAUTHORIZED = 401
 NOT_FOUND = 404
 NOT_ALLOWED = 405
 UNPROCESSABLE = 422
-SERVER_ERROR = 500
+# What Hinoki answers for itself, and never as an application error: an unhandled
+# exception and a request that ran out of time.
+DEFAULT_BODY_CODES = frozenset({"internal_error", "timeout"})
+# The two texts Hinoki gives a request without a usable credential; django-ninja
+# writes ``Unauthorized`` for those, and the text an application chose otherwise.
+CREDENTIAL_TEXTS = frozenset({Unauthorized.message, "Invalid credentials."})
 
 
 class Schema(
@@ -88,7 +95,7 @@ class NinjaValidationEntry(Schema):
     type: str
     loc: list[str | int]
     msg: str
-    ctx: dict[str, object] | Unset = Unset()
+    ctx: dict[str, object] | Unset = UNSET
 
 
 class NinjaValidationError(Schema):
@@ -108,7 +115,7 @@ LimitOffset = LimitOffsetPagination(
 
 
 def detail_text(event: ErrorEvent) -> str:
-    if event.status == UNAUTHORIZED:
+    if event.status == UNAUTHORIZED and event.message in CREDENTIAL_TEXTS:
         return "Unauthorized"
     if event.code == "invalid_json":
         return "Cannot parse request body"
@@ -121,7 +128,7 @@ def error_formatter(event: ErrorEvent) -> Response | None:
     route, a 405 and every 5xx."""
     status = event.status
     if (
-        status >= SERVER_ERROR
+        event.code in DEFAULT_BODY_CODES
         or status == NOT_ALLOWED
         or (status == NOT_FOUND and event.route is None)
     ):
