@@ -177,6 +177,18 @@ fn check_cookie_text(name: &str, value: &str, attrs: &CookieAttrs) -> Result<(),
     if !is_http_token(name) || !is_cookie_value(value) {
         return Err("cookie name or value contains forbidden characters");
     }
+    if (name.starts_with("__Http-") || name.starts_with("__Host-Http-"))
+        && (!attrs.secure || !attrs.http_only)
+    {
+        return Err("__Http- cookies require secure and HttpOnly");
+    }
+    if name.starts_with("__Secure-") && !attrs.secure {
+        return Err("__Secure- cookies require secure");
+    }
+    if name.starts_with("__Host-") && (!attrs.secure || attrs.path != "/" || attrs.domain.is_some())
+    {
+        return Err("__Host- cookies require secure, path /, and no domain");
+    }
     if !attrs.path.starts_with('/')
         || attrs
             .path
@@ -248,7 +260,14 @@ fn cookie_line_standard(name: &str, value: &str, attrs: &CookieAttrs) -> String 
 }
 
 fn cookie_line_django(name: &str, value: &str, attrs: &CookieAttrs) -> String {
-    let shown = if value.is_empty() { "\"\"" } else { value };
+    let safe = value
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~:".contains(&b));
+    let shown = if value.is_empty() || !safe {
+        format!("\"{value}\"")
+    } else {
+        value.to_owned()
+    };
     let mut out = format!("{name}={shown}");
     if let Some(domain) = attrs.domain {
         out.push_str(&format!("; Domain={domain}"));

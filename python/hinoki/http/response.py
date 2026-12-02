@@ -188,7 +188,7 @@ class Response:
             0,
             EPOCH,
             secure,
-            False,
+            name.startswith(("__Http-", "__Host-Http-")),
             same_site,
         )
         return self._with_cookie(cookie)
@@ -235,6 +235,8 @@ class Redirect(Response):
             raise ValueError("redirect status must be 301, 302, 303, 307 or 308")
         check_redirect_target(url, allow_external)
         items = list(headers.items() if isinstance(headers, Mapping) else headers)
+        if any(name.lower() == "location" for name, _ in items):
+            raise ValueError("redirect headers cannot include Location")
         super().__init__(status, b"", [("location", url), *items])
 
 
@@ -264,7 +266,10 @@ class HTML(Response):
     def __init__(
         self, body: str, status: int = 200, headers: ResponseHeaders = ()
     ) -> None:
-        super().__init__(status, body, headers, content_type="text/html; charset=utf-8")
+        items = list(headers.items() if isinstance(headers, Mapping) else headers)
+        if any(name.lower() == "content-type" for name, _ in items):
+            raise ValueError("HTML headers cannot include Content-Type")
+        super().__init__(status, body, items, content_type="text/html; charset=utf-8")
 
 
 def set_cookie(
