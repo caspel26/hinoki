@@ -5,9 +5,10 @@ cookies) or a body of its own; it bypasses the renderers. Everything is
 validated when the ``Response`` is built, so a bad header fails in the handler
 (a 500 with a request id) instead of corrupting the response.
 
-An answer that signals failure should be an exception, not a ``Response``: a
-``atomic=True`` action commits when the handler returns, whatever the
-status of the ``Response``.
+An answer that signals failure should be an exception, not a ``Response``: an
+``atomic=True`` action commits when the handler returns, whatever the status of
+the ``Response``. Raise an ``APIError(..., commit=True)`` when the writes must be
+kept and the error answered.
 """
 
 from __future__ import annotations

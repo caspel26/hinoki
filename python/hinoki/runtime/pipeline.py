@@ -1579,7 +1579,7 @@ class Pipeline:
         if binding.route.atomic:
             stream_to_discard: Streamed | None = None
             try:
-                async with self.ctx.get(Database).atomic():
+                async with self.ctx.get(Database).atomic(commit_on_error=True):
                     response = await self._call(binding, request, renderer, kwargs)
                     if response.stream is not None:
                         stream_to_discard = response.stream.answer
@@ -1864,7 +1864,7 @@ class Pipeline:
         ``atomic=True`` the commit follows the encoding, as in ``_invoke``."""
         if not binding.route.atomic:
             return await self._native_result(binding, args, native, defer=defer)
-        async with self.ctx.get(Database).atomic():
+        async with self.ctx.get(Database).atomic(commit_on_error=True):
             return await self._native_result(binding, args, native, defer=defer)
 
     async def _native_result(

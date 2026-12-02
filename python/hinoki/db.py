@@ -41,6 +41,7 @@ from hinoki.core import (
     NotNullViolation,
     UniqueViolation,
 )
+from hinoki.errors import APIError
 from hinoki.modules import Module, ModuleContext, Resource
 
 if TYPE_CHECKING:
@@ -357,10 +358,10 @@ class Database(Resource):
         target = active.native if active else self.engine
         return await target.execute(sql, list(params))
 
-    def atomic(self) -> AtomicScope:
+    def atomic(self, *, commit_on_error: bool = False) -> AtomicScope:
         """``async with database.atomic():`` — commit on success, roll back on
         any exception; inside an open scope of the same task, a savepoint."""
-        return AtomicScope(self)
+        return AtomicScope(self, commit_on_error=commit_on_error)
 
     def after_commit(self, callback: Callable[[], object]) -> None:
         """Run ``callback`` (sync or async) after the outermost transaction
@@ -384,12 +385,25 @@ class Database(Resource):
         return self.engine.status()
 
 
+def commits_on_error(exc: BaseException) -> bool:
+    """Whether the outermost scope an exception leaves commits instead of
+    rolling back: only an ``APIError`` that asked for it with ``commit=True``."""
+    return isinstance(exc, APIError) and exc.commit is True
+
+
 class AtomicScope:
     """``async with database.atomic():`` — commit, rollback or savepoint."""
 
-    def __init__(self, database: Database, *, migration: bool = False) -> None:
+    def __init__(
+        self,
+        database: Database,
+        *,
+        migration: bool = False,
+        commit_on_error: bool = False,
+    ) -> None:
         self.database = database
         self.migration = migration
+        self.commit_on_error = commit_on_error
         self.state: ActiveTransaction | None = None
         self.token: Token[ActiveTransaction | None] | None = None
         self.savepoint: str | None = None
@@ -464,7 +478,7 @@ class AtomicScope:
             await self.leave_savepoint(state, exc is None)
             return
         state.finished = True
-        if exc is not None:
+        if exc is not None and not (self.commit_on_error and commits_on_error(exc)):
             await self.rollback(state)
             return
         try:
@@ -605,7 +619,7 @@ def current_scope() -> AtomicScope:
     # circular, and using hinoki.db must not load the ORM.
     from hinoki.orm.context import current_database  # noqa: PLC0415
 
-    return current_database().atomic()
+    return current_database().atomic(commit_on_error=True)
 
 
 @overload
