@@ -41,7 +41,7 @@ Each server worker owns its module lifespan and database pool: startup creates t
 
 ## Optional rules
 
-Rules check declared routes, schemas, models and imports. Hinoki ships twelve; each reports a violation, a pass, or that it could not verify its promise. They do not prove what a function body does. Turn on the ones that suit the application and run them at startup and in development. See [rules](https://hinoki.caspel.dev/dev/rules.md).
+Rules check declared routes, schemas, models and imports. Hinoki ships thirteen; each reports a violation, a pass, or that it could not verify its promise. They do not prove what a function body does. Turn on the ones that suit the application and run them at startup and in development. See [rules](https://hinoki.caspel.dev/dev/rules.md).
 
 ## See also
 

@@ -509,8 +509,8 @@
           <h1 id="migrations">Migrations<a class="headerlink" href="#migrations" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:37:58 UTC">December 1, 2026</span></span>
-            <span>9 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 23:10:59 UTC">December 1, 2026</span></span>
+            <span>10 min read</span>
           </p>
           
         </header>
@@ -669,10 +669,41 @@ needs an app-side value (<code>pk(default_factory=uuid4)</code>, <code>field(def
 <code>@db.timestamps()</code>; see <a href="../models/">models</a>). <code>check --live</code> fails when a model
 needs something the database does not have, and only lists the extra columns
 the database keeps for others.</p>
-<p><code>hinoki migrations plan</code> still plans <code>create table</code> for every model, adopted ones
-included, so keep adopted models in an app without migrations, or review and
-edit such a plan before applying it. A command that records the adopted state as
-a baseline migration is not available yet.</p>
+<p><code>hinoki migrations plan</code> plans <code>create table</code> for every model that no migration
+records, so an adopted app needs a baseline. <code>hinoki migrations adopt</code> writes
+it: a first migration whose state is the app's models and whose SQL is empty.</p>
+<div class="language-sh highlight"><pre><span></span><code><span class="c1"># 1. Models from the live schema, reviewed and saved in the app (PostgreSQL or SQLite).</span>
+hinoki<span class="w"> </span>db<span class="w"> </span>introspect<span class="w"> </span>--database<span class="w"> </span>postgresql://reader@db.internal/legacy<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--output<span class="w"> </span>notes/apps/legacy/models.py
+
+<span class="c1"># 2. Register the app and give it an (empty) migrations package.</span>
+hinoki<span class="w"> </span>app<span class="w"> </span>add<span class="w"> </span>legacy<span class="w"> </span>--models<span class="w"> </span>notes.apps.legacy.models
+mkdir<span class="w"> </span>notes/apps/legacy/migrations<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>touch<span class="w"> </span>notes/apps/legacy/migrations/__init__.py
+
+<span class="c1"># 3. Record the baseline. The database is only read.</span>
+hinoki<span class="w"> </span>migrations<span class="w"> </span>adopt<span class="w"> </span>legacy<span class="w"> </span>--database<span class="w"> </span>postgresql://reader@db.internal/legacy
+<span class="c1"># wrote the baseline of legacy: notes/apps/legacy/migrations/0001-adopted.sql</span>
+<span class="c1">#   adopted tables: legacy_accounts, legacy_entries</span>
+<span class="c1">#   no SQL runs; `hinoki migrations apply` records it in the ledger</span>
+
+<span class="c1"># 4. plan sees nothing to create; later model changes plan as usual.</span>
+hinoki<span class="w"> </span>migrations<span class="w"> </span>plan<span class="w"> </span>legacy<span class="w"> </span>--check<span class="w">          </span><span class="c1"># exit 0</span>
+hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class="w"> </span>legacy<span class="w">                 </span><span class="c1"># records 0001-adopted, runs no SQL</span>
+</code></pre></div>
+<p><code>adopt</code> reads the live schema like <code>check --live</code> and refuses (exit 1, nothing
+written) when the database lacks a table, column, key or index the models name:
+fix the models or the database first. Columns the database keeps for other
+systems are listed on standard error and never block it. It refuses an app that
+already has migrations, and a MySQL or MariaDB database, before connecting.
+<code>--dry-run</code> prints the file it would write, <code>--name</code> replaces the <code>adopted</code> slug
+and <code>--schema</code> selects a PostgreSQL schema other than <code>public</code>. The file carries
+<code>-- adopted = true</code> and no statement; its <code>.state.json</code> is the state of the
+models, so the baseline is exact for what the models describe.</p>
+<p>An adopted baseline is only for databases that already have the tables. Applying
+it to a new, empty database records the migration and creates nothing, so give
+every other environment its tables another way (a schema dump of the legacy
+database, or a first migration you write) before the baseline. <code>adopt</code> writes
+only migration files; the ledger is created by <code>apply</code> as always.</p>
 <h2 id="apps-and-dependencies">Apps and dependencies<a class="headerlink" href="#apps-and-dependencies" title="Permanent link">&para;</a></h2>
 <p>An app that references another app's models declares it in <code>requires</code>:</p>
 <div class="language-toml highlight"><pre><span></span><code><span class="c1"># hinoki.toml</span>
@@ -811,7 +842,7 @@ app keeps its ledger keys, so existing history is not replayed.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:37:58 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 23:10:59 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/migrations.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

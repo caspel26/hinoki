@@ -46,7 +46,7 @@ Check it at any time:
 hinoki check
 ```
 
-## The twelve rules
+## The thirteen rules
 
 | ID | Rule | Phase | Checks |
 | --- | --- | --- | --- |
@@ -60,6 +60,7 @@ hinoki check
 | `HNK-SCH-002` | `rules.Schemas.require_string_limits()` | startup | every text field a client sends (nested, in containers, `dict` values and union variants included) has `max_length` or `one_of`; `Enum` and `Literal` fields pass |
 | `HNK-DB-001` | `rules.Models.require_explicit_table(match="*")` | startup | matching models pin their table with `@db.table(...)` or `table=`, so renaming the class cannot rename the table |
 | `HNK-DB-002` | `rules.Models.require_foreign_key_index(match="*")` | startup | every foreign-key column leads an index, a primary key or a unique constraint |
+| `HNK-DB-003` | `rules.Models.match_live_schema(match="*")` | static | the live database has what the matching models need: every table, column, type, nullability, key, foreign key and index (opt-in, needs `hinoki check --live`, see [below](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-the-live-schema)) |
 | `HNK-MAIL-001` | `EmailTemplatesMatch()` | static | every registered [email template](https://hinoki.caspel.dev/dev/email-templates.md) loads and matches its context `Schema` (opt-in, see [below](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-email-templates)) |
 | `HNK-IMP-001` | `rules.Imports.forbid(source, target)` | static | modules under `source` never import `target`, read from the source files; dynamic imports are reported, not ignored |
 
@@ -81,6 +82,27 @@ rules = RuleSet(EmailTemplatesMatch())
 ```sh
 hinoki check --rules myproject.rules:rules --allow-effects
 ```
+
+## An opt-in rule: the live schema
+
+`rules.Models.match_live_schema(match="*")` (`HNK-DB-003`, phase `static`) compares the models whose module matches `match` with the database. It is the one rule that needs a connection, so it never runs at application startup, and `hinoki check` alone cannot decide it: with the rule in your `RuleSet` and no `--live`, it reports one `unverifiable` diagnostic (which fails like any other, and has no subject to waive) and opens no database. `hinoki check --live [--database URL]` reads the tables the project's models name, read-only, and reports one violation for each missing table or column and each type, nullability, key, foreign key or index that differs. `--live` enables the rule itself when your `RuleSet` does not list it. A live column the models do not use is printed on standard error, never as a diagnostic: an adopted table legitimately has them.
+
+```python
+from hinoki import rules
+
+rules.RuleSet(rules.Models.match_live_schema(match="notes.*"))
+```
+
+```toml
+# hinoki-rules.toml: the owner accepts one known drift for a while
+[[waiver]]
+rule = "HNK-DB-003"
+target = "notes.apps.billing.models.Invoice.note"
+reason = "the column ships with the next release"
+owner = "data-team"
+```
+
+The subject of a violation is `module.Class.column` (`module.Class` when the table is missing), the same shape the other model rules use. PostgreSQL and SQLite are read; see [adopt an existing database](https://hinoki.caspel.dev/dev/migrations.md#adopt-an-existing-database).
 
 ## Choose what a rule covers
 
@@ -198,6 +220,7 @@ The fix line each rule prints:
 | `HNK-SCH-002` | bound the field: Annotated[str, Field(max_length=...)] or one_of=... |
 | `HNK-DB-001` | name the table with @db.table(...) or table=... on the model |
 | `HNK-DB-002` | index the column: @db.indexed("<column>") on the model, or an index or unique group that starts with it |
+| `HNK-DB-003` | change the model or migrate the database so both agree |
 | `HNK-IMP-001` | move the code to an allowed layer, or depend on it through the layer in between |
 
 `hinoki check --format json` prints the same diagnostics as versioned data

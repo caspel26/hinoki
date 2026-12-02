@@ -1,7 +1,8 @@
 # Inspect an application
 
 These commands load the application, report and exit. None of them serves
-requests, opens a database or writes files (except `openapi --output`):
+requests, opens a database or writes files, except `openapi --output` and
+`check --live` (see [below](https://hinoki.caspel.dev/dev/inspect.md#check)):
 
 ```sh
 uv run hinoki doctor
@@ -58,6 +59,14 @@ uv run hinoki check --phase static
 | `--waivers PATH` | waiver file; must exist | the app's `waivers=`, else `hinoki-rules.toml` at the project root ([which file](https://hinoki.caspel.dev/dev/rules.md#which-waiver-file)) |
 | `--format text\|json` | human or versioned JSON output | `text` |
 | `--allow-effects` | also run checks declared effectful (files, network, database) | off |
+| `--live` | also compare the models with the live database for rule `HNK-DB-003` (opens a read-only connection; enables the rule when the rule set does not list it) | off |
+| `--database URL` | database for `--live`; else `HINOKI_DATABASE_URL`, the application's database setting, then local SQLite | see [which database](https://hinoki.caspel.dev/dev/migrations.md#which-database) |
+
+`check --live` is the one option that opens a database: it only reads the tables
+the models name, a missing SQLite file is an error and never created, and the
+live columns no model uses are listed on standard error without failing
+([`HNK-DB-003`](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-the-live-schema)). Without `--live`, `check`
+opens nothing.
 
 Exit status is `0` when no rule fails, `1` for violations and `2` when the target
 or the checks cannot run. An application with no rules passes with `0 rule(s)` and

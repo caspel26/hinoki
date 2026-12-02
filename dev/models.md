@@ -51,6 +51,17 @@ never changes the database: create the tables with
 
 `on_delete` is a database-level constraint rule emitted in migrations (`CASCADE`, `SET NULL`, `RESTRICT`, `NO ACTION`). By default Hinoki's ORM issues a single-table `DELETE` and leaves the rule to the database. When running against an existing database whose foreign keys are `NO ACTION DEFERRABLE INITIALLY DEFERRED` (such as a Django-created PostgreSQL schema), opt in to [Python-side `on_delete`](https://hinoki.caspel.dev/dev/relations.md#python-side-on_delete-for-adopted-schemas) with `enforce="python"`, delete or update child rows explicitly inside `db.atomic()`, or migrate the database constraints to `ON DELETE ...`; register `@app.error_handler(ForeignKeyViolation)` if you want `23503` mapped to `409`.
 
+**Adopted tables and values the database does not fill in.** A table the
+application did not create often has no database default for its key or
+timestamps. Hinoki fills them in Python, so the model works unchanged:
+`id: UUID = pk(default_factory=uuid4)` (or `uuid_pk()`, `uuid_pk(version=7)` and
+the `UUIDModel` base), `created_at: datetime = field(default_factory=utc_now)`
+(`TimestampedModel`), and `@db.timestamps()` refreshes `updated_at` on every ORM
+update ([model options](https://hinoki.caspel.dev/dev/model-options.md#update-timestamps)). `hinoki db
+introspect` lists the database default as a comment (`# db default: now()`)
+instead of rendering it, so add the factory where you want the application to
+supply the value ([adopt an existing database](https://hinoki.caspel.dev/dev/migrations.md#adopt-an-existing-database)).
+
 `field()` takes `unique`, `index`, `max_length`, `default`, `default_factory`,
 `constraints` and `validators`. The annotation gives the type and nullability.
 

@@ -173,10 +173,45 @@ needs an app-side value (`pk(default_factory=uuid4)`, `field(default_factory=utc
 needs something the database does not have, and only lists the extra columns
 the database keeps for others.
 
-`hinoki migrations plan` still plans `create table` for every model, adopted ones
-included, so keep adopted models in an app without migrations, or review and
-edit such a plan before applying it. A command that records the adopted state as
-a baseline migration is not available yet.
+`hinoki migrations plan` plans `create table` for every model that no migration
+records, so an adopted app needs a baseline. `hinoki migrations adopt` writes
+it: a first migration whose state is the app's models and whose SQL is empty.
+
+```sh
+# 1. Models from the live schema, reviewed and saved in the app (PostgreSQL or SQLite).
+hinoki db introspect --database postgresql://reader@db.internal/legacy \
+    --output notes/apps/legacy/models.py
+
+# 2. Register the app and give it an (empty) migrations package.
+hinoki app add legacy --models notes.apps.legacy.models
+mkdir notes/apps/legacy/migrations && touch notes/apps/legacy/migrations/__init__.py
+
+# 3. Record the baseline. The database is only read.
+hinoki migrations adopt legacy --database postgresql://reader@db.internal/legacy
+# wrote the baseline of legacy: notes/apps/legacy/migrations/0001-adopted.sql
+#   adopted tables: legacy_accounts, legacy_entries
+#   no SQL runs; `hinoki migrations apply` records it in the ledger
+
+# 4. plan sees nothing to create; later model changes plan as usual.
+hinoki migrations plan legacy --check          # exit 0
+hinoki migrations apply legacy                 # records 0001-adopted, runs no SQL
+```
+
+`adopt` reads the live schema like `check --live` and refuses (exit 1, nothing
+written) when the database lacks a table, column, key or index the models name:
+fix the models or the database first. Columns the database keeps for other
+systems are listed on standard error and never block it. It refuses an app that
+already has migrations, and a MySQL or MariaDB database, before connecting.
+`--dry-run` prints the file it would write, `--name` replaces the `adopted` slug
+and `--schema` selects a PostgreSQL schema other than `public`. The file carries
+`-- adopted = true` and no statement; its `.state.json` is the state of the
+models, so the baseline is exact for what the models describe.
+
+An adopted baseline is only for databases that already have the tables. Applying
+it to a new, empty database records the migration and creates nothing, so give
+every other environment its tables another way (a schema dump of the legacy
+database, or a first migration you write) before the baseline. `adopt` writes
+only migration files; the ledger is created by `apply` as always.
 
 ## Apps and dependencies
 
