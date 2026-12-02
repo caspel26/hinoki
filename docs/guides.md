@@ -47,6 +47,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 
 - [Authentication and access](authentication.md): providers resolve a `Caller`; `Access` policies check permissions.
 - [Application sessions](sessions.md): server-side state, cookie lifecycle, CSRF checks, session authentication and explicit stores.
+- [Cookies, redirects and HTML pages](cookies.md): set and delete cookies on a `Response`, read `request.cookies`, `Redirect` with open-redirect checks and `HTML`.
 - [Hosts, CORS and HTTPS](web-security.md): restrict the host names an app answers to, which browser origins may read it, browser security headers, HTTPS redirects and trusted proxies.
 - [Rules](rules.md): typed promises about your application, checked with a stable ID, a location and an explanation.
 

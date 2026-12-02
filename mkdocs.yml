@@ -133,6 +133,7 @@ nav:
       - Security and checks:
           - Authentication and access: authentication.md
           - Application sessions: sessions.md
+          - Cookies, redirects and HTML pages: cookies.md
           - Hosts, CORS and HTTPS: web-security.md
           - Rules: rules.md
       - Runtime:

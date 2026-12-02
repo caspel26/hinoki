@@ -149,8 +149,170 @@ pub fn checked_headers<'py>(
     Ok((kept, dropped))
 }
 
+/// The attributes of one `Set-Cookie` header; text values are validated by
+/// `cookie_line`, never trusted.
+struct CookieAttrs<'a> {
+    path: &'a str,
+    domain: Option<&'a str>,
+    expires: Option<&'a str>,
+    max_age: Option<i64>,
+    same_site: Option<&'a str>,
+    http_only: bool,
+    secure: bool,
+}
+
+fn is_domain_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.')
+}
+
+/// An HTTP date as `Thu, 01 Jan 1970 00:00:00 GMT`: letters, digits, space,
+/// comma and colon only, so it can never end the attribute or the header.
+fn is_cookie_date(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b' ' | b',' | b':'))
+}
+
+fn check_cookie_text(name: &str, value: &str, attrs: &CookieAttrs) -> Result<(), &'static str> {
+    if !is_http_token(name) || !is_cookie_value(value) {
+        return Err("cookie name or value contains forbidden characters");
+    }
+    check_cookie_prefix(name, attrs)?;
+    check_cookie_scope(attrs)?;
+    if attrs.expires.is_some_and(|e| !is_cookie_date(e)) {
+        return Err("invalid cookie expires");
+    }
+    Ok(())
+}
+
+fn has_cookie_prefix(name: &str, prefix: &str) -> bool {
+    name.as_bytes()
+        .get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+}
+
+/// The `__Http-`, `__Secure-` and `__Host-` name prefix rules.
+fn check_cookie_prefix(name: &str, attrs: &CookieAttrs) -> Result<(), &'static str> {
+    if (has_cookie_prefix(name, "__Http-") || has_cookie_prefix(name, "__Host-Http-"))
+        && (!attrs.secure || !attrs.http_only)
+    {
+        return Err("__Http- cookies require secure and HttpOnly");
+    }
+    if has_cookie_prefix(name, "__Secure-") && !attrs.secure {
+        return Err("__Secure- cookies require secure");
+    }
+    if has_cookie_prefix(name, "__Host-")
+        && (!attrs.secure || attrs.path != "/" || attrs.domain.is_some())
+    {
+        return Err("__Host- cookies require secure, path /, and no domain");
+    }
+    Ok(())
+}
+
+/// Path and domain must be free of characters that would split the attribute.
+fn check_cookie_scope(attrs: &CookieAttrs) -> Result<(), &'static str> {
+    if !attrs.path.starts_with('/')
+        || attrs
+            .path
+            .bytes()
+            .any(|b| b < 0x20 || b == 0x7f || b == b';')
+    {
+        return Err("invalid cookie path");
+    }
+    if attrs
+        .domain
+        .is_some_and(|d| d.is_empty() || !d.bytes().all(is_domain_byte))
+    {
+        return Err("invalid cookie domain");
+    }
+    Ok(())
+}
+
+fn check_same_site(attrs: &CookieAttrs) -> Result<(), &'static str> {
+    match attrs.same_site {
+        None | Some("Strict" | "Lax") => Ok(()),
+        Some("None") if attrs.secure => Ok(()),
+        _ => Err("same_site must be Strict, Lax, or None together with secure"),
+    }
+}
+
+/// `name=value` plus the attributes in Hinoki's order, or in the order Python's
+/// `http.cookies.Morsel` (and so Django) writes them when `django` is set: the
+/// attributes sorted by lower-case name, an empty value written as `""` and the
+/// date attribute named `expires`.
+fn cookie_line(
+    name: &str,
+    value: &str,
+    attrs: &CookieAttrs,
+    django: bool,
+) -> Result<String, &'static str> {
+    check_cookie_text(name, value, attrs)?;
+    check_same_site(attrs)?;
+    Ok(if django {
+        cookie_line_django(name, value, attrs)
+    } else {
+        cookie_line_standard(name, value, attrs)
+    })
+}
+
+fn cookie_line_standard(name: &str, value: &str, attrs: &CookieAttrs) -> String {
+    let mut out = format!("{name}={value}; Path={}", attrs.path);
+    if let Some(domain) = attrs.domain {
+        out.push_str(&format!("; Domain={domain}"));
+    }
+    if let Some(expires) = attrs.expires {
+        out.push_str(&format!("; Expires={expires}"));
+    }
+    if let Some(site) = attrs.same_site {
+        out.push_str(&format!("; SameSite={site}"));
+    }
+    if let Some(age) = attrs.max_age {
+        out.push_str(&format!("; Max-Age={age}"));
+    }
+    if attrs.http_only {
+        out.push_str("; HttpOnly");
+    }
+    if attrs.secure {
+        out.push_str("; Secure");
+    }
+    out
+}
+
+fn cookie_line_django(name: &str, value: &str, attrs: &CookieAttrs) -> String {
+    let safe = value
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~:".contains(&b));
+    let shown = if value.is_empty() || !safe {
+        format!("\"{value}\"")
+    } else {
+        value.to_owned()
+    };
+    let mut out = format!("{name}={shown}");
+    if let Some(domain) = attrs.domain {
+        out.push_str(&format!("; Domain={domain}"));
+    }
+    if let Some(expires) = attrs.expires {
+        out.push_str(&format!("; expires={expires}"));
+    }
+    if attrs.http_only {
+        out.push_str("; HttpOnly");
+    }
+    if let Some(age) = attrs.max_age {
+        out.push_str(&format!("; Max-Age={age}"));
+    }
+    out.push_str(&format!("; Path={}", attrs.path));
+    if let Some(site) = attrs.same_site {
+        out.push_str(&format!("; SameSite={site}"));
+    }
+    if attrs.secure {
+        out.push_str("; Secure");
+    }
+    out
+}
+
 #[pyfunction]
-#[pyo3(signature = (name, value, path="/", max_age=None, http_only=true, secure=true, same_site="Lax"))]
+#[pyo3(signature = (name, value, path="/", max_age=None, http_only=true, secure=true, same_site=Some("Lax"), domain=None, expires=None, django=false))]
+#[allow(clippy::too_many_arguments)]
 pub fn set_cookie_header(
     name: &str,
     value: &str,
@@ -158,33 +320,22 @@ pub fn set_cookie_header(
     max_age: Option<i64>,
     http_only: bool,
     secure: bool,
-    same_site: &str,
+    same_site: Option<&str>,
+    domain: Option<&str>,
+    expires: Option<&str>,
+    django: bool,
 ) -> PyResult<(&'static str, String)> {
-    if !is_http_token(name) || !is_cookie_value(value) {
-        return Err(PyValueError::new_err(
-            "cookie name or value contains forbidden characters",
-        ));
-    }
-    let valid_site = matches!(same_site, "Strict" | "Lax" | "None");
-    if !valid_site || (same_site == "None" && !secure) {
-        return Err(PyValueError::new_err(
-            "same_site must be Strict, Lax, or None together with secure",
-        ));
-    }
-    if !path.starts_with('/') || path.bytes().any(|b| matches!(b, b';' | b'\r' | b'\n')) {
-        return Err(PyValueError::new_err("invalid cookie path"));
-    }
-    let mut out = format!("{name}={value}; Path={path}; SameSite={same_site}");
-    if let Some(age) = max_age {
-        out.push_str(&format!("; Max-Age={age}"));
-    }
-    if http_only {
-        out.push_str("; HttpOnly");
-    }
-    if secure {
-        out.push_str("; Secure");
-    }
-    Ok(("set-cookie", out))
+    let attrs = CookieAttrs {
+        path,
+        domain,
+        expires,
+        max_age,
+        same_site,
+        http_only,
+        secure,
+    };
+    let line = cookie_line(name, value, &attrs, django).map_err(PyValueError::new_err)?;
+    Ok(("set-cookie", line))
 }
 
 #[pyfunction]
@@ -702,6 +853,109 @@ mod tests {
         assert!(encode_header_inner("X-Test", "a\r\nb").is_err());
         assert!(encode_header_inner("X-Test", "é").is_ok());
         assert!(encode_header_inner("X-Test", "😀").is_err());
+    }
+
+    fn attrs() -> CookieAttrs<'static> {
+        CookieAttrs {
+            path: "/",
+            domain: None,
+            expires: None,
+            max_age: None,
+            same_site: Some("Lax"),
+            http_only: true,
+            secure: true,
+        }
+    }
+
+    #[test]
+    fn cookie_standard_order_is_unchanged_without_new_attributes() {
+        let mut a = attrs();
+        a.max_age = Some(60);
+        assert_eq!(
+            cookie_line("sid", "abc", &a, false).unwrap(),
+            "sid=abc; Path=/; SameSite=Lax; Max-Age=60; HttpOnly; Secure"
+        );
+    }
+
+    #[test]
+    fn cookie_standard_places_domain_and_expires_after_path() {
+        let mut a = attrs();
+        a.domain = Some(".example.com");
+        a.expires = Some("Thu, 01 Jan 1970 00:00:00 GMT");
+        assert_eq!(
+            cookie_line("sid", "abc", &a, false).unwrap(),
+            "sid=abc; Path=/; Domain=.example.com; Expires=Thu, 01 Jan 1970 00:00:00 GMT; \
+             SameSite=Lax; HttpOnly; Secure"
+        );
+    }
+
+    #[test]
+    fn cookie_django_form_follows_morsel_order() {
+        let mut a = attrs();
+        a.domain = Some("example.com");
+        a.expires = Some("Thu, 01 Jan 1970 00:00:00 GMT");
+        a.max_age = Some(0);
+        assert_eq!(
+            cookie_line("sid", "", &a, true).unwrap(),
+            "sid=\"\"; Domain=example.com; expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; \
+             Max-Age=0; Path=/; SameSite=Lax; Secure"
+        );
+    }
+
+    #[test]
+    fn cookie_without_same_site_omits_it() {
+        let mut a = attrs();
+        a.same_site = None;
+        a.http_only = false;
+        a.secure = false;
+        assert_eq!(cookie_line("a", "b", &a, false).unwrap(), "a=b; Path=/");
+        assert_eq!(cookie_line("a", "b", &a, true).unwrap(), "a=b; Path=/");
+    }
+
+    #[test]
+    fn cookie_refuses_injection_everywhere() {
+        let a = attrs();
+        for name in ["", "a b", "a;b", "a,b", "a\r\nb", "a\0b", "a=b"] {
+            assert!(cookie_line(name, "v", &a, false).is_err(), "{name:?}");
+        }
+        for value in ["a b", "a;b", "a,b", "a\r\nb", "a\0b", "a\"b", "a\\b", "é"] {
+            assert!(cookie_line("n", value, &a, false).is_err(), "{value:?}");
+        }
+        for path in ["x", "/a;b", "/a\r\nb", "/a\0", "/a\x7f"] {
+            let mut b = attrs();
+            b.path = path;
+            assert!(cookie_line("n", "v", &b, false).is_err(), "{path:?}");
+        }
+        for domain in [
+            "",
+            "a b.com",
+            "a;b.com",
+            "a\r\n.com",
+            "a/b.com",
+            "exa_mple.com",
+        ] {
+            let mut b = attrs();
+            b.domain = Some(domain);
+            assert!(cookie_line("n", "v", &b, false).is_err(), "{domain:?}");
+        }
+        for expires in ["a;b", "x\r\ny", "x\0", "é"] {
+            let mut b = attrs();
+            b.expires = Some(expires);
+            assert!(cookie_line("n", "v", &b, false).is_err(), "{expires:?}");
+        }
+    }
+
+    #[test]
+    fn cookie_same_site_none_requires_secure() {
+        let mut a = attrs();
+        a.same_site = Some("None");
+        a.secure = false;
+        assert!(cookie_line("n", "v", &a, false).is_err());
+        a.same_site = Some("Wrong");
+        a.secure = true;
+        assert!(cookie_line("n", "v", &a, false).is_err());
+        a.same_site = Some("None");
+        assert!(cookie_line("n", "v", &a, false).is_ok());
     }
 
     #[test]

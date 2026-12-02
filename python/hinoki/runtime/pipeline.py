@@ -118,7 +118,7 @@ from hinoki.runtime.websockets import needs_session as websocket_needs_session
 from hinoki.runtime.websockets import run as run_session
 from hinoki.schema import Schema, encode
 from hinoki.sessions import Session, SessionSettings, SessionStore
-from hinoki.settings import AppSettings, SecuritySettings
+from hinoki.settings import AppSettings, CookieFormat, SecuritySettings
 from hinoki.websocket import Transport, WebSocketRoute
 
 if TYPE_CHECKING:
@@ -261,6 +261,9 @@ class Pipeline:
         self.reminders = Reminders([b.route for b in self.bindings])
         settings = app.settings if isinstance(app.settings, AppSettings) else None
         self.security = settings.security if settings else SecuritySettings()
+        self.cookie_format = (
+            settings.wire.cookie_format if settings else CookieFormat.STANDARD
+        )
         self.trusted_proxies = tuple(
             ipaddress.ip_network(value, strict=False)
             for value in (settings.server.trusted_proxies if settings else ())
@@ -1132,11 +1135,18 @@ class Pipeline:
         closed without being sent)."""
         if not isinstance(final, Streamed):
             await self._drop(produced)
-            return Response(final.status, final.body, list(final.headers))
+            return Response(
+                final.status, final.body, list(final.headers_in(self.cookie_format))
+            )
         if produced and produced[0].answer.same_body(final):
             handle = produced[0]
             handle.answer = final
-            return Response(final.status, b"", list(final.headers), handle)
+            return Response(
+                final.status,
+                b"",
+                list(final.headers_in(self.cookie_format)),
+                handle,
+            )
         await self._drop(produced)
         return await self._new_stream(final)
 
@@ -1652,7 +1662,10 @@ class Pipeline:
             if location is None:
                 raise HTTPError(HTTPStatus.NOT_FOUND, "not_found")
         return Response(
-            answer.status, b"", list(answer.headers), StreamHandle(answer, location)
+            answer.status,
+            b"",
+            list(answer.headers_in(self.cookie_format)),
+            StreamHandle(answer, location),
         )
 
     async def _call(
@@ -1673,7 +1686,9 @@ class Pipeline:
         if isinstance(result, Streamed):
             return await self._streamed(binding, result)
         if isinstance(result, HandlerResponse):
-            return Response(result.status, result.body, result.headers)
+            return Response(
+                result.status, result.body, result.headers_in(self.cookie_format)
+            )
         exact = enforce_response(binding, result)
         if result is not None and route.status not in BODYLESS:
             # a built-in renderer encodes the declared fields itself (one type
@@ -1904,7 +1919,9 @@ class Pipeline:
     ) -> Response:
         if isinstance(result, Streamed):  # a native handler is never annotated
             return await self._streamed(binding, result)  # pragma: no cover
-        return Response(result.status, result.body, result.headers)
+        return Response(
+            result.status, result.body, result.headers_in(self.cookie_format)
+        )
 
     def _native_rendered(
         self,

@@ -1427,7 +1427,10 @@ def set_cookie_header(
     max_age: int | None = None,
     http_only: bool = True,
     secure: bool = True,
-    same_site: str = "Lax",
+    same_site: str | None = "Lax",
+    domain: str | None = None,
+    expires: str | None = None,
+    django: bool = False,
 ) -> tuple[str, str]: ...
 def decode_path_params(params: dict[str, str]) -> dict[str, str]: ...
 def parse_bool(raw: str) -> bool: ...

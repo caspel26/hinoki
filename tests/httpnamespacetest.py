@@ -26,6 +26,8 @@ HTTP_TYPES = {
     "Query",
     "UploadedFile",
     "XML",
+    "HTML",
+    "Redirect",
     "set_cookie",
 }
 WEBSOCKET = {"websocket", "WebSocket", "WebSocketClosed", "CloseCode"}

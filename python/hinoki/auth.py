@@ -146,6 +146,20 @@ class Credentials:
     headers: Mapping[str, str]
     query: dict[str, list[str]]
     session: object | None = None
+    _cookies: dict[str, str] | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
+
+    @property
+    def cookies(self) -> Mapping[str, str]:
+        """The request's cookies, parsed on first use: the first value of a
+        repeated name, surrounding quotes removed."""
+        cookies = self._cookies
+        if cookies is None:
+            raw = self.headers.get("cookie", "")
+            cookies = core.parse_cookie_header(raw) if raw else {}
+            object.__setattr__(self, "_cookies", cookies)
+        return cookies
 
 
 class BaseAuth[T](ABC):

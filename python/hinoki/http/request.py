@@ -140,6 +140,12 @@ class Request:
         return cookies
 
     @property
+    def cookies(self) -> Mapping[str, str]:
+        """The cookies of the request, read-only: the first value of a repeated
+        name, surrounding quotes removed (the same mapping as ``COOKIES``)."""
+        return self.COOKIES
+
+    @property
     def content_type(self) -> str:
         """Media type without parameters, lower-case ("" when absent)."""
         cached = self._content_type
