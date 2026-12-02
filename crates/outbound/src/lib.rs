@@ -130,17 +130,60 @@ impl std::error::Error for OutboundError {}
 
 /// Strips userinfo, query parameters and fragments from a URL for safe logging.
 pub fn redact_url(raw: &str) -> String {
-    let without_frag = raw.split('#').next().unwrap_or(raw);
-    let without_query = without_frag.split('?').next().unwrap_or(without_frag);
-    if let Some((scheme, rest)) = without_query.split_once("://") {
-        let (auth, path) = match rest.find('/') {
-            Some(idx) => (&rest[..idx], &rest[idx..]),
-            None => (rest, ""),
-        };
-        let host = auth.rsplit_once('@').map(|(_, h)| h).unwrap_or(auth);
-        return format!("{scheme}://{host}{path}");
+    let Some((scheme, rest)) = raw.split_once("://") else {
+        return without_query(raw).to_owned();
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, tail) = rest.split_at(end);
+    let path = without_query(tail);
+    match authority.rsplit_once('@') {
+        Some((_, host)) => format!("{scheme}://{host}{path}"),
+        // A password with a raw `/`, `?` or `#` ends the authority early.
+        None if tail.contains('@') && validate_host(authority).is_err() => {
+            format!("{scheme}://[REDACTED]")
+        }
+        None => format!("{scheme}://{authority}{path}"),
     }
-    without_query.to_owned()
+}
+
+fn without_query(text: &str) -> &str {
+    &text[..text.find(['?', '#']).unwrap_or(text.len())]
+}
+
+/// Refuse a base URL the client could not use, such as one carrying userinfo.
+pub fn check_base_url(raw: &str) -> Result<(), OutboundError> {
+    parse_target(raw).map(|_| ())
+}
+
+/// The absolute URL a request for `target` goes to, or why it is refused.
+pub fn resolve_request_url(base: Option<&str>, target: &str) -> Result<String, OutboundError> {
+    let url = resolve_url(base, target)?;
+    parse_target(&url)?;
+    Ok(url)
+}
+
+/// The caller's headers over the client's defaults, validated as a real
+/// request validates them; `host` is only set through the override.
+pub fn request_headers(
+    defaults: &[(String, String)],
+    overrides: &[(String, String)],
+) -> Result<Vec<(String, String)>, OutboundError> {
+    let mut merged = merge_headers(defaults, overrides)?;
+    merged.retain(|(name, _)| !name.eq_ignore_ascii_case("host"));
+    Ok(merged)
+}
+
+fn redirect_url(current: &str, location: &str) -> Result<(String, ParsedTarget), OutboundError> {
+    let unusable = |_| OutboundError::InvalidResponse("unusable redirect location".to_owned());
+    let scheme_relative = location
+        .strip_prefix("//")
+        .and_then(|rest| current.split_once("://").map(|(scheme, _)| (scheme, rest)));
+    let url = match scheme_relative {
+        Some((scheme, rest)) => format!("{scheme}://{rest}"),
+        None => resolve_url(Some(current), location).map_err(unusable)?,
+    };
+    let target = parse_target(&url).map_err(unusable)?;
+    Ok((url, target))
 }
 
 pub fn is_sensitive_header(name: &str) -> bool {
@@ -238,8 +281,7 @@ impl OutboundClient {
                 });
             }
 
-            let next_url = resolve_url(Some(&current_url), location)?;
-            let next_target = parse_target(&next_url)?;
+            let (next_url, next_target) = redirect_url(&current_url, location)?;
             if next_target.origin != target.origin {
                 strip_cross_origin_headers(&mut headers);
                 host = None;
@@ -383,8 +425,14 @@ fn parse_method(raw: &str) -> Result<Method, OutboundError> {
         .map_err(|_| OutboundError::InvalidUrl("invalid HTTP method".to_owned()))
 }
 
+fn is_absolute(url: &str) -> bool {
+    url.split_once("://").is_some_and(|(scheme, _)| {
+        scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
+    })
+}
+
 fn resolve_url(base: Option<&str>, target: &str) -> Result<String, OutboundError> {
-    if target.starts_with("http://") || target.starts_with("https://") {
+    if is_absolute(target) {
         return Ok(target.to_owned());
     }
     let Some(base_str) = base else {
@@ -438,6 +486,10 @@ fn parse_target(raw: &str) -> Result<ParsedTarget, OutboundError> {
         return Err(OutboundError::InvalidUrl(
             "userinfo in URL is not permitted".to_owned(),
         ));
+    }
+    // `http::Uri` accepts any text after the host's colon and reports no port.
+    if authority.port_u16().is_none() && authority.as_str() != authority.host() {
+        return Err(OutboundError::InvalidUrl("invalid port".to_owned()));
     }
     let host = authority.host().to_owned();
     let default_port = if scheme == "https" { 443 } else { 80 };
@@ -610,12 +662,7 @@ fn find_header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a st
 }
 
 fn strip_cross_origin_headers(headers: &mut Vec<(String, String)>) {
-    headers.retain(|(k, _)| {
-        !matches!(
-            k.to_ascii_lowercase().as_str(),
-            "authorization" | "proxy-authorization" | "cookie" | "set-cookie"
-        )
-    });
+    headers.retain(|(name, _)| !is_sensitive_header(name));
 }
 
 fn strip_body_headers(headers: &mut Vec<(String, String)>) {
@@ -898,5 +945,49 @@ mod tests {
                 .await
         });
         assert!(matches!(result, Err(OutboundError::InvalidUrl(_))));
+    }
+
+    #[test]
+    fn redaction_survives_a_password_that_breaks_the_authority() {
+        for raw in [
+            "https://user:pa/ss@h/x",
+            "https://user:pa?ss@h/x",
+            "https://user:pa#ss@h/x",
+        ] {
+            assert_eq!(redact_url(raw), "https://[REDACTED]", "{raw}");
+        }
+        assert_eq!(redact_url("https://h:8443/a@b?q=1"), "https://h:8443/a@b");
+        assert_eq!(redact_url("https://h/a@b"), "https://h/a@b");
+    }
+
+    #[test]
+    fn redirects_resolve_scheme_relative_locations_and_refuse_unusable_ones() {
+        let (url, target) = redirect_url("https://a.test/x", "//b.test/y").unwrap();
+        assert_eq!(url, "https://b.test/y");
+        assert_eq!(target.origin.host, "b.test");
+        let (_, absolute) = redirect_url("https://a.test/x", "HTTPS://c.test/").unwrap();
+        assert_eq!(absolute.origin.host, "c.test");
+        for location in ["https://u:p@b.test/", "/a b"] {
+            let error = redirect_url("https://a.test/x", location).unwrap_err();
+            assert!(matches!(error, OutboundError::InvalidResponse(_)));
+        }
+    }
+
+    #[test]
+    fn every_sensitive_header_stays_on_its_origin() {
+        let mut headers: Vec<(String, String)> = [
+            "Authorization",
+            "Proxy-Authorization",
+            "Cookie",
+            "Set-Cookie",
+            "X-API-Key",
+            "X-Auth-Token",
+            "API-Key",
+            "X-Trace",
+        ]
+        .map(|name| (name.to_owned(), "v".to_owned()))
+        .to_vec();
+        strip_cross_origin_headers(&mut headers);
+        assert_eq!(headers, vec![("X-Trace".to_owned(), "v".to_owned())]);
     }
 }

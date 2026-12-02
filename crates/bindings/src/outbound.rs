@@ -5,8 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hinoki_outbound::{
-    redact_header_value, redact_url, ClientConfig, OutboundClient as RustClient,
-    OutboundError as RustErr, RequestSpec, RetryPolicy, Timeouts, TlsSettings,
+    check_base_url, redact_header_value, redact_url, request_headers, resolve_request_url,
+    ClientConfig, OutboundClient as RustClient, OutboundError as RustErr, RequestSpec, RetryPolicy,
+    Timeouts, TlsSettings,
 };
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyValueError};
@@ -81,6 +82,9 @@ impl PyHttpClient {
                 .map(|m| m.to_ascii_uppercase())
                 .collect::<HashSet<String>>(),
         };
+        if let Some(base) = &base_url {
+            check_base_url(base).map_err(map_outbound_err)?;
+        }
         let config = ClientConfig {
             base_url,
             default_headers,
@@ -214,6 +218,21 @@ fn redact_header_text(name: &str, value: &str) -> String {
     redact_header_value(name, value)
 }
 
+/// What a request would send, for the in-process fake: the URL and headers.
+#[pyfunction]
+#[pyo3(signature = (base_url, url, default_headers, headers))]
+#[allow(clippy::type_complexity)]
+fn prepare_request(
+    base_url: Option<&str>,
+    url: &str,
+    default_headers: Vec<(String, String)>,
+    headers: Vec<(String, String)>,
+) -> PyResult<(String, Vec<(String, String)>)> {
+    let url = resolve_request_url(base_url, url).map_err(map_outbound_err)?;
+    let headers = request_headers(&default_headers, &headers).map_err(map_outbound_err)?;
+    Ok((url, headers))
+}
+
 fn map_outbound_err(err: RustErr) -> PyErr {
     let msg = err.to_string();
     match err {
@@ -255,5 +274,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add_function(wrap_pyfunction!(redact_url_text, m)?)?;
     m.add_function(wrap_pyfunction!(redact_header_text, m)?)?;
+    m.add_function(wrap_pyfunction!(prepare_request, m)?)?;
     Ok(())
 }

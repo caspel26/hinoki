@@ -24,6 +24,7 @@ from hinoki.core import (
     ClientTimeoutError,
     ClientTLSError,
     HTTPClientError,
+    prepare_request,
     redact_header_text,
     redact_url_text,
 )
@@ -251,7 +252,7 @@ class _FakeTransport:
         routes: Mapping[tuple[str, str], RouteHandler] | None = None,
         app: Any = None,
     ) -> None:
-        self.base_url = base_url.rstrip("/") if base_url else None
+        self.base_url = base_url
         self.routes = dict(routes or {})
         self.app = app
         self.calls: list[RecordedCall] = []
@@ -261,26 +262,16 @@ class _FakeTransport:
     def reset(self) -> None:
         self.calls.clear()
 
-    def _resolve(self, url: str) -> str:
-        if url.startswith(("http://", "https://")):
-            return url
-        if self.base_url is None:
-            raise ValueError("relative URL requires base_url")
-        if url.startswith("/"):
-            return f"{self.base_url}{url}"
-        return f"{self.base_url}/{url}"
-
     async def request(
         self,
         method: str,
-        url: str,
+        full_url: str,
         headers: list[tuple[str, str]],
         body: bytes,
         max_response_bytes: int,
     ) -> ClientResponse:
         if self.closed:
             raise ClientConnectError("HTTP client is closed")
-        full_url = self._resolve(url)
         upper = method.upper()
         call = RecordedCall(
             method=upper,
@@ -538,7 +529,9 @@ class HTTPClient(Resource):
         retry = options.get("retry")
         timeouts = options.get("timeouts")
         max_response_bytes = options.get("max_response_bytes")
-        merged = list((self.headers or {}).items()) + hdrs
+        full_url, merged = prepare_request(
+            transport.base_url, full_url, list((self.headers or {}).items()), hdrs
+        )
         host = options.get("host")
         if host is not None:
             merged.append(("host", check_host(host)))
