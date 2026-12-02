@@ -14,6 +14,7 @@ import pytest
 from hinoki import Hinoki, Schema, http
 from hinoki.http.clients import (
     ClientConnectError,
+    ClientProtocolError,
     ClientRedirectError,
     ClientResponseTooLargeError,
     ClientsModule,
@@ -116,6 +117,8 @@ class _PrimaryHandler(BaseHTTPRequestHandler):
             self._handle_big()
         elif path == "/redirect-cross":
             self._send_redirect(f"{self.secondary_url}/landed")
+        elif path == "/redirect-userinfo":
+            self._send_redirect("http://user:pw@127.0.0.1/x")
         elif path == "/redirect-loop":
             self._send_redirect("/redirect-loop")
         else:
@@ -491,3 +494,63 @@ async def test_the_class_error_applies_to_blocking_calls() -> None:
     app = Hinoki(include=[read], modules=[ClientsModule(_invoices(x=500))])
     async with ASGIClient(app) as asgi:
         assert (await asgi.get("/read")).body == "mapped"
+
+
+async def test_a_redirect_to_another_origin_drops_api_keys(
+    http_servers: tuple[str, str, dict[str, Any]],
+) -> None:
+    base_url, _, state = http_servers
+    headers = {"X-API-Key": "k", "X-Auth-Token": "t", "API-Key": "a", "X-Trace": "1"}
+    async with HTTPClient(
+        base_url=base_url, follow_redirects=True, headers=headers
+    ) as client:
+        await client.aget("/redirect-cross")
+    seen = state["cross_headers"]
+    assert not {"x-api-key", "x-auth-token", "api-key"} & set(seen)
+    assert seen["x-trace"] == "1"
+
+
+@pytest.mark.parametrize(
+    ("base", "path", "requested"),
+    [
+        ("https://h.test/v1", "/health", "https://h.test/health"),
+        ("https://h.test/v1", "users", "https://h.test/users"),
+        ("https://h.test/v1/", "users", "https://h.test/v1/users"),
+        ("https://h.test", "https://other.test/x", "https://other.test/x"),
+    ],
+)
+async def test_a_fake_resolves_urls_as_a_real_client_does(
+    base: str, path: str, requested: str
+) -> None:
+    client = HTTPClient.fake({("GET", requested): FakeReply()}, base_url=base)
+    await client.aget(path)
+    assert client.calls[0].url == requested
+
+
+async def test_a_fake_refuses_and_drops_what_a_real_client_does() -> None:
+    client = HTTPClient.fake({("GET", "/x"): FakeReply()})
+    with pytest.raises(ValueError, match="header"):
+        await client.aget("/x", headers={"x": "a\r\nb: c"})
+    with pytest.raises(ValueError, match="userinfo"):
+        await client.aget("https://user:pw@h.test/x")
+    await client.aget("/x", headers={"Host": "ignored.test", "X-A": "1"})
+    assert client.calls[0].headers == {"x-a": "1"}
+
+
+@pytest.mark.parametrize("password", ["pw", "pa/ss", "pa?ss", "pa#ss"])
+def test_a_base_url_with_userinfo_is_refused_without_echoing_it(password: str) -> None:
+    with pytest.raises(ValueError, match="URL") as refused:
+        HTTPClient(base_url=f"https://svc:{password}@h.test/v1")
+    assert password not in str(refused.value)
+
+
+async def test_an_unusable_redirect_location_raises_the_client_error(
+    http_servers: tuple[str, str, dict[str, Any]],
+) -> None:
+    base_url, _, _ = http_servers
+    async with HTTPClient(
+        base_url=base_url, follow_redirects=True, error=BillingUnavailable
+    ) as client:
+        with pytest.raises(BillingUnavailable) as raised:
+            await client.aget("/redirect-userinfo")
+    assert isinstance(raised.value.__cause__, ClientProtocolError)
