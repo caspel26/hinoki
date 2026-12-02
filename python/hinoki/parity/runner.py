@@ -15,7 +15,7 @@ from collections.abc import Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from types import TracebackType
 from typing import Any, Self
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from hinoki.blocking import refuse_event_loop
 from hinoki.outbound import Client, Retry, Timeouts
@@ -170,6 +170,7 @@ class Runner:
             password = urlsplit(dsn).password
             if password:
                 replacements[password] = "[password]"
+                replacements[unquote(password)] = "[password]"
         return Redactor(replacements, headers=headers, queries=queries)
 
     async def __aenter__(self) -> Self:

@@ -11,7 +11,7 @@ import hashlib
 import json
 import re
 from collections.abc import Iterable, Mapping
-from urllib.parse import quote, quote_plus
+from urllib.parse import quote
 
 from hinoki.core import redact_outbound_header
 
@@ -32,6 +32,7 @@ DEFAULT_QUERY_KEYS = frozenset(
 TRUNCATE_AT = 300
 SHORT_HASH = 8
 URLISH_HEADERS = frozenset({"location", "link", "content-location", "referer"})
+_PERCENT_ESCAPE = re.compile(r"%[0-9A-Fa-f]{2}")
 
 
 def forms_of(value: str) -> set[str]:
@@ -39,13 +40,17 @@ def forms_of(value: str) -> set[str]:
     and as the inside of a JSON string, so an echoed copy is masked too."""
     if not value:
         return set()
+    encoded = quote(value, safe="")
+    lower_escapes = _PERCENT_ESCAPE.sub(lambda match: match[0].lower(), encoded)
     return {
         value,
-        quote(value, safe=""),
-        quote_plus(value),
+        encoded,
+        encoded.replace("%20", "+"),
+        lower_escapes,
+        lower_escapes.replace("%20", "+"),
         json.dumps(value)[1:-1],
         json.dumps(value, ensure_ascii=False)[1:-1],
-    } - {""}
+    }
 
 
 def short_hash(value: str) -> str:
@@ -101,8 +106,9 @@ class Redactor:
         lower = name.lower()
         if lower == "set-cookie":
             cookie, _, _ = value.partition(";")
-            label, _, _ = cookie.partition("=")
-            return f"{label.strip()}=[redacted sha256:{short_hash(value)}]"
+            label, equals, _ = cookie.partition("=")
+            masked = f"[redacted sha256:{short_hash(value)}]"
+            return f"{self.text(label.strip())}={masked}" if equals else masked
         if lower in self._headers or redact_outbound_header(lower, "x") != "x":
             return "[REDACTED]"
         if lower in URLISH_HEADERS:

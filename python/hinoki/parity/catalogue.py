@@ -34,6 +34,9 @@ DEFAULT_TIMEOUT = 15
 METHODS = ("GET", "HEAD", "OPTIONS", "QUERY", "POST", "PUT", "PATCH", "DELETE")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
 _TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+_METHOD_OVERRIDE_HEADERS = frozenset(
+    {"x-http-method-override", "x-http-method", "x-method-override"}
+)
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _ASPECT = re.compile(
     r"status|body(?:-key-order|-decode|-property|-duplicate-keys)?|db(?:-[a-z-]+)?"
@@ -130,6 +133,11 @@ class Catalogue:
     headers: HeaderRules = field(default_factory=HeaderRules)
     default_headers: tuple[tuple[str, Value], ...] = ()
     default_timeout: float = DEFAULT_TIMEOUT
+
+    def __post_init__(self) -> None:
+        _check_method_headers(self.default_headers, "[defaults].headers")
+        for case in self.cases:
+            _check_method_headers(case.headers, f"case {case.id}.headers")
 
     @classmethod
     def load(cls, path: str | Path) -> Catalogue:
@@ -291,6 +299,14 @@ def _value(raw: object, where: str) -> Value:
     raise CatalogueError(
         f"{where} must be a string, number, boolean or {{ env = ... }}"
     )
+
+
+def _check_method_headers(headers: tuple[tuple[str, Value], ...], where: str) -> None:
+    for name, _ in headers:
+        if name.lower() in _METHOD_OVERRIDE_HEADERS:
+            raise CatalogueError(
+                f"{where}: method override header {name!r} is not allowed"
+            )
 
 
 def _headers(raw: object, where: str) -> tuple[tuple[str, Value], ...]:

@@ -1,12 +1,10 @@
 """Read-only database rows for ``hinoki parity``.
 
 The SQL in a catalogue is the one text the runner sends to a database, so it
-is checked twice. First a small lexer (not a parser) refuses what could change
-or hide a statement: anything but one ``select``/``with`` statement, comments,
-``;``, backslashes, ``?`` placeholders and the words in ``FORBIDDEN`` outside
-quotes. Then the database itself is asked to refuse writes: a read-only
-transaction and a 5 second limit, so what the lexer cannot judge (a function
-such as ``nextval`` that writes, ``pg_sleep``) is stopped by the server.
+is checked by a lexer that accepts one ``select``/``with`` statement and rejects
+comments, statement separators, backslashes, unsupported placeholders, write
+keywords and known side-effect functions. The database also enforces a
+read-only transaction and a statement time limit.
 """
 
 from __future__ import annotations
@@ -49,6 +47,25 @@ FORBIDDEN = frozenset(
         "detach",
     }
 )
+FORBIDDEN_FUNCTIONS = frozenset(
+    {
+        "set_config",
+        "pg_sleep",
+        "pg_sleep_for",
+        "pg_sleep_until",
+        "pg_cancel_backend",
+        "pg_terminate_backend",
+        "pg_notify",
+        "loread",
+        "lowrite",
+        "sleep",
+        "benchmark",
+        "get_lock",
+        "release_lock",
+        "release_all_locks",
+    }
+)
+FORBIDDEN_FUNCTION_PREFIXES = ("pg_advisory_", "pg_try_advisory_", "lo_")
 _TOKEN = re.compile(
     r"""(?P<space>\s+)
     |(?P<string>'(?:[^']|'')*')
@@ -139,15 +156,26 @@ def guard(sql: str, params: int = 0) -> CheckedSql:
         or tokens[0][1].lower() not in {"select", "with"}
     ):
         raise SqlRefused("only select or with statements are allowed")
-    for kind, text in tokens:
-        if kind == "word" and text.lower() in FORBIDDEN:
-            raise SqlRefused(f"the word {text.upper()} is not allowed in the SQL")
+    _check_names(tokens)
     used = {int(n) for k, t in tokens if k == "param" for n in _PARAM.findall(t)}
     if used != set(range(1, params + 1)):
         raise SqlRefused(
             f"the SQL uses placeholders {sorted(used)} but has {params} params"
         )
     return CheckedSql(sql, len(used))
+
+
+def _check_names(tokens: list[tuple[str, str]]) -> None:
+    for index, (kind, text) in enumerate(tokens):
+        if kind == "word" and text.lower() in FORBIDDEN:
+            raise SqlRefused(f"the word {text.upper()} is not allowed in the SQL")
+        if kind not in {"word", "quoted"} or index + 1 == len(tokens):
+            continue
+        if tokens[index + 1] != ("punct", "("):
+            continue
+        name = (text[1:-1] if kind == "quoted" else text).lower()
+        if name in FORBIDDEN_FUNCTIONS or name.startswith(FORBIDDEN_FUNCTION_PREFIXES):
+            raise SqlRefused(f"the function {name} is not allowed in the SQL")
 
 
 def to_sqlite(checked: CheckedSql) -> str:
@@ -234,7 +262,10 @@ async def _server_rows(
                     await database.execute(
                         f"SET LOCAL statement_timeout = '{milliseconds}ms'"
                     )
-                rows = [dict(row) for row in await database.fetch(sql, *params)]
+                bounded = (
+                    f"SELECT * FROM ({sql}) AS _hinoki_parity_q LIMIT {MAX_ROWS + 1}"  # noqa: S608 - checked SQL
+                )
+                rows = [dict(row) for row in await database.fetch(bounded, *params)]
                 raise _Rollback
         except _Rollback:
             pass

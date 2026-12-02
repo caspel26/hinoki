@@ -117,19 +117,26 @@ def parse_path(text: str) -> tuple[str | int, ...]:
 
 
 def show_path(path: Path) -> str:
-    return "$" + "".join(f"[{s}]" if isinstance(s, int) else f".{s}" for s in path)
+    return "$" + "".join(_show_step(step) for step in path)
+
+
+def _show_step(step: str | int) -> str:
+    if isinstance(step, int):
+        return f"[{step}]"
+    dotted = f".{step}"
+    return dotted if _PATH_STEP.fullmatch(dotted) else f"[{json.dumps(step)}]"
 
 
 def parse_json(raw: bytes) -> JsonDocument:
     """Decode, remembering duplicate keys; ``NaN`` and infinities are refused."""
     objects: list[dict[str, Any]] = []  # kept alive so their ids stay unique
-    repeated: set[int] = set()
+    repeated: dict[int, set[str]] = {}
 
     def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
         result: dict[str, Any] = {}
         for key, value in items:
             if key in result:
-                repeated.add(id(result))
+                repeated.setdefault(id(result), set()).add(key)
             result[key] = value
         objects.append(result)
         return result
@@ -157,16 +164,14 @@ def parse_json(raw: bytes) -> JsonDocument:
     return JsonDocument(value, _repeated_paths(value, repeated))
 
 
-def _repeated_paths(value: Any, repeated: set[int]) -> tuple[str, ...]:
-    """The paths of the objects that held a repeated key (``$.a`` is the
-    object at ``a``; the root is ``$``)."""
+def _repeated_paths(value: Any, repeated: dict[int, set[str]]) -> tuple[str, ...]:
+    """The full paths to repeated keys in the decoded document."""
     found: list[str] = []
     stack: list[tuple[Any, Path]] = [(value, ())]
     while repeated and stack:
         node, here = stack.pop()
         if isinstance(node, dict):
-            if id(node) in repeated:
-                found.append(show_path(here))
+            found.extend(show_path((*here, key)) for key in repeated.pop(id(node), ()))
             stack.extend((v, (*here, k)) for k, v in node.items())
         elif isinstance(node, list):
             stack.extend((v, (*here, i)) for i, v in enumerate(node))
@@ -203,9 +208,8 @@ def _is_rfc3339(value: object) -> bool:
 
 def _is_int(value: object) -> bool:
     if isinstance(value, str):
-        return (
-            value.strip().lstrip("-").isascii() and value.strip().lstrip("-").isdigit()
-        )
+        digits = value.strip().removeprefix("-")
+        return digits.isascii() and digits.isdigit()
     return isinstance(value, int) and not isinstance(value, bool)
 
 
@@ -233,7 +237,8 @@ def _tag(value: object) -> str:
 
 def _matches(pattern: tuple[str | int, ...], path: Path) -> bool:
     return len(pattern) == len(path) and all(
-        want in (WILDCARD, have) for want, have in zip(pattern, path, strict=True)
+        isinstance(have, int) if want == WILDCARD else want == have
+        for want, have in zip(pattern, path, strict=True)
     )
 
 
@@ -256,6 +261,43 @@ def _children(path: Path, node: Any, step: str | int) -> list[tuple[Path, Any]]:
     if isinstance(node, list) and isinstance(step, int):
         return [((*path, step), node[step] if step < len(node) else MISSING)]
     return [((*path, step), MISSING)] if step != WILDCARD else []
+
+
+def _descendant_patterns(patterns: list[Path], path: Path) -> list[Path]:
+    size = len(path)
+    return [
+        pattern[size:]
+        for pattern in patterns
+        if len(pattern) >= size and _matches(pattern[:size], path)
+    ]
+
+
+def _without_properties(value: Any, patterns: list[Path]) -> Any:
+    if () in patterns:
+        return MISSING
+    if patterns and isinstance(value, dict):
+        return {
+            key: kept
+            for key, child in value.items()
+            if (
+                kept := _without_properties(
+                    child, _descendant_patterns(patterns, (key,))
+                )
+            )
+            is not MISSING
+        }
+    if patterns and isinstance(value, list):
+        return [
+            kept
+            for index, child in enumerate(value)
+            if (
+                kept := _without_properties(
+                    child, _descendant_patterns(patterns, (index,))
+                )
+            )
+            is not MISSING
+        ]
+    return value
 
 
 class _Walk:
@@ -327,12 +369,21 @@ class _Walk:
         ]
 
     def compare_multiset(self, path: Path, left: list[Any], right: list[Any]) -> None:
-        ours, theirs = Counter(map(canonical, left)), Counter(map(canonical, right))
+        patterns = _descendant_patterns(self.excluded, path)
+        ours = self.multiset(left, patterns)
+        theirs = self.multiset(right, patterns)
         if ours == theirs:
             return
         only_ref = sorted((ours - theirs).elements())
         only_cand = sorted((theirs - ours).elements())
         self.add(self.aspect, path, f"only here: {only_ref}", f"only here: {only_cand}")
+
+    @staticmethod
+    def multiset(items: list[Any], patterns: list[Path]) -> Counter[str]:
+        if not patterns:
+            return Counter(map(canonical, items))
+        stripped = _without_properties(items, patterns)
+        return Counter(map(canonical, stripped))
 
 
 def _render(value: object) -> str:
