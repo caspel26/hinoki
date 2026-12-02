@@ -8,17 +8,64 @@ status: implemented
 (`hinoki-outbound` using `hyper`, `tokio-rustls`, and `webpki-roots`). No
 external Python HTTP client dependency is added.
 
-## Declaring clients
+## Using clients
 
-Declare one `HTTPClient` subclass per service you call and give the instances to
-`ClientsModule`. A handler asks for the class it needs, and the module closes
-every client at worker shutdown:
+Create one `HTTPClient` per service you call and use it directly. Give the
+instances to `ClientsModule` so they close at worker shutdown. Building a client
+opens no connection:
 
 ```python
 from hinoki import Hinoki, Schema, http
 from hinoki.http.clients import ClientsModule, HTTPClient, Retry, Timeouts
 
 
+class Invoice(Schema):
+    id: str
+    total: int
+
+
+class Account(Schema):
+    id: str
+    balance: int
+
+
+billing = HTTPClient(
+    base_url="https://billing.example.com",
+    timeouts=Timeouts(connect=2.0, read=10.0, total=20.0),
+    retry=Retry(attempts=3),
+)
+ledger = HTTPClient(base_url="https://ledger.example.com")
+
+
+@http.get("/invoices/{invoice_id}")
+async def read_invoice(invoice_id: str) -> Invoice:
+    res = await billing.aget(f"/invoices/{invoice_id}")
+    res.raise_for_status()
+    return res.schema(Invoice)
+
+
+@http.get("/accounts/{account_id}")
+async def read_account(account_id: str) -> Account:
+    res = await ledger.aget(f"/accounts/{account_id}")
+    res.raise_for_status()
+    return res.schema(Account)
+
+
+app = Hinoki(
+    include=[read_invoice, read_account],
+    modules=[ClientsModule(billing, ledger)],
+)
+```
+
+A client closed by the module stays closed.
+
+## Receiving a client as a parameter
+
+Handler parameters are resolved by type, so a client that handlers should
+receive needs a class of its own. This keeps handlers free of globals, lets each
+application build the client from its settings, and lets tests install a fake:
+
+```python
 class Billing(HTTPClient):
     pass
 
@@ -27,45 +74,33 @@ class Ledger(HTTPClient):
     pass
 
 
-class Invoice(Schema):
-    id: str
-    total: int
+@http.get("/summary/{invoice_id}")
+async def summary(invoice_id: str, billing: Billing, ledger: Ledger) -> list[int]:
+    invoice = (await billing.aget(f"/invoices/{invoice_id}")).schema(Invoice)
+    account = (await ledger.aget(f"/accounts/{invoice_id}")).schema(Account)
+    return [invoice.total, account.balance]
 
 
-@http.get("/invoices/{invoice_id}")
-async def read_invoice(invoice_id: str, billing: Billing) -> Invoice:
-    res = await billing.aget(f"/invoices/{invoice_id}")
-    res.raise_for_status()
-    return res.schema(Invoice)
-
-
-app = Hinoki(
-    include=[read_invoice],
-    modules=[
-        ClientsModule(
-            Billing(
-                base_url="https://billing.example.com",
-                timeouts=Timeouts(connect=2.0, read=10.0, total=20.0),
-                retry=Retry(attempts=3),
-            ),
-            Ledger(base_url="https://ledger.example.com"),
-        )
-    ],
-)
+def build(billing_url: str, ledger_url: str) -> Hinoki:
+    clients = ClientsModule(Billing(base_url=billing_url), Ledger(base_url=ledger_url))
+    return Hinoki(include=[summary], modules=[clients])
 ```
 
-An application that calls a single service can pass a plain `HTTPClient(...)` and
-ask for `HTTPClient`. `ClientsModule` takes at most one instance of each class.
-A service function outside a handler takes the client as an argument; a client
-also works on its own, as an `async with` block.
+`ClientsModule` provides a client under its class when it is the only one of that
+class. With several plain `HTTPClient` instances none of them can be requested by
+type (a handler that asks for one stops the application at startup); with a
+single one, a handler may ask for `HTTPClient`. A service function
+outside a handler takes the client as an argument; a client also works on its
+own, as an `async with` block.
 
 ## Errors
 
 A client returns every reply it receives; failures to get one raise a subclass of
 `HTTPClientError` (`ClientConnectError`, `ClientTimeoutError`, `ClientTLSError`,
 `ClientProtocolError`, `ClientRedirectError`, `ClientResponseTooLargeError`).
-Give a client class an `error=` to turn both kinds of failure into one
-application exception, and map single statuses per call:
+Give a client an `error=` to turn both kinds of failure into one application
+exception, as an argument (`HTTPClient(base_url=..., error=BillingUnavailable)`)
+or as a class keyword, and map single statuses per call:
 
 ```python
 class BillingUnavailable(Exception):
@@ -85,7 +120,8 @@ async def total(billing: Billing, invoice_id: str) -> int:
     return res.schema(Invoice).total
 ```
 
-- With `error=`, a call that gets no reply, or a status of `400` and above,
+- With `error=` (the argument wins over the class keyword), a call that gets no
+  reply, or a status of `400` and above,
   raises `BillingUnavailable()`. Subclasses inherit it.
 - `errors={status: ExceptionClass}` wins over the class error, works without one
   and may name any status. `errors={404: None}` returns that reply.
