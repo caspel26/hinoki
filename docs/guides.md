@@ -42,6 +42,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Filter, order and search a CRUD list](crud.md#filter-order-and-search-the-list): `FilterSet` with `Eq`, `In`, `Range`, `Search` and an ordering allow-list.
 - [Parsers and renderers](codecs.md): other body formats in and out.
 - [OpenAPI document](openapi.md): the OpenAPI 3.2 document (3.1 on request) generated from routes, signatures and `Schema` declarations.
+- [Import an OpenAPI document](import-openapi.md): `hinoki import openapi` turns a JSON document into schemas, errors, access stubs and routes whose handlers raise `NotImplementedError`.
 
 ## Security and checks
 

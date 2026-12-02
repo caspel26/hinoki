@@ -40,7 +40,8 @@ uv run hinoki migrations apply
 | | `hinoki migrations adopt` | Record an existing database as an app's baseline migration; read-only on the database. | [below](#migrations) |
 | | `hinoki db introspect` | Print models for the tables of an existing database; read-only. | [below](#db) |
 | | `hinoki admin create-superuser\|set-password` | Manage admin users from the terminal. | [below](#admin) |
-| Integrate | `hinoki mcp` | Serve project context to an AI agent over MCP. | [below](#mcp) |
+| Integrate | `hinoki import openapi SPEC` | Generate a route package from an OpenAPI JSON document; handlers raise `NotImplementedError`. | [Import an OpenAPI document](import-openapi.md) |
+| | `hinoki mcp` | Serve project context to an AI agent over MCP. | [below](#mcp) |
 | | `hinoki skills list\|install` | Write the optional agent skills. | [below](#skills) |
 | | `hinoki manage [COMMAND]` | Run a command your application defines. | [below](#manage) |
 | | `hinoki completion SHELL` | Print a completion script. | [below](#help-and-completion) |
