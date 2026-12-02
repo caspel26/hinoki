@@ -4,6 +4,8 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **Structured validation problems**: `ErrorEvent.problems` carries `expected`, `got`, `ctx` and `loc` (never the rejected value), `errors.pydantic_entries(...)` converts them to pydantic-style entries, `errors.define(...)` builds an `APIError` class in one call and `errors.ErrorContract` describes a formatter's body in OpenAPI.
+> `python/hinoki/errors.py`, `python/hinoki/openapi.py`, `crates/bindings/src/schema/`, `docs/errors.md`, `docs/schema-validation.md`
 - **`hinoki db introspect` and `hinoki check --live`**: `db introspect` prints models for the tables of an existing PostgreSQL or SQLite database using read-only queries, writing what it cannot model as a comment; `check --live` reports where the models and the live schema differ.
 > `python/hinoki/cli/db.py`, `python/hinoki/cli/livedrift.py`, `python/hinoki/orm/introspect.py`, `python/hinoki/orm/modelsource.py`, `docs/cli.md`, `docs/migrations.md`
 - **Python-side `on_delete`**: `foreign_key(..., enforce="python")` applies `CASCADE`, `SET_NULL` and `RESTRICT` in the ORM for schemas whose foreign keys have no `ON DELETE` rule, inside a transaction, bounded in depth and rows; `ProtectedError` and `CascadeTooLarge` answer `409`.

@@ -168,6 +168,19 @@ def ref(name: str) -> dict[str, str]:
     return {"$ref": f"#/components/schemas/{name}"}
 
 
+def error_body(code_field: str | None, codes: list[str]) -> dict[str, Any]:
+    """The schema of one declared error status: the shared ``Error`` body, with
+    the possible codes listed under ``code_field`` (none when it is ``None``)."""
+    if code_field is None:
+        return ref(ERROR)
+    return {
+        "allOf": [
+            ref(ERROR),
+            {"type": "object", "properties": {code_field: {"enum": codes}}},
+        ]
+    }
+
+
 class OpenAPIBuilder:
     """Builds one document; create a new builder per document."""
 
@@ -345,7 +358,9 @@ class OpenAPIBuilder:
         possible ``error`` codes listed. Errors sharing a status are merged."""
         if not errors:
             return
-        self.components.setdefault(ERROR, error_schema())
+        contract = self.app.errors.contract
+        code_field = contract.code_field if contract else "error"
+        self.components.setdefault(ERROR, self.error_component())
         by_status: dict[str, list[type[APIError]]] = {}
         for error in errors:
             by_status.setdefault(str(int(error.status)), []).append(error)
@@ -358,19 +373,24 @@ class OpenAPIBuilder:
                 "description": description,
                 **retry_after_header(group),
                 "content": {
-                    "application/json": {
-                        "schema": {
-                            "allOf": [
-                                ref(ERROR),
-                                {
-                                    "type": "object",
-                                    "properties": {"error": {"enum": codes}},
-                                },
-                            ]
-                        }
-                    }
+                    "application/json": {"schema": error_body(code_field, codes)}
                 },
             }
+
+    def error_component(self) -> dict[str, Any]:
+        """The ``Error`` component: the app's ``ErrorContract`` body if it
+        declared one, else Hinoki's default body."""
+        contract = self.app.errors.contract
+        if contract is None:
+            return error_schema()
+        return self.object_schema(contract.body)
+
+    def validation_component(self) -> dict[str, Any]:
+        """The ``ValidationError`` component, likewise."""
+        contract = self.app.errors.contract
+        if contract is None or contract.validation_body is None:
+            return validation_error_schema()
+        return self.object_schema(contract.validation_body)
 
     def secure(self, operation: dict[str, Any], access: Access) -> None:
         """Document the policy: security requirement plus its 401/403 answers."""
@@ -452,7 +472,7 @@ class OpenAPIBuilder:
             p.source in INPUTS or p.source in {"body", "file"} for p in binding.params
         )
         if has_inputs:
-            self.components.setdefault(VALIDATION_ERROR, validation_error_schema())
+            self.components.setdefault(VALIDATION_ERROR, self.validation_component())
             responses["422"] = {
                 "description": "Validation error",
                 "content": {"application/json": {"schema": ref(VALIDATION_ERROR)}},

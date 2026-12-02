@@ -7,8 +7,11 @@ Use it as a namespace: ``from hinoki import errors`` then ``errors.NotFound``.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+import re
+import sys
+import types
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, cast
 
@@ -16,6 +19,7 @@ from hinoki.core import UniqueViolation
 
 if TYPE_CHECKING:
     from hinoki.http.response import Response
+    from hinoki.schema.base import Schema
 
 
 class RegistrationError(Exception):
@@ -71,13 +75,57 @@ class ShutdownError(Exception):
         self.causes = causes
 
 
+PATH_PART = re.compile(r"\[(\d+)\]|([^.\[\]]+)")
+
+
+def loc_of(path: str) -> tuple[str | int, ...]:
+    """``"items[1].name"`` as ``("items", 1, "name")``. A key that holds a dot
+    or a bracket splits like a path: use ``ErrorDetail.loc`` when that matters."""
+    return tuple(
+        int(index) if index else name for index, name in PATH_PART.findall(path)
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class ErrorDetail:
-    """One validation problem: where, a stable code, and a readable message."""
+    """One validation problem: where, a stable code, and a readable message.
+
+    The remaining fields are structured data for an ``error_formatter``; the
+    default response body carries only ``path``, ``code`` and ``message``. None
+    of them holds the rejected input.
+
+    - ``expected``: the declared type for code ``"type"`` (``"int"``,
+      ``"float"``, ``"bool"``, ``"str"``, ``"uuid"``, ``"object"``, ``"array"``).
+    - ``got``: the JSON kind received (``"string"``, ``"number"``, ``"bool"``,
+      ``"null"``, ``"object"``, ``"array"``).
+    - ``ctx``: the limit a bound broke, ``{"ge": 1}`` or ``{"max_length": 50}``.
+    - ``loc``: the source, the parameter and the path, ``("body", "payload",
+      "count")``; empty when the problem was not raised by request binding.
+    """
 
     path: str
     code: str
     message: str
+    expected: str | None = None
+    got: str | None = None
+    ctx: Mapping[str, object] | None = field(default=None, hash=False)
+    loc: tuple[str | int, ...] = ()
+
+    def within(self, prefix: str) -> ErrorDetail:
+        """The same problem with ``prefix`` in front of its ``path``."""
+        if not prefix:
+            return self
+        return replace(self, path=f"{prefix}.{self.path}" if self.path else prefix)
+
+    def under(self, name: str, source: str | None = None) -> ErrorDetail:
+        """The same problem inside the request parameter ``name``: ``path``
+        gains the prefix and ``loc`` starts with ``source`` and ``name``."""
+        located = (*((source,) if source else ()), name, *loc_of(self.path))
+        return replace(
+            self,
+            path=f"{name}.{self.path}" if self.path else name,
+            loc=located,
+        )
 
 
 class ValidationError(Exception):
@@ -251,6 +299,7 @@ class Conflict(APIError):
     message = "The request conflicts with the current state."
 
 
+MIN_ERROR_STATUS, MAX_ERROR_STATUS = 400, 599
 MAX_RETRY_AFTER = 86_400  # seconds: a day is the longest wait a client is told
 
 
@@ -293,6 +342,9 @@ class ErrorEvent:
       values and is never emitted automatically in default error responses or logs.
     - ``allowed_methods``: allowed HTTP methods on ``405`` responses (from the
       router's ``Allow`` header), or ``()`` otherwise.
+    - ``problems``: the structured validation problems of a ``422`` (the same
+      entries as ``details``, with ``expected``, ``got``, ``ctx`` and ``loc``), or
+      ``()`` for every other answer.
     """
 
     status: int
@@ -307,6 +359,7 @@ class ErrorEvent:
     route: str | None = None
     query: str = ""
     allowed_methods: tuple[str, ...] = ()
+    problems: tuple[ErrorDetail, ...] = ()
 
 
 ErrorFormatter = Callable[[ErrorEvent], "Response | None"]
@@ -384,6 +437,202 @@ class ErrorRegistrar:
         return handler
 
 
+def define(
+    name: str,
+    *,
+    code: str,
+    status: int,
+    message: str,
+    base: type[APIError] = APIError,
+    commit: bool = False,
+) -> type[APIError]:
+    """A catalogue entry in one call: ``NotFound = errors.define("IdpNotFound",
+    code="011_001", status=404, message="...")``. The result is an ordinary
+    ``APIError`` subclass, so it works in ``raise``, in ``errors=(...)`` and in
+    the OpenAPI document. The class form stays canonical; this is shorthand for
+    it, and the class is attributed to the module that calls ``define``."""
+    if not (isinstance(base, type) and issubclass(base, APIError)):
+        raise TypeError("base must be an APIError subclass")
+    if not isinstance(commit, bool):
+        raise TypeError("commit must be a bool")
+    if not code:
+        raise ValueError("an error needs a non-empty code")
+    if not MIN_ERROR_STATUS <= int(status) <= MAX_ERROR_STATUS:
+        raise ValueError(
+            f"status must be {MIN_ERROR_STATUS}-{MAX_ERROR_STATUS}, not {status}"
+        )
+    attributes: dict[str, object] = {
+        "status": status,
+        "code": code,
+        "message": message,
+        "commit": commit,
+        "__module__": sys._getframe(1).f_globals.get("__name__", __name__),
+    }
+    return types.new_class(name, (base,), exec_body=lambda ns: ns.update(attributes))
+
+
+@dataclass(frozen=True, slots=True)
+class ErrorContract:
+    """The wire shape of the app's errors, for the OpenAPI document.
+
+    Declare it next to the ``error_formatter`` that produces that shape:
+    ``body`` replaces the ``Error`` component, ``code_field`` names the field of
+    ``body`` that holds the error code (the declared codes of an action are listed
+    there as an ``enum``; ``None`` for a body that carries no code, which lists no
+    ``enum``), and ``validation_body`` replaces the ``422`` body.
+    Without a contract the document describes Hinoki's default bodies.
+    """
+
+    body: type[Schema]
+    code_field: str | None = "error"
+    validation_body: type[Schema] | None = None
+
+    def __post_init__(self) -> None:
+        # Local import avoids a circular dependency: hinoki.schema imports this module.
+        from hinoki.schema.base import Schema, schema_fields  # noqa: PLC0415
+
+        declared = (("body", self.body), ("validation_body", self.validation_body))
+        for name, kind in declared:
+            if kind is None and name == "validation_body":
+                continue
+            if not (isinstance(kind, type) and issubclass(kind, Schema)):
+                raise TypeError(f"ErrorContract.{name} must be a Schema subclass")
+        if self.code_field is not None and self.code_field not in {
+            s.wire_name for s in schema_fields(self.body).values()
+        }:
+            raise ValueError(
+                f"code_field {self.code_field!r} is not a field of {self.body.__name__}"
+            )
+
+
+def checked_contract(contract: object) -> ErrorContract | None:
+    """``contract`` if it is ``None`` or an ``ErrorContract``, else ``TypeError``."""
+    if contract is None or isinstance(contract, ErrorContract):
+        return contract
+    raise TypeError("error_contract must be an errors.ErrorContract")
+
+
+NUMBER_WORDS = {
+    "ge": ("greater_than_equal", "greater than or equal to"),
+    "le": ("less_than_equal", "less than or equal to"),
+    "gt": ("greater_than", "greater than"),
+    "lt": ("less_than", "less than"),
+}
+# expected -> (received kind or None for any, pydantic type, message); first match wins.
+TYPE_ENTRIES: dict[str, tuple[tuple[str | None, str, str], ...]] = {
+    "int": (
+        (
+            "string",
+            "int_parsing",
+            "Input should be a valid integer, unable to parse string as an integer",
+        ),
+        (
+            "number",
+            "int_from_float",
+            "Input should be a valid integer, got a number with a fractional part",
+        ),
+        (None, "int_type", "Input should be a valid integer"),
+    ),
+    "float": (
+        (
+            "string",
+            "float_parsing",
+            "Input should be a valid number, unable to parse string as a number",
+        ),
+        (None, "float_type", "Input should be a valid number"),
+    ),
+    "bool": (
+        (
+            "string",
+            "bool_parsing",
+            "Input should be a valid boolean, unable to interpret input",
+        ),
+        (None, "bool_type", "Input should be a valid boolean"),
+    ),
+    "str": ((None, "string_type", "Input should be a valid string"),),
+    "array": ((None, "list_type", "Input should be a valid list"),),
+    "object": (
+        (
+            None,
+            "dict_type",
+            "Input should be a valid dictionary or object to extract fields from",
+        ),
+    ),
+    "uuid": ((None, "uuid_parsing", "Input should be a valid UUID"),),
+    "datetime": ((None, "datetime_parsing", "Input should be a valid datetime"),),
+    "date": ((None, "date_parsing", "Input should be a valid date"),),
+}
+FIXED_ENTRIES = {
+    "required": ("missing", "Field required"),
+    "uuid": ("uuid_parsing", "Input should be a valid UUID"),
+    "datetime": ("datetime_parsing", "Input should be a valid datetime"),
+    "date": ("date_parsing", "Input should be a valid date"),
+    "one_of": ("literal_error", "Input should be one of the allowed values"),
+    "pattern": ("string_pattern_mismatch", "String should match the required pattern"),
+    "extra_forbidden": ("extra_forbidden", "Extra inputs are not permitted"),
+}
+
+
+def type_entry(problem: ErrorDetail) -> tuple[str, str] | None:
+    for received, kind, message in TYPE_ENTRIES.get(problem.expected or "", ()):
+        if received in {None, problem.got}:
+            return kind, message
+    return None
+
+
+def length_entry(problem: ErrorDetail, limit: object) -> tuple[str, str]:
+    least = problem.code == "min_length"
+    text = problem.expected == "str"
+    if text:
+        kind = "string_too_short" if least else "string_too_long"
+    else:
+        kind = "too_short" if least else "too_long"
+    unit = ("character" if text else "item") + ("" if limit == 1 else "s")
+    bound = "least" if least else "most"
+    return kind, f"{'String' if text else 'List'} should have at {bound} {limit} {unit}"
+
+
+def bound_entry(problem: ErrorDetail) -> tuple[str, str] | None:
+    limit = (problem.ctx or {}).get(problem.code)
+    if limit is None:
+        return None
+    if problem.code in NUMBER_WORDS:
+        kind, words = NUMBER_WORDS[problem.code]
+        return kind, f"Input should be {words} {limit}"
+    if problem.code in {"min_length", "max_length"}:
+        return length_entry(problem, limit)
+    return None
+
+
+def entry_kind(problem: ErrorDetail) -> tuple[str, str]:
+    """The pydantic ``type`` and English message for ``problem``."""
+    found = (
+        type_entry(problem)
+        if problem.code == "type"
+        else bound_entry(problem) or FIXED_ENTRIES.get(problem.code)
+    )
+    return found or ("value_error", problem.message)
+
+
+def pydantic_entries(problems: Iterable[ErrorDetail]) -> list[dict[str, object]]:
+    """``problems`` as pydantic's error entries ``{"type", "loc", "msg"[, "ctx"]}``,
+    for an ``error_formatter`` that has to answer in that shape. A union failure
+    and a code without a pydantic twin become a generic ``value_error`` carrying
+    Hinoki's own message; the ``uuid`` crate's detailed text is not reproduced."""
+    entries: list[dict[str, object]] = []
+    for problem in problems:
+        kind, message = entry_kind(problem)
+        entry: dict[str, object] = {
+            "type": kind,
+            "loc": list(problem.loc or loc_of(problem.path)),
+            "msg": message,
+        }
+        if problem.ctx and kind != "value_error":
+            entry["ctx"] = dict(problem.ctx)
+        entries.append(entry)
+    return entries
+
+
 class ErrorRegistry:
     """Maps exception classes to handlers; the most specific class wins."""
 
@@ -397,6 +646,10 @@ class ErrorRegistry:
             CascadeTooLarge: cascade_too_large_conflict,
         }
         self.formatter: ErrorFormatter | None = None
+        self.contract: ErrorContract | None = None
+
+    def set_contract(self, contract: ErrorContract | None) -> None:
+        self.contract = checked_contract(contract)
 
     def set_formatter(self, formatter: ErrorFormatter | None) -> None:
         self.formatter = checked_formatter(formatter)

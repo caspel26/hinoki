@@ -109,14 +109,14 @@ fn error_body(request_id: &str, code: &'static str, message: Option<&str>) -> Op
 fn validation_body(request_id: &str, problems: Vec<crate::schema::Problem>) -> Option<Vec<u8>> {
     let details = problems
         .into_iter()
-        .map(|(path, code, message)| ValidationDetail {
-            path: if path.is_empty() {
+        .map(|problem| ValidationDetail {
+            path: if problem.path.is_empty() {
                 "data".to_owned()
             } else {
-                format!("data.{path}")
+                format!("data.{}", problem.path)
             },
-            code,
-            message,
+            code: problem.code,
+            message: problem.message,
         })
         .collect();
     serde_json::to_vec(&ValidationBody {

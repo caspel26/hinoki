@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import traceback
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final
 
@@ -12,6 +12,7 @@ from hinoki import core
 from hinoki.context import request_id, request_meta
 from hinoki.errors import (
     APIError,
+    ErrorDetail,
     ErrorEvent,
     ErrorFormatter,
     ErrorRegistry,
@@ -112,6 +113,7 @@ class HTTPError(Exception):
             details if isinstance(details, list) else None
         )
         self.rid = rid
+        self.problems: tuple[ErrorDetail, ...] = ()
         body = {"error": error, "request_id": rid, **extra}
         self.response = Response.json(status, body, headers)
 
@@ -197,6 +199,7 @@ def format_http_error(
         route=route,
         query=query,
         allowed_methods=_allowed_methods(err.extra_headers),
+        problems=err.problems,
     )
     return format_error(event, err.response, formatter)
 
@@ -231,11 +234,13 @@ def builtin_error(
     if isinstance(exc, HTTPError):
         return format_http_error(exc, formatter, exc=exc)
     if isinstance(exc, ValidationError):
-        details = [asdict(d) for d in exc.details]
+        details = [
+            {"path": d.path, "code": d.code, "message": d.message} for d in exc.details
+        ]
         status = HTTPStatus.UNPROCESSABLE_ENTITY
-        return format_http_error(
-            HTTPError(status, "validation_error", details=details), formatter, exc=exc
-        )
+        err = HTTPError(status, "validation_error", details=details)
+        err.problems = tuple(exc.details)
+        return format_http_error(err, formatter, exc=exc)
     if isinstance(exc, InvalidBody):
         status = INVALID_BODY_STATUS.get(exc.code, HTTPStatus.BAD_REQUEST)
         return format_http_error(

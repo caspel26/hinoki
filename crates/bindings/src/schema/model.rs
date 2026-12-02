@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyDict, PyString};
+use pyo3::types::{PyDict, PyString, PyTuple};
 use regex::Regex;
 use time::{Date, OffsetDateTime, PrimitiveDateTime};
 use uuid::Uuid;
@@ -46,7 +46,92 @@ pub(super) const MAX_DEPTH: usize = 128;
 /// The digits a `Decimal` field accepts unless it declares `max_digits`.
 pub(super) const MAX_DECIMAL_DIGITS: i64 = 64;
 
-pub(crate) type Problem = (String, &'static str, String);
+/// One validation problem. It reaches Python as the positional arguments of
+/// `hinoki.errors.ErrorDetail`: `(path, code, message, expected, got, ctx)`.
+/// None of it holds the rejected input.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Problem {
+    pub(crate) path: String,
+    pub(crate) code: &'static str,
+    pub(crate) message: String,
+    /// The declared type of a `type` problem (`"int"`, `"str"`, `"array"`, ...).
+    pub(crate) expected: Option<&'static str>,
+    /// The kind of JSON value received (`"string"`, `"number"`, `"null"`, ...).
+    pub(crate) got: Option<&'static str>,
+    /// The bound a value broke, as `{code: limit}`.
+    pub(crate) ctx: Option<Ctx>,
+}
+
+impl<'py> IntoPyObject<'py> for Problem {
+    type Target = PyTuple;
+    type Output = Bound<'py, PyTuple>;
+    type Error = PyErr;
+
+    fn into_pyobject(self, py: Python<'py>) -> PyResult<Self::Output> {
+        (
+            self.path,
+            self.code,
+            self.message,
+            self.expected,
+            self.got,
+            self.ctx,
+        )
+            .into_pyobject(py)
+    }
+}
+
+impl Problem {
+    pub(crate) fn new(path: &str, code: &'static str, message: String) -> Self {
+        Problem {
+            path: path.to_owned(),
+            code,
+            message,
+            expected: None,
+            got: None,
+            ctx: None,
+        }
+    }
+
+    pub(super) fn typed(mut self, expected: &'static str, got: &'static str) -> Self {
+        self.expected = Some(expected);
+        self.got = Some(got);
+        self
+    }
+
+    pub(super) fn limited(mut self, limit: String) -> Self {
+        self.ctx = Some(Ctx {
+            key: self.code,
+            limit,
+        });
+        self
+    }
+}
+
+/// A broken bound: the name of the check and its limit as text. Python sees
+/// `{key: limit}` with the limit as an `int` or a `float` when it reads as one.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Ctx {
+    pub(super) key: &'static str,
+    pub(super) limit: String,
+}
+
+impl<'py> IntoPyObject<'py> for Ctx {
+    type Target = PyDict;
+    type Output = Bound<'py, PyDict>;
+    type Error = PyErr;
+
+    fn into_pyobject(self, py: Python<'py>) -> PyResult<Self::Output> {
+        let dict = PyDict::new(py);
+        if let Ok(whole) = self.limit.parse::<i64>() {
+            dict.set_item(self.key, whole)?;
+        } else if let Ok(real) = self.limit.parse::<f64>() {
+            dict.set_item(self.key, real)?;
+        } else {
+            dict.set_item(self.key, self.limit)?;
+        }
+        Ok(dict)
+    }
+}
 /// The entries of a `dict` input: each key as text (`None` when it is not
 /// valid Unicode) and its value.
 pub(super) type Entries<D> = Vec<(Option<String>, D)>;

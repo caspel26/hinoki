@@ -44,6 +44,8 @@ pub(super) trait View {
     type Error;
 
     fn is_null(&self, data: &Self::Data) -> bool;
+    /// The JSON kind of `data`, as `got` of a `type` problem: never its value.
+    fn kind(&self, data: &Self::Data) -> &'static str;
     fn null(&self, data: &Self::Data) -> Self::Out;
     fn string(&self, data: &Self::Data) -> Option<Self::Str>;
     /// The text after `strip`, `lower` or `upper`.
@@ -175,6 +177,24 @@ impl<'py> View for PyView<'_, 'py> {
 
     fn is_null(&self, data: &Self::Data) -> bool {
         data.is_none()
+    }
+
+    fn kind(&self, data: &Self::Data) -> &'static str {
+        if data.is_none() {
+            "null"
+        } else if data.is_exact_instance_of::<PyBool>() {
+            "bool"
+        } else if data.is_exact_instance_of::<PyInt>() || data.is_exact_instance_of::<PyFloat>() {
+            "number"
+        } else if data.is_instance_of::<PyString>() {
+            "string"
+        } else if data.is_instance_of::<PyList>() {
+            "array"
+        } else if data.is_instance_of::<PyDict>() {
+            "object"
+        } else {
+            "other"
+        }
     }
 
     fn null(&self, data: &Self::Data) -> Self::Out {
@@ -628,6 +648,17 @@ impl<'v> View for JsonView<'v> {
 
     fn is_null(&self, data: &Self::Data) -> bool {
         matches!(data, Json::Null)
+    }
+
+    fn kind(&self, data: &Self::Data) -> &'static str {
+        match data {
+            Json::Null => "null",
+            Json::Bool(_) => "bool",
+            Json::Int(_) | Json::BigInt(_) | Json::Float(_) => "number",
+            Json::Str(_) => "string",
+            Json::List(_) => "array",
+            Json::Object(_) => "object",
+        }
     }
 
     fn null(&self, _data: &Self::Data) -> Validated {

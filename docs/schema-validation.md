@@ -154,6 +154,25 @@ Ticket.validate_json(b'{"title": "Opera", "seats": 2}')  # a Ticket
 Ticket.validate_json(b'{"title": "Opera"}')  # None: validate() reports it
 ```
 
+### What a problem reports
+
+A `ValidationError` lists `ErrorDetail(path, code, message)` entries. The native validator also fills `expected` and `got` for a `type` problem (`expected="int"`, `got="string"` for `"x"` in an `int` field) and `ctx` for a broken bound (`{"ge": 1}`, `{"max_length": 50}`), without ever copying the rejected value. These fields are not in the default `422` body; an [`error_formatter`](errors.md#structured-validation-problems) reads them from `ErrorEvent.problems`. A `null` for a non-nullable field is the separate code `null`, and a missing field is `required`.
+
+```python
+from hinoki import Schema, errors
+
+
+class Counted(Schema):
+    count: int
+
+
+try:
+    Counted.validate({"count": "x"})
+except errors.ValidationError as exc:
+    (problem,) = exc.details
+    print(problem.code, problem.expected, problem.got)  # type int string
+```
+
 ### Native constructor and `validate`
 
 For the same plain schemas, `Schema(...)`, `Schema.validate(data)`,

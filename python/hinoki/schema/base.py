@@ -383,16 +383,7 @@ class Schema(metaclass=_SchemaMeta):
         )
         if problems:
             raise ValidationError(
-                [
-                    ErrorDetail(
-                        f"{path_prefix}.{path}"
-                        if path_prefix and path
-                        else path_prefix or path,
-                        code,
-                        message,
-                    )
-                    for path, code, message in problems
-                ]
+                [ErrorDetail(*problem).within(path_prefix) for problem in problems]
             )
 
     @classmethod

@@ -147,8 +147,18 @@ class TypedBody:
     value: object
 
 
-def problem(path: str, code: str, message: str) -> ValidationError:
-    return ValidationError([ErrorDetail(path, code, message)])
+def problem(
+    path: str,
+    code: str,
+    message: str,
+    *,
+    expected: str | None = None,
+    got: str | None = None,
+    loc: tuple[str | int, ...] = (),
+) -> ValidationError:
+    return ValidationError(
+        [ErrorDetail(path, code, message, expected=expected, got=got, loc=loc)]
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,39 +203,51 @@ class Param:
         try:
             return self.convert(raw)
         except ValueError:
-            raise problem(self.name, "type", "invalid value") from None
+            raise problem(
+                self.name,
+                "type",
+                "invalid value",
+                expected=self.kind,
+                got="string",
+                loc=(self.source, self.name),
+            ) from None
 
     def from_query(self, request: RequestData) -> object:
         values = request.query.get(self.name)
         if values is None:
             if self.default is EMPTY:
-                raise problem(self.name, "required", "query parameter is required")
+                raise problem(
+                    self.name,
+                    "required",
+                    "query parameter is required",
+                    loc=(self.source, self.name),
+                )
             return self.default
         if len(values) > 1:
-            raise problem(self.name, "duplicate", "given more than once")
+            raise problem(
+                self.name,
+                "duplicate",
+                "given more than once",
+                loc=(self.source, self.name),
+            )
         return self.convert_text(values[0])
 
     def from_body(self, request: RequestData) -> object:
         if type(request.body) is TypedBody:
             return request.body.value
-        return self.checked(request.body)
+        return self.checked(request.body, "body")
 
     def from_queryschema(self, request: RequestData) -> object:
-        return self.checked(request.query)
+        return self.checked(request.query, "query")
 
-    def checked(self, data: object) -> object:
+    def checked(self, data: object, source: str) -> object:
         assert self.schema is not None  # noqa: S101 - set for Schema params
         try:
             if self.text:
                 return self.schema.validate_text(data)
             return self.schema.validate(data)
         except ValidationError as exc:
-            prefixed = [
-                ErrorDetail(
-                    f"{self.name}.{d.path}" if d.path else self.name, d.code, d.message
-                )
-                for d in exc.details
-            ]
+            prefixed = [d.under(self.name, source) for d in exc.details]
             raise ValidationError(prefixed) from None
 
     def from_file(self, request: RequestData) -> object:

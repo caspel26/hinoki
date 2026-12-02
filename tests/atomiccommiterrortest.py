@@ -379,3 +379,19 @@ def test_commit_flag_must_be_bool() -> None:
         errors.Unauthorized("expired", commit="yes")  # type: ignore[arg-type]
     with pytest.raises(TypeError, match="commit"):
         errors.Unauthorized("expired", commit=1)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="commit"):
+        errors.define(
+            "BadCommitType",
+            code="bad_commit",
+            status=400,
+            message="bad",
+            commit="yes",  # type: ignore[arg-type]
+        )
+    with pytest.raises(TypeError, match="commit"):
+        errors.define(
+            "IntCommitType",
+            code="int_commit",
+            status=400,
+            message="bad",
+            commit=1,  # type: ignore[arg-type]
+        )

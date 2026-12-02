@@ -20,6 +20,7 @@ from hinoki.db import DatabaseModule
 from hinoki.docsui import check_llms_url
 from hinoki.docsui import pages as docs_pages
 from hinoki.errors import (
+    ErrorContract,
     ErrorFormatter,
     ErrorRegistrar,
     ErrorRegistry,
@@ -221,6 +222,7 @@ class Hinoki:
         renderers: Sequence[Renderer] | None = None,
         middleware: Sequence[Middleware] | None = None,
         error_formatter: ErrorFormatter | None = None,
+        error_contract: ErrorContract | None = None,
     ) -> None:
         include, events, middleware, rules, email_templates, commands = (
             self._manifest_defaults(
@@ -258,6 +260,7 @@ class Hinoki:
         self.waiver_file: Path | None = None if waivers is None else Path(waivers)
         self._initialize_registries(commands, on_startup, on_shutdown)
         self.errors.set_formatter(error_formatter)
+        self.errors.set_contract(error_contract)
         self._events = EventBus(events, built_in.events if built_in else None)
         # The declared form: ``Hinoki(include=[...], modules=[...])``.
         declared = [self.module_of(m) for m in modules]

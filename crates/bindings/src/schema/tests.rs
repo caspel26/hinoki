@@ -601,6 +601,82 @@ def node(kind, nullable=False, item=None, index=None, **constraints):
     }
 
     #[test]
+    fn problems_name_what_was_expected_and_received_without_the_value() {
+        Python::initialize();
+        Python::attach(|py| {
+            let compiled = compile(py, SCALARS);
+            let options = options(true, false, &[]);
+            let problems = |text: &str| {
+                let document = decode_json_document(text.as_bytes()).unwrap();
+                let python = json_to_python(py, &document.root).unwrap();
+                assert_eq!(
+                    compare_data(py, &compiled, &python, &document.root, &options),
+                    Verdict::Same
+                );
+                compiled
+                    .native()
+                    .unwrap()
+                    .validate(&document.root, &options)
+                    .unwrap()
+                    .1
+            };
+            let kinds = |text: &str| {
+                let found = problems(text);
+                (found[0].expected, found[0].got)
+            };
+            assert_eq!(
+                kinds(r#"{"name": "a", "count": "x"}"#),
+                (Some("int"), Some("string"))
+            );
+            assert_eq!(
+                kinds(r#"{"name": "a", "count": 1.5}"#),
+                (Some("int"), Some("number"))
+            );
+            assert_eq!(kinds(r#"{"name": "a", "count": null}"#), (None, None));
+            assert_eq!(
+                kinds(r#"{"name": 5, "count": 1}"#),
+                (Some("str"), Some("number"))
+            );
+            assert_eq!(
+                kinds(r#"{"name": "a", "count": 1, "flag": [1]}"#),
+                (Some("bool"), Some("array"))
+            );
+            assert_eq!(
+                kinds(r#"{"name": "a", "count": 1, "ratio": true}"#),
+                (Some("float"), Some("bool"))
+            );
+            assert_eq!(kinds(r#"[]"#), (Some("object"), Some("array")));
+
+            let bound = |text: &str| {
+                let found = problems(text);
+                let ctx = found[0].ctx.as_ref().map(|c| (c.key, c.limit.clone()));
+                (found[0].code, found[0].expected, ctx)
+            };
+            assert_eq!(
+                bound(r#"{"name": "a", "count": 11}"#),
+                ("le", None, Some(("le", "10".to_owned())))
+            );
+            assert_eq!(
+                bound(r#"{"name": "", "count": 1}"#),
+                (
+                    "min_length",
+                    Some("str"),
+                    Some(("min_length", "1".to_owned()))
+                )
+            );
+            assert_eq!(
+                bound(r#"{"name": "abcdef", "count": 1}"#),
+                (
+                    "max_length",
+                    Some("str"),
+                    Some(("max_length", "5".to_owned()))
+                )
+            );
+            assert_eq!(bound(r#"{"count": 1}"#), ("required", None, None));
+        });
+    }
+
+    #[test]
     fn the_error_cap_and_the_depth_limit_are_shared() {
         Python::initialize();
         Python::attach(|py| {
@@ -622,7 +698,7 @@ def node(kind, nullable=False, item=None, index=None, **constraints):
                 .validate(&many, &options)
                 .unwrap();
             assert_eq!(problems.len(), MAX_ERRORS + 1);
-            assert_eq!(problems[MAX_ERRORS].1, "too_many_errors");
+            assert_eq!(problems[MAX_ERRORS].code, "too_many_errors");
 
             let chain = compile(py, CHAIN);
             for levels in [127, 128, 129, 140] {
@@ -638,7 +714,9 @@ def node(kind, nullable=False, item=None, index=None, **constraints):
                     Verdict::Same
                 );
                 let (_, problems) = chain.native().unwrap().validate(&value, &options).unwrap();
-                let deep = problems.first().is_some_and(|problem| problem.1 == "depth");
+                let deep = problems
+                    .first()
+                    .is_some_and(|problem| problem.code == "depth");
                 assert_eq!(deep, levels > MAX_DEPTH, "{levels}");
             }
         });
@@ -964,11 +1042,14 @@ def node(kind, nullable=False, item=None, index=None, **constraints):
                 native.validate(&document.root, options).unwrap().1
             };
             assert!(problems(bodies[1], &sets[0]).is_empty());
-            assert_eq!(problems(bodies[1], &sets[1])[0].1, "max_length");
-            assert_eq!(problems(bodies[2], &sets[1])[0].1, "key_max_length");
+            assert_eq!(problems(bodies[1], &sets[1])[0].code, "max_length");
+            assert_eq!(problems(bodies[2], &sets[1])[0].code, "key_max_length");
             // An explicit max_length wins over the wire-input bound.
             assert!(problems(bodies[3], &sets[1]).is_empty());
-            let codes: Vec<&str> = problems(bodies[4], &sets[0]).iter().map(|p| p.1).collect();
+            let codes: Vec<&str> = problems(bodies[4], &sets[0])
+                .iter()
+                .map(|p| p.code)
+                .collect();
             assert_eq!(codes, ["max_length"]);
         });
     }
