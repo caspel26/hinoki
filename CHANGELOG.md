@@ -4,6 +4,10 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **`auth.AnyOf`**: combines 1 to 8 providers for one action: the first `Caller` wins, a wrong credential stops the chain (unless `on_invalid="continue"`), a request without credentials gets one `401` with one `WWW-Authenticate` challenge, and OpenAPI lists the members as alternatives.
+> `python/hinoki/auth.py`, `python/hinoki/openapi.py`, `docs/authentication.md`
+- **A list of providers in `Access`**: `Access(auth=[HeaderToken(), CookieSession()])` is shorthand for `AnyOf(...)` with its default options: the providers are alternatives, tried in order.
+> `python/hinoki/auth.py`, `docs/authentication.md`
 - **`APIError(commit=True)`**: an error raised with `commit=True` (or from a class with `commit = True`) commits the writes of the action's transaction and is then answered as usual; only route and user `atomic` scopes honour it, and any other exception still rolls back.
 > `python/hinoki/errors.py`, `python/hinoki/db.py`, `docs/errors.md`, `docs/transactions.md`
 - **Inherited CRUD bases and `stable_order=False`**: a `@crud(...)` class may derive from `API` subclasses that hold helpers and extra routes, and `stable_order=False` stops the generated list from appending the primary key to its order (the list then stays off the native CRUD lane).

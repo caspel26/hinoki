@@ -308,6 +308,32 @@ When an application accepts several credential types in priority order (for exam
 * `database_var` is active during `authenticate`, so ORM queries work directly. For external JWKS/HTTP clients with timeouts and TTL caches, manage the client in a worker-owned `Module.lifespan` ([modules](modules.md)) and read it via a module-bound handle or `ContextVar`.
 * Custom `BaseAuth` providers run in Python on both Granian and Kiso (Rust zero-Python auth is limited to unmodified `ClaimsJWTAuth`).
 
+### Combine providers with `AnyOf`
+
+`AnyOf` composes providers for one action without writing the loop yourself:
+
+```python
+from hinoki import Access
+from hinoki.auth import AnyOf
+
+user_auth = AnyOf(HeaderToken(), AccessToken(), CookieSession(), challenge="Bearer")
+user_access = Access(auth=user_auth, permissions=["posts:read"])
+```
+
+A list (or tuple) of providers as `auth` is shorthand for `AnyOf` with its default options. Write `AnyOf` when you need `challenge` or `on_invalid`, or want to name the combination and reuse it:
+
+```python
+user_access = Access(auth=[HeaderToken(), AccessToken(), CookieSession()])
+```
+
+* Providers run in order; the first to return a `Caller` wins and the permissions of `Access` are then checked as usual (`403` if missing).
+* A provider that returns `None` (no credential of its kind) passes the request on. One that raises `Unauthorized` (a credential that is present and wrong) stops the chain with `401`, so a bad header is never rescued by a valid cookie. `on_invalid="continue"` tries the next provider instead; if none accepts, the first rejection is answered.
+* With no credential at all the answer is one `401` with one `WWW-Authenticate` header: `challenge` if given, else the first challenge a member declares, else none.
+* It takes 1 to 8 providers (`TypeError` for none or a non-provider, `ValueError` for more than 8). A member with `uses_cookie = True` keeps the same-origin check on unsafe methods for every request that carries a cookie, even one authenticated by a header (the safe side).
+* `AuthRejected` reports `missing` once when every provider returned `None`, and `invalid` when one rejected.
+* OpenAPI lists one security requirement per member that has a scheme, which means "any of these". Members without a scheme (a cookie provider, for example) add none; if none has a scheme the operation lists no security requirement.
+* An `AnyOf` runs in Python on both Granian and Kiso.
+
 ## Errors and edge cases
 
 - Return `None` for an unknown credential; let unexpected exceptions propagate, they are server errors, not `401`.
