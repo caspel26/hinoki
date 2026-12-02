@@ -18,7 +18,9 @@ from typing import Any
 import pytest
 
 from hinoki import Hinoki, http
+from hinoki.access import Access
 from hinoki.ai.mcpapp import expose_as_mcp
+from hinoki.auth import BaseAuth, Caller, Credentials
 from hinoki.http import Request
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.runtime.proxy import build_proxy_policy
@@ -34,6 +36,7 @@ from hinoki.settings import (
     ServerSettings,
     SettingsError,
 )
+from hinoki.wsgi import WSGIAdapter, WSGIStartupError
 from tests.harness import Client, Feed, Sink
 from tests.kisoservertest import fetch
 from tests.websockettest import Client as SocketClient
@@ -494,3 +497,66 @@ async def test_the_mcp_tool_call_carries_the_effective_host() -> None:
     result = await rpc("tools/call", {"name": name, "arguments": {}})
     assert not result["isError"]
     assert json.loads(result["content"][0]["text"])["host"] == "app.example.com"
+
+
+@pytest.mark.parametrize("control", ["\x0b", "\x1c", "\x1f"])
+def test_a_value_with_a_control_byte_is_not_a_host(control: str) -> None:
+    policy = build_proxy_policy(("127.0.0.1/32",), forwarded_host=True)
+    for value in (control + "app.example.com", "app.example.com" + control):
+        host, warning = policy.resolve_host(
+            "127.0.0.1", [(b"x-forwarded-host", value.encode())]
+        )
+        assert host is None
+        assert warning is not None
+
+
+def test_the_wsgi_adapter_refuses_the_setting() -> None:
+    with pytest.raises(WSGIStartupError, match="trust_forwarded_host"):
+        WSGIAdapter(make_app()).start()
+    adapter = WSGIAdapter(make_app(forwarded=False))
+    adapter.start()
+    adapter.close()
+
+
+class SeesHost(BaseAuth[None]):
+    """Names the caller after the ``Host`` it was shown."""
+
+    async def authenticate(self, credentials: Credentials) -> Caller[None] | None:
+        host = credentials.headers.get("host", "")
+        seen_hosts.append(host)
+        return Caller(host, None)
+
+
+seen_hosts: list[str] = []
+
+
+@http.get("/guarded", access=Access(SeesHost()))
+async def guarded() -> str:
+    return "ok"
+
+
+@http.websocket("/guarded-live", access=Access(SeesHost()))
+async def guarded_live(socket: http.WebSocket) -> None:
+    await socket.send_text("hi")
+
+
+async def test_authentication_on_kiso_reads_the_forwarded_host() -> None:
+    server = ServerSettings(trusted_proxies=("127.0.0.1",), trust_forwarded_host=True)
+    app = Hinoki(
+        include=[guarded, guarded_live],
+        settings=AppSettings(allowed_hosts=ALLOWED, server=server),
+    )
+    forwarded = {"x-forwarded-host": "app.example.com"}
+    seen_hosts.clear()
+    async with serving(app) as port:
+        answer = await fetch(
+            port,
+            "GET",
+            "/guarded",
+            extra="x-forwarded-host: app.example.com\r\n",
+            host="svc.internal",
+        )
+        socket = await SocketClient.open(port, "/guarded-live", headers=forwarded)
+        socket.writer.close()
+    assert (answer.status, socket.status) == (200, 101)
+    assert seen_hosts == ["app.example.com", "app.example.com"]
