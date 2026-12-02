@@ -298,7 +298,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 24, 2026 02:26:33 UTC">November 24, 2026</span></span>
-            <span>4 min read</span>
+            <span>6 min read</span>
           </p>
           
         </header>
@@ -324,7 +324,7 @@
 
 
 
-        <p>Base resource API: <code>a</code>-prefixed coroutines and blocking twins without it.</p>
+        <p>Base resource API with async methods and explicit sync counterparts.</p>
 
 
 
@@ -495,6 +495,305 @@ so the backend's worker binding and cleanup still apply to it.</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="hinoki.cache.Cache.apop_bytes" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">apop_bytes</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.cache.Cache.apop_bytes" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">apop_bytes</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Read and delete a value in one step: of concurrent callers, one
+gets the value and the others get <code>None</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.pop_bytes" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">pop_bytes</span>
+
+
+<a href="#hinoki.cache.Cache.pop_bytes" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">pop_bytes</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.attl" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">attl</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.cache.Cache.attl" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">attl</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Seconds left, or <code>None</code> when the key is missing or expired.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.ttl" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">ttl</span>
+
+
+<a href="#hinoki.cache.Cache.ttl" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">ttl</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.aping" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aping</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.cache.Cache.aping" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aping</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Whether the backend answers; <code>False</code> instead of raising.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.ping" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">ping</span>
+
+
+<a href="#hinoki.cache.Cache.ping" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">ping</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.apop" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">apop</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.cache.Cache.apop" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">apop</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.pop" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">pop</span>
+
+
+<a href="#hinoki.cache.Cache.pop" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">pop</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.aset_hash" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aset_hash</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.cache.Cache.aset_hash" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aset_hash</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">fields</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Store <code>str</code> fields under <code>key</code>, replacing any previous value.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.set_hash" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">set_hash</span>
+
+
+<a href="#hinoki.cache.Cache.set_hash" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">set_hash</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">fields</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.aget_hash" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aget_hash</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.cache.Cache.aget_hash" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aget_hash</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.get_hash" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">get_hash</span>
+
+
+<a href="#hinoki.cache.Cache.get_hash" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">get_hash</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.apop_hash" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">apop_hash</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.cache.Cache.apop_hash" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">apop_hash</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.pop_hash" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">pop_hash</span>
+
+
+<a href="#hinoki.cache.Cache.pop_hash" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">pop_hash</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="hinoki.cache.Cache.aget" class="doc doc-heading">
             <span class="doc doc-object-name doc-function-name">aget</span>
 
@@ -567,6 +866,220 @@ so the backend's worker binding and cleanup still apply to it.</p>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">set</span><span class="p">(</span>
     <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.aexists" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aexists</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.cache.Cache.aexists" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aexists</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.exists" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">exists</span>
+
+
+<a href="#hinoki.cache.Cache.exists" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">exists</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.aexpire" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aexpire</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.cache.Cache.aexpire" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aexpire</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.expire" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">expire</span>
+
+
+<a href="#hinoki.cache.Cache.expire" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">expire</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.aset_bytes_when" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aset_bytes_when</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.cache.Cache.aset_bytes_when" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aset_bytes_when</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">value</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span><span class="p">,</span>
+    <span class="n">nx</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">xx</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.set_bytes_when" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">set_bytes_when</span>
+
+
+<a href="#hinoki.cache.Cache.set_bytes_when" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">set_bytes_when</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">value</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span><span class="p">,</span>
+    <span class="n">nx</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">xx</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.aupdate_hash" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aupdate_hash</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.cache.Cache.aupdate_hash" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aupdate_hash</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">fields</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.update_hash" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">update_hash</span>
+
+
+<a href="#hinoki.cache.Cache.update_hash" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">update_hash</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">fields</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.ascan" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">ascan</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.cache.Cache.ascan" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">ascan</span><span class="p">(</span><span class="n">prefix</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">100</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.cache.Cache.scan" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">scan</span>
+
+
+<a href="#hinoki.cache.Cache.scan" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">scan</span><span class="p">(</span><span class="n">prefix</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">100</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -1205,7 +1718,7 @@ field is refused: the cache would only ever hold its mask.</p>
           
           
             <ul><li><a href="#hinoki.cache.Cache">Cache</a>
-            <ul><li><a href="#hinoki.cache.Cache.namespace">namespace</a></li><li><a href="#hinoki.cache.Cache.aget_bytes">aget_bytes</a></li><li><a href="#hinoki.cache.Cache.get_bytes">get_bytes</a></li><li><a href="#hinoki.cache.Cache.aset_bytes">aset_bytes</a></li><li><a href="#hinoki.cache.Cache.set_bytes">set_bytes</a></li><li><a href="#hinoki.cache.Cache.adelete">adelete</a></li><li><a href="#hinoki.cache.Cache.delete">delete</a></li><li><a href="#hinoki.cache.Cache.aget">aget</a></li><li><a href="#hinoki.cache.Cache.get">get</a></li><li><a href="#hinoki.cache.Cache.aset">aset</a></li><li><a href="#hinoki.cache.Cache.set">set</a></li><li><a href="#hinoki.cache.Cache.get_or_set">get_or_set</a></li><li><a href="#hinoki.cache.Cache.get_schema">get_schema</a></li><li><a href="#hinoki.cache.Cache.set_schema">set_schema</a></li></ul>
+            <ul><li><a href="#hinoki.cache.Cache.namespace">namespace</a></li><li><a href="#hinoki.cache.Cache.aget_bytes">aget_bytes</a></li><li><a href="#hinoki.cache.Cache.get_bytes">get_bytes</a></li><li><a href="#hinoki.cache.Cache.aset_bytes">aset_bytes</a></li><li><a href="#hinoki.cache.Cache.set_bytes">set_bytes</a></li><li><a href="#hinoki.cache.Cache.adelete">adelete</a></li><li><a href="#hinoki.cache.Cache.delete">delete</a></li><li><a href="#hinoki.cache.Cache.apop_bytes">apop_bytes</a></li><li><a href="#hinoki.cache.Cache.pop_bytes">pop_bytes</a></li><li><a href="#hinoki.cache.Cache.attl">attl</a></li><li><a href="#hinoki.cache.Cache.ttl">ttl</a></li><li><a href="#hinoki.cache.Cache.aping">aping</a></li><li><a href="#hinoki.cache.Cache.ping">ping</a></li><li><a href="#hinoki.cache.Cache.apop">apop</a></li><li><a href="#hinoki.cache.Cache.pop">pop</a></li><li><a href="#hinoki.cache.Cache.aset_hash">aset_hash</a></li><li><a href="#hinoki.cache.Cache.set_hash">set_hash</a></li><li><a href="#hinoki.cache.Cache.aget_hash">aget_hash</a></li><li><a href="#hinoki.cache.Cache.get_hash">get_hash</a></li><li><a href="#hinoki.cache.Cache.apop_hash">apop_hash</a></li><li><a href="#hinoki.cache.Cache.pop_hash">pop_hash</a></li><li><a href="#hinoki.cache.Cache.aget">aget</a></li><li><a href="#hinoki.cache.Cache.get">get</a></li><li><a href="#hinoki.cache.Cache.aset">aset</a></li><li><a href="#hinoki.cache.Cache.set">set</a></li><li><a href="#hinoki.cache.Cache.aexists">aexists</a></li><li><a href="#hinoki.cache.Cache.exists">exists</a></li><li><a href="#hinoki.cache.Cache.aexpire">aexpire</a></li><li><a href="#hinoki.cache.Cache.expire">expire</a></li><li><a href="#hinoki.cache.Cache.aset_bytes_when">aset_bytes_when</a></li><li><a href="#hinoki.cache.Cache.set_bytes_when">set_bytes_when</a></li><li><a href="#hinoki.cache.Cache.aupdate_hash">aupdate_hash</a></li><li><a href="#hinoki.cache.Cache.update_hash">update_hash</a></li><li><a href="#hinoki.cache.Cache.ascan">ascan</a></li><li><a href="#hinoki.cache.Cache.scan">scan</a></li><li><a href="#hinoki.cache.Cache.get_or_set">get_or_set</a></li><li><a href="#hinoki.cache.Cache.get_schema">get_schema</a></li><li><a href="#hinoki.cache.Cache.set_schema">set_schema</a></li></ul>
           </li><li><a href="#hinoki.cache.CacheModule">CacheModule</a>
             <ul><li><a href="#hinoki.cache.CacheModule.name">name</a></li><li><a href="#hinoki.cache.CacheModule.cache">cache</a></li><li><a href="#hinoki.cache.CacheModule.lifespan">lifespan</a></li></ul>
           </li><li><a href="#hinoki.cache.MemoryCache">MemoryCache</a></li><li><a href="#hinoki.cache.DatabaseCache">DatabaseCache</a></li><li><a href="#hinoki.cache.CacheError">CacheError</a></li><li><a href="#hinoki.cache.CacheUnavailable">CacheUnavailable</a></li><li><a href="#hinoki.cache.InvalidCacheKey">InvalidCacheKey</a></li><li><a href="#hinoki.cache.CacheValueTooLarge">CacheValueTooLarge</a></li><li><a href="#hinoki.cache.CacheDecodeError">CacheDecodeError</a></li><li><a href="#hinoki.cache.migrations_path">migrations_path</a></li></ul>

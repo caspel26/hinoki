@@ -78,6 +78,7 @@ need their own single-flight or locking policy. Schema validation mismatches in
 | Backend | State and visibility | Limits and expiration |
 | --- | --- | --- |
 | `MemoryCache(max_entries=10_000, max_bytes=64 MiB)` | Rust `hinoki.core.MemoryCache`, owned by one worker process; not shared by other workers | Both entry count and encoded bytes are bounded; each value defaults to at most 1 MiB; monotonic TTL and clock-style eviction |
+| `RedisCache(url, tls=, pool_size=8, timeout=2.0)` | A Redis server shared by every worker and service; hashes are native Redis hashes | Per-command timeout, bounded pool, replies bounded to 16 MiB; Redis expires keys |
 | `DatabaseCache()` | Uses the worker's `Database`; visible across processes sharing that database | Default value limit 1 MiB; TTL is checked on read; call `purge_expired()` from scheduled maintenance |
 
 The native memory cache is guarded by a Rust mutex, copies bytes at the Python
@@ -94,6 +95,186 @@ pool. The database backend needs the `hinoki_cache` table. Apply the SQL at
 `migrations_path() / "0001-initial.sql"` through an explicit reviewed project
 migration; neither import nor lifespan creates a table.
 
+## One-time state: pop, hashes, TTL and health
+
+Short-lived state such as a login `state` that must be used once needs an
+atomic read-and-delete. Following Hinoki's `a`-prefix convention, awaitable
+methods start with `a` and their blocking twins (for sync handlers) use the
+unprefixed name:
+
+```python
+import secrets
+
+from hinoki import Hinoki, http
+from hinoki.cache import Cache, CacheModule, RedisCache
+
+app = Hinoki(
+    include=[start, callback],
+    modules=[CacheModule(RedisCache("rediss://user:secret@cache.internal:6380/0"))],
+)
+
+
+@http.get("/login")
+async def start(cache: Cache) -> None:
+    state, nonce = secrets.token_urlsafe(16), secrets.token_urlsafe(16)
+    await cache.namespace("bff_login").aset_hash(
+        state, {"nonce": nonce, "idp_id": "7"}, ttl=600
+    )
+
+
+@http.get("/callback")
+async def callback(state: str, cache: Cache) -> None:
+    login = cache.namespace("bff_login")  # keys "bff_login:<state>"
+    fields = await login.apop_hash(state)
+    if fields is None:
+        raise LoginExpired()
+```
+
+- `apop_bytes(key)` / `pop_bytes(key)` and `apop(key)` / `pop(key)` (JSON)
+  return the value and delete it in one step. Of any number of concurrent
+  callers exactly one gets the value; the others get `None`. Memory uses the
+  native atomic delete, the database backend compares-and-deletes the observed
+  row, Redis uses `MULTI`/`EXEC`.
+- `aset_hash(key, {"field": "text"}, ttl=...)` / `set_hash(...)` replaces the
+  value; `aget_hash` / `get_hash` and `apop_hash` / `pop_hash` return a
+  `dict[str, str]` or `None`. Field names and values are `str`: the caller picks
+  the encoding (for example JSON text, or `"1"`/`"0"` for booleans), which is
+  what lets another service read the same Redis keys. An empty mapping raises
+  `ValueError` because Redis cannot store it. Memory and database caches keep a
+  hash as one JSON object value; Redis keeps a real hash.
+- `attl(key)` / `ttl(key)` returns the seconds left, or `None` when the key is
+  missing, expired or (Redis) has no expiry.
+- `aping()` / `ping()` returns `True` when the backend answers and `False`
+  instead of raising when it does not, bounded by the Redis `timeout`. Use it in
+  a health route.
+
+`RedisCache` is backed by a Rust RESP2 client (`tokio` and `rustls` with
+`webpki-roots` for TLS). It supports `AUTH` with user and password, `SELECT`,
+TLS (`rediss://` or `tls=True`), a pool of at most `pool_size` connections
+opened lazily on first use, `MULTI`/`EXEC` for atomic `apop_hash` and
+`aset_hash`, and a timeout on every command. Replies are size-bounded, values
+are never unpickled, and connection errors never expose URLs or credentials.
+Cluster, Sentinel and pub/sub are not supported. A Redis outage raises
+`CacheUnavailable` after the timeout. Call `await cache.aclose()` to close the
+pool yourself; `CacheModule` does it at shutdown.
+
+Use a positive `pool_size` within the native pool limit and a finite, positive
+`timeout` that the native clock can represent. For example,
+`RedisCache("redis://cache.internal", pool_size=0)` raises `ValueError`.
+
+## Typed records (`HashRecord` and `ValueRecord`)
+
+`HashRecord` is a `Schema` subclass with `namespace` and `ttl` class attributes
+for storing typed records as hashes across Memory, Database, and Redis:
+
+```python
+from datetime import timedelta
+from uuid import UUID
+
+from hinoki.cache import HashRecord, ValueRecord
+
+
+class Otp(HashRecord):
+    namespace = "otp"
+    ttl = timedelta(minutes=5)
+
+    user_id: UUID
+    attempts: int = 0
+    verified: bool = False
+```
+
+- `acreate(key=None)` / `create(key=None)` writes the hash and sets its TTL in
+  one transaction, generating a URL-safe random key when `key` is omitted.
+- `aget(key)` / `get(key)` returns the validated record or `None`; `aread(key)` /
+  `read(key)` raises `CacheRecordNotFound` (404) on a miss.
+- `aupdate(key, **fields)` / `update(key, **fields)` validates against the
+  schema and performs a partial `HSET` without rewriting untouched fields.
+- `aconsume(key)` / `consume(key)` atomically reads and deletes the record.
+- `adelete(key)` / `delete(key)`, `aexists(key)` / `exists(key)`,
+  `areset_ttl(key)` / `reset_ttl(key)`, `aremaining_seconds(key)` /
+  `remaining_seconds(key)`, and bounded `ascan(pattern="*", limit=100)` / `scan(...)`.
+- `ValueRecord[T](namespace, ttl=...)` stores a `str` or JSON-encoded `Schema`
+  with `aset`/`set` (supporting `nx=True` and `xx=True`), `aget`/`get`,
+  `aconsume`/`consume`, `adelete`/`delete`, `aexists`/`exists`, and `attl`/`ttl`.
+
+### Using records
+
+Handlers call the records directly: `CacheModule` makes the application's cache
+available to them. A `ValueRecord` that stores a `Schema` needs it as
+`schema=`; without it the record stores `str`.
+
+```python
+from datetime import timedelta
+from uuid import UUID, uuid4
+
+from hinoki import Hinoki, Schema, http
+from hinoki.cache import (
+    CacheModule,
+    CacheRecordNotFound,
+    HashRecord,
+    MemoryCache,
+    ValueRecord,
+)
+
+
+class Otp(HashRecord):
+    namespace = "otp"
+    ttl = timedelta(minutes=5)
+
+    user_id: UUID
+    attempts: int = 0
+
+
+class Profile(Schema):
+    name: str
+
+
+profiles = ValueRecord[Profile]("profile", ttl=timedelta(minutes=10), schema=Profile)
+
+
+class OtpKey(Schema):
+    key: str
+
+
+class Attempts(Schema):
+    attempts: int
+
+
+@http.post("/users/{user_id}/otp")
+async def start(user_id: UUID) -> OtpKey:
+    # Writes the hash with its TTL and returns the generated key.
+    return OtpKey(key=await Otp(user_id=user_id).acreate())
+
+
+@http.post("/otp/{key}/attempt")
+async def attempt(key: str) -> Attempts:
+    otp = await Otp.aread(key)  # 404 when missing or expired
+    await Otp.aupdate(key, attempts=otp.attempts + 1)  # keeps the TTL
+    return Attempts(attempts=otp.attempts + 1)
+
+
+@http.post("/otp/{key}/confirm")
+async def confirm(key: str) -> Profile:
+    otp = await Otp.aconsume(key)  # read and delete in one step
+    if otp is None:
+        raise CacheRecordNotFound  # another request consumed it first
+    cached = await profiles.aget(str(otp.user_id))
+    if cached is None:
+        cached = Profile(name="Ada")
+        await profiles.aset(str(otp.user_id), cached)
+    return cached
+
+
+app = Hinoki(include=[start, attempt, confirm], modules=[CacheModule(MemoryCache())])
+```
+
+Swap `MemoryCache()` for `RedisCache("rediss://...")` to share the records
+between workers and services; the handlers do not change.
+
+`CacheModule` binds the active cache into the request context automatically; in
+tests or scripts, bind one with `with use_cache(cache):`. Schema decode errors
+never include stored field values in exception messages.
+
 ## Failures
 
 Cache failures are visible by default. `CacheUnavailable` is 503,
@@ -108,3 +289,7 @@ the normal Python handler boundary when its cache calls are ordinary Python
 awaitables; the Rust memory backend only moves byte storage, expiry and
 eviction into Rust. The cache does not implement HTTP response caching, ORM
 query caching, distributed invalidation, or security-sensitive rate limiting.
+
+`HashRecord.update` validates the merged record before writing supplied fields. Concurrent updates to different fields are combined, but cross-field validators are not a transactional constraint across concurrent callers.
+
+Redis hash updates use `EVAL` with `EXISTS` and `HSET`; the Redis user needs permission for these commands. The update preserves the existing expiration and returns false if the key no longer exists.
