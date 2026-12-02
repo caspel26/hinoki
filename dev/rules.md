@@ -50,7 +50,7 @@ hinoki check
 
 | ID | Rule | Phase | Checks |
 | --- | --- | --- | --- |
-| `HNK-ACC-001` | `rules.Actions.require_access(match="*", except_=())` | startup | every matching action names an `Access` policy (public by default is the common hole) |
+| `HNK-ACC-001` | `rules.Actions.require_access(match="*", except_=())` | startup | every matching action names an `Access` policy or is declared `access=Public("reason")` (public by default is the common hole); `hinoki check` lists the public actions with their reasons |
 | `HNK-ACC-002` | `rules.Actions.require_permissions(match="*", except_=())` | startup | an action with an `Access` policy names at least one permission, so "any authenticated caller" is never implicit |
 | `HNK-API-001` | `rules.Actions.forbid_model_responses(match="*", except_=())` | startup | no action returns a `Model` (or a list or page of them): responses are `Schema` classes |
 | `HNK-API-002` | `rules.Actions.require_return_type(match="*", except_=())` | startup | every action annotates a concrete return type (not missing, `Any` or `object`; `None` is fine for a `204`) |
@@ -172,9 +172,9 @@ hinoki check tests.projects.rulesapp:create_app --rules tests.projects.rulesapp:
 
 ```text
 tests/projects/rulesapp.py:7: HNK-ACC-001 [violated] GET /health (health) declares no access policy
-  fix: add access=<policy> to the action (or list it in except_ when it is public on purpose)
+  fix: add access=<policy> to the action, or access=Public("reason") when it is public on purpose (except_ also exempts it)
 tests/projects/rulesapp.py:12: HNK-ACC-001 [violated] POST /items (create) declares no access policy
-  fix: add access=<policy> to the action (or list it in except_ when it is public on purpose)
+  fix: add access=<policy> to the action, or access=Public("reason") when it is public on purpose (except_ also exempts it)
 tests/projects/rulesapp.py:12: HNK-TXN-001 [violated] POST /items (create) does not declare atomic=True
   fix: add atomic=True to the action (or declare it on a RouteGroup(..., atomic=True) group)
 2 rule(s): 3 violated, 0 unverifiable, 0 waived
@@ -235,7 +235,7 @@ keeps its line and gains the decision:
 
 ```text
 tests/projects/rulesapp.py:7: HNK-ACC-001 [waived] GET /health (health) declares no access policy
-  fix: add access=<policy> to the action (or list it in except_ when it is public on purpose)
+  fix: add access=<policy> to the action, or access=Public("reason") when it is public on purpose (except_ also exempts it)
     waived: liveness probe is public by design (platform-team, until 2027-01-31)
 ```
 
