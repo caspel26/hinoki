@@ -501,8 +501,8 @@
           <h1 id="schemas">Schemas<a class="headerlink" href="#schemas" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></span>
-            <span>6 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:46:02 UTC">December 1, 2026</span></span>
+            <span>7 min read</span>
           </p>
           
         </header>
@@ -664,6 +664,8 @@ declared fields stay strict, and ignored values are never stored or dumped.
 Constructor keywords and <code>from_model(..., **extra)</code> keep their strict
 signatures; each nested <code>Schema</code> uses its own configuration. The OpenAPI
 document marks the schema <code>additionalProperties: true</code>.</p>
+<p><code>SchemaConfig(coerce=Coerce.LAX)</code> reads loose input (<code>"5"</code> as <code>5</code>, <code>"yes"</code> as
+<code>True</code>); see <a href="../schema-validation/#read-loose-input-coercelax">read loose input</a>.</p>
 <h2 id="generic-schemas">Generic schemas<a class="headerlink" href="#generic-schemas" title="Permanent link">&para;</a></h2>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span>
 
@@ -738,7 +740,7 @@ following are intentionally out of scope:</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:46:02 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/schemas.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

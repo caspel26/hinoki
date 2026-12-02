@@ -501,8 +501,8 @@
           <h1 id="validate-input">Validate input<a class="headerlink" href="#validate-input" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:38:01 UTC">December 1, 2026</span></span>
-            <span>7 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:46:02 UTC">December 1, 2026</span></span>
+            <span>9 min read</span>
           </p>
           
         </header>
@@ -636,6 +636,63 @@ normalization.</p>
   <a href="../schema-collections/#discriminated-unions">discriminated union</a>. On a
   plain method the decorator raises <code>RegistrationError</code>.</li>
 </ul>
+<h2 id="read-loose-input-coercelax">Read loose input: <code>coerce=LAX</code><a class="headerlink" href="#read-loose-input-coercelax" title="Permanent link">&para;</a></h2>
+<p>JSON bodies are strict: <code>"5"</code> is not an <code>int</code> and <code>"yes"</code> is not a <code>bool</code>. A client that sends loosely typed values (an older backend, a form posted as JSON) can be accepted by declaring a schema lax. Declare it once on a project base class; subclasses inherit the config:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/common/schemas.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Schema</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">Coerce</span><span class="p">,</span> <span class="n">SchemaConfig</span><span class="p">,</span> <span class="n">SchemaExtra</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Compat</span><span class="p">(</span><span class="n">Schema</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">SchemaConfig</span><span class="p">(</span><span class="n">coerce</span><span class="o">=</span><span class="n">Coerce</span><span class="o">.</span><span class="n">LAX</span><span class="p">,</span> <span class="n">extra</span><span class="o">=</span><span class="n">SchemaExtra</span><span class="o">.</span><span class="n">IGNORE</span><span class="p">)):</span>
+<span class="w">    </span><span class="sd">"""Base of every request schema that reads loose input."""</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">AccessIn</span><span class="p">(</span><span class="n">Compat</span><span class="p">):</span>
+    <span class="n">count</span><span class="p">:</span> <span class="nb">int</span>  <span class="c1"># "5", " 5 " and 5.0 are accepted; 5.5 is refused</span>
+    <span class="n">enabled</span><span class="p">:</span> <span class="nb">bool</span>  <span class="c1"># "yes", "on", "t", "y", "1" and 1 are accepted</span>
+    <span class="n">when</span><span class="p">:</span> <span class="n">datetime</span>  <span class="c1"># "2026-03-01" is midnight UTC</span>
+</code></pre></div>
+<p>The rules are a fixed list (pydantic's lax table):</p>
+<table>
+<thead>
+<tr>
+<th>Declared</th>
+<th>Also accepted</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>int</code></td>
+<td>text with an optional sign (surrounding space trimmed), a float with no fractional part</td>
+</tr>
+<tr>
+<td><code>float</code></td>
+<td>text</td>
+</tr>
+<tr>
+<td><code>bool</code></td>
+<td><code>true</code>, <code>false</code>, <code>yes</code>, <code>no</code>, <code>on</code>, <code>off</code>, <code>t</code>, <code>f</code>, <code>y</code>, <code>n</code>, <code>1</code>, <code>0</code> in any case, and the integers <code>1</code> and <code>0</code></td>
+</tr>
+<tr>
+<td><code>UUID</code></td>
+<td>any form of UUID text (plain hex, braces, <code>urn:uuid:</code>, upper case)</td>
+</tr>
+<tr>
+<td><code>datetime</code></td>
+<td>a bare date (<code>YYYY-MM-DD</code>), read as midnight UTC</td>
+</tr>
+</tbody>
+</table>
+<p>A number is never read as text, and a value that does not convert (<code>5.5</code> for an <code>int</code>, <code>"2"</code> for a <code>bool</code>) is refused with the usual <code>type</code> problem, whose <code>expected</code> and <code>got</code> let <a href="../errors/#structured-validation-problems"><code>errors.pydantic_entries</code></a> answer <code>int_from_float</code> or <code>bool_parsing</code>. Text sources of a lax schema (a <code>Query[...]</code> schema, a form, XML) use the same rules instead of the strict ones.</p>
+<p>Notes:</p>
+<ul>
+<li>Laxness is a property of the schema, not of the app: a schema is a contract shared by the docs, MCP and the admin. The base class is the per-project switch. Nested schemas keep their own config, and the OpenAPI schema of a lax class carries <code>x-hinoki-coerce: lax</code>.</li>
+<li>A plain scalar parameter (<code>limit: int</code>) stays strict; use <code>Query[LaxQuery]</code> for loose query input.</li>
+<li>A lax schema does not take the one-pass JSON body reader or the GIL-free validator: <code>Schema.validate_json</code> returns <code>None</code> and the ordinary decode and validate run, with the coercion pass in front. <code>Schema(...)</code> stays strict, since lax is for input only. A generated <code>crud(...)</code> whose <code>read</code>, <code>create</code> or <code>update</code> schema is lax leaves the native plan with the reason <code>lax_schema</code>.</li>
+<li>A value of a <code>UUID</code>, <code>datetime</code> or <code>int</code> field inside a union is not coerced.</li>
+</ul>
 <h2 id="which-lane-runs-what">Which lane runs what<a class="headerlink" href="#which-lane-runs-what" title="Permanent link">&para;</a></h2>
 <p>Types and <code>Field(...)</code> constraints are checked in Rust on the Python-object
 path and, for most schemas, on the GIL-free JSON path. The decorators are
@@ -748,7 +805,7 @@ lone surrogate) is refused with <code>type</code>.</p>
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#built-in-and-custom-validation">Built-in and custom validation</a></li><li><a href="#normalize-text">Normalize text</a></li><li><a href="#reshape-input-with-before_validate">Reshape input with @before_validate</a></li><li><a href="#which-lane-runs-what">Which lane runs what</a></li><li><a href="#one-pass-json-body">One-pass JSON body</a>
+            <ul><li><a href="#built-in-and-custom-validation">Built-in and custom validation</a></li><li><a href="#normalize-text">Normalize text</a></li><li><a href="#reshape-input-with-before_validate">Reshape input with @before_validate</a></li><li><a href="#read-loose-input-coercelax">Read loose input: coerce=LAX</a></li><li><a href="#which-lane-runs-what">Which lane runs what</a></li><li><a href="#one-pass-json-body">One-pass JSON body</a>
             <ul><li><a href="#what-a-problem-reports">What a problem reports</a></li><li><a href="#native-constructor-and-validate">Native constructor and validate</a></li><li><a href="#where-fields-live">Where fields live</a></li></ul>
           </li><li><a href="#text-that-cannot-be-stored">Text that cannot be stored</a></li><li><a href="#see-also">See also</a></li></ul>
           
@@ -756,7 +813,7 @@ lone surrogate) is refused with <code>type</code>.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:38:01 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:46:02 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/schema-validation.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

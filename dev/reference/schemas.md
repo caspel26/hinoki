@@ -2,7 +2,7 @@
 
 - `hinoki.schema.Schema()`: Base class for schemas. [reference](https://hinoki.caspel.dev/dev/reference/schemas/#hinoki.schema.Schema)
 
-- `hinoki.schemaconfig.SchemaConfig(*, extra: 'SchemaExtra' = <SchemaExtra.FORBID: 'forbid'>) -> None`: Immutable class-level Schema behavior configuration. [reference](https://hinoki.caspel.dev/dev/reference/schemas/#hinoki.schemaconfig.SchemaConfig)
+- `hinoki.schemaconfig.SchemaConfig(*, extra: 'SchemaExtra' = <SchemaExtra.FORBID: 'forbid'>, coerce: 'Coerce' = <Coerce.STRICT: 'strict'>) -> None`: Immutable class-level Schema behavior configuration. [reference](https://hinoki.caspel.dev/dev/reference/schemas/#hinoki.schemaconfig.SchemaConfig)
 
 - `hinoki.schemaconfig.SchemaExtra(*values)`: Policy for unknown string keys in decoded Schema input. [reference](https://hinoki.caspel.dev/dev/reference/schemas/#hinoki.schemaconfig.SchemaExtra)
 

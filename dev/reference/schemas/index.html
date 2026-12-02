@@ -768,7 +768,11 @@ fields not supplied at construction. HTTP responses use default options.</p>
   </span>
 
 <a href="#hinoki.schemaconfig.SchemaConfig" class="headerlink" title="Permanent link">&para;</a></h2>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">SchemaConfig</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">extra</span><span class="p">:</span> <span class="n">SchemaExtra</span> <span class="o">=</span> <span class="n">SchemaExtra</span><span class="o">.</span><span class="n">FORBID</span><span class="p">)</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">SchemaConfig</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">extra</span><span class="p">:</span> <span class="n">SchemaExtra</span> <span class="o">=</span> <span class="n">SchemaExtra</span><span class="o">.</span><span class="n">FORBID</span><span class="p">,</span>
+    <span class="n">coerce</span><span class="p">:</span> <span class="n">Coerce</span> <span class="o">=</span> <span class="n">Coerce</span><span class="o">.</span><span class="n">STRICT</span><span class="p">,</span>
+<span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents first">
