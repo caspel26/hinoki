@@ -70,6 +70,12 @@ def test_names_are_cut_without_collisions() -> None:
     assert len(second) <= MAX_NAME
 
 
+def test_builtin_names_can_be_allowed_for_attributes() -> None:
+    assert snake_name("id", set(), fallback="x") == "id_"
+    assert snake_name("id", set(), fallback="x", builtins=True) == "id"
+    assert snake_name("type", set(), fallback="x", builtins=True) == "type_"
+
+
 def test_collisions_take_the_next_number_and_reserved_names_are_escaped() -> None:
     assert class_name("item", {"Item"}) == "Item2"
     assert class_name("settings", set(), singular=True) == "Setting"
