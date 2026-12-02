@@ -28,6 +28,7 @@ __all__ = [
     "Credentials",
     "HeaderAuth",
     "Permission",
+    "Public",
 ]
 
 _EMPTY_FROZENSET: frozenset[str] = frozenset()
@@ -348,6 +349,34 @@ class BearerAuth[T](HeaderAuth[T]):
             )
         found: Caller[T] | None = await call_hook(self.resolve_token, stripped)
         return found
+
+
+MIN_PUBLIC_REASON = 8
+MAX_PUBLIC_REASON = 200
+
+
+@dataclass(frozen=True, slots=True)
+class Public:
+    """An action that is public on purpose: ``access=Public("why")``.
+
+    The reason (8-200 characters, one line) is kept on the route, shown by
+    ``hinoki check`` and ``hinoki routes``, and satisfies ``HNK-ACC-001``. The
+    action runs with no authentication, exactly as with ``access=None``.
+    """
+
+    reason: str
+
+    def __post_init__(self) -> None:
+        reason = self.reason
+        if (
+            not isinstance(reason, str)
+            or not MIN_PUBLIC_REASON <= len(reason.strip()) <= MAX_PUBLIC_REASON
+            or len(reason.splitlines()) != 1
+        ):
+            raise ValueError(
+                f"Public(reason) needs a one-line reason of {MIN_PUBLIC_REASON}-"
+                f"{MAX_PUBLIC_REASON} characters"
+            )
 
 
 @dataclass(frozen=True, slots=True)

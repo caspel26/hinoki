@@ -29,7 +29,9 @@ from hinoki.ai.mcp import (
     reply,
 )
 from hinoki.app import Hinoki
+from hinoki.auth import Public
 from hinoki.core import decode_json, encode_json
+from hinoki.errors import RegistrationError
 from hinoki.http.request import Request
 from hinoki.http.response import Response
 from hinoki.openapi import operation_key
@@ -374,6 +376,11 @@ def expose_as_mcp(
     patterns = list(tools)
     if not patterns:
         raise ExposureError("name the actions to expose (tools=[...])")
+    if isinstance(access, Public):
+        raise RegistrationError(
+            f"MCP endpoint {path}: Public(...) is not supported; "
+            "pass access=None, public=True"
+        )
     if access is None and not public:
         raise ExposureError("protect the endpoint with access=..., or pass public=True")
     if not any(

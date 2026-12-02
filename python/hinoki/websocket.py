@@ -35,9 +35,10 @@ from typing import Any, Final, ParamSpec, Protocol, TypeVar, overload
 
 from hinoki import core
 from hinoki.access import Access
-from hinoki.auth import Caller
+from hinoki.auth import Caller, Public
 from hinoki.errors import RegistrationError, ValidationError
 from hinoki.fields import UNSET, Unset, carries_field
+from hinoki.routing import _resolve_access
 from hinoki.schema import Schema, encode
 
 S = TypeVar("S", bound=Schema)
@@ -257,6 +258,7 @@ class WebSocketRoute:
     owner: type | None = None  # the ``API`` class of a method, made per connection
     bound: bool = False
     access_explicit: bool = False
+    public_reason: str | None = None
 
     @property
     def name(self) -> str:
@@ -283,7 +285,7 @@ def websocket_of(obj: object) -> WebSocketRoute | None:
 def websocket(  # noqa: PLR0913 - one keyword per documented option
     path: str,
     *,
-    access: Access | Unset | None = UNSET,
+    access: Access | Public | Unset | None = UNSET,
     message: type[Schema] | None = None,
     reply: type[Schema] | None = None,
     subprotocols: Sequence[str] | Mapping[str, Access | None] = (),
@@ -308,8 +310,7 @@ def websocket(  # noqa: PLR0913 - one keyword per documented option
     checked = check_options(
         path, message, reply, subprotocols, origins, max_message_bytes, idle_timeout
     )
-    resolved_access = None if isinstance(access, Unset) else access
-    access_explicit = not isinstance(access, Unset)
+    resolved_access, access_explicit, public_reason = _resolve_access(access)
 
     def decorate(
         fn: Callable[P, Coroutine[Any, Any, R]],
@@ -329,6 +330,7 @@ def websocket(  # noqa: PLR0913 - one keyword per documented option
             max_message_bytes,
             idle_timeout,
             access_explicit=access_explicit,
+            public_reason=public_reason,
         )
         setattr(fn, WS_ATTR, declared)
         return fn

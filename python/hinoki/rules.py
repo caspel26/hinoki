@@ -245,8 +245,8 @@ def matches(route: Route, patterns: Iterable[str]) -> bool:
 class RequireAccess(Rule):
     id = "HNK-ACC-001"
     fix = (
-        "add access=<policy> to the action (or list it in except_ "
-        "when it is public on purpose)"
+        'add access=<policy> to the action, or access=Public("reason") '
+        "when it is public on purpose (except_ also exempts it)"
     )
     explanation = (
         "Actions are public unless they name an Access policy. This project "
@@ -269,7 +269,7 @@ class RequireAccess(Rule):
             hit += 1
             if matches(route, self.exceptions):
                 continue
-            if route.access is None:
+            if route.access is None and route.public_reason is None:
                 yield self.diagnostic(
                     f"{route.method} {route.path} ({route.handler.__qualname__}) "
                     "declares no access policy",
@@ -296,7 +296,8 @@ class RequireAtomic(Rule):
     )
     explanation = (
         "Actions that change state must run in a transaction so a failure rolls "
-        "everything back before the error is reported."
+        "everything back before the error is reported. Raise an APIError with "
+        "commit=True when some writes must survive the error."
     )
 
     def __init__(

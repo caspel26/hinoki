@@ -113,6 +113,7 @@ def run_routes(args: argparse.Namespace) -> int:
                         "path": route.path,
                         "handler": handler_of(route),
                         "access": access_of(route),
+                        "public_reason": route.public_reason,
                         "status": route.status,
                         "lane": lanes.get(id(route), unknown)[0],
                         "lane_reason": lanes.get(id(route), unknown)[1],

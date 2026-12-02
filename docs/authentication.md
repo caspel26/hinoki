@@ -105,6 +105,31 @@ To protect a whole group, set the policy once on a `RouteGroup`
 (`RouteGroup("/invoices", access=billing_staff)`); an action may override it, and
 `access=None` makes one action public on purpose.
 
+### Declare a public action with a reason
+
+`access=Public("reason")` does the same and records why, so the decision is
+visible in review and in `hinoki check` instead of in a central `except_` list:
+
+```python
+from hinoki import Public, http
+
+
+@http.get("/idp/info", access=Public("IdP discovery is read before sign-in"))
+async def idp_info() -> dict[str, str]: ...
+```
+
+The reason is one line of 8 to 200 characters; an empty or multi-line reason
+raises `ValueError` when the action is declared. The action runs with no
+authentication, overrides the `access` of its `RouteGroup`, and keeps its
+`rate_limit`. `HNK-ACC-001` accepts it, other actions without a policy are still
+reported, and `HNK-ACC-002` is unchanged. `hinoki check` prints a "Public
+actions" section (JSON: a `public` list with `method`, `path`, `handler` and
+`reason`), and `hinoki routes --format json` adds `public_reason`. The OpenAPI
+document is unchanged: an action without a security requirement is anonymous.
+`Public` is accepted by the `@http` decorators, `RouteGroup` actions,
+`crud(...)` and `CrudAccess`, and WebSocket actions. `RouteGroup(access=...)` and
+the application MCP endpoint refuse it with `RegistrationError`.
+
 ## What clients receive
 
 | Request | Answer |
