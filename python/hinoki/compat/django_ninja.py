@@ -9,7 +9,7 @@ Application-level effects apply through ``Hinoki(profile=PROFILE)``:
   entries; an unmatched route, a 405, an unhandled exception (500) and a timeout
   (504) keep Hinoki's body.
 * ``error_contract``: the OpenAPI document describes those bodies.
-* ``wire``: JSON with ``", "`` and ``": "`` separators, ASCII escapes,
+* ``response``: JSON with ``", "`` and ``": "`` separators, ASCII escapes,
   ``application/json; charset=utf-8``, a UTC datetime as ``Z`` and fractions cut
   to milliseconds.
 * ``cookies``: ``Set-Cookie`` written the way Django writes it.
@@ -46,7 +46,7 @@ from hinoki.profiles import Profile
 from hinoki.resources import crud as hinoki_crud
 from hinoki.schema import UNSET, Coerce, SchemaConfig, SchemaExtra, Unset
 from hinoki.schema import Schema as HinokiSchema
-from hinoki.settings import CookieFormat, WireSettings
+from hinoki.settings import CookieFormat, ResponseSettings
 
 JSON_CONTENT_TYPE = "application/json; charset=utf-8"
 UNAUTHORIZED = 401
@@ -152,7 +152,7 @@ PROFILE = Profile(
     error_contract=ErrorContract(
         body=NinjaError, code_field=None, validation_body=NinjaValidationError
     ),
-    wire=WireSettings(
+    response=ResponseSettings(
         json_separators="spaced",
         ensure_ascii=True,
         json_charset=True,

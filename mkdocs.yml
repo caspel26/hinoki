@@ -141,7 +141,7 @@ nav:
       - Runtime:
           - Application modules: modules.md
           - Cache values: cache.md
-          - Outbound HTTP: outbound-http.md
+          - HTTP clients: http-clients.md
           - Transactions: transactions.md
           - Settings: settings.md
           - Serve an application: serving.md

@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
-from hinoki.core import redact_outbound_header
-from hinoki.outbound import check_host
+from hinoki.core import redact_header_text
+from hinoki.http.clients import check_host
 from hinoki.parity.compare import DEFAULT_IGNORE, PROPERTIES, HeaderRules, parse_path
 from hinoki.parity.dbrows import SqlRefused, guard
 from hinoki.parity.redact import DEFAULT_QUERY_KEYS
@@ -318,7 +318,7 @@ def _headers(raw: object, where: str) -> tuple[tuple[str, Value], ...]:
         value = _value(item, f"{where}.{name}")
         if isinstance(value, bool | float):
             raise CatalogueError(f"{where}.{name} must be a string or {{ env = ... }}")
-        if not isinstance(value, EnvRef) and redact_outbound_header(name, "x") != "x":
+        if not isinstance(value, EnvRef) and redact_header_text(name, "x") != "x":
             raise CatalogueError(
                 f'{where}: header {name} carries a secret; use {{ env = "NAME" }}, '
                 "never a literal value"
