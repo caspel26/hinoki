@@ -12,8 +12,23 @@ from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from datetime import date, datetime, timedelta
 from datetime import time as dt_time
+from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, Self, TypeVar, cast
+from types import UnionType
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    ClassVar,
+    ForwardRef,
+    Generic,
+    Self,
+    TypeAliasType,
+    TypeVar,
+    Union,
+    cast,
+    get_args,
+    get_origin,
+)
 
 from hinoki import core
 from hinoki.blocking import run_sync
@@ -1477,7 +1492,69 @@ class HashRecord(Schema, config=SchemaConfig(coerce=Coerce.LAX)):
         return run_sync(cls.ascan(prefix, limit=limit, cache=cache))
 
 
-class ValueRecord[T: (str, Schema)]:
+_UNIONS = (Union, UnionType)
+
+
+def _value_type_argument(record: object) -> object:
+    """The ``T`` written in ``ValueRecord[T](...)`` or in a subclass base."""
+    alias = getattr(record, "__orig_class__", None)
+    if get_origin(alias) is not ValueRecord:
+        bases = (
+            base
+            for klass in type(record).__mro__
+            for base in klass.__dict__.get("__orig_bases__", ())
+        )
+        alias = next((b for b in bases if get_origin(b) is ValueRecord), None)
+    argument = next(iter(get_args(alias)), None)
+    while isinstance(argument, TypeAliasType) or get_origin(argument) is Annotated:
+        argument = (
+            argument.__value__
+            if isinstance(argument, TypeAliasType)
+            else get_args(argument)[0]
+        )
+    return argument
+
+
+def _names_a_schema(argument: object) -> bool:
+    """Whether ``argument`` means schema values, or a name that cannot tell."""
+    if isinstance(argument, ForwardRef):
+        return argument.__forward_arg__ != "str"
+    members = get_args(argument) if get_origin(argument) in _UNIONS else (argument,)
+    return any(
+        isinstance(kind, type) and issubclass(kind, Schema)
+        for kind in (get_origin(member) or member for member in members)
+    )
+
+
+def _value_schema(argument: object, schema: type[Schema] | None) -> type[Schema] | None:
+    """Reconcile the type argument of a ``ValueRecord`` with its ``schema=``."""
+    if argument is str and schema is not None:
+        raise TypeError(f"ValueRecord[str] cannot take schema={schema.__name__}")
+    concrete = isinstance(argument, type) and issubclass(argument, Schema)
+    if concrete and argument is not Schema:
+        declared = cast("type[Schema]", argument)
+        if schema is None:
+            return declared
+        if not issubclass(schema, declared):
+            raise TypeError(
+                f"ValueRecord[{declared.__name__}] cannot take schema={schema.__name__}"
+            )
+    elif schema is None and _names_a_schema(argument):
+        raise TypeError("this ValueRecord stores a Schema; pass it as schema=")
+    return schema
+
+
+# What a ``ValueRecord`` stores. Python 3.12 has no syntax for a type parameter
+# default, and only type checkers need it: an unannotated record is ``str``.
+if TYPE_CHECKING:
+    from typing_extensions import TypeVar as DefaultTypeVar
+
+    ValueT = DefaultTypeVar("ValueT", bound=str | Schema, default=str)
+else:
+    ValueT = TypeVar("ValueT", bound=str | Schema)
+
+
+class ValueRecord(Generic[ValueT]):  # noqa: UP046 - needs the default
     """Typed single-value record (``str`` or JSON ``Schema``) in a namespace."""
 
     def __init__(
@@ -1485,7 +1562,7 @@ class ValueRecord[T: (str, Schema)]:
         namespace: str,
         *,
         ttl: float | timedelta,
-        schema: type[Schema] | None = None,
+        schema: type[ValueT] | None = None,
     ) -> None:
         if not isinstance(namespace, str) or not namespace:
             raise ValueError("ValueRecord needs a non-empty namespace")
@@ -1496,12 +1573,20 @@ class ValueRecord[T: (str, Schema)]:
             raise TypeError("schema must be a Schema subclass or None")
         self.namespace = namespace
         self.default_ttl = ttl
-        self.schema = schema
+        self._given_schema = cast("type[Schema] | None", schema)
+
+    @cached_property
+    def schema(self) -> type[Schema] | None:
+        """The stored ``Schema``, or ``None`` for ``str``.
+
+        Resolved on first use: Python attaches the type argument of
+        ``ValueRecord[T](...)`` only after ``__init__`` returns."""
+        return _value_schema(_value_type_argument(self), self._given_schema)
 
     def _store(self, cache: Cache | None) -> Cache:
         return _resolve_cache(cache).namespace(self.namespace)
 
-    def _encode(self, value: str | Schema) -> bytes:
+    def _encode(self, value: ValueT) -> bytes:
         if self.schema is None:
             if not isinstance(value, str):
                 raise TypeError("ValueRecord without schema stores str")
@@ -1510,25 +1595,25 @@ class ValueRecord[T: (str, Schema)]:
             raise TypeError(f"expected a {self.schema.__name__} instance")
         return _schema_bytes(value)
 
-    def _decode(self, raw: bytes | None) -> T | None:
+    def _decode(self, raw: bytes | None) -> ValueT | None:
         if raw is None:
             return None
         if self.schema is None:
             try:
                 decoded: object = raw.decode()
-                return cast("T", decoded)
+                return cast("ValueT", decoded)
             except UnicodeDecodeError:
                 raise CacheDecodeError("stored value is not UTF-8") from None
         try:
             validated: object = self.schema.validate(_decode_json(raw))
-            return cast("T", validated)
+            return cast("ValueT", validated)
         except ValidationError:
             raise CacheDecodeError("stored value record is invalid") from None
 
     async def aset(
         self,
         key: str,
-        value: str | Schema,
+        value: ValueT,
         *,
         nx: bool = False,
         xx: bool = False,
@@ -1543,7 +1628,7 @@ class ValueRecord[T: (str, Schema)]:
     def set(
         self,
         key: str,
-        value: str | Schema,
+        value: ValueT,
         *,
         nx: bool = False,
         xx: bool = False,
@@ -1552,16 +1637,16 @@ class ValueRecord[T: (str, Schema)]:
     ) -> bool:
         return run_sync(self.aset(key, value, nx=nx, xx=xx, ttl=ttl, cache=cache))
 
-    async def aget(self, key: str, *, cache: Cache | None = None) -> T | None:
+    async def aget(self, key: str, *, cache: Cache | None = None) -> ValueT | None:
         return self._decode(await self._store(cache).aget_bytes(key))
 
-    def get(self, key: str, *, cache: Cache | None = None) -> T | None:
+    def get(self, key: str, *, cache: Cache | None = None) -> ValueT | None:
         return run_sync(self.aget(key, cache=cache))
 
-    async def aconsume(self, key: str, *, cache: Cache | None = None) -> T | None:
+    async def aconsume(self, key: str, *, cache: Cache | None = None) -> ValueT | None:
         return self._decode(await self._store(cache).apop_bytes(key))
 
-    def consume(self, key: str, *, cache: Cache | None = None) -> T | None:
+    def consume(self, key: str, *, cache: Cache | None = None) -> ValueT | None:
         return run_sync(self.aconsume(key, cache=cache))
 
     async def adelete(self, key: str, *, cache: Cache | None = None) -> bool:
