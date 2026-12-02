@@ -133,7 +133,7 @@ def compare_one(
 ) -> list[str]:
     problems: list[str] = []
     expected_id = plan["operation_id"]
-    if expected_id is not None and new["node"].get("operationId") != expected_id:
+    if new["node"].get("operationId") != expected_id:
         got = new["node"].get("operationId")
         problems.append(f"{label}: operationId is {got!r}, expected {expected_id!r}")
     renames: dict[str, str] = plan["renames"]
@@ -188,6 +188,7 @@ def verify(
     problems = [
         f"rule {d['rule']}: {d['message']}"
         for d in result["diagnostics"]
-        if d["status"] == "violated" and d["rule"] not in ALLOWED_RULES
+        if d["status"] in ("violated", "unverifiable")
+        and d["rule"] not in ALLOWED_RULES
     ]
     return problems + compare(spec, result["openapi"], manifest)

@@ -62,7 +62,7 @@ class OpPlan:
     path_out: str  # as written (parameters renamed)
     module: str
     func: str
-    operation_id: str | None
+    operation_id: str
     doc: str  # a string literal, or ""
     args: list[str] = field(default_factory=list)  # extra decorator arguments
     params: list[str] = field(default_factory=list)
@@ -117,7 +117,6 @@ class Model:
     modules: dict[str, ModulePlan]
     names: NameBook
     todos: list[str]
-    duplicates: list[str] = field(default_factory=list)
 
     @property
     def ops(self) -> list[OpPlan]:
@@ -155,8 +154,7 @@ class Builder:
         self.security = SecurityBuilder(spec, names, self.todos)
         self.modules: dict[str, ModulePlan] = {}
         self.errors = ErrorPlan()
-        self.duplicates: list[str] = []
-        self.seen_ids: set[str] = set()
+        self.seen_ids: dict[str, str] = {}
         self.root_access: str | None = None
 
     def todo(self, where: str, kind: str, text: str) -> None:
@@ -204,7 +202,6 @@ class Builder:
             self.modules,
             self.names,
             sorted(set(self.todos)),
-            self.duplicates,
         )
 
     def module_tag(self, op: Operation) -> str | None:
@@ -244,7 +241,7 @@ class Builder:
         original = self.operation_text(op)
         reserved = MODULE_RESERVED | {module.py, *IMPORT_NAMES, "RouteGroup", "Field"}
         func = self.snake(f"func:{module.py}", key, original, "operation", reserved)
-        plan = OpPlan(key, op.method, op.path, op.path, module.py, func, None, "")
+        plan = OpPlan(key, op.method, op.path, op.path, module.py, func, "", "")
         plan.operation_id = self.operation_id(op, plan)
         plan.doc = self.docstring(op)
         self.fill(op, plan, module)
@@ -258,26 +255,24 @@ class Builder:
             return found
         return f"{op.method} {op.path}"
 
-    def operation_id(self, op: Operation, plan: OpPlan) -> str | None:
+    def operation_id(self, op: Operation, plan: OpPlan) -> str:
+        """The id written as ``operation_id=``; Hinoki refuses a repeated one,
+        so a document that repeats an id is an error, before anything is written."""
         found = op.node.get("operationId")
         if not isinstance(found, str) or not found.strip():
+            found = plan.func
             plan.notes.append(
                 "TODO(operation_id): the document has none; one was derived"
             )
             self.todo(
                 plan.key, "operation_id", "missing operationId; derived from the path"
             )
-            return plan.func
         if found in self.seen_ids:
-            self.duplicates.append(plan.key)
-            self.todo(
-                plan.key, "operation_id", f"duplicate operationId {found!r}; omitted"
+            raise SpecError(
+                f"operationId {found[:80]!r} is used by {self.seen_ids[found]} "
+                f"and {plan.key}; Hinoki needs unique ids"
             )
-            plan.notes.append(
-                "TODO(operation_id): duplicate operationId in the document; omitted"
-            )
-            return None
-        self.seen_ids.add(found)
+        self.seen_ids[found] = plan.key
         return found
 
     @staticmethod
@@ -349,6 +344,12 @@ class Builder:
         if kind in SCALARS and (kind != "string" or "format" not in node):
             return SCALARS[str(kind)]
         if kind == "string":
+            if node.get("format") in ("date", "date-time"):
+                self.todo(
+                    plan.key,
+                    "param",
+                    "a date path parameter is typed str (no date binding)",
+                )
             return "str"
         self.todo(
             plan.key, "param", "a path parameter without a scalar type is typed str"

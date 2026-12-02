@@ -410,7 +410,7 @@ class Converter:
                     "pattern",
                     "the pattern is not supported by the Rust regex engine; dropped",
                 )
-        if node.get("format") == "email":
+        if node.get("format") == "email" and "pattern" not in out.options:
             out.options["format"] = literal("email")
 
     def number_options(self, node: dict[str, Any], out: Typed, where: str) -> None:

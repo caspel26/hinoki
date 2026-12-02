@@ -60,7 +60,12 @@ class Spec:
             key = raw.replace("~1", "/").replace("~0", "~")
             if isinstance(node, dict) and key in node:
                 node = node[key]
-            elif isinstance(node, list) and key.isdigit() and int(key) < len(node):
+            elif (
+                isinstance(node, list)
+                and key.isascii()
+                and key.isdigit()
+                and int(key) < len(node)
+            ):
                 node = node[int(key)]
             else:
                 raise SpecError(f"$ref points at a missing node: {pointer}")

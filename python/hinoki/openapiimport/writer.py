@@ -124,9 +124,7 @@ def missing_ops(
     return [
         op
         for op in ops
-        if not op.skipped
-        and not (op.operation_id is not None and op.operation_id in ids)
-        and op.func not in funcs
+        if not op.skipped and op.operation_id not in ids and op.func not in funcs
     ]
 
 
@@ -252,7 +250,7 @@ def apply(output: Path, plan: Plan) -> None:
 def run(spec: Spec, output: Path, package: str, *, check: bool) -> Outcome:
     _, plan, _ = prepare(spec, output, package)
     if plan.unparseable:
-        return Outcome(1, describe(plan, "would write" if check else "wrote"))
+        return Outcome(1, describe(Plan(unparseable=plan.unparseable), "wrote"))
     verb = "would write" if check else "wrote"
     lines = describe(plan, verb)
     if not check:

@@ -174,8 +174,7 @@ def op_text(plan: OpPlan, group: str) -> str:
     )
     path_line = f"    {literal(plan.path_out)},"
     lines = [f"@{group}.{plan.method}(", path_line + (f"  # {notes}" if notes else "")]
-    if plan.operation_id is not None:
-        lines.append(f"    operation_id={literal(plan.operation_id)},")
+    lines.append(f"    operation_id={literal(plan.operation_id)},")
     lines += [f"    {a}," for a in args]
     params = ", ".join(sorted(plan.params, key=rank))
     lines += [
