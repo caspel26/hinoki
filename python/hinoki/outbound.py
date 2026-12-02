@@ -60,7 +60,7 @@ class OutboundStatusError(OutboundError):
         super().__init__(f"HTTP {status} from {self.url}")
 
 
-def _check_host(host: str) -> str:
+def check_host(host: str) -> str:
     """A caller-chosen ``Host`` value: ``name[:port]`` or ``[ipv6][:port]``.
 
     The native client applies the same rule; the fake transport shares it so a
@@ -446,7 +446,7 @@ class Client(Resource):
         merged = list((self.headers or {}).items()) + hdrs
         host = options.get("host")
         if host is not None:
-            merged.append(("host", _check_host(host)))
+            merged.append(("host", check_host(host)))
         active_retry = retry or self.retry
         active_timeouts = timeouts or self.timeouts
         total = _to_ms(active_timeouts.total, "total timeout") / 1000
