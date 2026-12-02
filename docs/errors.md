@@ -171,7 +171,7 @@ For a `422`, `ErrorEvent.problems` holds the validation problems as `ErrorDetail
 | `expected` | the declared type of a `type` problem: `"int"`, `"float"`, `"bool"`, `"str"`, `"array"`, `"object"` |
 | `got` | the JSON kind received: `"string"`, `"number"`, `"bool"`, `"array"`, `"object"` |
 | `ctx` | the limit a bound broke: `{"ge": 1}`, `{"max_length": 50}` |
-| `loc` | where it was read: `("body", "payload", "count")`, set when a body or `Query[...]` schema parameter is bound |
+| `loc` | where it was read: `("body", "payload", "count")`, set when a body, a `Query[...]` schema or a plain path or query parameter (`("query", "n")`) is bound; the Kiso server and the ASGI server give a plain parameter the same problem |
 
 `errors.pydantic_entries(event.problems)` converts them to pydantic-style entries `{"type", "loc", "msg"[, "ctx"]}` for a client that expects that shape:
 

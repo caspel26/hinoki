@@ -709,7 +709,15 @@ class PreparedRequest:
     @property
     def native_error(
         self,
-    ) -> tuple[str, str, str | None, list[tuple[str, str, str]]] | None: ...
+    ) -> (
+        tuple[
+            str,
+            str,
+            str | None,
+            list[tuple[str, str, str, str, str | None, str | None]],
+        ]
+        | None
+    ): ...
     def _take_native_failure(self) -> NativeFailure | None: ...
     def _set_native_failure(
         self,

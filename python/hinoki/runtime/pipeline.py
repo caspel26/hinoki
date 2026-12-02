@@ -189,9 +189,28 @@ def origin_of(scope: Scope) -> str:
     return b", ".join(found).decode("latin-1")
 
 
-def native_input_exception(
-    error: tuple[str, str, str | None, list[tuple[str, str, str]]],
-) -> Exception:
+# (name, code, message, source, expected, got), as the Rust server core reports it.
+type NativeDetail = tuple[str, str, str, str, str | None, str | None]
+# (code, message, available media types, details) of a request Rust rejected.
+type NativeInputError = tuple[str, str, str | None, list[NativeDetail]]
+
+
+def native_detail(
+    name: str,
+    code: str,
+    message: str,
+    source: str,
+    expected: str | None,
+    got: str | None,
+) -> ErrorDetail:
+    """The problem Rust found in a path or query parameter, as Python's binding
+    builds it for the same input."""
+    return ErrorDetail(
+        name, code, message, expected=expected, got=got, loc=(source, name)
+    )
+
+
+def native_input_exception(error: NativeInputError) -> Exception:
     """Map Rust's bounded native input errors to the public pipeline errors."""
     code, message, available, details = error
     if code == "bad_path_encoding":
@@ -205,12 +224,7 @@ def native_input_exception(
     elif code == "invalid_query":
         mapped = InvalidBody(code, message)
     elif code == "validation_error":
-        mapped = ValidationError(
-            [
-                ErrorDetail(path, item_code, item_message)
-                for path, item_code, item_message in details
-            ]
-        )
+        mapped = ValidationError([native_detail(*item) for item in details])
     else:
         mapped = RuntimeError(message)
     return mapped
@@ -413,7 +427,7 @@ class Pipeline:
         binding: Binding,
         rid: str,
         args: dict[str, object],
-        input_error: tuple[str, str, str | None, list[tuple[str, str, str]]] | None,
+        input_error: NativeInputError | None,
         body: NativeBody | None = None,
         defer: bool = False,
         *,
@@ -721,7 +735,7 @@ class Pipeline:
         binding: Binding,
         rid: str,
         args: dict[str, object],
-        input_error: tuple[str, str, str | None, list[tuple[str, str, str]]] | None,
+        input_error: NativeInputError | None,
         body: NativeBody | None = None,
         defer: bool = False,
     ) -> Response:
@@ -1723,7 +1737,7 @@ class Pipeline:
         self,
         binding: Binding,
         args: dict[str, object],
-        input_error: tuple[str, str, str | None, list[tuple[str, str, str]]] | None,
+        input_error: NativeInputError | None,
         native: NativeBody | None,
     ) -> dict[str, object]:
         """Authenticate before anything else the request carries is judged, in
@@ -1766,7 +1780,7 @@ class Pipeline:
         self,
         binding: Binding,
         args: dict[str, object],
-        input_error: tuple[str, str, str | None, list[tuple[str, str, str]]] | None,
+        input_error: NativeInputError | None,
         body: NativeBody | None,
     ) -> dict[str, object]:
         """Admit the caller, then judge the request values: the handler
@@ -1786,7 +1800,7 @@ class Pipeline:
         self,
         binding: Binding,
         args: dict[str, object],
-        input_error: tuple[str, str, str | None, list[tuple[str, str, str]]] | None,
+        input_error: NativeInputError | None,
         native: NativeBody | None,
     ) -> dict[str, object]:
         """The handler arguments of a ``Query[Schema]`` action: a malformed
@@ -1802,7 +1816,7 @@ class Pipeline:
             raise native_input_exception(input_error)
         query = parse_query(native.query)
         errors = (
-            [ErrorDetail(*item) for item in input_error[3]]
+            [native_detail(*item) for item in input_error[3]]
             if invalid and input_error
             else []
         )
@@ -1831,7 +1845,7 @@ class Pipeline:
         self,
         binding: Binding,
         args: dict[str, object],
-        input_error: tuple[str, str, str | None, list[tuple[str, str, str]]] | None,
+        input_error: NativeInputError | None,
         body: NativeBody | None,
     ) -> dict[str, object]:
         """The handler arguments of a body method, failing in the order of the
@@ -1857,7 +1871,7 @@ class Pipeline:
         content_type = headers.get("content-type", "")
         parser = choose(binding.route.parsers, media_type(content_type))
         errors = (
-            [ErrorDetail(*item) for item in input_error[3]]
+            [native_detail(*item) for item in input_error[3]]
             if invalid and input_error
             else []
         )
