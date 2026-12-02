@@ -177,6 +177,16 @@ fn check_cookie_text(name: &str, value: &str, attrs: &CookieAttrs) -> Result<(),
     if !is_http_token(name) || !is_cookie_value(value) {
         return Err("cookie name or value contains forbidden characters");
     }
+    check_cookie_prefix(name, attrs)?;
+    check_cookie_scope(attrs)?;
+    if attrs.expires.is_some_and(|e| !is_cookie_date(e)) {
+        return Err("invalid cookie expires");
+    }
+    Ok(())
+}
+
+/// The `__Http-`, `__Secure-` and `__Host-` name prefix rules.
+fn check_cookie_prefix(name: &str, attrs: &CookieAttrs) -> Result<(), &'static str> {
     if (name.starts_with("__Http-") || name.starts_with("__Host-Http-"))
         && (!attrs.secure || !attrs.http_only)
     {
@@ -189,6 +199,11 @@ fn check_cookie_text(name: &str, value: &str, attrs: &CookieAttrs) -> Result<(),
     {
         return Err("__Host- cookies require secure, path /, and no domain");
     }
+    Ok(())
+}
+
+/// Path and domain must be free of characters that would split the attribute.
+fn check_cookie_scope(attrs: &CookieAttrs) -> Result<(), &'static str> {
     if !attrs.path.starts_with('/')
         || attrs
             .path
@@ -202,9 +217,6 @@ fn check_cookie_text(name: &str, value: &str, attrs: &CookieAttrs) -> Result<(),
         .is_some_and(|d| d.is_empty() || !d.bytes().all(is_domain_byte))
     {
         return Err("invalid cookie domain");
-    }
-    if attrs.expires.is_some_and(|e| !is_cookie_date(e)) {
-        return Err("invalid cookie expires");
     }
     Ok(())
 }
