@@ -73,11 +73,17 @@ def describe(value: object) -> object:
     return value
 
 
-def shown(effect: Effect) -> object:
-    """``describe`` of an effect's value; the ``wire`` effect leaves out the
-    cookie form, which is the separate ``cookies`` effect."""
+def shown(effect: Effect, *, separate_cookies: bool = True) -> object:
+    """Describe an effect's value, omitting a cookie format reported separately."""
     value = describe(effect.value)
-    if effect.field == "wire" and isinstance(value, dict):
+    if (
+        effect.field == "wire"
+        and isinstance(value, dict)
+        and (
+            separate_cookies
+            or value.get("cookie_format") == CookieFormat.STANDARD.value
+        )
+    ):
         return {k: v for k, v in value.items() if k != "cookie_format"}
     return value
 
@@ -205,7 +211,11 @@ class Profile:
                     "id": effect.id,
                     "field": effect.field,
                     "level": effect.level,
-                    "value": None if origin != "profile" else shown(effect),
+                    "value": (
+                        shown(effect, separate_cookies=self.cookies is not None)
+                        if origin == "profile"
+                        else None
+                    ),
                     "origin": origin,
                 }
             )

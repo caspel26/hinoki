@@ -125,7 +125,7 @@ def detail_text(event: ErrorEvent) -> str:
 def error_formatter(event: ErrorEvent) -> Response | None:
     """``{"detail": ...}`` for an application error and a framework 4xx;
     pydantic's entries for a 422; ``None`` (Hinoki's body) for an unmatched
-    route, a 405 and every 5xx."""
+    route, a 405 and the codes in ``DEFAULT_BODY_CODES``."""
     status = event.status
     if (
         event.code in DEFAULT_BODY_CODES
