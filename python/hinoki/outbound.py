@@ -398,6 +398,49 @@ class Client(Resource):
         inst._transport = fake
         return inst
 
+    async def _arequest_fake(
+        self,
+        transport: _FakeTransport,
+        method: str,
+        full_url: str,
+        hdrs: list[tuple[str, str]],
+        body: bytes,
+        options: RequestOptions,
+    ) -> OutboundResponse:
+        """Run the request on the in-process fake under the retry and deadline."""
+        retry = options.get("retry")
+        timeouts = options.get("timeouts")
+        max_response_bytes = options.get("max_response_bytes")
+        merged = list((self.headers or {}).items()) + hdrs
+        active_retry = retry or self.retry
+        active_timeouts = timeouts or self.timeouts
+        total = _to_ms(active_timeouts.total, "total timeout") / 1000
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + total
+        retry_methods = {name.upper() for name in active_retry.methods}
+        attempts = active_retry.attempts if method.upper() in retry_methods else 1
+        limit = (
+            max_response_bytes
+            if max_response_bytes is not None
+            else self.max_response_bytes
+        )
+        for attempt in range(attempts):
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                raise OutboundTimeoutError("request total timeout")
+            try:
+                response = await asyncio.wait_for(
+                    transport.request(method, full_url, merged, body, limit),
+                    timeout=remaining,
+                )
+            except TimeoutError as exc:
+                raise OutboundTimeoutError("request total timeout") from exc
+            if attempt + 1 == attempts or response.status not in active_retry.on_status:
+                return response
+            remaining = max(0, deadline - loop.time())
+            await asyncio.sleep(min(0.1 * (2**attempt), remaining))
+        raise OutboundTimeoutError("request total timeout")
+
     async def arequest(
         self,
         method: str,
@@ -416,38 +459,14 @@ class Client(Resource):
         body = _encode_body(json, data, hdrs)
         full_url = _append_params(url, params)
         if isinstance(self._transport, _FakeTransport):
-            merged = list((self.headers or {}).items()) + hdrs
-            active_retry = retry or self.retry
-            active_timeouts = timeouts or self.timeouts
-            total = _to_ms(active_timeouts.total, "total timeout") / 1000
-            deadline = asyncio.get_running_loop().time() + total
-            retry_methods = {name.upper() for name in active_retry.methods}
-            attempts = active_retry.attempts if method.upper() in retry_methods else 1
-            limit = (
-                max_response_bytes
-                if max_response_bytes is not None
-                else self.max_response_bytes
+            return await self._arequest_fake(
+                self._transport,
+                method,
+                full_url,
+                hdrs,
+                body,
+                options,
             )
-            for attempt in range(attempts):
-                remaining = deadline - asyncio.get_running_loop().time()
-                if remaining <= 0:
-                    raise OutboundTimeoutError("request total timeout")
-                try:
-                    response = await asyncio.wait_for(
-                        self._transport.request(method, full_url, merged, body, limit),
-                        timeout=remaining,
-                    )
-                except TimeoutError as exc:
-                    raise OutboundTimeoutError("request total timeout") from exc
-                if (
-                    attempt + 1 == attempts
-                    or response.status not in active_retry.on_status
-                ):
-                    return response
-                remaining = max(0, deadline - asyncio.get_running_loop().time())
-                delay = min(0.1 * (2**attempt), remaining)
-                await asyncio.sleep(delay)
-            raise OutboundTimeoutError("request total timeout")
         c_ms, r_ms, t_ms = (
             timeouts.as_ms() if timeouts is not None else (None, None, None)
         )
