@@ -365,6 +365,10 @@
               
             
               
+                <li><a class="side__link" href="../cookies/"><span>Cookies, redirects and HTML pages</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../web-security/"><span>Hosts, CORS and HTTPS</span></a></li>
               
             
@@ -505,7 +509,7 @@
           <h1 id="requests-and-responses">Requests and responses<a class="headerlink" href="#requests-and-responses" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:37:44 UTC">December 1, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 22:06:17 UTC">December 1, 2026</span></span>
             <span>18 min read</span>
           </p>
           
@@ -701,7 +705,7 @@
 <p>Concurrent uploads multiply memory use. Keep limits conservative, never use the supplied filename as a filesystem path, and verify content instead of trusting the declared media type. See <a href="../codecs/#upload-files">parsers and renderers</a> and <a href="../testing/#test-file-uploads">testing uploads</a>.</p>
 </div>
 <h2 id="responses">Responses<a class="headerlink" href="#responses" title="Permanent link">&para;</a></h2>
-<p>Return a value matching the declared response type, or return <code>Response</code> (<code>from hinoki.http import Response</code>) when the handler must set a status, headers or body that a typed result cannot express, annotated as <code>InvoiceOut | Response</code>. Declare expected <code>APIError</code> subclasses in <code>errors=(...)</code>; their status, stable code and message feed the OpenAPI document and the strict test client (<a href="../errors/">errors</a>). Paginated actions are described in <a href="../pagination/">pagination</a>.</p>
+<p>Return a value matching the declared response type, or return <code>Response</code> (<code>from hinoki.http import Response</code>) when the handler must set a status, headers or body that a typed result cannot express, annotated as <code>InvoiceOut | Response</code>. Declare expected <code>APIError</code> subclasses in <code>errors=(...)</code>; their status, stable code and message feed the OpenAPI document and the strict test client (<a href="../errors/">errors</a>). Paginated actions are described in <a href="../pagination/">pagination</a>. <code>http.Redirect</code>, <code>http.HTML</code> and the cookie methods of <code>Response</code> are in <a href="../cookies/">cookies, redirects and HTML pages</a>; a handler may be annotated <code>-&gt; http.Redirect</code> or <code>-&gt; http.HTML</code>.</p>
 <h3 id="rate-limit-an-action">Rate limit an action<a class="headerlink" href="#rate-limit-an-action" title="Permanent link">&para;</a></h3>
 <p><code>RateLimit(limit, window)</code> admits <code>limit</code> requests per <code>window</code> seconds for one key. Its counters live in a database table that every worker and host shares, so the limit holds across workers and after a restart. A route names it with <code>rate_limit=</code>:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/accounts/api.py</span>
@@ -801,7 +805,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
 <li><strong>At startup.</strong> An annotation that cannot be checked stops the app with a <code>RegistrationError</code> that names the action: no annotation, <code>Any</code>, <code>object</code>, <code>set[...]</code>, a plain class, or <code>Response</code> inside a collection. ORM <code>Model</code> types are refused anywhere in the response annotation, including nested containers and unions; convert rows to a <code>Schema</code> or explicit mapping. <code>validate_response=False</code> skips value checks but does not permit a <code>Model</code> response annotation.</li>
 <li><strong>At runtime.</strong> A result that does not match is a <code>500 internal_error</code>, because the fault is the server's, not the client's. With the <a href="../web-security/#debug"><code>debug</code> setting</a> on (development only; <code>hinoki dev</code> does not turn it on) the answer names the action, the type it returned and the annotation it broke, for example <code>raw_invoice returned a dict that does not match its return annotation InvoiceOut</code>. Without debug the body is generic. The log and the answer never contain the value itself. With <code>atomic=True</code> the check runs inside the transaction, so a mismatch rolls the write back.</li>
 <li><strong>What is accepted.</strong> A <code>Schema</code> class, <code>list[...]</code>, <code>dict[str, ...]</code> and <code>Page[...]</code> of these, <code>str</code>, <code>int</code>, <code>float</code>, <code>bool</code> (a <code>bool</code> is not an <code>int</code>), <code>bytes</code>, <code>datetime</code>, <code>date</code>, <code>UUID</code>, <code>Decimal</code>, <code>None</code>, plain <code>dict</code> and <code>list</code>, <code>Any</code> or <code>object</code> as an item type, and unions of these. <code>Annotated[...]</code> and a PEP 695 <code>type</code> alias are unwrapped (a recursive alias stops the app with a <code>RegistrationError</code>; with <code>validate_response=False</code> too when it holds a <code>Schema</code>, because it cannot be narrowed; an alias that cannot be resolved, such as one with a <code>TypeVarTuple</code> parameter, is refused the same way, naming the action). The check never coerces.</li>
-<li><strong><code>Response</code>.</strong> <code>-&gt; Response</code> and <code>InvoiceOut | Response</code> are accepted: a returned <code>Response</code> carries its own status, headers and body and is not checked. The OpenAPI document describes <code>InvoiceOut | Response</code> by its typed arm, <code>InvoiceOut</code>. Actions with a bodyless status (<code>204</code>, <code>304</code>) are not checked.</li>
+<li><strong><code>Response</code>.</strong> <code>-&gt; Response</code> and <code>InvoiceOut | Response</code> are accepted: a returned <code>Response</code> carries its own status, headers and body and is not checked. The OpenAPI document describes <code>InvoiceOut | Response</code> by its typed arm, <code>InvoiceOut</code>. <code>Redirect</code> and <code>HTML</code> are <code>Response</code> subclasses: <code>-&gt; http.Redirect</code> is documented as a <code>3XX</code> with a <code>Location</code> header and <code>-&gt; http.HTML</code> as <code>text/html</code>. Actions with a bodyless status (<code>204</code>, <code>304</code>) are not checked.</li>
 <li><strong>What it does not check.</strong> A <code>Schema</code> instance is valid by construction, so the check is about the shape of the result, not the field values. A custom renderer or a <code>dump()</code> override can still change the bytes afterwards.</li>
 </ul>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
@@ -840,7 +844,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:37:44 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 22:06:17 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/endpoints.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -446,6 +446,31 @@ service account) and <code>permissions</code> is what the caller may do::</p>
 
 
 
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.auth.Credentials.cookies" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">cookies</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#hinoki.auth.Credentials.cookies" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">cookies</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The request's cookies, parsed on first use: the first value of a
+repeated name, surrounding quotes removed.</p>
+
+    </div>
+
+</div>
+
 
 
 
@@ -1320,7 +1345,9 @@ closed stops its pool when it is garbage-collected.</p>
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#hinoki.auth.Caller">Caller</a></li><li><a href="#hinoki.auth.Permission">Permission</a></li><li><a href="#hinoki.auth.Credentials">Credentials</a></li><li><a href="#hinoki.auth.BaseAuth">BaseAuth</a>
+            <ul><li><a href="#hinoki.auth.Caller">Caller</a></li><li><a href="#hinoki.auth.Permission">Permission</a></li><li><a href="#hinoki.auth.Credentials">Credentials</a>
+            <ul><li><a href="#hinoki.auth.Credentials.cookies">cookies</a></li></ul>
+          </li><li><a href="#hinoki.auth.BaseAuth">BaseAuth</a>
             <ul><li><a href="#hinoki.auth.BaseAuth.uses_session">uses_session</a></li><li><a href="#hinoki.auth.BaseAuth.uses_cookie">uses_cookie</a></li><li><a href="#hinoki.auth.BaseAuth.openapi_scheme">openapi_scheme</a></li><li><a href="#hinoki.auth.BaseAuth.openapi_schemes">openapi_schemes</a></li><li><a href="#hinoki.auth.BaseAuth.authenticate">authenticate</a></li></ul>
           </li><li><a href="#hinoki.auth.HeaderAuth">HeaderAuth</a>
             <ul><li><a href="#hinoki.auth.HeaderAuth.resolve">resolve</a></li></ul>

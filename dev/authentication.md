@@ -294,7 +294,7 @@ Rust verifies the token on these routes too: a handler route protected by an unm
 
 When an application accepts several credential types in priority order (for example a `Bearer` session token, an external OIDC JWT, and a cookie), subclass `BaseAuth` (`from hinoki.auth import BaseAuth, Credentials`):
 
-* `credentials.headers` has lowercased header names; read cookies with `core.extract_cookie(credentials.headers.get("cookie", ""), "cookie_name")`.
+* `credentials.headers` has lowercased header names; `credentials.cookies` is the parsed `Cookie` header (first value of a repeated name, quotes removed), see [cookies](https://hinoki.caspel.dev/dev/cookies.md#read-the-requests-cookies). `core.extract_cookie(credentials.headers.get("cookie", ""), "cookie_name")` still reads one cookie.
 * Set `uses_cookie = True` when reading a cookie. Unsafe HTTP methods then require same-origin `Origin` or `Sec-Fetch-Site` evidence. Set `uses_session = True` only when the provider also reads `Credentials.session`, which additionally requires the session CSRF token.
 * Set `challenge = None` to omit `WWW-Authenticate` on `401`.
 * `database_var` is active during `authenticate`, so ORM queries work directly. For external JWKS/HTTP clients with timeouts and TTL caches, manage the client in a worker-owned `Module.lifespan` ([modules](https://hinoki.caspel.dev/dev/modules.md)) and read it via a module-bound handle or `ContextVar`.

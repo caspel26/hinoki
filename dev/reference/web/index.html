@@ -298,7 +298,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:52:48 UTC">November 28, 2026</span></span>
-            <span>35 min read</span>
+            <span>36 min read</span>
           </p>
           
         </header>
@@ -3230,6 +3230,31 @@ MCP tool description then show.</p>
 
 
 
+<h3 id="hinoki.http.request.Request.cookies" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">cookies</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#hinoki.http.request.Request.cookies" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">cookies</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The cookies of the request, read-only: the first value of a repeated
+name, surrounding quotes removed (the same mapping as <code>COOKIES</code>).</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
 <h3 id="hinoki.http.request.Request.content_type" class="doc doc-heading">
             <span class="doc doc-object-name doc-attribute-name">content_type</span>
 
@@ -3461,6 +3486,28 @@ MCP tool description then show.</p>
 
 
 
+<h3 id="hinoki.http.response.Response.cookies" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">cookies</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.http.response.Response.cookies" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">cookies</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Cookie</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
 <h3 id="hinoki.http.response.Response.headers" class="doc doc-heading">
             <span class="doc doc-object-name doc-attribute-name">headers</span>
 
@@ -3529,6 +3576,96 @@ framing or server header, a bad name or a CR/LF in a value raise
 
         <p>A copy with one more header. It keeps the class and, for a streamed
 answer, the source of the body.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.http.response.Response.set_cookie" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">set_cookie</span>
+
+
+<a href="#hinoki.http.response.Response.set_cookie" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">set_cookie</span><span class="p">(</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">value</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">max_age</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">expires</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"/"</span><span class="p">,</span>
+    <span class="n">domain</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">secure</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="n">http_only</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="n">same_site</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"Strict"</span><span class="p">,</span> <span class="s2">"Lax"</span><span class="p">,</span> <span class="s2">"None"</span><span class="p">]</span>
+    <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">"Lax"</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>A copy with one more <code>Set-Cookie</code> header; calling it again for the
+same name keeps every header (a browser keeps the last).</p>
+<p>The name must be a token and the value cookie-safe (no space, quote,
+comma, semicolon or backslash); an empty value is allowed. <code>expires</code>
+must be timezone-aware. <code>same_site="None"</code> requires <code>secure</code>. A bad
+value raises <code>ValueError</code> here, in the handler.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.http.response.Response.delete_cookie" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">delete_cookie</span>
+
+
+<a href="#hinoki.http.response.Response.delete_cookie" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">delete_cookie</span><span class="p">(</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"/"</span><span class="p">,</span>
+    <span class="n">domain</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">same_site</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"Strict"</span><span class="p">,</span> <span class="s2">"Lax"</span><span class="p">,</span> <span class="s2">"None"</span><span class="p">]</span>
+    <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">secure</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>A copy that tells the browser to drop the cookie: an empty value, an
+expiry in 1970 and <code>Max-Age=0</code>. <code>path</code> and <code>domain</code> must match
+the ones the cookie was set with.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.http.response.Response.headers_in" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">headers_in</span>
+
+
+<a href="#hinoki.http.response.Response.headers_in" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">headers_in</span><span class="p">(</span>
+    <span class="n">cookie_format</span><span class="p">:</span> <span class="n">CookieFormat</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The headers with every cookie written in <code>cookie_format</code>; the
+stored list itself when there is nothing to rewrite.</p>
 
 
     </div>
@@ -4966,6 +5103,30 @@ or pass <code>middleware=[...]</code> to <code>Hinoki</code>.</p>
 
 </div>
 
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.http.MiddlewareRequest.cookies" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">cookies</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#hinoki.http.MiddlewareRequest.cookies" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">cookies</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The cookies of the request (first value of a repeated name).</p>
+
+    </div>
+
+</div>
+
 
 
 
@@ -6336,9 +6497,9 @@ first request, so routes given the same instance and the same <code>scope</code>
           </li><li><a href="#hinoki.routing.Route">Route</a>
             <ul><li><a href="#hinoki.routing.Route.method">method</a></li><li><a href="#hinoki.routing.Route.path">path</a></li><li><a href="#hinoki.routing.Route.handler">handler</a></li><li><a href="#hinoki.routing.Route.status">status</a></li><li><a href="#hinoki.routing.Route.access">access</a></li><li><a href="#hinoki.routing.Route.atomic">atomic</a></li><li><a href="#hinoki.routing.Route.owner">owner</a></li><li><a href="#hinoki.routing.Route.pagination">pagination</a></li><li><a href="#hinoki.routing.Route.parsers">parsers</a></li><li><a href="#hinoki.routing.Route.renderers">renderers</a></li><li><a href="#hinoki.routing.Route.errors">errors</a></li><li><a href="#hinoki.routing.Route.validate_response">validate_response</a></li><li><a href="#hinoki.routing.Route.rate_limit">rate_limit</a></li><li><a href="#hinoki.routing.Route.middleware">middleware</a></li><li><a href="#hinoki.routing.Route.cors">cors</a></li><li><a href="#hinoki.routing.Route.include_in_schema">include_in_schema</a></li><li><a href="#hinoki.routing.Route.tags">tags</a></li><li><a href="#hinoki.routing.Route.deprecated">deprecated</a></li><li><a href="#hinoki.routing.Route.operation_id">operation_id</a></li><li><a href="#hinoki.routing.Route.access_explicit">access_explicit</a></li><li><a href="#hinoki.routing.Route.public_reason">public_reason</a></li><li><a href="#hinoki.routing.Route.is_async">is_async</a></li><li><a href="#hinoki.routing.Route.name">name</a></li></ul>
           </li><li><a href="#hinoki.project.manifest_routes">manifest_routes</a></li><li><a href="#hinoki.project.manifest_events">manifest_events</a></li><li><a href="#hinoki.project.manifest_middleware">manifest_middleware</a></li><li><a href="#hinoki.project.manifest_rules">manifest_rules</a></li><li><a href="#hinoki.project.manifest_email_templates">manifest_email_templates</a></li><li><a href="#hinoki.project.manifest_commands">manifest_commands</a></li><li><a href="#http-method-decorators">HTTP method decorators</a></li><li><a href="#hinoki.http.get">get</a></li><li><a href="#hinoki.http.post">post</a></li><li><a href="#hinoki.http.put">put</a></li><li><a href="#hinoki.http.patch">patch</a></li><li><a href="#hinoki.http.delete">delete</a></li><li><a href="#hinoki.http.query">query</a></li><li><a href="#request-response-and-errors">Request, response and errors</a></li><li><a href="#hinoki.http.request.Request">Request</a>
-            <ul><li><a href="#hinoki.http.request.Request.method">method</a></li><li><a href="#hinoki.http.request.Request.path">path</a></li><li><a href="#hinoki.http.request.Request.scheme">scheme</a></li><li><a href="#hinoki.http.request.Request.host">host</a></li><li><a href="#hinoki.http.request.Request.client">client</a></li><li><a href="#hinoki.http.request.Request.headers">headers</a></li><li><a href="#hinoki.http.request.Request.GET">GET</a></li><li><a href="#hinoki.http.request.Request.body">body</a></li><li><a href="#hinoki.http.request.Request.path_params">path_params</a></li><li><a href="#hinoki.http.request.Request.user">user</a></li><li><a href="#hinoki.http.request.Request.request_id">request_id</a></li><li><a href="#hinoki.http.request.Request.parsers">parsers</a></li><li><a href="#hinoki.http.request.Request.cached">cached</a></li><li><a href="#hinoki.http.request.Request.COOKIES">COOKIES</a></li><li><a href="#hinoki.http.request.Request.content_type">content_type</a></li><li><a href="#hinoki.http.request.Request.data">data</a></li><li><a href="#hinoki.http.request.Request.POST">POST</a></li><li><a href="#hinoki.http.request.Request.FILES">FILES</a></li><li><a href="#hinoki.http.request.Request.parsed">parsed</a></li><li><a href="#hinoki.http.request.Request.accepts_form">accepts_form</a></li></ul>
+            <ul><li><a href="#hinoki.http.request.Request.method">method</a></li><li><a href="#hinoki.http.request.Request.path">path</a></li><li><a href="#hinoki.http.request.Request.scheme">scheme</a></li><li><a href="#hinoki.http.request.Request.host">host</a></li><li><a href="#hinoki.http.request.Request.client">client</a></li><li><a href="#hinoki.http.request.Request.headers">headers</a></li><li><a href="#hinoki.http.request.Request.GET">GET</a></li><li><a href="#hinoki.http.request.Request.body">body</a></li><li><a href="#hinoki.http.request.Request.path_params">path_params</a></li><li><a href="#hinoki.http.request.Request.user">user</a></li><li><a href="#hinoki.http.request.Request.request_id">request_id</a></li><li><a href="#hinoki.http.request.Request.parsers">parsers</a></li><li><a href="#hinoki.http.request.Request.cached">cached</a></li><li><a href="#hinoki.http.request.Request.COOKIES">COOKIES</a></li><li><a href="#hinoki.http.request.Request.cookies">cookies</a></li><li><a href="#hinoki.http.request.Request.content_type">content_type</a></li><li><a href="#hinoki.http.request.Request.data">data</a></li><li><a href="#hinoki.http.request.Request.POST">POST</a></li><li><a href="#hinoki.http.request.Request.FILES">FILES</a></li><li><a href="#hinoki.http.request.Request.parsed">parsed</a></li><li><a href="#hinoki.http.request.Request.accepts_form">accepts_form</a></li></ul>
           </li><li><a href="#hinoki.http.response.Response">Response</a>
-            <ul><li><a href="#hinoki.http.response.Response.status">status</a></li><li><a href="#hinoki.http.response.Response.body">body</a></li><li><a href="#hinoki.http.response.Response.headers">headers</a></li><li><a href="#hinoki.http.response.Response.raw">raw</a></li><li><a href="#hinoki.http.response.Response.with_header">with_header</a></li></ul>
+            <ul><li><a href="#hinoki.http.response.Response.status">status</a></li><li><a href="#hinoki.http.response.Response.body">body</a></li><li><a href="#hinoki.http.response.Response.cookies">cookies</a></li><li><a href="#hinoki.http.response.Response.headers">headers</a></li><li><a href="#hinoki.http.response.Response.raw">raw</a></li><li><a href="#hinoki.http.response.Response.with_header">with_header</a></li><li><a href="#hinoki.http.response.Response.set_cookie">set_cookie</a></li><li><a href="#hinoki.http.response.Response.delete_cookie">delete_cookie</a></li><li><a href="#hinoki.http.response.Response.headers_in">headers_in</a></li></ul>
           </li><li><a href="#hinoki.http.response.set_cookie">set_cookie</a></li><li><a href="#hinoki.http.Stream">Stream</a></li><li><a href="#hinoki.http.EventStream">EventStream</a>
             <ul><li><a href="#hinoki.http.EventStream.retry_frame">retry_frame</a></li><li><a href="#hinoki.http.EventStream.keepalive">keepalive</a></li><li><a href="#hinoki.http.EventStream.preamble">preamble</a></li><li><a href="#hinoki.http.EventStream.encode">encode</a></li></ul>
           </li><li><a href="#hinoki.http.Event">Event</a>
@@ -6350,7 +6511,7 @@ first request, so routes given the same instance and the same <code>scope</code>
           </li><li><a href="#hinoki.errors.APIError">APIError</a></li><li><a href="#hinoki.errors.BadRequest">BadRequest</a></li><li><a href="#hinoki.errors.Unauthorized">Unauthorized</a></li><li><a href="#hinoki.errors.Forbidden">Forbidden</a></li><li><a href="#hinoki.errors.NotFound">NotFound</a></li><li><a href="#hinoki.errors.Conflict">Conflict</a></li><li><a href="#hinoki.errors.TooManyRequests">TooManyRequests</a></li><li><a href="#hinoki.errors.UniqueConflict">UniqueConflict</a></li><li><a href="#hinoki.errors.ObjectNotFound">ObjectNotFound</a></li><li><a href="#hinoki.errors.ErrorRegistry">ErrorRegistry</a>
             <ul><li><a href="#hinoki.errors.ErrorRegistry.is_builtin">is_builtin</a></li><li><a href="#hinoki.errors.ErrorRegistry.translate_builtin">translate_builtin</a></li><li><a href="#hinoki.errors.ErrorRegistry.translate">translate</a></li></ul>
           </li><li><a href="#middleware">Middleware</a></li><li><a href="#hinoki.http.Middleware">Middleware</a></li><li><a href="#hinoki.http.MiddlewareRequest">MiddlewareRequest</a>
-            <ul><li><a href="#hinoki.http.MiddlewareRequest.method">method</a></li><li><a href="#hinoki.http.MiddlewareRequest.path">path</a></li><li><a href="#hinoki.http.MiddlewareRequest.route">route</a></li><li><a href="#hinoki.http.MiddlewareRequest.headers">headers</a></li><li><a href="#hinoki.http.MiddlewareRequest.query">query</a></li><li><a href="#hinoki.http.MiddlewareRequest.client">client</a></li><li><a href="#hinoki.http.MiddlewareRequest.scheme">scheme</a></li><li><a href="#hinoki.http.MiddlewareRequest.request_id">request_id</a></li></ul>
+            <ul><li><a href="#hinoki.http.MiddlewareRequest.method">method</a></li><li><a href="#hinoki.http.MiddlewareRequest.path">path</a></li><li><a href="#hinoki.http.MiddlewareRequest.route">route</a></li><li><a href="#hinoki.http.MiddlewareRequest.headers">headers</a></li><li><a href="#hinoki.http.MiddlewareRequest.query">query</a></li><li><a href="#hinoki.http.MiddlewareRequest.client">client</a></li><li><a href="#hinoki.http.MiddlewareRequest.scheme">scheme</a></li><li><a href="#hinoki.http.MiddlewareRequest.request_id">request_id</a></li><li><a href="#hinoki.http.MiddlewareRequest.cookies">cookies</a></li></ul>
           </li><li><a href="#hinoki.http.Next">Next</a></li><li><a href="#hinoki.http.cors.Cors">Cors</a>
             <ul><li><a href="#hinoki.http.cors.Cors.validate">validate</a></li></ul>
           </li><li><a href="#websockets">WebSockets</a></li><li><a href="#hinoki.http.websocket">websocket</a></li><li><a href="#hinoki.http.WebSocket">WebSocket</a>

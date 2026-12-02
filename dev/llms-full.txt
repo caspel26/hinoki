@@ -1624,6 +1624,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 
 - [Authentication and access](https://hinoki.caspel.dev/dev/authentication.md): providers resolve a `Caller`; `Access` policies check permissions.
 - [Application sessions](https://hinoki.caspel.dev/dev/sessions.md): server-side state, cookie lifecycle, CSRF checks, session authentication and explicit stores.
+- [Cookies, redirects and HTML pages](https://hinoki.caspel.dev/dev/cookies.md): set and delete cookies on a `Response`, read `request.cookies`, `Redirect` with open-redirect checks and `HTML`.
 - [Hosts, CORS and HTTPS](https://hinoki.caspel.dev/dev/web-security.md): restrict the host names an app answers to, which browser origins may read it, browser security headers, HTTPS redirects and trusted proxies.
 - [Rules](https://hinoki.caspel.dev/dev/rules.md): typed promises about your application, checked with a stable ID, a location and an explanation.
 
@@ -5775,7 +5776,7 @@ All declared files require `multipart/form-data`. A missing file is a `422` vali
 
 ## Responses
 
-Return a value matching the declared response type, or return `Response` (`from hinoki.http import Response`) when the handler must set a status, headers or body that a typed result cannot express, annotated as `InvoiceOut | Response`. Declare expected `APIError` subclasses in `errors=(...)`; their status, stable code and message feed the OpenAPI document and the strict test client ([errors](https://hinoki.caspel.dev/dev/errors.md)). Paginated actions are described in [pagination](https://hinoki.caspel.dev/dev/pagination.md).
+Return a value matching the declared response type, or return `Response` (`from hinoki.http import Response`) when the handler must set a status, headers or body that a typed result cannot express, annotated as `InvoiceOut | Response`. Declare expected `APIError` subclasses in `errors=(...)`; their status, stable code and message feed the OpenAPI document and the strict test client ([errors](https://hinoki.caspel.dev/dev/errors.md)). Paginated actions are described in [pagination](https://hinoki.caspel.dev/dev/pagination.md). `http.Redirect`, `http.HTML` and the cookie methods of `Response` are in [cookies, redirects and HTML pages](https://hinoki.caspel.dev/dev/cookies.md); a handler may be annotated `-> http.Redirect` or `-> http.HTML`.
 
 ### Rate limit an action
 
@@ -5863,7 +5864,7 @@ async def raw_invoice(invoice_id: UUID) -> InvoiceOut:
 - **At startup.** An annotation that cannot be checked stops the app with a `RegistrationError` that names the action: no annotation, `Any`, `object`, `set[...]`, a plain class, or `Response` inside a collection. ORM `Model` types are refused anywhere in the response annotation, including nested containers and unions; convert rows to a `Schema` or explicit mapping. `validate_response=False` skips value checks but does not permit a `Model` response annotation.
 - **At runtime.** A result that does not match is a `500 internal_error`, because the fault is the server's, not the client's. With the [`debug` setting](https://hinoki.caspel.dev/dev/web-security.md#debug) on (development only; `hinoki dev` does not turn it on) the answer names the action, the type it returned and the annotation it broke, for example `raw_invoice returned a dict that does not match its return annotation InvoiceOut`. Without debug the body is generic. The log and the answer never contain the value itself. With `atomic=True` the check runs inside the transaction, so a mismatch rolls the write back.
 - **What is accepted.** A `Schema` class, `list[...]`, `dict[str, ...]` and `Page[...]` of these, `str`, `int`, `float`, `bool` (a `bool` is not an `int`), `bytes`, `datetime`, `date`, `UUID`, `Decimal`, `None`, plain `dict` and `list`, `Any` or `object` as an item type, and unions of these. `Annotated[...]` and a PEP 695 `type` alias are unwrapped (a recursive alias stops the app with a `RegistrationError`; with `validate_response=False` too when it holds a `Schema`, because it cannot be narrowed; an alias that cannot be resolved, such as one with a `TypeVarTuple` parameter, is refused the same way, naming the action). The check never coerces.
-- **`Response`.** `-> Response` and `InvoiceOut | Response` are accepted: a returned `Response` carries its own status, headers and body and is not checked. The OpenAPI document describes `InvoiceOut | Response` by its typed arm, `InvoiceOut`. Actions with a bodyless status (`204`, `304`) are not checked.
+- **`Response`.** `-> Response` and `InvoiceOut | Response` are accepted: a returned `Response` carries its own status, headers and body and is not checked. The OpenAPI document describes `InvoiceOut | Response` by its typed arm, `InvoiceOut`. `Redirect` and `HTML` are `Response` subclasses: `-> http.Redirect` is documented as a `3XX` with a `Location` header and `-> http.HTML` as `text/html`. Actions with a bodyless status (`204`, `304`) are not checked.
 - **What it does not check.** A `Schema` instance is valid by construction, so the check is about the shape of the result, not the field values. A custom renderer or a `dump()` override can still change the bytes afterwards.
 
 ## See also
@@ -9024,7 +9025,7 @@ Rust verifies the token on these routes too: a handler route protected by an unm
 
 When an application accepts several credential types in priority order (for example a `Bearer` session token, an external OIDC JWT, and a cookie), subclass `BaseAuth` (`from hinoki.auth import BaseAuth, Credentials`):
 
-* `credentials.headers` has lowercased header names; read cookies with `core.extract_cookie(credentials.headers.get("cookie", ""), "cookie_name")`.
+* `credentials.headers` has lowercased header names; `credentials.cookies` is the parsed `Cookie` header (first value of a repeated name, quotes removed), see [cookies](https://hinoki.caspel.dev/dev/cookies.md#read-the-requests-cookies). `core.extract_cookie(credentials.headers.get("cookie", ""), "cookie_name")` still reads one cookie.
 * Set `uses_cookie = True` when reading a cookie. Unsafe HTTP methods then require same-origin `Origin` or `Sec-Fetch-Site` evidence. Set `uses_session = True` only when the provider also reads `Credentials.session`, which additionally requires the session CSRF token.
 * Set `challenge = None` to omit `WWW-Authenticate` on `401`.
 * `database_var` is active during `authenticate`, so ORM queries work directly. For external JWKS/HTTP clients with timeouts and TTL caches, manage the client in a worker-owned `Module.lifespan` ([modules](https://hinoki.caspel.dev/dev/modules.md)) and read it via a module-bound handle or `ContextVar`.
@@ -9235,6 +9236,111 @@ background purge task.
 is reported as `SessionUnavailable` (503) without exposing the token, SQL or
 stored data. Session migrations and revocation are distinct from file storage
 and cache migrations.
+
+# Cookies, redirects and HTML pages
+
+Source: https://hinoki.caspel.dev/dev/cookies.md
+
+An action that must set or clear a cookie, send the browser elsewhere or answer with a page returns a `Response` built with the helpers below. All of them are in `hinoki.http`, and a bad value raises `ValueError` in the handler (a `500` with a request id), never a corrupted header.
+
+```python
+from datetime import UTC, datetime, timedelta
+
+from hinoki import http
+
+
+@http.get("/auth/login")
+async def login() -> http.Redirect:
+    return http.Redirect("/auth/done").set_cookie(
+        "login_state", "s3cr3t", max_age=600, same_site="Lax"
+    )
+
+
+@http.get("/auth/done")
+async def done() -> http.HTML:
+    return http.HTML("<!doctype html><p>Signed in.</p>")
+
+
+@http.post("/auth/logout")
+async def logout() -> http.Response:
+    return http.Response(204).delete_cookie("bff_token")
+```
+
+## Set and delete a cookie
+
+`response.set_cookie(name, value, *, max_age=None, expires=None, path="/", domain=None, secure=True, http_only=True, same_site="Lax")` and `response.delete_cookie(name, *, path="/", domain=None, same_site=None, secure=False)` each return a copy with one more `Set-Cookie` header, so they chain on any `Response`, `Redirect`, `HTML` or `Stream`.
+
+| Argument | Rule |
+| --- | --- |
+| `name` | An HTTP token: no space, `;`, `,`, `=`, control character or non-ASCII |
+| `value` | Cookie-safe: no space, `"`, `,`, `;`, `\` or control character. An empty value is allowed. Encode richer data (base64, percent-encoding) yourself |
+| `max_age` | Seconds; `0` or a negative number expires the cookie |
+| `expires` | A timezone-aware `datetime` (converted to UTC); a naive one raises `ValueError` |
+| `path` | Starts with `/`, no `;` or control character |
+| `domain` | Letters, digits, `-` and `.` only; `None` omits the attribute |
+| `same_site` | `"Strict"`, `"Lax"`, `"None"` or `None` to omit it; `"None"` requires `secure=True` |
+
+Names starting with `__Secure-` require `secure=True`. Names starting with `__Host-` also require `path="/"` and no domain. `__Http-` and `__Host-Http-` also require `HttpOnly`; deletion includes that attribute. Pass `secure=True` when deleting any protected prefix.
+
+Prefix matching is ASCII case-insensitive. For example, `response.set_cookie("__hOsT-session", "abc", path="/private")` raises `ValueError`. Hinoki preserves the name's original casing in the header.
+
+Calling `set_cookie` twice for the same name keeps both headers and the browser keeps the last. `delete_cookie` writes an empty value, an `Expires` in 1970 and `Max-Age=0`; give it the same `path` and `domain` the cookie was set with, or the browser keeps the original. The session middleware appends its own cookie after the handler and is not affected.
+
+The older function `http.set_cookie(...)`, which returns a header tuple for `Response(headers=[...])`, keeps working; it cannot set `domain` or `expires`.
+
+### Header form
+
+By default the attributes come in Hinoki's order (`Path`, `Domain`, `Expires`, `SameSite`, `Max-Age`, `HttpOnly`, `Secure`) and an empty value is written `name=`. Set `wire.cookie_format` to `"django"` to write the form Python's `http.cookies` and Django write, for clients that compare the header text:
+
+```python
+from hinoki.settings import AppSettings, CookieFormat, WireSettings
+
+
+class Settings(AppSettings):
+    wire: WireSettings = WireSettings(cookie_format=CookieFormat.DJANGO)
+```
+
+(or `APP_WIRE__COOKIE_FORMAT=django` in the environment, with the prefix your settings class declares.) In this form the attributes are sorted by name (`Domain`, `expires`, `HttpOnly`, `Max-Age`, `Path`, `SameSite`, `Secure`), an empty value is written `""`, and a `max_age` without `expires` also writes `expires` computed from the clock when the response is sent. A deletion reads `bff_token=""; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/`. The setting applies to every cookie set with these methods, on Kiso and on ASGI servers alike; it does not change cookies written by sessions or the admin.
+
+## Read the request's cookies
+
+`request.cookies` is a read-only mapping on `Request` and on `MiddlewareRequest` (`request.COOKIES` is the same mapping). A custom `BaseAuth` provider reads `credentials.cookies`, parsed once and on first use ([authentication](https://hinoki.caspel.dev/dev/authentication.md#custom-multi-credential-providers-and-external-jwks)):
+
+```python
+from hinoki.auth import BaseAuth, Caller, Credentials
+
+
+class CookieAuth(BaseAuth[str]):
+    uses_cookie = True
+
+    def authenticate(self, credentials: Credentials) -> Caller[str] | None:
+        token = credentials.cookies.get("bff_token")
+        return Caller(id=token, user=token, permissions=frozenset()) if token else None
+```
+
+Parsing rules, the same on every server: the header is split at `;`; each part is split at its first `=`, so `d=x=y` gives `x=y`; spaces around a name or value are dropped; one pair of surrounding double quotes is removed (`"x"` gives `x`, a lone quote stays); the first value of a repeated name wins; an empty value is kept; a part without `=` or with an empty name is ignored. There is no percent-decoding and no `\ooo` unescaping. The size of the header is bounded by `execution.max_header_bytes`.
+
+## Redirect
+
+`http.Redirect(url, status=302, *, allow_external=False, headers=())` answers with a `Location` header and no body. `status` is `301`, `302`, `303`, `307` or `308`; any other raises `ValueError`.
+
+By default the target must be a relative reference (`/path`, `path`, `?query`, `#fragment`). A scheme, a host, `//host`, a backslash, a space or a control character (including CR and LF) raises `ValueError`, so a target built from user input cannot send the browser to another site or inject a header. Percent-encode what you put into the URL. Pass `allow_external=True` only for a URL you chose yourself, such as the authorization endpoint of an identity provider: it then accepts `http://`, `https://` and `//host` URLs (still refusing spaces and control characters and any other scheme). A same-host absolute URL needs `allow_external=True` too, because the check has no request to compare against.
+
+```python
+@http.get("/auth/idp")
+async def idp() -> http.Redirect:
+    return http.Redirect(authorize_url, 303, allow_external=True)
+```
+
+An `atomic=True` action that returns a `Redirect` commits, as for any `Response`.
+
+## HTML
+
+`http.HTML(body, status=200, headers=())` sends `body` (a `str`, encoded as UTF-8) with `Content-Type: text/html; charset=utf-8`. The body is sent as is: escape any user text yourself. There is no template engine in this helper; [email templates](https://hinoki.caspel.dev/dev/email-templates.md) are a separate, mail-only language.
+
+## OpenAPI and the response check
+
+A handler annotated `-> http.Redirect`, `-> http.HTML` or a union of them is accepted by the response check, which only requires the returned object to be an instance. The OpenAPI document describes `Redirect` as a `3XX` response with a `Location` header and no body, and `HTML` as `text/html` with a string schema; `T | http.Redirect` documents `T` and the `3XX` entry. See [endpoints](https://hinoki.caspel.dev/dev/endpoints.md#responses).
 
 # Hosts, CORS and HTTPS
 
@@ -10806,7 +10912,7 @@ types live in the `hinoki.settings` namespace (`settings.AppSettings`,
 is not shadowed.
 
 `settings.AppSettings` brings the built-in groups: `execution`, `lifecycle`,
-`logging`, `docs`, `server`, `pagination`, `cors`, `compression`, `metrics`, `security`, `events` and `admin`, plus
+`logging`, `docs`, `server`, `pagination`, `cors`, `compression`, `metrics`, `security`, `wire`, `events` and `admin`, plus
 `timezone`, `debug` and `allowed_hosts` (see [Hosts, CORS and HTTPS](https://hinoki.caspel.dev/dev/web-security.md)).
 `docs.openapi_url`, `docs.docs_url`, `docs.redoc_url` and `docs.llms_url` default to `None`; the
 generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` arguments, which win over settings; the other two stay off. `llms_url` must start with `/`.
@@ -10887,6 +10993,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `admin` | `idle_minutes` | `120` | `1` to `session_hours * 60`; ... or this long after its last request |
 | `admin` | `min_password_length` | `12` | `8` to `128`; the shortest password the admin's own users may have |
 | `admin` | `theme` | unset | A built-in admin theme name (`studio`, `console`, `paper`, `bento`) used by an `Admin` without its own `theme=`; an unknown name is refused when the settings load |
+| `wire` | `cookie_format` | `standard` | `settings.CookieFormat.STANDARD` or `.DJANGO`: the `Set-Cookie` form `Response.set_cookie` and `delete_cookie` write ([cookies](https://hinoki.caspel.dev/dev/cookies.md#header-form)) |
 | `security` | `redirect_https` | `false` | Send known HTTP requests to HTTPS with `308`; requires explicit `allowed_hosts` |
 | `security` | `hsts_seconds` | `0` | `0` to `63072000`; emit HSTS only when the effective scheme is HTTPS |
 | `security` | `hsts_include_subdomains` | `false` | Add `includeSubDomains`; requires nonzero `hsts_seconds` |

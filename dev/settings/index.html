@@ -365,6 +365,10 @@
               
             
               
+                <li><a class="side__link" href="../cookies/"><span>Cookies, redirects and HTML pages</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../web-security/"><span>Hosts, CORS and HTTPS</span></a></li>
               
             
@@ -505,7 +509,7 @@
           <h1 id="configure-an-application-with-settings">Configure an application with settings<a class="headerlink" href="#configure-an-application-with-settings" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 22:06:17 UTC">December 1, 2026</span></span>
             <span>13 min read</span>
           </p>
           
@@ -538,7 +542,7 @@ types live in the <code>hinoki.settings</code> namespace (<code>settings.AppSett
 <code>settings.SettingsError</code>); name your loaded value <code>app_settings</code> so the namespace
 is not shadowed.</p>
 <p><code>settings.AppSettings</code> brings the built-in groups: <code>execution</code>, <code>lifecycle</code>,
-<code>logging</code>, <code>docs</code>, <code>server</code>, <code>pagination</code>, <code>cors</code>, <code>compression</code>, <code>metrics</code>, <code>security</code>, <code>events</code> and <code>admin</code>, plus
+<code>logging</code>, <code>docs</code>, <code>server</code>, <code>pagination</code>, <code>cors</code>, <code>compression</code>, <code>metrics</code>, <code>security</code>, <code>wire</code>, <code>events</code> and <code>admin</code>, plus
 <code>timezone</code>, <code>debug</code> and <code>allowed_hosts</code> (see <a href="../web-security/">Hosts, CORS and HTTPS</a>).
 <code>docs.openapi_url</code>, <code>docs.docs_url</code>, <code>docs.redoc_url</code> and <code>docs.llms_url</code> default to <code>None</code>; the
 generated <code>main.py</code> passes <code>openapi_url</code> and <code>docs_url</code> as <code>Hinoki(...)</code> arguments, which win over settings; the other two stay off. <code>llms_url</code> must start with <code>/</code>.</p>
@@ -986,6 +990,12 @@ generated <code>main.py</code> passes <code>openapi_url</code> and <code>docs_ur
 <td>A built-in admin theme name (<code>studio</code>, <code>console</code>, <code>paper</code>, <code>bento</code>) used by an <code>Admin</code> without its own <code>theme=</code>; an unknown name is refused when the settings load</td>
 </tr>
 <tr>
+<td><code>wire</code></td>
+<td><code>cookie_format</code></td>
+<td><code>standard</code></td>
+<td><code>settings.CookieFormat.STANDARD</code> or <code>.DJANGO</code>: the <code>Set-Cookie</code> form <code>Response.set_cookie</code> and <code>delete_cookie</code> write (<a href="../cookies/#header-form">cookies</a>)</td>
+</tr>
+<tr>
 <td><code>security</code></td>
 <td><code>redirect_https</code></td>
 <td><code>false</code></td>
@@ -1241,7 +1251,7 @@ uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 22:06:17 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/settings.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
