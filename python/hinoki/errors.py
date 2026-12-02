@@ -368,7 +368,7 @@ ErrorFormatter = Callable[[ErrorEvent], "Response | None"]
 
 
 class WireFormatter:
-    """The error formatter an application with non-default JSON wire settings
+    """The error formatter an application with non-default JSON response settings
     hands to the runtime: it answers with the application's own formatter (if
     any) and carries the renderer that writes the default error body."""
 
@@ -404,7 +404,7 @@ class CookieFormatter:
 
 
 def is_wire_only(formatter: object) -> bool:
-    """Whether ``formatter`` only carries the JSON wire settings: the
+    """Whether ``formatter`` only carries the JSON response settings: the
     application wrote no formatter of its own."""
     return isinstance(formatter, WireFormatter) and formatter.inner is None
 
@@ -700,7 +700,7 @@ class ErrorRegistry:
     @property
     def formatter(self) -> ErrorFormatter | None:
         """What the runtime calls for an error: the application's formatter,
-        wrapped when JSON wire settings change the default body."""
+        wrapped when JSON response settings change the default body."""
         return self._bound
 
     @formatter.setter

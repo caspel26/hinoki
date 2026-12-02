@@ -112,11 +112,11 @@ JSONRenderer(default=str)  # values outside a Schema the hook sees first
 Every answer is compact JSON with microsecond datetimes ending `+00:00`, sent as `application/json`. Clients that compare bytes with what a Django or django-ninja backend wrote need other forms. The `wire` settings change them for every route that names no `renderers` of its own, and for error bodies; each one defaults to today's bytes:
 
 ```python
-from hinoki.settings import AppSettings, WireSettings
+from hinoki.settings import AppSettings, ResponseSettings
 
 
 class Settings(AppSettings):
-    wire: WireSettings = WireSettings(
+    response: ResponseSettings = ResponseSettings(
         datetime_utc="Z",  # "+00:00" (default): a zero offset is written Z
         datetime_precision="ms",  # "us" (default): a fraction is cut to 3 digits
         json_separators="spaced",  # "compact" (default): ", " and ": " as json.dumps
@@ -125,7 +125,7 @@ class Settings(AppSettings):
     )
 ```
 
-With these settings `{"at": datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC), "name": "café"}` is written `{"at": "2026-01-02T03:04:05.678Z", "name": "caf\u00e9"}` with `Content-Type: application/json; charset=utf-8`. They are `WIRE__DATETIME_UTC`, `WIRE__DATETIME_PRECISION`, `WIRE__JSON_SEPARATORS`, `WIRE__ENSURE_ASCII` and `WIRE__JSON_CHARSET` in the environment; an unknown value is refused when the settings load.
+With these settings `{"at": datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC), "name": "café"}` is written `{"at": "2026-01-02T03:04:05.678Z", "name": "caf\u00e9"}` with `Content-Type: application/json; charset=utf-8`. They are `RESPONSE__DATETIME_UTC`, `RESPONSE__DATETIME_PRECISION`, `RESPONSE__JSON_SEPARATORS`, `RESPONSE__ENSURE_ASCII` and `RESPONSE__JSON_CHARSET` in the environment; an unknown value is refused when the settings load.
 
 * `datetime_utc="Z"` changes only an offset of zero; other offsets keep their text (`+02:00`) and naive datetimes have none. `datetime_precision="ms"` truncates, it does not round, and writes three digits whenever the value has a fraction (`.000123` becomes `.000`), as Django's `DjangoJSONEncoder` does; it applies to datetimes and to `time` values. A datetime without a fraction is unchanged.
 * `json_separators="spaced"` writes `, ` between items and `: ` after keys. With `indent` the items stay on their own lines, as in `json.dumps`.
@@ -134,7 +134,7 @@ With these settings `{"at": datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC), "
 * The same options are keywords of `JSONRenderer` (`JSONRenderer(datetime_utc="Z", json_charset=True)`), for one route or for `Hinoki(renderers=[...])`; a route or an application that lists its own renderers keeps them as given. `core.encode_json(value, wire=core.JsonWire(spaced=True, utc_z=True, millis=True))` writes the same forms for a value outside a route.
 * A schema class that overrides `dump()` writes the text its own `dump()` returns, so a datetime inside it keeps the default form. Server-sent events, `/openapi.json`, the `startup_url` probe, the MCP endpoint and the key order of every object are unchanged.
 
-A route that uses these options leaves the native generated-CRUD lane and the row-wire encoder, which write the default form only: `hinoki routes --lanes` shows the reason `wire_options`. The answer is the same; the Python lane writes it. Leaving the settings at their defaults changes nothing, byte for byte and lane for lane.
+A route that uses these options leaves the native generated-CRUD lane and the row-wire encoder, which write the default form only: `hinoki routes --lanes` shows the reason `response_options`. The answer is the same; the Python lane writes it. Leaving the settings at their defaults changes nothing, byte for byte and lane for lane.
 
 ## Inherit and override
 

@@ -13,7 +13,7 @@ import re
 from collections.abc import Iterable, Mapping
 from urllib.parse import quote
 
-from hinoki.core import redact_outbound_header
+from hinoki.core import redact_header_text
 
 DEFAULT_QUERY_KEYS = frozenset(
     {
@@ -109,7 +109,7 @@ class Redactor:
             label, equals, _ = cookie.partition("=")
             masked = f"[redacted sha256:{short_hash(value)}]"
             return f"{self.text(label.strip())}={masked}" if equals else masked
-        if lower in self._headers or redact_outbound_header(lower, "x") != "x":
+        if lower in self._headers or redact_header_text(lower, "x") != "x":
             return "[REDACTED]"
         if lower in URLISH_HEADERS:
             return self.urlish(value)
