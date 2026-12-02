@@ -32,7 +32,8 @@ uv run hinoki migrations apply
 | | `hinoki migrations adopt` | Record an existing database as an app's baseline migration; read-only on the database. | [below](https://hinoki.caspel.dev/dev/cli.md#migrations) |
 | | `hinoki db introspect` | Print models for the tables of an existing database; read-only. | [below](https://hinoki.caspel.dev/dev/cli.md#db) |
 | | `hinoki admin create-superuser\|set-password` | Manage admin users from the terminal. | [below](https://hinoki.caspel.dev/dev/cli.md#admin) |
-| Integrate | `hinoki mcp` | Serve project context to an AI agent over MCP. | [below](https://hinoki.caspel.dev/dev/cli.md#mcp) |
+| Integrate | `hinoki import openapi SPEC` | Generate a route package from an OpenAPI JSON document; handlers raise `NotImplementedError`. | [Import an OpenAPI document](https://hinoki.caspel.dev/dev/import-openapi.md) |
+| | `hinoki mcp` | Serve project context to an AI agent over MCP. | [below](https://hinoki.caspel.dev/dev/cli.md#mcp) |
 | | `hinoki skills list\|install` | Write the optional agent skills. | [below](https://hinoki.caspel.dev/dev/cli.md#skills) |
 | | `hinoki manage [COMMAND]` | Run a command your application defines. | [below](https://hinoki.caspel.dev/dev/cli.md#manage) |
 | | `hinoki completion SHELL` | Print a completion script. | [below](https://hinoki.caspel.dev/dev/cli.md#help-and-completion) |
