@@ -137,11 +137,12 @@ Hinoki checks the catalogue SQL before sending it to the database.
 | `select ... into ...`, `with d as (delete ...) select ...`, `for update` | the guard (`INTO`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `DROP`, ... outside quotes) |
 | backslashes, `?` placeholders, control characters, an unterminated string | the guard |
 | `select nextval('s')`, `setval`, a function that writes | the read-only transaction (PostgreSQL), not the guard |
-| calls to `set_config`, `pg_sleep`, advisory lock functions and large-object functions such as `lo_export` | the guard, including schema-qualified and quoted function names |
+| calls to `set_config`, `pg_sleep`, advisory lock functions, large-object functions such as `lo_export`, and functions that run SQL given as text (`query_to_xml`, `ts_stat`, `ts_rewrite`) | the guard, including schema-qualified and quoted function names |
+| `U&"..."` identifiers, such as `select U&"pg!005Fsleep" UESCAPE '!' (1)` | the guard |
 | a very long query | the 5 second limit |
 | more than 1000 rows | the runner (`db` difference "more than 1000 rows"), with at most 1001 rows fetched |
 
-The guard is a small lexer, not a parser: it accepts one `select` or `with` statement, lets `;` and `--` appear inside quoted strings, quoted identifiers and dollar quotes, and refuses a word such as `update` even as an unquoted column name (quote it). Placeholders are `$1`, `$2`, ... and must match `params` exactly.
+The list of refused functions is not exhaustive (extensions and user functions are unknown to it), so the `SELECT`-only role remains the protection. The guard is a small lexer, not a parser: it accepts one `select` or `with` statement, lets `;` and `--` appear inside quoted strings, quoted identifiers and dollar quotes, and refuses a word such as `update` even as an unquoted column name (quote it). Placeholders are `$1`, `$2`, ... and must match `params` exactly.
 
 On PostgreSQL, MySQL and MariaDB, Hinoki wraps the query in a derived table with `LIMIT 1001`. Give the result columns distinct names, for example `SELECT a.id AS account_id, p.id AS plan_id FROM account a JOIN plan p ON p.id = a.plan_id`.
 
