@@ -14,6 +14,7 @@ import inspect
 import types
 import weakref
 from collections.abc import Callable, Coroutine
+from concurrent.futures import Future
 from typing import Any
 
 from hinoki import context
@@ -80,9 +81,18 @@ def _no_context_message(target: object) -> str:
     called, instead = twin or ("a blocking Hinoki method", None)
     advice = f"await {instead}" if instead else "use its async form"
     return (
-        f"{called} needs a Hinoki sync context (a sync handler, hook or "
-        f"command); in async code {advice}"
+        f"{called} needs a Hinoki sync context (a sync handler, hook, command or "
+        f"`with app.blocking():`); in async code {advice}"
     )
+
+
+def _wait[T](future: Future[T]) -> T:
+    """Wait for ``future``; an interrupt of the waiting thread cancels it."""
+    try:
+        return future.result()
+    except BaseException:
+        future.cancel()  # does nothing once the coroutine has ended
+        raise
 
 
 def run_sync[T](coroutine: Coroutine[Any, Any, T]) -> T:
@@ -102,12 +112,12 @@ def run_sync[T](coroutine: Coroutine[Any, Any, T]) -> T:
         raise RuntimeError("the request ended; blocking calls are refused")
     future = asyncio.run_coroutine_threadsafe(coroutine, loop)
     if handoff is None:
-        return future.result()
+        return _wait(future)
     if not handoff.add(future):
         future.cancel()
         raise RuntimeError("the request ended; blocking calls are refused")
     try:
-        return future.result()
+        return _wait(future)
     finally:
         handoff.discard(future)
 
