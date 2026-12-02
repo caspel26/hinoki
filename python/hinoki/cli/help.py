@@ -28,7 +28,7 @@ GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "version",
         ),
     ),
-    ("Data", ("migrations", "admin")),
+    ("Data", ("migrations", "db", "admin")),
     ("Integrate", ("mcp", "skills", "manage", "completion")),
 )
 INVALID_CHOICE = re.compile(r"invalid choice: '([^']*)'")

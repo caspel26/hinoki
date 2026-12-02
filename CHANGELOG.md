@@ -4,6 +4,8 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **`hinoki db introspect` and `hinoki check --live`**: `db introspect` prints models for the tables of an existing PostgreSQL or SQLite database using read-only queries, writing what it cannot model as a comment; `check --live` reports where the models and the live schema differ.
+> `python/hinoki/cli/db.py`, `python/hinoki/cli/livedrift.py`, `python/hinoki/orm/introspect.py`, `python/hinoki/orm/modelsource.py`, `docs/cli.md`, `docs/migrations.md`
 - **Python-side `on_delete`**: `foreign_key(..., enforce="python")` applies `CASCADE`, `SET_NULL` and `RESTRICT` in the ORM for schemas whose foreign keys have no `ON DELETE` rule, inside a transaction, bounded in depth and rows; `ProtectedError` and `CascadeTooLarge` answer `409`.
 > `python/hinoki/orm/cascade.py`, `python/hinoki/orm/queryset.py`, `docs/relations.md`, `docs/models.md`
 - **`auth.AnyOf`**: combines 1 to 8 providers for one action: the first `Caller` wins, a wrong credential stops the chain (unless `on_invalid="continue"`), a request without credentials gets one `401` with one `WWW-Authenticate` challenge, and OpenAPI lists the members as alternatives.

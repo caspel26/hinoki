@@ -170,6 +170,7 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
         phase = Phase(args.phase) if args.phase else None
         waivers = read_waivers(args.waivers or app.waiver_file)
         found = rules.run(project, phase, allow_effects=args.allow_effects)
+        found, drifted = with_live_drift(args, project, found)
         found = apply_waivers(found, waivers, today or utc_today())
     except (*USAGE_ERRORS, WaiverError, SystemExit) as exc:  # factories may exit
         print(f"error: {exc}", file=sys.stderr)
@@ -183,9 +184,24 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
             public_actions(app),
         )
     )
+    for extra in drifted:
+        print(f"note: live column {extra} is not used by the models", file=sys.stderr)
     if not rules.rules:
         print(NO_RULES_WARNING, file=sys.stderr)
     return 1 if failing(found) else 0
+
+
+def with_live_drift(
+    args: argparse.Namespace, project: Project, found: list[Diagnostic]
+) -> tuple[list[Diagnostic], list[str]]:
+    """``--live`` adds the models-vs-database drift diagnostics (HNK-DB-003)."""
+    if not getattr(args, "live", False):
+        return found, []
+    # Local import: livedrift needs the migration CLI, which imports this module.
+    from hinoki.cli.livedrift import live_drift  # noqa: PLC0415
+
+    drift, extras = live_drift(args, project.packages)
+    return [*found, *drift], extras
 
 
 def add_arguments(
@@ -205,6 +221,13 @@ def add_arguments(
         action="store_true",
         help="also run rules that execute code or touch files, network or databases",
     )
+
+    check.add_argument(
+        "--live",
+        action="store_true",
+        help="also compare the models with the live database (opens a connection)",
+    )
+    check.add_argument("--database", help="database URL for --live")
 
     new = commands.add_parser("new", help="create a project an AI agent can work in")
     add_new_arguments(new)
