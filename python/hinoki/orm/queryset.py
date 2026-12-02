@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal, overload
 
 from hinoki import core, events
 from hinoki.blocking import run_sync
-from hinoki.db import Database, current_owner
+from hinoki.db import Database, may_nest
 from hinoki.errors import FieldError, ModelError, MultipleObjectsReturned
 from hinoki.orm.context import current_database
 from hinoki.orm.keyset import fetch_page
@@ -1450,14 +1450,17 @@ def tracked_values(model: type[Model], values: dict[str, Any]) -> dict[str, Any]
 
 
 def write_transaction(database: Database) -> AbstractAsyncContextManager[Any]:
-    """The transaction a write runs in: a savepoint when one is open. When the
-    open transaction belongs to another task (a sync handler's ``run_sync``
-    writes from a helper task while its owner waits), that transaction already
-    rolls everything back on an error, so none is nested."""
+    """The transaction a write runs in: a savepoint when one is open and this
+    task may nest in it (its owner, or the write of a ``def`` model hook). When
+    it belongs to another task (a sync handler's ``run_sync`` writes from a
+    helper task while its owner waits), that transaction already rolls
+    everything back on an error, so none is nested."""
     active = database.active()
-    if active is not None and current_owner() is not active.owner:
+    if active is None:
+        return database.atomic()
+    if not may_nest(active):
         return contextlib.nullcontext()
-    return database.atomic()
+    return database.atomic(shared=True)
 
 
 async def written_rows(

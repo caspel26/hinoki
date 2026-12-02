@@ -145,8 +145,11 @@ class SyncExecutor:
         self._pool: WorkerPool | None = None
 
     async def __aenter__(self) -> SyncExecutor:
-        self._pool = WorkerPool(self.workers)
+        self.start()
         return self
+
+    def start(self) -> None:
+        self._pool = WorkerPool(self.workers)
 
     async def __aexit__(
         self,
@@ -154,6 +157,9 @@ class SyncExecutor:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
+        self.close()
+
+    def close(self) -> None:
         pool, self._pool = self._pool, None
         if pool is not None:
             # Never block the loop on a stuck thread; queued work is dropped.
