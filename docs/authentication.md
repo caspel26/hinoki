@@ -125,9 +125,10 @@ authentication, overrides the `access` of its `RouteGroup`, and keeps its
 reported, and `HNK-ACC-002` is unchanged. `hinoki check` prints a "Public
 actions" section (JSON: a `public` list with `method`, `path`, `handler` and
 `reason`), and `hinoki routes --format json` adds `public_reason`. The OpenAPI
-document is unchanged: an action without a security requirement is anonymous. In
-this release `Public` is accepted by the `@http` decorators and `RouteGroup`
-actions; `@crud` access and WebSocket actions still take `access=None`.
+document is unchanged: an action without a security requirement is anonymous.
+`Public` is accepted by the `@http` decorators, `RouteGroup` actions,
+`crud(...)` and `CrudAccess`, and WebSocket actions. `RouteGroup(access=...)` and
+the application MCP endpoint refuse it with `RegistrationError`.
 
 ## What clients receive
 
