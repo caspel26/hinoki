@@ -501,8 +501,8 @@
           <h1 id="protect-endpoints-with-authentication-and-access">Protect endpoints with authentication and access<a class="headerlink" href="#protect-endpoints-with-authentication-and-access" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 12:00:20 UTC">December 2, 2026</span></span>
-            <span>11 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 12:19:14 UTC">December 2, 2026</span></span>
+            <span>13 min read</span>
           </p>
           
         </header>
@@ -799,6 +799,26 @@ that lacks the permission it is <code>403</code>.</p>
 <li><code>database_var</code> is active during <code>authenticate</code>, so ORM queries work directly. For external JWKS/HTTP clients with timeouts and TTL caches, manage the client in a worker-owned <code>Module.lifespan</code> (<a href="../modules/">modules</a>) and read it via a module-bound handle or <code>ContextVar</code>.</li>
 <li>Custom <code>BaseAuth</code> providers run in Python on both Granian and Kiso (Rust zero-Python auth is limited to unmodified <code>ClaimsJWTAuth</code>).</li>
 </ul>
+<h3 id="combine-providers-with-anyof">Combine providers with <code>AnyOf</code><a class="headerlink" href="#combine-providers-with-anyof" title="Permanent link">&para;</a></h3>
+<p><code>AnyOf</code> composes providers for one action without writing the loop yourself:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Access</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.auth</span><span class="w"> </span><span class="kn">import</span> <span class="n">AnyOf</span>
+
+<span class="n">user_auth</span> <span class="o">=</span> <span class="n">AnyOf</span><span class="p">(</span><span class="n">HeaderToken</span><span class="p">(),</span> <span class="n">AccessToken</span><span class="p">(),</span> <span class="n">CookieSession</span><span class="p">(),</span> <span class="n">challenge</span><span class="o">=</span><span class="s2">"Bearer"</span><span class="p">)</span>
+<span class="n">user_access</span> <span class="o">=</span> <span class="n">Access</span><span class="p">(</span><span class="n">auth</span><span class="o">=</span><span class="n">user_auth</span><span class="p">,</span> <span class="n">permissions</span><span class="o">=</span><span class="p">[</span><span class="s2">"posts:read"</span><span class="p">])</span>
+</code></pre></div>
+<p>A list (or tuple) of providers as <code>auth</code> is shorthand for <code>AnyOf</code> with its default options. Write <code>AnyOf</code> when you need <code>challenge</code> or <code>on_invalid</code>, or want to name the combination and reuse it:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="n">user_access</span> <span class="o">=</span> <span class="n">Access</span><span class="p">(</span><span class="n">auth</span><span class="o">=</span><span class="p">[</span><span class="n">HeaderToken</span><span class="p">(),</span> <span class="n">AccessToken</span><span class="p">(),</span> <span class="n">CookieSession</span><span class="p">()])</span>
+</code></pre></div>
+<ul>
+<li>Providers run in order; the first to return a <code>Caller</code> wins and the permissions of <code>Access</code> are then checked as usual (<code>403</code> if missing).</li>
+<li>A provider that returns <code>None</code> (no credential of its kind) passes the request on. One that raises <code>Unauthorized</code> (a credential that is present and wrong) stops the chain with <code>401</code>, so a bad header is never rescued by a valid cookie. <code>on_invalid="continue"</code> tries the next provider instead; if none accepts, the first rejection is answered.</li>
+<li>With no credential at all the answer is one <code>401</code> with one <code>WWW-Authenticate</code> header: <code>challenge</code> if given, else the first challenge a member declares, else none.</li>
+<li>It takes 1 to 8 providers (<code>TypeError</code> for none or a non-provider, <code>ValueError</code> for more than 8). A member with <code>uses_cookie = True</code> keeps the same-origin check on unsafe methods for every request that carries a cookie, even one authenticated by a header (the safe side).</li>
+<li><code>AuthRejected</code> reports <code>missing</code> once when every provider returned <code>None</code>, and <code>invalid</code> when one rejected.</li>
+<li>OpenAPI lists one security requirement per member that has a scheme, which means "any of these". Members without a scheme (a cookie provider, for example) add none; if none has a scheme the operation lists no security requirement.</li>
+<li>An <code>AnyOf</code> runs in Python on both Granian and Kiso.</li>
+</ul>
 <h2 id="errors-and-edge-cases">Errors and edge cases<a class="headerlink" href="#errors-and-edge-cases" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Return <code>None</code> for an unknown credential; let unexpected exceptions propagate, they are server errors, not <code>401</code>.</li>
@@ -839,13 +859,15 @@ that lacks the permission it is <code>403</code>.</p>
             <ul><li><a href="#declare-a-public-action-with-a-reason">Declare a public action with a reason</a></li></ul>
           </li><li><a href="#what-clients-receive">What clients receive</a></li><li><a href="#hash-passwords">Hash passwords</a></li><li><a href="#verify-json-web-tokens">Verify JSON Web Tokens</a></li><li><a href="#claims-only-tokens-on-the-native-lane">Claims-only tokens on the native lane</a>
             <ul><li><a href="#billing-policies">The policies of the billing examples</a></li></ul>
-          </li><li><a href="#custom-multi-credential-providers-and-external-jwks">Custom multi-credential providers and external JWKS</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#custom-multi-credential-providers-and-external-jwks">Custom multi-credential providers and external JWKS</a>
+            <ul><li><a href="#combine-providers-with-anyof">Combine providers with AnyOf</a></li></ul>
+          </li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 12:00:20 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 12:19:14 UTC">December 2, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/authentication.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

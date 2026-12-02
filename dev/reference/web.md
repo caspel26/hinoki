@@ -65,7 +65,7 @@ The types are available from `hinoki.http`, from `hinoki`, or from their modules
 
 - `hinoki.http.File(...)`: A file sent by the server: ``File("reports/q3.pdf", root=REPORTS)``. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.http.File)
 
-- `hinoki.access.Access(auth: 'BaseAuth[Any]', permissions: 'Iterable[str]' = ()) -> 'None'`: Which provider authenticates an action and which permissions it requires. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.access.Access)
+- `hinoki.access.Access(auth: 'BaseAuth[Any] | list[Any] | tuple[Any, ...]', permissions: 'Iterable[str]' = ()) -> 'None'`: Which provider authenticates an action and which permissions it requires. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.access.Access)
 
 - `hinoki.errors.APIError(...)`: An error with a public HTTP representation. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.errors.APIError)
 
