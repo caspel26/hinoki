@@ -168,7 +168,7 @@ The filters belong to the `list` action: `omit=("list",)` with `filters=` is ref
 
 ## Hooks in the class form
 
-Apply `@crud(...)` to a class whose only base is `API`. These methods change what the generated actions do; every other decorated method is a handwritten action:
+Apply `@crud(...)` to a class whose bases are `API` or other `API` subclasses (see [Share helpers through a base class](https://hinoki.caspel.dev/dev/crud.md#share-helpers-through-a-base-class)). These methods change what the generated actions do; every other decorated method is a handwritten action:
 
 When `detail=` supplies a retrieve schema, its model and fields are checked at
 registration just like the `read=` schema. Relation ID fields also need a link
@@ -234,6 +234,26 @@ class Invoices(API):
 Apply visibility filters (such as `archived=False`) in `get_queryset` or `filter_queryset`, and enforce mandatory tenant or account boundaries with [`RowScope`](https://hinoki.caspel.dev/dev/crud.md#mandatory-row-scope) via `scope=`; `owner=` is an independent write safeguard, not read authorization. Relations are never loaded implicitly: load them in `to_schema`, and in `written_queryset` for the answer to a write, independently of filters that might hide the changed row from later list requests. Writes are constrained by the mandatory `scope=`, the query of `get_queryset`, the primary key and the owner column inside the mutation statement. `change` and `remove` must write through that `scoped_queryset` (call `super()` to keep the default mutation).
 
 With `owner=` and generated reads, Hinoki issues a `UserWarning` when neither `scope=` nor a `get_queryset` override bounds the reads. The warning is attributed to the resource declaration. Set `scope=`, override `get_queryset`, or omit the read actions. For intentionally public reads, a standard-library warning filter matching `<Model>: owner=<column> constrains writes only` preserves native-lane eligibility.
+
+### Share helpers through a base class
+
+The decorated class may derive from `API` subclasses that hold helpers and extra routes shared by several resources. The generated actions come first in the method resolution order, so hooks are declared on the decorated class itself. A base that is itself a `crud(...)` resource, or that declares `list`, `retrieve`, `create`, `update` or `delete` while `crud(...)` generates it, raises `RegistrationError`. Routes of the base are mounted under the CRUD path.
+
+```python
+class UserOwned(API):
+    def owner_label(self) -> str:
+        return "owned"
+
+    @http.get("/stats")
+    async def stats(self) -> dict[str, str]:
+        return {"label": self.owner_label()}
+
+
+@crud(Device, path="/devices", read=DeviceOut)
+class Devices(UserOwned):
+    async def get_queryset(self, principal: Any) -> Any:
+        return Device.filter(label=self.owner_label())
+```
 
 ## Mandatory row scope
 
@@ -435,3 +455,4 @@ Generated routes appear in the OpenAPI document with their schemas, access polic
 * `operation_ids={"list": "list_items", ...}` sets explicit OpenAPI `operationId` values per action.
 * On `FilterSet`, set `extra = "ignore"` to ignore undeclared query keys instead of returning `422`, and use `Annotated[..., FilterParam(alias=..., from_name=..., to_name=...)]` to expose query parameter names that differ from the model column.
 * Combine `Pagination(..., envelope=...)` (for list payloads), `to_schema` (for item shaping) and [`Hinoki(..., error_formatter=...)`](https://hinoki.caspel.dev/dev/errors.md#customize-the-error-response-shape) (for generated `400`/`404`/`409`/`422` answers) to adapt generated CRUD wire formats without replacing the generated routes. Note that plain `PageNumberPagination` uses the native CRUD lane (`wire_list_rows`), whereas setting `envelope=`, `cap_page_size=True`, or `LimitOffsetPagination` opts the list route into the Python lane (`python_list_rows`).
+* `stable_order=False` stops the generated list from appending the primary key to its order: an unordered query reaches the database unordered, while `@db.ordered_by`, `get_queryset` and client `order` still apply. Pages are then not stable under concurrent writes. `CursorPagination` needs an order and refuses it with `RegistrationError`. The list also stays off the native CRUD lane (reason `unordered`).

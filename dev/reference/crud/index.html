@@ -298,7 +298,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 16:28:45 UTC">November 26, 2026</span></span>
-            <span>9 min read</span>
+            <span>10 min read</span>
           </p>
           
         </header>
@@ -346,6 +346,7 @@ ownership, schema requirements and omitting generated actions.</p>
     <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">item_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"item_id"</span><span class="p">,</span>
     <span class="n">operation_ids</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">stable_order</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CrudDeclaration</span>
 </code></pre></div>
 
@@ -370,7 +371,10 @@ only the named actions. <code>tags</code> and <code>deprecated</code> apply to e
 Left-out actions are still served and protected by their access.
 <code>links={"tags": all_rows(Tag)}</code> scopes the targets a many-to-many ids field
 (<code>tag_ids</code>) may link and show: a function of the caller's user that returns
-a <code>QuerySet</code> of the target. Every ids field needs an entry.</p>
+a <code>QuerySet</code> of the target. Every ids field needs an entry.
+<code>stable_order=False</code> stops the list from appending the primary key to its
+order, so an unordered query reaches the database unordered (<code>CursorPagination</code>
+needs an order and refuses it); pages are then not stable under writes.</p>
 
 
     </div>
@@ -803,6 +807,28 @@ class that adds hooks and handwritten actions.</p>
 
 <a href="#hinoki.resources.CrudDeclaration.built" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">built</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">CrudBase</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.resources.CrudDeclaration.bases" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">bases</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.resources.CrudDeclaration.bases" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">bases</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">type</span><span class="p">[</span><span class="n">API</span><span class="p">],</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -1507,14 +1533,16 @@ declared, is repeated or has a wrong value raises <code>ValidationError</code>.<
 
 
 <a href="#hinoki.filters.FilterSet.arrange" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">arrange</span><span class="p">(</span><span class="n">query</span><span class="p">:</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">M</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">M</span><span class="p">]</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">arrange</span><span class="p">(</span>
+    <span class="n">query</span><span class="p">:</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">M</span><span class="p">],</span> <span class="o">*</span><span class="p">,</span> <span class="n">stable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">M</span><span class="p">]</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
         <p><code>query</code> ordered as the client asked; its own order stays when the
 client did not ask. The primary key ends the order, so equal sort values
-keep one position from page to page.</p>
+keep one position from page to page (unless <code>stable</code> is false).</p>
 
 
     </div>
@@ -2028,7 +2056,7 @@ lane.</p>
             <ul><li><a href="#hinoki.resources.crud">crud</a></li><li><a href="#hinoki.resources.CrudAccess">CrudAccess</a>
             <ul><li><a href="#hinoki.resources.CrudAccess.default">default</a></li><li><a href="#hinoki.resources.CrudAccess.list">list</a></li><li><a href="#hinoki.resources.CrudAccess.retrieve">retrieve</a></li><li><a href="#hinoki.resources.CrudAccess.create">create</a></li><li><a href="#hinoki.resources.CrudAccess.update">update</a></li><li><a href="#hinoki.resources.CrudAccess.delete">delete</a></li><li><a href="#hinoki.resources.CrudAccess.resolve">resolve</a></li><li><a href="#hinoki.resources.CrudAccess.resolve_reasons">resolve_reasons</a></li></ul>
           </li><li><a href="#hinoki.resources.CrudDeclaration">CrudDeclaration</a>
-            <ul><li><a href="#hinoki.resources.CrudDeclaration.config">config</a></li><li><a href="#hinoki.resources.CrudDeclaration.path">path</a></li><li><a href="#hinoki.resources.CrudDeclaration.module">module</a></li><li><a href="#hinoki.resources.CrudDeclaration.name">name</a></li><li><a href="#hinoki.resources.CrudDeclaration.named">named</a></li><li><a href="#hinoki.resources.CrudDeclaration.generated">generated</a></li><li><a href="#hinoki.resources.CrudDeclaration.built">built</a></li><li><a href="#hinoki.resources.CrudDeclaration.api">api</a></li><li><a href="#hinoki.resources.CrudDeclaration.build">build</a></li></ul>
+            <ul><li><a href="#hinoki.resources.CrudDeclaration.config">config</a></li><li><a href="#hinoki.resources.CrudDeclaration.path">path</a></li><li><a href="#hinoki.resources.CrudDeclaration.module">module</a></li><li><a href="#hinoki.resources.CrudDeclaration.name">name</a></li><li><a href="#hinoki.resources.CrudDeclaration.named">named</a></li><li><a href="#hinoki.resources.CrudDeclaration.generated">generated</a></li><li><a href="#hinoki.resources.CrudDeclaration.built">built</a></li><li><a href="#hinoki.resources.CrudDeclaration.bases">bases</a></li><li><a href="#hinoki.resources.CrudDeclaration.api">api</a></li><li><a href="#hinoki.resources.CrudDeclaration.build">build</a></li></ul>
           </li><li><a href="#hinoki.resources.Crud">Crud</a></li><li><a href="#filters">Filters</a></li><li><a href="#hinoki.filters.FilterSet">FilterSet</a>
             <ul><li><a href="#hinoki.filters.FilterSet.search">search</a></li><li><a href="#hinoki.filters.FilterSet.ordering">ordering</a></li><li><a href="#hinoki.filters.FilterSet.extra">extra</a></li><li><a href="#hinoki.filters.FilterSet.fields">fields</a></li><li><a href="#hinoki.filters.FilterSet.plan">plan</a></li><li><a href="#hinoki.filters.FilterSet.conditions">conditions</a></li><li><a href="#hinoki.filters.FilterSet.order">order</a></li><li><a href="#hinoki.filters.FilterSet.search_term">search_term</a></li><li><a href="#hinoki.filters.FilterSet.scope">scope</a></li><li><a href="#hinoki.filters.FilterSet.arranged">arranged</a></li><li><a href="#hinoki.filters.FilterSet.nulls">nulls</a></li><li><a href="#hinoki.filters.FilterSet.collect">collect</a></li><li><a href="#hinoki.filters.FilterSet.build">build</a></li><li><a href="#hinoki.filters.FilterSet.check">check</a></li><li><a href="#hinoki.filters.FilterSet.produced_names">produced_names</a></li><li><a href="#hinoki.filters.FilterSet.check_reserved">check_reserved</a></li><li><a href="#hinoki.filters.FilterSet.check_column">check_column</a></li><li><a href="#hinoki.filters.FilterSet.check_orderable">check_orderable</a></li><li><a href="#hinoki.filters.FilterSet.check_cursor_key">check_cursor_key</a></li><li><a href="#hinoki.filters.FilterSet.parse">parse</a></li><li><a href="#hinoki.filters.FilterSet.assign">assign</a></li><li><a href="#hinoki.filters.FilterSet.is_null">is_null</a></li><li><a href="#hinoki.filters.FilterSet.apply">apply</a></li><li><a href="#hinoki.filters.FilterSet.arrange">arrange</a></li></ul>
           </li><li><a href="#hinoki.filters.Search">Search</a>

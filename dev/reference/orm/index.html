@@ -4600,6 +4600,7 @@ and materializes <code>.items</code> transparently without a second query.</p>
     <span class="n">params</span><span class="p">:</span> <span class="n">PageParams</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">concurrent</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">stable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Page</span><span class="p">[</span><span class="n">M</span><span class="p">]</span>
 </code></pre></div>
 
@@ -4610,7 +4611,7 @@ pages are stable.</p>
 <p>With <code>concurrent=True</code>, the row and count queries run together on
 pools with capacity for at least two connections (outside an active
 transaction); SQLite, single-connection pools and active transactions
-always run them sequentially.</p>
+always run them sequentially. <code>stable=False</code> leaves the order as it is.</p>
 
 
     </div>
@@ -4634,12 +4635,14 @@ always run them sequentially.</p>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">envelope</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">OffsetPage</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="nb">object</span><span class="p">]</span>
     <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">stable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">OffsetPage</span><span class="p">[</span><span class="n">M</span><span class="p">]</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
-        <p>One limit/offset slice plus the total, ordered stably by primary key.</p>
+        <p>One limit/offset slice plus the total, ordered stably by primary key
+(unless <code>stable</code> is false).</p>
 
 
     </div>
