@@ -2,13 +2,13 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
 use rustls::pki_types::ServerName;
-use rustls::{ClientConfig, RootCertStore};
+use rustls::ClientConfig;
 use tokio::net::TcpStream;
 use tokio::sync::{watch, Mutex, Semaphore};
 use tokio_rustls::TlsConnector;
@@ -55,19 +55,8 @@ pub struct Pool {
     cleanup_started: AtomicBool,
     cleanup_stop: watch::Sender<bool>,
     idle_count: Arc<AtomicUsize>,
-}
-
-fn tls_config() -> &'static Arc<ClientConfig> {
-    static CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
-    CONFIG.get_or_init(|| {
-        let mut roots = RootCertStore::empty();
-        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        Arc::new(
-            ClientConfig::builder()
-                .with_root_certificates(roots)
-                .with_no_client_auth(),
-        )
-    })
+    /// This client's own TLS configuration: pools are never shared between clients.
+    tls: Arc<ClientConfig>,
 }
 
 #[derive(Debug)]
@@ -80,6 +69,10 @@ pub enum ConnectErr {
 
 impl Pool {
     pub fn new(max_per_origin: usize) -> Self {
+        Self::with_tls(max_per_origin, crate::tls::default_config())
+    }
+
+    pub fn with_tls(max_per_origin: usize, tls: Arc<ClientConfig>) -> Self {
         let origins = Arc::new(Mutex::new(HashMap::<Origin, Arc<OriginPool>>::new()));
         let closed = Arc::new(Mutex::new(false));
         let (cleanup_stop, _) = watch::channel(false);
@@ -91,6 +84,7 @@ impl Pool {
             cleanup_started: AtomicBool::new(false),
             cleanup_stop,
             idle_count,
+            tls,
         }
     }
 
@@ -98,6 +92,10 @@ impl Pool {
         let _ = self.cleanup_stop.send(true);
         *self.closed.lock().await = true;
         let mut origins = self.origins.lock().await;
+        for pool in origins.values() {
+            // Fails the requests still waiting for a slot.
+            pool.slots.close();
+        }
         origins.clear();
         self.idle_count.store(0, Ordering::Release);
     }
@@ -188,7 +186,7 @@ impl Pool {
             }
         }
         let deadline = Instant::now() + connect_timeout;
-        let conn = open_conn(origin, deadline).await?;
+        let conn = open_conn(origin, deadline, &self.tls).await?;
         Ok((conn, permit))
     }
 
@@ -254,18 +252,24 @@ impl Drop for Pool {
     }
 }
 
-async fn open_conn(origin: &Origin, deadline: Instant) -> Result<PooledConn, ConnectErr> {
+async fn open_conn(
+    origin: &Origin,
+    deadline: Instant,
+    config: &Arc<ClientConfig>,
+) -> Result<PooledConn, ConnectErr> {
     let remaining = || deadline.saturating_duration_since(Instant::now());
-    let addr = (origin.host.as_str(), origin.port);
+    // An IPv6 literal is bracketed in a URL, not in an address or a server name.
+    let host = origin.host.trim_start_matches('[').trim_end_matches(']');
+    let addr = (host, origin.port);
     let tcp = tokio::time::timeout(remaining(), TcpStream::connect(addr))
         .await
         .map_err(|_| ConnectErr::Timeout)?
         .map_err(|_| ConnectErr::Connect)?;
     if origin.is_https() {
-        let server_name = ServerName::try_from(origin.host.clone()).map_err(|_| ConnectErr::Tls)?;
+        let server_name = ServerName::try_from(host.to_owned()).map_err(|_| ConnectErr::Tls)?;
         let tls = tokio::time::timeout(
             remaining(),
-            TlsConnector::from(Arc::clone(tls_config())).connect(server_name, tcp),
+            TlsConnector::from(Arc::clone(config)).connect(server_name, tcp),
         )
         .await
         .map_err(|_| ConnectErr::Timeout)?
@@ -342,6 +346,55 @@ mod tests {
             );
             drop(active);
             pool.close().await;
+        });
+    }
+
+    fn runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_bracketed_ipv6_host_connects() {
+        let Ok(listener) = std::net::TcpListener::bind("[::1]:0") else {
+            return; // no IPv6 loopback on this machine
+        };
+        let origin = Origin {
+            scheme: "http".into(),
+            host: "[::1]".into(),
+            port: listener.local_addr().unwrap().port(),
+        };
+        runtime().block_on(async {
+            let pool = Pool::new(1);
+            assert!(pool.acquire(&origin, Duration::from_secs(1)).await.is_ok());
+            pool.close().await;
+        });
+    }
+
+    #[test]
+    fn closing_fails_a_request_waiting_for_a_slot() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = Origin {
+            scheme: "http".into(),
+            host: "127.0.0.1".into(),
+            port: listener.local_addr().unwrap().port(),
+        };
+        runtime().block_on(async {
+            let pool = Arc::new(Pool::new(1));
+            let active = pool.acquire(&origin, Duration::from_secs(1)).await.unwrap();
+            let (waiting_pool, waiting_origin) = (Arc::clone(&pool), origin.clone());
+            let waiting = tokio::spawn(async move {
+                waiting_pool
+                    .acquire(&waiting_origin, Duration::from_secs(1))
+                    .await
+                    .map(|_| ())
+            });
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            pool.close().await;
+            drop(active);
+            assert!(matches!(waiting.await.unwrap(), Err(ConnectErr::Closed)));
         });
     }
 }

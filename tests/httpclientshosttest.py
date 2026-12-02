@@ -1,4 +1,4 @@
-"""``RequestOptions.host`` and ``OutboundResponse.header_items``."""
+"""``RequestOptions.host`` and ``ClientResponse.header_items``."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import ClassVar
 
 import pytest
 
-from hinoki.outbound import Client, ClientModule, FakeReply
+from hinoki.http.clients import FakeReply, HTTPClient
 
 
 class _Echo(BaseHTTPRequestHandler):
@@ -41,7 +41,7 @@ def echo_url() -> Iterator[str]:
 
 
 async def test_host_override_is_the_host_header(echo_url: str) -> None:
-    async with Client() as client:
+    async with HTTPClient() as client:
         await client.arequest("GET", f"{echo_url}/x", host="tenant.example.test")
         await client.arequest("GET", f"{echo_url}/x")
     assert _Echo.seen[0] == "tenant.example.test"
@@ -64,14 +64,14 @@ async def test_host_override_is_the_host_header(echo_url: str) -> None:
 async def test_invalid_host_is_refused_without_connecting(
     echo_url: str, host: str
 ) -> None:
-    async with Client() as client:
+    async with HTTPClient() as client:
         with pytest.raises(ValueError, match="Host"):
             await client.arequest("GET", f"{echo_url}/x", host=host)
     assert _Echo.seen == []
 
 
 async def test_header_items_keep_repeated_headers_in_order(echo_url: str) -> None:
-    async with Client() as client:
+    async with HTTPClient() as client:
         response = await client.arequest("GET", f"{echo_url}/x")
     cookies = [v for k, v in response.header_items if k == "set-cookie"]
     assert cookies == ["a=1; Path=/", "b=2; Path=/"]
@@ -80,7 +80,7 @@ async def test_header_items_keep_repeated_headers_in_order(echo_url: str) -> Non
 
 
 async def test_fake_transport_sends_host_and_keeps_repeated_headers() -> None:
-    fake = ClientModule.fake(
+    fake = HTTPClient.fake(
         {
             ("GET", "/x"): FakeReply(
                 headers={"a": "1"},
@@ -88,7 +88,7 @@ async def test_fake_transport_sends_host_and_keeps_repeated_headers() -> None:
             )
         }
     )
-    response = await fake.client.arequest("GET", "/x", host="tenant.example.test")
+    response = await fake.arequest("GET", "/x", host="tenant.example.test")
     assert fake.calls[0].headers["host"] == "tenant.example.test"
     assert [v for k, v in response.header_items if k == "set-cookie"] == [
         "a=1",
@@ -96,4 +96,4 @@ async def test_fake_transport_sends_host_and_keeps_repeated_headers() -> None:
     ]
     assert ("a", "1") in response.header_items
     with pytest.raises(ValueError, match="Host"):
-        await fake.client.arequest("GET", "/x", host="a\r\nb")
+        await fake.arequest("GET", "/x", host="a\r\nb")
