@@ -17,7 +17,8 @@ import ipaddress
 import itertools
 import logging
 import secrets
-from collections.abc import Awaitable, Callable, Iterator
+from collections import ChainMap
+from collections.abc import Awaitable, Callable, Iterator, Mapping, MutableMapping
 from http import HTTPStatus
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast
@@ -153,12 +154,29 @@ class NativeBody(NamedTuple):
     # Request handle used for lazy, single-header auth lookups without
     # materializing `header_dict`.
     header_request: core.PreparedRequest | None = None
+    # The host a trusted proxy forwards, which authentication reads as ``Host``.
+    forwarded_host: str | None = None
 
 
 def _native_headers(native: NativeBody) -> dict[str, str]:
     if native.header_dict is not None:
         return native.header_dict
     return core.header_dict(native.headers)
+
+
+def _auth_headers(native: NativeBody) -> Mapping[str, str]:
+    """The headers authentication reads, with ``Host`` as forwarded."""
+    headers: Mapping[str, str] = (
+        _LazyHeaders(native.header_request)
+        if native.header_dict is None and native.header_request is not None
+        else _native_headers(native)
+    )
+    if native.forwarded_host is None:
+        return headers
+    # ChainMap is only read here; the first mapping holds the replacement.
+    return ChainMap(
+        {"host": native.forwarded_host}, cast("MutableMapping[str, str]", headers)
+    )
 
 
 class BodySource(Protocol):
@@ -280,7 +298,14 @@ class Pipeline:
             ipaddress.ip_network(value, strict=False)
             for value in (settings.server.trusted_proxies if settings else ())
         )
-        self.proxy_policy = build_proxy_policy(self.trusted_proxies)
+        self.proxy_policy = build_proxy_policy(
+            self.trusted_proxies,
+            forwarded_host=bool(settings and settings.server.trust_forwarded_host),
+        )
+        # Set only while a proxy may name the host, so requests ask nothing else.
+        self.host_proxies = (
+            self.proxy_policy if self.proxy_policy.trusts_forwarded_host() else None
+        )
         self.request_id_header = (
             settings.server.request_id_header.lower() if settings else "x-request-id"
         )
@@ -1758,14 +1783,9 @@ class Pipeline:
             principal = Caller(subject, None, frozenset(scopes), claims=claims)
         elif access is not None:
             query = parse_query(native.query) if native.query else {}
-            headers = (
-                _LazyHeaders(native.header_request)
-                if native.header_dict is None and native.header_request is not None
-                else _native_headers(native)
-            )
             principal = await authorize(
                 access,
-                headers,
+                _auth_headers(native),
                 query,
                 route=binding.route.path,
                 method=binding.route.method,
