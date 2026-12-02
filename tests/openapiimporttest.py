@@ -842,6 +842,37 @@ def test_tampered_manifest_cannot_inject_names(tmp_path: Path) -> None:
     assert generate(spec, output) == 2
 
 
+@pytest.mark.parametrize(
+    ("scope", "original", "name", "reason"),
+    [
+        ("class", "component:Cat", "Dog", "records the name 'Dog' twice"),
+        ("class", "component:Cat", "Schema", "reserved name 'Schema'"),
+        ("provider", "bearer", "BearerAuth", "reserved name 'BearerAuth'"),
+        ("module", "<untagged>", "schemas", "reserved name 'schemas'"),
+    ],
+)
+def test_tampered_manifest_cannot_collide_names(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    scope: str,
+    original: str,
+    name: str,
+    reason: str,
+) -> None:
+    spec = write_spec(tmp_path / "spec.json", synthetic_spec())
+    output = tmp_path / "collide_api"
+    assert generate(spec, output) == 0
+    manifest = json.loads((output / MANIFEST).read_text())
+    assert original in manifest["names"][scope]
+    manifest["names"][scope][original] = name
+    (output / MANIFEST).write_text(json.dumps(manifest))
+    before = tree(output)
+    capsys.readouterr()
+    assert generate(spec, output) == 2
+    assert reason in capsys.readouterr().err
+    assert tree(output) == before
+
+
 # (e) limits ----------------------------------------------------------------
 
 
