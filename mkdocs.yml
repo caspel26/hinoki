@@ -131,6 +131,7 @@ nav:
           - Parsers and renderers: codecs.md
           - OpenAPI document: openapi.md
           - Import an OpenAPI document: import-openapi.md
+          - Compare two servers: parity.md
       - Security and checks:
           - Authentication and access: authentication.md
           - Application sessions: sessions.md

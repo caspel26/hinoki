@@ -29,7 +29,7 @@ GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     ("Data", ("migrations", "db", "admin")),
-    ("Integrate", ("import", "mcp", "skills", "manage", "completion")),
+    ("Integrate", ("import", "parity", "mcp", "skills", "manage", "completion")),
 )
 INVALID_CHOICE = re.compile(r"invalid choice: '([^']*)'")
 FOOTER = "Run `hinoki COMMAND --help` for the options of one command."
