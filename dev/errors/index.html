@@ -501,8 +501,8 @@
           <h1 id="errors">Errors<a class="headerlink" href="#errors" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:26:41 UTC">December 1, 2026</span></span>
-            <span>7 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:38:01 UTC">December 1, 2026</span></span>
+            <span>10 min read</span>
           </p>
           
         </header>
@@ -592,6 +592,23 @@
 </code></pre></div>
 <p>Declare them on the action with <code>errors=(PaymentDeclined,)</code> for the contract (OpenAPI, MCP, <code>strict_errors</code>). Nothing else is needed.</p>
 <p>An error rolls back the action's <code>atomic=True</code> transaction. Raise it with <code>commit=True</code> (or set <code>commit = True</code> on the class) to commit the writes made so far and still answer the error; see <a href="../transactions/#keep-writes-and-still-answer-an-error">keep writes and still answer an error</a>.</p>
+<h3 id="define-an-error-in-one-call">Define an error in one call<a class="headerlink" href="#define-an-error-in-one-call" title="Permanent link">&para;</a></h3>
+<p><code>errors.define</code> builds the same kind of class in one line. It returns an ordinary <code>APIError</code> subclass, so it works in <code>raise</code>, in <code>errors=(...)</code> and in the OpenAPI document. The class is attributed to the module that calls <code>define</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/idp/errors.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span>
+
+<span class="n">IdpNotFound</span> <span class="o">=</span> <span class="n">errors</span><span class="o">.</span><span class="n">define</span><span class="p">(</span>
+    <span class="s2">"IdpNotFound"</span><span class="p">,</span>
+    <span class="n">code</span><span class="o">=</span><span class="s2">"011_001"</span><span class="p">,</span>
+    <span class="n">status</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span>
+    <span class="n">message</span><span class="o">=</span><span class="s2">"The identity provider was not found"</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="language-python highlight"><pre><span></span><code><span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/idp/</span><span class="si">{idp_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">errors</span><span class="o">=</span><span class="p">(</span><span class="n">IdpNotFound</span><span class="p">,))</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_idp</span><span class="p">(</span><span class="n">idp_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">IdpOut</span><span class="p">:</span>
+    <span class="k">raise</span> <span class="n">IdpNotFound</span><span class="p">()</span>
+</code></pre></div>
+<p><code>status</code> must be 400 to 599 and <code>code</code> must not be empty. <code>base=</code> picks another parent class and <code>commit=True</code> makes the error <a href="../transactions/#keep-writes-and-still-answer-an-error">keep the transaction's writes</a>.</p>
 <h2 id="exceptions-you-cannot-change">Exceptions you cannot change<a class="headerlink" href="#exceptions-you-cannot-change" title="Permanent link">&para;</a></h2>
 <p>A library or the database raises its own exception, which is not an HTTP error, and the client would receive <code>500 internal_error</code>. Answer it with a function on the app. The function receives the exception and returns the <code>APIError</code> to send; an instance can set its own <code>status</code>:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/main.py (continued)</span>
@@ -651,10 +668,73 @@
 <li><code>route</code>: registered route template (e.g. <code>"/items/{item_id}"</code>), or <code>None</code> before routing or when no route matched (unmatched <code>404</code> and <code>405</code>).</li>
 <li><code>query</code>: raw query string without a leading <code>?</code>. Because query strings may carry user-supplied values, Hinoki never emits <code>query</code> automatically in default error responses or logs.</li>
 <li><code>allowed_methods</code>: tuple of allowed HTTP methods on <code>405</code> responses (from the router's <code>Allow</code> header), or <code>()</code> otherwise.</li>
+<li><code>ErrorEvent.problems</code> carries the structured validation problems of a <code>422</code> (see below) and <code>()</code> for every other answer. A <code>413 payload_too_large</code> and a <code>415</code> also go through the formatter on ASGI and Kiso.</li>
 <li>On Kiso, when <code>error_formatter</code> is set, unmatched <code>404</code> and <code>405</code> answers are routed through the formatter just like Granian/ASGI so <code>method</code>, <code>path</code>, <code>route=None</code>, <code>query</code>, <code>allowed_methods</code> and <code>headers</code> match across both servers. Other early framework answers (<code>400</code>, <code>401</code>/<code>403</code> for <code>ClaimsJWTAuth</code>, <code>414</code>, <code>431</code>, <code>503</code>) are pre-rendered at startup through <code>error_formatter</code> with a placeholder <code>request_id</code>. Transport-level framing errors before an application context exists (malformed HTTP/1.1 request lines or headers) still close with a bare <code>400</code>.</li>
 <li>A formatter registered or configured during <code>on_startup</code> is rendered after startup and is active before the worker starts serving. A matched request that fails inside the pipeline carries its method, decoded path, route template and raw query to the formatter, including for a request execution timeout (<code>504</code>).</li>
 <li>Generated <code>crud(...)</code> write/validation errors fall back to the Python lane when <code>error_formatter</code> is set so every <code>400</code>/<code>403</code>/<code>422</code> uses your formatter; <code>2xx</code> native handlers stay on Kiso's native lane.</li>
 </ul>
+<h3 id="structured-validation-problems">Structured validation problems<a class="headerlink" href="#structured-validation-problems" title="Permanent link">&para;</a></h3>
+<p>For a <code>422</code>, <code>ErrorEvent.problems</code> holds the validation problems as <code>ErrorDetail</code> objects. The default body still carries only <code>path</code>, <code>code</code> and <code>message</code>; the extra fields are for a formatter and never hold the rejected input:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>expected</code></td>
+<td>the declared type of a <code>type</code> problem: <code>"int"</code>, <code>"float"</code>, <code>"bool"</code>, <code>"str"</code>, <code>"array"</code>, <code>"object"</code></td>
+</tr>
+<tr>
+<td><code>got</code></td>
+<td>the JSON kind received: <code>"string"</code>, <code>"number"</code>, <code>"bool"</code>, <code>"array"</code>, <code>"object"</code></td>
+</tr>
+<tr>
+<td><code>ctx</code></td>
+<td>the limit a bound broke: <code>{"ge": 1}</code>, <code>{"max_length": 50}</code></td>
+</tr>
+<tr>
+<td><code>loc</code></td>
+<td>where it was read: <code>("body", "payload", "count")</code>, set when a body or <code>Query[...]</code> schema parameter is bound</td>
+</tr>
+</tbody>
+</table>
+<p><code>errors.pydantic_entries(event.problems)</code> converts them to pydantic-style entries <code>{"type", "loc", "msg"[, "ctx"]}</code> for a client that expects that shape:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.errors</span><span class="w"> </span><span class="kn">import</span> <span class="n">ErrorEvent</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.http</span><span class="w"> </span><span class="kn">import</span> <span class="n">Response</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">format_error</span><span class="p">(</span><span class="n">event</span><span class="p">:</span> <span class="n">ErrorEvent</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Response</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">event</span><span class="o">.</span><span class="n">status</span> <span class="o">!=</span> <span class="mi">422</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="n">body</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"detail"</span><span class="p">:</span> <span class="n">errors</span><span class="o">.</span><span class="n">pydantic_entries</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">problems</span><span class="p">)}</span>
+    <span class="k">return</span> <span class="n">Response</span><span class="p">(</span><span class="mi">422</span><span class="p">,</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">body</span><span class="p">),</span> <span class="n">content_type</span><span class="o">=</span><span class="s2">"application/json"</span><span class="p">)</span>
+</code></pre></div>
+<p>A body <code>{"count": "x"}</code> for <code>count: int</code> becomes <code>{"type": "int_parsing", "loc": ["body", "payload", "count"], "msg": "Input should be a valid integer, unable to parse string as an integer"}</code>. The mapping covers <code>required</code>, type mismatches, <code>ge</code>/<code>le</code>/<code>gt</code>/<code>lt</code>, <code>min_length</code>/<code>max_length</code>, <code>one_of</code>, <code>pattern</code>, <code>extra_forbidden</code> and <code>datetime</code>. Anything else, and a union failure, becomes a generic <code>value_error</code> with Hinoki's own message. Messages are pydantic's English templates; the detailed text of the UUID parser is not reproduced, and a length bound on a mapping reads as a list's.</p>
+<h3 id="describe-the-error-body-in-openapi">Describe the error body in OpenAPI<a class="headerlink" href="#describe-the-error-body-in-openapi" title="Permanent link">&para;</a></h3>
+<p>The OpenAPI document describes Hinoki's default error bodies. When a formatter changes the shape, declare it with an <code>ErrorContract</code> so the document matches:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">errors</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.fields</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">ErrorBody</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">error_id</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">16</span><span class="p">)]</span>
+    <span class="n">error_description</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">500</span><span class="p">)]</span>
+
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">Hinoki</span><span class="p">(</span>
+    <span class="n">error_formatter</span><span class="o">=</span><span class="n">format_error</span><span class="p">,</span>
+    <span class="n">error_contract</span><span class="o">=</span><span class="n">errors</span><span class="o">.</span><span class="n">ErrorContract</span><span class="p">(</span><span class="n">body</span><span class="o">=</span><span class="n">ErrorBody</span><span class="p">,</span> <span class="n">code_field</span><span class="o">=</span><span class="s2">"error_id"</span><span class="p">),</span>
+<span class="p">)</span>
+</code></pre></div>
+<p><code>body</code> becomes the <code>Error</code> component, the codes an action declares in <code>errors=(...)</code> are listed as an <code>enum</code> under <code>code_field</code>, and <code>validation_body</code> (optional) replaces the <code>422</code> body. The contract changes only the document; the formatter produces the actual answers.</p>
 <h2 id="validation-and-binding-errors">Validation and binding errors<a class="headerlink" href="#validation-and-binding-errors" title="Permanent link">&para;</a></h2>
 <p>Input that does not match a path, query, header or body annotation fails before the handler runs. Schema validation is strict and reports field paths with <code>422</code>. Unsupported content types receive <code>415</code>; malformed supported content receives a parser error. A body larger than <code>execution.max_body_bytes</code>, or a multipart part larger than its parser's <code>max_part_bytes</code>, receives <code>413 payload_too_large</code>. Query strings over <code>execution.max_query_bytes</code> receive <code>414 uri_too_long</code>; combined headers over <code>execution.max_header_bytes</code> receive <code>431 headers_too_large</code>. A <code>Host</code> outside the <code>allowed_hosts</code> setting receives <code>400 disallowed_host</code>, and a CORS preflight from an origin outside <code>cors.origins</code> receives <code>403 cors_origin_denied</code> (<a href="../web-security/#debug-allowed-hosts-and-cors">hosts, CORS and HTTPS</a>). These are framework-level failures and do not need to be listed in the action's <code>errors=</code>.</p>
 <p>When <code>security.redirect_https</code> is enabled, a plain HTTP request receives <code>308</code> with an HTTPS <code>Location</code> before routing or body parsing. The redirect requires an explicit <code>allowed_hosts</code> list and preserves the request method and target. A target that is not a path, such as <code>OPTIONS *</code>, is not redirected. See <a href="../web-security/#browser-security-headers-and-https">browser security settings</a>.</p>
@@ -680,13 +760,17 @@
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#built-in-http-errors">Built-in HTTP errors</a></li><li><a href="#your-own-errors-need-no-registration">Your own errors need no registration</a></li><li><a href="#exceptions-you-cannot-change">Exceptions you cannot change</a></li><li><a href="#customize-the-error-response-shape">Customize the error response shape</a></li><li><a href="#validation-and-binding-errors">Validation and binding errors</a></li><li><a href="#check-the-contract">Check the contract</a></li></ul>
+            <ul><li><a href="#built-in-http-errors">Built-in HTTP errors</a></li><li><a href="#your-own-errors-need-no-registration">Your own errors need no registration</a>
+            <ul><li><a href="#define-an-error-in-one-call">Define an error in one call</a></li></ul>
+          </li><li><a href="#exceptions-you-cannot-change">Exceptions you cannot change</a></li><li><a href="#customize-the-error-response-shape">Customize the error response shape</a>
+            <ul><li><a href="#structured-validation-problems">Structured validation problems</a></li><li><a href="#describe-the-error-body-in-openapi">Describe the error body in OpenAPI</a></li></ul>
+          </li><li><a href="#validation-and-binding-errors">Validation and binding errors</a></li><li><a href="#check-the-contract">Check the contract</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:26:41 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:38:01 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/errors.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

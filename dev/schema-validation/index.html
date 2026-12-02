@@ -501,8 +501,8 @@
           <h1 id="validate-input">Validate input<a class="headerlink" href="#validate-input" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></span>
-            <span>6 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:38:01 UTC">December 1, 2026</span></span>
+            <span>7 min read</span>
           </p>
           
         </header>
@@ -665,6 +665,21 @@ when the ordinary <code>core.decode_json</code> and <code>Schema.validate</code>
 <span class="n">Ticket</span><span class="o">.</span><span class="n">validate_json</span><span class="p">(</span><span class="sa">b</span><span class="s1">'{"title": "Opera", "seats": 2}'</span><span class="p">)</span>  <span class="c1"># a Ticket</span>
 <span class="n">Ticket</span><span class="o">.</span><span class="n">validate_json</span><span class="p">(</span><span class="sa">b</span><span class="s1">'{"title": "Opera"}'</span><span class="p">)</span>  <span class="c1"># None: validate() reports it</span>
 </code></pre></div>
+<h3 id="what-a-problem-reports">What a problem reports<a class="headerlink" href="#what-a-problem-reports" title="Permanent link">&para;</a></h3>
+<p>A <code>ValidationError</code> lists <code>ErrorDetail(path, code, message)</code> entries. The native validator also fills <code>expected</code> and <code>got</code> for a <code>type</code> problem (<code>expected="int"</code>, <code>got="string"</code> for <code>"x"</code> in an <code>int</code> field) and <code>ctx</code> for a broken bound (<code>{"ge": 1}</code>, <code>{"max_length": 50}</code>), without ever copying the rejected value. These fields are not in the default <code>422</code> body; an <a href="../errors/#structured-validation-problems"><code>error_formatter</code></a> reads them from <code>ErrorEvent.problems</code>. A <code>null</code> for a non-nullable field is the separate code <code>null</code>, and a missing field is <code>required</code>.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">errors</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Counted</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">count</span><span class="p">:</span> <span class="nb">int</span>
+
+
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Counted</span><span class="o">.</span><span class="n">validate</span><span class="p">({</span><span class="s2">"count"</span><span class="p">:</span> <span class="s2">"x"</span><span class="p">})</span>
+<span class="k">except</span> <span class="n">errors</span><span class="o">.</span><span class="n">ValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+    <span class="p">(</span><span class="n">problem</span><span class="p">,)</span> <span class="o">=</span> <span class="n">exc</span><span class="o">.</span><span class="n">details</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">problem</span><span class="o">.</span><span class="n">code</span><span class="p">,</span> <span class="n">problem</span><span class="o">.</span><span class="n">expected</span><span class="p">,</span> <span class="n">problem</span><span class="o">.</span><span class="n">got</span><span class="p">)</span>  <span class="c1"># type int string</span>
+</code></pre></div>
 <h3 id="native-constructor-and-validate">Native constructor and <code>validate</code><a class="headerlink" href="#native-constructor-and-validate" title="Permanent link">&para;</a></h3>
 <p>For the same plain schemas, <code>Schema(...)</code>, <code>Schema.validate(data)</code>,
 <code>Schema.validate_text(data)</code>, <code>instance.replace(...)</code> and <code>instance.dump()</code> run
@@ -734,14 +749,14 @@ lone surrogate) is refused with <code>type</code>.</p>
           
           
             <ul><li><a href="#built-in-and-custom-validation">Built-in and custom validation</a></li><li><a href="#normalize-text">Normalize text</a></li><li><a href="#reshape-input-with-before_validate">Reshape input with @before_validate</a></li><li><a href="#which-lane-runs-what">Which lane runs what</a></li><li><a href="#one-pass-json-body">One-pass JSON body</a>
-            <ul><li><a href="#native-constructor-and-validate">Native constructor and validate</a></li><li><a href="#where-fields-live">Where fields live</a></li></ul>
+            <ul><li><a href="#what-a-problem-reports">What a problem reports</a></li><li><a href="#native-constructor-and-validate">Native constructor and validate</a></li><li><a href="#where-fields-live">Where fields live</a></li></ul>
           </li><li><a href="#text-that-cannot-be-stored">Text that cannot be stored</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:38:01 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/schema-validation.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

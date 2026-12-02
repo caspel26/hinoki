@@ -62,6 +62,30 @@ Declare them on the action with `errors=(PaymentDeclined,)` for the contract (Op
 
 An error rolls back the action's `atomic=True` transaction. Raise it with `commit=True` (or set `commit = True` on the class) to commit the writes made so far and still answer the error; see [keep writes and still answer an error](https://hinoki.caspel.dev/dev/transactions.md#keep-writes-and-still-answer-an-error).
 
+### Define an error in one call
+
+`errors.define` builds the same kind of class in one line. It returns an ordinary `APIError` subclass, so it works in `raise`, in `errors=(...)` and in the OpenAPI document. The class is attributed to the module that calls `define`:
+
+```python
+# notes/apps/idp/errors.py
+from hinoki import errors
+
+IdpNotFound = errors.define(
+    "IdpNotFound",
+    code="011_001",
+    status=404,
+    message="The identity provider was not found",
+)
+```
+
+```python
+@http.get("/idp/{idp_id}", errors=(IdpNotFound,))
+async def read_idp(idp_id: int) -> IdpOut:
+    raise IdpNotFound()
+```
+
+`status` must be 400 to 599 and `code` must not be empty. `base=` picks another parent class and `commit=True` makes the error [keep the transaction's writes](https://hinoki.caspel.dev/dev/transactions.md#keep-writes-and-still-answer-an-error).
+
 ## Exceptions you cannot change
 
 A library or the database raises its own exception, which is not an HTTP error, and the client would receive `500 internal_error`. Answer it with a function on the app. The function receives the exception and returns the `APIError` to send; an instance can set its own `status`:
@@ -129,9 +153,64 @@ app = Hinoki(error_formatter=format_error)
   * `route`: registered route template (e.g. `"/items/{item_id}"`), or `None` before routing or when no route matched (unmatched `404` and `405`).
   * `query`: raw query string without a leading `?`. Because query strings may carry user-supplied values, Hinoki never emits `query` automatically in default error responses or logs.
   * `allowed_methods`: tuple of allowed HTTP methods on `405` responses (from the router's `Allow` header), or `()` otherwise.
+* `ErrorEvent.problems` carries the structured validation problems of a `422` (see below) and `()` for every other answer. A `413 payload_too_large` and a `415` also go through the formatter on ASGI and Kiso.
 * On Kiso, when `error_formatter` is set, unmatched `404` and `405` answers are routed through the formatter just like Granian/ASGI so `method`, `path`, `route=None`, `query`, `allowed_methods` and `headers` match across both servers. Other early framework answers (`400`, `401`/`403` for `ClaimsJWTAuth`, `414`, `431`, `503`) are pre-rendered at startup through `error_formatter` with a placeholder `request_id`. Transport-level framing errors before an application context exists (malformed HTTP/1.1 request lines or headers) still close with a bare `400`.
 * A formatter registered or configured during `on_startup` is rendered after startup and is active before the worker starts serving. A matched request that fails inside the pipeline carries its method, decoded path, route template and raw query to the formatter, including for a request execution timeout (`504`).
 * Generated `crud(...)` write/validation errors fall back to the Python lane when `error_formatter` is set so every `400`/`403`/`422` uses your formatter; `2xx` native handlers stay on Kiso's native lane.
+
+### Structured validation problems
+
+For a `422`, `ErrorEvent.problems` holds the validation problems as `ErrorDetail` objects. The default body still carries only `path`, `code` and `message`; the extra fields are for a formatter and never hold the rejected input:
+
+| Field | Meaning |
+| --- | --- |
+| `expected` | the declared type of a `type` problem: `"int"`, `"float"`, `"bool"`, `"str"`, `"array"`, `"object"` |
+| `got` | the JSON kind received: `"string"`, `"number"`, `"bool"`, `"array"`, `"object"` |
+| `ctx` | the limit a bound broke: `{"ge": 1}`, `{"max_length": 50}` |
+| `loc` | where it was read: `("body", "payload", "count")`, set when a body or `Query[...]` schema parameter is bound |
+
+`errors.pydantic_entries(event.problems)` converts them to pydantic-style entries `{"type", "loc", "msg"[, "ctx"]}` for a client that expects that shape:
+
+```python
+import json
+
+from hinoki import errors
+from hinoki.errors import ErrorEvent
+from hinoki.http import Response
+
+
+def format_error(event: ErrorEvent) -> Response | None:
+    if event.status != 422:
+        return None
+    body = {"detail": errors.pydantic_entries(event.problems)}
+    return Response(422, json.dumps(body), content_type="application/json")
+```
+
+A body `{"count": "x"}` for `count: int` becomes `{"type": "int_parsing", "loc": ["body", "payload", "count"], "msg": "Input should be a valid integer, unable to parse string as an integer"}`. The mapping covers `required`, type mismatches, `ge`/`le`/`gt`/`lt`, `min_length`/`max_length`, `one_of`, `pattern`, `extra_forbidden` and `datetime`. Anything else, and a union failure, becomes a generic `value_error` with Hinoki's own message. Messages are pydantic's English templates; the detailed text of the UUID parser is not reproduced, and a length bound on a mapping reads as a list's.
+
+### Describe the error body in OpenAPI
+
+The OpenAPI document describes Hinoki's default error bodies. When a formatter changes the shape, declare it with an `ErrorContract` so the document matches:
+
+```python
+from typing import Annotated
+
+from hinoki import Hinoki, Schema, errors
+from hinoki.fields import Field
+
+
+class ErrorBody(Schema):
+    error_id: Annotated[str, Field(max_length=16)]
+    error_description: Annotated[str, Field(max_length=500)]
+
+
+app = Hinoki(
+    error_formatter=format_error,
+    error_contract=errors.ErrorContract(body=ErrorBody, code_field="error_id"),
+)
+```
+
+`body` becomes the `Error` component, the codes an action declares in `errors=(...)` are listed as an `enum` under `code_field`, and `validation_body` (optional) replaces the `422` body. The contract changes only the document; the formatter produces the actual answers.
 
 ## Validation and binding errors
 
