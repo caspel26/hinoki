@@ -523,6 +523,17 @@ def test_django_cookie_quotes_values_like_python_morsel() -> None:
     )
 
 
+async def test_error_formatter_uses_configured_cookie_format() -> None:
+    app = build_app(CookieFormat.DJANGO)
+    app.errors.set_formatter(
+        lambda event: Response(event.status).set_cookie("sid", "a=b")
+    )
+    async with ASGIClient(app) as client:
+        reply = await client.get("/missing")
+    assert reply.status == 400
+    assert reply.headers["set-cookie"].startswith('sid="a=b";')
+
+
 @pytest.mark.parametrize(
     ("name", "flags"),
     [
