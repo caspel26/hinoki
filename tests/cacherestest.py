@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 
 import pytest
 
@@ -180,3 +181,17 @@ async def test_redis_aclose_refuses_subsequent_commands() -> None:
     await cache.aclose()
     with pytest.raises(CacheUnavailable):
         await cache.aget_bytes("k")
+
+
+@pytest.mark.parametrize(
+    "timeout", [-1.0, 0.0, float("nan"), float("inf"), 1e19, 1e100]
+)
+def test_native_redis_client_rejects_invalid_timeouts(timeout: float) -> None:
+    with pytest.raises(ValueError, match="timeout"):
+        core.RedisClient("redis://127.0.0.1:6379", timeout=timeout)
+
+
+@pytest.mark.parametrize("pool_size", [-1, 0, sys.maxsize])
+def test_native_redis_client_rejects_invalid_pool_sizes(pool_size: int) -> None:
+    with pytest.raises(ValueError, match="pool_size"):
+        core.RedisClient("redis://127.0.0.1:6379", pool_size=pool_size)
