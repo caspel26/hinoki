@@ -14,6 +14,7 @@ import dataclasses
 import inspect
 import re
 import types
+from collections.abc import Callable
 from importlib import import_module
 from pathlib import Path
 from typing import Any, Union, get_args, get_origin, get_type_hints
@@ -395,17 +396,77 @@ def plan(
     if not operations or not write:
         return Plan(tuple(operations), new)
     migration_name = name or automatic_migration_name(operations)
+    return Plan(
+        tuple(operations),
+        new,
+        _write_migration(
+            directory, migration_name, new, lambda title: render(title, operations)
+        ),
+    )
+
+
+def _write_migration(
+    directory: Path,
+    name: str,
+    state: State,
+    text: Callable[[str], str],
+) -> Path:
+    """Write the next numbered ``.sql`` file and its ``.state.json``."""
     files = migration_files(directory)
     number = int(FILE.fullmatch(files[-1].name).group(1)) + 1 if files else 1  # type: ignore[union-attr]
-    title = f"{number:04d}-{migration_name}"
+    title = f"{number:04d}-{name}"
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{title}.sql"
-    path.write_text(render(title, operations), encoding="utf-8")
-    state_document = {"format_version": STATE_FORMAT_VERSION, **new}
+    path.write_text(text(title), encoding="utf-8")
+    document = {"format_version": STATE_FORMAT_VERSION, **state}
     path.with_suffix(".state.json").write_text(
-        jsontext.dumps(state_document, indent=2) + "\n", encoding="utf-8"
+        jsontext.dumps(document, indent=2) + "\n", encoding="utf-8"
     )
-    return Plan(tuple(operations), new, path)
+    return path
+
+
+def render_adopted(title: str, tables: list[str]) -> str:
+    """A baseline that runs no SQL: the tables it names already exist."""
+    return "\n".join(
+        [
+            f"-- hinoki migration {title}",
+            "-- adopted = true",
+            "-- These tables already exist. This baseline records their state and",
+            "-- runs no SQL, so `plan` stops proposing to create them.",
+            *(f"-- table: {name}" for name in tables),
+            "",
+        ]
+    )
+
+
+def adopt(
+    models: list[type[Model]],
+    directory: Path,
+    name: str = "adopted",
+    *,
+    write: bool = True,
+    dialect: str = "postgres",
+    reference_models: list[type[Model]] | None = None,
+) -> Plan:
+    """Record the models' tables as already created: a first migration with the
+    full state and no SQL. Refuses an app that has migrations."""
+    if not NAME.fullmatch(name):
+        raise MigrationError("migration names use lowercase letters, digits and -")
+    if migration_files(directory):
+        raise MigrationError(
+            "this app already has migrations; adopt only records the baseline "
+            "of an app that has none"
+        )
+    new = state_of(models, dialect, reference_models=reference_models)
+    if not new["tables"]:
+        raise MigrationError("the app has no tables to adopt")
+    if not write:
+        return Plan((), new)
+    tables = sorted(new["tables"])
+    path = _write_migration(
+        directory, name, new, lambda title: render_adopted(title, tables)
+    )
+    return Plan((), new, path)
 
 
 def automatic_migration_name(operations: list[Operation]) -> str:

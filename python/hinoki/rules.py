@@ -14,6 +14,7 @@ import dataclasses
 import fnmatch
 import inspect
 import os
+import sys
 import typing
 from collections.abc import Callable, Iterable, Iterator
 from enum import StrEnum
@@ -28,6 +29,7 @@ from hinoki.schema import Schema
 
 if TYPE_CHECKING:
     from hinoki.app import Hinoki
+    from hinoki.orm.introspect import Live
 
 SCHEMA_VERSION = 2  # 2: status "warning" and summary.warning
 
@@ -88,6 +90,8 @@ class Project:
 
     app: Hinoki
     packages: tuple[str, ...] = ()
+    # The live schema ``hinoki check --live`` read; ``None`` when none was.
+    live: Live | None = None
 
 
 def qualified(route: Route) -> str:
@@ -658,6 +662,29 @@ def declared_models(match: str) -> list[Any]:
     return sorted(found, key=lambda item: (item.__module__, item.__qualname__))
 
 
+def current_models(models: list[Any]) -> list[Any]:
+    """Drop a class its module no longer holds (a reloaded module leaves the
+    old classes registered, claiming the same tables)."""
+    tables = [model.__table__ for model in models]
+    return [
+        model
+        for model in models
+        if tables.count(model.__table__) == 1
+        or getattr(sys.modules.get(model.__module__), model.__name__, None) is model
+    ]
+
+
+def project_models(project: Project, match: str = "*") -> list[Any]:
+    """The models of the project's packages (any, when it names none) whose
+    module matches ``match``."""
+    return [
+        model
+        for model in current_models(declared_models(match))
+        if not project.packages
+        or any(within(model.__module__, package) for package in project.packages)
+    ]
+
+
 def unverifiable_models(rule: Rule, match: str) -> Diagnostic:
     return rule.diagnostic(
         f"match={match!r} names no model, so nothing was checked",
@@ -746,6 +773,44 @@ class RequireForeignKeyIndex(Rule):
                     )
                     column_fix = self.fix.replace("<column>", relation.column)
                     yield dataclasses.replace(found, fix=column_fix)
+
+
+class MatchLiveSchema(Rule):
+    id = "HNK-DB-003"
+    phase = Phase.STATIC  # needs the database `check --live` reads, never startup
+    fix = "change the model or migrate the database so both agree"
+    explanation = (
+        "The models say how the tables look; a live database that differs makes "
+        "queries fail at run time instead of at review."
+    )
+
+    def __init__(self, match: str = "*") -> None:
+        self.match = match
+
+    def summary(self) -> str:
+        return f"Models.match_live_schema(match={self.match!r})"
+
+    def check(self, project: Project) -> Iterator[Diagnostic]:
+        from hinoki.orm.drift import differences  # noqa: PLC0415 - only for this rule
+
+        models = project_models(project, self.match)
+        if not models:
+            yield unverifiable_models(self, self.match)
+        elif project.live is None:
+            yield self.diagnostic(
+                "not checked: no live database was read (run hinoki check --live)",
+                self.id,
+                Status.UNVERIFIABLE,
+                "",
+            )
+        else:
+            for found in differences(models, project.live):
+                subject = f"{found.model.__module__}.{found.model.__qualname__}"
+                yield self.diagnostic(
+                    found.message,
+                    where(found.model),
+                    subject=f"{subject}.{found.name}" if found.name else subject,
+                )
 
 
 class EmailTemplatesMatch(Rule):
@@ -872,3 +937,4 @@ class Models:
 
     require_explicit_table: ClassVar[Callable[..., Rule]] = RequireExplicitTable
     require_foreign_key_index: ClassVar[Callable[..., Rule]] = RequireForeignKeyIndex
+    match_live_schema: ClassVar[Callable[..., Rule]] = MatchLiveSchema

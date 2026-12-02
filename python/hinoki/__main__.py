@@ -9,6 +9,7 @@ from typing import cast
 from hinoki import mailcli, serve
 from hinoki.cli import (
     admin,
+    adopt,
     completion,
     db,
     doctor,
@@ -134,6 +135,10 @@ def parser() -> argparse.ArgumentParser:
             help="project app and its prerequisites (default: all apps in order)",
         )
         sub.add_argument("--app", help="project app (same as the argument)")
+    adopt.add_arguments(
+        actions,
+        f"connection URL; prefer {URL_VARIABLE} or the app's database setting",
+    )
     show = actions.add_parser("sql", help="print one migration's SQL")
     show.add_argument("name")
     show.add_argument(
@@ -340,14 +345,18 @@ def plan_check_option_error(args: argparse.Namespace) -> str | None:
 
 def run_migration_action(args: argparse.Namespace) -> int:
     """Execute one validated migration subcommand."""
-    if args.action == "plan":
-        return run_timed("planning", "planned", lambda: run_plan(args))
     if args.action == "sql":
         run_sql(args)
         return 0
-    if args.action == "apply":
-        return run_timed("applying", "applied", lambda: run_database_action(args))
-    return run_database_action(args)
+    timed = {
+        "plan": ("planning", "planned", run_plan),
+        "adopt": ("adopting", "adopted", adopt.run_adopt),
+        "apply": ("applying", "applied", run_database_action),
+    }.get(args.action)
+    if timed is None:
+        return run_database_action(args)
+    present, past, run = timed
+    return run_timed(present, past, lambda: run(args))
 
 
 def run_database_action(args: argparse.Namespace) -> int:
@@ -382,6 +391,11 @@ def migration_fix(action: str) -> str:
     """The next step after a migration error; ``plan`` cannot point at itself."""
     if action == "plan":
         return "correct the model or migration state named above, then plan again"
+    if action == "adopt":
+        return (
+            "correct what is named above (`hinoki check --live` lists the "
+            "differences between the models and the database), then adopt again"
+        )
     return "correct the model or migration state; inspect with `hinoki migrations plan`"
 
 
