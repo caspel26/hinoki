@@ -509,8 +509,8 @@
           <h1 id="parsers-and-renderers">Parsers and renderers<a class="headerlink" href="#parsers-and-renderers" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></span>
-            <span>8 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 14:14:27 UTC">December 2, 2026</span></span>
+            <span>10 min read</span>
           </p>
           
         </header>
@@ -573,7 +573,7 @@
 <tr>
 <td><code>JSONRenderer</code></td>
 <td>Encodes <code>dict</code>, <code>list</code>, <code>Schema</code>, UUID, datetime and <code>dump()</code> objects</td>
-<td><code>prepare(value, request)</code> and <code>default</code> callbacks run in Python; <code>indent</code>, <code>sort_keys</code>, <code>media_type</code></td>
+<td><code>prepare(value, request)</code> and <code>default</code> callbacks run in Python; <code>indent</code>, <code>sort_keys</code>, <code>media_type</code>, and the <a href="#match-another-stacks-json-bytes">byte-form options</a></td>
 </tr>
 <tr>
 <td><code>HTMLRenderer</code>, <code>TextRenderer</code></td>
@@ -678,6 +678,30 @@
 <span class="n">JSONRenderer</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="nb">str</span><span class="p">)</span>  <span class="c1"># values outside a Schema the hook sees first</span>
 </code></pre></div>
 <p><code>default</code> is a Python callback for a value the encoder does not know and must return something that is JSON (returning the same object is an error). It does not override what the encoder always handles (UUID, datetime, <code>Schema</code>, anything with <code>dump()</code>). Without <code>default</code>, <code>date</code>, <code>time</code>, <code>timedelta</code>, <code>Decimal</code>, <code>bytes</code>, sets, IP addresses, paths, <code>Secret</code> and enum members are written in their wire form anywhere, including at the top level; with <code>default</code>, such a value outside a <code>Schema</code> instance is passed to the hook first, and inside a <code>Schema</code> the wire form always applies. A <code>Secret</code> is the exception: it is always written as <code>"**********"</code> and never passed to <code>default</code>. With <code>sort_keys=True</code> object keys are ordered by their encoded text (quotes and escapes included), which is deterministic but not always <code>json.dumps</code> order for unusual keys, and integer keys sort as text. The public renderer accepts <code>indent</code> from 0 to 16, or <code>None</code> for compact output.</p>
+<h2 id="match-another-stacks-json-bytes">Match another stack's JSON bytes<a class="headerlink" href="#match-another-stacks-json-bytes" title="Permanent link">&para;</a></h2>
+<p>Every answer is compact JSON with microsecond datetimes ending <code>+00:00</code>, sent as <code>application/json</code>. Clients that compare bytes with what a Django or django-ninja backend wrote need other forms. The <code>wire</code> settings change them for every route that names no <code>renderers</code> of its own, and for error bodies; each one defaults to today's bytes:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.settings</span><span class="w"> </span><span class="kn">import</span> <span class="n">AppSettings</span><span class="p">,</span> <span class="n">ResponseSettings</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Settings</span><span class="p">(</span><span class="n">AppSettings</span><span class="p">):</span>
+    <span class="n">response</span><span class="p">:</span> <span class="n">ResponseSettings</span> <span class="o">=</span> <span class="n">ResponseSettings</span><span class="p">(</span>
+        <span class="n">datetime_utc</span><span class="o">=</span><span class="s2">"Z"</span><span class="p">,</span>  <span class="c1"># "+00:00" (default): a zero offset is written Z</span>
+        <span class="n">datetime_precision</span><span class="o">=</span><span class="s2">"ms"</span><span class="p">,</span>  <span class="c1"># "us" (default): a fraction is cut to 3 digits</span>
+        <span class="n">json_separators</span><span class="o">=</span><span class="s2">"spaced"</span><span class="p">,</span>  <span class="c1"># "compact" (default): ", " and ": " as json.dumps</span>
+        <span class="n">ensure_ascii</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>  <span class="c1"># False (default): non-ASCII text becomes \uXXXX</span>
+        <span class="n">json_charset</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>  <span class="c1"># False (default): application/json; charset=utf-8</span>
+    <span class="p">)</span>
+</code></pre></div>
+<p>With these settings <code>{"at": datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC), "name": "café"}</code> is written <code>{"at": "2026-01-02T03:04:05.678Z", "name": "caf\u00e9"}</code> with <code>Content-Type: application/json; charset=utf-8</code>. They are <code>RESPONSE__DATETIME_UTC</code>, <code>RESPONSE__DATETIME_PRECISION</code>, <code>RESPONSE__JSON_SEPARATORS</code>, <code>RESPONSE__ENSURE_ASCII</code> and <code>RESPONSE__JSON_CHARSET</code> in the environment; an unknown value is refused when the settings load.</p>
+<ul>
+<li><code>datetime_utc="Z"</code> changes only an offset of zero; other offsets keep their text (<code>+02:00</code>) and naive datetimes have none. <code>datetime_precision="ms"</code> truncates, it does not round, and writes three digits whenever the value has a fraction (<code>.000123</code> becomes <code>.000</code>), as Django's <code>DjangoJSONEncoder</code> does; it applies to datetimes and to <code>time</code> values. A datetime without a fraction is unchanged.</li>
+<li><code>json_separators="spaced"</code> writes <code>,</code> between items and <code>:</code> after keys. With <code>indent</code> the items stay on their own lines, as in <code>json.dumps</code>.</li>
+<li><code>ensure_ascii=True</code> escapes every non-ASCII character, as <code>json.dumps</code> does by default.</li>
+<li><code>json_charset=True</code> changes only the <code>Content-Type</code> header of JSON answers. Content negotiation, the OpenAPI document and <code>204</code> answers (which have no content type) are unchanged.</li>
+<li>The same options are keywords of <code>JSONRenderer</code> (<code>JSONRenderer(datetime_utc="Z", json_charset=True)</code>), for one route or for <code>Hinoki(renderers=[...])</code>; a route or an application that lists its own renderers keeps them as given. <code>core.encode_json(value, wire=core.JsonWire(spaced=True, utc_z=True, millis=True))</code> writes the same forms for a value outside a route.</li>
+<li>A schema class that overrides <code>dump()</code> writes the text its own <code>dump()</code> returns, so a datetime inside it keeps the default form. Server-sent events, <code>/openapi.json</code>, the <code>startup_url</code> probe, the MCP endpoint and the key order of every object are unchanged.</li>
+</ul>
+<p>A route that uses these options leaves the native generated-CRUD lane and the row-wire encoder, which write the default form only: <code>hinoki routes --lanes</code> shows the reason <code>response_options</code>. The answer is the same; the Python lane writes it. Leaving the settings at their defaults changes nothing, byte for byte and lane for lane.</p>
 <h2 id="inherit-and-override">Inherit and override<a class="headerlink" href="#inherit-and-override" title="Permanent link">&para;</a></h2>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/codecs.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.parsers</span><span class="w"> </span><span class="kn">import</span> <span class="n">JSONParser</span>
@@ -715,13 +739,13 @@
           
             <ul><li><a href="#upload-files">Upload files</a></li><li><a href="#choose-them">Choose them</a></li><li><a href="#answer-xml">Answer XML</a>
             <ul><li><a href="#what-a-round-trip-keeps">What a round trip keeps</a></li></ul>
-          </li><li><a href="#configure-the-rust-json-encoder">Configure the Rust JSON encoder</a></li><li><a href="#inherit-and-override">Inherit and override</a></li></ul>
+          </li><li><a href="#configure-the-rust-json-encoder">Configure the Rust JSON encoder</a></li><li><a href="#match-another-stacks-json-bytes">Match another stack's JSON bytes</a></li><li><a href="#inherit-and-override">Inherit and override</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 14:14:27 UTC">December 2, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/codecs.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

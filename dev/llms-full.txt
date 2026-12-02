@@ -6595,7 +6595,7 @@ app = Hinoki(error_formatter=format_error)
 * `ErrorEvent.problems` carries the structured validation problems of a `422` (see below) and `()` for every other answer. A `413 payload_too_large` and a `415` also go through the formatter on ASGI and Kiso.
 * On Kiso, when `error_formatter` is set, unmatched `404` and `405` answers are routed through the formatter just like Granian/ASGI so `method`, `path`, `route=None`, `query`, `allowed_methods` and `headers` match across both servers. Other early framework answers (`400`, `401`/`403` for `ClaimsJWTAuth`, `414`, `431`, `503`) are pre-rendered at startup through `error_formatter` with a placeholder `request_id`. Transport-level framing errors before an application context exists (malformed HTTP/1.1 request lines or headers) still close with a bare `400`.
 * A formatter registered or configured during `on_startup` is rendered after startup and is active before the worker starts serving. A matched request that fails inside the pipeline carries its method, decoded path, route template and raw query to the formatter, including for a request execution timeout (`504`).
-* Generated `crud(...)` write/validation errors fall back to the Python lane when `error_formatter` is set so every `400`/`403`/`422` uses your formatter; `2xx` native handlers stay on Kiso's native lane.
+* Generated `crud(...)` write/validation errors fall back to the Python lane when `error_formatter` is set so every `400`/`403`/`422` uses your formatter; `2xx` native handlers stay on Kiso's native lane. Non-default [JSON wire settings](https://hinoki.caspel.dev/dev/codecs.md#match-another-stacks-json-bytes) write the default error body in their form and keep generated CRUD on the Python lane for the same reason.
 
 ### Structured validation problems
 
@@ -8402,7 +8402,7 @@ A **parser** turns a request body into Python data; a **renderer** turns a handl
 | `MultiPartParser` | `multipart/form-data` parsing and byte/part limits | Builds `UploadedFile` and form objects; `max_parts`, `max_part_bytes` (each part, including text fields) |
 | `TextParser` | — | Decodes UTF-8 in Python; `media_type` |
 | `BytesParser` | — | Hands `request.data` the raw `bytes` of an `application/octet-stream` body |
-| `JSONRenderer` | Encodes `dict`, `list`, `Schema`, UUID, datetime and `dump()` objects | `prepare(value, request)` and `default` callbacks run in Python; `indent`, `sort_keys`, `media_type` |
+| `JSONRenderer` | Encodes `dict`, `list`, `Schema`, UUID, datetime and `dump()` objects | `prepare(value, request)` and `default` callbacks run in Python; `indent`, `sort_keys`, `media_type`, and the [byte-form options](https://hinoki.caspel.dev/dev/codecs.md#match-another-stacks-json-bytes) |
 | `HTMLRenderer`, `TextRenderer` | — | Type-check and UTF-8 encode strings in Python; `media_type` |
 | `XMLRenderer` | Encodes what `JSONRenderer` encodes (`dict`, `list`, `Schema`, UUID, datetime, `dump()` objects) as UTF-8 XML, with the GIL held; ASCII element names, U+FFFD for characters XML 1.0 forbids, depth limit 200 | `root`, `item` |
 
@@ -8491,6 +8491,35 @@ JSONRenderer(default=str)  # values outside a Schema the hook sees first
 ```
 
 `default` is a Python callback for a value the encoder does not know and must return something that is JSON (returning the same object is an error). It does not override what the encoder always handles (UUID, datetime, `Schema`, anything with `dump()`). Without `default`, `date`, `time`, `timedelta`, `Decimal`, `bytes`, sets, IP addresses, paths, `Secret` and enum members are written in their wire form anywhere, including at the top level; with `default`, such a value outside a `Schema` instance is passed to the hook first, and inside a `Schema` the wire form always applies. A `Secret` is the exception: it is always written as `"**********"` and never passed to `default`. With `sort_keys=True` object keys are ordered by their encoded text (quotes and escapes included), which is deterministic but not always `json.dumps` order for unusual keys, and integer keys sort as text. The public renderer accepts `indent` from 0 to 16, or `None` for compact output.
+
+## Match another stack's JSON bytes
+
+Every answer is compact JSON with microsecond datetimes ending `+00:00`, sent as `application/json`. Clients that compare bytes with what a Django or django-ninja backend wrote need other forms. The `wire` settings change them for every route that names no `renderers` of its own, and for error bodies; each one defaults to today's bytes:
+
+```python
+from hinoki.settings import AppSettings, ResponseSettings
+
+
+class Settings(AppSettings):
+    response: ResponseSettings = ResponseSettings(
+        datetime_utc="Z",  # "+00:00" (default): a zero offset is written Z
+        datetime_precision="ms",  # "us" (default): a fraction is cut to 3 digits
+        json_separators="spaced",  # "compact" (default): ", " and ": " as json.dumps
+        ensure_ascii=True,  # False (default): non-ASCII text becomes \uXXXX
+        json_charset=True,  # False (default): application/json; charset=utf-8
+    )
+```
+
+With these settings `{"at": datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC), "name": "café"}` is written `{"at": "2026-01-02T03:04:05.678Z", "name": "caf\u00e9"}` with `Content-Type: application/json; charset=utf-8`. They are `RESPONSE__DATETIME_UTC`, `RESPONSE__DATETIME_PRECISION`, `RESPONSE__JSON_SEPARATORS`, `RESPONSE__ENSURE_ASCII` and `RESPONSE__JSON_CHARSET` in the environment; an unknown value is refused when the settings load.
+
+* `datetime_utc="Z"` changes only an offset of zero; other offsets keep their text (`+02:00`) and naive datetimes have none. `datetime_precision="ms"` truncates, it does not round, and writes three digits whenever the value has a fraction (`.000123` becomes `.000`), as Django's `DjangoJSONEncoder` does; it applies to datetimes and to `time` values. A datetime without a fraction is unchanged.
+* `json_separators="spaced"` writes `, ` between items and `: ` after keys. With `indent` the items stay on their own lines, as in `json.dumps`.
+* `ensure_ascii=True` escapes every non-ASCII character, as `json.dumps` does by default.
+* `json_charset=True` changes only the `Content-Type` header of JSON answers. Content negotiation, the OpenAPI document and `204` answers (which have no content type) are unchanged.
+* The same options are keywords of `JSONRenderer` (`JSONRenderer(datetime_utc="Z", json_charset=True)`), for one route or for `Hinoki(renderers=[...])`; a route or an application that lists its own renderers keeps them as given. `core.encode_json(value, wire=core.JsonWire(spaced=True, utc_z=True, millis=True))` writes the same forms for a value outside a route.
+* A schema class that overrides `dump()` writes the text its own `dump()` returns, so a datetime inside it keeps the default form. Server-sent events, `/openapi.json`, the `startup_url` probe, the MCP endpoint and the key order of every object are unchanged.
+
+A route that uses these options leaves the native generated-CRUD lane and the row-wire encoder, which write the default form only: `hinoki routes --lanes` shows the reason `response_options`. The answer is the same; the Python lane writes it. Leaving the settings at their defaults changes nothing, byte for byte and lane for lane.
 
 ## Inherit and override
 
@@ -9293,14 +9322,14 @@ The older function `http.set_cookie(...)`, which returns a header tuple for `Res
 By default the attributes come in Hinoki's order (`Path`, `Domain`, `Expires`, `SameSite`, `Max-Age`, `HttpOnly`, `Secure`) and an empty value is written `name=`. Set `wire.cookie_format` to `"django"` to write the form Python's `http.cookies` and Django write, for clients that compare the header text:
 
 ```python
-from hinoki.settings import AppSettings, CookieFormat, WireSettings
+from hinoki.settings import AppSettings, CookieFormat, ResponseSettings
 
 
 class Settings(AppSettings):
-    wire: WireSettings = WireSettings(cookie_format=CookieFormat.DJANGO)
+    response: ResponseSettings = ResponseSettings(cookie_format=CookieFormat.DJANGO)
 ```
 
-(or `APP_WIRE__COOKIE_FORMAT=django` in the environment, with the prefix your settings class declares.) In this form the attributes are sorted by name (`Domain`, `expires`, `HttpOnly`, `Max-Age`, `Path`, `SameSite`, `Secure`), an empty value is written `""`, and a `max_age` without `expires` also writes `expires` computed from the clock when the response is sent. A deletion reads `bff_token=""; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/`. The setting applies to every cookie set with these methods, on Kiso and on ASGI servers alike; it does not change cookies written by sessions or the admin.
+(or `APP_RESPONSE__COOKIE_FORMAT=django` in the environment, with the prefix your settings class declares.) In this form the attributes are sorted by name (`Domain`, `expires`, `HttpOnly`, `Max-Age`, `Path`, `SameSite`, `Secure`), an empty value is written `""`, and a `max_age` without `expires` also writes `expires` computed from the clock when the response is sent. A deletion reads `bff_token=""; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/`. The setting applies to every cookie set with these methods, on Kiso and on ASGI servers alike; it does not change cookies written by sessions or the admin. The other `wire` settings change the bytes of JSON answers ([JSON bytes](https://hinoki.caspel.dev/dev/codecs.md#match-another-stacks-json-bytes)).
 
 ## Read the request's cookies
 
@@ -10912,7 +10941,7 @@ types live in the `hinoki.settings` namespace (`settings.AppSettings`,
 is not shadowed.
 
 `settings.AppSettings` brings the built-in groups: `execution`, `lifecycle`,
-`logging`, `docs`, `server`, `pagination`, `cors`, `compression`, `metrics`, `security`, `wire`, `events` and `admin`, plus
+`logging`, `docs`, `server`, `pagination`, `cors`, `compression`, `metrics`, `security`, `response`, `events` and `admin`, plus
 `timezone`, `debug` and `allowed_hosts` (see [Hosts, CORS and HTTPS](https://hinoki.caspel.dev/dev/web-security.md)).
 `docs.openapi_url`, `docs.docs_url`, `docs.redoc_url` and `docs.llms_url` default to `None`; the
 generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` arguments, which win over settings; the other two stay off. `llms_url` must start with `/`.
@@ -10993,7 +11022,12 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `admin` | `idle_minutes` | `120` | `1` to `session_hours * 60`; ... or this long after its last request |
 | `admin` | `min_password_length` | `12` | `8` to `128`; the shortest password the admin's own users may have |
 | `admin` | `theme` | unset | A built-in admin theme name (`studio`, `console`, `paper`, `bento`) used by an `Admin` without its own `theme=`; an unknown name is refused when the settings load |
-| `wire` | `cookie_format` | `standard` | `settings.CookieFormat.STANDARD` or `.DJANGO`: the `Set-Cookie` form `Response.set_cookie` and `delete_cookie` write ([cookies](https://hinoki.caspel.dev/dev/cookies.md#header-form)) |
+| `response` | `cookie_format` | `standard` | `settings.CookieFormat.STANDARD` or `.DJANGO`: the `Set-Cookie` form `Response.set_cookie` and `delete_cookie` write ([cookies](https://hinoki.caspel.dev/dev/cookies.md#header-form)) |
+| `response` | `datetime_utc` | `+00:00` | `+00:00` or `Z`: how JSON writes a datetime whose offset is zero ([JSON bytes](https://hinoki.caspel.dev/dev/codecs.md#match-another-stacks-json-bytes)) |
+| `response` | `datetime_precision` | `us` | `us` or `ms`: keep a datetime's or time's fraction of a second, or cut it to three digits |
+| `response` | `json_separators` | `compact` | `compact` (`,` and `:`) or `spaced` (`, ` and `: `, as `json.dumps`) |
+| `response` | `ensure_ascii` | `false` | Write non-ASCII text in JSON as `\uXXXX` escapes |
+| `response` | `json_charset` | `false` | Send JSON answers as `application/json; charset=utf-8` |
 | `security` | `redirect_https` | `false` | Send known HTTP requests to HTTPS with `308`; requires explicit `allowed_hosts` |
 | `security` | `hsts_seconds` | `0` | `0` to `63072000`; emit HSTS only when the effective scheme is HTTPS |
 | `security` | `hsts_include_subdomains` | `false` | Add `includeSubDomains`; requires nonzero `hsts_seconds` |
@@ -13227,7 +13261,7 @@ app.include(*mcp)  # POST /mcp
 `access` is required. An intentionally public endpoint says so twice: `access=None, public=True`.
 
 * Prefer bearer credentials for a remote client; cookie authentication with write tools needs particular care.
-* The endpoint accepts JSON `POST` requests. Set `allowed_origins` to the exact browser origins when browser clients are expected; other cross-site browser requests are refused.
+* The endpoint accepts JSON `POST` requests. Its JSON-RPC envelopes use the application’s default `wire` JSON settings; notifications receive an empty 202 response. Set `allowed_origins` to the exact browser origins when browser clients are expected; other cross-site browser requests are refused.
 * The HTTP response uses the MCP endpoint's own CORS and rate-limit policy. For example, a catalog tool whose HTTP route allows every origin does not add a CORS header to a call made through an MCP endpoint with CORS disabled.
 * Tool output is capped at 100,000 bytes (longer text is cut and marked `truncated`); a request message over 1,000,000 bytes answers `413`.
 

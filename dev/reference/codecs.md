@@ -22,7 +22,7 @@
 
 - `hinoki.renderers.Renderer()`: Base class of response renderers. [reference](https://hinoki.caspel.dev/dev/reference/codecs/#hinoki.renderers.Renderer)
 
-- `hinoki.renderers.JSONRenderer(indent: 'int | None' = None, sort_keys: 'bool' = False, default: 'Callable[[Any], Any] | None' = None) -> 'None'`: JSON, written by the Rust encoder. [reference](https://hinoki.caspel.dev/dev/reference/codecs/#hinoki.renderers.JSONRenderer)
+- `hinoki.renderers.JSONRenderer(...)`: JSON, written by the Rust encoder. [reference](https://hinoki.caspel.dev/dev/reference/codecs/#hinoki.renderers.JSONRenderer)
 
 - `hinoki.renderers.HTMLRenderer()`: A handler that returns ``str`` answers HTML (UTF-8). [reference](https://hinoki.caspel.dev/dev/reference/codecs/#hinoki.renderers.HTMLRenderer)
 

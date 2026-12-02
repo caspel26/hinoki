@@ -509,7 +509,7 @@
           <h1 id="errors">Errors<a class="headerlink" href="#errors" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:38:01 UTC">December 1, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 22:40:34 UTC">December 1, 2026</span></span>
             <span>10 min read</span>
           </p>
           
@@ -679,7 +679,7 @@
 <li><code>ErrorEvent.problems</code> carries the structured validation problems of a <code>422</code> (see below) and <code>()</code> for every other answer. A <code>413 payload_too_large</code> and a <code>415</code> also go through the formatter on ASGI and Kiso.</li>
 <li>On Kiso, when <code>error_formatter</code> is set, unmatched <code>404</code> and <code>405</code> answers are routed through the formatter just like Granian/ASGI so <code>method</code>, <code>path</code>, <code>route=None</code>, <code>query</code>, <code>allowed_methods</code> and <code>headers</code> match across both servers. Other early framework answers (<code>400</code>, <code>401</code>/<code>403</code> for <code>ClaimsJWTAuth</code>, <code>414</code>, <code>431</code>, <code>503</code>) are pre-rendered at startup through <code>error_formatter</code> with a placeholder <code>request_id</code>. Transport-level framing errors before an application context exists (malformed HTTP/1.1 request lines or headers) still close with a bare <code>400</code>.</li>
 <li>A formatter registered or configured during <code>on_startup</code> is rendered after startup and is active before the worker starts serving. A matched request that fails inside the pipeline carries its method, decoded path, route template and raw query to the formatter, including for a request execution timeout (<code>504</code>).</li>
-<li>Generated <code>crud(...)</code> write/validation errors fall back to the Python lane when <code>error_formatter</code> is set so every <code>400</code>/<code>403</code>/<code>422</code> uses your formatter; <code>2xx</code> native handlers stay on Kiso's native lane.</li>
+<li>Generated <code>crud(...)</code> write/validation errors fall back to the Python lane when <code>error_formatter</code> is set so every <code>400</code>/<code>403</code>/<code>422</code> uses your formatter; <code>2xx</code> native handlers stay on Kiso's native lane. Non-default <a href="../codecs/#match-another-stacks-json-bytes">JSON wire settings</a> write the default error body in their form and keep generated CRUD on the Python lane for the same reason.</li>
 </ul>
 <h3 id="structured-validation-problems">Structured validation problems<a class="headerlink" href="#structured-validation-problems" title="Permanent link">&para;</a></h3>
 <p>For a <code>422</code>, <code>ErrorEvent.problems</code> holds the validation problems as <code>ErrorDetail</code> objects. The default body still carries only <code>path</code>, <code>code</code> and <code>message</code>; the extra fields are for a formatter and never hold the rejected input:</p>
@@ -778,7 +778,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:38:01 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 22:40:34 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/errors.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

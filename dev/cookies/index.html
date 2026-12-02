@@ -509,7 +509,7 @@
           <h1 id="cookies-redirects-and-html-pages">Cookies, redirects and HTML pages<a class="headerlink" href="#cookies-redirects-and-html-pages" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 09:42:48 UTC">December 2, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 14:14:27 UTC">December 2, 2026</span></span>
             <span>5 min read</span>
           </p>
           
@@ -583,13 +583,13 @@
 <p>The older function <code>http.set_cookie(...)</code>, which returns a header tuple for <code>Response(headers=[...])</code>, keeps working; it cannot set <code>domain</code> or <code>expires</code>.</p>
 <h3 id="header-form">Header form<a class="headerlink" href="#header-form" title="Permanent link">&para;</a></h3>
 <p>By default the attributes come in Hinoki's order (<code>Path</code>, <code>Domain</code>, <code>Expires</code>, <code>SameSite</code>, <code>Max-Age</code>, <code>HttpOnly</code>, <code>Secure</code>) and an empty value is written <code>name=</code>. Set <code>wire.cookie_format</code> to <code>"django"</code> to write the form Python's <code>http.cookies</code> and Django write, for clients that compare the header text:</p>
-<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.settings</span><span class="w"> </span><span class="kn">import</span> <span class="n">AppSettings</span><span class="p">,</span> <span class="n">CookieFormat</span><span class="p">,</span> <span class="n">WireSettings</span>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.settings</span><span class="w"> </span><span class="kn">import</span> <span class="n">AppSettings</span><span class="p">,</span> <span class="n">CookieFormat</span><span class="p">,</span> <span class="n">ResponseSettings</span>
 
 
 <span class="k">class</span><span class="w"> </span><span class="nc">Settings</span><span class="p">(</span><span class="n">AppSettings</span><span class="p">):</span>
-    <span class="n">wire</span><span class="p">:</span> <span class="n">WireSettings</span> <span class="o">=</span> <span class="n">WireSettings</span><span class="p">(</span><span class="n">cookie_format</span><span class="o">=</span><span class="n">CookieFormat</span><span class="o">.</span><span class="n">DJANGO</span><span class="p">)</span>
+    <span class="n">response</span><span class="p">:</span> <span class="n">ResponseSettings</span> <span class="o">=</span> <span class="n">ResponseSettings</span><span class="p">(</span><span class="n">cookie_format</span><span class="o">=</span><span class="n">CookieFormat</span><span class="o">.</span><span class="n">DJANGO</span><span class="p">)</span>
 </code></pre></div>
-<p>(or <code>APP_WIRE__COOKIE_FORMAT=django</code> in the environment, with the prefix your settings class declares.) In this form the attributes are sorted by name (<code>Domain</code>, <code>expires</code>, <code>HttpOnly</code>, <code>Max-Age</code>, <code>Path</code>, <code>SameSite</code>, <code>Secure</code>), an empty value is written <code>""</code>, and a <code>max_age</code> without <code>expires</code> also writes <code>expires</code> computed from the clock when the response is sent. A deletion reads <code>bff_token=""; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/</code>. The setting applies to every cookie set with these methods, on Kiso and on ASGI servers alike; it does not change cookies written by sessions or the admin.</p>
+<p>(or <code>APP_RESPONSE__COOKIE_FORMAT=django</code> in the environment, with the prefix your settings class declares.) In this form the attributes are sorted by name (<code>Domain</code>, <code>expires</code>, <code>HttpOnly</code>, <code>Max-Age</code>, <code>Path</code>, <code>SameSite</code>, <code>Secure</code>), an empty value is written <code>""</code>, and a <code>max_age</code> without <code>expires</code> also writes <code>expires</code> computed from the clock when the response is sent. A deletion reads <code>bff_token=""; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/</code>. The setting applies to every cookie set with these methods, on Kiso and on ASGI servers alike; it does not change cookies written by sessions or the admin. The other <code>wire</code> settings change the bytes of JSON answers (<a href="../codecs/#match-another-stacks-json-bytes">JSON bytes</a>).</p>
 <h2 id="read-the-requests-cookies">Read the request's cookies<a class="headerlink" href="#read-the-requests-cookies" title="Permanent link">&para;</a></h2>
 <p><code>request.cookies</code> is a read-only mapping on <code>Request</code> and on <code>MiddlewareRequest</code> (<code>request.COOKIES</code> is the same mapping). A custom <code>BaseAuth</code> provider reads <code>credentials.cookies</code>, parsed once and on first use (<a href="../authentication/#custom-multi-credential-providers-and-external-jwks">authentication</a>):</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.auth</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseAuth</span><span class="p">,</span> <span class="n">Caller</span><span class="p">,</span> <span class="n">Credentials</span>
@@ -645,7 +645,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 09:42:48 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 14:14:27 UTC">December 2, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cookies.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

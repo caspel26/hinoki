@@ -298,7 +298,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:52:48 UTC">November 28, 2026</span></span>
-            <span>36 min read</span>
+            <span>37 min read</span>
           </p>
           
         </header>
@@ -4750,8 +4750,54 @@ subclass as <code>Model.NotFound</code>; HTTP maps it to 404.</p>
 
 
 
+<div class="doc doc-object doc-attribute">
 
 
+
+<h3 id="hinoki.errors.ErrorRegistry.formatter" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">formatter</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+      <small class="doc doc-label doc-label-writable"><code>writable</code></small>
+  </span>
+
+<a href="#hinoki.errors.ErrorRegistry.formatter" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">formatter</span><span class="p">:</span> <span class="n">ErrorFormatter</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>What the runtime calls for an error: the application's formatter,
+wrapped when JSON response settings change the default body.</p>
+
+    </div>
+
+</div>
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.errors.ErrorRegistry.set_wire" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">set_wire</span>
+
+
+<a href="#hinoki.errors.ErrorRegistry.set_wire" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">set_wire</span><span class="p">(</span><span class="n">renderer</span><span class="p">:</span> <span class="n">JSONRenderer</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Write default error bodies with <code>renderer</code> (<code>None</code>: the stock form).</p>
+
+
+    </div>
+
+</div>
 
 <div class="doc doc-object doc-function">
 
@@ -6509,7 +6555,7 @@ first request, so routes given the same instance and the same <code>scope</code>
           </li><li><a href="#hinoki.access.Access">Access</a>
             <ul><li><a href="#hinoki.access.Access.auth">auth</a></li><li><a href="#hinoki.access.Access.permissions">permissions</a></li></ul>
           </li><li><a href="#hinoki.errors.APIError">APIError</a></li><li><a href="#hinoki.errors.BadRequest">BadRequest</a></li><li><a href="#hinoki.errors.Unauthorized">Unauthorized</a></li><li><a href="#hinoki.errors.Forbidden">Forbidden</a></li><li><a href="#hinoki.errors.NotFound">NotFound</a></li><li><a href="#hinoki.errors.Conflict">Conflict</a></li><li><a href="#hinoki.errors.TooManyRequests">TooManyRequests</a></li><li><a href="#hinoki.errors.UniqueConflict">UniqueConflict</a></li><li><a href="#hinoki.errors.ObjectNotFound">ObjectNotFound</a></li><li><a href="#hinoki.errors.ErrorRegistry">ErrorRegistry</a>
-            <ul><li><a href="#hinoki.errors.ErrorRegistry.is_builtin">is_builtin</a></li><li><a href="#hinoki.errors.ErrorRegistry.translate_builtin">translate_builtin</a></li><li><a href="#hinoki.errors.ErrorRegistry.translate">translate</a></li></ul>
+            <ul><li><a href="#hinoki.errors.ErrorRegistry.formatter">formatter</a></li><li><a href="#hinoki.errors.ErrorRegistry.set_wire">set_wire</a></li><li><a href="#hinoki.errors.ErrorRegistry.is_builtin">is_builtin</a></li><li><a href="#hinoki.errors.ErrorRegistry.translate_builtin">translate_builtin</a></li><li><a href="#hinoki.errors.ErrorRegistry.translate">translate</a></li></ul>
           </li><li><a href="#middleware">Middleware</a></li><li><a href="#hinoki.http.Middleware">Middleware</a></li><li><a href="#hinoki.http.MiddlewareRequest">MiddlewareRequest</a>
             <ul><li><a href="#hinoki.http.MiddlewareRequest.method">method</a></li><li><a href="#hinoki.http.MiddlewareRequest.path">path</a></li><li><a href="#hinoki.http.MiddlewareRequest.route">route</a></li><li><a href="#hinoki.http.MiddlewareRequest.headers">headers</a></li><li><a href="#hinoki.http.MiddlewareRequest.query">query</a></li><li><a href="#hinoki.http.MiddlewareRequest.client">client</a></li><li><a href="#hinoki.http.MiddlewareRequest.scheme">scheme</a></li><li><a href="#hinoki.http.MiddlewareRequest.request_id">request_id</a></li><li><a href="#hinoki.http.MiddlewareRequest.cookies">cookies</a></li></ul>
           </li><li><a href="#hinoki.http.Next">Next</a></li><li><a href="#hinoki.http.cors.Cors">Cors</a>
