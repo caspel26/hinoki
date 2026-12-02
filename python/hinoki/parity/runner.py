@@ -11,12 +11,13 @@ from __future__ import annotations
 
 import asyncio
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from types import TracebackType
 from typing import Any, Self
 from urllib.parse import urlsplit
 
+from hinoki.blocking import refuse_event_loop
 from hinoki.outbound import Client, Retry, Timeouts
 from hinoki.parity import dbrows, recorder
 from hinoki.parity.catalogue import (
@@ -186,7 +187,7 @@ class Runner:
                 await client.aclose()
             self._clients = None
 
-    async def run_case(self, case: Case) -> Result:
+    async def arun_case(self, case: Case) -> Result:
         """One case against both servers; never raises for a server's fault."""
         target = display_target(case, self.redactor)
         skipped = self._skip_reason(case)
@@ -309,7 +310,7 @@ class Runner:
         except dbrows.DbError as error:
             raise dbrows.DbError(f"database: {error}") from None
 
-    async def run_all(self) -> Report:
+    async def arun_all(self) -> Report:
         """Every case in catalogue order, within the run deadline.
 
         On cancellation (Ctrl-C) the cases already finished stay available
@@ -318,7 +319,7 @@ class Runner:
 
         async def worker() -> None:
             for case in pending:
-                self._done[case.id] = await self.run_case(case)
+                self._done[case.id] = await self.arun_case(case)
 
         try:
             async with asyncio.timeout(self.deadline):
@@ -330,6 +331,22 @@ class Runner:
             self._interrupted = True
             raise
         return self.partial_report()
+
+    async def _alone[T](self, work: Coroutine[Any, Any, T]) -> T:
+        async with self:
+            return await work
+
+    def run_case(self, case: Case) -> Result:
+        """Blocking twin of :meth:`arun_case`: opens its own clients and loop.
+
+        Not for use on a running event loop (await ``arun_case`` there)."""
+        refuse_event_loop()
+        return asyncio.run(self._alone(self.arun_case(case)))
+
+    def run_all(self) -> Report:
+        """Blocking twin of :meth:`arun_all`."""
+        refuse_event_loop()
+        return asyncio.run(self._alone(self.arun_all()))
 
     def partial_report(self) -> Report:
         """The report of what finished; the rest are ``error`` (not run)."""

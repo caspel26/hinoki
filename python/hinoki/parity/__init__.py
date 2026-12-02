@@ -2,7 +2,7 @@
 
 catalogue = Catalogue.load("parity.toml")
 async with Runner(ref=REF, cand=CAND, catalogue=catalogue) as runner:
-    result = await runner.run_case(catalogue.cases[0])
+    result = await runner.arun_case(catalogue.cases[0])
 assert result.ok, result.explain()
 """
 

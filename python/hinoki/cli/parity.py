@@ -141,7 +141,7 @@ def build_runner(args: argparse.Namespace) -> Runner:
 
 async def execute(runner: Runner) -> Report:
     async with runner:
-        return await runner.run_all()
+        return await runner.arun_all()
 
 
 def write_outputs(args: argparse.Namespace, report: Report) -> None:
