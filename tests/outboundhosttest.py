@@ -49,7 +49,17 @@ async def test_host_override_is_the_host_header(echo_url: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "host", ["a\r\nX-Injected: 1", "a\nb", "a\x00b", "a b", "user@host", "host:99999"]
+    "host",
+    [
+        "a\r\nX-Injected: 1",
+        "a\nb",
+        "a\x00b",
+        "a b",
+        "user@host",
+        "host:99999",
+        "[zz]",
+        "[a_b]",
+    ],
 )
 async def test_invalid_host_is_refused_without_connecting(
     echo_url: str, host: str
