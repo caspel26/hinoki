@@ -171,6 +171,7 @@ nav:
       - Glossary: glossary.md
       - Use other libraries: ecosystem.md
       - Migrate from Django and django-ninja: migrating-from-django-ninja.md
+      - Porting profiles: porting-profiles.md
   - Reference:
       - Overview: reference/index.md
       - Core API: reference/web.md

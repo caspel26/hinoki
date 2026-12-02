@@ -21,7 +21,12 @@ from hinoki.sourcenames import snake_name
 
 PREVIEW_PACKAGE = "app"
 # --profile NAME: the module whose ``Schema`` the generated classes derive from.
-PROFILE_SCHEMAS = {"django-ninja": "hinoki.compat.django_ninja"}
+PROFILE_SCHEMAS = {
+    "django-ninja": "hinoki.compat.django_ninja",
+    "django-rest-framework": "hinoki.compat.django_rest_framework",
+    "fastapi": "hinoki.compat.fastapi",
+    "litestar": "hinoki.compat.litestar",
+}
 
 
 def add_arguments(
