@@ -10,7 +10,9 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import datetime
+import json
 import sys
+from typing import Any
 
 from hinoki import jsontext
 from hinoki.app import Hinoki
@@ -131,36 +133,57 @@ def public_text(public: list[dict[str, str]]) -> list[str]:
     ]
 
 
+def profile_text(profile: dict[str, Any] | None) -> list[str]:
+    """The "Profile" section: every effect of the app's profile, where it came
+    from (``profile``, ``argument`` or ``removed``) and its value."""
+    if profile is None:
+        return []
+    return [
+        f"Profile {profile['name']}:",
+        *(
+            f"  {row['id']} {row['field']} ({row['level']}, {row['origin']})"
+            + ("" if row["value"] is None else f": {profile_value(row['value'])}")
+            for row in profile["effects"]
+        ),
+    ]
+
+
+def profile_value(value: object) -> str:
+    return value if isinstance(value, str) else json.dumps(value)
+
+
 def render(
     diagnostics: list[Diagnostic],
     rule_count: int,
     fmt: str,
     style: Style | None = None,
     public: list[dict[str, str]] | None = None,
+    profile: dict[str, Any] | None = None,
 ) -> str:
     totals = summary(diagnostics)
     public = public or []
     if fmt == "json":
-        return jsontext.dumps(
-            {
-                "schema_version": SCHEMA_VERSION,
-                "rules": rule_count,
-                "summary": totals,
-                "diagnostics": [d.as_dict() for d in diagnostics],
-                "public": public,
-            },
-            indent=2,
-        )
+        report: dict[str, Any] = {
+            "schema_version": SCHEMA_VERSION,
+            "rules": rule_count,
+            "summary": totals,
+            "diagnostics": [d.as_dict() for d in diagnostics],
+            "public": public,
+        }
+        if profile is not None:
+            report["profile"] = profile
+        return jsontext.dumps(report, indent=2)
+    extra = [*public_text(public), *profile_text(profile)]
     if style is not None and style.color:
         colored = check_text(style, diagnostics, rule_count, totals)
-        return "\n".join([colored, *public_text(public)])
+        return "\n".join([colored, *extra])
     lines = []
     for found in diagnostics:
         lines.append(found.text())
         if found.waiver:
             lines.append(f"    waived: {found.waiver}")
     lines.append(check_summary(rule_count, totals))
-    return "\n".join([*lines, *public_text(public)])
+    return "\n".join([*lines, *extra])
 
 
 def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> int:
@@ -185,6 +208,7 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
             args.format,
             Style.detect(sys.stdout),
             public_actions(app),
+            app.profile_report(),
         )
     )
     for extra in unused_live_columns(project):
