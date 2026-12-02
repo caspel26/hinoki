@@ -5,31 +5,32 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hinoki_outbound::{
-    redact_header_value, redact_url, ClientConfig, OutboundClient as RustClient,
-    OutboundError as RustErr, RequestSpec, RetryPolicy, Timeouts,
+    check_base_url, redact_header_value, redact_url, request_headers, resolve_request_url,
+    ClientConfig, OutboundClient as RustClient, OutboundError as RustErr, RequestSpec, RetryPolicy,
+    Timeouts, TlsSettings,
 };
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
-create_exception!(hinoki.core, OutboundError, PyException);
-create_exception!(hinoki.core, OutboundTimeoutError, OutboundError);
-create_exception!(hinoki.core, OutboundConnectError, OutboundError);
-create_exception!(hinoki.core, OutboundTlsError, OutboundError);
-create_exception!(hinoki.core, OutboundTooLargeError, OutboundError);
-create_exception!(hinoki.core, OutboundRedirectError, OutboundError);
-create_exception!(hinoki.core, OutboundProtocolError, OutboundError);
+create_exception!(hinoki.core, HTTPClientError, PyException);
+create_exception!(hinoki.core, ClientTimeoutError, HTTPClientError);
+create_exception!(hinoki.core, ClientConnectError, HTTPClientError);
+create_exception!(hinoki.core, ClientTLSError, HTTPClientError);
+create_exception!(hinoki.core, ClientResponseTooLargeError, HTTPClientError);
+create_exception!(hinoki.core, ClientRedirectError, HTTPClientError);
+create_exception!(hinoki.core, ClientProtocolError, HTTPClientError);
 
-#[pyclass(module = "hinoki.core", name = "OutboundClient")]
-pub struct PyOutboundClient {
+#[pyclass(module = "hinoki.core", name = "NativeHTTPClient")]
+pub struct PyHttpClient {
     inner: Arc<RustClient>,
     default_retry: RetryPolicy,
     default_timeouts: Timeouts,
 }
 
 #[pymethods]
-impl PyOutboundClient {
+impl PyHttpClient {
     #[new]
     #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (
@@ -45,6 +46,10 @@ impl PyOutboundClient {
         follow_redirects=false,
         max_redirects=5,
         max_response_bytes=16 * 1024 * 1024,
+        tls_cert=None,
+        tls_key=None,
+        tls_ca=None,
+        tls_verify=true,
     ))]
     fn new(
         base_url: Option<String>,
@@ -59,7 +64,11 @@ impl PyOutboundClient {
         follow_redirects: bool,
         max_redirects: usize,
         max_response_bytes: usize,
-    ) -> Self {
+        tls_cert: Option<String>,
+        tls_key: Option<String>,
+        tls_ca: Option<String>,
+        tls_verify: bool,
+    ) -> PyResult<Self> {
         let timeouts = Timeouts {
             connect: Duration::from_millis(connect_timeout_ms.max(1)),
             read: Duration::from_millis(read_timeout_ms.max(1)),
@@ -73,6 +82,9 @@ impl PyOutboundClient {
                 .map(|m| m.to_ascii_uppercase())
                 .collect::<HashSet<String>>(),
         };
+        if let Some(base) = &base_url {
+            check_base_url(base).map_err(map_outbound_err)?;
+        }
         let config = ClientConfig {
             base_url,
             default_headers,
@@ -83,11 +95,19 @@ impl PyOutboundClient {
             max_redirects,
             max_response_bytes: max_response_bytes.max(1),
         };
-        Self {
-            inner: Arc::new(RustClient::new(config)),
+        let tls = TlsSettings {
+            cert_pem: tls_cert,
+            key_pem: tls_key,
+            ca_pem: tls_ca,
+            verify: tls_verify,
+        };
+        let client = RustClient::with_tls(config, &tls)
+            .map_err(|err| PyValueError::new_err(err.to_string()))?;
+        Ok(Self {
+            inner: Arc::new(client),
             default_retry: retry,
             default_timeouts: timeouts,
-        }
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -189,13 +209,28 @@ impl PyOutboundClient {
 }
 
 #[pyfunction]
-fn redact_outbound_url(raw: &str) -> String {
+fn redact_url_text(raw: &str) -> String {
     redact_url(raw)
 }
 
 #[pyfunction]
-fn redact_outbound_header(name: &str, value: &str) -> String {
+fn redact_header_text(name: &str, value: &str) -> String {
     redact_header_value(name, value)
+}
+
+/// What a request would send, for the in-process fake: the URL and headers.
+#[pyfunction]
+#[pyo3(signature = (base_url, url, default_headers, headers))]
+#[allow(clippy::type_complexity)]
+fn prepare_request(
+    base_url: Option<&str>,
+    url: &str,
+    default_headers: Vec<(String, String)>,
+    headers: Vec<(String, String)>,
+) -> PyResult<(String, Vec<(String, String)>)> {
+    let url = resolve_request_url(base_url, url).map_err(map_outbound_err)?;
+    let headers = request_headers(&default_headers, &headers).map_err(map_outbound_err)?;
+    Ok((url, headers))
 }
 
 fn map_outbound_err(err: RustErr) -> PyErr {
@@ -203,41 +238,42 @@ fn map_outbound_err(err: RustErr) -> PyErr {
     match err {
         RustErr::InvalidUrl(_) => PyValueError::new_err(msg),
         RustErr::ConnectTimeout | RustErr::ReadTimeout | RustErr::TotalTimeout => {
-            OutboundTimeoutError::new_err(msg)
+            ClientTimeoutError::new_err(msg)
         }
-        RustErr::TlsError => OutboundTlsError::new_err(msg),
-        RustErr::ConnectError | RustErr::ClientClosed => OutboundConnectError::new_err(msg),
-        RustErr::ResponseTooLarge { .. } => OutboundTooLargeError::new_err(msg),
-        RustErr::TooManyRedirects { .. } => OutboundRedirectError::new_err(msg),
-        RustErr::InvalidResponse(_) => OutboundProtocolError::new_err(msg),
+        RustErr::TlsError => ClientTLSError::new_err(msg),
+        RustErr::ConnectError | RustErr::ClientClosed => ClientConnectError::new_err(msg),
+        RustErr::ResponseTooLarge { .. } => ClientResponseTooLargeError::new_err(msg),
+        RustErr::TooManyRedirects { .. } => ClientRedirectError::new_err(msg),
+        RustErr::InvalidResponse(_) => ClientProtocolError::new_err(msg),
     }
 }
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PyOutboundClient>()?;
-    m.add("OutboundError", m.py().get_type::<OutboundError>())?;
+    m.add_class::<PyHttpClient>()?;
+    m.add("HTTPClientError", m.py().get_type::<HTTPClientError>())?;
     m.add(
-        "OutboundTimeoutError",
-        m.py().get_type::<OutboundTimeoutError>(),
+        "ClientTimeoutError",
+        m.py().get_type::<ClientTimeoutError>(),
     )?;
     m.add(
-        "OutboundConnectError",
-        m.py().get_type::<OutboundConnectError>(),
+        "ClientConnectError",
+        m.py().get_type::<ClientConnectError>(),
     )?;
-    m.add("OutboundTlsError", m.py().get_type::<OutboundTlsError>())?;
+    m.add("ClientTLSError", m.py().get_type::<ClientTLSError>())?;
     m.add(
-        "OutboundTooLargeError",
-        m.py().get_type::<OutboundTooLargeError>(),
-    )?;
-    m.add(
-        "OutboundRedirectError",
-        m.py().get_type::<OutboundRedirectError>(),
+        "ClientResponseTooLargeError",
+        m.py().get_type::<ClientResponseTooLargeError>(),
     )?;
     m.add(
-        "OutboundProtocolError",
-        m.py().get_type::<OutboundProtocolError>(),
+        "ClientRedirectError",
+        m.py().get_type::<ClientRedirectError>(),
     )?;
-    m.add_function(wrap_pyfunction!(redact_outbound_url, m)?)?;
-    m.add_function(wrap_pyfunction!(redact_outbound_header, m)?)?;
+    m.add(
+        "ClientProtocolError",
+        m.py().get_type::<ClientProtocolError>(),
+    )?;
+    m.add_function(wrap_pyfunction!(redact_url_text, m)?)?;
+    m.add_function(wrap_pyfunction!(redact_header_text, m)?)?;
+    m.add_function(wrap_pyfunction!(prepare_request, m)?)?;
     Ok(())
 }

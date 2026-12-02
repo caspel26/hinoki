@@ -41,7 +41,7 @@ from hinoki.profiles import Profile
 from hinoki.routing import Includable
 from hinoki.rules import qualified
 from hinoki.schema import Coerce, SchemaConfig
-from hinoki.settings import AppSettings, CookieFormat, WireSettings
+from hinoki.settings import AppSettings, CookieFormat, ResponseSettings
 from hinoki.testing import ASGIClient
 from tests.errorformattertest import kiso_server
 from tests.kisoservertest import fetch
@@ -687,10 +687,10 @@ async def test_replace_swaps_one_effect_and_keeps_the_rest() -> None:
 
 
 def test_settings_wire_and_the_profile_wire_conflict() -> None:
-    spaced = Settings(wire=WireSettings(json_separators="spaced"))
-    with pytest.raises(RegistrationError, match=r"settings\.wire.*django-ninja"):
+    spaced = Settings(response=ResponseSettings(json_separators="spaced"))
+    with pytest.raises(RegistrationError, match=r"settings\.response.*django-ninja"):
         Hinoki(settings=spaced, profile=ninja.PROFILE)
-    Hinoki(settings=spaced, profile=ninja.PROFILE.without("wire", "cookies"))
+    Hinoki(settings=spaced, profile=ninja.PROFILE.without("response", "cookies"))
     Hinoki(settings=Settings(), profile=ninja.PROFILE)  # default settings: no conflict
 
 
@@ -707,12 +707,12 @@ def test_the_report_lists_every_effect_with_its_origin() -> None:
 def test_a_custom_profile_applies_its_own_effects() -> None:
     mine = Profile(
         name="mine",
-        wire=WireSettings(json_separators="spaced"),
+        response=ResponseSettings(json_separators="spaced"),
         schema_base=ninja.Schema,
     )
     assert mine.app_effects() == 1
-    assert Hinoki(profile=mine).wire.json_separators == "spaced"
-    assert Hinoki(profile=mine).wire.cookie_format is CookieFormat.STANDARD
+    assert Hinoki(profile=mine).response_settings.json_separators == "spaced"
+    assert Hinoki(profile=mine).response_settings.cookie_format is CookieFormat.STANDARD
     with pytest.raises(TypeError, match="schema_base"):
         Profile(name="x", schema_base=dict)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="name"):
@@ -918,7 +918,7 @@ def test_check_json_lists_every_effect(capsys: pytest.CaptureFixture[str]) -> No
     assert origins["error_formatter"] == "profile"
     assert origins["cookies"] == "removed"
     assert len(report["effects"]) == 8
-    wire = next(row for row in report["effects"] if row["field"] == "wire")
+    wire = next(row for row in report["effects"] if row["field"] == "response")
     assert wire["value"]["json_separators"] == "spaced"
 
 
@@ -973,12 +973,12 @@ def test_the_importer_refuses_an_unknown_profile(
     assert "django-ninja" in capsys.readouterr().err
 
 
-def test_check_report_shows_cookie_format_configured_in_wire() -> None:
+def test_check_report_shows_cookie_format_configured_in_response() -> None:
     profile = Profile(
-        name="cookies", wire=WireSettings(cookie_format=CookieFormat.DJANGO)
+        name="cookies", response=ResponseSettings(cookie_format=CookieFormat.DJANGO)
     )
     app = Hinoki(profile=profile)
-    assert app.wire.cookie_format is CookieFormat.DJANGO
+    assert app.response_settings.cookie_format is CookieFormat.DJANGO
     (wire,) = report_of(app)["effects"]
-    assert wire["field"] == "wire"
+    assert wire["field"] == "response"
     assert wire["value"]["cookie_format"] == CookieFormat.DJANGO.value

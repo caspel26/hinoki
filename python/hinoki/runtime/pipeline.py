@@ -275,7 +275,7 @@ class Pipeline:
         self.reminders = Reminders([b.route for b in self.bindings])
         settings = app.settings if isinstance(app.settings, AppSettings) else None
         self.security = settings.security if settings else SecuritySettings()
-        self.cookie_format = app.wire.cookie_format
+        self.cookie_format = app.response_settings.cookie_format
         self.trusted_proxies = tuple(
             ipaddress.ip_network(value, strict=False)
             for value in (settings.server.trusted_proxies if settings else ())

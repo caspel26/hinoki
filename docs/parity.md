@@ -2,14 +2,14 @@
 status: implemented
 related:
   - cli.md
-  - outbound-http.md
+  - http-clients.md
   - import-openapi.md
   - testing.md
 ---
 
 # Compare two servers with `hinoki parity`
 
-`hinoki parity` sends one catalogue of requests to a reference server and a candidate server and compares the answers: status, headers and body, with JSON compared by structure, type and key order. It is for porting an API to Hinoki, or for checking that a refactor did not change what clients see. The network I/O is the native [outbound client](outbound-http.md); the command is plain developer tooling and sits on no request path.
+`hinoki parity` sends one catalogue of requests to a reference server and a candidate server and compares the answers: status, headers and body, with JSON compared by structure, type and key order. It is for porting an API to Hinoki, or for checking that a refactor did not change what clients see. The network I/O is the native [HTTP client](http-clients.md); the command is plain developer tooling and sits on no request path.
 
 ```sh
 hinoki parity run parity.toml --ref http://127.0.0.1:8000 --cand http://127.0.0.1:8100 \
@@ -72,7 +72,7 @@ aspects = ["status", "header:content-type", "body"]
 | `unordered`, `body_properties` | JSON paths (`$.a.b[0]`, `$.items[*].id`). |
 | `db` | A database check (below). |
 
-A header named `host` is sent as the `Host` header while the connection still goes to the server's URL (`RequestOptions.host` of the outbound client); it must be a valid `host[:port]`.
+A header named `host` is sent as the `Host` header while the connection still goes to the server's URL (`RequestOptions.host` of the HTTP client); it must be a valid `host[:port]`.
 
 ### Secrets
 
@@ -203,6 +203,6 @@ async def test_same_answer(case, reseeded):
 
 ## See also
 
-- [Outbound HTTP](outbound-http.md): the client underneath, including `host=` and `header_items`.
+- [HTTP clients](http-clients.md): the client underneath, including `host=` and `header_items`.
 - [Import an OpenAPI document](import-openapi.md)
 - [Command line](cli.md)
