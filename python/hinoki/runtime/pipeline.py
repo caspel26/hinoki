@@ -118,7 +118,7 @@ from hinoki.runtime.websockets import needs_session as websocket_needs_session
 from hinoki.runtime.websockets import run as run_session
 from hinoki.schema import Schema, encode
 from hinoki.sessions import Session, SessionSettings, SessionStore
-from hinoki.settings import AppSettings, CookieFormat, SecuritySettings
+from hinoki.settings import AppSettings, SecuritySettings
 from hinoki.websocket import Transport, WebSocketRoute
 
 if TYPE_CHECKING:
@@ -261,9 +261,7 @@ class Pipeline:
         self.reminders = Reminders([b.route for b in self.bindings])
         settings = app.settings if isinstance(app.settings, AppSettings) else None
         self.security = settings.security if settings else SecuritySettings()
-        self.cookie_format = (
-            settings.wire.cookie_format if settings else CookieFormat.STANDARD
-        )
+        self.cookie_format = app.wire.cookie_format
         self.trusted_proxies = tuple(
             ipaddress.ip_network(value, strict=False)
             for value in (settings.server.trusted_proxies if settings else ())
