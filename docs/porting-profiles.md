@@ -12,10 +12,10 @@ An API that already has clients has to keep answering the way they expect while 
 
 | Ported from | Profile | Measured against |
 | --- | --- | --- |
-| django-ninja | `hinoki.compat.django_ninja.PROFILE` | django-ninja 1.5.1, Django 6.0.1 ([guide](migrating-from-django-ninja.md#the-profile)) |
-| FastAPI | `hinoki.compat.fastapi.PROFILE` | FastAPI 0.165.0, pydantic 2.14.4, Starlette 1.10.0 |
-| Django REST framework | `hinoki.compat.django_rest_framework.PROFILE` | Django REST framework 3.18.3, Django 6.1.4 |
-| Litestar | `hinoki.compat.litestar.PROFILE` | Litestar 2.25.0, msgspec 0.23.0 |
+| django-ninja | `hinoki.porting.django_ninja.PROFILE` | django-ninja 1.5.1, Django 6.0.1 ([guide](migrating-from-django-ninja.md#the-profile)) |
+| FastAPI | `hinoki.porting.fastapi.PROFILE` | FastAPI 0.165.0, pydantic 2.14.4, Starlette 1.10.0 |
+| Django REST framework | `hinoki.porting.django_rest_framework.PROFILE` | Django REST framework 3.18.3, Django 6.1.4 |
+| Litestar | `hinoki.porting.litestar.PROFILE` | Litestar 2.25.0, msgspec 0.23.0 |
 
 Each framework ran with debug off, and the expected bodies are pinned as literals in the tests. Other versions are not verified. Hinoki does not depend on any of these packages.
 
@@ -31,7 +31,7 @@ from decimal import Decimal
 
 from hinoki import Access, Hinoki, http
 from hinoki.auth import BearerAuth, Caller
-from hinoki.compat import fastapi
+from hinoki.porting import fastapi
 from hinoki.errors import NotFound
 
 
@@ -94,7 +94,7 @@ Differences that are the same under all three profiles:
 
 ## FastAPI
 
-`Hinoki(..., profile=fastapi.PROFILE)` with `from hinoki.compat import fastapi`.
+`Hinoki(..., profile=fastapi.PROFILE)` with `from hinoki.porting import fastapi`.
 
 | Request | Status | Body |
 | --- | --- | --- |
@@ -123,7 +123,7 @@ Messages of rules that have no pydantic twin in `errors.pydantic_entries` become
 
 ## Django REST framework
 
-`Hinoki(..., profile=drf.PROFILE)` with `from hinoki.compat import django_rest_framework as drf`.
+`Hinoki(..., profile=drf.PROFILE)` with `from hinoki.porting import django_rest_framework as drf`.
 
 | Request | Status | Body |
 | --- | --- | --- |
@@ -164,7 +164,7 @@ A UTC datetime ends in `Z` and `Set-Cookie` is written the way Django writes it.
 
 ## Litestar
 
-`Hinoki(..., profile=litestar.PROFILE)` with `from hinoki.compat import litestar`.
+`Hinoki(..., profile=litestar.PROFILE)` with `from hinoki.porting import litestar`.
 
 | Request | Status | Body |
 | --- | --- | --- |
@@ -236,8 +236,8 @@ LEGACY = Profile(
 
 | Module | Names |
 | --- | --- |
-| `hinoki.compat.fastapi` | `PROFILE`, `Schema`, `FilterSet`, `error_formatter`, `FastAPIError`, `FastAPIValidationError` |
-| `hinoki.compat.django_rest_framework` | `PROFILE`, `Schema`, `FilterSet`, `error_formatter`, `DRFError`, `DRFValidationError` |
-| `hinoki.compat.litestar` | `PROFILE`, `Schema`, `FilterSet`, `error_formatter`, `LitestarError`, `LitestarValidationError` |
+| `hinoki.porting.fastapi` | `PROFILE`, `Schema`, `FilterSet`, `error_formatter`, `FastAPIError`, `FastAPIValidationError` |
+| `hinoki.porting.django_rest_framework` | `PROFILE`, `Schema`, `FilterSet`, `error_formatter`, `DRFError`, `DRFValidationError` |
+| `hinoki.porting.litestar` | `PROFILE`, `Schema`, `FilterSet`, `error_formatter`, `LitestarError`, `LitestarValidationError` |
 
 `Schema` reads loose input and ignores unknown keys; `FilterSet` ignores unknown query keys. Both are opt-in: the profile does not change schemas declared on `hinoki.Schema`.

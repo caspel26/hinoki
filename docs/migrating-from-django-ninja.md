@@ -52,11 +52,11 @@ The left column of every table names a Django or django-ninja concept as the por
 
 Profiles for other frameworks are on [porting profiles](porting-profiles.md).
 
-`hinoki.compat.django_ninja.PROFILE` is a frozen `Profile`: a list of effects you pass to the application and can read back. It is an argument, not a setting, because its effects include functions and classes that environment variables cannot carry.
+`hinoki.porting.django_ninja.PROFILE` is a frozen `Profile`: a list of effects you pass to the application and can read back. It is an argument, not a setting, because its effects include functions and classes that environment variables cannot carry.
 
 ```python
 from hinoki import Hinoki
-from hinoki.compat import django_ninja as ninja
+from hinoki.porting import django_ninja as ninja
 from hinoki.settings import AppSettings
 
 
@@ -88,7 +88,7 @@ The declaration-level effects apply only where you use them: a `Schema` keeps on
 from uuid import UUID
 
 from hinoki import Public, db
-from hinoki.compat import django_ninja as ninja
+from hinoki.porting import django_ninja as ninja
 from hinoki.filters import Eq
 from hinoki.orm import Model, field, pk
 
@@ -129,7 +129,7 @@ An explicit `Hinoki(...)` argument wins over the profile, the profile wins over 
 
 ```python
 from hinoki import Hinoki
-from hinoki.compat import django_ninja as ninja
+from hinoki.porting import django_ninja as ninja
 from hinoki.errors import ErrorEvent
 from hinoki.http import Response
 
@@ -149,7 +149,7 @@ For a custom profile such as `Profile(name="legacy", response=ResponseSettings(c
 
 ### What the profile never changes
 
-It does not touch access rules, same-origin and CSRF checks, `allowed_hosts`, CORS or the secure defaults of cookies: an unauthenticated route still answers `401`, a `Host` outside `allowed_hosts` is still refused, and `set_cookie` still writes `HttpOnly`, `Secure` and `SameSite=Lax` unless you pass otherwise. Importing `hinoki.compat.django_ninja` registers nothing, and an application that does not pass the profile writes the same bytes as before (both are tested).
+It does not touch access rules, same-origin and CSRF checks, `allowed_hosts`, CORS or the secure defaults of cookies: an unauthenticated route still answers `401`, a `Host` outside `allowed_hosts` is still refused, and `set_cookie` still writes `HttpOnly`, `Secure` and `SameSite=Lax` unless you pass otherwise. Importing `hinoki.porting.django_ninja` registers nothing, and an application that does not pass the profile writes the same bytes as before (both are tested).
 
 ## Facts run on django-ninja 1.5.1
 
