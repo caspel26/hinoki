@@ -2051,6 +2051,17 @@ never changes the database: create the tables with
 
 `on_delete` is a database-level constraint rule emitted in migrations (`CASCADE`, `SET NULL`, `RESTRICT`, `NO ACTION`). By default Hinoki's ORM issues a single-table `DELETE` and leaves the rule to the database. When running against an existing database whose foreign keys are `NO ACTION DEFERRABLE INITIALLY DEFERRED` (such as a Django-created PostgreSQL schema), opt in to [Python-side `on_delete`](https://hinoki.caspel.dev/dev/relations.md#python-side-on_delete-for-adopted-schemas) with `enforce="python"`, delete or update child rows explicitly inside `db.atomic()`, or migrate the database constraints to `ON DELETE ...`; register `@app.error_handler(ForeignKeyViolation)` if you want `23503` mapped to `409`.
 
+**Adopted tables and values the database does not fill in.** A table the
+application did not create often has no database default for its key or
+timestamps. Hinoki fills them in Python, so the model works unchanged:
+`id: UUID = pk(default_factory=uuid4)` (or `uuid_pk()`, `uuid_pk(version=7)` and
+the `UUIDModel` base), `created_at: datetime = field(default_factory=utc_now)`
+(`TimestampedModel`), and `@db.timestamps()` refreshes `updated_at` on every ORM
+update ([model options](https://hinoki.caspel.dev/dev/model-options.md#update-timestamps)). `hinoki db
+introspect` lists the database default as a comment (`# db default: now()`)
+instead of rendering it, so add the factory where you want the application to
+supply the value ([adopt an existing database](https://hinoki.caspel.dev/dev/migrations.md#adopt-an-existing-database)).
+
 `field()` takes `unique`, `index`, `max_length`, `default`, `default_factory`,
 `constraints` and `validators`. The annotation gives the type and nullability.
 
@@ -3643,10 +3654,45 @@ needs an app-side value (`pk(default_factory=uuid4)`, `field(default_factory=utc
 needs something the database does not have, and only lists the extra columns
 the database keeps for others.
 
-`hinoki migrations plan` still plans `create table` for every model, adopted ones
-included, so keep adopted models in an app without migrations, or review and
-edit such a plan before applying it. A command that records the adopted state as
-a baseline migration is not available yet.
+`hinoki migrations plan` plans `create table` for every model that no migration
+records, so an adopted app needs a baseline. `hinoki migrations adopt` writes
+it: a first migration whose state is the app's models and whose SQL is empty.
+
+```sh
+# 1. Models from the live schema, reviewed and saved in the app (PostgreSQL or SQLite).
+hinoki db introspect --database postgresql://reader@db.internal/legacy \
+    --output notes/apps/legacy/models.py
+
+# 2. Register the app and give it an (empty) migrations package.
+hinoki app add legacy --models notes.apps.legacy.models
+mkdir notes/apps/legacy/migrations && touch notes/apps/legacy/migrations/__init__.py
+
+# 3. Record the baseline. The database is only read.
+hinoki migrations adopt legacy --database postgresql://reader@db.internal/legacy
+# wrote the baseline of legacy: notes/apps/legacy/migrations/0001-adopted.sql
+#   adopted tables: legacy_accounts, legacy_entries
+#   no SQL runs; `hinoki migrations apply` records it in the ledger
+
+# 4. plan sees nothing to create; later model changes plan as usual.
+hinoki migrations plan legacy --check          # exit 0
+hinoki migrations apply legacy                 # records 0001-adopted, runs no SQL
+```
+
+`adopt` reads the live schema like `check --live` and refuses (exit 1, nothing
+written) when the database lacks a table, column, key or index the models name:
+fix the models or the database first. Columns the database keeps for other
+systems are listed on standard error and never block it. It refuses an app that
+already has migrations, and a MySQL or MariaDB database, before connecting.
+`--dry-run` prints the file it would write, `--name` replaces the `adopted` slug
+and `--schema` selects a PostgreSQL schema other than `public`. The file carries
+`-- adopted = true` and no statement; its `.state.json` is the state of the
+models, so the baseline is exact for what the models describe.
+
+An adopted baseline is only for databases that already have the tables. Applying
+it to a new, empty database records the migration and creates nothing, so give
+every other environment its tables another way (a schema dump of the legacy
+database, or a first migration you write) before the baseline. `adopt` writes
+only migration files; the ledger is created by `apply` as always.
 
 ## Apps and dependencies
 
@@ -9602,7 +9648,7 @@ Check it at any time:
 hinoki check
 ```
 
-## The twelve rules
+## The thirteen rules
 
 | ID | Rule | Phase | Checks |
 | --- | --- | --- | --- |
@@ -9616,6 +9662,7 @@ hinoki check
 | `HNK-SCH-002` | `rules.Schemas.require_string_limits()` | startup | every text field a client sends (nested, in containers, `dict` values and union variants included) has `max_length` or `one_of`; `Enum` and `Literal` fields pass |
 | `HNK-DB-001` | `rules.Models.require_explicit_table(match="*")` | startup | matching models pin their table with `@db.table(...)` or `table=`, so renaming the class cannot rename the table |
 | `HNK-DB-002` | `rules.Models.require_foreign_key_index(match="*")` | startup | every foreign-key column leads an index, a primary key or a unique constraint |
+| `HNK-DB-003` | `rules.Models.match_live_schema(match="*")` | static | the live database has what the matching models need: every table, column, type, nullability, key, foreign key and index (opt-in, needs `hinoki check --live`, see [below](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-the-live-schema)) |
 | `HNK-MAIL-001` | `EmailTemplatesMatch()` | static | every registered [email template](https://hinoki.caspel.dev/dev/email-templates.md) loads and matches its context `Schema` (opt-in, see [below](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-email-templates)) |
 | `HNK-IMP-001` | `rules.Imports.forbid(source, target)` | static | modules under `source` never import `target`, read from the source files; dynamic imports are reported, not ignored |
 
@@ -9637,6 +9684,27 @@ rules = RuleSet(EmailTemplatesMatch())
 ```sh
 hinoki check --rules myproject.rules:rules --allow-effects
 ```
+
+## An opt-in rule: the live schema
+
+`rules.Models.match_live_schema(match="*")` (`HNK-DB-003`, phase `static`) compares the models whose module matches `match` with the database. It is the one rule that needs a connection, so it never runs at application startup, and `hinoki check` alone cannot decide it: with the rule in your `RuleSet` and no `--live`, it reports one `unverifiable` diagnostic (which fails like any other, and has no subject to waive) and opens no database. `hinoki check --live [--database URL]` reads the tables the project's models name, read-only, and reports one violation for each missing table or column and each type, nullability, key, foreign key or index that differs. `--live` enables the rule itself when your `RuleSet` does not list it. A live column the models do not use is printed on standard error, never as a diagnostic: an adopted table legitimately has them.
+
+```python
+from hinoki import rules
+
+rules.RuleSet(rules.Models.match_live_schema(match="notes.*"))
+```
+
+```toml
+# hinoki-rules.toml: the owner accepts one known drift for a while
+[[waiver]]
+rule = "HNK-DB-003"
+target = "notes.apps.billing.models.Invoice.note"
+reason = "the column ships with the next release"
+owner = "data-team"
+```
+
+The subject of a violation is `module.Class.column` (`module.Class` when the table is missing), the same shape the other model rules use. PostgreSQL and SQLite are read; see [adopt an existing database](https://hinoki.caspel.dev/dev/migrations.md#adopt-an-existing-database).
 
 ## Choose what a rule covers
 
@@ -9754,6 +9822,7 @@ The fix line each rule prints:
 | `HNK-SCH-002` | bound the field: Annotated[str, Field(max_length=...)] or one_of=... |
 | `HNK-DB-001` | name the table with @db.table(...) or table=... on the model |
 | `HNK-DB-002` | index the column: @db.indexed("<column>") on the model, or an index or unique group that starts with it |
+| `HNK-DB-003` | change the model or migrate the database so both agree |
 | `HNK-IMP-001` | move the code to an allowed layer, or depend on it through the layer in between |
 
 `hinoki check --format json` prints the same diagnostics as versioned data
@@ -11974,6 +12043,7 @@ uv run hinoki migrations apply
 | | `hinoki llms` | Print, write or check the API as llms.txt Markdown for agents. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#llms) |
 | | `hinoki version` | The Hinoki version; `--verbose` adds Python, platform, native core and Granian. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#version) |
 | Data | `hinoki migrations plan\|status\|apply\|sql` | Plan and apply migrations for every registered app. | [below](https://hinoki.caspel.dev/dev/cli.md#migrations) |
+| | `hinoki migrations adopt` | Record an existing database as an app's baseline migration; read-only on the database. | [below](https://hinoki.caspel.dev/dev/cli.md#migrations) |
 | | `hinoki db introspect` | Print models for the tables of an existing database; read-only. | [below](https://hinoki.caspel.dev/dev/cli.md#db) |
 | | `hinoki admin create-superuser\|set-password` | Manage admin users from the terminal. | [below](https://hinoki.caspel.dev/dev/cli.md#admin) |
 | Integrate | `hinoki mcp` | Serve project context to an AI agent over MCP. | [below](https://hinoki.caspel.dev/dev/cli.md#mcp) |
@@ -12096,6 +12166,8 @@ filenames do not collide; a project whose root package was
 registered as an app (older scaffolds) retains its unprefixed migration keys. `apply billing` includes its declared prerequisite
 apps for migration application.
 
+`adopt` records tables the application did not create: `hinoki migrations adopt billing [--database URL] [--schema NAME] [--name SLUG] [--dry-run]` reads the live schema (PostgreSQL and SQLite; MySQL and MariaDB are refused before any connection), checks that it has every table, column, key and index the app's models name, and writes `0001-adopted.sql` with `adopted = true` and no SQL, plus its state file. No table is created or altered and the ledger is not touched; `apply` later records the baseline like any migration. It refuses an app that already has migrations, and a database that lacks something the models need (exit 1, nothing written, the differences listed). Live columns the models do not use are listed on standard error. `--dry-run` prints what it would write. A worked example is in [Adopt an existing database](https://hinoki.caspel.dev/dev/migrations.md#adopt-an-existing-database).
+
 `plan --check` fails CI (exit 1) when the models have changes that no migration
 file records, and exits 2 when the database it plans for cannot be resolved; it
 never connects to a database. In a project it imports the application to read
@@ -12154,7 +12226,10 @@ an unsupported backend.
 live database and reports rule `HNK-DB-003`, one violation for each missing
 table or column and each type, nullability, key, foreign key or index that
 differs. Live columns the models do not use are printed on standard error and do
-not fail the check. Plain `hinoki check` still opens no database. See
+not fail the check. The rule is [`HNK-DB-003`](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-the-live-schema):
+a waiver in `hinoki-rules.toml` accepts a known drift, and a rule set that lists
+`Models.match_live_schema()` reports it as unverifiable without `--live`. Plain
+`hinoki check` still opens no database. See
 [Adopt an existing database](https://hinoki.caspel.dev/dev/migrations.md#adopt-an-existing-database).
 
 ## `mcp` {#mcp}
@@ -12434,7 +12509,8 @@ Output that is piped, `NO_COLOR` and `TERM=dumb` give plain ASCII with no escape
 Source: https://hinoki.caspel.dev/dev/inspect.md
 
 These commands load the application, report and exit. None of them serves
-requests, opens a database or writes files (except `openapi --output`):
+requests, opens a database or writes files, except `openapi --output` and
+`check --live` (see [below](https://hinoki.caspel.dev/dev/inspect.md#check)):
 
 ```sh
 uv run hinoki doctor
@@ -12491,6 +12567,14 @@ uv run hinoki check --phase static
 | `--waivers PATH` | waiver file; must exist | the app's `waivers=`, else `hinoki-rules.toml` at the project root ([which file](https://hinoki.caspel.dev/dev/rules.md#which-waiver-file)) |
 | `--format text\|json` | human or versioned JSON output | `text` |
 | `--allow-effects` | also run checks declared effectful (files, network, database) | off |
+| `--live` | also compare the models with the live database for rule `HNK-DB-003` (opens a read-only connection; enables the rule when the rule set does not list it) | off |
+| `--database URL` | database for `--live`; else `HINOKI_DATABASE_URL`, the application's database setting, then local SQLite | see [which database](https://hinoki.caspel.dev/dev/migrations.md#which-database) |
+
+`check --live` is the one option that opens a database: it only reads the tables
+the models name, a missing SQLite file is an error and never created, and the
+live columns no model uses are listed on standard error without failing
+([`HNK-DB-003`](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-the-live-schema)). Without `--live`, `check`
+opens nothing.
 
 Exit status is `0` when no rule fails, `1` for violations and `2` when the target
 or the checks cannot run. An application with no rules passes with `0 rule(s)` and
@@ -13958,7 +14042,7 @@ Each server worker owns its module lifespan and database pool: startup creates t
 
 ## Optional rules
 
-Rules check declared routes, schemas, models and imports. Hinoki ships twelve; each reports a violation, a pass, or that it could not verify its promise. They do not prove what a function body does. Turn on the ones that suit the application and run them at startup and in development. See [rules](https://hinoki.caspel.dev/dev/rules.md).
+Rules check declared routes, schemas, models and imports. Hinoki ships thirteen; each reports a violation, a pass, or that it could not verify its promise. They do not prove what a function body does. Turn on the ones that suit the application and run them at startup and in development. See [rules](https://hinoki.caspel.dev/dev/rules.md).
 
 ## See also
 
