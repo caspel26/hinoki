@@ -138,7 +138,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | (top level) | `debug` | `false` | Adds exception details to `500` answers; development only |
 | (top level) | `allowed_hosts` | `*` | Host names, `.domain` or `*`; other `Host` values receive `400`; `*` with `debug` off refuses to start an app that includes the admin or a WebSocket route; with `debug` on, such an app accepts loopback hosts only (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`) |
 
-A porting [profile](migrating-from-django-ninja.md#the-profile) is not a setting: `Hinoki(profile=...)` takes an object whose effects include functions and classes, which environment variables cannot carry. Precedence is an explicit `Hinoki(...)` argument, then the profile, then settings, then the default. A profile that sets `response` while `settings.response` differs from `ResponseSettings()` is a startup error naming both; `profile.without("wire", "cookies")` lets the settings decide.
+A porting [profile](migrating-from-django-ninja.md#the-profile) is not a setting: `Hinoki(profile=...)` takes an object whose effects include functions and classes, which environment variables cannot carry. Precedence is an explicit `Hinoki(...)` argument, then the profile, then settings, then the default. A profile that sets `response` while `settings.response` differs from `ResponseSettings()` is a startup error naming both; `profile.without("response", "cookies")` lets the settings decide.
 
 `settings.DatabaseSettings` is an optional field you declare in your own settings class, not a `settings.AppSettings` group. Its `url` defaults to `sqlite://./.hinoki/local.sqlite3`; `max_size` defaults to `10` connections per worker and must be at least `1`.
 

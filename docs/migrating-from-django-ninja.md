@@ -141,7 +141,7 @@ standard_cookies = ninja.PROFILE.without("cookies")
 app = Hinoki(profile=standard_cookies, error_formatter=envelope)
 ```
 
-`hinoki check` shows the formatter above as `argument` and the cookies as `removed`. A profile that sets `response` while `settings.response` differs from the default is a startup error that names both; `without("wire", "cookies")` lets the settings decide.
+`hinoki check` shows the formatter above as `argument` and the cookies as `removed`. A profile that sets `response` while `settings.response` differs from the default is a startup error that names both; `without("response", "cookies")` lets the settings decide.
 
 For a custom profile such as `Profile(name="legacy", response=ResponseSettings(cookie_format=CookieFormat.DJANGO))`, `hinoki check` shows `cookie_format = "django"` under the response effect. If the profile sets the `cookies` effect explicitly, the report shows the effective format there.
 
