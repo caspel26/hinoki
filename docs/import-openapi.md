@@ -105,6 +105,8 @@ Every name comes from the original through one shared routine (`hinoki.sourcenam
 
 The manifest records every original-to-Python name. A re-run reuses each recorded name and only gives new originals a free one, so a hand-owned file that refers to `schemas.Item2` never finds another class under that name.
 
+For example, `/items/{a-b}/{a_b}` becomes `/items/{a_b}/{a_b2}`. Each placeholder keeps the type of its original parameter.
+
 ## Re-running
 
 * Generator-owned files (`schemas.py`, `errors.py`, `security.py`, `routes.py`, the manifest) are rewritten only while they still match the hash the manifest recorded. If you edited one, the new text goes to `<file>.new`, the file is not touched and the command exits `1`.
@@ -126,13 +128,15 @@ The manifest records every original-to-Python name. A re-run reuses each recorde
 | lowest 2xx with a JSON schema | return annotation and `status=` when not 200; `204` is `-> None`; a 200 without a body is `-> http.Response` (so it is not documented as `204`); a non-JSON body or a union is `-> http.Response` with a TODO |
 | `type`/`format` | `str`, `int`, `float`, `bool`, `UUID`, `datetime`, `date`, `bytes`, `list[T]`, `dict[str, T]`; `format: email` becomes `Field(format="email")` |
 | `enum`, `const` | `Literal[...]` (scalars of one type) |
-| `minLength`, `maxLength`, `pattern`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, integer `multipleOf` | `Field(...)`; a `pattern` the Rust regex engine refuses is dropped with a TODO |
+| `minLength`, `maxLength`, `pattern`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, integer `multipleOf` | `Field(...)`. An invalid constraint is dropped with a TODO as described below |
 | `required`, `nullable: true`, `type: [T, "null"]`, scalar `default` | plain, `| None`, `| Unset = UNSET`, `= default` |
 | `oneOf`, `anyOf` | `A | B`, with `Field(discriminator=...)` when every member has the property as a one-value `Literal` |
 | `allOf` | a subclass of the single `$ref`, otherwise one merged class (conflicting properties keep the first and add a TODO) |
 | a component | one class, or an alias such as `Kind = Literal[...]` |
 
 Operations are written sorted by module, path and method. `HEAD`, `OPTIONS` and `TRACE`, and a path the router refuses (`/files/{name}.json`), are written commented out under a `# TODO` and listed as `skipped`.
+
+String lengths must be integers from 0 through 2⁶². For example, `"minLength": -1` is omitted with a `TODO(schema)`. If both lengths are valid individually but the minimum exceeds the maximum, both are omitted. Patterns rejected by the Rust regex engine are omitted with a TODO. Hinoki imports `multipleOf` only for an integer schema with a positive integer step, such as `{"type": "integer", "multipleOf": 2}`. A default for an enum must be a member of the same scalar type. For example, `true` is omitted as a default for `[1, 2]`.
 
 ### Security
 
@@ -158,9 +162,11 @@ These are never guessed: each is written as a `# TODO(...)` comment (and in the 
 
 The command refuses the document with exit `2`, naming the limit: more than 16 MiB, JSON nested deeper than 64 levels (checked before the document is parsed), more than 2000 operations, 5000 schemas, 500 properties in an object, 1000 enum values or 64 path segments, a `$ref` to a missing node, two paths that are the same route (`/a/{x}` and `/a/{y}`), and an `operationId` used by two operations (Hinoki refuses a repeated one). Nothing is written in any of these cases.
 
+Schema conversion also stops at a shared budget of 20,000 visits and 64 Mi characters of accumulated type text. Reused references count toward these limits whenever they are expanded. Malformed containers also cause exit `2`. For example, `"components": null` must be replaced with an object or omitted, and `enum`, `allOf`, `oneOf` and `anyOf` used in schemas must be arrays.
+
 ## Verify
 
-`--verify` imports the generated package in a `python -I` subprocess (generated code never runs in the command's own process), builds the application with the generated error contract, runs the access, atomic, pagination and string-limit rules, and compares the regenerated OpenAPI document with the input. The comparison passes when:
+`--verify` imports the generated package in a `python -I` subprocess, builds the application with the generated error contract, runs the access, atomic, pagination and string-limit rules, and compares the regenerated OpenAPI document with the input. The subprocess receives only `PATH` and `LANG` from the parent's environment, plus `SYSTEMROOT` on Windows, when those variables are set. The comparison passes when:
 
 * the set of `(method, path with each {x} as {}, operationId)` is equal, minus the skipped operations;
 * path parameter names are equal after the manifest's renames, query parameter names are equal, and the header and cookie parameters are exactly the `not_bound` ones;
