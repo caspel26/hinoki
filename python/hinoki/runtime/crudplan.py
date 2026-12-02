@@ -67,7 +67,7 @@ from hinoki.runtime.rowplan import (
     static_state,
     static_state_matches,
 )
-from hinoki.schema import Schema, SchemaMeta, uses_generated_init
+from hinoki.schema import Coerce, Schema, SchemaMeta, uses_generated_init
 from hinoki.utils import utc_now, uuid7
 
 ACTION_ROUTES = {
@@ -372,8 +372,7 @@ def select_crud_plan(
     )
     reason = next((label for passed, label in checks if not passed), "")
     schemas = action_schemas(resource)
-    if not reason and not schemas_are_plain(schemas, model, resource):
-        reason = "custom_or_unsupported_schema"
+    reason = reason or schema_refusal(schemas, model, resource)
     if reason:
         return None, reason
     return finish_selection(binding, pipeline, candidate)
@@ -1034,6 +1033,17 @@ def schema_defaults_fit(model: type[Model], *specs: list[tuple[str, str, str]]) 
         for found in specs
         for name, kind, _value in found
     )
+
+
+def schema_refusal(
+    schemas: tuple[type[Schema], ...], model: type[Model], resource: _CrudConfig
+) -> str:
+    """Why the native plan cannot take these schemas, or ``""``."""
+    if any(s.__schema_config__.coerce is Coerce.LAX for s in schemas):
+        return "lax_schema"  # the coercion pass runs in Python, not in the plan
+    if not schemas_are_plain(schemas, model, resource):
+        return "custom_or_unsupported_schema"
+    return ""
 
 
 def action_schemas(resource: _CrudConfig) -> tuple[type[Schema], ...]:

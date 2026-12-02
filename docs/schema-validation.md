@@ -118,6 +118,47 @@ assert Profile.validate({"name": "Ada"}).display_name == "Ada"
   [discriminated union](schema-collections.md#discriminated-unions). On a
   plain method the decorator raises `RegistrationError`.
 
+## Read loose input: `coerce=LAX`
+
+JSON bodies are strict: `"5"` is not an `int` and `"yes"` is not a `bool`. A client that sends loosely typed values (an older backend, a form posted as JSON) can be accepted by declaring a schema lax. Declare it once on a project base class; subclasses inherit the config:
+
+```python
+# notes/apps/common/schemas.py
+from datetime import datetime
+
+from hinoki import Schema
+from hinoki.schema import Coerce, SchemaConfig, SchemaExtra
+
+
+class Compat(Schema, config=SchemaConfig(coerce=Coerce.LAX, extra=SchemaExtra.IGNORE)):
+    """Base of every request schema that reads loose input."""
+
+
+class AccessIn(Compat):
+    count: int  # "5", " 5 " and 5.0 are accepted; 5.5 is refused
+    enabled: bool  # "yes", "on", "t", "y", "1" and 1 are accepted
+    when: datetime  # "2026-03-01" is midnight UTC
+```
+
+The rules are a fixed list (pydantic's lax table):
+
+| Declared | Also accepted |
+| --- | --- |
+| `int` | text with an optional sign (surrounding space trimmed), a float with no fractional part |
+| `float` | text |
+| `bool` | `true`, `false`, `yes`, `no`, `on`, `off`, `t`, `f`, `y`, `n`, `1`, `0` in any case, and the integers `1` and `0` |
+| `UUID` | any form of UUID text (plain hex, braces, `urn:uuid:`, upper case) |
+| `datetime` | a bare date (`YYYY-MM-DD`), read as midnight UTC |
+
+A number is never read as text, and a value that does not convert (`5.5` for an `int`, `"2"` for a `bool`) is refused with the usual `type` problem, whose `expected` and `got` let [`errors.pydantic_entries`](errors.md#structured-validation-problems) answer `int_from_float` or `bool_parsing`. Text sources of a lax schema (a `Query[...]` schema, a form, XML) use the same rules instead of the strict ones.
+
+Notes:
+
+* Laxness is a property of the schema, not of the app: a schema is a contract shared by the docs, MCP and the admin. The base class is the per-project switch. Nested schemas keep their own config, and the OpenAPI schema of a lax class carries `x-hinoki-coerce: lax`.
+* A plain scalar parameter (`limit: int`) stays strict; use `Query[LaxQuery]` for loose query input.
+* A lax schema does not take the one-pass JSON body reader or the GIL-free validator: `Schema.validate_json` returns `None` and the ordinary decode and validate run, with the coercion pass in front. `Schema(...)` stays strict, since lax is for input only. A generated `crud(...)` whose `read`, `create` or `update` schema is lax leaves the native plan with the reason `lax_schema`.
+* A value of a `UUID`, `datetime` or `int` field inside a union is not coerced.
+
 ## Which lane runs what
 
 Types and `Field(...)` constraints are checked in Rust on the Python-object

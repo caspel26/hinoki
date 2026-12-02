@@ -582,14 +582,16 @@ def type_entry(problem: ErrorDetail) -> tuple[str, str] | None:
 
 def length_entry(problem: ErrorDetail, limit: object) -> tuple[str, str]:
     least = problem.code == "min_length"
-    text = problem.expected == "str"
-    if text:
-        kind = "string_too_short" if least else "string_too_long"
-    else:
-        kind = "too_short" if least else "too_long"
-    unit = ("character" if text else "item") + ("" if limit == 1 else "s")
+    suffix = "" if limit == 1 else "s"
     bound = "least" if least else "most"
-    return kind, f"{'String' if text else 'List'} should have at {bound} {limit} {unit}"
+    if problem.expected == "str":
+        kind = "string_too_short" if least else "string_too_long"
+        return kind, f"String should have at {bound} {limit} character{suffix}"
+    if problem.expected == "bytes":
+        kind = "bytes_too_short" if least else "bytes_too_long"
+        return kind, f"Data should have at {bound} {limit} byte{suffix}"
+    kind = "too_short" if least else "too_long"
+    return kind, f"List should have at {bound} {limit} item{suffix}"
 
 
 def bound_entry(problem: ErrorDetail) -> tuple[str, str] | None:

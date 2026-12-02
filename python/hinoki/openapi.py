@@ -40,7 +40,7 @@ from hinoki.pagination import (
 from hinoki.ratelimit import RateLimit
 from hinoki.runtime.binding import Binding, Param
 from hinoki.runtime.responsecheck import union_arms
-from hinoki.schema import Schema, SchemaExtra
+from hinoki.schema import Coerce, Schema, SchemaExtra
 from hinoki.schema.base import schema_computed_fields, schema_fields
 
 if TYPE_CHECKING:
@@ -623,6 +623,8 @@ class OpenAPIBuilder:
             ]
             if alias_pairs:
                 result["allOf"] = alias_pairs
+        if schema.__schema_config__.coerce is Coerce.LAX:
+            result["x-hinoki-coerce"] = "lax"
         if schema.__doc__ and not generated_doc(schema):
             result["description"] = inspect.cleandoc(schema.__doc__).split("\n\n")[0]
         return result

@@ -323,6 +323,8 @@ pub(super) struct Definition<R: Rules> {
     pub(super) class: R::Class,
     pub(super) fields: Vec<Field<R>>,
     pub(super) forbid_extra: bool,
+    /// `coerce=LAX`: input is read with the lax rules before it is checked.
+    pub(super) lax: bool,
 }
 
 /// A schema (and everything reachable from it) ready to validate.
@@ -330,6 +332,8 @@ pub(super) struct Definition<R: Rules> {
 pub struct Compiled {
     pub(super) definitions: Vec<Definition<PyRules>>,
     pub(super) root: usize,
+    /// Whether any definition is lax: only then does input get a coercion pass.
+    pub(super) lax: bool,
     pub(super) uuid: Py<PyAny>,
     pub(super) from_iso: Py<PyAny>,
     pub(super) unset: Py<PyAny>,

@@ -73,7 +73,7 @@ from hinoki.schema.spec import (
     validate_reserved_names,
 )
 from hinoki.schema.validate import schema_instance_values
-from hinoki.schemaconfig import SchemaConfig
+from hinoki.schemaconfig import Coerce, SchemaConfig
 
 if typing.TYPE_CHECKING:
     # A custom metaclass makes the type checkers stop validating class keywords
@@ -374,17 +374,22 @@ class Schema(metaclass=_SchemaMeta):
         values = schema_instance_values(
             cls, instance, use_aliases=use_aliases, path=path_prefix
         )
-        _, problems = cls.native_schema().validate(
+        skipped = skip_fields or set()
+        construct = cls.__schema_config__.coerce is Coerce.LAX and not skipped
+        built, problems = cls.native_schema().validate(
             values,
-            construct=False,
+            construct=construct,
             use_aliases=use_aliases,
             allow_naive_datetime=allow_naive_datetime,
-            skip_fields=sorted(skip_fields or ()),
+            skip_fields=sorted(skipped),
         )
         if problems:
             raise ValidationError(
                 [ErrorDetail(*problem).within(path_prefix) for problem in problems]
             )
+        if construct and built is not None:
+            for name in cls.specs():
+                object.__setattr__(instance, name, getattr(built, name))
 
     @classmethod
     def fields(cls) -> dict[str, FieldSpec]:

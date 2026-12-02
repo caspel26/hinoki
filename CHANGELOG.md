@@ -4,6 +4,8 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **`SchemaConfig(coerce=Coerce.LAX)`**: a schema declared lax reads loose input (`"5"` as `5`, `"yes"` as `True`, a bare date as midnight UTC) from a fixed table, in Rust; strict stays the default, and a `crud(...)` with a lax schema leaves the native plan (`lax_schema`).
+> `python/hinoki/schemaconfig.py`, `crates/bindings/src/schema/coerce.rs`, `docs/schema-validation.md`, `docs/schemas.md`
 - **Structured validation problems**: `ErrorEvent.problems` carries `expected`, `got`, `ctx` and `loc` (never the rejected value), `errors.pydantic_entries(...)` converts them to pydantic-style entries, `errors.define(...)` builds an `APIError` class in one call and `errors.ErrorContract` describes a formatter's body in OpenAPI.
 > `python/hinoki/errors.py`, `python/hinoki/openapi.py`, `crates/bindings/src/schema/`, `docs/errors.md`, `docs/schema-validation.md`
 - **`hinoki db introspect` and `hinoki check --live`**: `db introspect` prints models for the tables of an existing PostgreSQL or SQLite database using read-only queries, writing what it cannot model as a comment; `check --live` reports where the models and the live schema differ.

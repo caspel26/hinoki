@@ -136,6 +136,10 @@ def node(kind, nullable=False, item=None, index=None, **constraints):
     ], False)]"#;
 
     fn compile(py: Python<'_>, definitions: &str) -> Compiled {
+        compile_lax(py, definitions, None)
+    }
+
+    fn compile_lax(py: Python<'_>, definitions: &str, lax: Option<Vec<usize>>) -> Compiled {
         let namespace = PyDict::new(py);
         py.run(&CString::new(SETUP).unwrap(), Some(&namespace), None)
             .unwrap();
@@ -159,6 +163,7 @@ def node(kind, nullable=False, item=None, index=None, **constraints):
             py.None(),
             None,
             None,
+            lax,
         )
         .unwrap()
     }
@@ -673,6 +678,48 @@ def node(kind, nullable=False, item=None, index=None, **constraints):
                 )
             );
             assert_eq!(bound(r#"{"count": 1}"#), ("required", None, None));
+        });
+    }
+
+    #[test]
+    fn a_lax_schema_reads_loose_input_and_a_strict_one_does_not() {
+        Python::initialize();
+        Python::attach(|py| {
+            let json = |text: &str| {
+                let document = decode_json_document(text.as_bytes()).unwrap();
+                json_to_python(py, &document.root).unwrap()
+            };
+            let problems = |compiled: &Compiled, text: &str| {
+                compiled
+                    .validate(py, &json(text), false, true, false, Vec::new(), None)
+                    .unwrap()
+                    .1
+                    .len()
+            };
+            let lax = compile_lax(py, SCALARS, Some(vec![0]));
+            let strict = compile(py, SCALARS);
+            for loose in [
+                r#"{"name": "a", "count": " 5 "}"#,
+                r#"{"name": "a", "count": 5.0}"#,
+                r#"{"name": "a", "count": 1, "flag": "Yes"}"#,
+                r#"{"name": "a", "count": 1, "flag": 1}"#,
+                r#"{"name": "a", "count": 1, "ratio": "0.5"}"#,
+                r#"{"name": "a", "count": 1, "key": "{12345678-1234-5678-1234-567812345678}"}"#,
+                r#"{"name": "a", "count": 1, "at": "2026-03-01"}"#,
+            ] {
+                assert_eq!(problems(&lax, loose), 0, "{loose}");
+                assert_eq!(problems(&strict, loose), 1, "{loose}");
+            }
+            for refused in [
+                r#"{"name": "a", "count": 5.5}"#,
+                r#"{"name": "a", "count": 1, "flag": "2"}"#,
+                r#"{"name": 5, "count": 1}"#,
+            ] {
+                assert_eq!(problems(&lax, refused), 1, "{refused}");
+            }
+            // No GIL-free copy: the coercion pass only runs on the Python path.
+            assert!(lax.native().is_none());
+            assert!(strict.native().is_some());
         });
     }
 

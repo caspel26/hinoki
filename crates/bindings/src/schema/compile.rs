@@ -197,7 +197,7 @@ type DirectEntry = (usize, Option<Py<PyAny>>, Py<PyDict>, Py<PyDict>);
 /// schemas refer to a definition by index.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)] // the Python call is one flat signature
-#[pyo3(signature = (definitions, root, uuid_class, from_iso, unset, direct=None, computed_guides=None))]
+#[pyo3(signature = (definitions, root, uuid_class, from_iso, unset, direct=None, computed_guides=None, lax=None))]
 pub fn compile_schemas(
     py: Python<'_>,
     definitions: Vec<(Py<PyAny>, FieldTable<'_>, bool)>,
@@ -207,7 +207,9 @@ pub fn compile_schemas(
     unset: Py<PyAny>,
     direct: Option<Vec<DirectEntry>>,
     computed_guides: Option<Vec<Option<Bound<'_, PyAny>>>>,
+    lax: Option<Vec<usize>>,
 ) -> PyResult<Compiled> {
+    let lax = lax.unwrap_or_default();
     let mut direct = direct.unwrap_or_default();
     let mut built = Vec::with_capacity(definitions.len());
     for (position, (class, fields, forbid_extra)) in definitions.into_iter().enumerate() {
@@ -239,6 +241,7 @@ pub fn compile_schemas(
             },
             fields: parsed,
             forbid_extra,
+            lax: lax.contains(&position),
         });
     }
     if root >= built.len() {
@@ -252,7 +255,14 @@ pub fn compile_schemas(
             }
         }
     }
-    let native = lower_schemas(py, &built, root);
+    let any_lax = built.iter().any(|definition| definition.lax);
+    // A lax schema reads its input through the coercion pass, which only the
+    // Python-side walk runs: no GIL-free validation, no one-pass body decode.
+    let native = if any_lax {
+        None
+    } else {
+        lower_schemas(py, &built, root)
+    };
     let typed = native
         .as_deref()
         .and_then(|lowered| typeddecode::typed(py, &built, lowered, root))
@@ -273,6 +283,7 @@ pub fn compile_schemas(
     Ok(Compiled {
         definitions: built,
         root,
+        lax: any_lax,
         uuid: uuid_class,
         from_iso,
         unset,
@@ -321,6 +332,7 @@ fn lower_definition(
         class: (),
         fields,
         forbid_extra: definition.forbid_extra,
+        lax: definition.lax,
     })
 }
 

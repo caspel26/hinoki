@@ -201,11 +201,12 @@ from hinoki.schema.validate import (
 from hinoki.schema.validate import (
     variant_accepts as variant_accepts,
 )
-from hinoki.schemaconfig import SchemaConfig, SchemaExtra
+from hinoki.schemaconfig import Coerce, SchemaConfig, SchemaExtra
 from hinoki.schemafast import instance_accepts as instance_accepts
 
 __all__ = [
     "UNSET",
+    "Coerce",
     "Email",
     "Field",
     "FieldSpec",
