@@ -20,11 +20,16 @@ from hinoki.http import Response as HandlerResponse
 from hinoki.renderers import JSONRenderer, is_default_json_renderer, is_native_renderer
 from hinoki.routing import Includable
 from hinoki.runtime.kiso import KisoWorker
-from hinoki.settings import AppSettings, ExecutionSettings, SettingsError, WireSettings
+from hinoki.settings import (
+    AppSettings,
+    ExecutionSettings,
+    ResponseSettings,
+    SettingsError,
+)
 from hinoki.testing import ASGIClient
 from tests.kisoservertest import fetch
 from tests.providers import TokenAuth
-from tests.wiresettingsapp import (
+from tests.responsesettingsapp import (
     MICRO,
     NAIVE,
     build_app,
@@ -62,7 +67,7 @@ GADGET_ITEMS = (
 )
 PAGE_TAIL = b'"page":1,"page_size":20,"total":2,"pages":1}'
 
-# What a default-configured application sent before WireSettings grew its JSON
+# What a default-configured application sent before ResponseSettings grew its JSON
 # options (taken from the tree before that change): compact separators,
 # "+00:00", microseconds, "application/json".
 DEFAULT_ANSWERS: dict[str, Answer] = {
@@ -124,7 +129,7 @@ DEFAULT_ANSWERS: dict[str, Answer] = {
 # The same answers as Django 6.0.1 and django-ninja 1.5.1 write them (a
 # ``NinjaJSONEncoder`` through ``json.dumps`` with its defaults, the content
 # type ninja sends): copied from a run of those packages on the same values.
-DJANGO = WireSettings(
+DJANGO = ResponseSettings(
     datetime_utc="Z",
     datetime_precision="ms",
     json_separators="spaced",
@@ -250,13 +255,13 @@ async def gadgets_url(tmp_path: Path) -> str:
 async def test_default_settings_send_the_bytes_they_always_sent(
     gadgets_url: str, explicit: bool
 ) -> None:
-    wire = WireSettings() if explicit else None
+    wire = ResponseSettings() if explicit else None
     assert await over_asgi(build_app(wire, gadgets_url)) == DEFAULT_ANSWERS
     assert await over_kiso(build_app(wire, gadgets_url)) == DEFAULT_ANSWERS
 
 
 def test_default_settings_keep_every_route_on_its_lane(gadgets_url: str) -> None:
-    app = build_app(WireSettings(), gadgets_url)
+    app = build_app(ResponseSettings(), gadgets_url)
     lanes = lanes_of(app)
     chosen = {route.path: lanes[id(route)] for route in app.routes}
     assert chosen["/gadgets"] == ("native", "eligible")
@@ -275,7 +280,7 @@ def wired_expectation(target: str) -> Answer:
 
 
 @pytest.mark.parametrize("server", ["asgi", "kiso"])
-async def test_wire_settings_write_the_bytes_django_and_ninja_write(
+async def test_response_settings_write_the_bytes_django_and_ninja_write(
     gadgets_url: str, server: str
 ) -> None:
     app = build_app(DJANGO, gadgets_url)
@@ -319,7 +324,7 @@ async def test_wire_settings_write_the_bytes_django_and_ninja_write(
 async def test_each_wire_option_changes_only_its_own_bytes(
     options: dict[str, object], expected: bytes
 ) -> None:
-    app = build_app(WireSettings(**options))  # type: ignore[arg-type]
+    app = build_app(ResponseSettings(**options))  # type: ignore[arg-type]
     async with ASGIClient(app, host="localhost") as client:
         reply = await client.get("/stamps")
     assert reply.raw == expected
@@ -327,7 +332,7 @@ async def test_each_wire_option_changes_only_its_own_bytes(
 
 
 async def test_the_charset_names_the_answer_but_not_the_negotiation() -> None:
-    app = build_app(WireSettings(json_charset=True), openapi_url="/openapi.json")
+    app = build_app(ResponseSettings(json_charset=True), openapi_url="/openapi.json")
     async with ASGIClient(app, host="localhost") as client:
         for accept in ("application/json", "*/*", "application/*"):
             reply = await client.get("/rows", headers={"accept": accept})
@@ -343,7 +348,7 @@ async def test_the_charset_names_the_answer_but_not_the_negotiation() -> None:
     assert document.headers["content-type"] == baseline.headers["content-type"] == JSON
 
 
-def test_wire_settings_refuse_unknown_values_without_echoing_them() -> None:
+def test_response_settings_refuse_unknown_values_without_echoing_them() -> None:
     bad: list[dict[str, object]] = [
         {"datetime_utc": "z"},
         {"datetime_utc": 0},
@@ -355,28 +360,28 @@ def test_wire_settings_refuse_unknown_values_without_echoing_them() -> None:
     for options in bad:
         (name,) = options
         with pytest.raises(ValueError, match=name) as raised:
-            WireSettings(**options)  # type: ignore[arg-type]
+            ResponseSettings(**options)  # type: ignore[arg-type]
         assert str(options[name]) not in str(raised.value) or options[name] == 0
 
 
-def test_wire_settings_load_from_the_environment() -> None:
+def test_response_settings_load_from_the_environment() -> None:
     wire = AppSettings.load(
         env={
-            "WIRE__DATETIME_UTC": "Z",
-            "WIRE__DATETIME_PRECISION": "ms",
-            "WIRE__JSON_SEPARATORS": "spaced",
-            "WIRE__JSON_CHARSET": "true",
+            "RESPONSE__DATETIME_UTC": "Z",
+            "RESPONSE__DATETIME_PRECISION": "ms",
+            "RESPONSE__JSON_SEPARATORS": "spaced",
+            "RESPONSE__JSON_CHARSET": "true",
         }
-    ).wire
+    ).response
     assert (wire.datetime_utc, wire.datetime_precision) == ("Z", "ms")
     assert (wire.json_separators, wire.json_charset) == ("spaced", True)
-    with pytest.raises(SettingsError, match="WIRE__DATETIME_UTC"):
-        AppSettings.load(env={"WIRE__DATETIME_UTC": "utc"})
+    with pytest.raises(SettingsError, match="RESPONSE__DATETIME_UTC"):
+        AppSettings.load(env={"RESPONSE__DATETIME_UTC": "utc"})
 
 
 def test_default_wire_settings_build_no_renderer_and_options_build_one() -> None:
-    assert WireSettings().json_renderer() is None
-    renderer = WireSettings(json_charset=True).json_renderer()
+    assert ResponseSettings().json_renderer() is None
+    renderer = ResponseSettings(json_charset=True).json_renderer()
     assert renderer is not None
     assert renderer.media_type == JSON
     assert renderer.content_type == NINJA_JSON
@@ -384,11 +389,13 @@ def test_default_wire_settings_build_no_renderer_and_options_build_one() -> None
     assert is_native_renderer(renderer)
 
 
-def test_the_lane_of_a_generated_list_names_the_wire_options(gadgets_url: str) -> None:
-    app = build_app(WireSettings(json_separators="spaced"), gadgets_url)
+def test_the_lane_of_a_generated_list_names_the_response_options(
+    gadgets_url: str,
+) -> None:
+    app = build_app(ResponseSettings(json_separators="spaced"), gadgets_url)
     lanes = lanes_of(app)
     chosen = {route.path: lanes[id(route)] for route in app.routes}
-    assert chosen["/gadgets"] == ("python", "wire_options")
+    assert chosen["/gadgets"] == ("python", "response_options")
     assert chosen["/stamps"] == ("native", "native_dispatch")
 
 
@@ -402,7 +409,7 @@ async def test_a_route_that_names_its_renderers_keeps_them() -> None:
         return {"a": 1, "b": [1, 2]}
 
     app = Hinoki(
-        settings=AppSettings(allowed_hosts=("localhost",), wire=DJANGO),
+        settings=AppSettings(allowed_hosts=("localhost",), response=DJANGO),
         include=[plain, own],
     )
     async with ASGIClient(app, host="localhost") as client:
@@ -424,7 +431,7 @@ async def test_an_error_formatter_keeps_its_say_and_the_default_body_follows_wir
         return None
 
     app = Hinoki(
-        settings=AppSettings(allowed_hosts=("localhost",), wire=DJANGO),
+        settings=AppSettings(allowed_hosts=("localhost",), response=DJANGO),
         include=[gone, typed],
         error_formatter=formatter,
     )
@@ -468,7 +475,7 @@ async def test_the_servers_own_refusals_follow_the_wire_settings() -> None:
     settings = AppSettings(
         allowed_hosts=("localhost",),
         execution=ExecutionSettings(max_query_bytes=64, max_header_bytes=2048),
-        wire=DJANGO,
+        response=DJANGO,
     )
     app = Hinoki(settings=settings, include=[rows])
     async with serving(app) as port:
@@ -524,7 +531,7 @@ async def test_every_handler_shape_writes_the_wire_form_on_both_servers(
         ("GET", "/things", {}, 200, b'{"at": "2026-01-02T03:04:05.678Z"}'),
     )
     include: list[Includable] = [sync_handler, secure, atomic_write, Things]
-    settings = AppSettings(allowed_hosts=("localhost",), wire=DJANGO)
+    settings = AppSettings(allowed_hosts=("localhost",), response=DJANGO)
     modules = [DatabaseModule(gadgets_url)]
     kiso_app = Hinoki(settings=settings, include=include, modules=modules)
     asgi_app = Hinoki(settings=settings, include=include, modules=modules)
