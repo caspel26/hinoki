@@ -385,6 +385,38 @@ def test_a_framework_error_keeps_its_headers() -> None:
     assert (b"retry-after", b"7") in reply.headers
 
 
+@pytest.mark.parametrize("status", [401, 403, 429, 500, 502, 503, 504])
+def test_an_application_error_of_any_status_is_a_detail(status: int) -> None:
+    # django-ninja 1.5.1 wrote {"detail": "msg <status>"} for HttpError(<status>, ...).
+    error = errors.define("Declared", code="declared", status=status, message="msg")
+    event = ErrorEvent(
+        status=status,
+        code="declared",
+        message=f"msg {status}",
+        route="/x",
+        exc=error(),
+    )
+    reply = ninja.error_formatter(event)
+    assert reply is not None
+    assert reply.body == f'{{"detail": "msg {status}"}}'.encode()
+
+
+def test_a_message_the_application_chose_for_a_401_is_kept() -> None:
+    chosen = ErrorEvent(status=401, code="unauthorized", message="Token expired")
+    framework = ErrorEvent(
+        status=401, code="unauthorized", message="Authentication is required."
+    )
+    checked = ErrorEvent(
+        status=401, code="unauthorized", message="Invalid credentials."
+    )
+    bodies = [ninja.error_formatter(e) for e in (chosen, framework, checked)]
+    assert [b.body for b in bodies if b] == [
+        b'{"detail": "Token expired"}',
+        b'{"detail": "Unauthorized"}',
+        b'{"detail": "Unauthorized"}',
+    ]
+
+
 def test_the_formatter_answers_none_for_a_server_error_and_an_unmatched_route() -> None:
     assert ninja.error_formatter(ErrorEvent(status=500, code="internal_error")) is None
     assert ninja.error_formatter(ErrorEvent(status=504, code="timeout")) is None
@@ -743,6 +775,62 @@ def test_a_default_app_is_byte_identical_with_the_profile_module_imported() -> N
     assert '"detail"' not in before
 
 
+DEFAULT_BYTES: list[tuple[str, str, dict[str, Any], int, str, str]] = [
+    ("POST", "/items", {"json": {"count": "x"}}, 422, "validation_error", ""),
+    ("POST", "/items", {"json": {}}, 422, "validation_error", ""),
+    (
+        "POST",
+        "/items",
+        {"body": b"{bad", "headers": {"content-type": "application/json"}},
+        400,
+        "invalid_json",
+        "the body is not valid JSON",
+    ),
+    ("GET", "/q", {"query": "n=abc&b=maybe"}, 422, "validation_error", ""),
+    ("GET", "/missing-row", {}, 404, "not_found", "Not found."),
+    ("GET", "/boom", {}, 500, "internal_error", ""),
+    ("GET", "/missing", {}, 404, "not_found", ""),
+    ("POST", "/q", {}, 405, "method_not_allowed", ""),
+    (
+        "POST",
+        "/items",
+        {"body": b"count=1", "headers": {"content-type": "text/plain"}},
+        415,
+        "unsupported_media_type",
+        "expected application/json",
+    ),
+]
+DEFAULT_DETAILS = {
+    ("POST", "/items", 0): [
+        {"path": "data.count", "code": "type", "message": "expected an integer"}
+    ],
+    ("POST", "/items", 1): [
+        {"path": "data.count", "code": "required", "message": "field is required"}
+    ],
+    ("GET", "/q", 3): [
+        {"path": "n", "code": "type", "message": "invalid value"},
+        {"path": "b", "code": "type", "message": "invalid value"},
+    ],
+}
+
+
+async def test_a_default_app_answers_the_bytes_it_always_did() -> None:
+    """Snapshot of the default error bodies, taken before the profile existed."""
+    app = make()
+    for index, (method, path, options, status, code, message) in enumerate(
+        DEFAULT_BYTES
+    ):
+        reply = await raw(app, method, path, **options)
+        body = json.loads(reply.raw)
+        assert reply.status == status, path
+        assert reply.headers["content-type"] == "application/json"
+        assert b'": ' not in reply.raw and b", " not in reply.raw
+        assert body["error"] == code
+        assert body.get("message", "") == message
+        assert body.get("details") == DEFAULT_DETAILS.get((method, path, index))
+        assert "detail" not in body
+
+
 # -- the profile never weakens a security default ----------------------------------
 
 
@@ -767,6 +855,26 @@ async def test_the_profile_keeps_the_cookie_security_flags() -> None:
 
 
 # -- the same bytes on ASGI and Kiso ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "golden"),
+    [
+        ("/items", {"count": "x"}, INT_PARSING),
+        ("/items", {}, MISSING),
+        ("/bounded", {"s": "a", "n": 1, "b": "maybe"}, BOUNDS),
+    ],
+)
+async def test_a_body_422_is_the_same_bytes_on_kiso(
+    path: str, body: dict[str, Any], golden: bytes
+) -> None:
+    payload = json.dumps(body).encode()
+    head = f"content-type: application/json\r\ncontent-length: {len(payload)}\r\n"
+    async with kiso_server(profiled()) as port:
+        reply = await fetch(
+            port, "POST", path, extra=head, host="localhost", body=payload
+        )
+    assert (reply.status, reply.body) == (422, golden)
 
 
 async def test_profile_wire_parity_asgi_and_kiso() -> None:
