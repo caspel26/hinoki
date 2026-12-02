@@ -17,10 +17,10 @@ request without a body. Not verified: other FastAPI or pydantic versions.
 
 from __future__ import annotations
 
-from hinoki.compat.django_ninja import FilterSet
-from hinoki.compat.porting import NO_CREDENTIAL, Schema, json_response
 from hinoki.errors import ErrorContract, ErrorDetail, ErrorEvent, pydantic_entries
 from hinoki.http import Response
+from hinoki.porting import NO_CREDENTIAL, Schema, json_response
+from hinoki.porting.django_ninja import FilterSet
 from hinoki.profiles import Profile
 from hinoki.schema import UNSET, Unset
 
