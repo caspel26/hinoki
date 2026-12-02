@@ -157,7 +157,7 @@ Each row is a request sent to a small django-ninja application (debug off) and t
 | --- | --- | --- |
 | `POST {"count": "x"}` to an `int` body parameter named `data` | `422 {"detail": [{"type": "int_parsing", "loc": ["body", "data", "count"], "msg": "Input should be a valid integer, unable to parse string as an integer"}]}` | the same bytes |
 | a missing field, a broken `min_length`, `ge` or a bad boolean | entries `missing`, `string_too_short` with `"ctx": {"min_length": 3}`, `greater_than_equal` with `"ctx": {"ge": 5}`, `bool_parsing`; never an `input` key | the same bytes |
-| `GET /q?n=abc&b=maybe` (plain query parameters) | `422` with `"loc": ["query", "n"]` and `["query", "b"]` | the same bytes on the ASGI server; on the Kiso server the entries of a plain query parameter are generic `value_error` entries without a `query` source (pinned as an expected failure in the tests) |
+| `GET /q?n=abc&b=maybe` (plain query parameters) | `422` with `"loc": ["query", "n"]` and `["query", "b"]` | the same bytes on the ASGI server and on the Kiso server |
 | a body that is not JSON; a `text/plain` body | `400 {"detail": "Cannot parse request body"}` for both | `400` for malformed JSON with that text; a `text/plain` body is `415` |
 | a request without a valid bearer token | `401 {"detail": "Unauthorized"}` | the same bytes |
 | `raise HttpError(404, "Nope")`; the same with `401`, `403`, `429`, `500`, `502`, `503` or `504` | `{"detail": "Nope"}` with that status, whatever it is | `raise` an `APIError` with that status and message: the same bytes, a 5xx included. Hinoki's own `401` texts (`Authentication is required.`, `Invalid credentials.`) are written as `Unauthorized`; a text your code chose is kept |
