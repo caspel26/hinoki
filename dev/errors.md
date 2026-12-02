@@ -60,6 +60,8 @@ class QuotaExceeded(errors.APIError):  # any other status
 
 Declare them on the action with `errors=(PaymentDeclined,)` for the contract (OpenAPI, MCP, `strict_errors`). Nothing else is needed.
 
+An error rolls back the action's `atomic=True` transaction. Raise it with `commit=True` (or set `commit = True` on the class) to commit the writes made so far and still answer the error; see [keep writes and still answer an error](https://hinoki.caspel.dev/dev/transactions.md#keep-writes-and-still-answer-an-error).
+
 ## Exceptions you cannot change
 
 A library or the database raises its own exception, which is not an HTTP error, and the client would receive `500 internal_error`. Answer it with a function on the app. The function receives the exception and returns the `APIError` to send; an instance can set its own `status`:

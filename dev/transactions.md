@@ -138,6 +138,40 @@ A function decorated with `@db.atomic` can also be a route handler (put the HTTP
 
 On the native server lane, a handler is still Python code: Rust calls the Python function, so a `@db.atomic` function behaves exactly as on the Python pipeline, including the rollback when it raises.
 
+## Keep writes and still answer an error
+
+A raised `APIError` rolls the transaction back. When some writes must survive the error, such as deleting an expired session and then answering `401`, raise the error with `commit=True`. The transaction commits, the `after_commit` callbacks run, and the error is answered as usual (and sent to `error_formatter`):
+
+```python
+# notes/apps/auth/api.py
+from hinoki import errors, http
+
+
+class SessionExpired(errors.Unauthorized):
+    code = "session_expired"
+    message = "The session has expired."
+
+
+@http.post("/sessions/verify", atomic=True, errors=(SessionExpired,))
+async def verify(body: VerifyIn) -> VerifyOut:
+    session = await Session.aget_or_none(token=body.token)
+    if session is not None and session.expired():
+        await Session.adelete(id=session.id)
+        raise SessionExpired(commit=True)  # the delete is committed, then 401
+    ...
+```
+
+Set `commit = True` on the class to always commit. Rules:
+
+- Only an `APIError` commits; any other exception still rolls back.
+- Only the outermost scope honours the flag. An error that crosses a nested `db.atomic()` rolls that savepoint back first (all-or-nothing for the inner block); the outer scope then commits what was written before it.
+- Without an open transaction (a route without `atomic=True`), the flag does nothing.
+- An error raised by `authenticate()` happens before the transaction; the flag is irrelevant.
+- The flag is read from the exception the handler raises. An `APIError(commit=True)` returned by an `app.error_handler` does not commit, because the translation happens after the rollback.
+- If a database statement fails inside the transaction and you catch the error without an inner `db.atomic()` savepoint, raising `APIError(commit=True)` turns into a `500` because PostgreSQL marks the transaction as aborted until rollback. Wrap fallible statements in an inner `db.atomic()` savepoint if you want earlier writes to commit.
+- If the commit itself fails (for example a deferred foreign key), the database error replaces the `APIError`.
+- Generated CRUD never sees the flag: hooks that raise run on the Python path, and the native CRUD transaction raises nothing.
+
 ## After-commit callbacks
 
 `Database.after_commit(callback)` (for example `current_database().after_commit(...)`) registers a sync or async callable without arguments to run after the outermost transaction commits, which is where email, queue publishing and cache invalidation belong. Callbacks run in registration order; a rollback of the transaction, or of the savepoint scope that registered them, drops them, and an exception in one is logged without undoing the commit. Calling it outside a transaction raises `DatabaseError`. Model hooks register through `self.after_commit(callback)`; see [lifecycle hooks](https://hinoki.caspel.dev/dev/model-hooks.md).

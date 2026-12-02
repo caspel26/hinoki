@@ -501,8 +501,8 @@
           <h1 id="run-writes-in-transactions">Run writes in transactions<a class="headerlink" href="#run-writes-in-transactions" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:16:03 UTC">November 28, 2026</span></span>
-            <span>7 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 19:21:15 UTC">December 1, 2026</span></span>
+            <span>8 min read</span>
           </p>
           
         </header>
@@ -612,6 +612,36 @@ you record the decision. List the action in <code>except_</code> in <code>notes/
 <h3 id="decorated-functions-and-routes">Decorated functions and routes<a class="headerlink" href="#decorated-functions-and-routes" title="Permanent link">&para;</a></h3>
 <p>A function decorated with <code>@db.atomic</code> can also be a route handler (put the HTTP decorator outermost). Binding, OpenAPI and the native server see the original signature, and the handler runs inside its own atomic scope. That scope covers the handler call only: it commits when the handler returns, before the response is encoded. <code>atomic=True</code> on the action is the declaration that also covers response encoding, and it is what <code>HNK-TXN-001</code> (<code>rules.Transactions.require_atomic</code>) reads: the rule does not inspect decorators, so an action that is only decorated with <code>@db.atomic</code> is still reported. Prefer <code>atomic=True</code> on actions and keep <code>db.atomic</code> for application code that the action calls.</p>
 <p>On the native server lane, a handler is still Python code: Rust calls the Python function, so a <code>@db.atomic</code> function behaves exactly as on the Python pipeline, including the rollback when it raises.</p>
+<h2 id="keep-writes-and-still-answer-an-error">Keep writes and still answer an error<a class="headerlink" href="#keep-writes-and-still-answer-an-error" title="Permanent link">&para;</a></h2>
+<p>A raised <code>APIError</code> rolls the transaction back. When some writes must survive the error, such as deleting an expired session and then answering <code>401</code>, raise the error with <code>commit=True</code>. The transaction commits, the <code>after_commit</code> callbacks run, and the error is answered as usual (and sent to <code>error_formatter</code>):</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/auth/api.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span><span class="p">,</span> <span class="n">http</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">SessionExpired</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">Unauthorized</span><span class="p">):</span>
+    <span class="n">code</span> <span class="o">=</span> <span class="s2">"session_expired"</span>
+    <span class="n">message</span> <span class="o">=</span> <span class="s2">"The session has expired."</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/sessions/verify"</span><span class="p">,</span> <span class="n">atomic</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">errors</span><span class="o">=</span><span class="p">(</span><span class="n">SessionExpired</span><span class="p">,))</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">verify</span><span class="p">(</span><span class="n">body</span><span class="p">:</span> <span class="n">VerifyIn</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">VerifyOut</span><span class="p">:</span>
+    <span class="n">session</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Session</span><span class="o">.</span><span class="n">aget_or_none</span><span class="p">(</span><span class="n">token</span><span class="o">=</span><span class="n">body</span><span class="o">.</span><span class="n">token</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">session</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">session</span><span class="o">.</span><span class="n">expired</span><span class="p">():</span>
+        <span class="k">await</span> <span class="n">Session</span><span class="o">.</span><span class="n">adelete</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">session</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="n">SessionExpired</span><span class="p">(</span><span class="n">commit</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>  <span class="c1"># the delete is committed, then 401</span>
+    <span class="o">...</span>
+</code></pre></div>
+<p>Set <code>commit = True</code> on the class to always commit. Rules:</p>
+<ul>
+<li>Only an <code>APIError</code> commits; any other exception still rolls back.</li>
+<li>Only the outermost scope honours the flag. An error that crosses a nested <code>db.atomic()</code> rolls that savepoint back first (all-or-nothing for the inner block); the outer scope then commits what was written before it.</li>
+<li>Without an open transaction (a route without <code>atomic=True</code>), the flag does nothing.</li>
+<li>An error raised by <code>authenticate()</code> happens before the transaction; the flag is irrelevant.</li>
+<li>The flag is read from the exception the handler raises. An <code>APIError(commit=True)</code> returned by an <code>app.error_handler</code> does not commit, because the translation happens after the rollback.</li>
+<li>If a database statement fails inside the transaction and you catch the error without an inner <code>db.atomic()</code> savepoint, raising <code>APIError(commit=True)</code> turns into a <code>500</code> because PostgreSQL marks the transaction as aborted until rollback. Wrap fallible statements in an inner <code>db.atomic()</code> savepoint if you want earlier writes to commit.</li>
+<li>If the commit itself fails (for example a deferred foreign key), the database error replaces the <code>APIError</code>.</li>
+<li>Generated CRUD never sees the flag: hooks that raise run on the Python path, and the native CRUD transaction raises nothing.</li>
+</ul>
 <h2 id="after-commit-callbacks">After-commit callbacks<a class="headerlink" href="#after-commit-callbacks" title="Permanent link">&para;</a></h2>
 <p><code>Database.after_commit(callback)</code> (for example <code>current_database().after_commit(...)</code>) registers a sync or async callable without arguments to run after the outermost transaction commits, which is where email, queue publishing and cache invalidation belong. Callbacks run in registration order; a rollback of the transaction, or of the savepoint scope that registered them, drops them, and an exception in one is logged without undoing the commit. Calling it outside a transaction raises <code>DatabaseError</code>. Model hooks register through <code>self.after_commit(callback)</code>; see <a href="../model-hooks/">lifecycle hooks</a>.</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/operations.py</span>
@@ -661,13 +691,13 @@ you record the decision. List the action in <code>except_</code> in <code>notes/
           
             <ul><li><a href="#what-rolls-back">What rolls back</a></li><li><a href="#atomic-blocks-and-functions-in-application-code">Atomic blocks and functions in application code</a>
             <ul><li><a href="#nesting-and-savepoints">Nesting and savepoints</a></li><li><a href="#decorated-functions-and-routes">Decorated functions and routes</a></li></ul>
-          </li><li><a href="#after-commit-callbacks">After-commit callbacks</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#keep-writes-and-still-answer-an-error">Keep writes and still answer an error</a></li><li><a href="#after-commit-callbacks">After-commit callbacks</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:16:03 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 19:21:15 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/transactions.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
