@@ -29,6 +29,7 @@ The command is deterministic (no timestamps, the same document gives the same by
 | `--check` | Plan the run without writing; exit `1` if any file would be created, changed or conflicts. |
 | `--verify` | After writing, import the package in an isolated interpreter and compare (below). |
 | `--profile django-ninja` | Derive the generated schemas and query classes from the [profile's](migrating-from-django-ninja.md#the-profile) `Schema` (`hinoki.compat.django_ninja.Schema`: loose input, unknown keys ignored) instead of `hinoki.Schema`. Nothing else changes. |
+| `--profile fastapi`, `django-rest-framework`, `litestar` | The same with that [porting profile's](porting-profiles.md) `Schema`. |
 
 Exit status: `0` done, `1` a conflict, a `--check` difference or a `--verify` mismatch, `2` the document, the output directory or the options cannot be used (the message names the reason).
 

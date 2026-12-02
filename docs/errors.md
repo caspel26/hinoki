@@ -194,7 +194,7 @@ A body `{"count": "x"}` for `count: int` becomes `{"type": "int_parsing", "loc":
 
 ### Describe the error body in OpenAPI
 
-The OpenAPI document describes Hinoki's default error bodies. When a formatter changes the shape, declare it with an `ErrorContract` so the document matches:
+The OpenAPI document describes Hinoki's default error bodies (a formatter that answers invalid input with another status than `422` also sets `ErrorContract(validation_status=400)`). When a formatter changes the shape, declare it with an `ErrorContract` so the document matches:
 
 ```python
 from typing import Annotated

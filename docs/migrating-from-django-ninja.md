@@ -50,6 +50,8 @@ The left column of every table names a Django or django-ninja concept as the por
 
 ## The profile
 
+Profiles for other frameworks are on [porting profiles](porting-profiles.md).
+
 `hinoki.compat.django_ninja.PROFILE` is a frozen `Profile`: a list of effects you pass to the application and can read back. It is an argument, not a setting, because its effects include functions and classes that environment variables cannot carry.
 
 ```python
