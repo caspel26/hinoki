@@ -185,3 +185,34 @@ def test_openapi_lists_each_provider_as_an_alternative() -> None:
     assert {schemes[n]["type"] for n in names} == {"apiKey", "http"}
     assert document["paths"]["/who"]["get"]["responses"]["401"]
     assert "403" not in document["paths"]["/who"]["get"]["responses"]
+
+
+@pytest.mark.parametrize("kind", [list, tuple])
+async def test_a_list_of_providers_is_any_of_with_the_defaults(
+    pool: Pool, kind: type[list[object]] | type[tuple[object, ...]]
+) -> None:
+    access = Access(kind((KeyHeader(), SessionCookie())), permissions=())
+
+    @http.get("/who", access=access)
+    async def who(principal: Caller[str]) -> dict[str, str]:
+        return {"id": principal.id}
+
+    assert isinstance(access.auth, AnyOf)
+    assert access.auth.on_invalid == "stop"
+    client = await pool.start(Hinoki(include=[who]))
+    both = {"x-key": "good-key", "cookie": "sid=good"}
+    assert (await who_id(client, both)) == {"id": "by-key"}
+    assert (await who_id(client, {"cookie": "sid=good"})) == {"id": "by-cookie"}
+    reply = await client.request("GET", "/who")
+    assert reply.status == 401 and reply.headers["www-authenticate"] == "ApiKey"
+
+
+@pytest.mark.parametrize(
+    ("providers", "error"),
+    [([], TypeError), ([object()], TypeError), ([KeyHeader()] * 9, ValueError)],
+)
+def test_an_unusable_list_of_providers_is_refused(
+    providers: list[object], error: type[Exception]
+) -> None:
+    with pytest.raises(error, match="AnyOf"):
+        Access(providers)
