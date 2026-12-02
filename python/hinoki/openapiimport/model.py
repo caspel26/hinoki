@@ -120,6 +120,7 @@ class Model:
     modules: dict[str, ModulePlan]
     names: NameBook
     todos: list[str]
+    schema_module: str = "hinoki"  # where the generated classes import Schema from
 
     @property
     def ops(self) -> list[OpPlan]:
