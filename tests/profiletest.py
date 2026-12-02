@@ -141,6 +141,16 @@ async def query(n: int, b: bool = False) -> dict[str, object]:
     return {"n": n, "b": b}
 
 
+class LooseQuery(ninja.Schema):
+    n: int
+    b: bool = False
+
+
+@http.get("/loose-query")
+async def loose_query(query: http.Query[LooseQuery]) -> dict[str, object]:
+    return {"n": query.n, "b": query.b}
+
+
 @http.get("/rendered")
 async def rendered() -> Rendered:
     return Rendered(
@@ -214,6 +224,7 @@ ROUTES: list[Includable] = [
     create,
     bounded,
     loose,
+    loose_query,
     query,
     rendered,
     datetimes,
@@ -407,6 +418,28 @@ async def test_ninja_schema_reads_loose_input_and_ignores_unknown_keys() -> None
     assert (await raw(profiled(), "POST", "/loose", json={"count": 5.0})).status == 200
     strict = await raw(profiled(), "POST", "/items", json={"count": "5"})
     assert strict.status == 422  # a plain Schema stays strict under the profile
+
+
+@pytest.mark.parametrize(
+    "params", ["n=5&b=yes&zz=1", "n=%205&b=on", "n=5&b=1", "n=5&b=true"]
+)
+async def test_a_ninja_schema_query_reads_what_ninja_reads(params: str) -> None:
+    reply = await raw(profiled(), "GET", "/loose-query", query=params)
+    assert reply.status == 200, reply.raw
+    assert data(reply)["n"] == 5
+
+
+async def test_a_ninja_schema_query_refuses_a_float_text_for_an_int() -> None:
+    # django-ninja 1.5.1 read ``n=5.0`` as 5; Hinoki's lax table does not.
+    reply = await raw(profiled(), "GET", "/loose-query", query="n=5.0")
+    assert reply.status == 422
+
+
+async def test_a_plain_query_parameter_stays_strict_under_the_profile() -> None:
+    for params in ("n=5&b=yes", "n=5.0", "n=%205"):
+        reply = await raw(profiled(), "GET", "/q", query=params)
+        assert reply.status == 422, params
+    assert (await raw(profiled(), "GET", "/q", query="n=5&zz=1")).status == 200
 
 
 def test_ninja_filterset_ignores_unknown_query_keys() -> None:
