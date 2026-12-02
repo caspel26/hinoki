@@ -329,10 +329,10 @@ PAGINATION_DEFAULTS = (
 
 
 def formatter_reason(formatter: object) -> str:
-    """Why a custom error formatter keeps a route off the native lane: JSON wire
-    settings alone ("wire_options", the Rust encoders write the default form
+    """Why a custom error formatter keeps a route off the native lane: JSON response
+    settings alone ("response_options", the Rust encoders write the default form
     only) or an application formatter."""
-    return "wire_options" if is_wire_only(formatter) else "error_formatter"
+    return "response_options" if is_wire_only(formatter) else "error_formatter"
 
 
 def select_crud_plan(
