@@ -171,12 +171,21 @@ def check_limits(doc: dict[str, Any]) -> None:
         values = node.get("enum")
         if isinstance(values, list) and len(values) > MAX_ENUM:
             raise SpecError(f"an enum has more than {MAX_ENUM} values")
-    schemas = doc.get("components", {}).get("schemas", {})
-    if isinstance(schemas, dict) and len(schemas) > MAX_SCHEMAS:
-        raise SpecError(f"too many schemas (limit {MAX_SCHEMAS})")
+    check_components(doc)
     for path in doc.get("paths", {}) if isinstance(doc.get("paths"), dict) else ():
         if len(str(path).strip("/").split("/")) > MAX_PATH_SEGMENTS:
             raise SpecError(f"a path has more than {MAX_PATH_SEGMENTS} segments")
+
+
+def check_components(doc: dict[str, Any]) -> None:
+    components = doc.get("components", {})
+    if not isinstance(components, dict):
+        raise SpecError("components must be an object")
+    schemas = components.get("schemas", {})
+    if not isinstance(schemas, dict):
+        raise SpecError("components.schemas must be an object")
+    if len(schemas) > MAX_SCHEMAS:
+        raise SpecError(f"too many schemas (limit {MAX_SCHEMAS})")
 
 
 def read_bytes(path: Path) -> bytes:

@@ -8,6 +8,7 @@ CLI process that read the (untrusted) document.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -45,11 +46,14 @@ print(json.dumps({"openapi": app.openapi(),
 
 def run_isolated(root: Path, package: str) -> tuple[dict[str, Any] | None, str]:
     """The regenerated document and rule diagnostics, or why they are missing."""
+    keys = ("PATH", "LANG", "SYSTEMROOT") if os.name == "nt" else ("PATH", "LANG")
+    env = {key: os.environ[key] for key in keys if key in os.environ}
     with tempfile.TemporaryDirectory() as scratch:
         try:
             done = subprocess.run(  # noqa: S603 - fixed argv, isolated interpreter
                 [sys.executable, "-I", "-c", SCRIPT, str(root), package],
                 cwd=scratch,
+                env=env,
                 capture_output=True,
                 timeout=TIMEOUT_SECONDS,
                 check=False,
@@ -82,7 +86,11 @@ def operations_of(
 
 
 def params_of(entry: dict[str, Any], where: str, spec: Spec | None) -> list[str]:
-    raw = [*(entry["item"].get("parameters", [])), *entry["node"].get("parameters", [])]
+    raw: list[object] = []
+    for location in ("item", "node"):
+        parameters = entry[location].get("parameters")
+        if isinstance(parameters, list):
+            raw.extend(parameters)
     names = []
     for item in raw:
         node = spec.resolve(item).node if spec else item
@@ -92,14 +100,19 @@ def params_of(entry: dict[str, Any], where: str, spec: Spec | None) -> list[str]
 
 
 def statuses_of(node: dict[str, Any]) -> set[int]:
-    responses = node.get("responses", {})
+    responses = node.get("responses")
+    if not isinstance(responses, dict):
+        return set()
     return {int(c) for c in responses if re.fullmatch(r"[1-5]\d\d", str(c))}
 
 
 def media_of(node: dict[str, Any], spec: Spec | None) -> set[str]:
     body = node.get("requestBody")
     found = (spec.resolve(body).node if spec else body) or {}
-    return {str(m).split(";")[0].strip().lower() for m in found.get("content", {})}
+    content = found.get("content")
+    if not isinstance(content, dict):
+        return set()
+    return {str(m).split(";")[0].strip().lower() for m in content}
 
 
 def compare(

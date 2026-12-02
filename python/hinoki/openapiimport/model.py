@@ -324,27 +324,32 @@ class Builder:
         self, op: Operation, plan: OpPlan, declared: list[dict[str, Any]]
     ) -> None:
         types = {str(p.get("name")): p.get("schema") for p in declared}
-        out = plan.path
         for name in dict.fromkeys(PLACEHOLDER.findall(op.path)):
             reserved = PARAM_RESERVED | set(self.names.maps.get("module", {}).values())
             py = self.snake(f"param:{plan.key}", name, name, "param", reserved)
             if py != name:
                 plan.renames[name] = py
-                out = out.replace("{" + name + "}", "{" + py + "}")
             plan.params.append(f"{py}: {self.path_type(types.get(name), plan)}")
-        plan.path_out = out
+        plan.path_out = PLACEHOLDER.sub(
+            lambda match: "{" + plan.renames.get(match[1], match[1]) + "}", plan.path
+        )
 
     def path_type(self, schema: object, plan: OpPlan) -> str:
         node = self.spec.resolve(schema).node or {}
         kind = node.get("type")
-        if kind == "string" and node.get("format") in PATH_TYPES:
-            found = PATH_TYPES[str(node["format"])]
+        format_ = node.get("format")
+        if kind == "string" and isinstance(format_, str) and format_ in PATH_TYPES:
+            found = PATH_TYPES[format_]
             plan.needs.add(found)
             return found
-        if kind in SCALARS and (kind != "string" or "format" not in node):
-            return SCALARS[str(kind)]
+        if (
+            isinstance(kind, str)
+            and kind in SCALARS
+            and (kind != "string" or "format" not in node)
+        ):
+            return SCALARS[kind]
         if kind == "string":
-            if node.get("format") in ("date", "date-time"):
+            if format_ in ("date", "date-time"):
                 self.todo(
                     plan.key,
                     "param",

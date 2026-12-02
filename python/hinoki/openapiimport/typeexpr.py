@@ -15,10 +15,12 @@ from typing import Any, cast
 
 from hinoki import core
 from hinoki.openapiimport.names import NameBook
-from hinoki.openapiimport.spec import MAX_DEPTH, Spec
+from hinoki.openapiimport.spec import MAX_DEPTH, Spec, SpecError
 from hinoki.schema import Schema
 from hinoki.sourcenames import class_name, comment, literal, snake_name
 
+MAX_TYPE_VISITS = 20_000
+MAX_TYPE_TEXT = 64 * 1024 * 1024
 COMPONENT = "#/components/schemas/"
 IMPORTED = frozenset(
     {
@@ -131,6 +133,13 @@ def finite(value: object) -> bool:
     )
 
 
+def schema_list(node: dict[str, Any], key: str, where: str) -> list[object]:
+    values = node.get(key, [])
+    if not isinstance(values, list):
+        raise SpecError(f"{comment(where)}: {key} must be an array")
+    return values
+
+
 def component_name(pointer: str | None) -> str | None:
     if pointer is None or not pointer.startswith(COMPONENT):
         return None
@@ -164,6 +173,8 @@ class Converter:
         self.building: set[str] = set()
         self.trail: list[str] = []
         self.prefix = ""
+        self.visits_left = MAX_TYPE_VISITS
+        self.type_text_left = MAX_TYPE_TEXT
         self.schemas: dict[str, Any] = {}
         raw = spec.doc.get("components", {})
         found = raw.get("schemas", {}) if isinstance(raw, dict) else {}
@@ -257,7 +268,18 @@ class Converter:
 
     # -- types -----------------------------------------------------------
 
+    def visit(self) -> None:
+        if self.visits_left == 0:
+            raise SpecError(f"schema expansion exceeds {MAX_TYPE_VISITS} visits")
+        self.visits_left -= 1
+
+    def charge_text(self, length: int) -> None:
+        self.type_text_left -= length
+        if self.type_text_left < 0:
+            raise SpecError(f"schema expansion exceeds {MAX_TYPE_TEXT} characters")
+
     def typed(self, node: object, where: str, depth: int = 0) -> Typed:
+        self.visit()
         if depth > MAX_DEPTH:
             return self.fallback(where, "nesting is too deep")
         found = self.spec.resolve(node)
@@ -266,7 +288,11 @@ class Converter:
         name = component_name(found.pointer)
         if name is not None:
             return self.ref(name, where)
-        return self.expand(found.node, found.pointer, where, depth)
+        result = self.expand(found.node, found.pointer, where, depth)
+        self.charge_text(len(result.base) + len(result.default or ""))
+        for option in result.options.values():
+            self.charge_text(len(option))
+        return result
 
     def expand(
         self, node: dict[str, Any], pointer: str | None, where: str, depth: int
@@ -276,6 +302,8 @@ class Converter:
             return self.dispatch(node, where, depth)
         if pointer in self.trail:
             return self.fallback(where, f"recursive $ref {pointer}")
+        if len(self.trail) >= MAX_DEPTH:
+            return self.fallback(where, "nesting is too deep")
         self.trail.append(pointer)
         try:
             return self.dispatch(node, where, depth)
@@ -398,9 +426,7 @@ class Converter:
         return result
 
     def string_options(self, node: dict[str, Any], out: Typed, where: str) -> None:
-        for key, option in STRING_LIMITS.items():
-            if isinstance(node.get(key), int) and not isinstance(node[key], bool):
-                out.options[option] = literal(node[key])
+        self.string_lengths(node, out, where)
         if "pattern" in node:
             if pattern_ok(node["pattern"]):
                 out.options["pattern"] = literal(node["pattern"])
@@ -413,6 +439,27 @@ class Converter:
         if node.get("format") == "email" and "pattern" not in out.options:
             out.options["format"] = literal("email")
 
+    def string_lengths(self, node: dict[str, Any], out: Typed, where: str) -> None:
+        lengths: dict[str, int] = {}
+        for key, option in STRING_LIMITS.items():
+            if key not in node:
+                continue
+            value = node[key]
+            if type(value) is int and 0 <= value <= 2**62:
+                lengths[option] = value
+            else:
+                self.todo(
+                    where,
+                    "schema",
+                    f"{key} must be a non-negative integer up to 2**62; dropped",
+                )
+        if lengths.get("min_length", 0) > lengths.get("max_length", math.inf):
+            self.todo(where, "schema", "minLength exceeds maxLength; both dropped")
+            return
+        out.options.update(
+            (option, literal(value)) for option, value in lengths.items()
+        )
+
     def number_options(self, node: dict[str, Any], out: Typed, where: str) -> None:
         for key, option in NUMBER_LIMITS.items():
             if finite(node.get(key)):
@@ -420,11 +467,13 @@ class Converter:
         for key, (bound, inclusive, exclusive) in EXCLUSIVE.items():
             self.exclusive(node, out, key, bound, inclusive, exclusive)
         step = node.get("multipleOf")
-        if isinstance(step, int) and not isinstance(step, bool):
+        if out.kind == "int" and type(step) is int and step > 0:
             out.options["multiple_of"] = literal(step)
-        elif step is not None:
+        elif "multipleOf" in node:
             self.todo(
-                where, "schema", "multipleOf is only supported for integers; dropped"
+                where,
+                "schema",
+                "multipleOf needs an integer schema and a positive step; dropped",
             )
 
     @staticmethod
@@ -464,7 +513,9 @@ class Converter:
     # -- enum and composition ---------------------------------------------
 
     def enum(self, node: dict[str, Any], where: str) -> Typed:
-        values = [node["const"]] if "const" in node else list(node["enum"])
+        values = (
+            [node["const"]] if "const" in node else schema_list(node, "enum", where)
+        )
         nullable = any(v is None for v in values)
         values = [v for v in values if v is not None]
         kinds = {type(v) for v in values}
@@ -477,7 +528,8 @@ class Converter:
             )
             result.nullable = result.nullable or nullable
             return result
-        unique = list(dict.fromkeys(values))
+        unique = list(dict.fromkeys(cast("list[str | int | bool]", values)))
+        self.charge_text(sum(len(value) for value in unique if isinstance(value, str)))
         result = Typed(
             f"Literal[{', '.join(literal(v) for v in unique)}]",
             nullable=nullable,
@@ -485,15 +537,16 @@ class Converter:
             single_literal=len(unique) == 1,
         )
         result.values = tuple(v for v in unique if isinstance(v, str))
-        if (
-            isinstance(node.get("default"), type(unique[0]))
-            and node["default"] in unique
-        ):
+        if type(node.get("default")) is type(unique[0]) and node["default"] in unique:
             result.default = literal(node["default"])
         return result
 
     def all_of(self, node: dict[str, Any], where: str, depth: int) -> Typed:
-        members = [m for m in node["allOf"] if isinstance(m, dict)]
+        members = [
+            member
+            for member in schema_list(node, "allOf", where)
+            if isinstance(member, dict)
+        ]
         extras = {
             k for k in node if k in ("properties", "required", "additionalProperties")
         }
@@ -512,9 +565,10 @@ class Converter:
         key = "oneOf" if "oneOf" in node else "anyOf"
         arms: list[Typed] = []
         nullable = False
-        for index, member in enumerate(node[key]):
+        for index, member in enumerate(schema_list(node, key, where)):
             found = self.spec.resolve(member).node
             if found is not None and found.get("type") == "null":
+                self.visit()
                 nullable = True
                 continue
             arms.append(self.typed(member, f"{where}.{key}[{index}]", depth + 1))
@@ -590,6 +644,7 @@ class Converter:
         out: ClassDef,
         depth: int,
     ) -> None:
+        self.visit()
         if depth > MAX_DEPTH:
             self.todo(where, "allOf", "allOf nesting is too deep")
             return
@@ -598,7 +653,7 @@ class Converter:
             if isinstance(node.get("required"), list)
             else set()
         )
-        for member in node.get("allOf", []):
+        for member in schema_list(node, "allOf", where):
             self.collect_member(member, where, props, bases, out, depth)
         own = node.get("properties")
         if isinstance(own, dict):
@@ -628,6 +683,7 @@ class Converter:
         out: ClassDef,
         depth: int,
     ) -> None:
+        self.visit()
         found = self.spec.resolve(member)
         name = component_name(found.pointer)
         if name is not None:
