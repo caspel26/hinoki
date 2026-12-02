@@ -30,7 +30,13 @@ from hinoki.fields import Field
 from hinoki.filters import Eq, FilterSet
 from hinoki.http import Response
 from hinoki.orm import Model, field, pk
-from hinoki.pagination import OffsetPage, OffsetParams, PageNumberPagination
+from hinoki.pagination import (
+    OffsetPage,
+    OffsetParams,
+    Page,
+    PageNumberPagination,
+    PageParams,
+)
 from hinoki.profiles import Profile
 from hinoki.routing import Includable
 from hinoki.rules import qualified
@@ -65,6 +71,14 @@ QUERY_BAD = (
 )
 QUERY_MISSING = (
     b'{"detail": [{"type": "missing", "loc": ["query", "n"], "msg": "Field required"}]}'
+)
+LIMIT_ZERO = (
+    b'{"detail": [{"type": "greater_than_equal", "loc": ["query", "limit"], '
+    b'"msg": "Input should be greater than or equal to 1", "ctx": {"ge": 1}}]}'
+)
+PAGE_ZERO = (
+    b'{"detail": [{"type": "greater_than_equal", "loc": ["query", "page"], '
+    b'"msg": "Input should be greater than or equal to 1", "ctx": {"ge": 1}}]}'
 )
 RENDERED = (
     b'{"dt": "2026-01-02T03:04:05.123Z", "d": "2026-01-02", "dec": "1.50", '
@@ -210,6 +224,17 @@ async def window(page: OffsetParams) -> OffsetPage[dict[str, int]]:
     )
 
 
+@http.get("/pages", pagination=PageNumberPagination(envelope=ninja.items_and_count))
+async def pages(page: PageParams) -> Page[dict[str, int]]:
+    rows = [{"count": i} for i in range(25)]
+    return Page.of(rows, page)
+
+
+@http.get("/missing-row")
+async def missing_row() -> dict[str, int]:
+    raise errors.ObjectNotFound("row 9")
+
+
 @http.get("/cookie")
 async def cookie() -> Response:
     return Response(200, b"x").set_cookie("sid", "abc", max_age=60)
@@ -234,6 +259,8 @@ ROUTES: list[Includable] = [
     boom,
     secure,
     window,
+    pages,
+    missing_row,
     cookie,
     cookie_delete,
 ]
@@ -473,11 +500,47 @@ async def test_limit_offset_is_bounded_and_wrapped() -> None:
     assert beyond.raw == b'{"items": [], "count": 1500}'
 
 
-async def test_limit_offset_refuses_a_non_positive_limit() -> None:
-    reply = await raw(profiled(), "GET", "/window", query="limit=0")
+async def test_a_pagination_bound_is_a_ninja_entry() -> None:
+    limit = await raw(profiled(), "GET", "/window", query="limit=0")
+    assert (limit.status, limit.raw) == (422, LIMIT_ZERO)
+    page = await raw(profiled(), "GET", "/pages", query="page=0")
+    assert (page.status, page.raw) == (422, PAGE_ZERO)
+
+
+async def test_a_page_number_list_can_use_the_same_envelope() -> None:
+    reply = await raw(profiled(), "GET", "/pages", query="page=2&page_size=10")
+    assert data(reply)["count"] == 25
+    assert len(data(reply)["items"]) == 10
+    assert reply.raw.startswith(b'{"items": [{"count": 10}')
+
+
+async def test_a_missing_object_answers_its_default_message() -> None:
+    reply = await raw(profiled(), "GET", "/missing-row")
+    assert (reply.status, reply.raw) == (404, b'{"detail": "Not found."}')
+
+
+async def test_a_plain_schema_refuses_an_unknown_key() -> None:
+    reply = await raw(profiled(), "POST", "/items", json={"count": 1, "zz": 2})
     assert reply.status == 422
-    entry = data(reply)["detail"][0]
-    assert (entry["type"], entry["loc"]) == ("greater_than_equal", ["query", "limit"])
+    assert json.loads(reply.raw)["detail"][0]["type"] == "extra_forbidden"
+
+
+def test_mixing_a_lax_and_a_strict_base_needs_an_explicit_config() -> None:
+    with pytest.raises(RegistrationError, match="conflicting configs"):
+
+        class Mixed(ninja.Schema, Strict):
+            count: int
+
+    class Chosen(ninja.Schema, Strict, config=SchemaConfig(coerce=Coerce.LAX)):
+        count: int
+
+    assert Chosen.validate({"count": "5"}).count == 5
+
+
+def test_startup_logs_the_active_effects(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("INFO", logger="hinoki"):
+        profiled().asgi()
+    assert "profile django-ninja: 4 app effects active" in caplog.messages
 
 
 @db.table("pf_row")
