@@ -260,9 +260,9 @@ class Hinoki:
         self.waiver_file: Path | None = None if waivers is None else Path(waivers)
         self._initialize_registries(commands, on_startup, on_shutdown)
         self.errors.set_formatter(error_formatter)
-        self.errors.set_wire(self.wire_renderer)
+        self.errors.set_wire(self.response_renderer)
         if built_in is not None:
-            self.errors.set_cookie_format(built_in.wire.cookie_format)
+            self.errors.set_cookie_format(built_in.response.cookie_format)
         self.errors.set_contract(error_contract)
         self._events = EventBus(events, built_in.events if built_in else None)
         # The declared form: ``Hinoki(include=[...], modules=[...])``.
@@ -412,11 +412,11 @@ class Hinoki:
         self.default_renderers = (
             None if renderers is None else check_renderers(renderers)
         )
-        # ``settings.wire`` JSON options: the default renderer of actions that
+        # ``settings.response`` JSON options: the default renderer of actions that
         # name none, and the writer of default error bodies.
-        self.wire_renderer = built_in.wire.json_renderer() if built_in else None
-        if renderers is None and self.wire_renderer is not None:
-            self.default_renderers = (self.wire_renderer,)
+        self.response_renderer = built_in.response.json_renderer() if built_in else None
+        if renderers is None and self.response_renderer is not None:
+            self.default_renderers = (self.response_renderer,)
         self.pagination_defaults = (
             (built_in.pagination.page_size, built_in.pagination.max_page_size)
             if built_in

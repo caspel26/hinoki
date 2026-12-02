@@ -292,7 +292,7 @@ def refuse(request: Request, origins: frozenset[str]) -> Response | None:
 
 
 def json_reply(payload: dict[str, Any], app: Hinoki, request: Request) -> Response:
-    renderer = app.wire_renderer
+    renderer = app.response_renderer
     if renderer is None:
         return Response(200, encode_json(payload), content_type="application/json")
     return Response(
