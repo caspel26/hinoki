@@ -4,6 +4,8 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **Inherited CRUD bases and `stable_order=False`**: a `@crud(...)` class may derive from `API` subclasses that hold helpers and extra routes, and `stable_order=False` stops the generated list from appending the primary key to its order (the list then stays off the native CRUD lane).
+> `python/hinoki/resources.py`, `python/hinoki/filters.py`, `docs/crud.md`, `docs/pagination.md`
 - **`Public(reason)`**: `access=Public("reason")` declares an action public on purpose: it runs without authentication, `HNK-ACC-001` accepts it, `hinoki check` lists every public action with its reason and `hinoki routes --format json` adds `public_reason`. `@http` decorators, `crud(...)` and WebSocket actions accept it; `RouteGroup(access=...)` and the application MCP endpoint refuse it.
 > `python/hinoki/auth.py`, `python/hinoki/routing.py`, `python/hinoki/cli/check.py`, `docs/authentication.md`, `docs/rules.md`
 - **Empty route path on classes**: `@http.post("")` inside `API(path="/x")` (or a `RouteGroup("/x")`) now maps to `/x` exactly; a bare `""` outside a class or group is still refused.
