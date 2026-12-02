@@ -177,3 +177,31 @@ def test_mount_validates_prefix_and_content() -> None:
 def test_mounted_routes_can_still_collide() -> None:
     with pytest.raises(RegistrationError, match="duplicate"):
         Hinoki(include=[Mount("/x", health), Mount("/x", health)])
+
+
+def test_an_empty_route_path_maps_to_the_class_path() -> None:
+    class Logout(API, path="/auth/logout"):
+        @http.post("")
+        def logout(self) -> None: ...
+
+    assert [(r.method, r.path) for r in Logout.routes()] == [("POST", "/auth/logout")]
+    app = Hinoki(include=[Logout])
+    assert app.resolve("POST", "/auth/logout") is not None
+
+
+def test_an_empty_route_path_in_a_group_maps_to_the_group_prefix() -> None:
+    group = RouteGroup("/x")
+
+    @group.get("")
+    def listing() -> None: ...
+
+    app = Hinoki(include=[group])
+    assert app.resolve("GET", "/x") is not None
+
+
+def test_an_empty_route_path_outside_a_class_or_group_is_refused() -> None:
+    @http.get("")
+    def bare() -> None: ...
+
+    with pytest.raises(RegistrationError, match="must start with '/'"):
+        Hinoki(include=[bare])

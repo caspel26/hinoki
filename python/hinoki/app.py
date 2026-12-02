@@ -626,6 +626,7 @@ class Hinoki:
             if callable(bind_mount):
                 bind_mount(prefix)  # e.g. the admin builds its links from it
             found = self.routes_of(item)
+            refuse_bare_paths(found)
             pending.extend(self._mounted(route, prefix) for route in found)
         return pending, groups, sockets
 
@@ -859,6 +860,17 @@ def refuse_duplicate_operation_ids(routes: Sequence[Route]) -> None:
             raise RegistrationError(
                 f"operation_id {route.operation_id!r} is declared by "
                 f"{first.name} and {route.name}; it must be unique"
+            )
+
+
+def refuse_bare_paths(routes: Sequence[Route]) -> None:
+    """An empty route path only means something inside an API class or RouteGroup,
+    where it resolves to that prefix; a route that reaches the app still unmounted
+    with an empty path has no location to serve."""
+    for route in routes:
+        if not route.path.startswith("/"):
+            raise RegistrationError(
+                f"{route.name}: route path must start with '/': {route.path!r}"
             )
 
 
