@@ -15,6 +15,7 @@ import pytest
 from hinoki import jsontext
 from hinoki.__main__ import main, parser
 from hinoki.cli.help import command_help
+from hinoki.openapiimport import typeexpr
 from hinoki.openapiimport import verify as verification
 from hinoki.openapiimport.spec import (
     MAX_DEPTH,
@@ -799,6 +800,9 @@ def test_generator_never_executes_spec_content(tmp_path: Path) -> None:
     spec = write_spec(tmp_path / "spec.json", document)
     assert generate(spec, tmp_path / "evil_api") == 0
     assert not marker.exists()
+    result, why = verification.run_isolated(tmp_path, "evil_api")
+    assert result is not None, why
+    assert not marker.exists()
 
 
 def test_symlinks_and_bad_outputs_are_refused(
@@ -1138,3 +1142,170 @@ def test_hinoki_check_runs_on_the_generated_package(
         check=False,
     )
     assert done.returncode in {0, 1}, done.stderr.decode()
+
+
+@pytest.mark.parametrize("keyword", ["anyOf", "allOf"])
+def test_shared_reference_expansion_has_a_global_budget(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], keyword: str
+) -> None:
+    document: Json = {"openapi": "3.1.0", "info": {"title": "DAG", "version": "1"}}
+    nodes: Json = {"n16": {"type": "object", "properties": {"value": INT_ID}}}
+    for index in reversed(range(16)):
+        member = {"$ref": f"#/x-defs/n{index + 1}"}
+        nodes[f"n{index}"] = {keyword: [member, member]}
+    document["x-defs"] = nodes
+    document["components"] = {"schemas": {"Root": {"$ref": "#/x-defs/n0"}}}
+    spec = write_spec(tmp_path / "spec.json", document)
+    output = tmp_path / "dag"
+    assert generate(spec, output) == 2
+    assert "schema expansion exceeds" in capsys.readouterr().err
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    ("fragment", "message"),
+    [
+        ({"components": None}, "components must be an object"),
+        ({"components": {"schemas": None}}, "components.schemas must be an object"),
+        ({"components": {"schemas": {"S": {"enum": 123}}}}, "enum must be an array"),
+        ({"components": {"schemas": {"S": {"allOf": None}}}}, "allOf must be an array"),
+        ({"components": {"schemas": {"S": {"oneOf": 42}}}}, "oneOf must be an array"),
+        ({"components": {"schemas": {"S": {"anyOf": {}}}}}, "anyOf must be an array"),
+    ],
+)
+def test_malformed_schema_containers_are_import_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], fragment: Json, message: str
+) -> None:
+    document = {
+        "openapi": "3.1.0",
+        "info": {"title": "Bad", "version": "1"},
+        **fragment,
+    }
+    spec = write_spec(tmp_path / "spec.json", document)
+    assert generate(spec, tmp_path / "bad") == 2
+    assert message in capsys.readouterr().err
+    assert not (tmp_path / "bad").exists()
+
+
+def test_colliding_path_names_bind_both_parameters(tmp_path: Path) -> None:
+    paths = Paths()
+    paths.add(
+        "/items/{a-b}/{a_b}", "get", "item", "items",
+        params=(path_param("a-b", INT_ID), path_param("a_b", UUID_ID)),
+        errors=(),
+    )  # fmt: skip
+    document = {
+        "openapi": "3.1.0",
+        "info": {"title": "Names", "version": "1"},
+        "paths": paths.items,
+    }
+    spec = write_spec(tmp_path / "spec.json", document)
+    output = tmp_path / "names_api"
+    assert generate(spec, output, "--verify") == 0
+    result, why = verification.run_isolated(tmp_path, output.name)
+    assert result is not None, why
+    parameters = result["openapi"]["paths"]["/items/{a_b}/{a_b2}"]["get"]["parameters"]
+    assert [(p["name"], p["schema"]["type"]) for p in parameters] == [
+        ("a_b", "integer"),
+        ("a_b2", "string"),
+    ]
+
+
+def test_incompatible_constraints_and_enum_defaults_generate_importable_fields(
+    tmp_path: Path,
+) -> None:
+    properties = {
+        "negative": {"type": "string", "minLength": -1, "maxLength": 5},
+        "inverted": {"type": "string", "minLength": 5, "maxLength": 2},
+        "zero": {"type": "integer", "multipleOf": 0},
+        "floating": {"type": "number", "multipleOf": 2},
+        "choice": {"type": "integer", "enum": [1, 2], "default": True},
+        "step": {"type": "integer", "multipleOf": 2},
+    }
+    paths = Paths()
+    paths.add("/items", "get", "items", "items", ok=ref("Item"), errors=())
+    document = {
+        "openapi": "3.1.0",
+        "info": {"title": "Constraints", "version": "1"},
+        "paths": paths.items,
+        "components": {
+            "schemas": {"Item": {"type": "object", "properties": properties}}
+        },
+    }
+    output = tmp_path / "limits_api"
+    assert generate(write_spec(tmp_path / "spec.json", document), output) == 0
+    result, why = verification.run_isolated(tmp_path, output.name)
+    assert result is not None, why
+    emitted = result["openapi"]["components"]["schemas"]["Item"]["properties"]
+    assert (
+        "minLength" not in emitted["negative"] and emitted["negative"]["maxLength"] == 5
+    )
+    assert {"minLength", "maxLength"}.isdisjoint(emitted["inverted"])
+    assert "multipleOf" not in emitted["zero"]
+    assert "multipleOf" not in emitted["floating"]
+    assert "default" not in emitted["choice"]
+    assert emitted["step"]["multipleOf"] == 2
+    todos = read_manifest(output)["todos"]
+    for field in ("negative", "inverted", "zero", "floating"):
+        assert any(
+            todo.startswith(f"TODO(schema): components.schemas.Item.{field}:")
+            for todo in todos
+        )
+
+
+def test_verification_subprocess_receives_no_parent_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HINOKI_TEST_PRIVATE", "synthetic-private-value")
+    monkeypatch.setattr(
+        verification, "SCRIPT", "import json, os; print(json.dumps(dict(os.environ)))"
+    )
+    result, why = verification.run_isolated(tmp_path, "unused")
+    assert result is not None, why
+    assert "HINOKI_TEST_PRIVATE" not in result
+
+
+def test_reused_large_literal_charges_the_expansion_text_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(typeexpr, "MAX_TYPE_TEXT", 512)
+    arm = {"$ref": "#/x-defs/value"}
+    document = {
+        "openapi": "3.1.0", "info": {"title": "Literal budget", "version": "1"},
+        "x-defs": {"value": {"enum": ["x" * 150]}},
+        "components": {"schemas": {"Root": {"anyOf": [arm] * 5}}},
+    }  # fmt: skip
+    spec = write_spec(tmp_path / "spec.json", document)
+    assert generate(spec, tmp_path / "large_literal") == 2
+    assert "schema expansion exceeds 512 characters" in capsys.readouterr().err
+
+
+def test_verify_handles_non_scalar_path_types_and_missing_collections(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    paths = Paths()
+    paths.add(
+        "/items/{key}/{slug}", "get", "item", "items",
+        params=(
+            path_param("key", {"type": ["integer", "null"]}),
+            path_param("slug", {"type": "string", "format": []}),
+        ),
+        errors=(),
+    )  # fmt: skip
+    item = paths.items["/items/{key}/{slug}"]
+    item["parameters"] = None
+    item["get"]["responses"] = None
+    document = {
+        "openapi": "3.1.0",
+        "info": {"title": "Partial spec", "version": "1"},
+        "paths": paths.items,
+    }
+    spec = write_spec(tmp_path / "spec.json", document)
+    output = tmp_path / "partial"
+    assert generate(spec, output, "--verify") == 1
+    assert "statuses [204] are not in the document" in capsys.readouterr().err
+    result, why = verification.run_isolated(tmp_path, output.name)
+    assert result is not None, why
+    parameters = result["openapi"]["paths"]["/items/{key}/{slug}"]["get"]["parameters"]
+    assert [p["schema"]["type"] for p in parameters] == ["string", "string"]
