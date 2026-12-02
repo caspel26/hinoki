@@ -1198,6 +1198,7 @@ class OutboundClient:
         url: str,
         headers: list[tuple[str, str]] = ...,
         body: bytes = b"",
+        host: str | None = None,
         connect_timeout_ms: int | None = None,
         read_timeout_ms: int | None = None,
         total_timeout_ms: int | None = None,

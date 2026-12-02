@@ -71,6 +71,9 @@ pub struct RequestSpec {
     pub url: String,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    /// Value of the `Host` header instead of the URL authority. The
+    /// connection, TLS server name and pool key still use the URL.
+    pub host: Option<String>,
     pub timeouts: Option<Timeouts>,
     pub retry: Option<RetryPolicy>,
     pub follow_redirects: Option<bool>,
@@ -168,6 +171,7 @@ struct ParsedTarget {
     origin: Origin,
     path_and_query: String,
     clean_url: String,
+    host_header: String,
 }
 
 impl OutboundClient {
@@ -193,6 +197,7 @@ impl OutboundClient {
         let initial_url = resolve_url(self.config.base_url.as_deref(), &spec.url)?;
         let deadline = Instant::now() + timeouts.total;
 
+        let mut host = spec.host.as_deref().map(validate_host).transpose()?;
         let mut method = parse_method(&spec.method)?;
         let mut headers = merge_headers(&self.config.default_headers, &spec.headers)?;
         let mut body = spec.body;
@@ -200,7 +205,10 @@ impl OutboundClient {
         let mut redirects = 0usize;
 
         loop {
-            let target = parse_target(&current_url)?;
+            let mut target = parse_target(&current_url)?;
+            if let Some(value) = &host {
+                target.host_header.clone_from(value);
+            }
             let resp = self
                 .send_with_retry(
                     &method, &target, &headers, &body, timeouts, &retry, max_bytes, deadline,
@@ -225,6 +233,7 @@ impl OutboundClient {
             let next_target = parse_target(&next_url)?;
             if next_target.origin != target.origin {
                 strip_cross_origin_headers(&mut headers);
+                host = None;
             }
             if matches!(resp.status, 301..=303) && method != Method::GET && method != Method::HEAD {
                 method = Method::GET;
@@ -431,9 +440,48 @@ fn parse_target(raw: &str) -> Result<ParsedTarget, OutboundError> {
     let origin = Origin { scheme, host, port };
     Ok(ParsedTarget {
         clean_url: redact_url(raw),
+        host_header: origin.host_header(),
         origin,
         path_and_query,
     })
+}
+
+/// A caller-chosen `Host` value: a registered name, IPv4 address or bracketed
+/// IPv6 address with an optional port. Anything else (controls, spaces,
+/// userinfo, paths) is refused, so the value cannot split the request head.
+fn validate_host(raw: &str) -> Result<String, OutboundError> {
+    let invalid = || OutboundError::InvalidUrl("invalid Host override".to_owned());
+    let (name, port) = split_host_port(raw).ok_or_else(invalid)?;
+    let port_ok = port.is_none_or(|p| {
+        !p.is_empty() && p.len() <= 5 && p.bytes().all(|b| b.is_ascii_digit()) && {
+            p.parse::<u32>().is_ok_and(|n| n <= 65535)
+        }
+    });
+    if raw.len() > 255 || !port_ok || !valid_host_name(name) {
+        return Err(invalid());
+    }
+    Ok(raw.to_owned())
+}
+
+fn split_host_port(raw: &str) -> Option<(&str, Option<&str>)> {
+    if let Some(rest) = raw.strip_prefix('[') {
+        let (inner, tail) = rest.split_once(']')?;
+        return match tail {
+            "" => Some((inner, None)),
+            _ => Some((inner, Some(tail.strip_prefix(':')?))),
+        };
+    }
+    Some(match raw.split_once(':') {
+        Some((name, port)) => (name, Some(port)),
+        None => (raw, None),
+    })
+}
+
+fn valid_host_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b':'))
 }
 
 fn merge_headers(
@@ -464,7 +512,7 @@ fn build_http_request(
     let mut builder = Request::builder()
         .method(method.clone())
         .uri(&target.path_and_query)
-        .header("host", target.origin.host_header());
+        .header("host", target.host_header.as_str());
 
     let has_user_agent = headers
         .iter()
@@ -646,6 +694,7 @@ mod tests {
                         url: "/slow".into(),
                         headers: vec![],
                         body: vec![],
+                        host: None,
                         timeouts: Some(Timeouts {
                             connect: Duration::from_secs(1),
                             read: Duration::from_secs(1),
@@ -664,6 +713,7 @@ mod tests {
                     url: "/queued".into(),
                     headers: vec![],
                     body: vec![],
+                    host: None,
                     timeouts: Some(Timeouts {
                         connect: Duration::from_secs(1),
                         read: Duration::from_secs(1),
@@ -698,5 +748,135 @@ mod tests {
         ];
         strip_cross_origin_headers(&mut headers);
         assert_eq!(headers, vec![("x-trace".into(), "keep".into())]);
+    }
+
+    #[test]
+    fn host_override_accepts_names_ports_and_bracketed_ipv6() {
+        for ok in [
+            "tenant.example.test",
+            "tenant.example.test:8443",
+            "127.0.0.1:80",
+            "[::1]:8000",
+            "[2001:db8::1]",
+            "a_b-c.d",
+        ] {
+            assert_eq!(validate_host(ok).as_deref(), Ok(ok), "{ok}");
+        }
+    }
+
+    #[test]
+    fn host_override_refuses_anything_that_is_not_a_host() {
+        for bad in [
+            "",
+            "a\r\nX-Injected: 1",
+            "a\nb",
+            "a\0b",
+            "a b",
+            "user@host",
+            "host/path",
+            "host:",
+            "host:99999",
+            "host:80:80",
+            "[::1",
+            "[::1]x",
+            "host\u{e9}",
+        ] {
+            assert!(
+                matches!(validate_host(bad), Err(OutboundError::InvalidUrl(_))),
+                "{bad:?} was accepted"
+            );
+        }
+        assert!(validate_host(&"a".repeat(256)).is_err());
+    }
+
+    fn one_shot_server(reply: &'static [u8]) -> (String, std::thread::JoinHandle<String>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 2048];
+            let size = stream.read(&mut request).unwrap();
+            stream.write_all(reply).unwrap();
+            String::from_utf8_lossy(&request[..size]).into_owned()
+        });
+        (format!("http://{address}"), handle)
+    }
+
+    fn spec(url: String, host: Option<&str>) -> RequestSpec {
+        RequestSpec {
+            method: "GET".into(),
+            url,
+            headers: vec![("host".into(), "ignored.example".into())],
+            body: vec![],
+            host: host.map(str::to_owned),
+            timeouts: None,
+            retry: None,
+            follow_redirects: None,
+            max_response_bytes: None,
+        }
+    }
+
+    fn run<T>(future: impl std::future::Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(future)
+    }
+
+    #[test]
+    fn host_override_is_sent_and_repeated_response_headers_survive() {
+        let (base, server) = one_shot_server(
+            b"HTTP/1.1 200 OK\r\nset-cookie: a=1\r\nset-cookie: b=2\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+        );
+        let response = run(async {
+            let client = OutboundClient::new(ClientConfig::default());
+            client
+                .execute(spec(format!("{base}/x"), Some("tenant.example.test")))
+                .await
+        })
+        .unwrap();
+        let request = server.join().unwrap().to_ascii_lowercase();
+        assert!(
+            request.contains("\r\nhost: tenant.example.test\r\n"),
+            "{request}"
+        );
+        assert!(!request.contains("ignored.example"), "{request}");
+        let cookies: Vec<_> = response
+            .headers
+            .iter()
+            .filter(|(name, _)| name == "set-cookie")
+            .map(|(_, value)| value.as_str())
+            .collect();
+        assert_eq!(cookies, ["a=1", "b=2"]);
+    }
+
+    #[test]
+    fn without_a_host_override_the_url_authority_is_sent() {
+        let (base, server) =
+            one_shot_server(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+        run(async {
+            let client = OutboundClient::new(ClientConfig::default());
+            client.execute(spec(format!("{base}/x"), None)).await
+        })
+        .unwrap();
+        let authority = base.trim_start_matches("http://").to_owned();
+        let request = server.join().unwrap().to_ascii_lowercase();
+        assert!(
+            request.contains(&format!("\r\nhost: {authority}\r\n")),
+            "{request}"
+        );
+    }
+
+    #[test]
+    fn an_invalid_host_override_fails_before_connecting() {
+        let result = run(async {
+            let client = OutboundClient::new(ClientConfig::default());
+            client
+                .execute(spec("http://127.0.0.1:9/x".into(), Some("a\r\nb: c")))
+                .await
+        });
+        assert!(matches!(result, Err(OutboundError::InvalidUrl(_))));
     }
 }
