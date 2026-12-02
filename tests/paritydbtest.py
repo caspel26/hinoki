@@ -26,9 +26,9 @@ from hinoki.parity.dbrows import (
     DbError,
     RowCapError,
     SqlRefused,
+    afetch_rows,
     canonical_value,
     family,
-    fetch_rows,
     guard,
 )
 
@@ -120,7 +120,7 @@ def sqlite_url(tmp_path: Path) -> str:
 
 
 async def test_sqlite_rows_are_fetched_in_order(sqlite_url: str) -> None:
-    rows = await fetch_rows(
+    rows = await afetch_rows(
         sqlite_url, guard("select id, name from t where id >= $1 order by id", 1), [1]
     )
     assert rows == [{"id": 1, "name": "a"}, {"id": 2, "name": "b"}]
@@ -131,16 +131,16 @@ async def test_sqlite_is_read_only_even_when_the_guard_is_bypassed(
 ) -> None:
     for sql in ("delete from t", "insert into t values (3, 'c')", "drop table t"):
         with pytest.raises(DbError):
-            await fetch_rows(sqlite_url, CheckedSql(sql, 0), [])
-    assert len(await fetch_rows(sqlite_url, guard("select id from t"), [])) == 2
+            await afetch_rows(sqlite_url, CheckedSql(sql, 0), [])
+    assert len(await afetch_rows(sqlite_url, guard("select id from t"), [])) == 2
 
 
 async def test_sqlite_missing_file_and_memory_are_errors(tmp_path: Path) -> None:
     with pytest.raises(DbError, match="does not exist"):
-        await fetch_rows(f"sqlite://{tmp_path}/none.db", guard("select 1"), [])
+        await afetch_rows(f"sqlite://{tmp_path}/none.db", guard("select 1"), [])
     assert not (tmp_path / "none.db").exists()
     with pytest.raises(DbError, match="in-memory"):
-        await fetch_rows("sqlite://:memory:", guard("select 1"), [])
+        await afetch_rows("sqlite://:memory:", guard("select 1"), [])
 
 
 async def test_row_cap(sqlite_url: str) -> None:
@@ -149,9 +149,9 @@ async def test_row_cap(sqlite_url: str) -> None:
         "(select 1 union all select x + 1 from c where x < 1500) select x from c"
     )
     with pytest.raises(RowCapError):
-        await fetch_rows(sqlite_url, guard(sql), [])
+        await afetch_rows(sqlite_url, guard(sql), [])
     ok = sql.replace("1500", "1000")
-    assert len(await fetch_rows(sqlite_url, guard(ok), [])) == 1000
+    assert len(await afetch_rows(sqlite_url, guard(ok), [])) == 1000
 
 
 async def test_sqlite_time_limit(
@@ -164,14 +164,14 @@ async def test_sqlite_time_limit(
     )
     started = time.monotonic()
     with pytest.raises(DbError):
-        await fetch_rows(sqlite_url, guard(forever), [])
+        await afetch_rows(sqlite_url, guard(forever), [])
     assert time.monotonic() - started < 5
 
 
 async def test_errors_never_carry_the_dsn(tmp_path: Path) -> None:
     secret_dsn = "postgres://user:pa55w0rd-secret@127.0.0.1:1/none"
     with pytest.raises(DbError) as caught:
-        await fetch_rows(secret_dsn, guard("select 1"), [])
+        await afetch_rows(secret_dsn, guard("select 1"), [])
     assert "pa55w0rd-secret" not in str(caught.value)
     assert "pa55w0rd-secret" not in repr(caught.value)
 
@@ -197,7 +197,7 @@ async def pg_objects() -> AsyncIterator[tuple[str, str]]:
 @needs_postgres
 async def test_postgres_rows() -> None:
     assert POSTGRES is not None
-    rows = await fetch_rows(POSTGRES, guard("select 1 as one, 'x'::text as t"), [])
+    rows = await afetch_rows(POSTGRES, guard("select 1 as one, 'x'::text as t"), [])
     assert rows == [{"one": 1, "t": "x"}]
 
 
@@ -216,10 +216,10 @@ async def test_postgres_read_only_layer_stops_what_the_guard_cannot_judge(
     ]
     for sql in bypassed:
         with pytest.raises(DbError):
-            await fetch_rows(POSTGRES, CheckedSql(sql, 0), [])
-    still = await fetch_rows(POSTGRES, guard(f"select a from {table}"), [])
+            await afetch_rows(POSTGRES, CheckedSql(sql, 0), [])
+    still = await afetch_rows(POSTGRES, guard(f"select a from {table}"), [])
     assert still == [{"a": 1}]
-    state = await fetch_rows(POSTGRES, guard(f"select is_called from {sequence}"), [])
+    state = await afetch_rows(POSTGRES, guard(f"select is_called from {sequence}"), [])
     assert state == [{"is_called": False}]
     # the guard lets the sequence calls through: only the server stops them
     guard(f"select nextval('{sequence}')")
@@ -233,5 +233,5 @@ async def test_postgres_time_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(dbrows, "TIMEOUT_SECONDS", 0.5)
     started = time.monotonic()
     with pytest.raises(DbError):
-        await fetch_rows(POSTGRES, guard("select pg_sleep(10)"), [])
+        await afetch_rows(POSTGRES, guard("select pg_sleep(10)"), [])
     assert time.monotonic() - started < 5

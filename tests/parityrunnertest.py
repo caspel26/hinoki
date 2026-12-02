@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, quote_plus
 
 import pytest
 
@@ -718,3 +719,52 @@ async def test_blocking_twins_refuse_the_event_loop(
     runner = Runner(ref=ref.url, cand=cand.url, catalogue=catalogue)
     with pytest.raises(RuntimeError, match="event loop"):
         runner.run_all()
+
+
+TRICKY = 'a+b/c=d"e f&g%h'  # characters that every encoding rewrites
+
+
+def test_a_secret_is_masked_in_its_encoded_forms_too(
+    servers: Servers,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("PARITY_TRICKY", TRICKY)
+
+    def echo(suffix: str) -> Callable[[BaseHTTPRequestHandler], Answer]:
+        def answer(handler: BaseHTTPRequestHandler) -> Answer:
+            auth = handler.headers.get("authorization", "")
+            return ok(
+                {"path": handler.path + suffix, "auth": auth + suffix},
+                ("location", f"/cb?token={handler.path.split('=')[1][:20]}"),
+                ("x-echo", handler.path.partition("?")[2] + suffix),
+            )
+
+        return answer
+
+    ref, cand = servers({("GET", "/t"): echo("")}, {("GET", "/t"): echo("!")})
+    text = """
+[[case]]
+id = "t"
+method = "GET"
+path = "/t"
+query = { access_token = { env = "PARITY_TRICKY" } }
+headers = { authorization = { env = "PARITY_TRICKY", prefix = "Bearer " } }
+"""
+    code, document, matrix = run(tmp_path, catalogue_file(tmp_path, text), ref, cand)
+    assert code == 1
+    streams = capsys.readouterr()
+    outputs = " ".join(
+        [streams.out, streams.err, matrix, (tmp_path / "report.json").read_text()]
+    )
+    forms = {
+        TRICKY,
+        quote(TRICKY, safe=""),
+        quote_plus(TRICKY),
+        json.dumps(TRICKY)[1:-1],
+        json.dumps(TRICKY, ensure_ascii=False)[1:-1],
+    }
+    for form in forms:
+        assert form not in outputs, form
+    assert len(document["cases"][0]["differences"]) >= 2
