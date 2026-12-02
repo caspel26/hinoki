@@ -478,12 +478,13 @@ class ErrorContract:
     Declare it next to the ``error_formatter`` that produces that shape:
     ``body`` replaces the ``Error`` component, ``code_field`` names the field of
     ``body`` that holds the error code (the declared codes of an action are listed
-    there as an ``enum``), and ``validation_body`` replaces the ``422`` body.
+    there as an ``enum``; ``None`` for a body that carries no code, which lists no
+    ``enum``), and ``validation_body`` replaces the ``422`` body.
     Without a contract the document describes Hinoki's default bodies.
     """
 
     body: type[Schema]
-    code_field: str = "error"
+    code_field: str | None = "error"
     validation_body: type[Schema] | None = None
 
     def __post_init__(self) -> None:
@@ -496,7 +497,7 @@ class ErrorContract:
                 continue
             if not (isinstance(kind, type) and issubclass(kind, Schema)):
                 raise TypeError(f"ErrorContract.{name} must be a Schema subclass")
-        if self.code_field not in {
+        if self.code_field is not None and self.code_field not in {
             s.wire_name for s in schema_fields(self.body).values()
         }:
             raise ValueError(

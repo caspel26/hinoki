@@ -168,6 +168,19 @@ def ref(name: str) -> dict[str, str]:
     return {"$ref": f"#/components/schemas/{name}"}
 
 
+def error_body(code_field: str | None, codes: list[str]) -> dict[str, Any]:
+    """The schema of one declared error status: the shared ``Error`` body, with
+    the possible codes listed under ``code_field`` (none when it is ``None``)."""
+    if code_field is None:
+        return ref(ERROR)
+    return {
+        "allOf": [
+            ref(ERROR),
+            {"type": "object", "properties": {code_field: {"enum": codes}}},
+        ]
+    }
+
+
 class OpenAPIBuilder:
     """Builds one document; create a new builder per document."""
 
@@ -360,17 +373,7 @@ class OpenAPIBuilder:
                 "description": description,
                 **retry_after_header(group),
                 "content": {
-                    "application/json": {
-                        "schema": {
-                            "allOf": [
-                                ref(ERROR),
-                                {
-                                    "type": "object",
-                                    "properties": {code_field: {"enum": codes}},
-                                },
-                            ]
-                        }
-                    }
+                    "application/json": {"schema": error_body(code_field, codes)}
                 },
             }
 
