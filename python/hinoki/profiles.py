@@ -2,7 +2,7 @@
 
 A ``Profile`` is a frozen value passed to ``Hinoki(profile=...)``. Its fields are
 the effects: some change the application (the error formatter and contract, the
-wire settings), others name the building blocks a declaration opts into (a
+response settings), others name the building blocks a declaration opts into (a
 ``Schema`` base, a ``FilterSet`` base, a pagination strategy, ``crud`` options).
 An explicit ``Hinoki(...)`` argument wins over the profile, which wins over the
 settings, which win over the built-in default. ``hinoki check`` lists every
@@ -28,7 +28,7 @@ from hinoki.errors import (
 from hinoki.filters import FilterSet
 from hinoki.pagination import LimitOffsetPagination
 from hinoki.schema import Schema
-from hinoki.settings import CookieFormat, WireSettings
+from hinoki.settings import CookieFormat, ResponseSettings
 
 Level = Literal["app", "declaration"]
 
@@ -36,7 +36,7 @@ Level = Literal["app", "declaration"]
 EFFECTS: tuple[tuple[str, str, Level], ...] = (
     ("E1", "error_formatter", "app"),
     ("E2", "error_contract", "app"),
-    ("E3", "wire", "app"),
+    ("E3", "response", "app"),
     ("E4", "cookies", "app"),
     ("E5", "schema_base", "declaration"),
     ("E6", "filterset_base", "declaration"),
@@ -77,7 +77,7 @@ def shown(effect: Effect, *, separate_cookies: bool = True) -> object:
     """Describe an effect's value, omitting a cookie format reported separately."""
     value = describe(effect.value)
     if (
-        effect.field == "wire"
+        effect.field == "response"
         and isinstance(value, dict)
         and (
             separate_cookies
@@ -99,7 +99,7 @@ class Profile:
     name: str
     error_formatter: ErrorFormatter | None = None
     error_contract: ErrorContract | None = None
-    wire: WireSettings | None = None
+    response: ResponseSettings | None = None
     cookies: CookieFormat | None = None
     schema_base: type[Schema] | None = None
     filterset_base: type[FilterSet] | None = None
@@ -112,7 +112,7 @@ class Profile:
             raise ValueError("a profile needs a name")
         checked_formatter(self.error_formatter)
         checked_contract(self.error_contract)
-        self.check("wire", self.wire, WireSettings)
+        self.check("response", self.response, ResponseSettings)
         self.check("cookies", self.cookies, CookieFormat)
         self.check("pagination", self.pagination, LimitOffsetPagination)
         for name, base, root in (
@@ -123,8 +123,8 @@ class Profile:
                 isinstance(base, type) and issubclass(base, root)
             ):
                 raise TypeError(f"{name} must be a {root.__name__} subclass")
-        if self.wire is not None:
-            self.wire.validate()
+        if self.response is not None:
+            self.response.validate()
         if self.crud_defaults is not None:
             object.__setattr__(
                 self, "crud_defaults", MappingProxyType(dict(self.crud_defaults))
@@ -174,23 +174,25 @@ class Profile:
             1 for e in self.effects() if e.level == "app" and e.value is not None
         )
 
-    def resolved_wire(self, from_settings: WireSettings | None) -> WireSettings:
-        """The wire settings the application runs with: the profile's ``wire``
-        and ``cookies`` effects, or ``from_settings`` (default ``WireSettings()``)
+    def resolved_response(
+        self, from_settings: ResponseSettings | None
+    ) -> ResponseSettings:
+        """The response settings the application runs with: the profile's ``response``
+        and ``cookies`` effects, or ``from_settings`` (default ``ResponseSettings()``)
         when the profile sets neither. Both set, with ``from_settings`` different
         from the default, is a ``RegistrationError``: nothing is merged silently."""
-        if self.wire is None and self.cookies is None:
-            return from_settings or WireSettings()
-        if from_settings is not None and from_settings != WireSettings():
+        if self.response is None and self.cookies is None:
+            return from_settings or ResponseSettings()
+        if from_settings is not None and from_settings != ResponseSettings():
             raise RegistrationError(
-                f"settings.wire is changed and profile {self.name!r} also sets the "
-                "wire; remove one: Profile.without('wire', 'cookies') lets the "
+                f"settings.response is changed and profile {self.name!r} also sets the "
+                "response; remove one: Profile.without('response', 'cookies') lets the "
                 "settings decide"
             )
-        wire = self.wire or WireSettings()
+        response = self.response or ResponseSettings()
         if self.cookies is not None:
-            wire = dataclasses.replace(wire, cookie_format=self.cookies)
-        return wire
+            response = dataclasses.replace(response, cookie_format=self.cookies)
+        return response
 
     def report(self, overridden: frozenset[str] = frozenset()) -> dict[str, Any]:
         """What ``hinoki check`` prints: the name and, for every effect that is

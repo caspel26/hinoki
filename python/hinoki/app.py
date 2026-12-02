@@ -78,8 +78,8 @@ from hinoki.settings import (
     DatabaseSettings,
     DocsSettings,
     EmailSettings,
-    Settings,
     ResponseSettings,
+    Settings,
 )
 from hinoki.utils import Clock, _read_utc, utc_now, utc_today
 from hinoki.waivers import EXPIRED, WaiverError, apply_waivers, read_waivers
