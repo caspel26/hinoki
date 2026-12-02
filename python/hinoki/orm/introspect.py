@@ -11,7 +11,6 @@ fake introspection result.
 from __future__ import annotations
 
 import dataclasses
-import keyword
 import re
 import sqlite3
 from typing import TYPE_CHECKING, Any, Protocol, cast
@@ -19,11 +18,11 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 from hinoki.errors import MigrationError
 from hinoki.orm.migrations import State
 from hinoki.orm.naming import MIGRATION_LEDGER
+from hinoki.sourcenames import usable_identifier
 
 if TYPE_CHECKING:
     from hinoki.db import Database
 
-_FIELD_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 RESERVED_FIELDS = frozenset({"metadata", "objects", "model_fields"})
 
 
@@ -56,11 +55,7 @@ class ReadOnlySqlite:
 
 def usable_field_name(name: str) -> bool:
     """Whether ``name`` can be a model field."""
-    return (
-        bool(_FIELD_NAME.match(name))
-        and not keyword.iskeyword(name)
-        and name not in RESERVED_FIELDS
-    )
+    return usable_identifier(name, RESERVED_FIELDS)
 
 
 ON_DELETE = {

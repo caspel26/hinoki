@@ -274,6 +274,26 @@ def test_hostile_database_metadata_cannot_inject_code(tmp_path: Path) -> None:
     assert "\nimport os" not in source
 
 
+def test_non_bmp_and_control_characters_in_names_survive_or_vanish() -> None:
+    schema = RawSchema("sqlite")
+    name = "caf\u00e9_\U0001f600"
+    schema.tables[name] = RawTable(
+        name, [RawColumn("id", "bigint", False)], ("id",), [], []
+    )
+    schema.skipped.append("v\x00iew\u202etxt: bidi\u2066")
+    source = render_models(build_live(schema))
+    tree = ast.parse(source)
+    literals = [
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    ]
+    assert name in literals
+    assert "\x00" not in source
+    assert "\u202e" not in source
+    assert "\u2066" not in source
+
+
 def test_table_with_only_unusable_columns_renders_pass() -> None:
     schema = RawSchema("sqlite")
     schema.tables["reserved_only"] = RawTable(
