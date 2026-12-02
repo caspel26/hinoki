@@ -492,3 +492,32 @@ def test_openapi_documents_redirect_and_html() -> None:
     assert "200" in either
     logout = document["paths"]["/logout"]["get"]["responses"]
     assert "204" in logout or "200" in logout
+
+
+def test_protected_cookie_prefixes_require_browser_attributes() -> None:
+    with pytest.raises(ValueError, match="cookies require"):
+        Response().set_cookie("__Secure-session", "x", secure=False)
+    with pytest.raises(ValueError, match="cookies require"):
+        Response().set_cookie("__Host-session", "x", domain="example.test")
+    with pytest.raises(ValueError, match="cookies require"):
+        Response().delete_cookie("__Host-session")
+    assert "Secure" in only_cookie(
+        Response().delete_cookie("__Host-session", secure=True)
+    )
+    with pytest.raises(ValueError, match="cookies require"):
+        Response().set_cookie("__Http-session", "x", http_only=False)
+    deleted = only_cookie(Response().delete_cookie("__Host-Http-session", secure=True))
+    assert "Secure" in deleted and "HttpOnly" in deleted
+
+
+def test_special_responses_reject_duplicate_singleton_headers() -> None:
+    with pytest.raises(ValueError, match="headers cannot include"):
+        Redirect("/safe", headers=[("LOCATION", "/other")])
+    with pytest.raises(ValueError, match="headers cannot include"):
+        HTML("hello", headers=[("Content-Type", "text/plain")])
+
+
+def test_django_cookie_quotes_values_like_python_morsel() -> None:
+    assert only_cookie(Response().set_cookie("token", "a=b/c"), "django").startswith(
+        'token="a=b/c";'
+    )
