@@ -112,7 +112,7 @@ For example, `/items/{a-b}/{a_b}` becomes `/items/{a_b}/{a_b2}`. Each placeholde
 * Generator-owned files (`schemas.py`, `errors.py`, `security.py`, `routes.py`, the manifest) are rewritten only while they still match the hash the manifest recorded. If you edited one, the new text goes to `<file>.new`, the file is not touched and the command exits `1`.
 * A hand-owned `api/<tag>.py` is created once. On a re-run it is read with `ast` (never imported) and a stub is appended at the end, under a `# --- added by hinoki import openapi ---` line, for each operation whose `operation_id=` or function name is not in the file yet. A file that does not parse stops the run before anything is written (exit `1`).
 * An operation that left the document is not deleted from your file; it is listed as `removed from the document (kept)`.
-* The output directory must be new, empty or hold a previous `hinoki-import.json`. A symlink anywhere under it is refused, and so is a manifest whose names are not identifiers. There is no `--force`.
+* The output directory must be new, empty or hold a previous `hinoki-import.json`. A symlink anywhere under it is refused, and so is a manifest whose names are not identifiers, that records one name twice in a scope, or that records a name the generator reserves, such as `Schema` for a class. The command exits `2` and writes nothing. There is no `--force`.
 
 ## What is translated
 
