@@ -511,7 +511,9 @@ impl RedisClient {
             &'a mut RespConn,
         ) -> Pin<Box<dyn Future<Output = Result<T, RespErr>> + Send + 'a>>,
     {
-        let deadline = tokio::time::Instant::now() + timeout;
+        let deadline = tokio::time::Instant::now()
+            .checked_add(timeout)
+            .ok_or(RespErr::Timeout)?;
         let _permit = tokio::time::timeout_at(deadline, slots.acquire())
             .await
             .map_err(|_| RespErr::Timeout)?
@@ -585,12 +587,30 @@ impl RedisClient {
 impl RedisClient {
     #[new]
     #[pyo3(signature = (url, *, tls=None, pool_size=8, timeout=2.0))]
-    fn new(url: &str, tls: Option<bool>, pool_size: usize, timeout: f64) -> PyResult<Self> {
+    fn new(url: &str, tls: Option<bool>, pool_size: isize, timeout: f64) -> PyResult<Self> {
         let address = parse_url_inner(url, tls)?;
+        let slots = usize::try_from(pool_size)
+            .ok()
+            .filter(|size| (1..=Semaphore::MAX_PERMITS).contains(size))
+            .ok_or_else(|| {
+                PyValueError::new_err(format!(
+                    "Redis pool_size must be 1-{}",
+                    Semaphore::MAX_PERMITS
+                ))
+            })?;
+        let timeout = Duration::try_from_secs_f64(timeout)
+            .ok()
+            .filter(|duration| !duration.is_zero())
+            .filter(|duration| std::time::Instant::now().checked_add(*duration).is_some())
+            .ok_or_else(|| {
+                PyValueError::new_err(
+                    "Redis timeout must be a positive finite duration within clock range",
+                )
+            })?;
         Ok(Self {
             address,
-            timeout: Duration::from_secs_f64(timeout),
-            slots: Arc::new(Semaphore::new(pool_size)),
+            timeout,
+            slots: Arc::new(Semaphore::new(slots)),
             pool: Arc::new(Mutex::new(PoolState {
                 idle: Vec::new(),
                 closed: false,
