@@ -14,6 +14,106 @@ pub(crate) const MAX_DEPTH: usize = 200;
 
 pyo3::create_exception!(core, JsonDecodeError, PyValueError);
 
+/// The byte forms of JSON output that differ between Python stacks: a space
+/// after `,` and `:` (`json.dumps` defaults), `Z` for a zero offset and
+/// milliseconds instead of microseconds (`DjangoJSONEncoder`). All off by
+/// default, which writes exactly the bytes Hinoki always wrote.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct WireOptions {
+    pub(crate) spaced: bool,
+    pub(crate) utc_z: bool,
+    pub(crate) millis: bool,
+}
+
+impl WireOptions {
+    pub(crate) fn is_default(self) -> bool {
+        self == Self::default()
+    }
+}
+
+/// `core.JsonWire`: the options above, built once by the application and handed
+/// to `encode_json`.
+#[pyclass(name = "JsonWire", module = "hinoki.core", frozen)]
+pub struct PyJsonWire {
+    #[pyo3(get)]
+    spaced: bool,
+    #[pyo3(get)]
+    utc_z: bool,
+    #[pyo3(get)]
+    millis: bool,
+}
+
+#[pymethods]
+impl PyJsonWire {
+    #[new]
+    #[pyo3(signature = (spaced=false, utc_z=false, millis=false))]
+    fn new(spaced: bool, utc_z: bool, millis: bool) -> Self {
+        Self {
+            spaced,
+            utc_z,
+            millis,
+        }
+    }
+}
+
+impl PyJsonWire {
+    fn options(&self) -> WireOptions {
+        WireOptions {
+            spaced: self.spaced,
+            utc_z: self.utc_z,
+            millis: self.millis,
+        }
+    }
+}
+
+/// `YYYY-MM-DDTHH:MM:SS`: where the fraction of a `datetime.isoformat()` starts.
+const DATETIME_SECONDS_END: usize = 19;
+/// `HH:MM:SS`: where the fraction of a `time.isoformat()` starts.
+const TIME_SECONDS_END: usize = 8;
+
+/// `text` with its fraction of a second cut to three digits (truncated, not
+/// rounded), or `None` when it has no longer fraction.
+fn cut_to_millis(text: &str, seconds_end: usize) -> Option<String> {
+    let bytes = text.as_bytes();
+    if bytes.get(seconds_end) != Some(&b'.') {
+        return None;
+    }
+    let keep = seconds_end + 4;
+    let digits_end = bytes[seconds_end + 1..]
+        .iter()
+        .position(|byte| !byte.is_ascii_digit())
+        .map_or(bytes.len(), |at| seconds_end + 1 + at);
+    (digits_end > keep).then(|| format!("{}{}", &text[..keep], &text[digits_end..]))
+}
+
+/// The `isoformat()` text of a `datetime` in the requested wire form.
+fn shape_datetime(text: &str, wire: WireOptions) -> Cow<'_, str> {
+    let mut shaped = Cow::Borrowed(text);
+    if wire.millis {
+        if let Some(cut) = cut_to_millis(text, DATETIME_SECONDS_END) {
+            shaped = Cow::Owned(cut);
+        }
+    }
+    if wire.utc_z {
+        if let Some(stem) = shaped.strip_suffix("+00:00") {
+            shaped = Cow::Owned(format!("{stem}Z"));
+        }
+    }
+    shaped
+}
+
+fn is_time(value: &Bound<'_, PyAny>) -> PyResult<bool> {
+    value.is_instance(crate::pytypes::time_class(value.py())?)
+}
+
+/// The `isoformat()` text of a `time` in the requested wire form.
+fn shape_time(text: &str, wire: WireOptions) -> Cow<'_, str> {
+    match wire.millis.then(|| cut_to_millis(text, TIME_SECONDS_END)) {
+        Some(Some(cut)) => Cow::Owned(cut),
+        _ => Cow::Borrowed(text),
+    }
+}
+
 const MAX_PARSE_DEPTH: usize = 128;
 
 /// What the JSON parser builds a document into: Python objects for
@@ -1095,6 +1195,7 @@ const MAX_INDENT: usize = 256;
 struct Encoder<'py> {
     out: Vec<u8>,
     indent: Option<usize>,
+    wire: WireOptions,
     sort_keys: bool,
     default: Option<Bound<'py, PyAny>>,
     hops: usize,
@@ -1126,8 +1227,18 @@ impl<'py> Encoder<'py> {
     }
 
     fn colon(&mut self) {
+        let spaced = self.indent.is_some() || self.wire.spaced;
         self.out
-            .extend_from_slice(if self.indent.is_some() { b": " } else { b":" });
+            .extend_from_slice(if spaced { b": " } else { b":" });
+    }
+
+    /// The item separator: `,`, and a space after it unless `indent` puts the
+    /// next item on its own line (`json.dumps` rule).
+    fn comma(&mut self) {
+        self.out.push(b',');
+        if self.wire.spaced && self.indent.is_none() {
+            self.out.push(b' ');
+        }
     }
 
     fn open(&mut self, bracket: u8) {
@@ -1265,7 +1376,7 @@ impl<'py> Encoder<'py> {
                 continue;
             };
             if at > start {
-                self.out.push(b',');
+                self.comma();
             }
             self.newline(depth + 1);
             self.write_key(&key)?;
@@ -1295,7 +1406,7 @@ impl<'py> Encoder<'py> {
         let empty = items.is_empty();
         for (index, (key, item)) in items.into_iter().enumerate() {
             if index > 0 {
-                self.out.push(b',');
+                self.comma();
             }
             self.newline(depth + 1);
             write_text(&mut self.out, &key)?;
@@ -1346,7 +1457,7 @@ impl<'py> Encoder<'py> {
             return Err(strict_miss());
         }
         if index > 0 {
-            self.out.push(b',');
+            self.comma();
         }
         self.newline(depth + 1);
         self.write(item, depth + 1)
@@ -1367,6 +1478,10 @@ impl<'py> Encoder<'py> {
 
     fn write_isoformat(&mut self, value: &Bound<'py, PyAny>) -> PyResult<()> {
         let iso = value.call_method0(intern!(value.py(), "isoformat"))?;
+        if !self.wire.is_default() {
+            let text = iso.str()?.to_string();
+            return write_string(&mut self.out, &shape_datetime(&text, self.wire));
+        }
         match iso.cast::<PyString>() {
             Ok(text) => write_pystring(&mut self.out, text),
             Err(_) => write_string(&mut self.out, &iso.str()?.to_string()),
@@ -1374,7 +1489,11 @@ impl<'py> Encoder<'py> {
     }
 
     fn try_preencoded(&mut self, value: &Bound<'py, PyAny>) -> PyResult<bool> {
-        if self.indent.is_some() || self.sort_keys || self.default.is_some() {
+        if self.indent.is_some()
+            || self.sort_keys
+            || self.default.is_some()
+            || !self.wire.is_default()
+        {
             return Ok(false);
         }
         if let Some(handle) = preencoded_handle(value)? {
@@ -1433,7 +1552,8 @@ impl<'py> Encoder<'py> {
             self.replace(&member, depth)?;
         } else if value.hasattr("dump")? {
             if !self.page(value, depth)? {
-                self.replace(&value.call_method0("dump")?, depth)?;
+                let shown = self.dumped(value)?;
+                self.replace(&shown, depth)?;
             }
         } else if let Some(hook) = self.default.clone() {
             let replacement = hook.call1((value,))?;
@@ -1452,6 +1572,17 @@ impl<'py> Encoder<'py> {
         Ok(())
     }
 
+    /// What an object with a `dump()` method is replaced by. Its `dump()` has
+    /// already written datetimes as text, so under wire options an object that
+    /// has a `wire_form()` (the pages) offers its content with them as objects.
+    fn dumped(&self, value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        let wire_form = intern!(value.py(), "wire_form");
+        if !self.wire.is_default() && value.hasattr(wire_form)? {
+            return value.call_method0(wire_form);
+        }
+        value.call_method0("dump")
+    }
+
     fn wire_forms(&self) -> bool {
         self.schemas > 0 || self.default.is_none()
     }
@@ -1466,7 +1597,13 @@ impl<'py> Encoder<'py> {
         if !self.wire_forms() {
             return Ok(None);
         }
-        crate::schema::wire_text(value)
+        let text = crate::schema::wire_text(value)?;
+        match text {
+            Some(text) if self.wire.millis && is_time(value)? => {
+                Ok(Some(shape_time(&text, self.wire).into_owned()))
+            }
+            other => Ok(other),
+        }
     }
 
     /// The members of a set or frozenset as a sorted list.
@@ -1595,7 +1732,7 @@ impl<'py> Encoder<'py> {
                 item = Self::declared_field(plan, index, item)?;
             }
             if written {
-                self.out.push(b',');
+                self.comma();
             }
             self.newline(depth + 1);
             self.out.extend_from_slice(&entry.quoted_key);
@@ -1631,7 +1768,7 @@ impl<'py> Encoder<'py> {
         self.open(b'{');
         for (index, (entry, item)) in present.into_iter().enumerate() {
             if index > 0 {
-                self.out.push(b',');
+                self.comma();
             }
             self.newline(depth + 1);
             self.out.extend_from_slice(&entry.quoted_key);
@@ -1712,8 +1849,9 @@ fn encode_into<'py>(
     sort_keys: bool,
     default: Option<Bound<'py, PyAny>>,
     strict: bool,
+    wire: WireOptions,
 ) -> PyResult<Bytes> {
-    if indent.is_none() && !sort_keys && default.is_none() {
+    if indent.is_none() && !sort_keys && default.is_none() && wire.is_default() {
         if is_plain_builtin(value) {
             if let Ok(bytes) = StrictEncoder::encode_any(value.py(), value) {
                 return Ok(bytes);
@@ -1727,6 +1865,7 @@ fn encode_into<'py>(
     let mut encoder = Encoder {
         out: Vec::with_capacity(capacity),
         indent,
+        wire,
         sort_keys,
         default,
         hops: 0,
@@ -1741,7 +1880,7 @@ fn encode_into<'py>(
 }
 
 pub(crate) fn encode_json_bytes(value: &Bound<'_, PyAny>) -> PyResult<Bytes> {
-    encode_into(value, None, false, None, false)
+    encode_into(value, None, false, None, false, WireOptions::default())
 }
 
 /// Fast single-pass strict encoder for `list[dict[str, object]]` responses.
@@ -2118,7 +2257,7 @@ pub(crate) fn encode_json_bytes_strict(value: &Bound<'_, PyAny>) -> PyResult<Byt
 /// else, `ensure_ascii` to escape every non-ASCII character. `NaN` and infinities raise
 /// `ValueError`; an unsupported value without a `default` raises `TypeError`.
 #[pyfunction]
-#[pyo3(signature = (value, indent=None, sort_keys=false, default=None, ensure_ascii=false))]
+#[pyo3(signature = (value, indent=None, sort_keys=false, default=None, ensure_ascii=false, wire=None))]
 pub fn encode_json<'py>(
     py: Python<'py>,
     value: &Bound<'py, PyAny>,
@@ -2126,13 +2265,15 @@ pub fn encode_json<'py>(
     sort_keys: bool,
     default: Option<Bound<'py, PyAny>>,
     ensure_ascii: bool,
+    wire: Option<&PyJsonWire>,
 ) -> PyResult<Bound<'py, PyBytes>> {
     if indent.is_some_and(|width| width > MAX_INDENT) {
         return Err(PyValueError::new_err(format!(
             "indent must be at most {MAX_INDENT}"
         )));
     }
-    let out = encode_into(value, indent, sort_keys, default, false)?;
+    let options = wire.map_or_else(WireOptions::default, PyJsonWire::options);
+    let out = encode_into(value, indent, sort_keys, default, false, options)?;
     if ensure_ascii {
         return Ok(PyBytes::new(py, &escape_non_ascii(&out)));
     }
@@ -2385,7 +2526,7 @@ mod tests {
             plain.set_item("b", "text").unwrap();
             plain.set_item("nested", nested).unwrap();
             let via_bytes = encode_json_bytes(plain.as_any()).unwrap();
-            let via_py = encode_json(py, plain.as_any(), None, false, None, false).unwrap();
+            let via_py = encode_json(py, plain.as_any(), None, false, None, false, None).unwrap();
             assert_eq!(via_bytes.as_ref(), via_py.as_bytes());
 
             let failing = PyDict::new(py);
@@ -2520,6 +2661,93 @@ cases = [
             for item in cases.cast::<PyList>().unwrap().iter() {
                 assert!(encode_json_bytes_strict(&item).is_err());
             }
+        });
+    }
+    const SPACED: WireOptions = WireOptions {
+        spaced: true,
+        utc_z: false,
+        millis: false,
+    };
+    const DJANGO: WireOptions = WireOptions {
+        spaced: true,
+        utc_z: true,
+        millis: true,
+    };
+
+    #[test]
+    fn datetimes_follow_the_wire_options_like_djangojsonencoder() {
+        let shaped = |text, wire| shape_datetime(text, wire).into_owned();
+        let micro = "2026-01-02T03:04:05.678901+00:00";
+        assert_eq!(shaped(micro, WireOptions::default()), micro);
+        assert_eq!(shaped(micro, SPACED), micro);
+        assert_eq!(shaped(micro, DJANGO), "2026-01-02T03:04:05.678Z");
+        // Truncated, never rounded; a fraction below a millisecond keeps `.000`.
+        assert_eq!(
+            shaped("2026-01-02T03:04:05.999999+00:00", DJANGO),
+            "2026-01-02T03:04:05.999Z"
+        );
+        assert_eq!(
+            shaped("2026-01-02T03:04:05.000123+00:00", DJANGO),
+            "2026-01-02T03:04:05.000Z"
+        );
+        // No fraction, other offsets and naive values keep their form.
+        assert_eq!(
+            shaped("2026-01-02T03:04:05+00:00", DJANGO),
+            "2026-01-02T03:04:05Z"
+        );
+        assert_eq!(
+            shaped("2026-01-02T05:04:05.678901+02:00", DJANGO),
+            "2026-01-02T05:04:05.678+02:00"
+        );
+        assert_eq!(
+            shaped("2026-01-02T03:04:05.678901", DJANGO),
+            "2026-01-02T03:04:05.678"
+        );
+        let z_only = WireOptions {
+            utc_z: true,
+            ..WireOptions::default()
+        };
+        assert_eq!(shaped(micro, z_only), "2026-01-02T03:04:05.678901Z");
+        assert_eq!(
+            shaped("2026-01-02T03:04:05-00:00", z_only),
+            "2026-01-02T03:04:05-00:00"
+        );
+    }
+
+    #[test]
+    fn times_lose_microseconds_only_in_millisecond_form() {
+        let shaped = |text, wire| shape_time(text, wire).into_owned();
+        assert_eq!(shaped("01:02:03.456789", DJANGO), "01:02:03.456");
+        assert_eq!(
+            shaped("01:02:03.456789+05:30", DJANGO),
+            "01:02:03.456+05:30"
+        );
+        assert_eq!(shaped("01:02:03", DJANGO), "01:02:03");
+        assert_eq!(shaped("01:02:03.000500", DJANGO), "01:02:03.000");
+        assert_eq!(shaped("01:02:03.456789", SPACED), "01:02:03.456789");
+    }
+
+    #[test]
+    fn the_python_encoder_spaces_separators_and_lets_indent_win() {
+        Python::initialize();
+        Python::attach(|py| {
+            let item = PyDict::new(py);
+            item.set_item("a", 1).unwrap();
+            item.set_item("b", PyList::new(py, [1, 2]).unwrap())
+                .unwrap();
+            let encode = |indent, wire: WireOptions| {
+                let out = encode_into(item.as_any(), indent, false, None, false, wire).unwrap();
+                String::from_utf8(out.to_vec()).unwrap()
+            };
+            assert_eq!(encode(None, WireOptions::default()), r#"{"a":1,"b":[1,2]}"#);
+            assert_eq!(encode(None, SPACED), r#"{"a": 1, "b": [1, 2]}"#);
+            assert_eq!(
+                encode(Some(1), SPACED),
+                encode(Some(1), WireOptions::default())
+            );
+            let empty = PyDict::new(py);
+            let out = encode_into(empty.as_any(), None, false, None, false, SPACED).unwrap();
+            assert_eq!(out.as_ref(), b"{}");
         });
     }
 }

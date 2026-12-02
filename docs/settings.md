@@ -41,7 +41,7 @@ types live in the `hinoki.settings` namespace (`settings.AppSettings`,
 is not shadowed.
 
 `settings.AppSettings` brings the built-in groups: `execution`, `lifecycle`,
-`logging`, `docs`, `server`, `pagination`, `cors`, `compression`, `metrics`, `security`, `wire`, `events` and `admin`, plus
+`logging`, `docs`, `server`, `pagination`, `cors`, `compression`, `metrics`, `security`, `response`, `events` and `admin`, plus
 `timezone`, `debug` and `allowed_hosts` (see [Hosts, CORS and HTTPS](web-security.md)).
 `docs.openapi_url`, `docs.docs_url`, `docs.redoc_url` and `docs.llms_url` default to `None`; the
 generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` arguments, which win over settings; the other two stay off. `llms_url` must start with `/`.
@@ -122,7 +122,12 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `admin` | `idle_minutes` | `120` | `1` to `session_hours * 60`; ... or this long after its last request |
 | `admin` | `min_password_length` | `12` | `8` to `128`; the shortest password the admin's own users may have |
 | `admin` | `theme` | unset | A built-in admin theme name (`studio`, `console`, `paper`, `bento`) used by an `Admin` without its own `theme=`; an unknown name is refused when the settings load |
-| `wire` | `cookie_format` | `standard` | `settings.CookieFormat.STANDARD` or `.DJANGO`: the `Set-Cookie` form `Response.set_cookie` and `delete_cookie` write ([cookies](cookies.md#header-form)) |
+| `response` | `cookie_format` | `standard` | `settings.CookieFormat.STANDARD` or `.DJANGO`: the `Set-Cookie` form `Response.set_cookie` and `delete_cookie` write ([cookies](cookies.md#header-form)) |
+| `response` | `datetime_utc` | `+00:00` | `+00:00` or `Z`: how JSON writes a datetime whose offset is zero ([JSON bytes](codecs.md#match-another-stacks-json-bytes)) |
+| `response` | `datetime_precision` | `us` | `us` or `ms`: keep a datetime's or time's fraction of a second, or cut it to three digits |
+| `response` | `json_separators` | `compact` | `compact` (`,` and `:`) or `spaced` (`, ` and `: `, as `json.dumps`) |
+| `response` | `ensure_ascii` | `false` | Write non-ASCII text in JSON as `\uXXXX` escapes |
+| `response` | `json_charset` | `false` | Send JSON answers as `application/json; charset=utf-8` |
 | `security` | `redirect_https` | `false` | Send known HTTP requests to HTTPS with `308`; requires explicit `allowed_hosts` |
 | `security` | `hsts_seconds` | `0` | `0` to `63072000`; emit HSTS only when the effective scheme is HTTPS |
 | `security` | `hsts_include_subdomains` | `false` | Add `includeSubDomains`; requires nonzero `hsts_seconds` |

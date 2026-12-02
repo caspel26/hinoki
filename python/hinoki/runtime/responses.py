@@ -6,7 +6,7 @@ import logging
 import traceback
 from dataclasses import dataclass, field
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from hinoki import core
 from hinoki.context import request_id, request_meta
@@ -18,10 +18,13 @@ from hinoki.errors import (
     ErrorRegistry,
     InvalidBody,
     ValidationError,
+    WireFormatter,
 )
 
 if TYPE_CHECKING:
+    from hinoki.http.request import Request
     from hinoki.http.stream import Streamed
+    from hinoki.renderers import Renderer
 
 log = logging.getLogger("hinoki.runtime")
 
@@ -114,8 +117,18 @@ class HTTPError(Exception):
         )
         self.rid = rid
         self.problems: tuple[ErrorDetail, ...] = ()
-        body = {"error": error, "request_id": rid, **extra}
-        self.response = Response.json(status, body, headers)
+        self.body = {"error": error, "request_id": rid, **extra}
+        self.response = Response.json(status, self.body, headers)
+
+    def rendered(self, renderer: Renderer) -> Response:
+        """The default answer with ``renderer`` writing the body (the form the
+        JSON wire settings choose) in place of the compact one."""
+        head: Headers = [
+            (b"content-type", renderer.content_type.encode()),
+            *self.extra_headers,
+        ]
+        body = renderer.render(self.body, cast("Request", None))
+        return Response(self.status, body, head)
 
 
 def decode_headers(headers: Headers) -> tuple[tuple[str, str], ...]:
@@ -185,6 +198,11 @@ def format_http_error(
 ) -> Response:
     if formatter is None:
         return err.response
+    default = (
+        err.rendered(formatter.renderer)
+        if isinstance(formatter, WireFormatter)
+        else err.response
+    )
     method, path, route, query = request_meta.get()
     event = ErrorEvent(
         status=err.status,
@@ -201,7 +219,7 @@ def format_http_error(
         allowed_methods=_allowed_methods(err.extra_headers),
         problems=err.problems,
     )
-    return format_error(event, err.response, formatter)
+    return format_error(event, default, formatter)
 
 
 def public_error(

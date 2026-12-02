@@ -16,9 +16,11 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, cast
 
 from hinoki.core import UniqueViolation
+from hinoki.settings import CookieFormat
 
 if TYPE_CHECKING:
     from hinoki.http.response import Response
+    from hinoki.renderers import JSONRenderer
     from hinoki.schema.base import Schema
 
 
@@ -365,6 +367,48 @@ class ErrorEvent:
 ErrorFormatter = Callable[[ErrorEvent], "Response | None"]
 
 
+class WireFormatter:
+    """The error formatter an application with non-default JSON response settings
+    hands to the runtime: it answers with the application's own formatter (if
+    any) and carries the renderer that writes the default error body."""
+
+    __slots__ = ("inner", "renderer")
+
+    def __init__(self, inner: ErrorFormatter | None, renderer: JSONRenderer) -> None:
+        self.inner = inner
+        self.renderer = renderer
+
+    def __call__(self, event: ErrorEvent) -> Response | None:
+        return None if self.inner is None else self.inner(event)
+
+
+class CookieFormatter:
+    """Apply the application's cookie wire form to a custom error response."""
+
+    def __init__(self, inner: ErrorFormatter, cookie_format: CookieFormat) -> None:
+        self.inner = inner
+        self.cookie_format = cookie_format
+
+    def __call__(self, event: ErrorEvent) -> Response | None:
+        response = self.inner(event)
+        if response is None:
+            return None
+        # Local import avoids a cycle through response validation.
+        from hinoki.http.response import Response as HandlerResponse  # noqa: PLC0415
+
+        if not isinstance(response, HandlerResponse):
+            return response
+        return HandlerResponse.raw(
+            response.status, response.body, response.headers_in(self.cookie_format)
+        )
+
+
+def is_wire_only(formatter: object) -> bool:
+    """Whether ``formatter`` only carries the JSON response settings: the
+    application wrote no formatter of its own."""
+    return isinstance(formatter, WireFormatter) and formatter.inner is None
+
+
 def checked_formatter(formatter: object) -> ErrorFormatter | None:
     """``formatter`` if it is ``None`` or a synchronous callable, else ``TypeError``."""
     if formatter is None:
@@ -647,8 +691,38 @@ class ErrorRegistry:
             ProtectedError: protected_conflict,
             CascadeTooLarge: cascade_too_large_conflict,
         }
-        self.formatter: ErrorFormatter | None = None
+        self._formatter: ErrorFormatter | None = None
+        self._wire: JSONRenderer | None = None
+        self._cookie_format: CookieFormat | None = None
+        self._bound: ErrorFormatter | None = None
         self.contract: ErrorContract | None = None
+
+    @property
+    def formatter(self) -> ErrorFormatter | None:
+        """What the runtime calls for an error: the application's formatter,
+        wrapped when JSON response settings change the default body."""
+        return self._bound
+
+    @formatter.setter
+    def formatter(self, formatter: ErrorFormatter | None) -> None:
+        self._formatter = formatter
+        self._bind()
+
+    def set_wire(self, renderer: JSONRenderer | None) -> None:
+        """Write default error bodies with ``renderer`` (``None``: the stock form)."""
+        self._wire = renderer
+        self._bind()
+
+    def set_cookie_format(self, cookie_format: CookieFormat) -> None:
+        self._cookie_format = cookie_format
+        self._bind()
+
+    def _bind(self) -> None:
+        formatter = self._formatter
+        if formatter is not None and self._cookie_format is not None:
+            formatter = CookieFormatter(formatter, self._cookie_format)
+        wire = self._wire
+        self._bound = formatter if wire is None else WireFormatter(formatter, wire)
 
     def set_contract(self, contract: ErrorContract | None) -> None:
         self.contract = checked_contract(contract)

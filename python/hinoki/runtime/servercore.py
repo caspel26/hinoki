@@ -16,7 +16,7 @@ from typing import Any
 from hinoki import core
 from hinoki.auth import cookie_auth
 from hinoki.context import request_id
-from hinoki.errors import ErrorFormatter, Forbidden, Unauthorized
+from hinoki.errors import ErrorFormatter, Forbidden, Unauthorized, is_wire_only
 from hinoki.events import AuthRejected, EventBus
 from hinoki.parsers import is_native_parser
 from hinoki.renderers import is_native_renderer
@@ -454,5 +454,7 @@ def build_server_core(
         route_cors=route_cors_of(pipeline),
         websockets=websockets_of(pipeline),
         ws_connections=runtime.max_websockets,
-        has_error_formatter=app.errors.formatter is not None,
+        has_error_formatter=(
+            app.errors.formatter is not None and not is_wire_only(app.errors.formatter)
+        ),
     )

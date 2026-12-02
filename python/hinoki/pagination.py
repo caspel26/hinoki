@@ -234,6 +234,16 @@ class CursorPage[T]:
             "page_size": self.page_size,
         }
 
+    def wire_form(self) -> dict[str, object]:
+        """What ``dump()`` shows with the items left as objects: the JSON
+        encoder writes them itself, so its wire options reach their datetimes."""
+        return {
+            "items": self.items,
+            "next": self.next,
+            "previous": self.previous,
+            "page_size": self.page_size,
+        }
+
 
 @dataclass(frozen=True, slots=True)
 class OffsetParams:
@@ -266,6 +276,18 @@ class OffsetPage[T]:
             return encode(self.envelope(self))
         return {
             "items": [encode(item) for item in self.items],
+            "limit": self.limit,
+            "offset": self.offset,
+            "total": self.total,
+        }
+
+    def wire_form(self) -> object:
+        """What ``dump()`` shows with the items left as objects: the JSON
+        encoder writes them itself, so its wire options reach their datetimes."""
+        if self.envelope is not None:
+            return self.envelope(self)
+        return {
+            "items": self.items,
             "limit": self.limit,
             "offset": self.offset,
             "total": self.total,
@@ -386,6 +408,19 @@ class Page[T]:
             return encode(self.envelope(self))
         return {
             "items": [encode(item) for item in self.items],
+            "page": self.page,
+            "page_size": self.page_size,
+            "total": self.total,
+            "pages": self.pages,
+        }
+
+    def wire_form(self) -> object:
+        """What ``dump()`` shows with the items left as objects: the JSON
+        encoder writes them itself, so its wire options reach their datetimes."""
+        if self.envelope is not None:
+            return self.envelope(self)
+        return {
+            "items": self.items,
             "page": self.page,
             "page_size": self.page_size,
             "total": self.total,
