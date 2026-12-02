@@ -1077,7 +1077,7 @@ class RateLimiter:
     ) -> RateLimiter: ...
     @staticmethod
     def memory(max_rows: int, sweep_every: int) -> RateLimiter: ...
-    def check(
+    def acheck(
         self,
         rule: RateRule,
         route: str,
@@ -1085,7 +1085,7 @@ class RateLimiter:
         tenant: str | None = None,
         now_us: int | None = None,
     ) -> Awaitable[RateDecision]: ...
-    def check_blocking(
+    def check(
         self,
         rule: RateRule,
         route: str,

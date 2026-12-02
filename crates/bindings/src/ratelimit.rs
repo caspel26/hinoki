@@ -235,7 +235,7 @@ impl PyRateLimiter {
     /// address, `ident` may be `None`), 1 (authenticated caller) or 2 (custom
     /// key). `now_us` defaults to the wall clock.
     #[pyo3(signature = (rule, route, target, tenant=None, now_us=None))]
-    fn check<'py>(
+    fn acheck<'py>(
         &self,
         py: Python<'py>,
         rule: &PyRateRule,
@@ -265,10 +265,10 @@ impl PyRateLimiter {
         )
     }
 
-    /// [`check`](Self::check) for a thread that is not an event loop: releases
+    /// [`acheck`](Self::acheck) for a thread that is not an event loop: releases
     /// the GIL and waits. Raises `RuntimeError` on a loop or runtime thread.
     #[pyo3(signature = (rule, route, target, tenant=None, now_us=None))]
-    fn check_blocking(
+    fn check(
         &self,
         py: Python<'_>,
         rule: &PyRateRule,
