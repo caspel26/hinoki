@@ -1,44 +1,51 @@
-"""Pure-Rust outbound HTTP/1.1 client with pooling, timeouts, retries and fakes."""
+"""HTTP clients for other services: pooled HTTP/1.1 in Rust, timeouts, retries
+and fakes."""
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
+from collections import Counter
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Any, Self, TypedDict, Unpack
+from typing import Any, ClassVar, Self, TypedDict, Unpack
 from urllib.parse import urlencode, urlsplit
 
 from hinoki import core
 from hinoki.blocking import run_sync
 from hinoki.core import (
-    OutboundClient as _NativeClient,
+    ClientConnectError,
+    ClientProtocolError,
+    ClientRedirectError,
+    ClientResponseTooLargeError,
+    ClientTimeoutError,
+    ClientTLSError,
+    HTTPClientError,
+    prepare_request,
+    redact_header_text,
+    redact_url_text,
 )
 from hinoki.core import (
-    OutboundConnectError,
-    OutboundError,
-    OutboundProtocolError,
-    OutboundRedirectError,
-    OutboundTimeoutError,
-    OutboundTlsError,
-    OutboundTooLargeError,
-    redact_outbound_header,
-    redact_outbound_url,
+    NativeHTTPClient as _NativeClient,
 )
+from hinoki.fields import Secret
 from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.schema import Schema
 
+_log = logging.getLogger(__name__)
 _UNSET = object()
 _HTTP_ERROR_STATUS = 400
+_HTTP_SERVER_ERROR_STATUS = 500
 _HOST = re.compile(r"(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?", re.ASCII)
 _MAX_HOST = 255
 _MAX_PORT = 65535
 
 
 class RequestOptions(TypedDict, total=False):
-    """Per-request overrides for ``Client.arequest`` and ``Client.request``."""
+    """Per-request overrides for ``HTTPClient.arequest`` and ``HTTPClient.request``."""
 
     params: Mapping[str, str | int | float | bool] | None
     headers: Mapping[str, str] | None
@@ -49,14 +56,15 @@ class RequestOptions(TypedDict, total=False):
     follow_redirects: bool | None
     max_response_bytes: int | None
     host: str | None
+    errors: Mapping[int, type[Exception] | None] | None
 
 
-class OutboundStatusError(OutboundError):
-    """Raised by ``OutboundResponse.raise_for_status()`` on 4xx/5xx replies."""
+class ClientStatusError(HTTPClientError):
+    """Raised by ``ClientResponse.raise_for_status()`` on 4xx/5xx replies."""
 
     def __init__(self, status: int, url: str) -> None:
         self.status = status
-        self.url = redact_outbound_url(url)
+        self.url = redact_url_text(url)
         super().__init__(f"HTTP {status} from {self.url}")
 
 
@@ -112,12 +120,12 @@ class Retry:
 
 
 def _redact_headers(headers: Mapping[str, str]) -> dict[str, str]:
-    return {k.lower(): redact_outbound_header(k, v) for k, v in headers.items()}
+    return {k.lower(): redact_header_text(k, v) for k, v in headers.items()}
 
 
 @dataclass(slots=True)
-class OutboundResponse:
-    """Response returned by ``Client``."""
+class ClientResponse:
+    """Response returned by ``HTTPClient``."""
 
     status: int
     headers: dict[str, str]
@@ -135,27 +143,27 @@ class OutboundResponse:
         try:
             return core.decode_json(self.body)
         except ValueError as exc:
-            raise OutboundProtocolError("response body is not valid JSON") from exc
+            raise ClientProtocolError("response body is not valid JSON") from exc
 
     def schema[S: Schema](self, model: type[S]) -> S:
         return model.validate(self.json())
 
     def raise_for_status(self) -> Self:
         if self.status >= _HTTP_ERROR_STATUS:
-            raise OutboundStatusError(self.status, self.url)
+            raise ClientStatusError(self.status, self.url)
         return self
 
     def __repr__(self) -> str:
-        safe_url = redact_outbound_url(self.url)
+        safe_url = redact_url_text(self.url)
         return (
-            f"OutboundResponse(status={self.status}, url={safe_url!r}, "
+            f"ClientResponse(status={self.status}, url={safe_url!r}, "
             f"bytes={len(self.body)})"
         )
 
 
 @dataclass(frozen=True, slots=True)
 class FakeReply:
-    """Canned response for ``ClientModule.fake(...)``."""
+    """Canned response for ``ClientsModule.fake(...)``."""
 
     status: int = 200
     json: object = None
@@ -165,7 +173,7 @@ class FakeReply:
     header_items: Sequence[tuple[str, str]] = ()
     """Repeated headers appended after ``headers``, e.g. two ``set-cookie``."""
 
-    def to_response(self, url: str) -> OutboundResponse:
+    def to_response(self, url: str) -> ClientResponse:
         hdrs: dict[str, str] = {}
         if self.headers:
             hdrs.update({k.lower(): v for k, v in self.headers.items()})
@@ -179,18 +187,18 @@ class FakeReply:
             payload = self.body
         items = [*hdrs.items(), *((k.lower(), v) for k, v in self.header_items)]
         hdrs.update(dict(items))
-        return OutboundResponse(
+        return ClientResponse(
             status=self.status,
             headers=hdrs,
             body=payload,
-            url=redact_outbound_url(url),
+            url=redact_url_text(url),
             header_items=tuple(items),
         )
 
 
 @dataclass(frozen=True, slots=True)
 class RecordedCall:
-    """Recorded outbound request on a fake transport (secrets redacted)."""
+    """Recorded request on a fake transport (secrets redacted)."""
 
     method: str
     url: str
@@ -200,7 +208,7 @@ class RecordedCall:
     def __repr__(self) -> str:
         return (
             f"RecordedCall(method={self.method!r}, "
-            f"url={redact_outbound_url(self.url)!r}, "
+            f"url={redact_url_text(self.url)!r}, "
             f"headers={_redact_headers(self.headers)!r}, bytes={len(self.body)})"
         )
 
@@ -244,7 +252,7 @@ class _FakeTransport:
         routes: Mapping[tuple[str, str], RouteHandler] | None = None,
         app: Any = None,
     ) -> None:
-        self.base_url = base_url.rstrip("/") if base_url else None
+        self.base_url = base_url
         self.routes = dict(routes or {})
         self.app = app
         self.calls: list[RecordedCall] = []
@@ -254,30 +262,20 @@ class _FakeTransport:
     def reset(self) -> None:
         self.calls.clear()
 
-    def _resolve(self, url: str) -> str:
-        if url.startswith(("http://", "https://")):
-            return url
-        if self.base_url is None:
-            raise ValueError("relative URL requires base_url")
-        if url.startswith("/"):
-            return f"{self.base_url}{url}"
-        return f"{self.base_url}/{url}"
-
     async def request(
         self,
         method: str,
-        url: str,
+        full_url: str,
         headers: list[tuple[str, str]],
         body: bytes,
         max_response_bytes: int,
-    ) -> OutboundResponse:
+    ) -> ClientResponse:
         if self.closed:
-            raise OutboundConnectError("outbound client is closed")
-        full_url = self._resolve(url)
+            raise ClientConnectError("HTTP client is closed")
         upper = method.upper()
         call = RecordedCall(
             method=upper,
-            url=redact_outbound_url(full_url),
+            url=redact_url_text(full_url),
             headers=_redact_headers(dict(headers)),
             body=body,
         )
@@ -291,19 +289,19 @@ class _FakeTransport:
             reply = handler(call) if callable(handler) else handler
             response = reply.to_response(full_url)
             if len(response.body) > max_response_bytes:
-                raise OutboundTooLargeError(
+                raise ClientResponseTooLargeError(
                     f"response body exceeds {max_response_bytes} byte limit"
                 )
             return response
         if self.app is not None:
             response = await self._dispatch_asgi(upper, parsed, headers, body, full_url)
             if len(response.body) > max_response_bytes:
-                raise OutboundTooLargeError(
+                raise ClientResponseTooLargeError(
                     f"response body exceeds {max_response_bytes} byte limit"
                 )
             return response
-        raise OutboundConnectError(
-            f"no fake route registered for {upper} {redact_outbound_url(full_url)}"
+        raise ClientConnectError(
+            f"no fake route registered for {upper} {redact_url_text(full_url)}"
         )
 
     async def _asgi_adapter(self) -> Any:
@@ -342,7 +340,7 @@ class _FakeTransport:
         headers: list[tuple[str, str]],
         body: bytes,
         full_url: str,
-    ) -> OutboundResponse:
+    ) -> ClientResponse:
         adapter = await self._asgi_adapter()
         scope = self._asgi_scope(method, parsed, headers)
         sent = False
@@ -370,11 +368,11 @@ class _FakeTransport:
                 chunks.append(bytes(message.get("body", b"")))
 
         await adapter(scope, receive, send)
-        return OutboundResponse(
+        return ClientResponse(
             status=status_code,
             headers=resp_headers,
             body=b"".join(chunks),
-            url=redact_outbound_url(full_url),
+            url=redact_url_text(full_url),
             header_items=tuple(resp_items),
         )
 
@@ -386,9 +384,45 @@ class _FakeTransport:
             await client.__aexit__(None, None, None)
 
 
-@dataclass(slots=True)
-class Client(Resource):
-    """Bounded, pooling outbound HTTP/1.1 client backed by Rust."""
+@dataclass(frozen=True, slots=True)
+class TLS:
+    """TLS settings of one client. The certificate, key and CA bundle are PEM text.
+
+    ``cert`` and ``key`` identify this client to servers that ask for it (mutual
+    TLS). ``ca`` adds roots to the public ones. ``verify=False`` accepts any
+    server certificate, so anyone on the path can impersonate the service."""
+
+    cert: str | Secret | None = None
+    key: str | Secret | None = field(default=None, repr=False)
+    ca: str | None = None
+    verify: bool = True
+
+    def __post_init__(self) -> None:
+        if (self.cert is None) != (self.key is None):
+            raise ValueError("TLS cert and key are given together")
+        if not self.verify and self.ca is not None:
+            raise ValueError("TLS ca has no effect with verify=False")
+
+
+def _pem(value: str | Secret | None) -> str | None:
+    return value.reveal() if isinstance(value, Secret) else value
+
+
+@dataclass
+class HTTPClient(Resource):
+    """Bounded, pooling HTTP/1.1 client backed by Rust.
+
+    Create one instance per service you call and use it directly; give the
+    instances to ``ClientsModule`` so they close at worker shutdown. To have
+    handlers receive a client as a parameter, declare a subclass for it.
+
+    ``error=BillingUnavailable`` (an argument, or a class keyword of a subclass)
+    makes every failed call (no reply, or a status of 400 and above) raise
+    ``BillingUnavailable()`` after logging it. ``errors={404: InvoiceMissing}``
+    on a call maps single statuses, and ``{404: None}`` returns that reply.
+    """
+
+    _error_type: ClassVar[type[Exception] | None] = None
 
     base_url: str | None = None
     headers: Mapping[str, str] | None = None
@@ -398,6 +432,8 @@ class Client(Resource):
     follow_redirects: bool = False
     max_redirects: int = 5
     max_response_bytes: int = 16 * 1024 * 1024
+    tls: TLS = field(default_factory=TLS)
+    error: type[Exception] | None = None
     _transport: _NativeClient | _FakeTransport = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -416,19 +452,69 @@ class Client(Resource):
             follow_redirects=self.follow_redirects,
             max_redirects=self.max_redirects,
             max_response_bytes=self.max_response_bytes,
+            tls_cert=_pem(self.tls.cert),
+            tls_key=_pem(self.tls.key),
+            tls_ca=self.tls.ca,
+            tls_verify=self.tls.verify,
+        )
+        if not self.tls.verify:
+            _log.warning("%s does not verify server certificates", type(self).__name__)
+
+    def __init_subclass__(
+        cls, *, error: type[Exception] | None = None, **kwargs: Any
+    ) -> None:
+        super().__init_subclass__(**kwargs)
+        if error is not None:
+            cls._error_type = error
+
+    @property
+    def _failure(self) -> type[Exception] | None:
+        return self.error or type(self)._error_type
+
+    def _mapped(
+        self, status: int, errors: Mapping[int, type[Exception] | None]
+    ) -> type[Exception] | None:
+        if status in errors:
+            return errors[status]
+        return self._failure if status >= _HTTP_ERROR_STATUS else None
+
+    def _log_failure(self, level: int, method: str, url: str, reason: object) -> None:
+        _log.log(
+            level,
+            "%s: %s %s failed: %s",
+            type(self).__name__,
+            method.upper(),
+            redact_url_text(url),
+            reason,
         )
 
     @classmethod
-    def _with_fake(
+    def fake(
         cls,
-        fake: _FakeTransport,
+        routes: Mapping[tuple[str, str], RouteHandler] | None = None,
         *,
-        base_url: str | None = None,
+        app: Any = None,
+        base_url: str | None = "https://fake.local",
         headers: Mapping[str, str] | None = None,
+        error: type[Exception] | None = None,
     ) -> Self:
-        inst = cls(base_url=base_url, headers=headers)
-        inst._transport = fake
-        return inst
+        """A client of this class that opens no socket: it answers from
+        ``routes`` or an in-memory app and records every call."""
+        client = cls(base_url=base_url, headers=headers, error=error)
+        client._transport = _FakeTransport(base_url=base_url, routes=routes, app=app)
+        return client
+
+    @property
+    def calls(self) -> list[RecordedCall]:
+        """What a fake client was asked to send; empty on a real one."""
+        if isinstance(self._transport, _FakeTransport):
+            return self._transport.calls
+        return []
+
+    def reset(self) -> None:
+        """Forget the recorded calls of a fake client."""
+        if isinstance(self._transport, _FakeTransport):
+            self._transport.reset()
 
     async def _arequest_fake(
         self,
@@ -438,12 +524,14 @@ class Client(Resource):
         hdrs: list[tuple[str, str]],
         body: bytes,
         options: RequestOptions,
-    ) -> OutboundResponse:
+    ) -> ClientResponse:
         """Run the request on the in-process fake under the retry and deadline."""
         retry = options.get("retry")
         timeouts = options.get("timeouts")
         max_response_bytes = options.get("max_response_bytes")
-        merged = list((self.headers or {}).items()) + hdrs
+        full_url, merged = prepare_request(
+            transport.base_url, full_url, list((self.headers or {}).items()), hdrs
+        )
         host = options.get("host")
         if host is not None:
             merged.append(("host", check_host(host)))
@@ -462,26 +550,45 @@ class Client(Resource):
         for attempt in range(attempts):
             remaining = deadline - loop.time()
             if remaining <= 0:
-                raise OutboundTimeoutError("request total timeout")
+                raise ClientTimeoutError("request total timeout")
             try:
                 response = await asyncio.wait_for(
                     transport.request(method, full_url, merged, body, limit),
                     timeout=remaining,
                 )
             except TimeoutError as exc:
-                raise OutboundTimeoutError("request total timeout") from exc
+                raise ClientTimeoutError("request total timeout") from exc
             if attempt + 1 == attempts or response.status not in active_retry.on_status:
                 return response
             remaining = max(0, deadline - loop.time())
             await asyncio.sleep(min(0.1 * (2**attempt), remaining))
-        raise OutboundTimeoutError("request total timeout")
+        raise ClientTimeoutError("request total timeout")
 
     async def arequest(
         self,
         method: str,
         url: str,
         **options: Unpack[RequestOptions],
-    ) -> OutboundResponse:
+    ) -> ClientResponse:
+        try:
+            response = await self._send(method, url, options)
+        except HTTPClientError as exc:
+            failure = self._failure
+            if failure is None:
+                raise
+            self._log_failure(logging.ERROR, method, url, exc)
+            raise failure() from exc
+        mapped = self._mapped(response.status, options.get("errors") or {})
+        if mapped is None:
+            return response
+        expected = response.status < _HTTP_SERVER_ERROR_STATUS
+        level = logging.WARNING if expected else logging.ERROR
+        self._log_failure(level, method, response.url, f"status {response.status}")
+        raise mapped() from ClientStatusError(response.status, response.url)
+
+    async def _send(
+        self, method: str, url: str, options: RequestOptions
+    ) -> ClientResponse:
         params = options.get("params")
         headers = options.get("headers")
         json = options.get("json", _UNSET)
@@ -521,7 +628,7 @@ class Client(Resource):
             follow_redirects=follow_redirects,
             max_response_bytes=max_response_bytes,
         )
-        return OutboundResponse(
+        return ClientResponse(
             status=status,
             headers={k.lower(): v for k, v in raw_hdrs},
             body=resp_body,
@@ -534,37 +641,37 @@ class Client(Resource):
         method: str,
         url: str,
         **options: Unpack[RequestOptions],
-    ) -> OutboundResponse:
+    ) -> ClientResponse:
         return run_sync(self.arequest(method, url, **options))
 
-    async def aget(self, url: str, **kwargs: Any) -> OutboundResponse:
+    async def aget(self, url: str, **kwargs: Any) -> ClientResponse:
         return await self.arequest("GET", url, **kwargs)
 
-    def get(self, url: str, **kwargs: Any) -> OutboundResponse:
+    def get(self, url: str, **kwargs: Any) -> ClientResponse:
         return run_sync(self.aget(url, **kwargs))
 
-    async def apost(self, url: str, **kwargs: Any) -> OutboundResponse:
+    async def apost(self, url: str, **kwargs: Any) -> ClientResponse:
         return await self.arequest("POST", url, **kwargs)
 
-    def post(self, url: str, **kwargs: Any) -> OutboundResponse:
+    def post(self, url: str, **kwargs: Any) -> ClientResponse:
         return run_sync(self.apost(url, **kwargs))
 
-    async def aput(self, url: str, **kwargs: Any) -> OutboundResponse:
+    async def aput(self, url: str, **kwargs: Any) -> ClientResponse:
         return await self.arequest("PUT", url, **kwargs)
 
-    def put(self, url: str, **kwargs: Any) -> OutboundResponse:
+    def put(self, url: str, **kwargs: Any) -> ClientResponse:
         return run_sync(self.aput(url, **kwargs))
 
-    async def apatch(self, url: str, **kwargs: Any) -> OutboundResponse:
+    async def apatch(self, url: str, **kwargs: Any) -> ClientResponse:
         return await self.arequest("PATCH", url, **kwargs)
 
-    def patch(self, url: str, **kwargs: Any) -> OutboundResponse:
+    def patch(self, url: str, **kwargs: Any) -> ClientResponse:
         return run_sync(self.apatch(url, **kwargs))
 
-    async def adelete(self, url: str, **kwargs: Any) -> OutboundResponse:
+    async def adelete(self, url: str, **kwargs: Any) -> ClientResponse:
         return await self.arequest("DELETE", url, **kwargs)
 
-    def delete(self, url: str, **kwargs: Any) -> OutboundResponse:
+    def delete(self, url: str, **kwargs: Any) -> ClientResponse:
         return run_sync(self.adelete(url, **kwargs))
 
     async def aclose(self) -> None:
@@ -586,64 +693,48 @@ class Client(Resource):
         self.close()
 
     def __repr__(self) -> str:
-        safe = redact_outbound_url(self.base_url) if self.base_url else None
-        return f"Client(base_url={safe!r}, max_per_origin={self.max_per_origin})"
+        safe = redact_url_text(self.base_url) if self.base_url else None
+        name = type(self).__name__
+        return f"{name}(base_url={safe!r}, max_per_origin={self.max_per_origin})"
 
 
-class ClientModule(Module):
-    """Hinoki module providing an outbound ``Client`` and closing it at shutdown."""
+class ClientsModule(Module):
+    """Closes its clients at worker shutdown. A client that is the only one of
+    its class is also provided to handlers under that class."""
 
-    name = "outbound"
+    name = "clients"
 
-    def __init__(self, client: Client, *, fake: _FakeTransport | None = None) -> None:
-        self.client = client
-        self._fake = fake
-
-    @property
-    def calls(self) -> list[RecordedCall]:
-        if self._fake is None:
-            return []
-        return self._fake.calls
-
-    def reset(self) -> None:
-        if self._fake is not None:
-            self._fake.reset()
-
-    @classmethod
-    def fake(
-        cls,
-        routes: Mapping[tuple[str, str], RouteHandler] | None = None,
-        *,
-        app: Any = None,
-        base_url: str | None = "https://fake.local",
-        headers: Mapping[str, str] | None = None,
-    ) -> Self:
-        transport = _FakeTransport(base_url=base_url, routes=routes, app=app)
-        client = Client._with_fake(transport, base_url=base_url, headers=headers)
-        return cls(client, fake=transport)
+    def __init__(self, *clients: HTTPClient) -> None:
+        if not clients:
+            raise ValueError("ClientsModule needs at least one client")
+        self.clients = clients
 
     @asynccontextmanager
     async def lifespan(self, ctx: ModuleContext) -> AsyncIterator[None]:
-        ctx.provide(Client, self.client)
+        kinds = Counter(type(client) for client in self.clients)
+        for client in self.clients:
+            if kinds[type(client)] == 1:
+                ctx.provide(type(client), client)
         try:
             yield
         finally:
-            await self.client.aclose()
+            await asyncio.gather(*(client.aclose() for client in self.clients))
 
 
 __all__ = [
-    "Client",
-    "ClientModule",
+    "TLS",
+    "ClientConnectError",
+    "ClientProtocolError",
+    "ClientRedirectError",
+    "ClientResponse",
+    "ClientResponseTooLargeError",
+    "ClientStatusError",
+    "ClientTLSError",
+    "ClientTimeoutError",
+    "ClientsModule",
     "FakeReply",
-    "OutboundConnectError",
-    "OutboundError",
-    "OutboundProtocolError",
-    "OutboundRedirectError",
-    "OutboundResponse",
-    "OutboundStatusError",
-    "OutboundTimeoutError",
-    "OutboundTlsError",
-    "OutboundTooLargeError",
+    "HTTPClient",
+    "HTTPClientError",
     "RecordedCall",
     "Retry",
     "Timeouts",

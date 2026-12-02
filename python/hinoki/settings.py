@@ -1352,7 +1352,7 @@ class CookieFormat(StrEnum):
     DJANGO = "django"
 
 
-class WireSettings(Settings):
+class ResponseSettings(Settings):
     """The byte-level form of what Hinoki sends.
 
     Every field defaults to what Hinoki always wrote. The JSON fields apply to
@@ -1987,7 +1987,7 @@ class AppSettings(Settings):
     metrics: MetricsSettings = dataclasses.field(default_factory=MetricsSettings)
     events: EventsSettings = dataclasses.field(default_factory=EventsSettings)
     security: SecuritySettings = dataclasses.field(default_factory=SecuritySettings)
-    wire: WireSettings = dataclasses.field(default_factory=WireSettings)
+    response: ResponseSettings = dataclasses.field(default_factory=ResponseSettings)
     admin: AdminSettings = dataclasses.field(default_factory=AdminSettings)
     timezone: str = "UTC"
     debug: bool = False
