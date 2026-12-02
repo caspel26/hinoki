@@ -24,7 +24,11 @@ hinoki-ratelimit = { path = "../ratelimit" }
 kiso = { path = "../kiso" }
 socket2 = { version = "0.6", features = ["all"] }
 bytes = "1"
-tokio = { version = "1", features = ["net", "rt-multi-thread", "sync", "time"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = { version = "1", features = ["std"] }
+tokio = { version = "1", features = ["io-util", "net", "rt-multi-thread", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
 time = { version = "0.3", features = ["formatting", "parsing", "macros", "large-dates"] }
 uuid = { version = "1", features = ["v4", "v7"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }

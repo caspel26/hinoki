@@ -679,6 +679,8 @@ dependencies = [
  "pyo3-async-runtimes",
  "quick-xml",
  "regex",
+ "rustls",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -686,7 +688,9 @@ dependencies = [
  "subtle",
  "time",
  "tokio",
+ "tokio-rustls",
  "uuid",
+ "webpki-roots",
 ]
 
 [[package]]

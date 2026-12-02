@@ -26,6 +26,7 @@ from urllib.parse import unquote
 from hinoki import context, core
 from hinoki.ai.llms import render_llms
 from hinoki.auth import Caller, _LazyHeaders, cookie_auth_present
+from hinoki.cache import Cache, cache_var
 from hinoki.context import request_id
 from hinoki.db import Database
 from hinoki.docsui import CSP, Page, llms_pages
@@ -282,7 +283,9 @@ class Pipeline:
         }
         self.executor = SyncExecutor(app.runtime.sync_workers, app.runtime.sync_queue)
         self._base_context: tuple[int, contextvars.Context] | None = None
-        self._cached_services: tuple[int, Database | None, Mailer | None] | None = None
+        self._cached_services: (
+            tuple[int, Database | None, Mailer | None, Cache | None] | None
+        ) = None
         self.streams = Streams(app.runtime.max_streams)
         needs_database = any(b.route.atomic for b in self.bindings)
         required_resources = tuple(
@@ -658,15 +661,16 @@ class Pipeline:
             exception.sqlstate = sqlstate
         return exception
 
-    def _services(self) -> tuple[Database | None, Mailer | None]:
+    def _services(self) -> tuple[Database | None, Mailer | None, Cache | None]:
         version = self.ctx._version
         cached = self._cached_services
         if cached is not None and cached[0] == version:
-            return cached[1], cached[2]
+            return cached[1], cached[2], cached[3]
         db = self.ctx.find(Database)
         mailer = self.ctx.find(Mailer)
-        self._cached_services = (version, db, mailer)
-        return db, mailer
+        cache = self.ctx.find(Cache)
+        self._cached_services = (version, db, mailer, cache)
+        return db, mailer, cache
 
     async def _in_request_context[T](
         self,
@@ -676,7 +680,7 @@ class Pipeline:
         finish_scope: Scope | None = None,
         metadata: tuple[str, str, str | None, str] | None = None,
     ) -> T:
-        db, mailer = self._services()
+        db, mailer, cache = self._services()
         nested = finish_scope is not None and request_id.get() is not None
         token = request_id.set(rid)
         meta_token = context.request_meta.set(metadata or ("", "", None, ""))
@@ -687,6 +691,7 @@ class Pipeline:
         db_token = database_var.set(db)
         events_token = events_var.set(self.events)
         mailer_token = mailer_var.set(mailer)
+        cache_token = cache_var.set(cache)
         try:
             result = await response
             if finish_scope is not None:
@@ -695,6 +700,7 @@ class Pipeline:
                 )
             return result
         finally:
+            cache_var.reset(cache_token)
             mailer_var.reset(mailer_token)
             events_var.reset(events_token)
             database_var.reset(db_token)
@@ -823,7 +829,7 @@ class Pipeline:
         )
 
     def _set_static_context(self) -> None:
-        db, mailer = self._services()
+        db, mailer, cache = self._services()
         context.route_headers.set(())
         context.rate_limit_headers.set(())
         context.route_cors.set(None)
@@ -831,6 +837,7 @@ class Pipeline:
         database_var.set(db)
         events_var.set(self.events)
         mailer_var.set(mailer)
+        cache_var.set(cache)
 
     async def drive_native(
         self,

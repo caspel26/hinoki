@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+import secrets
+import threading
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
+from datetime import date, datetime, timedelta
+from datetime import time as dt_time
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeVar, cast
+from typing import TYPE_CHECKING, ClassVar, Self, TypeVar, cast
 
 from hinoki import core
 from hinoki.blocking import run_sync
@@ -15,6 +21,7 @@ from hinoki.db import Database, DatabaseModule
 from hinoki.errors import APIError, ValidationError
 from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.schema import Schema
+from hinoki.schemaconfig import Coerce, SchemaConfig
 from hinoki.utils import utc_now
 
 if TYPE_CHECKING:
@@ -25,6 +32,8 @@ S = TypeVar("S", bound=Schema)
 log = logging.getLogger("hinoki.cache")
 MAX_KEY_BYTES = 256
 DEFAULT_MAX_VALUE_BYTES = 1024 * 1024
+MAX_ARRAY_ITEMS = 10_000
+MAX_SCAN_LIMIT = 10_000
 MAX_TTL_SECONDS = 366 * 24 * 60 * 60
 MYSQL_UPSERT = (
     "INSERT INTO hinoki_cache (cache_key, value_hex, expires_at) VALUES (?, ?, ?) "
@@ -78,6 +87,35 @@ class CacheDecodeError(CacheError):
     message = "A cached value could not be decoded."
 
 
+class CacheRecordNotFound(CacheError, KeyError):
+    """A typed record lookup found no entry for that key."""
+
+    status = 404
+    code = "cache_record_not_found"
+    message = "The cached record was not found."
+
+
+cache_var: ContextVar[Cache | None] = ContextVar("hinoki_current_cache", default=None)
+
+
+@contextmanager
+def use_cache(cache: Cache) -> Iterator[Cache]:
+    """Bind ``cache`` as the current cache for this task/thread."""
+    token = cache_var.set(cache)
+    try:
+        yield cache
+    finally:
+        cache_var.reset(token)
+
+
+def current_cache() -> Cache:
+    """The active ``Cache`` for this request or test."""
+    found = cache_var.get()
+    if found is None:
+        raise CacheUnavailable("no Cache is active in this context")
+    return found
+
+
 def _ttl_seconds(value: float | timedelta) -> float:
     return core.validate_cache_ttl(value)
 
@@ -110,8 +148,32 @@ def _key(value: str, prefix: str = "") -> str:
         raise InvalidCacheKey from None
 
 
+def _hash_bytes(fields: Mapping[str, str]) -> bytes:
+    _check_fields(fields)
+    return core.encode_json(dict(fields))
+
+
+def _check_fields(fields: Mapping[str, str]) -> None:
+    if not fields:
+        raise ValueError("a hash needs at least one field")
+    for name, value in fields.items():
+        if not isinstance(name, str) or not isinstance(value, str):
+            raise TypeError("hash field names and values must be str")
+
+
+def _decode_hash(raw: bytes | None) -> dict[str, str] | None:
+    if raw is None:
+        return None
+    value = _decode_json(raw)
+    if not isinstance(value, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in value.items()
+    ):
+        raise CacheDecodeError("stored value is not a hash")
+    return value
+
+
 class Cache(Resource):
-    """Base resource API: ``a``-prefixed coroutines and blocking twins without it."""
+    """Base resource API with async methods and explicit sync counterparts."""
 
     def __init__(self) -> None:
         self._prefix = ""
@@ -144,6 +206,59 @@ class Cache(Resource):
     def delete(self, key: str) -> bool:
         raise NotImplementedError
 
+    async def apop_bytes(self, key: str) -> bytes | None:
+        """Read and delete a value in one step: of concurrent callers, one
+        gets the value and the others get ``None``."""
+        raise NotImplementedError
+
+    def pop_bytes(self, key: str) -> bytes | None:
+        raise NotImplementedError
+
+    async def attl(self, key: str) -> float | None:
+        """Seconds left, or ``None`` when the key is missing or expired."""
+        raise NotImplementedError
+
+    def ttl(self, key: str) -> float | None:
+        raise NotImplementedError
+
+    async def aping(self) -> bool:
+        """Whether the backend answers; ``False`` instead of raising."""
+        return True
+
+    def ping(self) -> bool:
+        return True
+
+    async def apop(self, key: str) -> object | None:
+        raw = await self.apop_bytes(key)
+        return None if raw is None else _decode_json(raw)
+
+    def pop(self, key: str) -> object | None:
+        raw = self.pop_bytes(key)
+        return None if raw is None else _decode_json(raw)
+
+    async def aset_hash(
+        self, key: str, fields: Mapping[str, str], *, ttl: float | timedelta
+    ) -> None:
+        """Store ``str`` fields under ``key``, replacing any previous value."""
+        await self.aset_bytes(key, _hash_bytes(fields), ttl=ttl)
+
+    def set_hash(
+        self, key: str, fields: Mapping[str, str], *, ttl: float | timedelta
+    ) -> None:
+        self.set_bytes(key, _hash_bytes(fields), ttl=ttl)
+
+    async def aget_hash(self, key: str) -> dict[str, str] | None:
+        return _decode_hash(await self.aget_bytes(key))
+
+    def get_hash(self, key: str) -> dict[str, str] | None:
+        return _decode_hash(self.get_bytes(key))
+
+    async def apop_hash(self, key: str) -> dict[str, str] | None:
+        return _decode_hash(await self.apop_bytes(key))
+
+    def pop_hash(self, key: str) -> dict[str, str] | None:
+        return _decode_hash(self.pop_bytes(key))
+
     async def aget(self, key: str) -> object | None:
         raw = await self.aget_bytes(key)
         return None if raw is None else _decode_json(raw)
@@ -157,6 +272,52 @@ class Cache(Resource):
 
     def set(self, key: str, value: object, *, ttl: float | timedelta) -> None:
         self.set_bytes(key, _json_bytes(value), ttl=ttl)
+
+    async def aexists(self, key: str) -> bool:
+        return await self.aget_bytes(key) is not None
+
+    def exists(self, key: str) -> bool:
+        return run_sync(self.aexists(key))
+
+    async def aexpire(self, key: str, ttl: float | timedelta) -> bool:
+        raise NotImplementedError
+
+    def expire(self, key: str, ttl: float | timedelta) -> bool:
+        return run_sync(self.aexpire(key, ttl))
+
+    async def aset_bytes_when(
+        self,
+        key: str,
+        value: bytes,
+        *,
+        ttl: float | timedelta,
+        nx: bool = False,
+        xx: bool = False,
+    ) -> bool:
+        raise NotImplementedError
+
+    def set_bytes_when(
+        self,
+        key: str,
+        value: bytes,
+        *,
+        ttl: float | timedelta,
+        nx: bool = False,
+        xx: bool = False,
+    ) -> bool:
+        return run_sync(self.aset_bytes_when(key, value, ttl=ttl, nx=nx, xx=xx))
+
+    async def aupdate_hash(self, key: str, fields: Mapping[str, str]) -> bool:
+        raise NotImplementedError
+
+    def update_hash(self, key: str, fields: Mapping[str, str]) -> bool:
+        return run_sync(self.aupdate_hash(key, fields))
+
+    async def ascan(self, prefix: str = "", *, limit: int = 100) -> list[str]:
+        raise NotImplementedError
+
+    def scan(self, prefix: str = "", *, limit: int = 100) -> list[str]:
+        return run_sync(self.ascan(prefix, limit=limit))
 
     async def get_or_set[T](
         self,
@@ -268,6 +429,101 @@ class _NamespacedCache(Cache):
     def delete(self, key: str) -> bool:
         return self._backend.delete(self._name(key))
 
+    async def apop_bytes(self, key: str) -> bytes | None:
+        return await self._backend.apop_bytes(self._name(key))
+
+    def pop_bytes(self, key: str) -> bytes | None:
+        return self._backend.pop_bytes(self._name(key))
+
+    async def attl(self, key: str) -> float | None:
+        return await self._backend.attl(self._name(key))
+
+    def ttl(self, key: str) -> float | None:
+        return self._backend.ttl(self._name(key))
+
+    async def aping(self) -> bool:
+        return await self._backend.aping()
+
+    def ping(self) -> bool:
+        return self._backend.ping()
+
+    # The hash operations go to the backend so that a backend with native
+    # hashes (Redis) keeps them as hashes.
+    async def aset_hash(
+        self, key: str, fields: Mapping[str, str], *, ttl: float | timedelta
+    ) -> None:
+        await self._backend.aset_hash(self._name(key), fields, ttl=ttl)
+
+    def set_hash(
+        self, key: str, fields: Mapping[str, str], *, ttl: float | timedelta
+    ) -> None:
+        self._backend.set_hash(self._name(key), fields, ttl=ttl)
+
+    async def aget_hash(self, key: str) -> dict[str, str] | None:
+        return await self._backend.aget_hash(self._name(key))
+
+    def get_hash(self, key: str) -> dict[str, str] | None:
+        return self._backend.get_hash(self._name(key))
+
+    async def apop_hash(self, key: str) -> dict[str, str] | None:
+        return await self._backend.apop_hash(self._name(key))
+
+    def pop_hash(self, key: str) -> dict[str, str] | None:
+        return self._backend.pop_hash(self._name(key))
+
+    async def aexists(self, key: str) -> bool:
+        return await self._backend.aexists(self._name(key))
+
+    def exists(self, key: str) -> bool:
+        return self._backend.exists(self._name(key))
+
+    async def aexpire(self, key: str, ttl: float | timedelta) -> bool:
+        return await self._backend.aexpire(self._name(key), ttl)
+
+    def expire(self, key: str, ttl: float | timedelta) -> bool:
+        return self._backend.expire(self._name(key), ttl)
+
+    async def aset_bytes_when(
+        self,
+        key: str,
+        value: bytes,
+        *,
+        ttl: float | timedelta,
+        nx: bool = False,
+        xx: bool = False,
+    ) -> bool:
+        return await self._backend.aset_bytes_when(
+            self._name(key), value, ttl=ttl, nx=nx, xx=xx
+        )
+
+    def set_bytes_when(
+        self,
+        key: str,
+        value: bytes,
+        *,
+        ttl: float | timedelta,
+        nx: bool = False,
+        xx: bool = False,
+    ) -> bool:
+        return self._backend.set_bytes_when(
+            self._name(key), value, ttl=ttl, nx=nx, xx=xx
+        )
+
+    async def aupdate_hash(self, key: str, fields: Mapping[str, str]) -> bool:
+        return await self._backend.aupdate_hash(self._name(key), fields)
+
+    def update_hash(self, key: str, fields: Mapping[str, str]) -> bool:
+        return self._backend.update_hash(self._name(key), fields)
+
+    async def ascan(self, prefix: str = "", *, limit: int = 100) -> list[str]:
+        full_prefix = f"{self._prefix}:{prefix}" if prefix else f"{self._prefix}:"
+        found = await self._backend.ascan(full_prefix, limit=limit)
+        strip = f"{self._prefix}:"
+        return [item.removeprefix(strip) for item in found]
+
+    def scan(self, prefix: str = "", *, limit: int = 100) -> list[str]:
+        return run_sync(self.ascan(prefix, limit=limit))
+
 
 class MemoryCache(Cache):
     """Rust-backed bounded cache; state belongs to this worker process."""
@@ -289,6 +545,10 @@ class MemoryCache(Cache):
             raise ValueError("max_value_bytes must be within max_bytes")
         self.max_value_bytes = value_limit
         self._native = core.MemoryCache(max_entries, max_bytes)
+        self._max_entries = max_entries
+        # The native cache has no TTL read, so deadlines are kept beside it.
+        self._deadlines: dict[str, float] = {}
+        self._lock = threading.Lock()
 
     async def aget_bytes(self, key: str) -> bytes | None:
         return self.get_bytes(key)
@@ -304,13 +564,137 @@ class MemoryCache(Cache):
     def set_bytes(self, key: str, value: bytes, *, ttl: float | timedelta) -> None:
         if len(value) > self.max_value_bytes:
             raise CacheValueTooLarge
-        self._native.set(self._name(key), bytes(value), _ttl_seconds(ttl))
+        full_key = self._name(key)
+        seconds = _ttl_seconds(ttl)
+        with self._lock:
+            self._native.set(full_key, bytes(value), seconds)
+            self._deadlines[full_key] = time.monotonic() + seconds
+            if len(self._deadlines) > 2 * self._max_entries:
+                self._sweep_deadlines()
+
+    def _sweep_deadlines(self) -> None:
+        """Forget deadlines of entries the native cache evicted or expired."""
+        for name in [n for n in self._deadlines if self._native.get(n) is None]:
+            self._deadlines.pop(name, None)
 
     async def adelete(self, key: str) -> bool:
         return self.delete(key)
 
     def delete(self, key: str) -> bool:
-        return self._native.delete(self._name(key))
+        full_key = self._name(key)
+        with self._lock:
+            self._deadlines.pop(full_key, None)
+            return self._native.delete(full_key)
+
+    async def apop_bytes(self, key: str) -> bytes | None:
+        return self.pop_bytes(key)
+
+    def pop_bytes(self, key: str) -> bytes | None:
+        full_key = self._name(key)
+        with self._lock:
+            raw = self._native.get(full_key)
+            if raw is None or not self._native.delete(full_key):
+                return None
+            self._deadlines.pop(full_key, None)
+            return raw
+
+    async def attl(self, key: str) -> float | None:
+        return self.ttl(key)
+
+    def ttl(self, key: str) -> float | None:
+        full_key = self._name(key)
+        with self._lock:
+            deadline = self._deadlines.get(full_key)
+            if deadline is None or self._native.get(full_key) is None:
+                self._deadlines.pop(full_key, None)
+                return None
+            return max(deadline - time.monotonic(), 0.0)
+
+    async def aexpire(self, key: str, ttl: float | timedelta) -> bool:
+        return self.expire(key, ttl)
+
+    def expire(self, key: str, ttl: float | timedelta) -> bool:
+        full_key = self._name(key)
+        seconds = _ttl_seconds(ttl)
+        with self._lock:
+            raw = self._native.get(full_key)
+            if raw is None:
+                self._deadlines.pop(full_key, None)
+                return False
+            self._native.set(full_key, raw, seconds)
+            self._deadlines[full_key] = time.monotonic() + seconds
+            return True
+
+    async def aset_bytes_when(
+        self,
+        key: str,
+        value: bytes,
+        *,
+        ttl: float | timedelta,
+        nx: bool = False,
+        xx: bool = False,
+    ) -> bool:
+        return self.set_bytes_when(key, value, ttl=ttl, nx=nx, xx=xx)
+
+    def set_bytes_when(
+        self,
+        key: str,
+        value: bytes,
+        *,
+        ttl: float | timedelta,
+        nx: bool = False,
+        xx: bool = False,
+    ) -> bool:
+        if nx and xx:
+            raise ValueError("nx and xx cannot both be True")
+        if len(value) > self.max_value_bytes:
+            raise CacheValueTooLarge
+        full_key = self._name(key)
+        seconds = _ttl_seconds(ttl)
+        with self._lock:
+            exists = self._native.get(full_key) is not None
+            if (nx and exists) or (xx and not exists):
+                return False
+            self._native.set(full_key, bytes(value), seconds)
+            self._deadlines[full_key] = time.monotonic() + seconds
+            if len(self._deadlines) > 2 * self._max_entries:
+                self._sweep_deadlines()
+            return True
+
+    async def aupdate_hash(self, key: str, fields: Mapping[str, str]) -> bool:
+        return self.update_hash(key, fields)
+
+    def update_hash(self, key: str, fields: Mapping[str, str]) -> bool:
+        _check_fields(fields)
+        full_key = self._name(key)
+        with self._lock:
+            raw = self._native.get(full_key)
+            if raw is None:
+                return False
+            current = _decode_hash(raw)
+            assert current is not None  # noqa: S101 - raw was checked non-None
+            merged = {**current, **fields}
+            encoded = _hash_bytes(merged)
+            if len(encoded) > self.max_value_bytes:
+                raise CacheValueTooLarge
+            deadline = self._deadlines.get(full_key)
+            seconds = (
+                max(deadline - time.monotonic(), 0.001) if deadline is not None else 1.0
+            )
+            self._native.set(full_key, encoded, seconds)
+            return True
+
+    async def ascan(self, prefix: str = "", *, limit: int = 100) -> list[str]:
+        return self.scan(prefix, limit=limit)
+
+    def _scan_prefix(self, prefix: str) -> str:
+        if prefix:
+            return self._name(prefix)
+        return f"{self._prefix}:" if self._prefix else ""
+
+    def scan(self, prefix: str = "", *, limit: int = 100) -> list[str]:
+        bounded = _checked_scan_limit(limit)
+        return self._native.scan_keys(self._scan_prefix(prefix), bounded)
 
 
 class DatabaseCache(Cache):
@@ -343,7 +727,10 @@ class DatabaseCache(Cache):
             self._database = None
 
     async def aget_bytes(self, key: str) -> bytes | None:
-        full_key = self._name(key)
+        found = await self._live_row(self._name(key))
+        return None if found is None else found[1]
+
+    async def _live_row(self, full_key: str) -> tuple[Row, bytes] | None:
         row = await _cache_db(
             self.database.fetch_one(
                 "SELECT value_hex, expires_at FROM hinoki_cache WHERE cache_key = ?",
@@ -362,7 +749,50 @@ class DatabaseCache(Cache):
             raise CacheDecodeError("stored bytes are invalid") from None
         if len(value) > self.max_value_bytes:
             raise CacheValueTooLarge
-        return value
+        return row, value
+
+    async def apop_bytes(self, key: str) -> bytes | None:
+        full_key = self._name(key)
+        for _ in range(8):
+            found = await self._live_row(full_key)
+            if found is None:
+                return None
+            row, value = found
+            removed = await _cache_db(
+                self.database.execute(
+                    "DELETE FROM hinoki_cache WHERE cache_key = ? "
+                    "AND value_hex = ? AND expires_at = ? AND expires_at > ?",
+                    full_key,
+                    row["value_hex"],
+                    row["expires_at"],
+                    utc_now().isoformat(),
+                )
+            )
+            if removed:
+                return value
+        raise CacheUnavailable("cache consume contention")
+
+    def pop_bytes(self, key: str) -> bytes | None:
+        return run_sync(self.apop_bytes(key))
+
+    async def attl(self, key: str) -> float | None:
+        found = await self._live_row(self._name(key))
+        if found is None:
+            return None
+        return (_datetime(found[0]["expires_at"]) - utc_now()).total_seconds()
+
+    def ttl(self, key: str) -> float | None:
+        return run_sync(self.attl(key))
+
+    async def aping(self) -> bool:
+        try:
+            await self.database.fetch_one("SELECT 1 AS ok")
+        except Exception:
+            return False
+        return True
+
+    def ping(self) -> bool:
+        return run_sync(self.aping())
 
     async def _delete_observed(self, key: str, row: Row) -> None:
         await _cache_db(
@@ -417,6 +847,313 @@ class DatabaseCache(Cache):
             )
         )
 
+    async def aexists(self, key: str) -> bool:
+        return await self._live_row(self._name(key)) is not None
+
+    async def aexpire(self, key: str, ttl: float | timedelta) -> bool:
+        full_key = self._name(key)
+        now = utc_now()
+        expiry = (now + timedelta(seconds=_ttl_seconds(ttl))).isoformat()
+        updated = await _cache_db(
+            self.database.execute(
+                "UPDATE hinoki_cache SET expires_at = ? "
+                "WHERE cache_key = ? AND expires_at > ?",
+                expiry,
+                full_key,
+                now.isoformat(),
+            )
+        )
+        return bool(updated)
+
+    async def aset_bytes_when(
+        self,
+        key: str,
+        value: bytes,
+        *,
+        ttl: float | timedelta,
+        nx: bool = False,
+        xx: bool = False,
+    ) -> bool:
+        if nx and xx:
+            raise ValueError("nx and xx cannot both be True")
+        if len(value) > self.max_value_bytes:
+            raise CacheValueTooLarge
+        if not nx and not xx:
+            await self.aset_bytes(key, value, ttl=ttl)
+            return True
+        full_key = self._name(key)
+        async with self.database.atomic():
+            exists = await self._live_row(full_key) is not None
+            if (nx and exists) or (xx and not exists):
+                return False
+            await self.aset_bytes(key, value, ttl=ttl)
+            return True
+
+    async def aupdate_hash(self, key: str, fields: Mapping[str, str]) -> bool:
+        _check_fields(fields)
+        full_key = self._name(key)
+        for _ in range(8):
+            found = await self._live_row(full_key)
+            if found is None:
+                return False
+            row, raw = found
+            current = _decode_hash(raw)
+            assert current is not None  # noqa: S101 - raw was checked non-None
+            encoded = _hash_bytes({**current, **fields})
+            if len(encoded) > self.max_value_bytes:
+                raise CacheValueTooLarge
+            updated = await _cache_db(
+                self.database.execute(
+                    "UPDATE hinoki_cache SET value_hex = ? "
+                    "WHERE cache_key = ? AND expires_at = ? AND value_hex = ? "
+                    "AND expires_at > ?",
+                    encoded.hex(),
+                    full_key,
+                    row["expires_at"],
+                    row["value_hex"],
+                    utc_now().isoformat(),
+                )
+            )
+            if updated:
+                return True
+        raise CacheUnavailable("cache update contention")
+
+    def _scan_prefix(self, prefix: str) -> str:
+        if prefix:
+            return self._name(prefix)
+        return f"{self._prefix}:" if self._prefix else ""
+
+    async def ascan(self, prefix: str = "", *, limit: int = 100) -> list[str]:
+        bounded = _checked_scan_limit(limit)
+        full_prefix = self._scan_prefix(prefix)
+        if self.database.dialect in {"mysql", "mariadb"}:
+            predicate = "BINARY substr(cache_key, 1, ?) = BINARY ?"
+        elif self.database.dialect == "postgres":
+            predicate = 'substr(cache_key, 1, ?) COLLATE "C" = ?'
+        else:
+            predicate = "substr(cache_key, 1, ?) COLLATE BINARY = ?"
+        rows = await _cache_db(
+            self.database.fetch(
+                "SELECT cache_key FROM hinoki_cache WHERE "  # noqa: S608 - fixed dialect predicate
+                f"{predicate} AND expires_at > ? ORDER BY cache_key LIMIT ?",
+                len(full_prefix),
+                full_prefix,
+                utc_now().isoformat(),
+                bounded,
+            )
+        )
+        return [str(row["cache_key"]) for row in rows]
+
+
+class RedisCache(Cache):
+    """Shared Redis backend over a small bounded RESP2 client (no dependency).
+
+    Connections are opened lazily on the event loop that first uses the cache
+    and closed by ``aclose`` (``CacheModule`` calls it at shutdown). Hashes are
+    native Redis hashes, so another service can read the same keys. Cluster,
+    Sentinel and pub/sub are not supported.
+    """
+
+    def __init__(
+        self,
+        url: str,
+        *,
+        tls: bool | None = None,
+        pool_size: int = 8,
+        timeout: float | timedelta = 2.0,
+        max_value_bytes: int = DEFAULT_MAX_VALUE_BYTES,
+    ) -> None:
+        super().__init__()
+        _positive_limit(pool_size, "pool_size")
+        _positive_limit(max_value_bytes, "max_value_bytes")
+        seconds = timeout.total_seconds() if isinstance(timeout, timedelta) else timeout
+        if isinstance(seconds, bool) or not seconds > 0:
+            raise ValueError("timeout must be positive")
+        self._native = core.RedisClient(
+            url, tls=tls, pool_size=pool_size, timeout=float(seconds)
+        )
+        self.max_value_bytes = max_value_bytes
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    def _bind_loop(self) -> None:
+        loop = asyncio.get_running_loop()
+        if self._loop is None:
+            self._loop = loop
+        elif self._loop is not loop:
+            raise RuntimeError("a RedisCache pool cannot be shared across event loops")
+
+    async def _run[T](self, operation: Awaitable[T]) -> T:
+        self._bind_loop()
+        try:
+            return await operation
+        except (RuntimeError, ValueError) as exc:
+            log.warning("redis cache unavailable: %s", _error_kind(exc))
+            raise CacheUnavailable from None
+
+    async def aclose(self) -> None:
+        self._loop = None
+        await self._native.aclose()
+
+    async def aget_bytes(self, key: str) -> bytes | None:
+        reply = await self._run(self._native.get_bytes(self._name(key)))
+        return self._value(reply)
+
+    def _value(self, reply: object) -> bytes | None:
+        if reply is None:
+            return None
+        if not isinstance(reply, bytes):
+            raise CacheDecodeError("unexpected Redis reply")
+        if len(reply) > self.max_value_bytes:
+            raise CacheValueTooLarge
+        return reply
+
+    def get_bytes(self, key: str) -> bytes | None:
+        return run_sync(self.aget_bytes(key))
+
+    async def aset_bytes(
+        self, key: str, value: bytes, *, ttl: float | timedelta
+    ) -> None:
+        full_key = self._name(key)
+        if len(value) > self.max_value_bytes:
+            raise CacheValueTooLarge
+        await self._run(
+            self._native.set_bytes(full_key, bytes(value), _ttl_millis(ttl))
+        )
+
+    def set_bytes(self, key: str, value: bytes, *, ttl: float | timedelta) -> None:
+        run_sync(self.aset_bytes(key, value, ttl=ttl))
+
+    async def adelete(self, key: str) -> bool:
+        return await self._run(self._native.delete(self._name(key)))
+
+    def delete(self, key: str) -> bool:
+        return run_sync(self.adelete(key))
+
+    async def apop_bytes(self, key: str) -> bytes | None:
+        reply = await self._run(self._native.pop_bytes(self._name(key)))
+        return self._value(reply)
+
+    def pop_bytes(self, key: str) -> bytes | None:
+        return run_sync(self.apop_bytes(key))
+
+    async def attl(self, key: str) -> float | None:
+        return await self._run(self._native.ttl(self._name(key)))
+
+    def ttl(self, key: str) -> float | None:
+        return run_sync(self.attl(key))
+
+    async def aping(self) -> bool:
+        try:
+            return await self._run(self._native.ping())
+        except CacheUnavailable:
+            return False
+
+    def ping(self) -> bool:
+        return run_sync(self.aping())
+
+    async def aset_hash(
+        self, key: str, fields: Mapping[str, str], *, ttl: float | timedelta
+    ) -> None:
+        full_key = self._name(key)
+        _check_fields(fields)
+        total_bytes = sum(len(k.encode()) + len(v.encode()) for k, v in fields.items())
+        if total_bytes > self.max_value_bytes:
+            raise CacheValueTooLarge
+        if len(fields) * 2 > MAX_ARRAY_ITEMS:
+            raise CacheValueTooLarge
+        flat: list[str] = []
+        for name, value in fields.items():
+            flat.extend((name, value))
+        await self._run(self._native.set_hash(full_key, flat, _ttl_millis(ttl)))
+
+    def set_hash(
+        self, key: str, fields: Mapping[str, str], *, ttl: float | timedelta
+    ) -> None:
+        run_sync(self.aset_hash(key, fields, ttl=ttl))
+
+    async def aget_hash(self, key: str) -> dict[str, str] | None:
+        reply = await self._run(self._native.get_hash(self._name(key)))
+        return _hash_reply(reply)
+
+    def get_hash(self, key: str) -> dict[str, str] | None:
+        return run_sync(self.aget_hash(key))
+
+    async def apop_hash(self, key: str) -> dict[str, str] | None:
+        reply = await self._run(self._native.pop_hash(self._name(key)))
+        return _hash_reply(reply)
+
+    def pop_hash(self, key: str) -> dict[str, str] | None:
+        return run_sync(self.apop_hash(key))
+
+    async def aexists(self, key: str) -> bool:
+        return await self._run(self._native.exists(self._name(key)))
+
+    async def aexpire(self, key: str, ttl: float | timedelta) -> bool:
+        return await self._run(self._native.expire(self._name(key), _ttl_millis(ttl)))
+
+    async def aset_bytes_when(
+        self,
+        key: str,
+        value: bytes,
+        *,
+        ttl: float | timedelta,
+        nx: bool = False,
+        xx: bool = False,
+    ) -> bool:
+        if nx and xx:
+            raise ValueError("nx and xx cannot both be True")
+        if len(value) > self.max_value_bytes:
+            raise CacheValueTooLarge
+        mode = "nx" if nx else ("xx" if xx else "")
+        return await self._run(
+            self._native.set_bytes_when(
+                self._name(key), bytes(value), _ttl_millis(ttl), mode
+            )
+        )
+
+    async def aupdate_hash(self, key: str, fields: Mapping[str, str]) -> bool:
+        _check_fields(fields)
+        total_bytes = sum(len(k.encode()) + len(v.encode()) for k, v in fields.items())
+        if total_bytes > self.max_value_bytes:
+            raise CacheValueTooLarge
+        if len(fields) * 2 > MAX_ARRAY_ITEMS:
+            raise CacheValueTooLarge
+        full_key = self._name(key)
+        flat: list[str] = []
+        for name, value in fields.items():
+            flat.extend((name, value))
+        return await self._run(self._native.update_hash(full_key, flat))
+
+    def _scan_prefix(self, prefix: str) -> str:
+        if prefix:
+            return self._name(prefix)
+        return f"{self._prefix}:" if self._prefix else ""
+
+    async def ascan(self, prefix: str = "", *, limit: int = 100) -> list[str]:
+        bounded = _checked_scan_limit(limit)
+        full_prefix = self._scan_prefix(prefix)
+        return await self._run(self._native.scan_keys(full_prefix, bounded))
+
+
+def _error_kind(error: Exception) -> str:
+    return str(error).split(" ", 1)[0]
+
+
+def _ttl_millis(ttl: float | timedelta) -> int:
+    return max(1, round(_ttl_seconds(ttl) * 1000))
+
+
+def _hash_reply(reply: object) -> dict[str, str] | None:
+    if not isinstance(reply, list) or not reply:
+        return None
+    try:
+        items = [item.decode() for item in reply if isinstance(item, bytes)]
+    except UnicodeDecodeError:
+        raise CacheDecodeError("stored hash is not UTF-8") from None
+    if len(items) != len(reply) or len(items) % 2:
+        raise CacheDecodeError("unexpected Redis reply")
+    return dict(zip(items[::2], items[1::2], strict=True))
+
 
 async def _cache_db[T](operation: Awaitable[T]) -> T:
     try:
@@ -437,6 +1174,12 @@ def _datetime(value: object) -> datetime:
     raise CacheDecodeError("stored expiry is invalid")
 
 
+def _backend_cache(cache: Cache) -> Cache:
+    while isinstance(cache, _NamespacedCache):
+        cache = cache._backend
+    return cache
+
+
 class CacheModule(Module):
     """Provides a worker-owned cache backend to annotated route handlers."""
 
@@ -444,28 +1187,356 @@ class CacheModule(Module):
 
     def __init__(self, cache: Cache) -> None:
         self.cache = cache
+        backend = _backend_cache(cache)
         requirements = (
             (DatabaseModule,)
-            if isinstance(cache, DatabaseCache) and cache._database is None
+            if isinstance(backend, DatabaseCache) and backend._database is None
             else ()
         )
         object.__setattr__(self, "requires", requirements)
 
     @asynccontextmanager
     async def lifespan(self, ctx: ModuleContext) -> AsyncIterator[None]:
-        bound = isinstance(self.cache, DatabaseCache) and not (
-            self.cache._configured_database
+        backend = _backend_cache(self.cache)
+        bound = isinstance(backend, DatabaseCache) and not (
+            backend._configured_database
         )
-        if bound and isinstance(self.cache, DatabaseCache):
-            self.cache.bind(ctx.get(Database))
+        if bound and isinstance(backend, DatabaseCache):
+            backend.bind(ctx.get(Database))
         try:
             ctx.provide(Cache, self.cache)
             if type(self.cache) is not Cache:
                 ctx.provide(type(self.cache), self.cache)
             yield
         finally:
-            if bound and isinstance(self.cache, DatabaseCache):
-                self.cache.unbind()
+            if bound and isinstance(backend, DatabaseCache):
+                backend.unbind()
+            if isinstance(backend, RedisCache):
+                await backend.aclose()
+
+
+def _checked_scan_limit(limit: int) -> int:
+    if (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not 1 <= limit <= MAX_SCAN_LIMIT
+    ):
+        raise ValueError(f"limit must be 1-{MAX_SCAN_LIMIT}")
+    return limit
+
+
+def _encode_hash_field(value: object) -> str:
+    if isinstance(value, bool):
+        encoded = "1" if value else "0"
+    elif isinstance(value, (datetime, date, dt_time)):
+        encoded = value.isoformat()
+    elif isinstance(value, Schema):
+        encoded = core.encode_json(core.dump_for_storage(value)).decode()
+    elif isinstance(value, (dict, list, tuple, set, frozenset)):
+        encoded = core.encode_json(value).decode()
+    elif isinstance(value, str):
+        encoded = value
+    else:
+        encoded = str(value)
+    return encoded
+
+
+def _is_json_ftype(ftype: FieldType) -> bool:
+    if ftype.kind in {"dict", "map", "list", "schema", "tuple", "set"}:
+        return True
+    return any(
+        _is_json_ftype(variant) if isinstance(variant, FieldType) else True
+        for _, variant in ftype.variants
+    )
+
+
+def _resolve_cache(cache: Cache | None) -> Cache:
+    return current_cache() if cache is None else cache
+
+
+class HashRecord(Schema, config=SchemaConfig(coerce=Coerce.LAX)):
+    """Typed Redis/cache hash record backed by a Hinoki ``Schema``.
+
+    Subclasses declare ``namespace`` and ``ttl`` as class attributes.
+    """
+
+    namespace: ClassVar[str]
+    ttl: ClassVar[float | timedelta]
+
+    @classmethod
+    def _store(cls, cache: Cache | None) -> Cache:
+        ns = getattr(cls, "namespace", "")
+        if not isinstance(ns, str) or not ns:
+            raise ValueError(f"{cls.__name__} must define a non-empty namespace")
+        ttl = getattr(cls, "ttl", None)
+        if ttl is None:
+            raise ValueError(f"{cls.__name__} must define a positive ttl")
+        _ttl_seconds(ttl)
+        return _resolve_cache(cache).namespace(ns)
+
+    def _to_hash_fields(self) -> dict[str, str]:
+        fields: dict[str, str] = {}
+        for name in type(self).specs():
+            value = getattr(self, name)
+            if value is not None:
+                fields[name] = _encode_hash_field(value)
+        return fields
+
+    @classmethod
+    def _from_hash_fields(cls, raw: dict[str, str]) -> Self:
+        specs = cls.specs()
+        data: dict[str, object] = {}
+        for key, value in raw.items():
+            spec = specs.get(key)
+            if spec is not None and _is_json_ftype(spec.ftype):
+                data[key] = _decode_json(value.encode())
+            else:
+                data[key] = value
+        try:
+            return cls.validate(data)
+        except ValidationError:
+            raise CacheDecodeError("stored hash record is invalid") from None
+
+    async def acreate(
+        self, key: str | None = None, *, cache: Cache | None = None
+    ) -> str:
+        resolved_key = secrets.token_urlsafe(18) if key is None else key
+        await (
+            type(self)
+            ._store(cache)
+            .aset_hash(resolved_key, self._to_hash_fields(), ttl=type(self).ttl)
+        )
+        return resolved_key
+
+    def create(self, key: str | None = None, *, cache: Cache | None = None) -> str:
+        return run_sync(self.acreate(key, cache=cache))
+
+    @classmethod
+    async def aget(cls, key: str, *, cache: Cache | None = None) -> Self | None:
+        raw = await cls._store(cache).aget_hash(key)
+        return None if raw is None else cls._from_hash_fields(raw)
+
+    @classmethod
+    def get(cls, key: str, *, cache: Cache | None = None) -> Self | None:
+        return run_sync(cls.aget(key, cache=cache))
+
+    @classmethod
+    async def aread(cls, key: str, *, cache: Cache | None = None) -> Self:
+        found = await cls.aget(key, cache=cache)
+        if found is None:
+            raise CacheRecordNotFound(f"{cls.__name__} record not found")
+        return found
+
+    @classmethod
+    def read(cls, key: str, *, cache: Cache | None = None) -> Self:
+        return run_sync(cls.aread(key, cache=cache))
+
+    @classmethod
+    async def aupdate(
+        cls, key: str, *, cache: Cache | None = None, **fields: object
+    ) -> bool:
+        if not fields:
+            raise ValueError("update needs at least one field")
+        specs = cls.specs()
+        unknown = sorted(set(fields) - set(specs))
+        if unknown:
+            raise ValueError(f"{cls.__name__}: unknown fields {unknown}")
+        supplied = {name: value for name, value in fields.items() if value is not None}
+        if not supplied:
+            raise ValueError("update needs at least one non-None field")
+        store = cls._store(cache)
+        raw = await store.aget_hash(key)
+        if raw is None:
+            return False
+        current = cls._from_hash_fields(raw)
+        values = core.dump_for_storage(current)
+        values.update(supplied)
+        try:
+            validated = cls.validate(values)
+        except ValidationError:
+            raise ValueError("invalid hash record update") from None
+        encoded = {
+            name: _encode_hash_field(getattr(validated, name)) for name in supplied
+        }
+        return await store.aupdate_hash(key, encoded)
+
+    @classmethod
+    def update(cls, key: str, *, cache: Cache | None = None, **fields: object) -> bool:
+        return run_sync(cls.aupdate(key, cache=cache, **fields))
+
+    @classmethod
+    async def aconsume(cls, key: str, *, cache: Cache | None = None) -> Self | None:
+        raw = await cls._store(cache).apop_hash(key)
+        return None if raw is None else cls._from_hash_fields(raw)
+
+    @classmethod
+    def consume(cls, key: str, *, cache: Cache | None = None) -> Self | None:
+        return run_sync(cls.aconsume(key, cache=cache))
+
+    @classmethod
+    async def adelete(cls, key: str, *, cache: Cache | None = None) -> bool:
+        return await cls._store(cache).adelete(key)
+
+    @classmethod
+    def delete(cls, key: str, *, cache: Cache | None = None) -> bool:
+        return run_sync(cls.adelete(key, cache=cache))
+
+    @classmethod
+    async def areset_ttl(
+        cls,
+        key: str,
+        ttl: float | timedelta | None = None,
+        *,
+        cache: Cache | None = None,
+    ) -> bool:
+        target = cls.ttl if ttl is None else ttl
+        return await cls._store(cache).aexpire(key, target)
+
+    @classmethod
+    def reset_ttl(
+        cls,
+        key: str,
+        ttl: float | timedelta | None = None,
+        *,
+        cache: Cache | None = None,
+    ) -> bool:
+        return run_sync(cls.areset_ttl(key, ttl, cache=cache))
+
+    @classmethod
+    async def aremaining_seconds(
+        cls, key: str, *, cache: Cache | None = None
+    ) -> float | None:
+        return await cls._store(cache).attl(key)
+
+    @classmethod
+    def remaining_seconds(cls, key: str, *, cache: Cache | None = None) -> float | None:
+        return run_sync(cls.aremaining_seconds(key, cache=cache))
+
+    @classmethod
+    async def aexists(cls, key: str, *, cache: Cache | None = None) -> bool:
+        return await cls._store(cache).aexists(key)
+
+    @classmethod
+    def exists(cls, key: str, *, cache: Cache | None = None) -> bool:
+        return run_sync(cls.aexists(key, cache=cache))
+
+    @classmethod
+    async def ascan(
+        cls, prefix: str = "", *, limit: int = 100, cache: Cache | None = None
+    ) -> list[str]:
+        return await cls._store(cache).ascan(prefix, limit=limit)
+
+    @classmethod
+    def scan(
+        cls, prefix: str = "", *, limit: int = 100, cache: Cache | None = None
+    ) -> list[str]:
+        return run_sync(cls.ascan(prefix, limit=limit, cache=cache))
+
+
+class ValueRecord[T: (str, Schema)]:
+    """Typed single-value record (``str`` or JSON ``Schema``) in a namespace."""
+
+    def __init__(
+        self,
+        namespace: str,
+        *,
+        ttl: float | timedelta,
+        schema: type[Schema] | None = None,
+    ) -> None:
+        if not isinstance(namespace, str) or not namespace:
+            raise ValueError("ValueRecord needs a non-empty namespace")
+        _ttl_seconds(ttl)
+        if schema is not None and not (
+            isinstance(schema, type) and issubclass(schema, Schema)
+        ):
+            raise TypeError("schema must be a Schema subclass or None")
+        self.namespace = namespace
+        self.default_ttl = ttl
+        self.schema = schema
+
+    def _store(self, cache: Cache | None) -> Cache:
+        return _resolve_cache(cache).namespace(self.namespace)
+
+    def _encode(self, value: str | Schema) -> bytes:
+        if self.schema is None:
+            if not isinstance(value, str):
+                raise TypeError("ValueRecord without schema stores str")
+            return value.encode()
+        if not isinstance(value, self.schema):
+            raise TypeError(f"expected a {self.schema.__name__} instance")
+        return _schema_bytes(value)
+
+    def _decode(self, raw: bytes | None) -> T | None:
+        if raw is None:
+            return None
+        if self.schema is None:
+            try:
+                decoded: object = raw.decode()
+                return cast("T", decoded)
+            except UnicodeDecodeError:
+                raise CacheDecodeError("stored value is not UTF-8") from None
+        try:
+            validated: object = self.schema.validate(_decode_json(raw))
+            return cast("T", validated)
+        except ValidationError:
+            raise CacheDecodeError("stored value record is invalid") from None
+
+    async def aset(
+        self,
+        key: str,
+        value: str | Schema,
+        *,
+        nx: bool = False,
+        xx: bool = False,
+        ttl: float | timedelta | None = None,
+        cache: Cache | None = None,
+    ) -> bool:
+        target = self.default_ttl if ttl is None else ttl
+        return await self._store(cache).aset_bytes_when(
+            key, self._encode(value), ttl=target, nx=nx, xx=xx
+        )
+
+    def set(
+        self,
+        key: str,
+        value: str | Schema,
+        *,
+        nx: bool = False,
+        xx: bool = False,
+        ttl: float | timedelta | None = None,
+        cache: Cache | None = None,
+    ) -> bool:
+        return run_sync(self.aset(key, value, nx=nx, xx=xx, ttl=ttl, cache=cache))
+
+    async def aget(self, key: str, *, cache: Cache | None = None) -> T | None:
+        return self._decode(await self._store(cache).aget_bytes(key))
+
+    def get(self, key: str, *, cache: Cache | None = None) -> T | None:
+        return run_sync(self.aget(key, cache=cache))
+
+    async def aconsume(self, key: str, *, cache: Cache | None = None) -> T | None:
+        return self._decode(await self._store(cache).apop_bytes(key))
+
+    def consume(self, key: str, *, cache: Cache | None = None) -> T | None:
+        return run_sync(self.aconsume(key, cache=cache))
+
+    async def adelete(self, key: str, *, cache: Cache | None = None) -> bool:
+        return await self._store(cache).adelete(key)
+
+    def delete(self, key: str, *, cache: Cache | None = None) -> bool:
+        return run_sync(self.adelete(key, cache=cache))
+
+    async def aexists(self, key: str, *, cache: Cache | None = None) -> bool:
+        return await self._store(cache).aexists(key)
+
+    def exists(self, key: str, *, cache: Cache | None = None) -> bool:
+        return run_sync(self.aexists(key, cache=cache))
+
+    async def attl(self, key: str, *, cache: Cache | None = None) -> float | None:
+        return await self._store(cache).attl(key)
+
+    def ttl(self, key: str, *, cache: Cache | None = None) -> float | None:
+        return run_sync(self.attl(key, cache=cache))
 
 
 def migrations_path() -> Path:
@@ -478,10 +1549,16 @@ __all__ = [
     "CacheDecodeError",
     "CacheError",
     "CacheModule",
+    "CacheRecordNotFound",
     "CacheUnavailable",
     "CacheValueTooLarge",
     "DatabaseCache",
+    "HashRecord",
     "InvalidCacheKey",
     "MemoryCache",
+    "RedisCache",
+    "ValueRecord",
+    "current_cache",
     "migrations_path",
+    "use_cache",
 ]

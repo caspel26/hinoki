@@ -4,6 +4,10 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **Cache `pop`, hashes, `ttl`, `ping` and `RedisCache`**: the cache API gains an atomic `pop`, hash fields, `ttl` and `ping`, and `RedisCache` is a bounded Redis backend that never pickles values.
+> `python/hinoki/cache.py`, `docs/cache.md`
+- **Rust RESP2 Redis client & typed cache records**: moved `RedisCache` transport to Rust (`crates/bindings/src/resp.rs` with `tokio` + `rustls`), added `HashRecord` and `ValueRecord` in `hinoki.cache`, and added `a`-prefixed async / unprefixed sync twins.
+- **Atomic `HashRecord.update`**: the Redis update is one server-side `EVAL` (`EXISTS` and `HSET`) that keeps the key's expiration and returns `False` for a missing or expired record, so the Redis user needs permission for those commands; a Redis connection is reused only after a complete reply.
 - **`SchemaConfig(coerce=Coerce.LAX)`**: a schema declared lax reads loose input (`"5"` as `5`, `"yes"` as `True`, a bare date as midnight UTC) from a fixed table, in Rust; strict stays the default, and a `crud(...)` with a lax schema leaves the native plan (`lax_schema`).
 > `python/hinoki/schemaconfig.py`, `crates/bindings/src/schema/coerce.rs`, `docs/schema-validation.md`, `docs/schemas.md`
 - **Structured validation problems**: `ErrorEvent.problems` carries `expected`, `got`, `ctx` and `loc` (never the rejected value), `errors.pydantic_entries(...)` converts them to pydantic-style entries, `errors.define(...)` builds an `APIError` class in one call and `errors.ErrorContract` describes a formatter's body in OpenAPI.

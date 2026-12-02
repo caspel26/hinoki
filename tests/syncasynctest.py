@@ -9,7 +9,7 @@ import pytest
 
 from hinoki import Access, Caller, Hinoki, Schema, http
 from hinoki.auth import BearerAuth
-from hinoki.cache import Cache, DatabaseCache, MemoryCache
+from hinoki.cache import Cache, DatabaseCache, MemoryCache, RedisCache, _NamespacedCache
 from hinoki.context import request_id
 from hinoki.db import Database, DatabaseModule
 from hinoki.http import Request
@@ -185,10 +185,32 @@ def test_sync_client_refuses_misuse_instead_of_hanging() -> None:
         client.__enter__()
 
 
+CACHE_PAIRS = (
+    "get",
+    "set",
+    "delete",
+    "get_bytes",
+    "set_bytes",
+    "pop",
+    "pop_bytes",
+    "ttl",
+    "ping",
+    "set_hash",
+    "get_hash",
+    "pop_hash",
+    "expire",
+    "exists",
+    "update_hash",
+    "scan",
+    "set_bytes_when",
+)
+
 PAIRS = {
-    Cache: ("get", "set", "delete", "get_bytes", "set_bytes"),
-    MemoryCache: ("get", "set", "delete", "get_bytes", "set_bytes"),
-    DatabaseCache: ("get", "set", "delete", "get_bytes", "set_bytes"),
+    Cache: CACHE_PAIRS,
+    _NamespacedCache: CACHE_PAIRS,
+    MemoryCache: CACHE_PAIRS,
+    DatabaseCache: CACHE_PAIRS,
+    RedisCache: CACHE_PAIRS,
     FileStorage: ("save", "read", "exists", "delete"),
     MemoryFileStorage: ("save", "read", "exists", "delete"),
     LocalFileStorage: ("save", "read", "exists", "delete"),

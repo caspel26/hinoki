@@ -41,6 +41,7 @@ mod query;
 mod ratelimit;
 mod recent;
 mod request;
+mod resp;
 mod responsecheck;
 mod router;
 mod rows;
@@ -146,6 +147,7 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     mail::register(m)?;
     ratelimit::register(m)?;
     cache::register(m)?;
+    resp::register(m)?;
     mailtemplate::register(m)?;
     wsgi::register(m)?;
     m.add_class::<websocket::WebSocketSpec>()?;
