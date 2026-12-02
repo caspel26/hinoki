@@ -976,3 +976,14 @@ def test_the_importer_refuses_an_unknown_profile(
     with pytest.raises(SystemExit):
         generate(spec, tmp_path / "x", "--profile", "other")
     assert "django-ninja" in capsys.readouterr().err
+
+
+def test_check_report_shows_cookie_format_configured_in_wire() -> None:
+    profile = Profile(
+        name="cookies", wire=WireSettings(cookie_format=CookieFormat.DJANGO)
+    )
+    app = Hinoki(profile=profile)
+    assert app.wire.cookie_format is CookieFormat.DJANGO
+    (wire,) = report_of(app)["effects"]
+    assert wire["field"] == "wire"
+    assert wire["value"]["cookie_format"] == CookieFormat.DJANGO.value

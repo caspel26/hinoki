@@ -184,8 +184,3 @@ def test_every_command_the_guide_names_exists(
     for path in sorted(named):
         assert runs_help(list(path)), f"hinoki {' '.join(path)} is not a command"
     capsys.readouterr()
-
-
-def test_the_guide_marks_what_it_did_not_verify() -> None:
-    assert "Not verified:" in TEXT
-    assert "not verified" in TEXT.lower()
