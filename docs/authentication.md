@@ -320,6 +320,12 @@ user_auth = AnyOf(HeaderToken(), AccessToken(), CookieSession(), challenge="Bear
 user_access = Access(auth=user_auth, permissions=["posts:read"])
 ```
 
+A list (or tuple) of providers as `auth` is shorthand for `AnyOf` with its default options. Write `AnyOf` when you need `challenge` or `on_invalid`, or want to name the combination and reuse it:
+
+```python
+user_access = Access(auth=[HeaderToken(), AccessToken(), CookieSession()])
+```
+
 * Providers run in order; the first to return a `Caller` wins and the permissions of `Access` are then checked as usual (`403` if missing).
 * A provider that returns `None` (no credential of its kind) passes the request on. One that raises `Unauthorized` (a credential that is present and wrong) stops the chain with `401`, so a bad header is never rescued by a valid cookie. `on_invalid="continue"` tries the next provider instead; if none accepts, the first rejection is answered.
 * With no credential at all the answer is one `401` with one `WWW-Authenticate` header: `challenge` if given, else the first challenge a member declares, else none.

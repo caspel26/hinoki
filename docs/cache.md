@@ -229,6 +229,80 @@ class Otp(HashRecord):
   with `aset`/`set` (supporting `nx=True` and `xx=True`), `aget`/`get`,
   `aconsume`/`consume`, `adelete`/`delete`, `aexists`/`exists`, and `attl`/`ttl`.
 
+### Using records
+
+Handlers call the records directly: `CacheModule` makes the application's cache
+available to them. A `ValueRecord` that stores a `Schema` needs it as
+`schema=`; without it the record stores `str`.
+
+```python
+from datetime import timedelta
+from uuid import UUID, uuid4
+
+from hinoki import Hinoki, Schema, http
+from hinoki.cache import (
+    CacheModule,
+    CacheRecordNotFound,
+    HashRecord,
+    MemoryCache,
+    ValueRecord,
+)
+
+
+class Otp(HashRecord):
+    namespace = "otp"
+    ttl = timedelta(minutes=5)
+
+    user_id: UUID
+    attempts: int = 0
+
+
+class Profile(Schema):
+    name: str
+
+
+profiles = ValueRecord[Profile]("profile", ttl=timedelta(minutes=10), schema=Profile)
+
+
+class OtpKey(Schema):
+    key: str
+
+
+class Attempts(Schema):
+    attempts: int
+
+
+@http.post("/users/{user_id}/otp")
+async def start(user_id: UUID) -> OtpKey:
+    # Writes the hash with its TTL and returns the generated key.
+    return OtpKey(key=await Otp(user_id=user_id).acreate())
+
+
+@http.post("/otp/{key}/attempt")
+async def attempt(key: str) -> Attempts:
+    otp = await Otp.aread(key)  # 404 when missing or expired
+    await Otp.aupdate(key, attempts=otp.attempts + 1)  # keeps the TTL
+    return Attempts(attempts=otp.attempts + 1)
+
+
+@http.post("/otp/{key}/confirm")
+async def confirm(key: str) -> Profile:
+    otp = await Otp.aconsume(key)  # read and delete in one step
+    if otp is None:
+        raise CacheRecordNotFound  # another request consumed it first
+    cached = await profiles.aget(str(otp.user_id))
+    if cached is None:
+        cached = Profile(name="Ada")
+        await profiles.aset(str(otp.user_id), cached)
+    return cached
+
+
+app = Hinoki(include=[start, attempt, confirm], modules=[CacheModule(MemoryCache())])
+```
+
+Swap `MemoryCache()` for `RedisCache("rediss://...")` to share the records
+between workers and services; the handlers do not change.
+
 `CacheModule` binds the active cache into the request context automatically; in
 tests or scripts, bind one with `with use_cache(cache):`. Schema decode errors
 never include stored field values in exception messages.
