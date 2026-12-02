@@ -4,6 +4,8 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **Blocking call errors name the method**: a blocking call made on the event loop or in a thread without a Hinoki sync context now names the method and its `a...` twin (cache, records, models, querysets, HTTP clients), for example ``await `ValueRecord.aget` `` in place of the text about sync model methods; `QuerySet.list` and `with db.atomic()` get a general message, a database cache `get` names `get_bytes`, and the refusal after a request ended reads `blocking calls are refused`.
+> `python/hinoki/blocking.py`, `docs/cache.md`
 - **`RateLimit.acheck` overrides**: a `RateLimit` subclass that overrides `acheck(context)` is awaited on the event loop and keeps the refusal handling (`TooManyRequests(60)` gives `429`); only the stock `check`/`acheck` pair takes the native decision path, and a check-only custom policy still works.
 > `python/hinoki/runtime/pipeline.py`, `docs/endpoints.md`
 - **`settings.CacheSettings`**: a `cache: settings.CacheSettings` field installs `CacheModule` with the `memory` (default, per process), `database` or `redis` backend, each with its own group (`cache.memory`, `cache.redis`, `redis.url` is a `Secret` that also reads `*_FILE`); a field of an unselected backend, `redis` without a URL, `database` without a `database` group and a second `CacheModule` in `modules=` are startup errors.
