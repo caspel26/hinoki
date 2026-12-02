@@ -42,42 +42,70 @@ def is_coroutine_hook(hook: Callable[..., Any]) -> bool:
     return result
 
 
-def refuse_event_loop() -> None:
-    """Raise when called on the event loop, where a sync model call would
-    block the whole worker."""
+def refuse_event_loop(target: object = None) -> None:
+    """Raise when called on the event loop, where a blocking call would stall
+    the whole worker. ``target``, the ``a...`` coroutine or function behind the
+    call, names it in the error."""
     try:
         asyncio.get_running_loop()
     except RuntimeError:
         return
-    raise RuntimeError(
-        "a sync model method was called on the event loop; await the "
-        "a... variant instead"
+    raise RuntimeError(_event_loop_message(target))
+
+
+def _blocking_twin(target: object) -> tuple[str, str] | None:
+    """The blocking and async names behind ``target``. Only a public ``a...``
+    method tells them."""
+    qualified = getattr(target, "__qualname__", "")
+    owner, _, method = qualified.rpartition(".")
+    if not owner or not method.startswith("a") or "<locals>" in qualified:
+        return None
+    if owner.startswith("_"):  # the private namespaced view of a cache
+        owner = owner.removeprefix("_Namespaced")
+    return f"`{owner}.{method[1:]}`", f"`{owner}.{method}`"
+
+
+def _event_loop_message(target: object) -> str:
+    twin = _blocking_twin(target)
+    if twin is None:
+        return (
+            "a blocking Hinoki method was called on the event loop; use its "
+            "async form instead"
+        )
+    return f"{twin[0]} was called on the event loop; await {twin[1]} instead"
+
+
+def _no_context_message(target: object) -> str:
+    twin = _blocking_twin(target)
+    called, instead = twin or ("a blocking Hinoki method", None)
+    advice = f"await {instead}" if instead else "use its async form"
+    return (
+        f"{called} needs a Hinoki sync context (a sync handler, hook or "
+        f"command); in async code {advice}"
     )
 
 
 def run_sync[T](coroutine: Coroutine[Any, Any, T]) -> T:
     """Run ``coroutine`` on the worker's loop and wait for its result."""
     try:
-        refuse_event_loop()
+        refuse_event_loop(coroutine)
     except RuntimeError:
         coroutine.close()
         raise
     loop = context.event_loop.get()
     if loop is None:
         coroutine.close()
-        raise RuntimeError(
-            "sync model methods only work inside sync handlers served by Hinoki"
-        )
+        raise RuntimeError(_no_context_message(coroutine))
     handoff = context.handed_off.get()
     if handoff is not None and handoff.closed:
         coroutine.close()
-        raise RuntimeError("the request ended; sync model calls are refused")
+        raise RuntimeError("the request ended; blocking calls are refused")
     future = asyncio.run_coroutine_threadsafe(coroutine, loop)
     if handoff is None:
         return future.result()
     if not handoff.add(future):
         future.cancel()
-        raise RuntimeError("the request ended; sync model calls are refused")
+        raise RuntimeError("the request ended; blocking calls are refused")
     try:
         return future.result()
     finally:

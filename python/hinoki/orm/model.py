@@ -2153,7 +2153,7 @@ class Model:
     ) -> list[Self]:
         """Sync ``abulk_create`` for sync handlers; inside an open transaction
         it is a savepoint of that transaction (see ``run_bulk``)."""
-        refuse_event_loop()
+        refuse_event_loop(cls.abulk_create)
         instances = cls.bulk_instances(items)
         if not instances:
             return []
@@ -2162,7 +2162,7 @@ class Model:
     @classmethod
     def bulk_update(cls, instances: Iterable[Self], /) -> list[Self]:
         """Sync ``abulk_update`` for sync handlers; scoped as ``bulk_create``."""
-        refuse_event_loop()
+        refuse_event_loop(cls.abulk_update)
         rows = cls.saved_rows(instances)
         if not rows:
             return []
@@ -2171,7 +2171,7 @@ class Model:
     @classmethod
     def bulk_delete(cls, items: Iterable[Self | Any], /) -> int:
         """Sync ``abulk_delete`` for sync handlers; scoped as ``bulk_create``."""
-        refuse_event_loop()
+        refuse_event_loop(cls.abulk_delete)
         keys = [cls.delete_key(item) for item in items]
         if not keys:
             return 0
