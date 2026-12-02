@@ -25,7 +25,7 @@ from typing import cast
 
 from hinoki.compat.django_ninja import FilterSet
 from hinoki.compat.porting import (
-    CREDENTIAL_TEXTS,
+    NO_CREDENTIAL,
     Schema,
     bound_of,
     field_keys,
@@ -132,7 +132,7 @@ def detail_text(event: ErrorEvent) -> str:
     text = event.message or event.code
     if event.status == NOT_ALLOWED:
         text = f'Method "{event.method}" not allowed.'
-    elif event.status == UNAUTHORIZED and event.message in CREDENTIAL_TEXTS:
+    elif event.status == UNAUTHORIZED and event.message == NO_CREDENTIAL:
         text = "Authentication credentials were not provided."
     elif event.status == NOT_FOUND and event.message == NotFound.message:
         text = "Not found."
