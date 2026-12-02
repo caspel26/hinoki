@@ -349,6 +349,7 @@ def select_crud_plan(
     action, owner, resource = candidate.action, candidate.owner, candidate.resource
     model = resource.model
     checks = (
+        (resource.stable_order, "unordered"),
         (
             public_route_is_plain(binding, owner, resource, action),
             "custom_route_or_access_policy",
