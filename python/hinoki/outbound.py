@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -240,6 +241,7 @@ class _FakeTransport:
         url: str,
         headers: list[tuple[str, str]],
         body: bytes,
+        max_response_bytes: int,
     ) -> OutboundResponse:
         if self.closed:
             raise OutboundConnectError("outbound client is closed")
@@ -259,9 +261,19 @@ class _FakeTransport:
         )
         if handler is not None:
             reply = handler(call) if callable(handler) else handler
-            return reply.to_response(full_url)
+            response = reply.to_response(full_url)
+            if len(response.body) > max_response_bytes:
+                raise OutboundTooLargeError(
+                    f"response body exceeds {max_response_bytes} byte limit"
+                )
+            return response
         if self.app is not None:
-            return await self._dispatch_asgi(upper, parsed, headers, body, full_url)
+            response = await self._dispatch_asgi(upper, parsed, headers, body, full_url)
+            if len(response.body) > max_response_bytes:
+                raise OutboundTooLargeError(
+                    f"response body exceeds {max_response_bytes} byte limit"
+                )
+            return response
         raise OutboundConnectError(
             f"no fake route registered for {upper} {redact_outbound_url(full_url)}"
         )
@@ -405,7 +417,37 @@ class Client(Resource):
         full_url = _append_params(url, params)
         if isinstance(self._transport, _FakeTransport):
             merged = list((self.headers or {}).items()) + hdrs
-            return await self._transport.request(method, full_url, merged, body)
+            active_retry = retry or self.retry
+            active_timeouts = timeouts or self.timeouts
+            total = _to_ms(active_timeouts.total, "total timeout") / 1000
+            deadline = asyncio.get_running_loop().time() + total
+            retry_methods = {name.upper() for name in active_retry.methods}
+            attempts = active_retry.attempts if method.upper() in retry_methods else 1
+            limit = (
+                max_response_bytes
+                if max_response_bytes is not None
+                else self.max_response_bytes
+            )
+            for attempt in range(attempts):
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    raise OutboundTimeoutError("request total timeout")
+                try:
+                    response = await asyncio.wait_for(
+                        self._transport.request(method, full_url, merged, body, limit),
+                        timeout=remaining,
+                    )
+                except TimeoutError as exc:
+                    raise OutboundTimeoutError("request total timeout") from exc
+                if (
+                    attempt + 1 == attempts
+                    or response.status not in active_retry.on_status
+                ):
+                    return response
+                remaining = max(0, deadline - asyncio.get_running_loop().time())
+                delay = min(0.1 * (2**attempt), remaining)
+                await asyncio.sleep(delay)
+            raise OutboundTimeoutError("request total timeout")
         c_ms, r_ms, t_ms = (
             timeouts.as_ms() if timeouts is not None else (None, None, None)
         )
@@ -418,6 +460,8 @@ class Client(Resource):
             read_timeout_ms=r_ms,
             total_timeout_ms=t_ms,
             retry_attempts=retry.attempts if retry is not None else None,
+            retry_statuses=list(retry.on_status) if retry is not None else None,
+            retry_methods=list(retry.methods) if retry is not None else None,
             follow_redirects=follow_redirects,
             max_response_bytes=max_response_bytes,
         )

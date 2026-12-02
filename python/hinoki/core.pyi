@@ -1202,6 +1202,8 @@ class OutboundClient:
         read_timeout_ms: int | None = None,
         total_timeout_ms: int | None = None,
         retry_attempts: int | None = None,
+        retry_statuses: list[int] | None = None,
+        retry_methods: list[str] | None = None,
         follow_redirects: bool | None = None,
         max_response_bytes: int | None = None,
     ) -> tuple[int, list[tuple[str, str]], bytes, str]: ...

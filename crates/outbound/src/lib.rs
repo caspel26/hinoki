@@ -287,11 +287,19 @@ impl OutboundClient {
         let remaining = deadline.saturating_duration_since(now);
         let connect_budget = timeouts.connect.min(remaining);
 
-        let (mut conn, _permit) = self
-            .pool
-            .acquire(&target.origin, connect_budget)
-            .await
-            .map_err(map_connect_err)?;
+        let (mut conn, permit) = tokio::time::timeout(
+            connect_budget,
+            self.pool.acquire(&target.origin, connect_budget),
+        )
+        .await
+        .map_err(|_| {
+            if Instant::now() >= deadline {
+                OutboundError::TotalTimeout
+            } else {
+                OutboundError::ConnectTimeout
+            }
+        })?
+        .map_err(map_connect_err)?;
 
         let req = build_http_request(method, target, headers, body)?;
         let read_budget = timeouts
@@ -300,7 +308,13 @@ impl OutboundClient {
 
         let response = tokio::time::timeout(read_budget, conn.sender.send_request(req))
             .await
-            .map_err(|_| OutboundError::ReadTimeout)?
+            .map_err(|_| {
+                if Instant::now() >= deadline {
+                    OutboundError::TotalTimeout
+                } else {
+                    OutboundError::ReadTimeout
+                }
+            })?
             .map_err(|_| OutboundError::ConnectError)?;
 
         let status = response.status().as_u16();
@@ -312,6 +326,7 @@ impl OutboundClient {
         if keep_alive && conn.sender.is_ready() {
             self.pool.release(&target.origin, conn).await;
         }
+        drop(permit);
 
         Ok(ResponseData {
             status,
@@ -501,7 +516,13 @@ async fn read_limited_body(
         let budget = read_timeout.min(deadline.saturating_duration_since(now));
         let frame_opt = tokio::time::timeout(budget, body.frame())
             .await
-            .map_err(|_| OutboundError::ReadTimeout)?;
+            .map_err(|_| {
+                if Instant::now() >= deadline {
+                    OutboundError::TotalTimeout
+                } else {
+                    OutboundError::ReadTimeout
+                }
+            })?;
         let Some(frame_res) = frame_opt else {
             return Ok(out);
         };
@@ -527,7 +548,7 @@ fn strip_cross_origin_headers(headers: &mut Vec<(String, String)>) {
     headers.retain(|(k, _)| {
         !matches!(
             k.to_ascii_lowercase().as_str(),
-            "authorization" | "proxy-authorization" | "cookie"
+            "authorization" | "proxy-authorization" | "cookie" | "set-cookie"
         )
     });
 }
@@ -588,5 +609,94 @@ mod tests {
         assert_eq!(u, "https://api.example.com/v1/123");
         let abs = resolve_url(Some("https://api.example.com/v1/users"), "/health").unwrap();
         assert_eq!(abs, "https://api.example.com/health");
+    }
+
+    #[test]
+    fn pool_wait_consumes_absolute_request_deadline() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 1024];
+            let _ = stream.read(&mut request).unwrap();
+            thread::sleep(Duration::from_millis(150));
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                .unwrap();
+        });
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let client = Arc::new(OutboundClient::new(ClientConfig {
+                base_url: Some(format!("http://{address}")),
+                max_per_origin: 1,
+                ..ClientConfig::default()
+            }));
+            let first_client = Arc::clone(&client);
+            let first = tokio::spawn(async move {
+                first_client
+                    .execute(RequestSpec {
+                        method: "GET".into(),
+                        url: "/slow".into(),
+                        headers: vec![],
+                        body: vec![],
+                        timeouts: Some(Timeouts {
+                            connect: Duration::from_secs(1),
+                            read: Duration::from_secs(1),
+                            total: Duration::from_secs(1),
+                        }),
+                        retry: None,
+                        follow_redirects: None,
+                        max_response_bytes: None,
+                    })
+                    .await
+            });
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let queued = client
+                .execute(RequestSpec {
+                    method: "GET".into(),
+                    url: "/queued".into(),
+                    headers: vec![],
+                    body: vec![],
+                    timeouts: Some(Timeouts {
+                        connect: Duration::from_secs(1),
+                        read: Duration::from_secs(1),
+                        total: Duration::from_millis(40),
+                    }),
+                    retry: None,
+                    follow_redirects: None,
+                    max_response_bytes: None,
+                })
+                .await;
+            assert!(
+                matches!(queued, Err(OutboundError::TotalTimeout)),
+                "queued request returned {queued:?}"
+            );
+            let first_result = first.await.unwrap();
+            assert!(
+                first_result.is_ok(),
+                "first request returned {first_result:?}"
+            );
+        });
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn cross_origin_sensitive_header_set_includes_set_cookie() {
+        let mut headers = vec![
+            ("authorization".into(), "token".into()),
+            ("proxy-authorization".into(), "proxy".into()),
+            ("cookie".into(), "a=b".into()),
+            ("set-cookie".into(), "a=b".into()),
+            ("x-trace".into(), "keep".into()),
+        ];
+        strip_cross_origin_headers(&mut headers);
+        assert_eq!(headers, vec![("x-trace".into(), "keep".into())]);
     }
 }

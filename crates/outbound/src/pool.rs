@@ -1,6 +1,7 @@
 //! Bounded per-origin HTTP/1.1 connection pool.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -9,10 +10,11 @@ use hyper_util::rt::TokioIo;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, RootCertStore};
 use tokio::net::TcpStream;
-use tokio::sync::{Mutex, Semaphore};
+use tokio::sync::{watch, Mutex, Semaphore};
 use tokio_rustls::TlsConnector;
 
 const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+const MAX_IDLE_CONNECTIONS: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Origin {
@@ -48,8 +50,11 @@ struct OriginPool {
 
 pub struct Pool {
     max_per_origin: usize,
-    origins: Mutex<HashMap<Origin, Arc<OriginPool>>>,
-    closed: Mutex<bool>,
+    origins: Arc<Mutex<HashMap<Origin, Arc<OriginPool>>>>,
+    closed: Arc<Mutex<bool>>,
+    cleanup_started: AtomicBool,
+    cleanup_stop: watch::Sender<bool>,
+    idle_count: Arc<AtomicUsize>,
 }
 
 fn tls_config() -> &'static Arc<ClientConfig> {
@@ -75,17 +80,26 @@ pub enum ConnectErr {
 
 impl Pool {
     pub fn new(max_per_origin: usize) -> Self {
+        let origins = Arc::new(Mutex::new(HashMap::<Origin, Arc<OriginPool>>::new()));
+        let closed = Arc::new(Mutex::new(false));
+        let (cleanup_stop, _) = watch::channel(false);
+        let idle_count = Arc::new(AtomicUsize::new(0));
         Self {
             max_per_origin: max_per_origin.max(1),
-            origins: Mutex::new(HashMap::new()),
-            closed: Mutex::new(false),
+            origins,
+            closed,
+            cleanup_started: AtomicBool::new(false),
+            cleanup_stop,
+            idle_count,
         }
     }
 
     pub async fn close(&self) {
+        let _ = self.cleanup_stop.send(true);
         *self.closed.lock().await = true;
         let mut origins = self.origins.lock().await;
         origins.clear();
+        self.idle_count.store(0, Ordering::Release);
     }
 
     async fn origin_pool(&self, origin: &Origin) -> Result<Arc<OriginPool>, ConnectErr> {
@@ -104,11 +118,57 @@ impl Pool {
             .clone())
     }
 
+    fn start_cleanup(&self) {
+        if self.cleanup_started.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let origins = Arc::clone(&self.origins);
+        let closed = Arc::clone(&self.closed);
+        let max_per_origin = self.max_per_origin;
+        let idle_count = Arc::clone(&self.idle_count);
+        let stop = self.cleanup_stop.subscribe();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(10));
+            loop {
+                tick.tick().await;
+                if *stop.borrow() {
+                    break;
+                }
+                if *closed.lock().await {
+                    break;
+                }
+                let mut map = origins.lock().await;
+                let pools: Vec<_> = map.values().cloned().collect();
+                let now = Instant::now();
+                for pool in &pools {
+                    let mut idle = pool.idle.lock().await;
+                    let before = idle.len();
+                    idle.retain(|conn| {
+                        now.duration_since(conn.last_used) < IDLE_TIMEOUT
+                            && !conn.sender.is_closed()
+                    });
+                    decrement_idle(&idle_count, before - idle.len());
+                }
+                drop(pools);
+                map.retain(|_, pool| {
+                    Arc::strong_count(pool) > 1
+                        || pool.slots.available_permits() < max_per_origin
+                        || pool
+                            .idle
+                            .try_lock()
+                            .map(|idle| !idle.is_empty())
+                            .unwrap_or(true)
+                });
+            }
+        });
+    }
+
     pub async fn acquire(
         &self,
         origin: &Origin,
         connect_timeout: Duration,
     ) -> Result<(PooledConn, tokio::sync::OwnedSemaphorePermit), ConnectErr> {
+        self.start_cleanup();
         let opool = self.origin_pool(origin).await?;
         let permit = Arc::clone(&opool.slots)
             .acquire_owned()
@@ -117,13 +177,18 @@ impl Pool {
         let now = Instant::now();
         while let Some(conn) = {
             let mut guard = opool.idle.lock().await;
-            guard.pop()
+            let conn = guard.pop();
+            if conn.is_some() {
+                decrement_idle(&self.idle_count, 1);
+            }
+            conn
         } {
             if now.duration_since(conn.last_used) < IDLE_TIMEOUT && !conn.sender.is_closed() {
                 return Ok((conn, permit));
             }
         }
-        let conn = open_conn(origin, connect_timeout).await?;
+        let deadline = Instant::now() + connect_timeout;
+        let conn = open_conn(origin, deadline).await?;
         Ok((conn, permit))
     }
 
@@ -133,21 +198,73 @@ impl Pool {
         }
         if let Ok(opool) = self.origin_pool(origin).await {
             conn.last_used = Instant::now();
-            opool.idle.lock().await.push(conn);
+            let mut idle = opool.idle.lock().await;
+            idle.push(conn);
+            self.idle_count.fetch_add(1, Ordering::AcqRel);
+            drop(idle);
+            if self.idle_count.load(Ordering::Acquire) > MAX_IDLE_CONNECTIONS {
+                self.prune_idle().await;
+            }
+        }
+    }
+
+    async fn prune_idle(&self) {
+        let origins = self.origins.lock().await;
+        let now = Instant::now();
+        let mut idle = Vec::new();
+        for (origin, pool) in origins.iter() {
+            let mut conns = pool.idle.lock().await;
+            let before = conns.len();
+            conns.retain(|conn| {
+                now.duration_since(conn.last_used) < IDLE_TIMEOUT && !conn.sender.is_closed()
+            });
+            decrement_idle(&self.idle_count, before - conns.len());
+            for conn in conns.iter() {
+                idle.push((conn.last_used, origin.clone()));
+            }
+        }
+        let excess = idle.len().saturating_sub(MAX_IDLE_CONNECTIONS);
+        idle.sort_by_key(|(last_used, _)| *last_used);
+        for (last_used, origin) in idle.into_iter().take(excess) {
+            if let Some(pool) = origins.get(&origin) {
+                let mut conns = pool.idle.lock().await;
+                if let Some(index) = conns.iter().position(|conn| conn.last_used == last_used) {
+                    conns.swap_remove(index);
+                    decrement_idle(&self.idle_count, 1);
+                }
+            }
         }
     }
 }
 
-async fn open_conn(origin: &Origin, timeout: Duration) -> Result<PooledConn, ConnectErr> {
+fn decrement_idle(count: &AtomicUsize, amount: usize) {
+    let mut current = count.load(Ordering::Acquire);
+    loop {
+        let next = current.saturating_sub(amount);
+        match count.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => return,
+            Err(actual) => current = actual,
+        }
+    }
+}
+
+impl Drop for Pool {
+    fn drop(&mut self) {
+        let _ = self.cleanup_stop.send(true);
+    }
+}
+
+async fn open_conn(origin: &Origin, deadline: Instant) -> Result<PooledConn, ConnectErr> {
+    let remaining = || deadline.saturating_duration_since(Instant::now());
     let addr = (origin.host.as_str(), origin.port);
-    let tcp = tokio::time::timeout(timeout, TcpStream::connect(addr))
+    let tcp = tokio::time::timeout(remaining(), TcpStream::connect(addr))
         .await
         .map_err(|_| ConnectErr::Timeout)?
         .map_err(|_| ConnectErr::Connect)?;
     if origin.is_https() {
         let server_name = ServerName::try_from(origin.host.clone()).map_err(|_| ConnectErr::Tls)?;
         let tls = tokio::time::timeout(
-            timeout,
+            remaining(),
             TlsConnector::from(Arc::clone(tls_config())).connect(server_name, tcp),
         )
         .await
@@ -194,5 +311,37 @@ mod tests {
             port: 8443,
         };
         assert_eq!(custom.host_header(), "example.com:8443");
+    }
+
+    #[test]
+    fn pool_waits_for_the_active_origin_permit() {
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let pool = Pool::new(1);
+            let origin = Origin {
+                scheme: "http".into(),
+                host: address.ip().to_string(),
+                port: address.port(),
+            };
+            let active = pool.acquire(&origin, Duration::from_secs(1)).await.unwrap();
+            let queued = tokio::time::timeout(
+                Duration::from_millis(30),
+                pool.acquire(&origin, Duration::from_secs(1)),
+            )
+            .await;
+            assert!(
+                queued.is_err(),
+                "pool opened another connection over its cap"
+            );
+            drop(active);
+            pool.close().await;
+        });
     }
 }

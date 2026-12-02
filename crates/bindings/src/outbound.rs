@@ -100,6 +100,8 @@ impl PyOutboundClient {
         read_timeout_ms=None,
         total_timeout_ms=None,
         retry_attempts=None,
+        retry_statuses=None,
+        retry_methods=None,
         follow_redirects=None,
         max_response_bytes=None,
     ))]
@@ -114,6 +116,8 @@ impl PyOutboundClient {
         read_timeout_ms: Option<u64>,
         total_timeout_ms: Option<u64>,
         retry_attempts: Option<u32>,
+        retry_statuses: Option<Vec<u16>>,
+        retry_methods: Option<Vec<String>>,
         follow_redirects: Option<bool>,
         max_response_bytes: Option<usize>,
     ) -> PyResult<Bound<'py, PyAny>> {
@@ -135,10 +139,23 @@ impl PyOutboundClient {
         } else {
             None
         };
-        let retry = retry_attempts.map(|attempts| RetryPolicy {
-            attempts: attempts.max(1),
-            ..self.default_retry.clone()
-        });
+        let retry =
+            if retry_attempts.is_some() || retry_statuses.is_some() || retry_methods.is_some() {
+                Some(RetryPolicy {
+                    attempts: retry_attempts.unwrap_or(self.default_retry.attempts).max(1),
+                    on_status: retry_statuses
+                        .unwrap_or_else(|| self.default_retry.on_status.iter().copied().collect())
+                        .into_iter()
+                        .collect(),
+                    methods: retry_methods
+                        .unwrap_or_else(|| self.default_retry.methods.iter().cloned().collect())
+                        .into_iter()
+                        .map(|m| m.to_ascii_uppercase())
+                        .collect(),
+                })
+            } else {
+                None
+            };
         let spec = RequestSpec {
             method,
             url,
