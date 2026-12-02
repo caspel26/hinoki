@@ -501,8 +501,8 @@
           <h1 id="command-line">Command line<a class="headerlink" href="#command-line" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 21:32:41 UTC">November 28, 2026</span></span>
-            <span>12 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:37:58 UTC">December 1, 2026</span></span>
+            <span>14 min read</span>
           </p>
           
         </header>
@@ -614,6 +614,12 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
 <td><code>hinoki migrations plan\|status\|apply\|sql</code></td>
 <td>Plan and apply migrations for every registered app.</td>
 <td><a href="#migrations">below</a></td>
+</tr>
+<tr>
+<td></td>
+<td><code>hinoki db introspect</code></td>
+<td>Print models for the tables of an existing database; read-only.</td>
+<td><a href="#db">below</a></td>
 </tr>
 <tr>
 <td></td>
@@ -736,6 +742,66 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>--dir<span class
 </code></pre></div>
 <p><code>plan</code> requires <code>--models MODULE</code>; <code>--name</code> is an optional slug override and is derived from the first planned table change when omitted. <code>--dry-run</code> prints operations without writing files. Destructive operations require <code>--allow-destructive</code>. plan/status/apply target <code>--database</code>, then <code>HINOKI_DATABASE_URL</code>, then the <code>DatabaseModule</code> or <code>database</code> setting of the project's application, then the local SQLite file at <code>.hinoki/local.sqlite3</code> (<a href="../migrations/#which-database">which database</a>); <code>plan</code>, <code>status</code> and <code>apply</code> print the chosen database and its source on standard error with the credentials masked, and stop with exit 2 when the project's application or database cannot be resolved. A URL given as an argument is visible in the process list and shell history, so keep a URL containing a password in the environment. When the connection fails, the command prints <code>error: database: …</code> with a <code>fix:</code> line and exits 1; the error itself does not repeat the URL. <code>sql NAME</code> prints a migration's SQL. Use a disposable database while reviewing migrations.</p>
 <p>On an animated terminal, <code>plan</code> and <code>apply</code> show a spinner while they work and finish with a timing line (<code>✔ applied   1.2s</code>); the commands' own output is printed unchanged before it. Piped output, <code>NO_COLOR</code>, <code>TERM=dumb</code>, <code>CI</code> and <code>HINOKI_ANIMATE=0</code> print only the commands' own output.</p>
+<h2 id="db"><code>db</code><a class="headerlink" href="#db" title="Permanent link">&para;</a></h2>
+<div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>db<span class="w"> </span>introspect<span class="w"> </span>--database<span class="w"> </span>postgresql://reader@db.internal/legacy<span class="w"> </span>--output<span class="w"> </span>legacy/models.py
+hinoki<span class="w"> </span>db<span class="w"> </span>introspect<span class="w"> </span>--tables<span class="w"> </span>orgs,members
+</code></pre></div>
+<p><code>introspect</code> reads the tables of a database the application did not create and
+prints Hinoki models for them: <code>@db.table("name")</code>, typed columns (<code>varchar(N)</code>
+as <code>max_length</code>, nullable as <code>| None</code>), <code>pk()</code>, <code>unique</code>, <code>@db.indexed</code>,
+<code>@db.unique</code> groups and <code>foreign_key(Target, on_delete=OnDelete.…)</code>. It runs
+<code>SELECT</code> statements only: on PostgreSQL inside a read-only transaction, on
+SQLite on a file opened read-only (which is never created), and it never
+creates <code>hinoki_migrations</code>. The same schema always prints the same source.</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Meaning</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--database URL</code></td>
+<td>database to read; chosen as for <code>hinoki migrations</code></td>
+<td><code>HINOKI_DATABASE_URL</code>, the application's database, local SQLite</td>
+</tr>
+<tr>
+<td><code>--tables a,b</code></td>
+<td>only these tables</td>
+<td>all tables</td>
+</tr>
+<tr>
+<td><code>--schema NAME</code></td>
+<td>PostgreSQL schema</td>
+<td><code>public</code></td>
+</tr>
+<tr>
+<td><code>--output FILE</code></td>
+<td>write the source to this file</td>
+<td>standard output</td>
+</tr>
+</tbody>
+</table>
+<p>What it cannot model is written as a comment in the source, never guessed:
+database defaults (<code># db default: now()</code>; define app-side values with
+<code>pk(default_factory=...)</code> or <code>field(default_factory=...)</code>), columns of a type
+without a Hinoki equivalent (such as <code>date</code> or <code>point</code>), expression and partial
+indexes, a foreign key to a composite key or to the table itself, and
+<code>ON DELETE SET DEFAULT</code>. Views, partitioned tables, tables without a primary key
+and tables with a composite primary key are skipped and listed at the top of the
+file and on standard error. Integer columns of any width are rendered as <code>int</code>
+(<code>bigint</code>), and <code>json</code> or <code>jsonb</code> as <code>dict[str, Any]</code>. PostgreSQL and SQLite are
+supported; MySQL and MariaDB are refused. Exit status is <code>0</code>, <code>1</code> when the
+database cannot be read and <code>2</code> for a missing SQLite file, an unknown table or
+an unsupported backend.</p>
+<p><code>hinoki check --live [--database URL]</code> compares the project's models with the
+live database and reports rule <code>HNK-DB-003</code>, one violation for each missing
+table or column and each type, nullability, key, foreign key or index that
+differs. Live columns the models do not use are printed on standard error and do
+not fail the check. Plain <code>hinoki check</code> still opens no database. See
+<a href="../migrations/#adopt-an-existing-database">Adopt an existing database</a>.</p>
 <h2 id="mcp"><code>mcp</code><a class="headerlink" href="#mcp" title="Permanent link">&para;</a></h2>
 <div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>mcp
 </code></pre></div>
@@ -844,13 +910,13 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
           
             <ul><li><a href="#commands">Commands</a></li><li><a href="#targets-and-short-commands">Targets and short commands</a>
             <ul><li><a href="#help-and-completion">Help and completion</a></li><li><a href="#terminal-output">Terminal output</a></li></ul>
-          </li><li><a href="#app">app</a></li><li><a href="#admin">admin</a></li><li><a href="#migrations">migrations</a></li><li><a href="#mcp">mcp</a></li><li><a href="#skills">skills</a></li><li><a href="#manage">manage</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#app">app</a></li><li><a href="#admin">admin</a></li><li><a href="#migrations">migrations</a></li><li><a href="#db">db</a></li><li><a href="#mcp">mcp</a></li><li><a href="#skills">skills</a></li><li><a href="#manage">manage</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 21:32:41 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:37:58 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cli.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -926,7 +992,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
   <div class="toast" data-toast role="status" aria-live="polite"></div>
   <div class="popover" data-popover role="tooltip" hidden></div>
 
-  <script>window.HN = { base: "..", repo: "https://github.com/caspel26/hinoki", site: "https://hinoki.caspel.dev/dev" };</script>
+  <script>window.HN = { base: "..", repo: "https://github.com/caspel26/hinoki", site: "https://hinoki.caspel.dev/dev", rules: {"HNK-ACC-001": {"decl": "Actions.require_access(match, except_)", "fix": "add access=\u003cpolicy\u003e to the action, or access=Public(\"reason\") when it is public on purpose (except_ also exempts it)", "phase": "startup", "title": "Actions are public unless they name an Access policy. This project requires every matching action to state its policy explicitly."}, "HNK-ACC-002": {"decl": "Actions.require_permissions(match, except_)", "fix": "name at least one permission in the Access policy of the action", "phase": "startup", "title": "An Access with no permission accepts any authenticated caller. This project requires every protected action to name what it needs."}, "HNK-API-001": {"decl": "Actions.forbid_model_responses(match, except_)", "fix": "return a Schema (for example PostOut.from_model(row)) instead of the Model", "phase": "startup", "title": "An action must not return a Model (or a list/page of them): a response schema names exactly what a client may see, so a column never leaks because someone added it to the table."}, "HNK-API-002": {"decl": "Actions.require_return_type(match, except_)", "fix": "annotate the action\u0027s return type (a Schema, or None for status 204)", "phase": "startup", "title": "The return annotation is the response contract that OpenAPI and rules read. An action without one (or typed Any/object) has no checkable response."}, "HNK-API-003": {"decl": "Actions.require_pagination(match, except_)", "fix": "return Page[Item] or CursorPage[Item] and paginate the action", "phase": "startup", "title": "A GET that returns a plain list grows with the table. A Page or a CursorPage bounds the response."}, "HNK-DB-001": {"decl": "Models.require_explicit_table(match)", "fix": "name the table with @db.table(...) or table=... on the model", "phase": "startup", "title": "A derived table name follows the Python class and module names, so a rename changes the physical table. Pinning it keeps migration identity."}, "HNK-DB-002": {"decl": "Models.require_foreign_key_index(match)", "fix": "index the column: @db.indexed(\"\u003ccolumn\u003e\") on the model, or an index or unique group that starts with it", "phase": "startup", "title": "A foreign key column without an index makes joins and parent deletes scan the child table."}, "HNK-IMP-001": {"decl": "Imports.forbid(source, target)", "fix": "move the code to an allowed layer, or depend on it through the layer in between", "phase": "static", "title": "Code under the source package must not import from the target package, keeping the dependency direction the project declared. Only direct imports in the project\u0027s own files are checked."}, "HNK-MAIL-001": {"decl": "EmailTemplatesMatch()", "fix": "change the template or its context Schema so every variable exists and every field is used", "phase": "static", "title": "A template that names a variable its context does not have, or leaves a field unused, fails when the first message is rendered. Checking it here finds it before the application starts."}, "HNK-SCH-001": {"decl": "Schemas.forbid_exposure(*fields)", "fix": "remove the field from the response Schema, or return a Schema that does not carry it", "phase": "startup", "title": "A field with a forbidden name must never appear in a schema an action returns, directly or nested, so it cannot reach a client."}, "HNK-SCH-002": {"decl": "Schemas.require_string_limits()", "fix": "bound the field: Annotated[str, Field(max_length=...)] or one_of=...", "phase": "startup", "title": "A text field of a request Schema without max_length accepts a body of any size up to the server limit, and stores it."}, "HNK-TXN-001": {"decl": "Transactions.require_atomic(methods, match, except_)", "fix": "add atomic=True to the action (or declare it on a RouteGroup(..., atomic=True) group)", "phase": "startup", "title": "Actions that change state must run in a transaction so a failure rolls everything back before the error is reported. Raise an APIError with commit=True when some writes must survive the error."}, "HNK-WVR-001": {"decl": "hinoki-rules.toml", "fix": "remove the waiver, or correct its rule or target", "phase": "hinoki check \u00b7 warning", "title": "A waiver matches no diagnostic."}, "HNK-WVR-002": {"decl": "hinoki-rules.toml", "fix": "fix the violation, or renew the waiver with a new expires date", "phase": "startup \u00b7 warning", "title": "A waiver has expired and no longer applies."}} };</script>
   <script src="../static/js/hinoki.js" defer></script>
   
   

@@ -153,6 +153,31 @@ HINOKI_DATABASE_URL=postgresql://ci@localhost/notes hinoki migrations plan --che
 
 `status` compares files with a live database instead.
 
+## Adopt an existing database
+
+A table the application did not create needs models, not a migration that
+creates it. Generate the models from the live schema, review them, then keep
+them in step with `check --live`:
+
+```sh
+hinoki db introspect --database postgresql://reader@db.internal/legacy \
+    --output legacy/models.py
+hinoki check --live --database postgresql://reader@db.internal/legacy
+```
+
+`db introspect` only reads ([`hinoki db`](https://hinoki.caspel.dev/dev/cli.md#db)): it never creates a table
+or the migration ledger. Check the generated file: database defaults and
+unmodelled columns are comments, and an `id` or timestamp the database fills in
+needs an app-side value (`pk(default_factory=uuid4)`, `field(default_factory=utc_now)`,
+`@db.timestamps()`; see [models](https://hinoki.caspel.dev/dev/models.md)). `check --live` fails when a model
+needs something the database does not have, and only lists the extra columns
+the database keeps for others.
+
+`hinoki migrations plan` still plans `create table` for every model, adopted ones
+included, so keep adopted models in an app without migrations, or review and
+edit such a plan before applying it. A command that records the adopted state as
+a baseline migration is not available yet.
+
 ## Apps and dependencies
 
 An app that references another app's models declares it in `requires`:

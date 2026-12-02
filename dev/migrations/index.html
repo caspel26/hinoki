@@ -501,8 +501,8 @@
           <h1 id="migrations">Migrations<a class="headerlink" href="#migrations" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 24, 2026 04:07:44 UTC">November 24, 2026</span></span>
-            <span>8 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:37:58 UTC">December 1, 2026</span></span>
+            <span>9 min read</span>
           </p>
           
         </header>
@@ -646,6 +646,25 @@ its database, so those imports must be safe in CI:</p>
 <div class="language-sh highlight"><pre><span></span><code><span class="nv">HINOKI_DATABASE_URL</span><span class="o">=</span>postgresql://ci@localhost/notes<span class="w"> </span>hinoki<span class="w"> </span>migrations<span class="w"> </span>plan<span class="w"> </span>--check
 </code></pre></div>
 <p><code>status</code> compares files with a live database instead.</p>
+<h2 id="adopt-an-existing-database">Adopt an existing database<a class="headerlink" href="#adopt-an-existing-database" title="Permanent link">&para;</a></h2>
+<p>A table the application did not create needs models, not a migration that
+creates it. Generate the models from the live schema, review them, then keep
+them in step with <code>check --live</code>:</p>
+<div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>db<span class="w"> </span>introspect<span class="w"> </span>--database<span class="w"> </span>postgresql://reader@db.internal/legacy<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--output<span class="w"> </span>legacy/models.py
+hinoki<span class="w"> </span>check<span class="w"> </span>--live<span class="w"> </span>--database<span class="w"> </span>postgresql://reader@db.internal/legacy
+</code></pre></div>
+<p><code>db introspect</code> only reads (<a href="../cli/#db"><code>hinoki db</code></a>): it never creates a table
+or the migration ledger. Check the generated file: database defaults and
+unmodelled columns are comments, and an <code>id</code> or timestamp the database fills in
+needs an app-side value (<code>pk(default_factory=uuid4)</code>, <code>field(default_factory=utc_now)</code>,
+<code>@db.timestamps()</code>; see <a href="../models/">models</a>). <code>check --live</code> fails when a model
+needs something the database does not have, and only lists the extra columns
+the database keeps for others.</p>
+<p><code>hinoki migrations plan</code> still plans <code>create table</code> for every model, adopted ones
+included, so keep adopted models in an app without migrations, or review and
+edit such a plan before applying it. A command that records the adopted state as
+a baseline migration is not available yet.</p>
 <h2 id="apps-and-dependencies">Apps and dependencies<a class="headerlink" href="#apps-and-dependencies" title="Permanent link">&para;</a></h2>
 <p>An app that references another app's models declares it in <code>requires</code>:</p>
 <div class="language-toml highlight"><pre><span></span><code><span class="c1"># hinoki.toml</span>
@@ -776,7 +795,7 @@ app keeps its ledger keys, so existing history is not replayed.</p>
           
             <ul><li><a href="#plan-a-migration">Plan a migration</a></li><li><a href="#review-before-applying">Review before applying</a></li><li><a href="#apply-and-inspect">Apply and inspect</a>
             <ul><li><a href="#which-database">Which database</a></li></ul>
-          </li><li><a href="#check-migration-drift">Check migration drift</a></li><li><a href="#apps-and-dependencies">Apps and dependencies</a>
+          </li><li><a href="#check-migration-drift">Check migration drift</a></li><li><a href="#adopt-an-existing-database">Adopt an existing database</a></li><li><a href="#apps-and-dependencies">Apps and dependencies</a>
             <ul><li><a href="#cross-app-migration-safety">Cross-app migration safety</a></li></ul>
           </li><li><a href="#backend-behaviour">Backend behaviour</a></li><li><a href="#migration-compatibility">Migration compatibility</a></li><li><a href="#bridge-tables-of-many-to-many-relations">Bridge tables of many-to-many relations</a></li><li><a href="#without-a-manifest">Without a manifest</a></li><li><a href="#see-also">See also</a></li></ul>
           
@@ -784,7 +803,7 @@ app keeps its ledger keys, so existing history is not replayed.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 24, 2026 04:07:44 UTC">November 24, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:37:58 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/migrations.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

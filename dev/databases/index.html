@@ -501,7 +501,7 @@
           <h1 id="configure-a-database">Configure a database<a class="headerlink" href="#configure-a-database" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 23, 2026 22:08:29 UTC">November 23, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:37:58 UTC">December 1, 2026</span></span>
             <span>8 min read</span>
           </p>
           
@@ -800,6 +800,11 @@ pool acquisition wait itself remains bounded by <code>wait</code>:</p>
 </code></pre></div>
 <p>This gives SQLite writes up to ten seconds to acquire the writer lock. The
 default <code>wait=5</code> keeps the existing five-second limit.</p>
+<h2 id="start-from-an-existing-database">Start from an existing database<a class="headerlink" href="#start-from-an-existing-database" title="Permanent link">&para;</a></h2>
+<p><code>hinoki db introspect</code> reads a PostgreSQL or SQLite database and prints models for
+its tables without changing it, and <code>hinoki check --live</code> reports models that
+no longer match it. See <a href="../cli/#db"><code>hinoki db</code></a> and
+<a href="../migrations/#adopt-an-existing-database">Adopt an existing database</a>.</p>
 <h2 id="use-the-database-from-a-script">Use the database from a script<a class="headerlink" href="#use-the-database-from-a-script" title="Permanent link">&para;</a></h2>
 <p>A script, a one-off task or a test fixture opens its own pool with
 <code>Database.connect</code> and makes it current with <code>use_database</code>, so model queries
@@ -889,13 +894,13 @@ per-backend behaviour.</p>
           
             <ul><li><a href="#set-up-a-database-in-four-steps">Set up a database in four steps</a></li><li><a href="#configure-the-application">Configure the application</a></li><li><a href="#connection-fields">Connection fields</a></li><li><a href="#one-url">One URL</a></li><li><a href="#backends">Backends</a>
             <ul><li><a href="#postgresql-tls">PostgreSQL TLS</a></li><li><a href="#sqlite-storage">SQLite storage</a></li></ul>
-          </li><li><a href="#use-the-database-from-a-script">Use the database from a script</a></li><li><a href="#replace-the-database-module">Replace the database module</a></li><li><a href="#migrations-use-the-applications-database">Migrations use the application's database</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#start-from-an-existing-database">Start from an existing database</a></li><li><a href="#use-the-database-from-a-script">Use the database from a script</a></li><li><a href="#replace-the-database-module">Replace the database module</a></li><li><a href="#migrations-use-the-applications-database">Migrations use the application's database</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 23, 2026 22:08:29 UTC">November 23, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:37:58 UTC">December 1, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/databases.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

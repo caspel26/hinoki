@@ -229,6 +229,13 @@ database = await Database.connect("sqlite://./app.sqlite3", wait=10)
 This gives SQLite writes up to ten seconds to acquire the writer lock. The
 default `wait=5` keeps the existing five-second limit.
 
+## Start from an existing database
+
+`hinoki db introspect` reads a PostgreSQL or SQLite database and prints models for
+its tables without changing it, and `hinoki check --live` reports models that
+no longer match it. See [`hinoki db`](https://hinoki.caspel.dev/dev/cli.md#db) and
+[Adopt an existing database](https://hinoki.caspel.dev/dev/migrations.md#adopt-an-existing-database).
+
 ## Use the database from a script
 
 A script, a one-off task or a test fixture opens its own pool with
