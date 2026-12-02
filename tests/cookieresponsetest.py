@@ -20,7 +20,7 @@ from hinoki.auth import BaseAuth, Credentials
 from hinoki.db import DatabaseModule
 from hinoki.http import HTML, MiddlewareRequest, Redirect, Request, Response
 from hinoki.runtime.kiso import KisoWorker
-from hinoki.settings import AppSettings, CookieFormat, WireSettings
+from hinoki.settings import AppSettings, CookieFormat, ResponseSettings
 from hinoki.testing import ASGIClient
 from tests.kisoservertest import fetch
 
@@ -218,10 +218,10 @@ def test_cookies_follow_header_order_when_the_format_changes() -> None:
     assert reply.headers_in(CookieFormat.STANDARD) is reply.headers
 
 
-def test_wire_settings_validate_the_format() -> None:
-    assert AppSettings().wire.cookie_format is CookieFormat.STANDARD
+def test_response_settings_validate_the_format() -> None:
+    assert AppSettings().response.cookie_format is CookieFormat.STANDARD
     with pytest.raises(ValueError, match="cookie_format"):
-        WireSettings(cookie_format="nope").validate()  # type: ignore[arg-type]
+        ResponseSettings(cookie_format="nope").validate()  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
@@ -379,7 +379,7 @@ def build_app(cookie_format: CookieFormat, db_url: str = "") -> Hinoki:
         return http.Redirect("/done", 303)
 
     return Hinoki(
-        settings=Settings(wire=WireSettings(cookie_format=cookie_format)),
+        settings=Settings(response=ResponseSettings(cookie_format=cookie_format)),
         include=[login, idp, done, logout, stream, either, who, who_post],
         modules=[DatabaseModule(db_url)] if db_url else [],
     )

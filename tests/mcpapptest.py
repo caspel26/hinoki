@@ -12,7 +12,7 @@ from hinoki.errors import Conflict
 from hinoki.http import Request, Response
 from hinoki.orm import Model, field
 from hinoki.rules import qualified
-from hinoki.settings import AppSettings, WireSettings
+from hinoki.settings import AppSettings, ResponseSettings
 from hinoki.testing import ASGIClient
 from tests.providers import TokenAuth
 
@@ -412,7 +412,7 @@ async def test_declared_errors_appear_in_the_tool_description() -> None:
 async def test_mcp_envelope_uses_configured_wire_json() -> None:
     app = Hinoki(
         settings=AppSettings(
-            wire=WireSettings(json_separators="spaced", ensure_ascii=True)
+            response=ResponseSettings(json_separators="spaced", ensure_ascii=True)
         )
     )
     app.include(read_note)
