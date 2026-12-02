@@ -261,4 +261,5 @@ PostgreSQL-dependent Python and Rust tests require `HINOKI_TEST_DATABASE_URL`; w
 
 - [Create a project](https://hinoki.caspel.dev/dev/new-project.md): what the generated tests and settings contain.
 - [Sync and async](https://hinoki.caspel.dev/dev/sync-async.md)
+- [Compare two servers](https://hinoki.caspel.dev/dev/parity.md): replay a request catalogue against a reference and a candidate from a test.
 - [Testing API reference](https://hinoki.caspel.dev/dev/reference/testing.md)

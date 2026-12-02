@@ -352,6 +352,10 @@
                 <li><a class="side__link" href="../import-openapi/"><span>Import an OpenAPI document</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -514,7 +518,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 14:14:27 UTC">December 2, 2026</span></span>
-            <span>14 min read</span>
+            <span>15 min read</span>
           </p>
           
         </header>
@@ -1087,6 +1091,62 @@ generated <code>main.py</code> passes <code>openapi_url</code> and <code>docs_ur
 </table>
 <p><code>settings.DatabaseSettings</code> is an optional field you declare in your own settings class, not a <code>settings.AppSettings</code> group. Its <code>url</code> defaults to <code>sqlite://./.hinoki/local.sqlite3</code>; <code>max_size</code> defaults to <code>10</code> connections per worker and must be at least <code>1</code>.</p>
 <p><code>settings.EmailSettings</code> is optional in the same way: an <code>email: settings.EmailSettings</code> field installs the <a href="../email/">email module</a>. Its <code>backend</code> (<code>smtp</code>, <code>console</code> or <code>memory</code>) is required and has no default; <code>password</code> is a <code>Secret</code> (<code>NOTES_EMAIL__PASSWORD</code> or <code>NOTES_EMAIL__PASSWORD_FILE</code>). Every field, its default and its range are in <a href="../email/#settings">send email</a>.</p>
+<p><code>settings.CacheSettings</code> is optional in the same way: a <code>cache: settings.CacheSettings</code> field (declared without a default) installs the <a href="../cache/#configure-the-cache-from-settings">cache module</a>, so no <code>modules=</code> entry is needed. With nothing set it is the in-process memory cache. Putting your own <code>CacheModule</code> in <code>modules=</code> next to the field is an error (two caches).</p>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Field</th>
+<th>Default</th>
+<th>Constraint or effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cache</code></td>
+<td><code>backend</code></td>
+<td><code>memory</code></td>
+<td><code>memory</code>, <code>database</code> or <code>redis</code>; <code>database</code> needs the application's <code>database</code> group</td>
+</tr>
+<tr>
+<td><code>cache</code></td>
+<td><code>max_value_bytes</code></td>
+<td>unset (1 MiB)</td>
+<td><code>1</code> or greater; the largest value on any backend</td>
+</tr>
+<tr>
+<td><code>cache.memory</code></td>
+<td><code>max_entries</code>, <code>max_bytes</code></td>
+<td>unset (10000 entries, 64 MiB)</td>
+<td><code>1</code> or greater; <code>memory</code> only</td>
+</tr>
+<tr>
+<td><code>cache.redis</code></td>
+<td><code>url</code></td>
+<td>required for <code>redis</code></td>
+<td><code>settings.Secret</code> (<code>NOTES_CACHE__REDIS__URL</code> or <code>NOTES_CACHE__REDIS__URL_FILE</code>); <code>redis://</code> or <code>rediss://</code></td>
+</tr>
+<tr>
+<td><code>cache.redis</code></td>
+<td><code>pool_size</code></td>
+<td>unset (8)</td>
+<td><code>1</code> or greater connections per worker; <code>redis</code> only</td>
+</tr>
+<tr>
+<td><code>cache.redis</code></td>
+<td><code>timeout</code></td>
+<td>unset (2.0 seconds)</td>
+<td>More than 0 and at most 3600; per command; <code>redis</code> only</td>
+</tr>
+<tr>
+<td><code>cache.redis</code></td>
+<td><code>tls</code></td>
+<td>unset</td>
+<td><code>true</code> or <code>false</code>; unset follows the URL scheme; <code>redis</code> only</td>
+</tr>
+</tbody>
+</table>
+<p>A field of a backend that is not selected is an error that names the fields and never the values; the per-backend fields are unset by default so that setting one is detectable.</p>
 <h2 id="where-values-come-from">Where values come from<a class="headerlink" href="#where-values-come-from" title="Permanent link">&para;</a></h2>
 <p><code>load</code> is the only place configuration is read; <code>Hinoki(settings=ProjectSettings)</code>
 calls it for you. Highest first:</p>

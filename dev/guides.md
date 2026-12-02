@@ -38,6 +38,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Parsers and renderers](https://hinoki.caspel.dev/dev/codecs.md): other body formats in and out.
 - [OpenAPI document](https://hinoki.caspel.dev/dev/openapi.md): the OpenAPI 3.2 document (3.1 on request) generated from routes, signatures and `Schema` declarations.
 - [Import an OpenAPI document](https://hinoki.caspel.dev/dev/import-openapi.md): `hinoki import openapi` turns a JSON document into schemas, errors, access stubs and routes whose handlers raise `NotImplementedError`.
+- [Compare two servers](https://hinoki.caspel.dev/dev/parity.md): `hinoki parity` sends one request catalogue to a reference and a candidate server and compares status, headers and JSON by structure, type and key order, with strict known divergences.
 
 ## Security and checks
 

@@ -352,6 +352,10 @@
                 <li><a class="side__link" href="../import-openapi/"><span>Import an OpenAPI document</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -513,7 +517,7 @@
           <h1 id="requests-and-responses">Requests and responses<a class="headerlink" href="#requests-and-responses" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 22:06:17 UTC">December 1, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 00:17:02 UTC">December 2, 2026</span></span>
             <span>18 min read</span>
           </p>
           
@@ -793,6 +797,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">login</span><span class="p">(</span><span class="n">data</span><span class="p">:</span> <span class="n">LoginIn</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SessionOut</span><span class="p">:</span> <span class="o">...</span>
 </code></pre></div>
 <p><code>check</code> is <code>def</code> or <code>async def</code> and returns to allow the request. It runs after the route is matched and the caller authenticated, and before the body is read, parsed or handled, so a refused request costs neither a body read nor a password hash. A sync <code>check</code> runs on the bounded executor, so it must use a sync client with finite timeouts (cancelling the waiter does not stop its thread); an async one runs on the event loop.</p>
+<p>A <code>RateLimit</code> subclass may override <code>acheck(context)</code> to run an asynchronous policy; an overridden <code>check(context)</code> remains supported for synchronous policies.</p>
 <p><code>RateLimitContext</code> holds only <code>method</code>, <code>route</code> (the path template), <code>client</code> (the trusted client address, <code>None</code> when unknown; a forwarded address counts only from a configured trusted proxy), <code>caller</code> (the authenticated <code>Caller</code>, <code>None</code> on a public route) and <code>resource(kind)</code>, which returns the worker-owned resource that a <a href="../modules/">module</a> provided, such as a Redis client or the <code>Database</code>. It carries no headers, credentials, body or query values.</p>
 <p>The refusal is <code>errors.TooManyRequests(retry_after)</code>: status 429, code <code>rate_limited</code>, and <code>Retry-After</code> set to <code>retry_after</code>, a whole number of seconds from 1 to 86,400 (anything else is refused when the error is created). The route documents it in OpenAPI by itself, with <code>Retry-After</code> as a required integer header. Only that error answers 429. Any other exception from the policy or its store, including a <code>TooManyRequests</code> that was built without its constructor, is answered <code>503 rate_limit_unavailable</code>: the request is refused rather than allowed unchecked, the answer and the log name the route and never the exception, and the application's error handlers and debug output never see it. Cancellation is not caught.</p>
 <p>Limiting failed credentials of a <code>BearerAuth</code> provider belongs in that provider, because authentication runs first.</p>
@@ -848,7 +853,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 22:06:17 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 00:17:02 UTC">December 2, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/endpoints.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

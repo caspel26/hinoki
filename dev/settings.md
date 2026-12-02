@@ -134,6 +134,20 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 
 `settings.EmailSettings` is optional in the same way: an `email: settings.EmailSettings` field installs the [email module](https://hinoki.caspel.dev/dev/email.md). Its `backend` (`smtp`, `console` or `memory`) is required and has no default; `password` is a `Secret` (`NOTES_EMAIL__PASSWORD` or `NOTES_EMAIL__PASSWORD_FILE`). Every field, its default and its range are in [send email](https://hinoki.caspel.dev/dev/email.md#settings).
 
+`settings.CacheSettings` is optional in the same way: a `cache: settings.CacheSettings` field (declared without a default) installs the [cache module](https://hinoki.caspel.dev/dev/cache.md#configure-the-cache-from-settings), so no `modules=` entry is needed. With nothing set it is the in-process memory cache. Putting your own `CacheModule` in `modules=` next to the field is an error (two caches).
+
+| Group | Field | Default | Constraint or effect |
+| --- | --- | --- | --- |
+| `cache` | `backend` | `memory` | `memory`, `database` or `redis`; `database` needs the application's `database` group |
+| `cache` | `max_value_bytes` | unset (1 MiB) | `1` or greater; the largest value on any backend |
+| `cache.memory` | `max_entries`, `max_bytes` | unset (10000 entries, 64 MiB) | `1` or greater; `memory` only |
+| `cache.redis` | `url` | required for `redis` | `settings.Secret` (`NOTES_CACHE__REDIS__URL` or `NOTES_CACHE__REDIS__URL_FILE`); `redis://` or `rediss://` |
+| `cache.redis` | `pool_size` | unset (8) | `1` or greater connections per worker; `redis` only |
+| `cache.redis` | `timeout` | unset (2.0 seconds) | More than 0 and at most 3600; per command; `redis` only |
+| `cache.redis` | `tls` | unset | `true` or `false`; unset follows the URL scheme; `redis` only |
+
+A field of a backend that is not selected is an error that names the fields and never the values; the per-backend fields are unset by default so that setting one is detectable.
+
 ## Where values come from
 
 `load` is the only place configuration is read; `Hinoki(settings=ProjectSettings)`

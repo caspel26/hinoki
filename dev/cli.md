@@ -33,6 +33,7 @@ uv run hinoki migrations apply
 | | `hinoki db introspect` | Print models for the tables of an existing database; read-only. | [below](https://hinoki.caspel.dev/dev/cli.md#db) |
 | | `hinoki admin create-superuser\|set-password` | Manage admin users from the terminal. | [below](https://hinoki.caspel.dev/dev/cli.md#admin) |
 | Integrate | `hinoki import openapi SPEC` | Generate a route package from an OpenAPI JSON document; handlers raise `NotImplementedError`. | [Import an OpenAPI document](https://hinoki.caspel.dev/dev/import-openapi.md) |
+| | `hinoki parity run\|init` | Send one request catalogue to two servers and compare status, headers and body; write a starter catalogue from OpenAPI. | [Compare two servers](https://hinoki.caspel.dev/dev/parity.md) |
 | | `hinoki mcp` | Serve project context to an AI agent over MCP. | [below](https://hinoki.caspel.dev/dev/cli.md#mcp) |
 | | `hinoki skills list\|install` | Write the optional agent skills. | [below](https://hinoki.caspel.dev/dev/cli.md#skills) |
 | | `hinoki manage [COMMAND]` | Run a command your application defines. | [below](https://hinoki.caspel.dev/dev/cli.md#manage) |

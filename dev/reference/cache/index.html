@@ -1263,6 +1263,32 @@ field is refused: the cache would only ever hold its mask.</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="hinoki.cache.CacheModule.from_settings" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">from_settings</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.cache.CacheModule.from_settings" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">from_settings</span><span class="p">(</span><span class="n">settings</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CacheModule</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The module for <code>settings.cache</code> (a <code>CacheSettings</code>), so
+<code>Hinoki(settings=...)</code> installs it and <code>CacheModule</code> in <code>modules=</code>
+works. Nothing connects until a worker starts.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="hinoki.cache.CacheModule.lifespan" class="doc doc-heading">
             <span class="doc doc-object-name doc-function-name">lifespan</span>
 
@@ -1720,7 +1746,7 @@ field is refused: the cache would only ever hold its mask.</p>
             <ul><li><a href="#hinoki.cache.Cache">Cache</a>
             <ul><li><a href="#hinoki.cache.Cache.namespace">namespace</a></li><li><a href="#hinoki.cache.Cache.aget_bytes">aget_bytes</a></li><li><a href="#hinoki.cache.Cache.get_bytes">get_bytes</a></li><li><a href="#hinoki.cache.Cache.aset_bytes">aset_bytes</a></li><li><a href="#hinoki.cache.Cache.set_bytes">set_bytes</a></li><li><a href="#hinoki.cache.Cache.adelete">adelete</a></li><li><a href="#hinoki.cache.Cache.delete">delete</a></li><li><a href="#hinoki.cache.Cache.apop_bytes">apop_bytes</a></li><li><a href="#hinoki.cache.Cache.pop_bytes">pop_bytes</a></li><li><a href="#hinoki.cache.Cache.attl">attl</a></li><li><a href="#hinoki.cache.Cache.ttl">ttl</a></li><li><a href="#hinoki.cache.Cache.aping">aping</a></li><li><a href="#hinoki.cache.Cache.ping">ping</a></li><li><a href="#hinoki.cache.Cache.apop">apop</a></li><li><a href="#hinoki.cache.Cache.pop">pop</a></li><li><a href="#hinoki.cache.Cache.aset_hash">aset_hash</a></li><li><a href="#hinoki.cache.Cache.set_hash">set_hash</a></li><li><a href="#hinoki.cache.Cache.aget_hash">aget_hash</a></li><li><a href="#hinoki.cache.Cache.get_hash">get_hash</a></li><li><a href="#hinoki.cache.Cache.apop_hash">apop_hash</a></li><li><a href="#hinoki.cache.Cache.pop_hash">pop_hash</a></li><li><a href="#hinoki.cache.Cache.aget">aget</a></li><li><a href="#hinoki.cache.Cache.get">get</a></li><li><a href="#hinoki.cache.Cache.aset">aset</a></li><li><a href="#hinoki.cache.Cache.set">set</a></li><li><a href="#hinoki.cache.Cache.aexists">aexists</a></li><li><a href="#hinoki.cache.Cache.exists">exists</a></li><li><a href="#hinoki.cache.Cache.aexpire">aexpire</a></li><li><a href="#hinoki.cache.Cache.expire">expire</a></li><li><a href="#hinoki.cache.Cache.aset_bytes_when">aset_bytes_when</a></li><li><a href="#hinoki.cache.Cache.set_bytes_when">set_bytes_when</a></li><li><a href="#hinoki.cache.Cache.aupdate_hash">aupdate_hash</a></li><li><a href="#hinoki.cache.Cache.update_hash">update_hash</a></li><li><a href="#hinoki.cache.Cache.ascan">ascan</a></li><li><a href="#hinoki.cache.Cache.scan">scan</a></li><li><a href="#hinoki.cache.Cache.get_or_set">get_or_set</a></li><li><a href="#hinoki.cache.Cache.get_schema">get_schema</a></li><li><a href="#hinoki.cache.Cache.set_schema">set_schema</a></li></ul>
           </li><li><a href="#hinoki.cache.CacheModule">CacheModule</a>
-            <ul><li><a href="#hinoki.cache.CacheModule.name">name</a></li><li><a href="#hinoki.cache.CacheModule.cache">cache</a></li><li><a href="#hinoki.cache.CacheModule.lifespan">lifespan</a></li></ul>
+            <ul><li><a href="#hinoki.cache.CacheModule.name">name</a></li><li><a href="#hinoki.cache.CacheModule.cache">cache</a></li><li><a href="#hinoki.cache.CacheModule.from_settings">from_settings</a></li><li><a href="#hinoki.cache.CacheModule.lifespan">lifespan</a></li></ul>
           </li><li><a href="#hinoki.cache.MemoryCache">MemoryCache</a></li><li><a href="#hinoki.cache.DatabaseCache">DatabaseCache</a></li><li><a href="#hinoki.cache.CacheError">CacheError</a></li><li><a href="#hinoki.cache.CacheUnavailable">CacheUnavailable</a></li><li><a href="#hinoki.cache.InvalidCacheKey">InvalidCacheKey</a></li><li><a href="#hinoki.cache.CacheValueTooLarge">CacheValueTooLarge</a></li><li><a href="#hinoki.cache.CacheDecodeError">CacheDecodeError</a></li><li><a href="#hinoki.cache.migrations_path">migrations_path</a></li></ul>
           
         </nav>

@@ -1,0 +1,947 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compare two servers · Hinoki</title>
+  <meta name="description" content="High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.">
+  <meta name="theme-color" content="#0d0d10" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f1ec" media="(prefers-color-scheme: light)">
+  <link rel="icon" href="../static/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../static/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Hinoki">
+  <meta property="og:title" content="Compare two servers · Hinoki">
+  <meta property="og:description" content="High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.">
+  <meta property="og:image" content="https://hinoki.caspel.dev/devstatic/og.png">
+  <meta property="og:image:alt" content="Hinoki: High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://hinoki.caspel.dev/devstatic/og.png">
+  <link rel="canonical" href="https://hinoki.caspel.dev/dev/parity/">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("hn-theme"); } catch (e) {}
+      if (t !== "light" && t !== "dark") {
+        t = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      }
+      document.documentElement.dataset.theme = t;
+      document.documentElement.classList.add("js");
+      addEventListener("pagereveal", function (e) {
+        try {
+          if (e.viewTransition && sessionStorage.getItem("hn-section")) e.viewTransition.types.add("section");
+          sessionStorage.removeItem("hn-section");
+        } catch (err) {}
+      });
+    })();
+  </script>
+  <link rel="preload" href="../static/fonts/plex-sans-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../static/fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../static/fonts/ibm-plex-mono-latin-500.woff2" as="font" type="font/woff2" crossorigin>
+  
+  <link rel="stylesheet" href="../static/css/tokens.css">
+  <link rel="stylesheet" href="../static/css/base.css">
+  <link rel="stylesheet" href="../static/css/prose.css">
+  <link rel="stylesheet" href="../static/css/icons.css">
+  <link rel="stylesheet" href="../static/css/sections.css">
+  <link rel="stylesheet" href="../static/css/benchmarks.css">
+  <link rel="stylesheet" href="../static/css/changelog.css">
+  
+</head>
+
+
+<body class="is-doc" data-base=".." data-section="guides">
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="meter" aria-hidden="true"><i></i></div>
+
+  <header class="top">
+    <div class="top__inner">
+      <button class="icon-btn top__menu" type="button" aria-label="Open navigation" aria-controls="side" aria-expanded="false" data-menu>
+        <svg class="menu-icon-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <svg class="menu-icon-close" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
+      <a class="brand" href=".." aria-label="Hinoki home">
+        <svg class="brand__mark" viewBox="0 0 276 394" aria-hidden="true"><use href="../static/hinoki-logo.svg#mark"/></svg>
+        <svg class="brand__word" viewBox="0 0 655 184" role="img" aria-label="hinoki"><use href="../static/hinoki-logo.svg#wordmark"/></svg>
+      </a>
+      <span class="status-chip" data-project-stage>pre-alpha</span>
+      <div class="docs-version" data-docs-version hidden>
+        <button class="status-chip docs-version__trigger" type="button" data-docs-version-trigger aria-controls="docs-version-menu" aria-expanded="false" aria-label="Choose documentation version">
+          <span data-docs-version-current>dev</span>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <nav class="docs-version__menu" id="docs-version-menu" data-docs-version-menu aria-label="Documentation versions" hidden></nav>
+      </div>
+      <nav class="top__nav" aria-label="Sections">
+        
+          
+        
+          
+            <a class="top__link" href="../getting-started/"><span class="i i--rocket" aria-hidden="true"></span>Get started</a>
+          
+        
+          
+            <a class="top__link" href="../tutorial/"><span class="i i--graduation-cap" aria-hidden="true"></span>Tutorial</a>
+          
+        
+          
+            <a class="top__link is-active" href="../guides/" aria-current="true"><span class="i i--book-open" aria-hidden="true"></span>Guides</a>
+          
+        
+          
+            <a class="top__link" href="../concepts/"><span class="i i--lightbulb" aria-hidden="true"></span>Concepts</a>
+          
+        
+          
+            <a class="top__link" href="../reference/"><span class="i i--braces" aria-hidden="true"></span>Reference</a>
+          
+        
+          
+            <a class="top__link" href="../status/"><span class="i i--folder-git-2" aria-hidden="true"></span>Project</a>
+          
+        
+      </nav>
+      <div class="top__actions">
+        <button class="search-btn" type="button" data-search aria-label="Search the documentation">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span>Search</span><kbd>/</kbd>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch colour theme">
+          <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        </button>
+        <a class="icon-btn top__repo" href="https://github.com/caspel26/hinoki" aria-label="Source on GitHub">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  
+
+  
+  
+  
+  
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+  
+  
+
+  <div class="shell">
+    <aside class="side" id="side" aria-label="Section navigation">
+      <div class="mobile-sheet__header">
+        <span class="mobile-sheet__handle" aria-hidden="true"></span>
+        <span class="mobile-sheet__title mobile-sheet__brand"><svg class="brand__mark" viewBox="0 0 276 394" aria-hidden="true"><use href="../static/hinoki-logo.svg#mark"/></svg><svg class="brand__word" viewBox="0 0 655 184" role="img" aria-label="Hinoki navigation"><use href="../static/hinoki-logo.svg#wordmark"/></svg></span>
+        <button class="icon-btn mobile-sheet__close" type="button" aria-label="Close navigation" data-menu-close>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="side__scroll">
+        <nav class="side__sections" aria-label="Documentation sections">
+          <p class="side__label">Sections</p>
+          <ul class="side__list">
+            
+              
+            
+              
+                <li><a class="side__link" href="../getting-started/"><span class="i i--rocket" aria-hidden="true"></span><span>Get started</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../tutorial/"><span class="i i--graduation-cap" aria-hidden="true"></span><span>Tutorial</span></a></li>
+              
+            
+              
+                <li><a class="side__link is-active" href="../guides/"><span class="i i--book-open" aria-hidden="true"></span><span>Guides</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../concepts/"><span class="i i--lightbulb" aria-hidden="true"></span><span>Concepts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../reference/"><span class="i i--braces" aria-hidden="true"></span><span>Reference</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../status/"><span class="i i--folder-git-2" aria-hidden="true"></span><span>Project</span></a></li>
+              
+            
+            <li class="side__repo"><a class="side__link" href="https://github.com/caspel26/hinoki"><svg class="side__gh" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg><span>GitHub</span></a></li>
+          </ul>
+        </nav>
+        
+          <p class="side__sec"><span class="i i--book-open" aria-hidden="true"></span>Guides</p>
+          <p class="side__label">In this section</p>
+          
+          
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../guides/"><span>Overview</span></a></li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--database" aria-hidden="true"></span>Data</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../databases/"><span>Configure a database</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../models/"><span>Define models</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../model-options/"><span>Model options</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../relations/"><span>Relations</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../queries/"><span>Query and write rows</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../model-hooks/"><span>Lifecycle hooks</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../events/"><span>Events</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../migrations/"><span>Migrations</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schemas/"><span>Schemas</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schema-types/"><span>Scalar field types</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schema-collections/"><span>Collections and unions</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schema-validation/"><span>Validate input</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../model-schemas/"><span>Schemas from models</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../utilities/"><span>Time and utilities</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--route" aria-hidden="true"></span>Endpoints</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../function-endpoints/"><span>Function-based APIs</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../class-endpoints/"><span>Class-based APIs</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../routes/"><span>Register routes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../endpoints/"><span>Requests and responses</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../storage/"><span>Store uploaded files</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../crud/"><span>Generate CRUD routes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../errors/"><span>Errors</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../streaming/"><span>Stream a response</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../websockets/"><span>WebSockets</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../compression/"><span>Compress responses</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../metrics/"><span>Export Prometheus metrics</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../email/"><span>Send email</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../email-templates/"><span>Email templates</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../middleware/"><span>Middleware</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../pagination/"><span>Pagination</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../codecs/"><span>Parsers and renderers</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../openapi/"><span>OpenAPI document</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../import-openapi/"><span>Import an OpenAPI document</span></a></li>
+              
+            
+              
+                <li><a class="side__link is-active" href="./" aria-current="page"><span>Compare two servers</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--shield-check" aria-hidden="true"></span>Security and checks</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../authentication/"><span>Authentication and access</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../sessions/"><span>Application sessions</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cookies/"><span>Cookies, redirects and HTML pages</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../web-security/"><span>Hosts, CORS and HTTPS</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../rules/"><span>Rules</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--server" aria-hidden="true"></span>Runtime</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../modules/"><span>Application modules</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cache/"><span>Cache values</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../http-clients/"><span>HTTP clients</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../transactions/"><span>Transactions</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../settings/"><span>Settings</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../serving/"><span>Serve an application</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../kiso/"><span>Kiso server</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../testing/"><span>Test an application</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cli/"><span>Command line</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../new-project/"><span>Create a project</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../inspect/"><span>Inspect an application</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../shell/"><span>Interactive shell</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../typing/"><span>Typing</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--plug" aria-hidden="true"></span>Integrations</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../admin/"><span>Add an admin</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../admin-customize/"><span>Customize the admin</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../app-mcp/"><span>Expose actions over MCP</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../dev-mcp/"><span>Development MCP</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ai-workflow/"><span>Build with a coding agent</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--gauge" aria-hidden="true"></span>Operating</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../best-practices/"><span>Best practices</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../sync-async/"><span>Sync and async code</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../benchmarks/"><span>Benchmarks</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../changelog/"><span>Changelog</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../rust-crud-orientation/"><span>Native CRUD orientation run</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+            </ul>
+          
+        
+      </div>
+    </aside>
+
+    <main class="main" id="main">
+      <article class="prose">
+        <header class="page-head">
+          <p class="kicker" data-search-exclude><span class="i-tile"><span class="i i--route i--m" aria-hidden="true"></span></span><span>Guides<span class="kicker__sep" aria-hidden="true">/</span>Endpoints</span></p>
+          <h1 id="compare-two-servers-with-hinoki-parity">Compare two servers with <code>hinoki parity</code><a class="headerlink" href="#compare-two-servers-with-hinoki-parity" title="Permanent link">&para;</a></h1>
+          
+          <p class="page-meta" data-search-exclude>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 14:14:30 UTC">December 2, 2026</span></span>
+            <span>11 min read</span>
+          </p>
+          
+        </header>
+        
+<p><code>hinoki parity</code> sends one catalogue of requests to a reference server and a candidate server and compares the answers: status, headers and body, with JSON compared by structure, type and key order. It is for porting an API to Hinoki, or for checking that a refactor did not change what clients see. The network I/O is the native <a href="../http-clients/">HTTP client</a>; the command is plain developer tooling and sits on no request path.</p>
+<div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>parity<span class="w"> </span>run<span class="w"> </span>parity.toml<span class="w"> </span>--ref<span class="w"> </span>http://127.0.0.1:8000<span class="w"> </span>--cand<span class="w"> </span>http://127.0.0.1:8100<span class="w"> </span><span class="se">\</span>
+<span class="w">       </span>--report<span class="w"> </span>parity.json<span class="w"> </span>--matrix<span class="w"> </span>parity.md
+hinoki<span class="w"> </span>parity<span class="w"> </span>init<span class="w"> </span>--from-openapi<span class="w"> </span>spec.json<span class="w"> </span>--output<span class="w"> </span>parity.toml
+</code></pre></div>
+<p>Only <code>GET</code> cases run by default. Every request is sent once to each side (reference first, then candidate), with <code>follow_redirects=False</code> and no retry, so a divergence is never retried away and a redirect response is itself compared.</p>
+<h2 id="the-catalogue">The catalogue<a class="headerlink" href="#the-catalogue" title="Permanent link">&para;</a></h2>
+<p>A catalogue is a TOML file (or JSON with the same structure; YAML is refused). It is data: nothing in it is executed, and unknown keys are errors.</p>
+<div class="language-toml highlight"><pre><span></span><code><span class="n">version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span>
+
+<span class="k">[defaults]</span>
+<span class="n">headers</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">host</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"tenant.example.test"</span><span class="w"> </span><span class="p">}</span>
+<span class="n">timeout</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">15</span><span class="w">                                  </span><span class="c1"># seconds, 1-120</span>
+
+<span class="k">[headers]</span>
+<span class="n">ignore</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"date"</span><span class="p">,</span><span class="w"> </span><span class="s2">"server"</span><span class="p">,</span><span class="w"> </span><span class="s2">"x-request-id"</span><span class="p">,</span><span class="w"> </span><span class="s2">"content-length"</span><span class="p">,</span><span class="w"> </span><span class="s2">"connection"</span><span class="p">,</span><span class="w"> </span><span class="s2">"keep-alive"</span><span class="p">,</span><span class="w"> </span><span class="s2">"transfer-encoding"</span><span class="p">]</span>
+<span class="c1"># compare = ["content-type", "location", "allow"]    # allowlist mode instead of ignore</span>
+<span class="n">properties</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s2">"x-request-id"</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"present"</span><span class="w"> </span><span class="p">}</span><span class="w">          </span><span class="c1"># checked on each side, never compared</span>
+
+<span class="k">[[case]]</span>
+<span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"me-nominal"</span>
+<span class="n">source</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"users module, GET /me"</span><span class="w">             </span><span class="c1"># free text</span>
+<span class="n">method</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"GET"</span>
+<span class="n">path</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"/api/v2/user/me"</span>
+<span class="n">query</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">fields</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"id,plan"</span><span class="w"> </span><span class="p">}</span>
+<span class="n">headers</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">authorization</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">env</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"PARITY_TOKEN"</span><span class="p">,</span><span class="w"> </span><span class="n">prefix</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"Bearer "</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">}</span>
+<span class="n">unordered</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"$.items"</span><span class="p">]</span><span class="w">                      </span><span class="c1"># compare this array as a multiset</span>
+<span class="n">body_properties</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s2">"$.id"</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"uuid7"</span><span class="p">,</span><span class="w"> </span><span class="s2">"$.created_at"</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"rfc3339"</span><span class="w"> </span><span class="p">}</span>
+
+<span class="k">[[case]]</span>
+<span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"access-create"</span>
+<span class="n">method</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"POST"</span>
+<span class="n">path</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"/api/v2/accesses"</span>
+<span class="n">json</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">browser</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"firefox"</span><span class="w"> </span><span class="p">}</span>
+<span class="n">db</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">query</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"select browser from accesses where user_id = $1 order by browser"</span><span class="p">,</span><span class="w"> </span><span class="n">params</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"019f"</span><span class="p">]</span><span class="w"> </span><span class="p">}</span>
+
+<span class="k">[[divergence]]</span>
+<span class="n">case</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"access-create"</span>
+<span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"GAP-405"</span>
+<span class="n">reason</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"the reference answers an HTML page"</span>
+<span class="n">aspects</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"status"</span><span class="p">,</span><span class="w"> </span><span class="s2">"header:content-type"</span><span class="p">,</span><span class="w"> </span><span class="s2">"body"</span><span class="p">]</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Case key</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>Unique, <code>A-Za-z0-9_.:-</code>, at most 128 characters.</td>
+</tr>
+<tr>
+<td><code>method</code></td>
+<td><code>GET</code>, <code>HEAD</code>, <code>OPTIONS</code>, <code>QUERY</code>, <code>POST</code>, <code>PUT</code>, <code>PATCH</code> or <code>DELETE</code>.</td>
+</tr>
+<tr>
+<td><code>path</code></td>
+<td>Starts with <code>/</code>; no space, <code>?</code>, <code>#</code> or control character. Parameters go in <code>query</code>.</td>
+</tr>
+<tr>
+<td><code>query</code>, <code>headers</code></td>
+<td>Tables of strings, numbers, booleans or <code>{ env = "NAME", prefix = "..." }</code>.</td>
+</tr>
+<tr>
+<td><code>json</code> / <code>body</code></td>
+<td>A JSON body (sent compactly, <code>content-type: application/json</code>) or a text body; not both. At most 1 MiB.</td>
+</tr>
+<tr>
+<td><code>timeout</code></td>
+<td>Seconds for this case, 1-120 (default from <code>[defaults]</code>, then 15).</td>
+</tr>
+<tr>
+<td><code>skip</code></td>
+<td>A reason; the case is reported <code>skipped</code> and not sent. <code>init</code> writes it for a value it cannot fill.</td>
+</tr>
+<tr>
+<td><code>any_key_order</code>, <code>raw</code></td>
+<td>Ignore object key order; compare the body as bytes.</td>
+</tr>
+<tr>
+<td><code>unordered</code>, <code>body_properties</code></td>
+<td>JSON paths (<code>$.a.b[0]</code>, <code>$.items[*].id</code>).</td>
+</tr>
+<tr>
+<td><code>db</code></td>
+<td>A database check (below).</td>
+</tr>
+</tbody>
+</table>
+<p>A header named <code>host</code> is sent as the <code>Host</code> header while the connection still goes to the server's URL (<code>RequestOptions.host</code> of the HTTP client); it must be a valid <code>host[:port]</code>.</p>
+<h3 id="secrets">Secrets<a class="headerlink" href="#secrets" title="Permanent link">&para;</a></h3>
+<p>A secret is never written in a catalogue. A header named <code>authorization</code>, <code>proxy-authorization</code>, <code>cookie</code>, <code>x-api-key</code>, <code>x-auth-token</code> or <code>api-key</code>, or a query key such as <code>token</code>, <code>access_token</code> or <code>password</code>, must be an <code>{ env = "NAME" }</code> reference; a literal value is a catalogue error. <code>{ env = ... }</code> also works inside <code>json</code> and in <code>db.params</code>. A missing or empty variable stops the run (exit 2) before anything is sent.</p>
+<h2 id="what-is-compared">What is compared<a class="headerlink" href="#what-is-compared" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Aspect</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>status</code></td>
+<td>Exact. A <code>3xx</code> is compared as it is (status and <code>location</code>).</td>
+</tr>
+<tr>
+<td><code>header:NAME</code></td>
+<td>Names case-insensitive, values exact. Each name is compared as a sorted multiset of its values, so two <code>set-cookie</code> headers survive. Default ignore list above, or allowlist mode with <code>compare</code>. The <code>Expires</code> date of a <code>set-cookie</code> is clock noise and is compared as a marker.</td>
+</tr>
+<tr>
+<td><code>header-property:NAME</code></td>
+<td>The properties in <code>[headers].properties</code> hold on each side (<code>present</code>, <code>absent</code>, <code>uuid</code>, <code>uuid7</code>, <code>rfc3339</code>, <code>int</code>, <code>nonempty</code>).</td>
+</tr>
+<tr>
+<td><code>body</code></td>
+<td>When both content types are JSON (<code>application/json</code>, <code>*/*+json</code>) and <code>raw</code> is off: strict structural walk where <code>true</code>, <code>1</code> and <code>1.0</code> differ and big integers are exact. Otherwise the bytes (shown as text when they are UTF-8).</td>
+</tr>
+<tr>
+<td><code>body-key-order</code></td>
+<td>Same keys, different order (unless <code>any_key_order</code>).</td>
+</tr>
+<tr>
+<td><code>body-property</code></td>
+<td>A <code>body_properties</code> path fails its property on a side. For <code>int</code>, a string may have surrounding whitespace and one leading minus sign, followed by ASCII digits.</td>
+</tr>
+<tr>
+<td><code>body-decode</code></td>
+<td>A body declared as JSON is not valid JSON (<code>NaN</code>, <code>Infinity</code> and out-of-range numbers are refused) and the bytes differ.</td>
+</tr>
+<tr>
+<td><code>body-duplicate-keys</code></td>
+<td>The sets of repeated key paths differ, for example <code>$.a</code> and <code>$.b</code>. The decoder keeps the last value for each key.</td>
+</tr>
+<tr>
+<td><code>db</code>, <code>outbound</code></td>
+<td>Database rows and recorded outbound calls (below).</td>
+</tr>
+</tbody>
+</table>
+<p>An <code>unordered</code> path compares an array as a multiset of canonical JSON; if it is not an array on one side, that is a difference at the path. The response is capped at 8 MiB: a larger one is an <code>error</code>, never truncated.</p>
+<p>Property checks run on both original bodies. Inside unordered arrays, the multiset compares items after omitting locations selected by property rules. For example, this compares items in any order by their other fields and checks every <code>id</code> against the UUID property.</p>
+<div class="language-toml highlight"><pre><span></span><code><span class="n">unordered</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"$.items"</span><span class="p">]</span>
+<span class="n">body_properties</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s2">"$.items[*].id"</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"uuid"</span><span class="w"> </span><span class="p">}</span>
+</code></pre></div>
+<h2 id="known-divergences">Known divergences<a class="headerlink" href="#known-divergences" title="Permanent link">&para;</a></h2>
+<p>A <code>[[divergence]]</code> names one case and the aspects allowed to differ (<code>header</code> covers every <code>header:*</code>, <code>body</code> every <code>body-*</code>). Outcomes per case:</p>
+<table>
+<thead>
+<tr>
+<th>Outcome</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>equal</code></td>
+<td>Nothing differs.</td>
+</tr>
+<tr>
+<td><code>diverged</code></td>
+<td>A difference, or one outside the listed aspects.</td>
+</tr>
+<tr>
+<td><code>expected</code></td>
+<td>Listed, and it differs only within its aspects.</td>
+</tr>
+<tr>
+<td><code>fixed</code></td>
+<td>Listed but now equal: reported and failing, like a strict <code>xfail</code>, so a fixed divergence cannot stay listed.</td>
+</tr>
+<tr>
+<td><code>skipped</code></td>
+<td><code>skip</code>, a method that needs <code>--allow-mutations</code>, or a <code>db</code> case without DSNs.</td>
+</tr>
+<tr>
+<td><code>error</code></td>
+<td>A transport error, a timeout on one side, the deadline or an interruption; the other side's answer is kept.</td>
+</tr>
+</tbody>
+</table>
+<p>An unknown case in a divergence, two entries for one case, a duplicate case id or an unknown aspect is a catalogue error.</p>
+<h2 id="safety">Safety<a class="headerlink" href="#safety" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Methods.</strong> Without <code>--allow-mutations</code> a catalogue with any non-<code>GET</code> case is refused (exit 2) before a request is sent; <code>--skip-mutations</code> instead leaves those cases <code>skipped (needs --allow-mutations)</code>. With <code>--allow-mutations</code> they run serially. The catalogue rejects <code>X-HTTP-Method-Override</code>, <code>X-HTTP-Method</code> and <code>X-Method-Override</code> in default and case request headers, regardless of case. To compare a deletion, declare <code>method = "DELETE"</code> and pass <code>--allow-mutations</code>. Reseeding between write cases is the caller's job.</li>
+<li><strong>Bounds.</strong> Per-request timeout 1-120 s, whole-run <code>--deadline</code> (default 1800 s; unfinished cases become <code>error</code>), <code>--concurrency</code> 1-16 (above 1 only for GET-only catalogues without <code>db</code> or recorders), at most 10 000 cases, a catalogue file of at most 4 MiB.</li>
+<li><strong>URLs.</strong> <code>--ref</code> and <code>--cand</code> are <code>http</code> or <code>https</code>, carry no userinfo, query or fragment and must differ.</li>
+<li><strong>Redaction.</strong> Every output (JSON report, matrix, standard output and error, exception texts, <code>repr</code>) goes through one redactor. Values from <code>env</code> references become <code>[env:NAME]</code>, and sensitive headers become <code>[REDACTED]</code> (add more with <code>--redact-header NAME</code>). A <code>Set-Cookie</code> pair appears as <code>name=[redacted sha256:abcd1234]</code>. If the pair lacks <code>=</code>, the report shows only the redaction marker. Query keys such as <code>token</code> and <code>password</code> are masked as <code>[redacted]</code> (more with <code>--redact-query NAME</code>). DSNs become <code>[dsn]</code>, and echoed DSN passwords become <code>[password]</code> in decoded and percent-encoded form, including lowercase percent escapes. Values in a difference are cut at 300 characters.</li>
+</ul>
+<h2 id="database-rows">Database rows<a class="headerlink" href="#database-rows" title="Permanent link">&para;</a></h2>
+<p>Pass both <code>--ref-db</code> and <code>--cand-db</code> (or <code>HINOKI_PARITY_REF_DB</code> and <code>HINOKI_PARITY_CAND_DB</code>) to compare, for cases that carry a <code>db</code> table, the rows each server's database holds after the request. Use a role that has only <code>SELECT</code>: the guards below are defence in depth, not a substitute. Both DSNs must be the same family (SQLite, PostgreSQL, MySQL or MariaDB). Rows are read after the case's request on that side, in order unless <code>db.unordered = true</code>, with <code>Decimal</code> as text, dates as ISO 8601 and bytes as base64.</p>
+<p>Hinoki checks the catalogue SQL before sending it to the database.</p>
+<table>
+<thead>
+<tr>
+<th>Statement</th>
+<th>Stopped by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>select 1; select 2</code>, a trailing <code>;</code></td>
+<td>the guard, when the catalogue loads (exit 2)</td>
+</tr>
+<tr>
+<td><code>select 1 -- x</code>, <code>/* */</code>, <code>#</code> comments</td>
+<td>the guard</td>
+</tr>
+<tr>
+<td><code>copy ...</code>, <code>delete ...</code>, <code>update ...</code> (first word is not <code>select</code>/<code>with</code>)</td>
+<td>the guard</td>
+</tr>
+<tr>
+<td><code>select ... into ...</code>, <code>with d as (delete ...) select ...</code>, <code>for update</code></td>
+<td>the guard (<code>INTO</code>, <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code>, <code>MERGE</code>, <code>DROP</code>, ... outside quotes)</td>
+</tr>
+<tr>
+<td>backslashes, <code>?</code> placeholders, control characters, an unterminated string</td>
+<td>the guard</td>
+</tr>
+<tr>
+<td><code>select nextval('s')</code>, <code>setval</code>, a function that writes</td>
+<td>the read-only transaction (PostgreSQL), not the guard</td>
+</tr>
+<tr>
+<td>calls to <code>set_config</code>, <code>pg_sleep</code>, advisory lock functions, large-object functions such as <code>lo_export</code>, and functions that run SQL given as text (<code>query_to_xml</code>, <code>ts_stat</code>, <code>ts_rewrite</code>)</td>
+<td>the guard, including schema-qualified and quoted function names</td>
+</tr>
+<tr>
+<td><code>U&amp;"..."</code> identifiers, such as <code>select U&amp;"pg!005Fsleep" UESCAPE '!' (1)</code></td>
+<td>the guard</td>
+</tr>
+<tr>
+<td>a very long query</td>
+<td>the 5 second limit</td>
+</tr>
+<tr>
+<td>more than 1000 rows</td>
+<td>the runner (<code>db</code> difference "more than 1000 rows"), with at most 1001 rows fetched</td>
+</tr>
+</tbody>
+</table>
+<p>The list of refused functions is not exhaustive (extensions and user functions are unknown to it), so the <code>SELECT</code>-only role remains the protection. The guard is a small lexer, not a parser: it accepts one <code>select</code> or <code>with</code> statement, lets <code>;</code> and <code>--</code> appear inside quoted strings, quoted identifiers and dollar quotes, and refuses a word such as <code>update</code> even as an unquoted column name (quote it). Placeholders are <code>$1</code>, <code>$2</code>, ... and must match <code>params</code> exactly.</p>
+<p>On PostgreSQL, MySQL and MariaDB, Hinoki wraps the query in a derived table with <code>LIMIT 1001</code>. Give the result columns distinct names, for example <code>SELECT a.id AS account_id, p.id AS plan_id FROM account a JOIN plan p ON p.id = a.plan_id</code>. Whether an inner <code>ORDER BY</code> survives this wrapping on MySQL and MariaDB is not verified: set <code>db.unordered = true</code> for cases on those servers.</p>
+<p>The server then refuses writes itself. PostgreSQL: <code>SET TRANSACTION READ ONLY</code> and <code>SET LOCAL statement_timeout</code> in a transaction that is always rolled back. SQLite: the file is opened <code>mode=ro</code> with <code>query_only</code> and a progress handler that stops after 5 s (an in-memory database or a missing file is an error, never created). MySQL and MariaDB: <code>SET SESSION TRANSACTION READ ONLY</code> with <code>max_execution_time</code> or <code>max_statement_time</code>; this path is covered by no automated test in this repository.</p>
+<h2 id="outbound-calls-optional">Outbound calls (optional)<a class="headerlink" href="#outbound-calls-optional" title="Permanent link">&para;</a></h2>
+<p>A server's own outbound calls are visible only through a recorder you run next to it. With <code>--ref-recorder URL --cand-recorder URL</code> (needs <code>--concurrency 1</code>) the runner reads each URL before and after every case and compares the new calls (method, URL, headers after the ignore list, JSON or text body). A recorder answers <code>GET</code> with:</p>
+<div class="language-json highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"calls"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"seq"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"method"</span><span class="p">:</span><span class="w"> </span><span class="s2">"POST"</span><span class="p">,</span><span class="w"> </span><span class="nt">"url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://idp.test/token"</span><span class="p">,</span><span class="w"> </span><span class="nt">"headers"</span><span class="p">:</span><span class="w"> </span><span class="p">[[</span><span class="s2">"content-type"</span><span class="p">,</span><span class="w"> </span><span class="s2">"application/json"</span><span class="p">]],</span><span class="w"> </span><span class="nt">"body"</span><span class="p">:</span><span class="w"> </span><span class="s2">"{}"</span><span class="p">}]}</span>
+</code></pre></div>
+<p>Without recorders outbound calls are not compared; there is no built-in recorder.</p>
+<h2 id="the-report">The report<a class="headerlink" href="#the-report" title="Permanent link">&para;</a></h2>
+<p><code>--report FILE</code> writes JSON (<code>version: 1</code>, no timestamps, so equal answers give equal bytes) and <code>--matrix FILE</code> the same table as Markdown; standard output always shows the matrix.</p>
+<div class="language-json highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"version"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"ref"</span><span class="p">:</span><span class="w"> </span><span class="s2">"http://127.0.0.1:8000"</span><span class="p">,</span><span class="w"> </span><span class="nt">"cand"</span><span class="p">:</span><span class="w"> </span><span class="s2">"http://127.0.0.1:8100"</span><span class="p">,</span>
+<span class="w"> </span><span class="nt">"totals"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"equal"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"diverged"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"expected"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"fixed"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"skipped"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"error"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"interrupted"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">},</span>
+<span class="w"> </span><span class="nt">"cases"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"me-nominal"</span><span class="p">,</span><span class="w"> </span><span class="nt">"method"</span><span class="p">:</span><span class="w"> </span><span class="s2">"GET"</span><span class="p">,</span><span class="w"> </span><span class="nt">"path"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/api/v2/user/me?fields=id,plan"</span><span class="p">,</span>
+<span class="w">            </span><span class="nt">"outcome"</span><span class="p">:</span><span class="w"> </span><span class="s2">"equal"</span><span class="p">,</span><span class="w"> </span><span class="nt">"statuses"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="mi">200</span><span class="p">,</span><span class="w"> </span><span class="mi">200</span><span class="p">],</span><span class="w"> </span><span class="nt">"differences"</span><span class="p">:</span><span class="w"> </span><span class="p">[]}]}</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Exit</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>0</code></td>
+<td>Every case <code>equal</code>, <code>expected</code> or <code>skipped</code>.</td>
+</tr>
+<tr>
+<td><code>1</code></td>
+<td>A case <code>diverged</code>, or a listed divergence is <code>fixed</code>.</td>
+</tr>
+<tr>
+<td><code>2</code></td>
+<td>Usage or catalogue error (bad file, unknown divergence, missing variable, limits, refused SQL).</td>
+</tr>
+<tr>
+<td><code>3</code></td>
+<td>Results incomplete (an <code>error</code> case, the deadline or Ctrl-C, which writes a partial report with <code>interrupted: true</code>); wins over <code>1</code>.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="a-starter-catalogue-from-openapi">A starter catalogue from OpenAPI<a class="headerlink" href="#a-starter-catalogue-from-openapi" title="Permanent link">&para;</a></h2>
+<p><code>hinoki parity init --from-openapi spec.json --output parity.toml</code> reads the document with the loader of <a href="../import-openapi/"><code>hinoki import openapi</code></a> (same limits, JSON only) and writes one case per <code>GET</code> operation, <code>id = operationId</code>. Required path and query parameters take their <code>example</code>, <code>examples</code> or <code>default</code> when it is a scalar; otherwise (and for required header and cookie parameters) the case is written with a <code>skip</code> that names the value. It never writes a non-GET case and never overwrites an existing file.</p>
+<h2 id="from-a-test">From a test<a class="headerlink" href="#from-a-test" title="Permanent link">&para;</a></h2>
+<p>The engine is a library, so a reseeding fixture of your own can sit between write cases:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.parity</span><span class="w"> </span><span class="kn">import</span> <span class="n">Catalogue</span><span class="p">,</span> <span class="n">Runner</span>
+
+<span class="n">catalogue</span> <span class="o">=</span> <span class="n">Catalogue</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">"parity.toml"</span><span class="p">)</span>
+
+
+<span class="nd">@pytest</span><span class="o">.</span><span class="n">mark</span><span class="o">.</span><span class="n">parametrize</span><span class="p">(</span><span class="s2">"case"</span><span class="p">,</span> <span class="n">catalogue</span><span class="o">.</span><span class="n">cases</span><span class="p">,</span> <span class="n">ids</span><span class="o">=</span><span class="k">lambda</span> <span class="n">c</span><span class="p">:</span> <span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">test_same_answer</span><span class="p">(</span><span class="n">case</span><span class="p">,</span> <span class="n">reseeded</span><span class="p">):</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">Runner</span><span class="p">(</span>
+        <span class="n">ref</span><span class="o">=</span><span class="n">REF</span><span class="p">,</span> <span class="n">cand</span><span class="o">=</span><span class="n">CAND</span><span class="p">,</span> <span class="n">catalogue</span><span class="o">=</span><span class="n">catalogue</span><span class="p">,</span> <span class="n">allow_mutations</span><span class="o">=</span><span class="kc">True</span>
+    <span class="p">)</span> <span class="k">as</span> <span class="n">runner</span><span class="p">:</span>
+        <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">runner</span><span class="o">.</span><span class="n">arun_case</span><span class="p">(</span><span class="n">case</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">result</span><span class="o">.</span><span class="n">ok</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">explain</span><span class="p">()</span>
+</code></pre></div>
+<p><code>result.ok</code> applies the strict rule above: a <code>fixed</code> divergence fails. <code>Runner.arun_all()</code> runs the whole catalogue and returns the same <code>Report</code> the command writes. Following the <code>a</code> prefix convention, <code>arun_case</code> and <code>arun_all</code> are awaitable and need <code>async with Runner(...)</code>; the bare <code>run_case</code> and <code>run_all</code> are blocking twins for plain sync code that open their own clients and event loop (they refuse to run on a running loop).</p>
+<h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="../http-clients/">HTTP clients</a>: the client underneath, including <code>host=</code> and <code>header_items</code>.</li>
+<li><a href="../import-openapi/">Import an OpenAPI document</a></li>
+<li><a href="../cli/">Command line</a></li>
+</ul>
+        
+        <aside class="related" aria-label="Related pages">
+          <p class="related__label">Related</p>
+          <ul><li><a href="../cli/">Command line</a></li><li><a href="../http-clients/">HTTP clients</a></li><li><a href="../import-openapi/">Import an OpenAPI document</a></li><li><a href="../testing/">Test an application</a></li></ul>
+        </aside>
+        
+      </article>
+
+      <nav class="pager" aria-label="Previous and next page">
+        <a class="pager__link pager__link--prev" href="../import-openapi/"><small>Previous</small><span>Import an OpenAPI document</span></a>
+        <a class="pager__link pager__link--next" href="../authentication/"><small>Next</small><span>Authentication and access</span></a>
+      </nav>
+    </main>
+
+    <aside class="margin" aria-label="On this page">
+      <div class="margin__sticky">
+        
+        <p class="margin__label">On this page</p>
+        <nav class="toc" data-toc>
+          <span class="toc__marker" aria-hidden="true"></span>
+          
+          
+            <ul><li><a href="#the-catalogue">The catalogue</a>
+            <ul><li><a href="#secrets">Secrets</a></li></ul>
+          </li><li><a href="#what-is-compared">What is compared</a></li><li><a href="#known-divergences">Known divergences</a></li><li><a href="#safety">Safety</a></li><li><a href="#database-rows">Database rows</a></li><li><a href="#outbound-calls-optional">Outbound calls (optional)</a></li><li><a href="#the-report">The report</a></li><li><a href="#a-starter-catalogue-from-openapi">A starter catalogue from OpenAPI</a></li><li><a href="#from-a-test">From a test</a></li><li><a href="#see-also">See also</a></li></ul>
+          
+        </nav>
+        
+        <dl class="titleblock">
+          <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 14:14:30 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/parity.md">Edit on GitHub</a></dd></div>
+        </dl>
+      </div>
+    </aside>
+  </div>
+  
+
+  <footer class="foot">
+    <div class="foot__inner">
+      <div class="foot__about">
+        <a class="foot__brand" href=".." aria-label="Hinoki home">
+          <svg class="brand__mark" viewBox="0 0 276 394" aria-hidden="true"><use href="../static/hinoki-logo.svg#mark"/></svg>
+          <svg class="brand__word" viewBox="0 0 655 184" aria-hidden="true"><use href="../static/hinoki-logo.svg#wordmark"/></svg>
+        </a>
+        <p class="foot__tagline">High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.</p>
+        <a class="foot__repo" href="https://github.com/caspel26/hinoki" target="_blank" rel="noopener noreferrer" aria-label="Hinoki on GitHub (opens in a new tab)"><span>Source on GitHub</span><span class="i i--external-link" aria-hidden="true"></span></a>
+      </div>
+      <nav aria-labelledby="foot-docs">
+        <p class="foot__title" id="foot-docs">Docs</p>
+        <ul>
+          
+            
+          
+            <li><a href="../getting-started/">Get started</a></li>
+          
+            <li><a href="../tutorial/">Tutorial</a></li>
+          
+            <li><a href="../guides/">Guides</a></li>
+          
+            
+          
+            <li><a href="../reference/">Reference</a></li>
+          
+            
+          
+        </ul>
+      </nav>
+      <nav aria-labelledby="foot-project">
+        <p class="foot__title" id="foot-project">Project</p>
+        <ul>
+          <li><a href="../status/">Status</a></li>
+          <li><a class="foot__ext" href="https://github.com/caspel26/hinoki/blob/main/ROADMAP.md" target="_blank" rel="noopener noreferrer" aria-label="Roadmap (opens in a new tab)"><span>Roadmap</span><span class="i i--external-link" aria-hidden="true"></span></a></li>
+          <li><a class="foot__ext" href="https://github.com/caspel26/hinoki/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer" aria-label="Contributing (opens in a new tab)"><span>Contributing</span><span class="i i--external-link" aria-hidden="true"></span></a></li>
+        </ul>
+      </nav>
+      <nav aria-labelledby="foot-legal">
+        <p class="foot__title" id="foot-legal">Legal</p>
+        <ul>
+          <li><a class="foot__ext" href="https://github.com/caspel26/hinoki/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" aria-label="Licence, MIT (opens in a new tab)"><span>Licence (MIT)</span><span class="i i--external-link" aria-hidden="true"></span></a></li>
+          <li><a href="../static/icons/lucide/LICENSE.txt">Lucide icons (ISC)</a></li>
+        </ul>
+      </nav>
+      <div class="foot__bottom">
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.0.1</span> <span class="chip">pre-alpha</span></span>
+        <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
+        <span>© 2026 caspel26</span>
+      </div>
+    </div>
+  </footer>
+
+  <div class="overlay" data-overlay hidden></div>
+  <div class="palette" data-palette role="dialog" aria-modal="true" aria-label="Search" hidden>
+    <div class="palette__box">
+      <div class="palette__bar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <input type="text" data-palette-input placeholder="Search docs, rules, commands…" autocomplete="off" spellcheck="false" aria-label="Search">
+        <kbd>esc</kbd>
+      </div>
+      <ul class="palette__list" data-palette-list role="listbox" aria-label="Results"></ul>
+      <div class="palette__foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span></div>
+    </div>
+  </div>
+  <div class="toast" data-toast role="status" aria-live="polite"></div>
+  <div class="popover" data-popover role="tooltip" hidden></div>
+
+  <script>window.HN = { base: "..", repo: "https://github.com/caspel26/hinoki", site: "https://hinoki.caspel.dev/dev" };</script>
+  <script src="../static/js/hinoki.js" defer></script>
+  
+  
+  
+</body>
+</html>

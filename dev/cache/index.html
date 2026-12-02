@@ -352,6 +352,10 @@
                 <li><a class="side__link" href="../import-openapi/"><span>Import an OpenAPI document</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -514,7 +518,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 14:15:53 UTC">December 2, 2026</span></span>
-            <span>9 min read</span>
+            <span>10 min read</span>
           </p>
           
         </header>
@@ -622,6 +626,27 @@ requires the application's <code>DatabaseModule</code> and uses that worker's co
 pool. The database backend needs the <code>hinoki_cache</code> table. Apply the SQL at
 <code>migrations_path() / "0001-initial.sql"</code> through an explicit reviewed project
 migration; neither import nor lifespan creates a table.</p>
+<h2 id="configure-the-cache-from-settings">Configure the cache from settings<a class="headerlink" href="#configure-the-cache-from-settings" title="Permanent link">&para;</a></h2>
+<p>Declare a <code>cache: settings.CacheSettings</code> field and Hinoki installs <code>CacheModule</code> for you, like the database module. With nothing set it is a <code>MemoryCache</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/settings.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">settings</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">ProjectSettings</span><span class="p">(</span><span class="n">settings</span><span class="o">.</span><span class="n">AppSettings</span><span class="p">,</span> <span class="n">prefix</span><span class="o">=</span><span class="s2">"NOTES_"</span><span class="p">):</span>
+    <span class="n">cache</span><span class="p">:</span> <span class="n">settings</span><span class="o">.</span><span class="n">CacheSettings</span>
+</code></pre></div>
+<div class="language-sh highlight"><pre><span></span><code><span class="nv">NOTES_CACHE__BACKEND</span><span class="o">=</span>redis
+<span class="nv">NOTES_CACHE__REDIS__URL_FILE</span><span class="o">=</span>/run/secrets/redis-url
+<span class="nv">NOTES_CACHE__REDIS__POOL_SIZE</span><span class="o">=</span><span class="m">16</span>
+<span class="nv">NOTES_CACHE__MAX_VALUE_BYTES</span><span class="o">=</span><span class="m">262144</span>
+</code></pre></div>
+<p>A handler then asks for <code>Cache</code> as usual; nothing in it names the backend. The fields, defaults and limits are in the <a href="../settings/#built-in-fields-and-defaults">settings table</a>.</p>
+<ul>
+<li><code>memory</code> (the default) lives <strong>in each worker process</strong>. It is not shared between workers or hosts, so one worker's <code>set</code> is invisible to another and nothing invalidates across them. Use it for a per-process cache that may differ between workers.</li>
+<li><code>redis</code> is the shared choice: every worker and host reads one server. <code>url</code> is a <code>settings.Secret</code>, shown as <code>**********</code> in <code>repr</code>, logs, error messages and <code>hinoki settings</code>.</li>
+<li><code>database</code> stores values in the application's <code>database</code> group and needs the <code>hinoki_cache</code> migration (<a href="#backends-and-ownership">above</a>). Without a <code>database</code> group the application refuses to start.</li>
+</ul>
+<p>Each backend has its own group (<code>cache.memory</code>, <code>cache.redis</code>). A field of a backend that is not selected, such as <code>NOTES_CACHE__REDIS__POOL_SIZE</code> with <code>memory</code>, or <code>redis</code> without a <code>url</code>, is a settings error naming the fields. Pass a <code>CacheModule</code> in <code>modules=</code> as well and the application refuses to start: use one cache. A custom <code>Cache</code> subclass is not loaded by name from settings; leave the settings group out and install it explicitly with <code>modules=[CacheModule(MyCache())]</code>.</p>
 <h2 id="one-time-state-pop-hashes-ttl-and-health">One-time state: pop, hashes, TTL and health<a class="headerlink" href="#one-time-state-pop-hashes-ttl-and-health" title="Permanent link">&para;</a></h2>
 <p>Short-lived state such as a login <code>state</code> that must be used once needs an
 atomic read-and-delete. Following Hinoki's <code>a</code>-prefix convention, awaitable
@@ -819,7 +844,7 @@ query caching, distributed invalidation, or security-sensitive rate limiting.</p
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#backends-and-ownership">Backends and ownership</a></li><li><a href="#one-time-state-pop-hashes-ttl-and-health">One-time state: pop, hashes, TTL and health</a></li><li><a href="#typed-records-hashrecord-and-valuerecord">Typed records (HashRecord and ValueRecord)</a>
+            <ul><li><a href="#backends-and-ownership">Backends and ownership</a></li><li><a href="#configure-the-cache-from-settings">Configure the cache from settings</a></li><li><a href="#one-time-state-pop-hashes-ttl-and-health">One-time state: pop, hashes, TTL and health</a></li><li><a href="#typed-records-hashrecord-and-valuerecord">Typed records (HashRecord and ValueRecord)</a>
             <ul><li><a href="#using-records">Using records</a></li></ul>
           </li><li><a href="#failures">Failures</a></li></ul>
           
