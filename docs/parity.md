@@ -87,12 +87,19 @@ A secret is never written in a catalogue. A header named `authorization`, `proxy
 | `header-property:NAME` | The properties in `[headers].properties` hold on each side (`present`, `absent`, `uuid`, `uuid7`, `rfc3339`, `int`, `nonempty`). |
 | `body` | When both content types are JSON (`application/json`, `*/*+json`) and `raw` is off: strict structural walk where `true`, `1` and `1.0` differ and big integers are exact. Otherwise the bytes (shown as text when they are UTF-8). |
 | `body-key-order` | Same keys, different order (unless `any_key_order`). |
-| `body-property` | A `body_properties` path fails its property on a side; generated values are checked per side, not compared. |
+| `body-property` | A `body_properties` path fails its property on a side. For `int`, a string may have surrounding whitespace and one leading minus sign, followed by ASCII digits. |
 | `body-decode` | A body declared as JSON is not valid JSON (`NaN`, `Infinity` and out-of-range numbers are refused) and the bytes differ. |
-| `body-duplicate-keys` | One side repeats an object key and the other does not (the decoder keeps the last value). |
+| `body-duplicate-keys` | The sets of repeated key paths differ, for example `$.a` and `$.b`. The decoder keeps the last value for each key. |
 | `db`, `outbound` | Database rows and recorded outbound calls (below). |
 
 An `unordered` path compares an array as a multiset of canonical JSON; if it is not an array on one side, that is a difference at the path. The response is capped at 8 MiB: a larger one is an `error`, never truncated.
+
+Property checks run on both original bodies. Inside unordered arrays, the multiset compares items after omitting locations selected by property rules. For example, this compares items in any order by their other fields and checks every `id` against the UUID property.
+
+```toml
+unordered = ["$.items"]
+body_properties = { "$.items[*].id" = "uuid" }
+```
 
 ## Known divergences
 
@@ -111,16 +118,16 @@ An unknown case in a divergence, two entries for one case, a duplicate case id o
 
 ## Safety
 
-- **Methods.** Without `--allow-mutations` a catalogue with any non-`GET` case is refused (exit 2) before a request is sent; `--skip-mutations` instead leaves those cases `skipped (needs --allow-mutations)`. With `--allow-mutations` they run, serially. Reseeding between write cases is the caller's job; the catalogue has no hooks.
+- **Methods.** Without `--allow-mutations` a catalogue with any non-`GET` case is refused (exit 2) before a request is sent; `--skip-mutations` instead leaves those cases `skipped (needs --allow-mutations)`. With `--allow-mutations` they run serially. The catalogue rejects `X-HTTP-Method-Override`, `X-HTTP-Method` and `X-Method-Override` in default and case request headers, regardless of case. To compare a deletion, declare `method = "DELETE"` and pass `--allow-mutations`. Reseeding between write cases is the caller's job.
 - **Bounds.** Per-request timeout 1-120 s, whole-run `--deadline` (default 1800 s; unfinished cases become `error`), `--concurrency` 1-16 (above 1 only for GET-only catalogues without `db` or recorders), at most 10 000 cases, a catalogue file of at most 4 MiB.
 - **URLs.** `--ref` and `--cand` are `http` or `https`, carry no userinfo, query or fragment and must differ.
-- **Redaction.** Every output (JSON report, matrix, standard output and error, exception texts, `repr`) goes through one redactor: values from `env` references become `[env:NAME]`, sensitive headers `[REDACTED]` (add more with `--redact-header NAME`), `set-cookie` values `name=[redacted sha256:abcd1234]` so different cookies stay distinguishable, query keys such as `token` and `password` `[redacted]` (more with `--redact-query NAME`), DSNs `[dsn]`. Values in a difference are cut at 300 characters.
+- **Redaction.** Every output (JSON report, matrix, standard output and error, exception texts, `repr`) goes through one redactor. Values from `env` references become `[env:NAME]`, and sensitive headers become `[REDACTED]` (add more with `--redact-header NAME`). A `Set-Cookie` pair appears as `name=[redacted sha256:abcd1234]`. If the pair lacks `=`, the report shows only the redaction marker. Query keys such as `token` and `password` are masked as `[redacted]` (more with `--redact-query NAME`). DSNs become `[dsn]`, and echoed DSN passwords become `[password]` in decoded and percent-encoded form, including lowercase percent escapes. Values in a difference are cut at 300 characters.
 
 ## Database rows
 
 Pass both `--ref-db` and `--cand-db` (or `HINOKI_PARITY_REF_DB` and `HINOKI_PARITY_CAND_DB`) to compare, for cases that carry a `db` table, the rows each server's database holds after the request. Use a role that has only `SELECT`: the guards below are defence in depth, not a substitute. Both DSNs must be the same family (SQLite, PostgreSQL, MySQL or MariaDB). Rows are read after the case's request on that side, in order unless `db.unordered = true`, with `Decimal` as text, dates as ISO 8601 and bytes as base64.
 
-The SQL is the one text the catalogue makes Hinoki send to a database, and it is checked twice.
+Hinoki checks the catalogue SQL before sending it to the database.
 
 | Statement | Stopped by |
 | --- | --- |
@@ -130,10 +137,13 @@ The SQL is the one text the catalogue makes Hinoki send to a database, and it is
 | `select ... into ...`, `with d as (delete ...) select ...`, `for update` | the guard (`INTO`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `DROP`, ... outside quotes) |
 | backslashes, `?` placeholders, control characters, an unterminated string | the guard |
 | `select nextval('s')`, `setval`, a function that writes | the read-only transaction (PostgreSQL), not the guard |
-| `select pg_sleep(10)`, a very long query | the 5 second limit, not the guard |
-| more than 1000 rows | the runner (`db` difference "more than 1000 rows") |
+| calls to `set_config`, `pg_sleep`, advisory lock functions and large-object functions such as `lo_export` | the guard, including schema-qualified and quoted function names |
+| a very long query | the 5 second limit |
+| more than 1000 rows | the runner (`db` difference "more than 1000 rows"), with at most 1001 rows fetched |
 
 The guard is a small lexer, not a parser: it accepts one `select` or `with` statement, lets `;` and `--` appear inside quoted strings, quoted identifiers and dollar quotes, and refuses a word such as `update` even as an unquoted column name (quote it). Placeholders are `$1`, `$2`, ... and must match `params` exactly.
+
+On PostgreSQL, MySQL and MariaDB, Hinoki wraps the query in a derived table with `LIMIT 1001`. Give the result columns distinct names, for example `SELECT a.id AS account_id, p.id AS plan_id FROM account a JOIN plan p ON p.id = a.plan_id`.
 
 The server then refuses writes itself. PostgreSQL: `SET TRANSACTION READ ONLY` and `SET LOCAL statement_timeout` in a transaction that is always rolled back. SQLite: the file is opened `mode=ro` with `query_only` and a progress handler that stops after 5 s (an in-memory database or a missing file is an error, never created). MySQL and MariaDB: `SET SESSION TRANSACTION READ ONLY` with `max_execution_time` or `max_statement_time`; this path is covered by no automated test in this repository.
 
