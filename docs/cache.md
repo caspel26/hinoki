@@ -40,8 +40,15 @@ awaitable method has the prefix (`aget`, `aset`, `adelete`, `aget_bytes`,
 `delete`, `get_bytes`, `set_bytes`). `get_schema`, `set_schema` and `get_or_set`
 are async only. A sync handler uses the blocking methods. The memory backend calls
 its Rust cache directly; the database backend bridges its blocking methods to the
-worker event loop, so use those only in a Hinoki sync handler or another Hinoki
-sync execution context.
+worker event loop, so use those in a Hinoki sync handler, hook or command, or
+inside [`app.blocking()`](sync-async.md#scripts-and-other-synchronous-code). Calling a bridged blocking method anywhere else raises
+`RuntimeError` with both names, on the event loop and in a thread without a
+Hinoki sync context:
+
+```text
+`ValueRecord.get` was called on the event loop; await `ValueRecord.aget` instead
+`ValueRecord.get` needs a Hinoki sync context (a sync handler, hook, command or `with app.blocking():`); in async code await `ValueRecord.aget`
+```
 
 ```python
 class Visits(Schema):
@@ -232,8 +239,15 @@ class Otp(HashRecord):
 ### Using records
 
 Handlers call the records directly: `CacheModule` makes the application's cache
-available to them. A `ValueRecord` that stores a `Schema` needs it as
-`schema=`; without it the record stores `str`.
+available to them. A `ValueRecord` stores what its type argument names:
+`ValueRecord[Profile](...)` stores `Profile` and `ValueRecord[str](...)` stores
+`str`. `schema=` says the same thing without the type argument
+(`ValueRecord("profile", ttl=60, schema=Profile)`), and without either the
+record stores `str`. An annotation alone (`x: ValueRecord[Profile] =
+ValueRecord(...)`) is not visible at runtime, so pass `schema=` there. A
+`schema=` that contradicts the type argument, and a type argument that cannot
+name one schema (`Schema` itself, a union, a string reference) without
+`schema=`, raise `TypeError` on the record's first read or write.
 
 ```python
 from datetime import timedelta
@@ -261,7 +275,7 @@ class Profile(Schema):
     name: str
 
 
-profiles = ValueRecord[Profile]("profile", ttl=timedelta(minutes=10), schema=Profile)
+profiles = ValueRecord[Profile]("profile", ttl=timedelta(minutes=10))
 
 
 class OtpKey(Schema):

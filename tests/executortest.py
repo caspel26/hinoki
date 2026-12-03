@@ -180,7 +180,7 @@ async def test_handed_off_futures_are_released_and_refused_after_cancel() -> Non
         release.set()
         await asyncio.sleep(0.2)
     assert seen[0].closed
-    assert refused == ["the request ended; sync model calls are refused"]
+    assert refused == ["the request ended; blocking calls are refused"]
 
 
 async def test_executor_releases_capacity_when_submit_fails() -> None:

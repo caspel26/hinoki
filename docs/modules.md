@@ -229,7 +229,9 @@ Hooks run where the application serves requests: under `hinoki dev`/`serve` and 
 
 For app maintenance tasks, declare a [management command](cli.md#manage) and list its required module classes in `Command.requires`. Hinoki starts only those modules and their dependencies for one command run, so a database module is opened and closed without starting the HTTP server or unrelated modules.
 
-Standalone scripts outside Hinoki's server or management-command runner have no module lifespan. Open their own `Database` and close it explicitly; do not import a module-global pool. The blog seed script demonstrates this pattern.
+Inside a command, models, the cache and mail find the resources of the started modules, as in a request.
+
+A standalone script opens every module of the application with [`with app.blocking():`](sync-async.md#scripts-and-other-synchronous-code) and uses the blocking calls. An async script can instead open its own `Database` and close it explicitly, as the blog seed script does; do not import a module-global pool.
 
 ## Errors and edge cases
 

@@ -24,8 +24,8 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 - **Modules, resources and the worker lifespan**: application `Module`s own resources such as a database pool for the life of a worker, handlers declare `Resource` parameters by type, a missing provider is a startup error, and `on_startup` and `on_shutdown` run around a defined lifespan with graceful shutdown. Installing or importing Hinoki opens no connection and changes no database.
 > `python/hinoki/modules.py`, `docs/modules.md`
 
-- **Sync and async code**: handlers, hooks and most APIs come in pairs, the `a`-prefixed awaitable and the blocking twin (`aget` and `get`, `asave` and `save`); blocking work runs on a bounded sync pool, and `hinoki.blocking.run_sync` calls async code from sync code.
-> `python/hinoki/blocking.py`, `docs/sync-async.md`
+- **Sync and async code**: handlers, hooks and most APIs come in pairs, the `a`-prefixed awaitable and the blocking twin (`aget` and `get`, `asave` and `save`); blocking work runs on a bounded sync pool, and `hinoki.blocking.run_sync` calls async code from sync code. `with app.blocking():` opens the application's modules on a private loop so a script can use the blocking model, transaction, cache and client calls, and management commands, startup and shutdown hooks and the shell find the same database and cache. A blocking call made where it cannot run names the method and, where there is one, its `a`-prefixed twin.
+> `python/hinoki/blocking.py`, `python/hinoki/app.py`, `python/hinoki/runtime/session.py`, `python/hinoki/runtime/services.py`, `docs/sync-async.md`
 
 #### 🧭 HTTP and routing
 
@@ -87,8 +87,8 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 - **Databases**: SQLite (the development default), PostgreSQL, MySQL and MariaDB, with SQL compiled and executed in Rust, a pool of at most 10 connections by default (`database.max_size`), TLS options per backend and a warning for a remote PostgreSQL URL without `sslmode`. The SQLite writer-lock wait follows `Database.connect(wait=...)`, and MySQL `TIME` columns read as ISO text.
 > `python/hinoki/db.py`, `docs/databases.md`
 
-- **Models and queries**: models with typed columns, primary keys, write-time validators, option decorators (indexes, uniqueness, default order, update timestamps), lifecycle hooks with instance state and after-commit callbacks, query sets with filters, `select_related`, `prefetch_related` and `abulk_*` writes in one transaction each. A column or method that would hide something a `Model` uses internally raises `RegistrationError` when the class is defined.
-> `python/hinoki/orm/`, `docs/models.md`, `docs/model-options.md`, `docs/model-hooks.md`, `docs/queries.md`
+- **Models and queries**: models with typed columns, primary keys, write-time validators, option decorators (indexes, uniqueness, default order, update timestamps), lifecycle hooks with instance state and after-commit callbacks, query sets with filters, `select_related`, `prefetch_related` and `abulk_*` writes in one transaction each. `def` hooks (`before_save`, `before_create`, `after_create`, `after_save`) run off the event loop, so blocking model, transaction, cache and client calls work in them and join the write's transaction, a hooked write made by a hook is a savepoint, and each `def` hook costs a thread hand-off (an `async def` hook runs on the loop). A column or method that would hide something a `Model` uses internally raises `RegistrationError` when the class is defined.
+> `python/hinoki/orm/`, `python/hinoki/runtime/hookthreads.py`, `docs/models.md`, `docs/model-options.md`, `docs/model-hooks.md`, `docs/queries.md`
 
 - **Lifecycle utilities**: compose `UUIDModel`, `TimestampedModel` and `SoftDeleteModel`; declare `uuid_pk()` (UUIDv4, or `version=7`) and `urlsafe_token()` columns; `hinoki.utils.uuid7` is `uuid.uuid7` on Python 3.14 and Rust-backed before. `@db.soft_delete()` hides deleted rows from default queries (`with_deleted()` and `only_deleted()` are explicit), `@db.track_status(...)` records status changes, and instances expose `previous()` and `changed_fields`.
 > `python/hinoki/orm/model.py`, `python/hinoki/utils.py`, `docs/models.md`, `docs/utilities.md`
@@ -138,7 +138,7 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 
 #### 📮 Cache, events, email, storage and HTTP clients
 
-- **Cache**: `MemoryCache` (per worker), `DatabaseCache` (shared) and `RedisCache` (a Rust RESP2 client that never pickles values) behind one `Cache` API with `aget`/`get`, `aset`/`set`, `pop`, hash fields, `ttl` and `ping`; `HashRecord` and `ValueRecord` give typed records (`HashRecord.update` on Redis is one atomic `EVAL`, so the Redis user needs that command), and a `cache: settings.CacheSettings` field installs `CacheModule`.
+- **Cache**: `MemoryCache` (per worker), `DatabaseCache` (shared) and `RedisCache` (a Rust RESP2 client that never pickles values) behind one `Cache` API with `aget`/`get`, `aset`/`set`, `pop`, hash fields, `ttl` and `ping`; `HashRecord` and `ValueRecord` give typed records, `ValueRecord[Profile]` storing the `Schema` its type argument names (`HashRecord.update` on Redis is one atomic `EVAL`, so the Redis user needs that command), and a `cache: settings.CacheSettings` field installs `CacheModule`.
 > `python/hinoki/cache.py`, `docs/cache.md`
 
 - **File storage**: `MemoryFileStorage` and `LocalFileStorage` behind `FileStorage` (`asave`/`save`, `aread`/`read`, `aexists`/`exists`, `adelete`/`delete`), bounded, with opaque keys and streamed downloads.

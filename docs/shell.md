@@ -41,7 +41,8 @@ prompt; select the modules you need with `--models`. A model may not be called
 The shell keeps one event loop for the session, so top-level `await` and
 multiline statements work. Use the async ORM methods (`acount()`, `aget()`,
 awaiting a query): the synchronous ones are meant for `def` handlers and cannot
-block the shell's loop.
+block the shell's loop. The application's database, cache and mailer are the
+current ones at the prompt.
 
 ## Choose the application and models
 

@@ -25,8 +25,8 @@ import functools
 import inspect
 import ipaddress
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar, Token
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, overload
@@ -34,6 +34,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from hinoki import core
 from hinoki.blocking import run_sync
+from hinoki.context import borrower, lends_transaction
 from hinoki.core import (
     CheckViolation,
     DatabaseError,
@@ -43,6 +44,7 @@ from hinoki.core import (
 )
 from hinoki.errors import APIError
 from hinoki.modules import Module, ModuleContext, Resource
+from hinoki.runtime.hookthreads import HookThreads
 
 if TYPE_CHECKING:
     from hinoki.core import (
@@ -148,6 +150,24 @@ current: ContextVar[ActiveTransaction | None] = ContextVar(
 )
 
 
+def may_nest(active: ActiveTransaction) -> bool:
+    """Whether the running task may open a savepoint in ``active``: it owns the
+    transaction, or a ``def`` model hook lent it to this task."""
+    owner = current_owner()
+    return owner is active.owner or (owner is not None and owner is borrower.get())
+
+
+@contextmanager
+def lent_transaction(database: Database) -> Iterator[None]:
+    """Wrap the wait for a ``def`` model hook, whose calls arrive as tasks."""
+    active = database.active()
+    token = lends_transaction.set(active is not None and may_nest(active))
+    try:
+        yield
+    finally:
+        lends_transaction.reset(token)
+
+
 def warn_unverified_tls(url: str) -> None:
     """Warn when a PostgreSQL URL to a remote host leaves ``sslmode`` at its
     default (``prefer``): a network attacker can strip TLS or impersonate the
@@ -177,8 +197,18 @@ def warn_unverified_tls(url: str) -> None:
 class Database(Resource):
     """A connection pool for one configured database backend."""
 
-    def __init__(self, engine: core.Database) -> None:
+    _hook_threads: HookThreads | None = None
+
+    def __init__(self, engine: core.Database, max_size: int = 10) -> None:
         self.engine = engine
+        self.max_size = max_size
+
+    @property
+    def hook_threads(self) -> HookThreads:
+        """Where plain ``def`` model hooks of writes on this database run."""
+        if self._hook_threads is None:
+            self._hook_threads = HookThreads(self.max_size)
+        return self._hook_threads
 
     @classmethod
     async def connect(
@@ -187,7 +217,7 @@ class Database(Resource):
         """Open the pool and check the server; PostgreSQL URLs may configure TLS."""
         warn_unverified_tls(url)
         engine = await core.Database.connect(url, max_size, int(wait * 1000))
-        return cls(engine)
+        return cls(engine, max_size)
 
     def active(self) -> ActiveTransaction | None:
         found = current.get()
@@ -380,6 +410,8 @@ class Database(Resource):
         return AtomicScope(self, migration=True)
 
     def close(self) -> None:
+        if self._hook_threads is not None:
+            self._hook_threads.close()
         self.engine.close()
 
     def status(self) -> tuple[int, int]:

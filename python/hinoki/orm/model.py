@@ -37,8 +37,8 @@ from typing import (
 from uuid import UUID, uuid4
 
 from hinoki import core, events
-from hinoki.blocking import refuse_event_loop, run_sync
-from hinoki.db import Database
+from hinoki.blocking import is_coroutine_hook, refuse_event_loop, run_sync
+from hinoki.db import Database, lent_transaction
 from hinoki.errors import (
     ErrorDetail,
     FieldError,
@@ -1624,12 +1624,20 @@ class Model:
         return write_transaction(current_database())
 
     async def run_hooks(self, *names: str) -> None:
-        """Run the overridden hooks among ``names``, ``def`` or ``async def``."""
+        """Run the overridden hooks among ``names``: ``async def`` ones on the
+        event loop, ``def`` ones on a hook thread, where blocking calls work and
+        join the write's transaction."""
         overridden = type(self).write_hooks()
         for name in names:
             if name in overridden:
-                result = getattr(self, name)()
-                if inspect.isawaitable(result):
+                hook = getattr(self, name)
+                if is_coroutine_hook(hook):
+                    await hook()
+                    continue
+                database = current_database()
+                with lent_transaction(database):
+                    result = await database.hook_threads.run(hook)
+                if inspect.isawaitable(result):  # a sync wrapper of a coroutine
                     await result
 
     async def asave(self) -> Self:
@@ -2224,7 +2232,7 @@ class Model:
     ) -> list[Self]:
         """Sync ``abulk_create`` for sync handlers; inside an open transaction
         it is a savepoint of that transaction (see ``run_bulk``)."""
-        refuse_event_loop()
+        refuse_event_loop(cls.abulk_create)
         instances = cls.bulk_instances(items)
         if not instances:
             return []
@@ -2233,7 +2241,7 @@ class Model:
     @classmethod
     def bulk_update(cls, instances: Iterable[Self], /) -> list[Self]:
         """Sync ``abulk_update`` for sync handlers; scoped as ``bulk_create``."""
-        refuse_event_loop()
+        refuse_event_loop(cls.abulk_update)
         rows = cls.saved_rows(instances)
         if not rows:
             return []
@@ -2242,7 +2250,7 @@ class Model:
     @classmethod
     def bulk_delete(cls, items: Iterable[Self | Any], /) -> int:
         """Sync ``abulk_delete`` for sync handlers; scoped as ``bulk_create``."""
-        refuse_event_loop()
+        refuse_event_loop(cls.abulk_delete)
         keys = [cls.delete_key(item) for item in items]
         if not keys:
             return 0

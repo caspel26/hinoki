@@ -7,6 +7,7 @@ import inspect
 import logging
 import sys
 from collections.abc import Iterator, MutableMapping, Sequence
+from contextlib import AbstractContextManager
 from datetime import UTC, datetime, tzinfo
 from functools import partial
 from pathlib import Path
@@ -71,6 +72,7 @@ from hinoki.runtime.binding import (
 )
 from hinoki.runtime.config import RuntimeConfig
 from hinoki.runtime.lifespan import Hook
+from hinoki.runtime.session import blocking_session
 from hinoki.settings import (
     AdminSettings,
     AppSettings,
@@ -603,6 +605,14 @@ class Hinoki:
     def events(self) -> EventBus:
         """The typed event handlers listed in ``events=``, fixed at construction."""
         return self._events
+
+    def blocking(self) -> AbstractContextManager[None]:
+        """Blocking model, cache and client calls in synchronous code such as a
+        script: ``with app.blocking(): Invoice.create(...)``.
+
+        Entering opens the modules on a private event loop; leaving closes them.
+        Application startup and shutdown hooks are not run."""
+        return blocking_session(self)
 
     @property
     def on_startup(self) -> tuple[Hook, ...]:
