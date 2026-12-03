@@ -83,7 +83,7 @@ These keep a route in an asyncio task: `async with`, `async for`, `yield`, async
         async def resolve_claims(self, claims):
             # Only an ORM read: driven without a task.
             user = await User.aget_or_none(id=claims["sub"])
-            return None if user is None else Caller(user.id, user)
+            return None if user is None else Caller(str(user.id), user)
 
 
     class Remote(BearerAuth[str]):
@@ -93,7 +93,7 @@ These keep a route in an asyncio task: `async with`, `async for`, `yield`, async
                 return await lookup(token)
     ```
 
-    The check reads the methods themselves, not the functions or objects they call. A method assigned on the provider instance counts as unproven.
+    The check reads the methods themselves, not the functions or objects they call (a custom session store, a `JWKSSource` subclass). A method assigned on the provider instance counts as unproven. `hinoki.runtime` logs, at debug level, each route that starts in a task and why.
 * **Moving to asyncio.** A driven guard or handler that awaits something only asyncio can run (a database backend without native waits, a write hook added to a model after startup) moves the request to an asyncio task at that point, once, with what is left of the timeout. A transaction already open goes with it, so later savepoints still nest and the rollback is unchanged.
 
 `hinoki routes --lanes` shows the choice, and `hinoki.runtime` logs the reason for every route at debug level.
