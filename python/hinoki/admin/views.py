@@ -44,6 +44,7 @@ from hinoki.admin.site import (
 from hinoki.admin.templates import Raw, escape
 from hinoki.api import API
 from hinoki.auth import Caller
+from hinoki.db import stored_rows
 from hinoki.http.request import Request
 from hinoki.http.response import Response
 from hinoki.orm.context import current_database
@@ -428,7 +429,7 @@ async def bulk_rows(
     # between this check and the callback's writes. SQLite has no row locks:
     # its writer transaction already serialises.
     sql += row_lock(entry.model.__table__, database.dialect)
-    raw_rows = await database.fetch(sql, *params)
+    raw_rows = await stored_rows(database, sql, params)
     found = [query.build(row) for row in raw_rows]
     await query.load(found)
     return authorize_bulk_rows(entry, site.principal, keys, found, action)

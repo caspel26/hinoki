@@ -144,7 +144,7 @@ def typed_instance_value(
     path: str,
 ) -> Any:
     """Convert one non-null, non-UNSET typed value for native validation."""
-    if ftype.kind == "any":
+    if ftype.kind in {"any", "jsonvalue"}:
         return value
     if ftype.kind == "anyof":
         return anyof_instance_value(ftype, value, use_aliases, active, depth, path)
@@ -199,6 +199,7 @@ PLAIN_TYPES: dict[str, type | tuple[type, ...]] = {
     "ipv6network": IPv6Network,
     "dict": dict,
     "tuple": tuple,
+    "jsonvalue": (dict, list, str, int, float, bool),
 }
 NOT_ACCEPTED: dict[str, type] = {"int": bool, "float": bool, "date": datetime}
 """Instances of a wanted type that a kind does not take: ``True`` is not an

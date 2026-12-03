@@ -170,7 +170,14 @@ def ordered_by[M: type[Model]](*names: str) -> Callable[[M], M]:
         raise RegistrationError("@ordered_by needs a column")
 
     def apply(model: M) -> M:
-        known(model, tuple(n.removeprefix("-") for n in names), "ordered_by")
+        columns = tuple(n.removeprefix("-") for n in names)
+        known(model, columns, "ordered_by")
+        for column in columns:
+            if model.__field_types__[column].kind == "jsonvalue":
+                raise RegistrationError(
+                    f"{model.__name__}: {column} is a JsonValue column: "
+                    "it cannot be ordered by"
+                )
         model.replace_inherited("ordering")
         model.__ordering__ = tuple(names)
         return model

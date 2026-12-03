@@ -21,7 +21,9 @@ from collections.abc import Mapping, Sequence
 from datetime import tzinfo
 from typing import Any
 
+from hinoki import jsontext
 from hinoki.admin.templates import Raw, Templates, escape
+from hinoki.jsonvalue import JsonValue
 from hinoki.orm import Model
 from hinoki.orm.model import MARK, FieldMeta
 from hinoki.runtime.binding import to_float, to_int
@@ -477,9 +479,17 @@ def links_control(
     return Raw(f'<select multiple size="{size}" {attrs}>{rows}</select>')
 
 
+def shown_text(field: FormField, value: Any, zone: tzinfo) -> str:
+    """What a plain input shows. A ``JsonValue`` column is shown as JSON, so
+    that ``1``, ``"1"`` and JSON ``null`` read differently."""
+    if field.python_type is JsonValue and not (value is None and field.nullable):
+        return jsontext.dumps(value, ensure_ascii=False)
+    return input_text(value, zone)
+
+
 def plain_control(field: FormField, value: Any, attrs: str, zone: tzinfo) -> Raw:
     """Inputs that are not selects."""
-    text = escape(input_text(value, zone))
+    text = escape(shown_text(field, value, zone))
     if field.kind == "readonly":
         return Raw(f'<input {attrs} value="{text}">')
     if field.kind == "checkbox":

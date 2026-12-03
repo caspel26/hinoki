@@ -79,6 +79,7 @@ fn parse_node(raw: &Bound<'_, PyAny>) -> PyResult<Node<PyRules>> {
             Kind::List(Box::new(parse_node(&inner)?))
         }
         "any" => Kind::Any,
+        "jsonvalue" => Kind::Json,
         "anyof" => {
             let variants = constraints
                 .get_item("items")?
@@ -351,7 +352,7 @@ fn lower_kind(py: Python<'_>, kind: &Kind<PyRules>) -> Result<Kind<NativeRules>,
         Kind::Bytes => Kind::Bytes,
         Kind::Net(kind) => Kind::Net(*kind),
         Kind::List(item) => Kind::List(Box::new(lower_node(py, item)?)),
-        Kind::Tuple(_) | Kind::Any | Kind::AnyOf(_) | Kind::Path | Kind::Secret => {
+        Kind::Tuple(_) | Kind::Any | Kind::Json | Kind::AnyOf(_) | Kind::Path | Kind::Secret => {
             return Err(Unlowerable)
         }
         Kind::Map { key, value } => Kind::Map {

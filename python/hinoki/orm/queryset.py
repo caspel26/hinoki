@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal, overload
 
 from hinoki import core, events
 from hinoki.blocking import run_sync
-from hinoki.db import Database, may_nest
+from hinoki.db import Database, may_nest, stored_rows
 from hinoki.errors import FieldError, ModelError, MultipleObjectsReturned
 from hinoki.orm.context import current_database
 from hinoki.orm.keyset import fetch_page
@@ -247,7 +247,7 @@ def compile_simple_get_sql(
         filters: list[tuple[str, str, list[Any]]] = [
             (col, op, [None] if arity else []) for col, op, arity in sig
         ]
-        refuse_sqlite_decimal(model, filters, order, dialect)
+        refuse_unsupported_columns(model, filters, order, dialect)
         sql, _ = core.compile_query(
             "select",
             model.__table__,
@@ -562,7 +562,7 @@ class QuerySet[M: Model]:
         cached = _select_cache_get(self.model, key)
         if cached is not None:
             return cached, _collect_select_params(self.filters, limit_to, offset_by)
-        refuse_sqlite_decimal(self.model, self.filters, resolved_order, dialect)
+        refuse_unsupported_columns(self.model, self.filters, resolved_order, dialect)
         sql, params = core.compile_query(
             kind,
             self.model.__table__,
@@ -588,7 +588,7 @@ class QuerySet[M: Model]:
             cached = self._compile_cached(kind, dialect, self.limit_to, self.offset_by)
             if cached is not None:
                 return cached
-        refuse_sqlite_decimal(self.model, self.filters, self.order, dialect)
+        refuse_unsupported_columns(self.model, self.filters, self.order, dialect)
         return core.compile_query(
             kind,
             self.model.__table__,
@@ -613,9 +613,9 @@ class QuerySet[M: Model]:
         key = self.model.__primary_key__
         if not any(column == key for column, _ in order):
             order.append((key, False))
-        refuse_sqlite_decimal(self.model, self.filters, tuple(order), dialect)
+        refuse_unsupported_columns(self.model, self.filters, tuple(order), dialect)
         for sub in self.subfilters:
-            refuse_sqlite_decimal(sub.model, sub.checks, (), dialect)
+            refuse_unsupported_columns(sub.model, sub.checks, (), dialect)
         return core.compile_query(
             "select",
             self.model.__table__,
@@ -764,7 +764,7 @@ class QuerySet[M: Model]:
             instances: list[M] = await fetch_models(sql, list(params), plan)
             await self.load(instances)
             return instances
-        rows = await database.fetch(sql, *params)
+        rows = await stored_rows(database, sql, params)
         return await self._hydrate(rows)
 
     async def _hydrate(self, rows: list[Row]) -> list[M]:
@@ -862,7 +862,7 @@ class QuerySet[M: Model]:
         """The delete (or soft delete) itself, without python-enforced
         ``on_delete`` rules."""
         database = current_database()
-        refuse_sqlite_decimal(self.model, self.filters, (), database.dialect)
+        refuse_unsupported_columns(self.model, self.filters, (), database.dialect)
         soft_column = self.model.__soft_delete__
         if soft_column is not None:
             assignments = [
@@ -927,7 +927,7 @@ class QuerySet[M: Model]:
     async def hard_delete_rows(self) -> int:
         """The physical delete itself, without python-enforced ``on_delete``."""
         database = current_database()
-        refuse_sqlite_decimal(self.model, self.filters, (), database.dialect)
+        refuse_unsupported_columns(self.model, self.filters, (), database.dialect)
         sql, params = core.compile_query(
             "delete",
             self.model.__table__,
@@ -944,7 +944,7 @@ class QuerySet[M: Model]:
     ) -> int:
         """Update deletion state and return affected rows."""
         database = current_database()
-        refuse_sqlite_decimal(self.model, filters, (), database.dialect)
+        refuse_unsupported_columns(self.model, filters, (), database.dialect)
         assignments = [(column, value)]
         if self.model.__updated_at__ is not None:
             assignments.append(
@@ -1257,38 +1257,64 @@ def decimal_value(model: type[Model], name: str, value: Any) -> Decimal:
     return number
 
 
-def decimal_columns(model: type[Model], column: str) -> bool:
-    """Whether ``column`` (own, or ``rel_<name>.<column>`` through a join) is a
-    ``Decimal`` column."""
+def column_kind(model: type[Model], column: str) -> str:
+    """The field kind of ``column`` (own, or ``rel_<name>.<column>`` through a
+    join)."""
     owner, _, name = column.rpartition(".")
     if owner:
         relation = model.__relations__.get(owner.removeprefix(ALIAS_PREFIX))
         if relation is None:
-            return False  # pragma: no cover - callers pass valid relation names
+            return ""  # pragma: no cover - callers pass valid relation names
         model = relation.model
     field_type = model.__field_types__.get(name)
-    return field_type is not None and field_type.kind == "decimal"
+    return "" if field_type is None else field_type.kind
+
+
+def refuse_unsupported_columns(
+    model: type[Model],
+    filters: Iterable[tuple[str, str, list[Any]]],
+    order: Iterable[tuple[str, bool]],
+    dialect: str,
+) -> None:
+    """Refuse a comparison or ordering the column and database cannot answer."""
+    for column, _ in order:
+        if column_kind(model, column) == "jsonvalue":
+            raise FieldError(f"{column} is a JsonValue column: it cannot be ordered by")
+    if dialect == "sqlite":
+        refuse_sqlite_decimal(model, filters, order)
+    elif dialect in NO_RETURNING:
+        refuse_mysql_json(model, filters)
+
+
+def refuse_mysql_json(
+    model: type[Model], filters: Iterable[tuple[str, str, list[Any]]]
+) -> None:
+    """MySQL and MariaDB compare a JSON column with a parameter as text, so a
+    ``JsonValue`` comparison there would answer wrongly."""
+    for column, op, _ in filters:
+        if op in JSON_OPERATORS and column_kind(model, column) == "jsonvalue":
+            raise FieldError(
+                f"{column} is a JsonValue column: only __isnull is supported on "
+                "MySQL and MariaDB"
+            )
 
 
 def refuse_sqlite_decimal(
     model: type[Model],
     filters: Iterable[tuple[str, str, list[Any]]],
     order: Iterable[tuple[str, bool]],
-    dialect: str,
 ) -> None:
     """SQLite keeps a ``Decimal`` as text, which compares by spelling
     (``12.3`` and ``12.30`` differ) and orders alphabetically: only equality
     is allowed there, and no ordering."""
-    if dialect != "sqlite":
-        return
     for column, op, _ in filters:
-        if op not in TEXT_DECIMAL_OPERATORS and decimal_columns(model, column):
+        if op not in TEXT_DECIMAL_OPERATORS and column_kind(model, column) == "decimal":
             raise FieldError(
                 f"{column} is a Decimal column stored as text on SQLite: "
                 f"{op} comparisons are not supported there; use PostgreSQL or MySQL"
             )
     for column, _ in order:
-        if decimal_columns(model, column):
+        if column_kind(model, column) == "decimal":
             raise FieldError(
                 f"{column} is a Decimal column stored as text on SQLite: "
                 "ordering by it is not supported there; use PostgreSQL or MySQL"
@@ -1347,9 +1373,9 @@ class LinkedQuerySet[M: Model](QuerySet[M]):
         dialect: str = "postgres",
         keyset: tuple[list[tuple[str, bool]], list[Any]] | None = None,
     ) -> tuple[str, list[Any]]:
-        refuse_sqlite_decimal(self.model, self.filters, self.order, dialect)
+        refuse_unsupported_columns(self.model, self.filters, self.order, dialect)
         for sub in self.subfilters:
-            refuse_sqlite_decimal(sub.model, sub.checks, (), dialect)
+            refuse_unsupported_columns(sub.model, sub.checks, (), dialect)
         return core.compile_query(
             kind,
             self.model.__table__,
@@ -1373,6 +1399,8 @@ def condition(model: type[Model], key: str, value: Any) -> tuple[str, str, list[
     model.check_field(name)
     if suffix == "isnull":
         return name, "isnull" if value else "notnull", []
+    if model.__field_types__[name].kind == "jsonvalue":
+        return json_condition(model, key, name, suffix, value)
     if value is None:
         if suffix not in {"eq", "ne"}:
             raise FieldError(f"{key} cannot compare with None")
@@ -1383,6 +1411,39 @@ def condition(model: type[Model], key: str, value: Any) -> tuple[str, str, list[
             raise FieldError(f"{key}: contains does not apply to a Decimal column")
         values = [decimal_value(model, name, item) for item in values]
     return name, suffix, values
+
+
+JSON_OPERATORS = frozenset({"eq", "ne", "in"})
+
+
+def json_condition(
+    model: type[Model], key: str, name: str, suffix: str, value: Any
+) -> tuple[str, str, list[Any]]:
+    """A filter on a ``JsonValue`` column: whole values compared as JSON.
+    ``None`` means SQL NULL on an optional column and JSON ``null`` otherwise."""
+    if suffix not in JSON_OPERATORS:
+        raise FieldError(f"{key}: {suffix} does not apply to a JsonValue column")
+    stores_null = name in model.__json_null_columns__
+    if value is None and not stores_null:
+        if suffix == "in":
+            raise FieldError(f"{key} cannot compare with None")
+        return name, "isnull" if suffix == "eq" else "notnull", []
+    values = (
+        [value]
+        if value is None or suffix != "in"
+        else condition_values(key, suffix, value)
+    )
+    return name, suffix, [json_operand(key, item, stores_null) for item in values]
+
+
+def json_operand(key: str, value: Any, stores_null: bool) -> Any:
+    """One compared value as a JSON parameter; ``None`` inside ``__in`` of an
+    optional column stays SQL NULL, which matches nothing."""
+    if value is None and not stores_null:
+        return None
+    if fault := core.json_value_fault(value, key):
+        raise FieldError(f"{fault[0]}: {fault[2]}")
+    return core.JsonParam(value)
 
 
 def condition_values(key: str, suffix: str, value: Any) -> list[Any]:
@@ -1417,19 +1478,8 @@ def write_statement(
                 assigned[track.changed_at] = _read_utc(track.clock or model.__clock__)
         assignments = list(assigned.items())
     if model.__json_columns__:
-        json_cols = frozenset(model.__json_columns__)
-        assignments = [
-            (
-                col,
-                core.JsonParam(val)
-                if col in json_cols
-                and val is not None
-                and not isinstance(val, core.JsonParam)
-                else val,
-            )
-            for col, val in assignments
-        ]
-    refuse_sqlite_decimal(model, filters, (), dialect)
+        assignments = json_assignments(model, assignments)
+    refuse_unsupported_columns(model, filters, (), dialect)
     return core.compile_query(
         kind,
         model.__table__,
@@ -1438,6 +1488,25 @@ def write_statement(
         returning=list(model.__columns__) if reads else [],
         dialect=dialect,
     )
+
+
+def json_assignments(
+    model: type[Model], assignments: list[tuple[str, Any]]
+) -> list[tuple[str, Any]]:
+    """The values written to JSON columns as JSON parameters. ``None`` is SQL
+    NULL, except on a ``JsonValue`` column where it is JSON ``null``."""
+    columns = frozenset(model.__json_columns__)
+    return [
+        (
+            column,
+            core.JsonParam(value)
+            if column in columns
+            and (value is not None or column in model.__json_null_columns__)
+            and not isinstance(value, core.JsonParam)
+            else value,
+        )
+        for column, value in assignments
+    ]
 
 
 def tracked_values(model: type[Model], values: dict[str, Any]) -> dict[str, Any]:
@@ -1478,7 +1547,7 @@ async def written_rows(
     that stop matching ``filters`` because of the write are still returned."""
     database = current_database()
     if database.dialect not in NO_RETURNING:
-        return await database.fetch(sql, *params)
+        return await stored_rows(database, sql, params)
     async with write_transaction(database):
         key = model.__primary_key__
         # A key lookup cannot leave its own filter, so it needs no pre-read.
@@ -1497,7 +1566,7 @@ async def written_rows(
                 filters=group,
                 dialect=database.dialect,
             )
-            rows.extend(await database.fetch(select_sql, *select_params))
+            rows.extend(await stored_rows(database, select_sql, select_params))
         return rows
 
 

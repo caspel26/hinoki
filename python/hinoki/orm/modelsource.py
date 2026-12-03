@@ -18,13 +18,13 @@ PY_TYPES = {
     "numeric": "Decimal",
     "bytea": "bytes",
     "timestamptz": "datetime",
-    "jsonb": "dict[str, Any]",
+    "jsonb": "JsonValue",
 }
 IMPORTS = {
     "UUID": "from uuid import UUID",
     "datetime": "from datetime import datetime",
     "Decimal": "from decimal import Decimal",
-    "Any": "from typing import Any",
+    "JsonValue": "from hinoki.schema import JsonValue",
 }
 
 

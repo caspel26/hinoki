@@ -57,6 +57,7 @@ pub(super) fn is_composite<R: Rules>(kind: &Kind<R>) -> bool {
             | Kind::List(_)
             | Kind::Tuple(_)
             | Kind::Map { .. }
+            | Kind::Json
             | Kind::Schema(_)
             | Kind::TaggedUnion { .. }
     )
@@ -173,6 +174,7 @@ impl<'a, V: View> Run<'a, V> {
             Kind::Tuple(positions) => self.fixed(node, positions, data, path, depth)?,
             Kind::AnyOf(variants) => self.any_of(variants, data, path, depth)?,
             Kind::Any => Some(self.view.anything(data).map_err(Abort::View)?),
+            Kind::Json => self.json_value(data, path)?,
             Kind::Map { key, value } => self.mapping(node, key, value, data, path, depth)?,
             Kind::Schema(index) => self.schema(*index, data, path, depth)?,
             Kind::TaggedUnion {
@@ -189,6 +191,13 @@ impl<'a, V: View> Run<'a, V> {
             )?,
         };
         self.settle(node, checked, path)
+    }
+
+    fn json_value(&mut self, data: &V::Data, path: &str) -> Checked<V> {
+        match self.view.json_tree(data).map_err(Abort::View)? {
+            Ok(value) => Ok(Some(value)),
+            Err(fault) => self.fail(&fault.path(path), fault.code, fault.message.clone()),
+        }
     }
 
     /// The checked value after `one_of` and, for an `Enum` field, as its member.

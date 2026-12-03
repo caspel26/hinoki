@@ -149,6 +149,19 @@ current: ContextVar[ActiveTransaction | None] = ContextVar(
     "hinoki_transaction", default=None
 )
 
+# Set while the ORM reads rows it will build models from (``stored_rows``).
+reading_stored: ContextVar[bool] = ContextVar("hinoki_stored_rows", default=False)
+
+
+async def stored_rows(database: Database, sql: str, params: list[Any]) -> list[Row]:
+    """The rows of ``sql`` as ``Model.from_row`` reads them: a JSON string the
+    driver decoded is marked as one. The read goes through ``database.fetch``."""
+    token = reading_stored.set(True)
+    try:
+        return await database.fetch(sql, *params)
+    finally:
+        reading_stored.reset(token)
+
 
 def may_nest(active: ActiveTransaction) -> bool:
     """Whether the running task may open a savepoint in ``active``: it owns the
@@ -239,7 +252,8 @@ class Database(Resource):
         """Rows as dicts, with placeholders selected by the active backend."""
         active = self.active()
         target = active.native if active else self.engine
-        return await target.fetch(sql, list(params))
+        read = target.fetch_stored if reading_stored.get() else target.fetch
+        return await read(sql, list(params))
 
     async def fetch_models(
         self, sql: str, params: list[Any], plan: _ModelRows

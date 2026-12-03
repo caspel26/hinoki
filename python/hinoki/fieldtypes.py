@@ -27,6 +27,7 @@ from uuid import UUID
 from hinoki import core
 from hinoki.errors import RegistrationError
 from hinoki.fields import FieldInfo, Secret, Unset
+from hinoki.jsonvalue import JsonValue
 from hinoki.objecttypes import generated_schema, is_object_type
 
 if TYPE_CHECKING:
@@ -567,6 +568,8 @@ def build(
         return build_listed(listed, info, nullable, allows_unset, where)
     if base in SCALARS:
         kind = SCALARS[base]
+    elif base is JsonValue:
+        kind = "jsonvalue"
     elif get_origin(base) is list:
         kind = "list"
         item = parse_annotation(
@@ -587,7 +590,7 @@ def build(
     default = input_default(kind, info, input_bounds, where)
     return FieldType(
         kind,
-        nullable or kind == "any",
+        nullable or kind in NULL_MEMBERS,
         allows_unset,
         info,
         item,
@@ -596,6 +599,8 @@ def build(
     )
 
 
+NULL_MEMBERS = frozenset({"any", "jsonvalue"})
+"""Kinds that accept ``None`` whether or not ``| None`` is written."""
 INPUT_CEILINGS = {"bytes": MAX_BYTES_LENGTH, "path": MAX_PATH_LENGTH}
 
 
@@ -731,7 +736,7 @@ def is_hashable(ftype: FieldType) -> bool:
         return all(is_hashable(item) for item in ftype.items)
     if ftype.kind == "anyof":
         return all(is_hashable(item) for item in ftype.items)
-    return ftype.kind not in {"dict", "schema", "union", "any"}
+    return ftype.kind not in {"dict", "schema", "union", "any", "jsonvalue"}
 
 
 def build_grouped(

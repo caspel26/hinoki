@@ -21,6 +21,7 @@ from uuid import UUID
 from hinoki import core
 from hinoki.errors import RegistrationError
 from hinoki.http.response import Response
+from hinoki.jsonvalue import JsonValue
 from hinoki.orm.model import Model
 from hinoki.orm.projection import _ProjectedList, _ProjectedPage
 from hinoki.pagination import CursorPage, OffsetPage, Page
@@ -146,6 +147,8 @@ def unwrap(annotation: object) -> object:
     (``type Items = list[Item]`` is ``list[Item]``, ``Box[Item]`` of
     ``type Box[T] = list[T]`` too)."""
     while True:
+        if annotation is JsonValue:  # recursive: checked by value, not expanded
+            return annotation
         origin = typing.get_origin(annotation)
         if origin is typing.Annotated:
             annotation = typing.get_args(annotation)[0]
@@ -209,6 +212,8 @@ def simple_check(arm: object) -> Check | None:
         return lambda _value: True
     if arm is type(None):
         return lambda value: value is None
+    if arm is JsonValue:
+        return lambda value: core.json_value_fault(value, "") is None
     return class_check(arm) if isinstance(arm, type) else None
 
 

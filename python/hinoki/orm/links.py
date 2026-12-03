@@ -22,6 +22,7 @@ from uuid import UUID, uuid4
 
 from hinoki import core, events
 from hinoki.blocking import run_sync
+from hinoki.db import stored_rows
 from hinoki.errors import (
     ErrorDetail,
     FieldError,
@@ -285,7 +286,7 @@ class LinkSide:
                 sql, params, plan.linked(column_alias, self.max_items)
             )
         else:
-            rows = await database.fetch(sql, *params)
+            rows = await stored_rows(database, sql, params)
             result = self.prefetch_fallback(query, rows, column_alias)
         if result is None:
             raise StoredLinksOverLimit(self.name, self.max_items)

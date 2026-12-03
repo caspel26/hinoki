@@ -139,10 +139,21 @@ impl JsonParam {
     #[new]
     fn new(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Self> {
         let text = crate::request::encode_json(py, value, None, false, None, false, None)?;
-        let inner = serde_json::from_slice(text.as_bytes())
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let inner = column_json(text.as_bytes())?;
         Ok(Self { inner })
     }
+}
+
+/// Encoded JSON as a column parameter; the parser's own depth bound is the
+/// bound of what could be read back.
+fn column_json(text: &[u8]) -> PyResult<serde_json::Value> {
+    serde_json::from_slice(text).map_err(|error| {
+        PyValueError::new_err(format!(
+            "a JSON column value cannot be stored (it may nest more than {} \
+             containers): {error}",
+            crate::jsonvalue::MAX_COLUMN_DEPTH
+        ))
+    })
 }
 
 /// A timezone-aware Python datetime as a timestamp parameter.
@@ -207,9 +218,7 @@ pub(crate) fn to_value(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     }
     if obj.is_instance_of::<PyDict>() || obj.is_instance_of::<PyList>() {
         let text = crate::request::encode_json(py, obj, None, false, None, false, None)?;
-        return serde_json::from_slice(text.as_bytes())
-            .map(Value::Json)
-            .map_err(|e| PyValueError::new_err(e.to_string()));
+        return column_json(text.as_bytes()).map(Value::Json);
     }
     Err(PyTypeError::new_err(format!(
         "unsupported parameter type {}",
@@ -280,12 +289,30 @@ fn json_number_to_py(py: Python<'_>, n: &serde_json::Number) -> PyResult<Py<PyAn
     Ok(f.into_pyobject(py)?.into_any().unbind())
 }
 
+/// A cell of a row the ORM reads. A decoded JSON string is marked as one, so
+/// that `Model.from_row` does not read it as JSON text again.
+fn row_cell(py: Python<'_>, value: &Value) -> PyResult<Py<PyAny>> {
+    match value {
+        Value::Json(serde_json::Value::String(text)) => Ok(crate::pytypes::decoded_text_class(py)?
+            .call1((text,))?
+            .unbind()),
+        _ => from_value(py, value),
+    }
+}
+
+type CellToPy = fn(Python<'_>, &Value) -> PyResult<Py<PyAny>>;
+
+/// Rows for the ORM, which builds models from them: see `row_cell`.
 pub(crate) fn rows_to_py(py: Python<'_>, rows: &[Vec<(String, Value)>]) -> PyResult<Py<PyAny>> {
+    dict_rows(py, rows, row_cell)
+}
+
+fn dict_rows(py: Python<'_>, rows: &[Vec<(String, Value)>], cell: CellToPy) -> PyResult<Py<PyAny>> {
     let out = PyList::empty(py);
     for row in rows {
         let dict = PyDict::new(py);
         for (name, value) in row {
-            dict.set_item(name, from_value(py, value)?)?;
+            dict.set_item(name, cell(py, value)?)?;
         }
         out.append(dict)?;
     }
@@ -302,7 +329,7 @@ pub(crate) fn row_set_to_py(py: Python<'_>, set: &RowSet) -> PyResult<Py<PyAny>>
     for row in &set.rows {
         let dict = PyDict::new(py);
         for (key, value) in keys.iter().zip(row) {
-            dict.set_item(key, from_value(py, value)?)?;
+            dict.set_item(key, row_cell(py, value)?)?;
         }
         out.append(dict)?;
     }
@@ -371,6 +398,17 @@ impl PyDatabase {
     }
 
     fn fetch<'py>(
+        &self,
+        py: Python<'py>,
+        sql: String,
+        params: &Bound<'py, PyList>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let (db, values) = (self.inner.clone(), to_values(params)?);
+        let fut = async move { db.fetch(&sql, &values).await };
+        bridge!(py, fut, |py2, rows| dict_rows(py2, &rows, from_value))
+    }
+
+    fn fetch_stored<'py>(
         &self,
         py: Python<'py>,
         sql: String,
@@ -1119,6 +1157,21 @@ pub struct PyTransaction {
 #[pymethods]
 impl PyTransaction {
     fn fetch<'py>(
+        &self,
+        py: Python<'py>,
+        sql: String,
+        params: &Bound<'py, PyList>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let (inner, values) = (self.inner.clone(), to_values(params)?);
+        let fut = async move {
+            let guard = inner.try_lock_owned().map_err(|_| busy_error())?;
+            let tx = guard.as_ref().ok_or_else(busy_error)?;
+            tx.fetch(&sql, &values).await
+        };
+        bridge!(py, fut, |py2, rows| dict_rows(py2, &rows, from_value))
+    }
+
+    fn fetch_stored<'py>(
         &self,
         py: Python<'py>,
         sql: String,

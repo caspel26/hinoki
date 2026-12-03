@@ -115,7 +115,7 @@ fn coerce_node<'py>(
         Kind::List(item) => coerce_list(py, walk, item, value, depth),
         Kind::Map { value: item, .. } => coerce_map(py, walk, item, value, depth),
         Kind::Tuple(positions) => coerce_tuple(py, walk, positions, value, depth),
-        Kind::Any => Ok(single(walk, value)),
+        Kind::Any | Kind::Json => Ok(single(walk, value)),
         Kind::AnyOf(variants) => Ok(coerce_union(py, walk, variants, value)),
         Kind::Schema(index) => walk_object(py, walk, *index, value, depth + 1),
         Kind::TaggedUnion {

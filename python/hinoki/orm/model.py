@@ -56,6 +56,10 @@ from hinoki.fieldtypes import (
     parse_annotation,
     split_annotated,
 )
+from hinoki.jsonvalue import (
+    DecodedText,
+    json_value_column,
+)
 from hinoki.orm.columntypes import unstorable
 from hinoki.orm.context import current_database
 from hinoki.orm.naming import resolve_model_names
@@ -171,6 +175,8 @@ def field_types(base: type) -> dict[str, object]:
 
 
 def is_json_field(kind: object) -> bool:
+    if json_value_column(kind) is not None:
+        return True
     origin = get_origin(kind)
     if kind in (dict, list, set, frozenset, tuple) or origin in (
         dict,
@@ -472,8 +478,9 @@ def _stop_custom_awaitable(result: Any) -> None:
 
 
 def holds_mapping(field_type: FieldType) -> bool:
-    """Whether a field type is a dict or holds one in its list items."""
-    if field_type.kind == "dict":
+    """Whether a field type is a dict or any JSON value, or holds one in its
+    list items."""
+    if field_type.kind in {"dict", "jsonvalue"}:
         return True
     return field_type.item is not None and holds_mapping(field_type.item)
 
@@ -501,6 +508,28 @@ def resolve_model_field_type(
             "not Model columns"
         )
     values = {**annotated.constraints(), **meta.validation.constraints()}
+    optional = json_value_column(hint)
+    if optional is None and (parsed := typed_column(cls, name, base, values)):
+        return parsed
+    if values:
+        raise RegistrationError(
+            f"{cls.__name__}.{name}: constraints do not apply to a JSON column"
+        )
+    if optional is not None:
+        return FieldType("jsonvalue", nullable=optional)
+    members = (
+        typing.get_args(base)
+        if typing.get_origin(base) in {typing.Union, types.UnionType}
+        else ()
+    )
+    return FieldType("json", nullable=type(None) in members)
+
+
+def typed_column(
+    cls: type[Model], name: str, base: object, values: dict[str, Any]
+) -> FieldType | None:
+    """The field type of a column Model writes validate as a Schema field would,
+    or ``None`` for a column stored as JSON."""
     info = FieldInfo(**cast(Any, values))
     try:
         parsed = parse_annotation(
@@ -509,26 +538,15 @@ def resolve_model_field_type(
     except RegistrationError:
         if values:
             raise
-    else:
-        if parsed.kind == "bytes" and values:
-            raise RegistrationError(
-                f"{cls.__name__}.{name}: constraints do not apply to a bytes column"
-            )
-        if not stays_json(parsed, values):
-            return parsed
-        # A column holding a dict (also inside lists) stays a JSON column: Model
-        # writes do not validate it as a Schema dict field would. So do the
-        # ``Enum`` and ``Literal`` annotations, which only Schema fields check.
-        if values:
-            raise RegistrationError(
-                f"{cls.__name__}.{name}: constraints do not apply to a JSON column"
-            )
-    members = (
-        typing.get_args(base)
-        if typing.get_origin(base) in {typing.Union, types.UnionType}
-        else ()
-    )
-    return FieldType("json", nullable=type(None) in members)
+        return None
+    if parsed.kind == "bytes" and values:
+        raise RegistrationError(
+            f"{cls.__name__}.{name}: constraints do not apply to a bytes column"
+        )
+    # A column holding a dict (also inside lists) stays a JSON column: Model
+    # writes do not validate it as a Schema dict field would. So do the
+    # ``Enum`` and ``Literal`` annotations, which only Schema fields check.
+    return None if stays_json(parsed, values) else parsed
 
 
 def check_storable(
@@ -923,6 +941,10 @@ class Model:
     __table_problem__: ClassVar[str] = ""
     __columns__: ClassVar[tuple[str, ...]] = ()
     __json_columns__: ClassVar[tuple[str, ...]] = ()
+    # The ``str`` columns, which an adopted table may declare as JSON.
+    __text_columns__: ClassVar[tuple[str, ...]] = ()
+    # The ``JsonValue`` columns where ``None`` is stored as JSON ``null``.
+    __json_null_columns__: ClassVar[frozenset[str]] = frozenset()
     __column_readers__: ClassVar[dict[str, tuple[str, Callable[[Any], Any]]]] = {}
     __row_plan__: ClassVar[core._ModelRows | None]
     __field_types__: ClassVar[dict[str, FieldType]] = {}
@@ -997,6 +1019,11 @@ class Model:
             name for name in cls.__columns__ if is_json_field(annotations.get(name))
         )
         cls.__field_types__ = cls.check_field_validations(fields, annotations)
+        cls.set_json_null_columns(annotations)
+        if keys and cls.__field_types__[keys[0]].kind == "jsonvalue":
+            raise RegistrationError(
+                f"{cls.__name__}: a JsonValue column cannot be the primary key"
+            )
         if keys and cls.__field_types__[keys[0]].nullable:
             raise RegistrationError(
                 f"{cls.__name__}: the primary key cannot be nullable"
@@ -1011,12 +1038,19 @@ class Model:
             for name, field_type in cls.__field_types__.items()
             if (reader := column_reader(field_type)) is not None
         }
+        # A column with a reader (a ``StrEnum``) builds its own value.
+        cls.__text_columns__ = tuple(
+            name
+            for name, found in cls.__field_types__.items()
+            if found.kind == "str" and name not in cls.__column_readers__
+        )
         cls.__field_validation_fields__ = frozenset(
             name
             for name, field_type in cls.__field_types__.items()
             if field_type.info.constraints()
             or cls.__field_validators__[name]
             or name in cls.__column_readers__
+            or field_type.kind == "jsonvalue"
         )
         cls.__primary_key__ = keys[0] if keys else ""
         cls.check_names(cls.__columns__)
@@ -1046,6 +1080,16 @@ class Model:
         from hinoki.orm.links import bind  # noqa: PLC0415 - circular, see above
 
         bind(cls, abstract=abstract)
+
+    @classmethod
+    def set_json_null_columns(cls, annotations: dict[str, object]) -> None:
+        """The ``JsonValue`` columns that cannot hold SQL NULL."""
+        cls.__json_null_columns__ = frozenset(
+            name
+            for name in cls.__json_columns__
+            if json_value_column(resolve_annotation(cls, name, annotations.get(name)))
+            is False
+        )
 
     @classmethod
     def check_field_conflicts(cls) -> None:
@@ -1099,22 +1143,36 @@ class Model:
         values = dict(values)
         checked = cls.__field_validation_fields__
         for name in [n for n in values if n in checked]:
-            field_type = cls.__field_types__[name]
-            if values[name] is None and field_type.nullable:
+            if values[name] is None and cls.__field_types__[name].nullable:
                 continue
-            if isinstance(values[name], str):
-                values[name] = normalize_text(values[name], field_type.info)
-            _validate_field_value(
-                name,
-                values[name],
-                field_type,
-                cls.__field_annotations__[name],
-                cls.__field_validators__[name],
-                problems,
-            )
+            values[name] = cls.check_value(name, values[name], problems)
         if problems:
             raise ModelValidationError(problems)
         return values
+
+    @classmethod
+    def check_value(cls, name: str, value: Any, problems: list[ErrorDetail]) -> Any:
+        """Check one value about to be written and return it as it is stored."""
+        field_type = cls.__field_types__[name]
+        if field_type.kind == "jsonvalue":
+            if isinstance(value, core.JsonParam):
+                return value
+            if fault := core.json_value_fault(value, name):
+                problems.append(ErrorDetail(*fault))
+                return value
+            if not cls.__field_validators__[name]:
+                return value
+        if isinstance(value, str):
+            value = normalize_text(value, field_type.info)
+        _validate_field_value(
+            name,
+            value,
+            field_type,
+            cls.__field_annotations__[name],
+            cls.__field_validators__[name],
+            problems,
+        )
+        return value
 
     @classmethod
     def adopt_mixin_fields(cls) -> None:
@@ -1479,7 +1537,10 @@ class Model:
         if not uses_generated_init(cls) or cls.__column_readers__:
             return None
         return core._ModelRows(
-            cls, list(cls.__columns__), list(cls.__json_columns__), SNAPSHOT
+            cls,
+            list(cls.__columns__),
+            list(cls.__json_columns__),
+            SNAPSHOT,
         )
 
     @classmethod
@@ -1507,19 +1568,41 @@ class Model:
 
     @classmethod
     def _json_values(cls, row: dict[str, Any]) -> dict[str, Any]:
-        decoded: dict[str, Any] = {}
+        """The columns of ``row`` that need work because of JSON: raw text in a
+        JSON column is decoded, and a string the driver decoded loses its mark,
+        in a JSON column or in a ``str`` column over a database JSON column."""
+        found: dict[str, Any] = {}
         for name in cls.__json_columns__:
             value = row.get(name)
-            if not isinstance(value, (str, bytes, bytearray)):
-                continue
-            raw = value.encode() if isinstance(value, str) else bytes(value)
-            try:
-                decoded[name] = core.decode_json(raw)
-            except core.JsonDecodeError as error:
-                raise FieldError(
-                    f"{cls.__name__}.{name}: database value is not valid JSON"
-                ) from error
-        return decoded
+            if isinstance(value, DecodedText):
+                found[name] = str(value)
+            elif isinstance(value, (str, bytes, bytearray)):
+                found[name] = cls._decode_json_text(name, value)
+        for name in cls.__text_columns__:
+            if type(value := row.get(name)) is DecodedText:
+                found[name] = str(value)
+        return found
+
+    @classmethod
+    def _decode_json_text(cls, name: str, text: str | bytes | bytearray) -> Any:
+        raw = text.encode() if isinstance(text, str) else bytes(text)
+        try:
+            return core.decode_json(raw)
+        except core.JsonDecodeError as error:
+            raise FieldError(
+                f"{cls.__name__}.{name}: database value is not valid JSON"
+            ) from error
+
+    def json_differences(self, stored: dict[str, Any]) -> list[str]:
+        """The changed columns of a model with JSON columns, which also tell
+        apart values Python calls equal (``1`` and ``True``)."""
+        as_json = type(self).__json_columns__
+        return [
+            c
+            for c in type(self).__columns__
+            if (current := getattr(self, c)) != stored[c]
+            or (c in as_json and not core.same_json(stored[c], current))
+        ]
 
     def remember(self) -> None:
         """Record the stored values, so ``asave`` writes only what changed."""
@@ -1551,6 +1634,11 @@ class Model:
         columns = type(self).__columns__
         if stored is None:
             return {c: Change(UNSET, getattr(self, c)) for c in columns}
+        if type(self).__json_columns__:
+            return {
+                c: Change(stored[c], getattr(self, c))
+                for c in self.json_differences(stored)
+            }
         return {
             c: Change(stored[c], current)
             for c in columns
@@ -1581,7 +1669,13 @@ class Model:
         if name not in type(self).__columns__:
             raise FieldError(f"{type(self).__name__} has no column {name!r}")
         stored = self.__dict__.get(SNAPSHOT)
-        return stored is None or getattr(self, name) != stored[name]
+        if stored is None:
+            return True
+        current = getattr(self, name)
+        return current != stored[name] or (
+            name in type(self).__json_columns__
+            and not core.same_json(stored[name], current)
+        )
 
     def after_commit(self, callback: Callable[[], object]) -> None:
         """Run ``callback`` (sync or async) once the surrounding transaction
@@ -1773,11 +1867,16 @@ class Model:
         key = cls.__primary_key__
         if getattr(self, key) != stored[key]:
             raise FieldError(f"{cls.__name__}: the primary key cannot be changed")
-        changed = {
-            c: getattr(self, c)
-            for c in cls.__columns__
-            if c != key and getattr(self, c) != stored[c]
-        }
+        if cls.__json_columns__:
+            changed = {
+                c: getattr(self, c) for c in self.json_differences(stored) if c != key
+            }
+        else:
+            changed = {
+                c: getattr(self, c)
+                for c in cls.__columns__
+                if c != key and getattr(self, c) != stored[c]
+            }
         for track in cls.__status_tracks__:
             if track.field in changed and track.changed_at not in changed:
                 value = _read_utc(track.clock or cls.__clock__)
