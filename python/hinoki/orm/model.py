@@ -37,8 +37,8 @@ from typing import (
 from uuid import UUID, uuid4
 
 from hinoki import core, events
-from hinoki.blocking import refuse_event_loop, run_sync
-from hinoki.db import Database
+from hinoki.blocking import is_coroutine_hook, refuse_event_loop, run_sync
+from hinoki.db import Database, lent_transaction
 from hinoki.errors import (
     ErrorDetail,
     FieldError,
@@ -841,6 +841,75 @@ def _base_all_query[M: Model](cls: type[M]) -> QuerySet[M]:
     return query
 
 
+# Model methods the framework calls on every subclass and that are no extension
+# point: a method of the same name would silently replace one of them.
+_INTERNAL_METHODS = frozenset(
+    {
+        "add_inherited_track",
+        "adopt_mixin_fields",
+        "attach",
+        "bulk_instances",
+        "check_attach",
+        "check_field",
+        "check_field_conflicts",
+        "check_field_validations",
+        "check_names",
+        "check_python_enforced",
+        "check_set_null",
+        "check_table",
+        "check_unique",
+        "concrete",
+        "delete_key",
+        "event_transaction",
+        "has_save_effects",
+        "hook_transaction",
+        "inherit_options",
+        "inherited_status_tracks",
+        "insert_all",
+        "insert_observed",
+        "keeps_index",
+        "load_stored",
+        "merged_values",
+        "option_bases",
+        "register_referrers",
+        "register_relations",
+        "remember",
+        "replace_inherited",
+        "reverse_name",
+        "row_plan",
+        "run_hooks",
+        "save_all",
+        "save_observed",
+        "save_with",
+        "saved_rows",
+        "validate_inherited_managed_columns",
+        "validate_values",
+        "write_hooks",
+        "write_update",
+    }
+)
+
+
+def _refuse_internal_overrides(cls: type[Model]) -> None:
+    """Refuse a class or mixin attribute that hides an internal Model method."""
+    own = (
+        klass
+        for klass in cls.__mro__
+        if (klass is cls or not issubclass(klass, Model))
+        and not klass.__module__.startswith("hinoki.")
+    )
+    clashes = sorted(
+        f"{klass.__name__}.{name}"
+        for klass in own
+        for name in _INTERNAL_METHODS & vars(klass).keys()
+    )
+    if clashes:
+        raise RegistrationError(
+            f"{cls.__name__}: {', '.join(clashes)} collide with internal Model "
+            "methods of the same name; rename them"
+        )
+
+
 @dataclass_transform(kw_only_default=True, field_specifiers=(field, pk, foreign_key))
 class Model:
     _all_query_cache: ClassVar[
@@ -893,6 +962,8 @@ class Model:
         **kwargs: object,
     ) -> None:
         super().__init_subclass__(**kwargs)
+        # First, so a refused class registers nothing.
+        _refuse_internal_overrides(cls)
         table, label, plural, implicit_table, problem = resolve_model_names(
             cls.__name__,
             table,
@@ -1553,12 +1624,20 @@ class Model:
         return write_transaction(current_database())
 
     async def run_hooks(self, *names: str) -> None:
-        """Run the overridden hooks among ``names``, ``def`` or ``async def``."""
+        """Run the overridden hooks among ``names``: ``async def`` ones on the
+        event loop, ``def`` ones on a hook thread, where blocking calls work and
+        join the write's transaction."""
         overridden = type(self).write_hooks()
         for name in names:
             if name in overridden:
-                result = getattr(self, name)()
-                if inspect.isawaitable(result):
+                hook = getattr(self, name)
+                if is_coroutine_hook(hook):
+                    await hook()
+                    continue
+                database = current_database()
+                with lent_transaction(database):
+                    result = await database.hook_threads.run(hook)
+                if inspect.isawaitable(result):  # a sync wrapper of a coroutine
                     await result
 
     async def asave(self) -> Self:
@@ -2153,7 +2232,7 @@ class Model:
     ) -> list[Self]:
         """Sync ``abulk_create`` for sync handlers; inside an open transaction
         it is a savepoint of that transaction (see ``run_bulk``)."""
-        refuse_event_loop()
+        refuse_event_loop(cls.abulk_create)
         instances = cls.bulk_instances(items)
         if not instances:
             return []
@@ -2162,7 +2241,7 @@ class Model:
     @classmethod
     def bulk_update(cls, instances: Iterable[Self], /) -> list[Self]:
         """Sync ``abulk_update`` for sync handlers; scoped as ``bulk_create``."""
-        refuse_event_loop()
+        refuse_event_loop(cls.abulk_update)
         rows = cls.saved_rows(instances)
         if not rows:
             return []
@@ -2171,7 +2250,7 @@ class Model:
     @classmethod
     def bulk_delete(cls, items: Iterable[Self | Any], /) -> int:
         """Sync ``abulk_delete`` for sync handlers; scoped as ``bulk_create``."""
-        refuse_event_loop()
+        refuse_event_loop(cls.abulk_delete)
         keys = [cls.delete_key(item) for item in items]
         if not keys:
             return 0
