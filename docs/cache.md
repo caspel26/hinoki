@@ -239,8 +239,15 @@ class Otp(HashRecord):
 ### Using records
 
 Handlers call the records directly: `CacheModule` makes the application's cache
-available to them. A `ValueRecord` that stores a `Schema` needs it as
-`schema=`; without it the record stores `str`.
+available to them. A `ValueRecord` stores what its type argument names:
+`ValueRecord[Profile](...)` stores `Profile` and `ValueRecord[str](...)` stores
+`str`. `schema=` says the same thing without the type argument
+(`ValueRecord("profile", ttl=60, schema=Profile)`), and without either the
+record stores `str`. An annotation alone (`x: ValueRecord[Profile] =
+ValueRecord(...)`) is not visible at runtime, so pass `schema=` there. A
+`schema=` that contradicts the type argument, and a type argument that cannot
+name one schema (`Schema` itself, a union, a string reference) without
+`schema=`, raise `TypeError` on the record's first read or write.
 
 ```python
 from datetime import timedelta
@@ -268,7 +275,7 @@ class Profile(Schema):
     name: str
 
 
-profiles = ValueRecord[Profile]("profile", ttl=timedelta(minutes=10), schema=Profile)
+profiles = ValueRecord[Profile]("profile", ttl=timedelta(minutes=10))
 
 
 class OtpKey(Schema):
