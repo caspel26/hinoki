@@ -369,13 +369,7 @@ class NativeLane:
             # Authentication must see the forwarded host: take the path that
             # carries it.
             self.auth_direct = {}
-        # Routes whose guards may need the current task start in one.
-        self.in_task = frozenset(
-            action
-            for action in self.with_data
-            if guard_task_refusal(pipeline.bindings[action], pipeline.events)
-            is not None
-        )
+        self.in_task = self._select_in_task(pipeline)
         for action in self.in_task:
             self.auth_direct.pop(action, None)
         self.source = source
@@ -388,6 +382,20 @@ class NativeLane:
         self.thread = threading.get_ident()
         timeout = pipeline.app.runtime.request_timeout
         self.deadline = None if timeout is None else max(1, int(timeout * 1000))
+
+    def _select_in_task(self, pipeline: Pipeline) -> frozenset[int]:
+        """The routes whose guards may need the current task: they start in one."""
+        selected = set()
+        for action in self.with_data:
+            binding = pipeline.bindings[action]
+            reason = guard_task_refusal(binding, pipeline.events)
+            if reason is not None:
+                selected.add(action)
+                route = binding.route
+                log.debug(
+                    "%s %s: starts in a task (%s)", route.method, route.path, reason
+                )
+        return frozenset(selected)
 
     def build_direct_dispatch(
         self, fallback: Callable[[core.PreparedRequest], None]
