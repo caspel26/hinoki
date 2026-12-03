@@ -74,7 +74,27 @@ These keep a route in an asyncio task: `async with`, `async for`, `yield`, async
 * **Class APIs.** A handler of a class API takes the lane when the class keeps the stock constructor (no `__init__` or `__new__` of its own in the class or its bases) and adds no `response_headers`. The instance is built per request, as on the asyncio path; a class that builds itself with application code stays on asyncio. The constructor is read once at startup.
 * **Transactions.** An `atomic=True` route runs its handler inside a transaction opened, committed or rolled back on the native runtime, and an error is translated only after the rollback, as on the asyncio path.
 * **Invalid requests.** A request Rust already finds invalid (a bad path encoding, an invalid path or query parameter, an unacceptable `Accept`) stays on the asyncio path.
-* **Moving to asyncio.** A provider or policy that awaits something only asyncio can run (a custom provider calling an HTTP service, a custom rate limit policy whose store awaits on asyncio) moves the request to an asyncio task at that point, once, with what is left of the timeout. A transaction already open goes with it, so later savepoints still nest and the rollback is unchanged. The same happens if a write hook is added to a model after startup and awaits asyncio.
+* **Guards that need a task.** The `async def` methods of a custom provider (`resolve_token`, `resolve_claims`, `authenticate` and the others its class defines, in an `AnyOf` too) and of a custom rate limit policy are read at startup by the rules above. When one of them uses anything else (`async with asyncio.timeout(...)`, `asyncio.wait_for`, a `TaskGroup`, an HTTP client, another coroutine), the route still takes the lane but starts each request in an asyncio task, with the whole timeout, so code that needs the current task works and a context variable such as `request_id` holds the request's value. Hinoki's own providers and the built-in `RateLimit` are not affected, a plain `def` method runs on the executor as everywhere else, and a provider whose methods only compute or await ORM reads stays without a task:
+
+    ```python
+    class Tokens(JWTAuth[User]):
+        keys = [JWTKey("2026-11", "HS256", settings.jwt_secret)]
+
+        async def resolve_claims(self, claims):
+            # Only an ORM read: driven without a task.
+            user = await User.aget_or_none(id=claims["sub"])
+            return None if user is None else Caller(user.id, user)
+
+
+    class Remote(BearerAuth[str]):
+        async def resolve_token(self, token):
+            # Needs the current task: the request starts in one.
+            async with asyncio.timeout(2):
+                return await lookup(token)
+    ```
+
+    The check reads the methods themselves, not the functions or objects they call. A method assigned on the provider instance counts as unproven.
+* **Moving to asyncio.** A driven guard or handler that awaits something only asyncio can run (a database backend without native waits, a write hook added to a model after startup) moves the request to an asyncio task at that point, once, with what is left of the timeout. A transaction already open goes with it, so later savepoints still nest and the rollback is unchanged.
 
 `hinoki routes --lanes` shows the choice, and `hinoki.runtime` logs the reason for every route at debug level.
 
