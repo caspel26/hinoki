@@ -70,9 +70,9 @@ The hook returns a `Caller` with a stable `id`, your user object and its
 permissions, or `None` when the credential is unknown. It may be `async def` or
 `def`; a synchronous hook runs on the bounded sync executor, so it may use
 blocking libraries. An `async def` hook may use `asyncio.timeout`,
-`asyncio.wait_for` or anything else that needs the current task, on every
-server; on Kiso's native lane such a hook makes its routes start in an asyncio
-task (see [guards that need a task](kiso.md#the-native-handler-lane)).
+`asyncio.wait_for` or anything else that needs the current task; on Kiso's
+native lane such a hook makes its routes start in an asyncio task, within the
+limits listed under [guards that need a task](kiso.md#the-native-handler-lane).
 
 ## Attach a policy
 
