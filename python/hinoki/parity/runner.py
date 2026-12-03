@@ -341,12 +341,12 @@ class Runner:
         """Blocking twin of :meth:`arun_case`: opens its own clients and loop.
 
         Not for use on a running event loop (await ``arun_case`` there)."""
-        refuse_event_loop()
+        refuse_event_loop(self.arun_case)
         return asyncio.run(self._alone(self.arun_case(case)))
 
     def run_all(self) -> Report:
         """Blocking twin of :meth:`arun_all`."""
-        refuse_event_loop()
+        refuse_event_loop(self.arun_all)
         return asyncio.run(self._alone(self.arun_all()))
 
     def partial_report(self) -> Report:

@@ -37,7 +37,7 @@ The PyO3 extension build backend requires maturin ≥ 1.16.0 (`[build-system]` i
 
 ### Measuring coverage
 
-Coverage also measures child processes (`patch = ["subprocess"]` with `parallel` and `sigterm` in `[tool.coverage.run]`), so the supervisor, worker and `hinoki serve` tests count. CI runs two phases and merges them: the main suite with `pytest -n 4 --cov`, then the isolated server and process suites (`tests/runtime`, `tests/kisoservertest.py`, `tests/kisoclitest.py`, `tests/wsgitest.py`, `tests/ratelimitservertest.py`, `tests/kisometricstest.py`, `tests/kisoreloadtest.py`, `tests/ratelimitsharedtest.py` and `tests/adminsharedlimittest.py`) with `--cov --cov-append`. Locally:
+Coverage also measures child processes (`patch = ["subprocess"]` with `parallel` and `sigterm` in `[tool.coverage.run]`), so the supervisor, worker and `hinoki serve` tests count. CI runs two phases and merges them: the main suite with `pytest -n 4 --cov`, then the isolated server and process suites (`tests/runtime`, `tests/kisoservertest.py`, `tests/kisoclitest.py`, `tests/wsgitest.py`, `tests/ratelimitservertest.py`, `tests/kisometricstest.py`, `tests/kisoreloadtest.py`, `tests/ratelimitsharedtest.py` and `tests/adminsharedlimittest.py`) with `--cov --cov-append`. Every Python version of the matrix uploads its report, so a line that only one version runs counts as covered. Locally:
 
 ```sh
 uv run --locked pytest -n 4 --cov --cov-report=term-missing
@@ -75,6 +75,8 @@ PYO3_PYTHON="$PYTHON" \
   cargo test --workspace
 docker rm -f hinoki-test-pg
 ```
+
+The Redis cache tests (`tests/cachehashtest.py`, `tests/cacherecordtest.py`) run only when `HINOKI_TEST_REDIS_URL` points at a disposable server, for example `redis://127.0.0.1:6379/0`; CI starts one for the Python jobs.
 
 CI provides the same database as a service container. Never point the variable at a database with real data: tests create and drop tables.
 

@@ -258,7 +258,7 @@ async def test_a_sync_bulk_lets_a_hook_open_its_own_scope(tmp_path: Path) -> Non
 async def test_a_sync_bulk_on_the_event_loop_is_refused_before_anything_else(
     call: Callable[[], object],
 ) -> None:
-    with pytest.raises(RuntimeError, match=r"await the a\.\.\. variant"):
+    with pytest.raises(RuntimeError, match=r"await `Model\.abulk_\w+` instead"):
         call()
 
 

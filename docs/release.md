@@ -81,6 +81,29 @@ is the owner's action:
    documentation (see [Documentation versions](documentation-versions.md)).
    The development documentation must be published first.
 
+## Signed release assets
+
+`.github/workflows/sign-release.yml` attaches a keyless Sigstore bundle,
+`<asset>.sigstore.json`, to every asset of a release when it is published. For a
+release that already exists, run it by hand:
+
+```sh
+gh workflow run sign-release.yml -f tag=TAG
+```
+
+It skips assets that already have a bundle and never replaces one. Verify a
+downloaded asset with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
+
+```sh
+cosign verify-blob ASSET --bundle ASSET.sigstore.json \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github.com/caspel26/hinoki/\.github/workflows/sign-release\.yml@refs/(heads/main|tags/.+)$'
+```
+
+A bundle proves that this repository's workflow signed those bytes when it ran.
+It is not a build provenance: a benchmark archive produced elsewhere and signed
+later is still produced elsewhere.
+
 ## After the release
 
 1. Create the GitHub release from the tag, with the `CHANGELOG.md` section as

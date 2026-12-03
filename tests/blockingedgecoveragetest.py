@@ -12,6 +12,8 @@ import pytest
 
 from hinoki import context
 from hinoki.blocking import call_hook, is_coroutine_hook, run_sync
+from hinoki.cache import MemoryCache, ValueRecord, use_cache
+from hinoki.orm.model import Model
 
 
 @pytest.mark.asyncio
@@ -22,8 +24,43 @@ async def test_run_sync_rejects_event_loop_and_missing_worker_context() -> None:
     with pytest.raises(RuntimeError, match="called on the event loop"):
         run_sync(value())
 
-    with pytest.raises(RuntimeError, match="only work inside sync handlers"):
+    with pytest.raises(RuntimeError, match="needs a Hinoki sync context"):
         await asyncio.to_thread(run_sync, value())
+
+
+@pytest.mark.asyncio
+async def test_event_loop_refusal_names_the_blocking_twin() -> None:
+    with use_cache(MemoryCache()), pytest.raises(RuntimeError) as record:
+        ValueRecord[str]("tokens", ttl=30).get("k")
+    assert str(record.value) == (
+        "`ValueRecord.get` was called on the event loop; "
+        "await `ValueRecord.aget` instead"
+    )
+    with pytest.raises(RuntimeError, match=r"await `Model\.abulk_create` instead"):
+        Model.bulk_create([])
+
+
+@pytest.mark.asyncio
+async def test_missing_context_names_the_blocking_twin() -> None:
+    record = ValueRecord[str]("tokens", ttl=30)
+    namespaced = MemoryCache().namespace("n")
+    with use_cache(MemoryCache()), pytest.raises(RuntimeError) as refused:
+        await asyncio.to_thread(record.get, "k")
+    assert str(refused.value) == (
+        "`ValueRecord.get` needs a Hinoki sync context (a sync handler, hook, "
+        "command or `with app.blocking():`); in async code await `ValueRecord.aget`"
+    )
+    with pytest.raises(RuntimeError, match=r"await `Cache\.aget` instead"):
+        run_sync(namespaced.aget("k"))
+
+
+@pytest.mark.asyncio
+async def test_event_loop_refusal_does_not_guess_a_twin() -> None:
+    async def local() -> None:
+        return None
+
+    with pytest.raises(RuntimeError, match="use its async form instead"):
+        run_sync(local())
 
 
 @pytest.mark.asyncio

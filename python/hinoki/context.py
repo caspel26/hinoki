@@ -54,6 +54,17 @@ class Handoff:
 handed_off: ContextVar[Handoff | None] = ContextVar("hinoki_handed_off", default=None)
 
 
+# Set while a write waits for a ``def`` model hook on another thread: the tasks
+# that thread hands to the loop act for the waiting task.
+lends_transaction: ContextVar[bool] = ContextVar(
+    "hinoki_lends_transaction", default=False
+)
+
+# The task a lent transaction was handed to. It may open savepoints in it; tasks
+# it spawns are other tasks and may not.
+borrower: ContextVar[object] = ContextVar("hinoki_borrower", default=None)
+
+
 # Headers an API class asks to have on every answer under its routes, including
 # the errors the framework builds (401, 403, 404, 500). Set once the route is known.
 route_headers: ContextVar[tuple[tuple[str, str], ...]] = ContextVar(

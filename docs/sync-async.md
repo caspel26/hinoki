@@ -49,7 +49,8 @@ A name with the `a` prefix awaits the database (`aget`, `acreate`, `acount`); th
 | Action handlers | `async def` | `def` | Sync runs on the executor |
 | CRUD hooks (`get_queryset`, `written_queryset`, `to_schema`, `store`, `change`, `remove`) | `async def` | `def` | Same executor as handlers |
 | Auth providers (`authenticate`, `resolve`, `resolve_token`, JWT `resolve_claims`) | `async def` | `def` | Sync hooks run on the executor |
-| Model writes and lookups | `acreate`, `aget`, `aget_or_none`, `aget_as`, `aget_or_none_as`, `aupdate`, `aupdate_where`, `adelete`, `asave`, `aupdate_from`, `abulk_create`, `abulk_update`, `abulk_delete` | The same names without `a` | Sync calls work only inside a sync handler or hook served by Hinoki; both take `returning=False` ([queries](queries.md#writes-that-do-not-read-the-row-back)) |
+| Model writes and lookups | `acreate`, `aget`, `aget_or_none`, `aget_as`, `aget_or_none_as`, `aupdate`, `aupdate_where`, `adelete`, `asave`, `aupdate_from`, `abulk_create`, `abulk_update`, `abulk_delete` | The same names without `a` | Sync calls work in a sync handler, hook or command served by Hinoki and in [`app.blocking()`](#scripts-and-other-synchronous-code); both take `returning=False` ([queries](queries.md#writes-that-do-not-read-the-row-back)) |
+| Model lifecycle hooks (`before_save`, `before_create`, `after_create`, `after_save`) | `async def` | `def` | Sync runs on [hook threads](model-hooks.md#where-hooks-run), where blocking calls join the write's transaction |
 | QuerySet reads | `await qs`, `afirst`, `aget`, `aget_as`, `aget_or_none_as`, `acount`, `aexists`, `aproject`, `apaginate`, `apaginate_as` | `list`, `first`, `get`, `get_as`, `get_or_none_as`, `count`, `exists`, `project`, `paginate`, `paginate_as` | |
 | QuerySet writes | `aupdate`, `adelete` | `update`, `delete` | |
 | Relations | `select_related`, `prefetch_related` | same | Never lazy in either style |
@@ -57,7 +58,7 @@ A name with the `a` prefix awaits the database (`aget`, `acreate`, `acount`); th
 | Transactions | `atomic=True` | same | The runtime owns it |
 | Atomic blocks | `async with db.atomic():`, `@db.atomic` on `async def` | `with db.atomic():`, `@db.atomic` on `def` | Sync forms raise `RuntimeError` on the loop ([transactions](transactions.md#atomic-blocks-and-functions-in-application-code)) |
 | `Schema`, `Request`, `Response`, parsers, renderers | plain code | same | No I/O |
-| Cache (`Cache`, `MemoryCache`, `DatabaseCache`) | `aget`, `aset`, `adelete`, `aget_bytes`, `aset_bytes` | `get`, `set`, `delete`, `get_bytes`, `set_bytes` | `get_schema`, `set_schema`, `get_or_set` are async only; the database backend's sync calls work only in a sync handler or hook served by Hinoki |
+| Cache (`Cache`, `MemoryCache`, `DatabaseCache`) | `aget`, `aset`, `adelete`, `aget_bytes`, `aset_bytes` | `get`, `set`, `delete`, `get_bytes`, `set_bytes` | `get_schema`, `set_schema`, `get_or_set` are async only; the database backend's sync calls work where sync model calls do |
 | File storage (`MemoryFileStorage`, `LocalFileStorage`) | `asave`, `aread`, `aexists`, `adelete` | `save`, `read`, `exists`, `delete` | `open_response` is async only; `LocalFileStorage` sync calls run in the caller's thread |
 | Rate limit (`RateLimit`) | `adecide`, `acheck` | `decide`, `check` | A custom `RateLimitPolicy.check` may be `def` or `async def` |
 | Password hashing | `await hasher.ahash/averify` | `hash`, `verify` | Async calls use their own bounded pool |
@@ -67,6 +68,32 @@ A name with the `a` prefix awaits the database (`aget`, `acreate`, `acount`); th
 | Admin hooks (`stats`, `check`, `save`, `remove`) | `async def` | none | The admin runs on the loop |
 | Tests | `ASGIClient` | `SyncClient` | Same behaviour |
 
+## Scripts and other synchronous code
+
+A script has no Hinoki loop. `app.blocking()` opens the application's modules on
+a private loop for the calling thread, and the blocking model, transaction,
+cache, mail and HTTP client calls work inside it:
+
+```python
+from notes.main import create_app
+from notes.apps.notes.models import Note
+
+app = create_app()
+
+with app.blocking():
+    Note.create(title="from a script", body="")
+    print(Note.all().count())
+```
+
+Leaving the block closes the modules. The application's `on_startup` and
+`on_shutdown` hooks do not run, as in a management command, and migrations are
+never applied. It raises `RuntimeError` on a running event loop (await the `a...`
+methods there), inside another `app.blocking()` and on a thread Hinoki already
+serves. The block belongs to its thread: another thread opens its own. A module
+that fails to start raises `StartupError`; one that fails to close raises
+`ShutdownError`, or adds a note to the error that is already propagating. An
+interrupt (Ctrl-C) during a call cancels the call before the modules close.
+
 ## Size the pool
 
 `execution.sync_workers` (default `8`) threads serve sync handlers and hooks; `execution.sync_queue` (default `64`) requests may wait for one. A full queue answers `503 overloaded` with `Retry-After`. Plain `def` `after_commit` event handlers use [further threads of the same size](events.md#threads-of-def-handlers), opened on first use. See [settings](settings.md).
@@ -75,7 +102,7 @@ A name with the `a` prefix awaits the database (`aget`, `acreate`, `acount`); th
 
 * **Sync hooks share the pool with sync handlers.** A flood of bad credentials or slow hooks can fill the queue and turn legitimate sync work into `503`. Keep sync hooks short, reject malformed credentials before touching the database, and prefer async hooks.
 * **A sync auth hook runs before the action's transaction opens**, so it is never part of it.
-* **Sync model calls work only inside the app's sync handlers and hooks.** In a test body, use the async API (an async fixture) or your own connection, also with `SyncClient`.
+* **Sync model calls need a Hinoki sync context**: a sync handler, hook or command, or `app.blocking()`. `SyncClient` does not give the test body one: use the async API (an async fixture) there.
 * **Async only:** module lifespans, admin hooks, background tasks (`ctx.tasks.start_soon` takes coroutines) and raw `Database` SQL. A sync error handler runs on the loop and must not call the ORM; its failure is treated as unhandled.
 * **`SyncClient`** works only inside its `with` block and raises a timeout error after `timeout` seconds (default 60).
 

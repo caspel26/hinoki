@@ -5,14 +5,13 @@ from __future__ import annotations
 import inspect
 from argparse import Namespace
 
-from hinoki import context as hinoki_context
-from hinoki import events, mail
 from hinoki.app import Hinoki
 from hinoki.errors import ShutdownError
 from hinoki.management import Command, CommandContext, CommandError
 from hinoki.modules import Module, ModuleContext, order_modules
 from hinoki.runtime.executor import SyncExecutor
 from hinoki.runtime.lifespan import Lifespan
+from hinoki.runtime.services import bound_services
 
 _MAX_EXIT_CODE = 255
 
@@ -49,14 +48,10 @@ async def run_command(app: Hinoki, command: Command, args: Namespace) -> int:
     await lifespan.startup()
     context = CommandContext(app.settings, module_context)
     try:
-        with events.use(app.events), mail.use(module_context.find(mail.Mailer)):
-            runner_token = hinoki_context.sync_runner.set(executor.run)
-            try:
-                result = await executor.run(command.handle, context, args)
-                if inspect.isawaitable(result):
-                    result = await result
-            finally:
-                hinoki_context.sync_runner.reset(runner_token)
+        with bound_services(module_context, executor.run, app.events):
+            result = await executor.run(command.handle, context, args)
+            if inspect.isawaitable(result):
+                result = await result
     except BaseException as command_error:
         try:
             await lifespan.shutdown()

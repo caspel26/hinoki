@@ -146,8 +146,11 @@ class SyncExecutor:
         self._nested: SyncExecutor | None = None
 
     async def __aenter__(self) -> SyncExecutor:
-        self._pool = WorkerPool(self.workers)
+        self.start()
         return self
+
+    def start(self) -> None:
+        self._pool = WorkerPool(self.workers)
 
     async def __aexit__(
         self,
@@ -155,12 +158,12 @@ class SyncExecutor:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        self._close()
+        self.close()
 
-    def _close(self) -> None:
+    def close(self) -> None:
         nested, self._nested = self._nested, None
         if nested is not None:
-            nested._close()
+            nested.close()
         pool, self._pool = self._pool, None
         if pool is not None:
             # Never block the loop on a stuck thread; queued work is dropped.
@@ -183,7 +186,7 @@ class SyncExecutor:
             if self._pool is None:
                 raise RuntimeError("executor is not running")
             nested = SyncExecutor(self.workers, self.capacity - self.workers)
-            nested._pool = WorkerPool(nested.workers)
+            nested.start()
             self._nested = nested
         return await self._nested.run(fn, *args, **kwargs)
 
