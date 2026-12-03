@@ -300,14 +300,16 @@ def test_native_typed_inputs_are_converted_in_rust() -> None:
         "invalid request parameters",
         None,
         [
-            ("ident", "type", "invalid value"),
-            ("count", "type", "invalid value"),
-            ("ratio", "type", "invalid value"),
-            ("flag", "type", "invalid value"),
+            ("ident", "type", "invalid value", "path", "uuid", "string"),
+            ("count", "type", "invalid value", "query", "int", "string"),
+            ("ratio", "type", "invalid value", "query", "float", "string"),
+            ("flag", "type", "invalid value", "query", "bool", "string"),
         ],
     )
     assert duplicate.native_error is not None
-    assert duplicate.native_error[3] == [("count", "duplicate", "given more than once")]
+    assert duplicate.native_error[3] == [
+        ("count", "duplicate", "given more than once", "query", None, None)
+    ]
     # Beyond what Rust decides exactly, the request keeps the Python lane.
     assert huge.native_handler is False
 

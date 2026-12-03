@@ -55,12 +55,16 @@ if TYPE_CHECKING:
 
     from hinoki.events import EventBus
     from hinoki.runtime.pipeline import BodySource, Pipeline
+    from hinoki.runtime.proxy import NativeProxyPolicy
 
 log = logging.getLogger("hinoki.runtime")
 
 
 def build_native_body(
-    source: BodySource | None, binding: Binding, request: core.PreparedRequest
+    source: BodySource | None,
+    binding: Binding,
+    request: core.PreparedRequest,
+    proxies: NativeProxyPolicy | None = None,
 ) -> NativeBody:
     """Build ``NativeBody`` without materializing raw headers or header dict
     unless the route actually needs them."""
@@ -82,7 +86,22 @@ def build_native_body(
         principal,
         request.header_dict if needs_dict else None,
         request if (not needs_dict and needs_auth) else None,
+        forwarded_host(request, proxies) if needs_auth else None,
     )
+
+
+def forwarded_host(
+    request: core.PreparedRequest, proxies: NativeProxyPolicy | None
+) -> str | None:
+    """The host a trusted proxy forwards for this request, if the application
+    trusts one."""
+    if proxies is None:
+        return None
+    client = request.client
+    if client is None:
+        return None
+    host, _ = proxies.resolve_host(client[0], request.headers)
+    return host
 
 
 def needs_request_data(binding: Binding) -> bool:
@@ -312,6 +331,10 @@ class NativeLane:
             if action in self.with_data
             and is_auth_direct_route(pipeline.bindings[action])
         }
+        if self.auth_direct and pipeline.host_proxies is not None:
+            # Authentication must see the forwarded host: take the path that
+            # carries it.
+            self.auth_direct = {}
         self.source = source
         self.tasks = tasks
         self.fail = fail
@@ -647,7 +670,7 @@ class NativeLane:
         if action not in self.with_data:
             return None
         source = self.source(request) if binding.body_param is not None else None
-        return build_native_body(source, binding, request)
+        return build_native_body(source, binding, request, self.pipeline.host_proxies)
 
     def cancel_all(self) -> None:
         """Cancel every driven handler, as shutdown cancels the request tasks."""

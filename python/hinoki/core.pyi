@@ -709,7 +709,15 @@ class PreparedRequest:
     @property
     def native_error(
         self,
-    ) -> tuple[str, str, str | None, list[tuple[str, str, str]]] | None: ...
+    ) -> (
+        tuple[
+            str,
+            str,
+            str | None,
+            list[tuple[str, str, str, str, str | None, str | None]],
+        ]
+        | None
+    ): ...
     def _take_native_failure(self) -> NativeFailure | None: ...
     def _set_native_failure(
         self,
@@ -1001,6 +1009,7 @@ class ServerCore:
         websockets: list[WebSocketSpec] = ...,
         ws_connections: int = 1000,
         has_error_formatter: bool = False,
+        trust_forwarded_host: bool = False,
     ) -> None: ...
     def trusts(self, address: str) -> bool: ...
     def set_ready(self, ready: bool) -> None: ...
