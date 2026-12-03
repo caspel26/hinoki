@@ -30,6 +30,8 @@ description: API reference for `Schema`, its fields and the checks that run on i
 
 ::: hinoki.computed.computed_field
 
+::: hinoki.schema.JsonValue
+
 ::: hinoki.fields.Secret
 
 ::: hinoki.errors.ValidationError

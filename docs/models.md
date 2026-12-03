@@ -103,7 +103,8 @@ supply the value ([adopt an existing database](migrations.md#adopt-an-existing-d
 | --- | --- | --- |
 | `str`, `int`, `float`, `bool` | the backend's text, integer, float and boolean types | the same type |
 | `UUID`, `datetime` | native on PostgreSQL; text on SQLite | `UUID`, `datetime` |
-| `dict[...]`, `list[...]` | JSON (JSON text on SQLite, text alias on MariaDB) | decoded by the annotation |
+| `dict[...]`, `list[...]` | JSON (JSON text on SQLite, text alias on MariaDB) | the stored JSON, decoded ([JSON columns](#json-columns)) |
+| `hinoki.schema.JsonValue` | JSON, as above | any JSON value ([JSON columns](#json-columns)) |
 | `bytes` | `BYTEA` on PostgreSQL, blob on SQLite | `bytes` |
 | `date`, `time` | ISO text (`time` with microseconds, no timezone) | `date`, `time` |
 | `timedelta` | whole microseconds, `bigint` | `timedelta` |
@@ -117,6 +118,96 @@ SQL type (a set, tuple, `Literal`, `Path`, `Secret`, `Any`, `object`, or a
 union of several types such as `int | str`) raises `RegistrationError` when the
 class is defined. `Annotated[str, Field(max_length=32)]` sizes the column like
 `field(max_length=32)`. SQLite's `contains` folds ASCII case only.
+
+### JSON columns
+
+`hinoki.schema.JsonValue` is any value a JSON document holds: an object, an array, a
+string, a number, a boolean or `null`.
+
+```python
+import asyncio
+
+from hinoki.db import Database
+from hinoki.orm import Model, pk, use_database
+from hinoki.orm.migrations import create_table_sql, table_state
+from hinoki.schema import JsonValue
+
+
+class Preference(Model, table="preferences"):
+    id: int = pk()
+    value: JsonValue
+    note: JsonValue | None = None
+
+
+async def main() -> None:
+    database = await Database.connect("sqlite://preferences.sqlite3")
+    sql = create_table_sql("preferences", table_state(Preference), "sqlite")
+    await database.execute(sql)
+    with use_database(database):
+        await Preference.acreate(id=1, value="dark")
+        await Preference.acreate(id=2, value=[1, {"a": True}])
+        await Preference.acreate(id=3, value=None)
+        assert (await Preference.aget(id=1)).value == "dark"
+        assert (await Preference.aget(value=[1, {"a": True}])).id == 2
+        assert (await Preference.aget(value=None)).id == 3  # JSON null
+        assert await Preference.filter(note__isnull=True).acount() == 3
+    database.close()
+
+
+asyncio.run(main())
+```
+
+* **What is accepted.** Object keys are strings, numbers are finite, text has no
+  NUL character and a value nests at most 127 containers. Anything else (a
+  tuple, a set, a date, `NaN`) raises `ModelValidationError` before any SQL,
+  with the path inside the value and the code `type`, `nul`, `key_nul` or
+  `depth`. Validators run on the column; constraints and `pk()` are refused.
+* **`None`.** A `JsonValue` column is `NOT NULL` and stores `None` as JSON
+  `null`. A `JsonValue | None` column stores `None` as SQL `NULL`; a JSON `null`
+  that another program stored there also reads as `None`, but `isnull` and
+  `=None` do not match it.
+* **Filters.** Equality, `__ne`, `__in` and `__isnull` compare whole values.
+  `contains` and ranges raise `FieldError`, and so does `order_by`;
+  `@db.ordered_by` on the column raises `RegistrationError`. PostgreSQL compares
+  `jsonb` columns, which migrations create, so key order and spacing do not
+  matter and `1` equals `1.0`. SQLite
+  compares the stored text: key order, spacing (Hinoki writes none) and the
+  spelling of numbers (`1` or `1.0`) must match, so a row another program wrote
+  with spaces reads normally but does not match. MySQL and MariaDB support only
+  `__isnull`. A `FilterSet` cannot declare a JSON column.
+* **PostgreSQL `json` columns.** The `json` type of an adopted table has no
+  equality or ordering operator. Rows read and write, but comparing with a value
+  (`=`, `__ne`, `__in`) raises `DatabaseError` on `JsonValue`, `dict` and `list`
+  columns, and so does ordering by a `dict` or `list` column. `__isnull` works,
+  and so do `=None` and `__ne=None` where they test for SQL `NULL`; on a
+  required `JsonValue` column they compare with JSON `null` and raise too.
+  Change the column to `jsonb` to compare values.
+* **Raw SQL.** `Model.from_row` reads a `str` in a JSON column as JSON text.
+  `db.fetch` returns a stored string as that string, so `from_row` misreads one
+  that is itself JSON text (`"5"` reads as `5`) and refuses the others; load rows
+  through the query API.
+* **Adding a column.** A Python default is not a database default. Adding a
+  `NOT NULL` column is a destructive migration that fails on a table with rows,
+  whatever the default; add it as `JsonValue | None`, and existing rows read
+  `None`.
+* **Numbers.** Fractions have double precision. PostgreSQL writes a very large
+  float such as `1e300` back without an exponent, so it reads as an `int`. On
+  SQLite a stored number too large for a double fails to read.
+* **Deeper stored values.** A value nested more than 127 containers, written by
+  another program, raises `DatabaseError` when it is read.
+* **Changes.** `asave()` tells JSON types apart in every JSON column: replacing
+  `1` with `True` or `1.0` is written.
+
+A `dict[...]` or `list[...]` column does not check what it holds, neither the
+top-level kind nor the items: a row returns the JSON that is stored, and a
+response `Schema` that declares a `dict` refuses a stored list. Declare
+`JsonValue` when a column holds more than one kind of value; changing the
+annotation plans no migration.
+
+SQLite tables created by Hinoki declare JSON columns as `jsontext`, which keeps
+the text as written. A column declared `jsonb` on SQLite has numeric affinity:
+SQLite converts a number stored alone in it, so a large integer loses digits and
+`1.0` reads as `1`. Hinoki plans no change to such an existing column.
 
 ### `Decimal` columns
 

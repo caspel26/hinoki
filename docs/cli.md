@@ -213,7 +213,9 @@ indexes, a foreign key to a composite key or to the table itself, and
 `ON DELETE SET DEFAULT`. Views, partitioned tables, tables without a primary key
 and tables with a composite primary key are skipped and listed at the top of the
 file and on standard error. Integer columns of any width are rendered as `int`
-(`bigint`), and `json` or `jsonb` as `dict[str, Any]`. PostgreSQL and SQLite are
+(`bigint`), and `json` or `jsonb` as `JsonValue`; a PostgreSQL `json` column
+also gets a comment, because filtering by value and ordering fail on it
+([JSON columns](models.md#json-columns)). PostgreSQL and SQLite are
 supported; MySQL and MariaDB are refused. Exit status is `0`, `1` when the
 database cannot be read and `2` for a missing SQLite file, an unknown table or
 an unsupported backend.

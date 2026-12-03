@@ -124,6 +124,42 @@ assert reading.value == "abc" and reading.when == 5
   lane. **OpenAPI:** `anyOf`. Model columns with a union or `Any` are refused by
   migrations.
 
+## `JsonValue`
+
+`hinoki.schema.JsonValue` types a field that holds any JSON value, checked, where `Any`
+checks nothing.
+
+```python
+from hinoki.errors import ValidationError
+from hinoki.schema import JsonValue, Schema
+
+
+class Event(Schema):
+    payload: JsonValue
+    history: list[JsonValue]
+
+
+event = Event.validate({"payload": "created", "history": [None, {"a": [1]}]})
+assert event.payload == "created"
+try:
+    Event(payload={1, 2}, history=[])
+except ValidationError as error:
+    assert error.details[0].code == "type"
+```
+
+* Accepts an object with string keys, an array, a string without NUL
+  characters, a finite number, a boolean and `null`, nested at most 127
+  containers. Codes: `type`, `nul`, `key_nul`, `depth`.
+* `null` is a value of the type: `JsonValue` accepts it without `| None`. A field
+  without a default is still required. No constraints apply.
+* A handler may return `JsonValue` or `list[JsonValue]`; returning `None` itself
+  answers `204`, as for any action, so wrap the value in a `Schema` field to send
+  `null`.
+* Checked in Rust on the Python-object path; not lowered to the GIL-free JSON
+  lane. **OpenAPI:** the unrestricted schema `{}`.
+* As a model column: [JSON columns](models.md#json-columns). In an email
+  template context it is refused, like `Any`.
+
 ## Discriminated unions
 
 ```python
