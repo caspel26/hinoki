@@ -73,7 +73,7 @@ class Settings(AppSettings):
 
 ## Read the request's cookies
 
-`request.cookies` is a read-only mapping on `Request` and on `MiddlewareRequest` (`request.COOKIES` is the same mapping). A custom `BaseAuth` provider reads `credentials.cookies`, parsed once and on first use ([authentication](authentication.md#custom-multi-credential-providers-and-external-jwks)):
+`request.cookies` is a read-only mapping on `Request` and on `MiddlewareRequest` (`request.COOKIES` is the same mapping). A custom `BaseAuth` provider reads `credentials.cookies`, parsed once and on first use ([authentication](authentication.md#custom-multi-credential-providers)):
 
 ```python
 from hinoki.auth import BaseAuth, Caller, Credentials
