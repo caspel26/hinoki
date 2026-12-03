@@ -1864,3 +1864,50 @@ def test_only_the_hooks_hinoki_calls_are_judged() -> None:
         "WrappedTokens.resolve: wrapped by another decorator"
     )
     assert provider_refusal(WaitedTokens(), None) is None
+
+
+class CookieWaitedTokens(JWTAuth[str]):
+    """A cookie token is resolved by awaiting ``resolve_token`` directly, so
+    the coroutine the plain ``def`` wrapper returns gets no executor wait."""
+
+    keys: ClassVar[list[JWTKey]] = [JWTKey("k", "HS256", b"s" * 32)]
+    cookie: ClassVar[str | None] = "token"
+    resolve_token = waiting_for(JWTAuth.resolve_token)
+
+    async def resolve_claims(self, claims: dict[str, Any]) -> Caller[str] | None:
+        return Caller(claims["sub"], "user")
+
+
+class WaitedLimit(RateLimit):
+    """``adecide`` is awaited directly, whatever it is."""
+
+    def adecide(self, context: RateLimitContext) -> Any:
+        return asyncio.wait_for(RateLimit.adecide(self, context), 1)
+
+
+COOKIE_TOKENS = CookieWaitedTokens()
+
+
+@http.get("/cookie-waited", access=Access(auth=COOKIE_TOKENS))
+async def cookie_waited(who: Caller[str]) -> dict[str, str]:
+    return {"who": who.id}
+
+
+@http.get("/waited-limit", rate_limit=WaitedLimit(10, 60, storage=MemoryLimits()))
+async def waited_limit() -> dict[str, str]:
+    return {"ran": "yes"}
+
+
+async def test_plain_def_hooks_hinoki_awaits_directly_start_in_a_task() -> None:
+    token = COOKIE_TOKENS.issue({"sub": "u-cookie"})
+    app = Hinoki(include=[cookie_waited, waited_limit])
+    served, started, in_task = await serve_lane(
+        app, [("/cookie-waited", f"cookie: token={token}\r\n"), "/waited-limit"]
+    )
+    assert in_task == {"/cookie-waited", "/waited-limit"}
+    assert [r.status for r in served] == [200, 200]
+    assert served[0].json() == {"who": "u-cookie"}
+    assert started == [True, True]
+    assert own_code_refusal(COOKIE_TOKENS) == (
+        "CookieWaitedTokens.resolve_token: not a plain async function"
+    )
