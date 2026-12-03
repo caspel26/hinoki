@@ -139,7 +139,13 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 - **Sessions and CSRF**: server-side sessions with memory and database stores, cookie lifecycle and CSRF checks; `SessionSettings.csrf_secret`, `AdminSettings.secret` and `Csrf` accept a key ring (`tuple[Secret, ...]`, active key first) for rotation.
 > `python/hinoki/sessions.py`, `docs/sessions.md`
 
-- **Passwords and tokens**: `PasswordHasher` with `hash` and `ahash`, `verify` and `averify` and `needs_rehash`, `JWTKey` key sets and `random_token`.
+- **Asymmetric JWT verification**: `JWTAuth` and `ClaimsJWTAuth` verify `RS256` (2048 to 8192-bit keys) and `ES256` tokens from public keys given as JWK (`JWTKey.from_jwk`, `public_jwk()`), and an unmodified `ClaimsJWTAuth` with these keys is authenticated by Rust.
+> `python/hinoki/crypto.py`, `crates/bindings/src/jwt.rs`, `crates/bindings/src/jwk.rs`, `docs/authentication.md`
+
+- **Keys from JWKS endpoints**: `JWKSSource` fetches and caches a JWKS with the application's `HTTPClient` (TTL, at most one fetch per refresh interval whatever the `kid`, bounded size, cached keys during an outage, `503 auth_unavailable` without usable keys), `JWKSCache` keeps per-issuer sources under a fetch budget, and a `keys_for` hook picks keys per token from its unverified header and claims (`UnverifiedToken`).
+> `python/hinoki/crypto.py`, `docs/authentication.md`
+
+- **Passwords and tokens**: `PasswordHasher` with `hash` and `ahash`, `verify` and `averify` and `needs_rehash`, `JWTKey` and `KeySet` key sets and `random_token`.
 > `python/hinoki/crypto.py`, `docs/authentication.md`
 
 - **Hosts, proxies and HTTPS**: `allowed_hosts` restricts the answered hosts. With the default `*`, an application with an admin or a WebSocket route refuses to start unless `debug` is on, and then answers loopback hosts only. `server.trusted_proxies` and `server.trust_forwarded_host` read forwarded headers from trusted peers only, and the `security` group adds browser headers, HSTS and an opt-in `308` HTTPS redirect. Paths with a NUL byte or a dot segment and repeated `Host` headers are refused. A `GET` action declared `check_host=False` answers any single `Host` on its exact literal path (for load-balancer and orchestrator probes), without an HTTPS redirect for a host outside the list, while other methods, CORS preflights and upgrades on that path still answer `400`; `hinoki check` and `hinoki routes` list such actions.

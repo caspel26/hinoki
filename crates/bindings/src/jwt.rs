@@ -1,8 +1,10 @@
 //! JSON Web Tokens (compact JWS) with a fixed algorithm allow-list.
 //!
 //! The token's `alg` is only *compared* with the algorithm configured for the
-//! key; it never selects a verifier. Supported: `HS256`, `HS384`, `HS512` and
-//! `EdDSA` (Ed25519). `none`, `crit` and `zip` are refused. Claims `exp`, `nbf`,
+//! key; it never selects a verifier. Supported: `HS256`, `HS384`, `HS512`,
+//! `EdDSA` (Ed25519) and, for verification only, `RS256` and `ES256`. Header
+//! members that name or carry a key (`jku`, `x5u`, `jwk`, `x5c`) are never
+//! read. `none`, `crit` and `zip` are refused. Claims `exp`, `nbf`,
 //! `iat`, `iss` and `aud` are checked here with a caller-supplied clock.
 //! Failures carry a short internal reason; callers must not show it to clients.
 
@@ -13,9 +15,14 @@ use hmac::{Hmac, KeyInit, Mac};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString};
+use ring::signature::{
+    RsaPublicKeyComponents, UnparsedPublicKey, ECDSA_P256_SHA256_FIXED, RSA_PKCS1_2048_8192_SHA256,
+};
 use serde::de::{Deserializer, MapAccess, Visitor};
 use serde_json::{Map, Value};
 use sha2::{Sha256, Sha384, Sha512};
+
+use crate::jwk;
 
 const MAX_TOKEN: usize = 8192;
 const MAX_LEEWAY: i64 = 120;
@@ -26,6 +33,8 @@ pub enum Alg {
     Hs384,
     Hs512,
     EdDsa,
+    Rs256,
+    Es256,
 }
 
 impl Alg {
@@ -35,6 +44,8 @@ impl Alg {
             "HS384" => Self::Hs384,
             "HS512" => Self::Hs512,
             "EdDSA" => Self::EdDsa,
+            "RS256" => Self::Rs256,
+            "ES256" => Self::Es256,
             _ => return None,
         })
     }
@@ -45,23 +56,31 @@ impl Alg {
             Self::Hs384 => "HS384",
             Self::Hs512 => "HS512",
             Self::EdDsa => "EdDSA",
+            Self::Rs256 => "RS256",
+            Self::Es256 => "ES256",
         }
     }
 
     /// Shortest HMAC secret, the hash output size (RFC 7518 3.2); `None` for
-    /// `EdDSA`, whose key length the signature itself checks.
+    /// the signature algorithms, whose keys are checked by their own shape.
     pub fn min_secret(self) -> Option<usize> {
         match self {
             Self::Hs256 => Some(32),
             Self::Hs384 => Some(48),
             Self::Hs512 => Some(64),
-            Self::EdDsa => None,
+            Self::EdDsa | Self::Rs256 | Self::Es256 => None,
         }
+    }
+
+    /// Whether Hinoki only ever verifies with keys of this algorithm.
+    pub fn verify_only(self) -> bool {
+        matches!(self, Self::Rs256 | Self::Es256)
     }
 }
 
 /// Key material. For `EdDSA`, `public` marks verify-only keys; otherwise the
-/// bytes are the 32-byte private seed.
+/// bytes are the 32-byte private seed. `RS256` and `ES256` keys are always
+/// public: `u16 BE len(n) || n || e`, and the uncompressed point.
 pub struct Key {
     pub kid: Option<String>,
     pub alg: Alg,
@@ -169,7 +188,7 @@ fn finite(value: &Value) -> bool {
     }
 }
 
-fn object(bytes: &[u8]) -> Result<Map<String, Value>, Fail> {
+pub(crate) fn object(bytes: &[u8]) -> Result<Map<String, Value>, Fail> {
     if bytes
         .windows(NUMBER_MARKER.len())
         .any(|w| w == NUMBER_MARKER)
@@ -203,7 +222,20 @@ fn sign_bytes(key: &Key, message: &[u8]) -> Result<Vec<u8>, Fail> {
                 .to_bytes()
                 .to_vec())
         }
+        Alg::Rs256 | Alg::Es256 => Err(Fail::Key),
     }
+}
+
+fn verify_rsa(n: &[u8], e: &[u8], message: &[u8], signature: &[u8]) -> Result<(), Fail> {
+    RsaPublicKeyComponents { n, e }
+        .verify(&RSA_PKCS1_2048_8192_SHA256, message, signature)
+        .map_err(|_| Fail::Signature)
+}
+
+fn verify_es256(point: &[u8], message: &[u8], signature: &[u8]) -> Result<(), Fail> {
+    UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, point)
+        .verify(message, signature)
+        .map_err(|_| Fail::Signature)
 }
 
 fn verify_signature(key: &Key, message: &[u8], signature: &[u8]) -> Result<(), Fail> {
@@ -221,7 +253,12 @@ fn verify_signature(key: &Key, message: &[u8], signature: &[u8]) -> Result<(), F
                 .verify_strict(message, &Signature::from_bytes(&raw))
                 .map_err(|_| Fail::Signature)
         }
-        _ => {
+        Alg::Rs256 => {
+            let (n, e) = jwk::rsa_parts(&key.bytes).ok_or(Fail::Key)?;
+            verify_rsa(n, e, message, signature)
+        }
+        Alg::Es256 => verify_es256(&key.bytes, message, signature),
+        Alg::Hs256 | Alg::Hs384 | Alg::Hs512 => {
             // Recompute and compare in constant time.
             let expected = sign_bytes(key, message)?;
             if crate::crypto::equal(&expected, signature) {
@@ -356,6 +393,38 @@ fn segment(text: &str) -> Result<Vec<u8>, Fail> {
     URL_SAFE_NO_PAD.decode(text).map_err(|_| Fail::Malformed)
 }
 
+/// The three segments of a compact JWS, and the length of its signing input.
+fn segments(token: &str) -> Result<(&str, &str, &str), Fail> {
+    if token.len() > MAX_TOKEN {
+        return Err(Fail::Malformed);
+    }
+    let mut parts = token.split('.');
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(head), Some(body), Some(signature), None) => Ok((head, body, signature)),
+        _ => Err(Fail::Malformed),
+    }
+}
+
+/// The `kid` of a header Hinoki is willing to read: no `crit`, no `zip`.
+fn header_kid(header: &Map<String, Value>) -> Result<Option<&str>, Fail> {
+    if header.contains_key("crit") || header.contains_key("zip") {
+        return Err(Fail::Algorithm);
+    }
+    match header.get("kid") {
+        None => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.as_str())),
+        Some(_) => Err(Fail::Malformed),
+    }
+}
+
+/// The token's `alg` must be the key's; it never chooses the algorithm.
+fn check_algorithm(header: &Map<String, Value>, alg: Alg) -> Result<(), Fail> {
+    match header.get("alg").and_then(Value::as_str) {
+        Some(name) if name == alg.name() => Ok(()),
+        _ => Err(Fail::Algorithm),
+    }
+}
+
 /// Verify `token` against `keys` and `rules`; returns the payload bytes and
 /// parsed claims object in a single JSON parse.
 fn decode_verified(
@@ -363,29 +432,13 @@ fn decode_verified(
     keys: &[Key],
     rules: &Rules<'_>,
 ) -> Result<(Vec<u8>, Map<String, Value>), Fail> {
-    if token.len() > MAX_TOKEN || keys.is_empty() {
+    if keys.is_empty() {
         return Err(Fail::Malformed);
     }
-    let mut parts = token.split('.');
-    let (Some(head_text), Some(body_text), Some(sig_text), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return Err(Fail::Malformed);
-    };
+    let (head_text, body_text, sig_text) = segments(token)?;
     let header = object(&segment(head_text)?)?;
-    if header.contains_key("crit") || header.contains_key("zip") {
-        return Err(Fail::Algorithm);
-    }
-    let kid = match header.get("kid") {
-        None => None,
-        Some(Value::String(text)) => Some(text.as_str()),
-        Some(_) => return Err(Fail::Malformed),
-    };
-    let key = pick(keys, kid)?;
-    match header.get("alg").and_then(Value::as_str) {
-        Some(name) if name == key.alg.name() => {}
-        _ => return Err(Fail::Algorithm),
-    }
+    let key = pick(keys, header_kid(&header)?)?;
+    check_algorithm(&header, key.alg)?;
     let message = &token.as_bytes()[..head_text.len() + 1 + body_text.len()];
     verify_signature(key, message, &segment(sig_text)?)?;
     let payload = segment(body_text)?;
@@ -411,7 +464,29 @@ pub fn decode_claims(
     decode_verified(token, keys, rules).map(|(_, claims)| claims)
 }
 
-fn key_from(kid: Option<String>, algorithm: &str, bytes: Vec<u8>, public: bool) -> PyResult<Key> {
+fn check_public_key(alg: Alg, bytes: &[u8], public: bool) -> PyResult<()> {
+    if !alg.verify_only() {
+        return Ok(());
+    }
+    let usable = match alg {
+        Alg::Rs256 => jwk::rsa_parts(bytes).is_some(),
+        _ => jwk::es256_point(bytes),
+    };
+    if public && usable {
+        return Ok(());
+    }
+    Err(PyValueError::new_err(format!(
+        "{} needs a public key in canonical form",
+        alg.name()
+    )))
+}
+
+pub(crate) fn key_from(
+    kid: Option<String>,
+    algorithm: &str,
+    bytes: Vec<u8>,
+    public: bool,
+) -> PyResult<Key> {
     let alg = Alg::parse(algorithm)
         .ok_or_else(|| PyValueError::new_err(format!("unsupported algorithm {algorithm:?}")))?;
     if let Some(min) = alg.min_secret() {
@@ -421,6 +496,7 @@ fn key_from(kid: Option<String>, algorithm: &str, bytes: Vec<u8>, public: bool) 
             )));
         }
     }
+    check_public_key(alg, &bytes, public)?;
     Ok(Key {
         kid,
         alg,
@@ -430,7 +506,7 @@ fn key_from(kid: Option<String>, algorithm: &str, bytes: Vec<u8>, public: bool) 
 }
 
 /// `(kid, algorithm, key bytes, is_public)` as handed over by `hinoki.crypto`.
-type KeySpec = (Option<String>, String, Vec<u8>, bool);
+pub(crate) type KeySpec = (Option<String>, String, Vec<u8>, bool);
 
 #[pyfunction]
 pub fn jwt_encode(claims: &[u8], key: KeySpec) -> PyResult<String> {
@@ -461,6 +537,8 @@ enum CompiledVerifier {
     Hs384(Hmac<Sha384>),
     Hs512(Hmac<Sha512>),
     EdDsa(VerifyingKey),
+    Rs256 { n: Vec<u8>, e: Vec<u8> },
+    Es256(Vec<u8>),
 }
 
 struct CompiledKey {
@@ -491,6 +569,14 @@ impl CompiledKey {
                 };
                 CompiledVerifier::EdDsa(public)
             }
+            Alg::Rs256 => {
+                let (n, e) = jwk::rsa_parts(&key.bytes).ok_or(Fail::Key)?;
+                CompiledVerifier::Rs256 {
+                    n: n.to_vec(),
+                    e: e.to_vec(),
+                }
+            }
+            Alg::Es256 => CompiledVerifier::Es256(key.bytes.clone()),
         };
         Ok(Self {
             kid: key.kid.clone(),
@@ -522,6 +608,8 @@ impl CompiledKey {
                     .verify_strict(message, &Signature::from_bytes(&raw))
                     .map_err(|_| Fail::Signature)
             }
+            CompiledVerifier::Rs256 { n, e } => verify_rsa(n, e, message, signature),
+            CompiledVerifier::Es256(point) => verify_es256(point, message, signature),
         }
     }
 }
@@ -542,29 +630,13 @@ fn decode_claims_compiled(
     keys: &[CompiledKey],
     rules: &Rules<'_>,
 ) -> Result<Map<String, Value>, Fail> {
-    if token.len() > MAX_TOKEN || keys.is_empty() {
+    if keys.is_empty() {
         return Err(Fail::Malformed);
     }
-    let mut parts = token.split('.');
-    let (Some(head_text), Some(body_text), Some(sig_text), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return Err(Fail::Malformed);
-    };
+    let (head_text, body_text, sig_text) = segments(token)?;
     let header = decode_segment_with(head_text, object)?;
-    if header.contains_key("crit") || header.contains_key("zip") {
-        return Err(Fail::Algorithm);
-    }
-    let kid = match header.get("kid") {
-        None => None,
-        Some(Value::String(text)) => Some(text.as_str()),
-        Some(_) => return Err(Fail::Malformed),
-    };
-    let key = pick_compiled(keys, kid)?;
-    match header.get("alg").and_then(Value::as_str) {
-        Some(name) if name == key.alg.name() => {}
-        _ => return Err(Fail::Algorithm),
-    }
+    let key = pick_compiled(keys, header_kid(&header)?)?;
+    check_algorithm(&header, key.alg)?;
     let message = &token.as_bytes()[..head_text.len() + 1 + body_text.len()];
     decode_segment_with(sig_text, |sig| key.verify(message, sig))?;
     let claims = decode_segment_with(body_text, object)?;
@@ -1077,6 +1149,49 @@ impl PyJWTVerifier {
     }
 }
 
+/// What a token says before its signature is checked.
+#[derive(Debug)]
+pub(crate) struct Unverified {
+    alg: Alg,
+    kid: Option<String>,
+    claims: Map<String, Value>,
+}
+
+/// Read a token whose signature is NOT checked, to choose keys. Refuses what
+/// verification would refuse whatever the key.
+pub(crate) fn read_unverified(token: &str) -> Result<Unverified, Fail> {
+    let (head_text, body_text, sig_text) = segments(token)?;
+    let header = decode_segment_with(head_text, object)?;
+    let kid = header_kid(&header)?.map(str::to_owned);
+    let alg = header
+        .get("alg")
+        .and_then(Value::as_str)
+        .and_then(Alg::parse)
+        .ok_or(Fail::Algorithm)?;
+    decode_segment_with(sig_text, |_| Ok(()))?;
+    let claims = decode_segment_with(body_text, object)?;
+    Ok(Unverified { alg, kid, claims })
+}
+
+#[pyfunction]
+#[pyo3(name = "_jwt_unverified")]
+pub fn jwt_unverified<'py>(
+    py: Python<'py>,
+    token: &str,
+) -> PyResult<(&'static str, Option<String>, Bound<'py, PyDict>)> {
+    let token =
+        read_unverified(token).map_err(|failure| PyValueError::new_err(failure.reason()))?;
+    let claims = map_to_py_dict(py, &token.claims)?;
+    Ok((token.alg.name(), token.kid, claims))
+}
+
+/// `ValueError` unless `spec` is a key the verifier can use.
+#[pyfunction]
+#[pyo3(name = "_jwt_check_key")]
+pub fn jwt_check_key(spec: KeySpec) -> PyResult<()> {
+    Verifier::from_specs(vec![spec]).map(|_| ())
+}
+
 /// Extract the first cookie matching `name` from a `Cookie` header value,
 /// matching Python's `for part in header.split(";"): key, _, val = part.strip().partition("=")`.
 #[pyfunction]
@@ -1566,5 +1681,217 @@ mod tests {
             ),
         ];
         assert_eq!(auth.admit_headers(&two_headers, 1000), Admission::Defer);
+    }
+
+    const RFC7515: &str = include_str!("../../../tests/fixtures/jwt/rfc7515.json");
+    const ASYMMETRIC: &str = include_str!("../../../tests/fixtures/jwt/asymmetric.json");
+
+    fn fixture(document: &str, name: &str) -> (Key, String) {
+        let all: Value = serde_json::from_str(document).unwrap();
+        let jwk = all[name]["jwk"].as_object().unwrap();
+        let parsed = jwk::parse_jwk(jwk, &[Alg::Rs256, Alg::Es256]).unwrap();
+        let key = Key {
+            kid: parsed.kid,
+            alg: parsed.alg,
+            bytes: parsed.bytes,
+            public: true,
+        };
+        (key, all[name]["token"].as_str().unwrap().to_owned())
+    }
+
+    fn compiled(key: &Key) -> Vec<CompiledKey> {
+        vec![CompiledKey::from_key(key).unwrap()]
+    }
+
+    /// Both verification paths, which must agree.
+    fn both(token: &str, key: &Key, rules: &Rules<'_>) -> Result<(), Fail> {
+        let fresh = decode(token, std::slice::from_ref(key), rules).map(|_| ());
+        let cached = decode_claims_compiled(token, &compiled(key), rules).map(|_| ());
+        assert_eq!(fresh, cached);
+        fresh
+    }
+
+    fn flipped(token: &str, segment: usize) -> String {
+        let mut parts: Vec<String> = token.split('.').map(str::to_owned).collect();
+        let mut bytes = URL_SAFE_NO_PAD.decode(&parts[segment]).unwrap();
+        // A byte inside a JSON string or the signature: the text stays readable.
+        let at = if segment == 0 {
+            bytes.iter().position(|b| *b == b'S').unwrap()
+        } else {
+            bytes.len() - 3
+        };
+        bytes[at] ^= 1;
+        parts[segment] = URL_SAFE_NO_PAD.encode(bytes);
+        parts.join(".")
+    }
+
+    fn with_header(token: &str, header: &str) -> String {
+        let mut parts: Vec<&str> = token.split('.').collect();
+        let head = URL_SAFE_NO_PAD.encode(header);
+        parts[0] = &head;
+        parts.join(".")
+    }
+
+    #[test]
+    fn the_rfc_7515_vectors_verify_and_any_change_fails() {
+        for name in ["RS256", "ES256"] {
+            let (key, token) = fixture(RFC7515, name);
+            assert_eq!(both(&token, &key, &rules(1_300_000_000)), Ok(()));
+            assert_eq!(
+                both(&token, &key, &rules(1_300_819_380)),
+                Err(Fail::Expired)
+            );
+            for segment in [1, 2] {
+                let changed = flipped(&token, segment);
+                assert_eq!(
+                    both(&changed, &key, &rules(1_300_000_000)),
+                    Err(Fail::Signature),
+                    "{name} segment {segment}"
+                );
+            }
+            let respaced = with_header(&token, &format!(r#"{{"alg":"{name}" }}"#));
+            assert_eq!(
+                both(&respaced, &key, &rules(1_300_000_000)),
+                Err(Fail::Signature)
+            );
+        }
+    }
+
+    #[test]
+    fn a_token_cannot_choose_the_algorithm_of_an_asymmetric_key() {
+        let (rsa, rsa_token) = fixture(RFC7515, "RS256");
+        let (ec, ec_token) = fixture(RFC7515, "ES256");
+        let now = rules(1_300_000_000);
+        assert_eq!(both(&rsa_token, &ec, &now), Err(Fail::Algorithm));
+        assert_eq!(both(&ec_token, &rsa, &now), Err(Fail::Algorithm));
+        for header in [r#"{"alg":"HS256"}"#, r#"{"alg":"none"}"#, "{}"] {
+            let forged = with_header(&rsa_token, header);
+            assert_eq!(both(&forged, &rsa, &now), Err(Fail::Algorithm), "{header}");
+        }
+        // The classic confusion: an HMAC over the public key bytes.
+        let secret = Key {
+            kid: None,
+            alg: Alg::Hs256,
+            bytes: rsa.bytes.clone(),
+            public: false,
+        };
+        let forged = encode(br#"{"exp":1400000000}"#, &secret).unwrap();
+        assert_eq!(both(&forged, &rsa, &now), Err(Fail::Algorithm));
+    }
+
+    #[test]
+    fn asymmetric_keys_never_sign() {
+        for name in ["RS256", "ES256"] {
+            let (key, _) = fixture(RFC7515, name);
+            assert_eq!(encode(br#"{"exp":1}"#, &key), Err(Fail::Key));
+        }
+    }
+
+    #[test]
+    fn asymmetric_keys_are_public_and_canonical() {
+        let (rsa, _) = fixture(RFC7515, "RS256");
+        let (ec, _) = fixture(RFC7515, "ES256");
+        for key in [&rsa, &ec] {
+            let name = key.alg.name();
+            assert!(key_from(None, name, key.bytes.clone(), true).is_ok());
+            assert!(key_from(None, name, key.bytes.clone(), false).is_err());
+            assert!(key_from(None, name, key.bytes[1..].to_vec(), true).is_err());
+        }
+        let mut compressed = ec.bytes.clone();
+        compressed[0] = 2;
+        assert!(key_from(None, "ES256", compressed, true).is_err());
+    }
+
+    #[test]
+    fn a_point_off_the_curve_verifies_nothing() {
+        let (mut ec, token) = fixture(RFC7515, "ES256");
+        ec.bytes[64] ^= 1;
+        assert_eq!(
+            both(&token, &ec, &rules(1_300_000_000)),
+            Err(Fail::Signature)
+        );
+    }
+
+    #[test]
+    fn key_carrying_header_members_are_never_used() {
+        let random = ring::rand::SystemRandom::new();
+        let algorithm = &ring::signature::ECDSA_P256_SHA256_FIXED_SIGNING;
+        let pkcs8 = ring::signature::EcdsaKeyPair::generate_pkcs8(algorithm, &random).unwrap();
+        let pair =
+            ring::signature::EcdsaKeyPair::from_pkcs8(algorithm, pkcs8.as_ref(), &random).unwrap();
+        let own = Key {
+            kid: Some("mine".into()),
+            alg: Alg::Es256,
+            bytes: ring::signature::KeyPair::public_key(&pair)
+                .as_ref()
+                .to_vec(),
+            public: true,
+        };
+        let header = r#"{"alg":"ES256","kid":"mine","jku":"https://evil.example/keys","x5u":"x","jwk":{"kty":"oct","k":"AAAA"}}"#;
+        let signing = format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(header),
+            URL_SAFE_NO_PAD.encode(br#"{"exp":2000}"#)
+        );
+        let signature = pair.sign(&random, signing.as_bytes()).unwrap();
+        let token = format!("{signing}.{}", URL_SAFE_NO_PAD.encode(signature));
+        assert_eq!(both(&token, &own, &rules(1000)), Ok(()));
+        let (other, _) = fixture(RFC7515, "ES256");
+        let named = Key {
+            kid: Some("mine".into()),
+            ..other
+        };
+        assert_eq!(both(&token, &named, &rules(1000)), Err(Fail::Signature));
+    }
+
+    #[test]
+    fn signed_tokens_with_a_kid_are_admitted_natively() {
+        for name in ["RS256", "ES256"] {
+            let (key, token) = fixture(ASYMMETRIC, name);
+            let provider = ClaimsAuth {
+                compiled_keys: compiled(&key),
+                issuer: Some("https://issuer.example".into()),
+                audience: Some("api".into()),
+                leeway: 0,
+                require_exp: true,
+                scope_claim: "scopes".into(),
+                required: vec!["posts:read".into()],
+                extra_claims: Vec::new(),
+                cookie: None,
+            };
+            let header = format!("Bearer {token}");
+            let (subject, _) = provider.caller(header.as_bytes(), 1_000).unwrap();
+            assert_eq!(subject, "ada");
+            assert_eq!(
+                provider.admit(Some(flipped(&header, 2).as_bytes()), 1_000),
+                Admission::Invalid
+            );
+        }
+    }
+
+    #[test]
+    fn an_unverified_token_is_read_with_the_verifier_rules() {
+        let (_, token) = fixture(ASYMMETRIC, "RS256");
+        let read = read_unverified(&token).unwrap();
+        assert_eq!(
+            (read.alg, read.kid.as_deref()),
+            (Alg::Rs256, Some("rsa-test"))
+        );
+        assert_eq!(read.claims["sub"], "ada");
+        let refused = |header: &str| read_unverified(&with_header(&token, header)).unwrap_err();
+        assert_eq!(refused(r#"{"alg":"none"}"#), Fail::Algorithm);
+        assert_eq!(refused(r#"{"alg":"RS512"}"#), Fail::Algorithm);
+        assert_eq!(
+            refused(r#"{"alg":"RS256","crit":["exp"]}"#),
+            Fail::Algorithm
+        );
+        assert_eq!(refused(r#"{"alg":"RS256","zip":"DEF"}"#), Fail::Algorithm);
+        assert_eq!(refused(r#"{"alg":"RS256","kid":1}"#), Fail::Malformed);
+        assert_eq!(refused(r#"{"alg":"RS256","alg":"RS256"}"#), Fail::Malformed);
+        for broken in ["a.b", "a.b.c.d", "!!.e30.AA", &"a".repeat(MAX_TOKEN + 1)] {
+            assert_eq!(read_unverified(broken).unwrap_err(), Fail::Malformed);
+        }
+        let unsigned = format!("{}.!!", token.rsplit_once('.').unwrap().0);
+        assert_eq!(read_unverified(&unsigned).unwrap_err(), Fail::Malformed);
     }
 }

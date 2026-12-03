@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [redirect_location, host_allow_list, declared_length, websocket_frames, websocket_handshake, head_framing, request_head_limits]
+        target: [redirect_location, host_allow_list, declared_length, websocket_frames, websocket_handshake, head_framing, request_head_limits, jwks_document, unverified_token]
     env:
       # Short on pull requests and pushes, longer in the weekly run.
       FUZZ_SECONDS: ${{ github.event_name == 'schedule' && '600' || '60' }}
@@ -34,6 +34,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: nightly
+      # The JWKS and token targets link the bindings crate, which needs a Python.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Find a Python for the bindings
+        run: |
+          uv python install 3.13
+          python_path="$(uv python find 3.13)"
+          echo "PYO3_PYTHON=$python_path" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$(dirname "$(dirname "$python_path")")/lib" >> "$GITHUB_ENV"
       - name: Install cargo-fuzz
         run: cargo install cargo-fuzz --locked --version 0.13.2
       - name: Fuzz ${{ matrix.target }}

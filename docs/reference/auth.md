@@ -22,6 +22,16 @@
 
 ::: hinoki.crypto.ClaimsJWTAuth
 
+::: hinoki.crypto.KeySet
+
+::: hinoki.crypto.JWKSSource
+
+::: hinoki.crypto.JWKSCache
+
+::: hinoki.crypto.UnverifiedToken
+
+::: hinoki.crypto.KeysUnavailable
+
 ::: hinoki.crypto.PasswordHasher
 
 ::: hinoki.crypto.random_token
