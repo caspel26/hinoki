@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use hinoki_orm::Database;
 use kiso::cors::Cors;
-use kiso::early::TemplateError;
+use kiso::early::{TemplateError, MAX_SENTINELS};
 use kiso::headers::Header;
 use kiso::hosts::Hosts;
 use kiso::queue::Push;
@@ -351,6 +351,8 @@ pub struct Core {
     /// replaces `cors` for that route.
     pub(super) route_cors: HashMap<u32, Cors>,
     pub(super) hosts: Option<Hosts>,
+    /// The raw paths of the `check_host=False` GET actions.
+    pub(super) host_exempt: HashSet<String>,
     pub(super) redirect_https: bool,
     pub(super) id_name: Arc<[u8]>,
     pub(super) prefix: String,
@@ -522,7 +524,7 @@ impl ServerCore {
         cors=None, trusted_proxies=Vec::new(), startup_path=None, startup_body=Vec::new(),
         hosts=None, redirect_https=false, static_pages=Vec::new(), route_auth=Vec::new(),
         route_cors=Vec::new(), websockets=Vec::new(), ws_connections=1000,
-        has_error_formatter=false, trust_forwarded_host=false
+        has_error_formatter=false, trust_forwarded_host=false, host_exempt=Vec::new()
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -550,6 +552,7 @@ impl ServerCore {
         ws_connections: usize,
         has_error_formatter: bool,
         trust_forwarded_host: bool,
+        host_exempt: Vec<String>,
     ) -> PyResult<Self> {
         if redirect_https && hosts.is_none() {
             return Err(PyValueError::new_err(
@@ -581,7 +584,9 @@ impl ServerCore {
             .map(|(kind, status, body, headers)| kind_of(&kind).map(|k| (k, status, body, headers)))
             .collect::<PyResult<Vec<_>>>()?;
         let bodies = EarlyBodies::from_specs(rendered).map_err(|TemplateError::Sentinel(n)| {
-            PyValueError::new_err(format!("early body has {n} sentinels, expected at most 1"))
+            PyValueError::new_err(format!(
+                "early body has {n} request ids, at most {MAX_SENTINELS} are supported"
+            ))
         })?;
         let compiled_policies = [
             kiso::headers::compile_headers(&policies.0).map(Arc::from),
@@ -642,6 +647,7 @@ impl ServerCore {
                 trust_request_id,
                 proxies,
                 trust_forwarded_host,
+                host_exempt: host_exempt.into_iter().collect(),
                 python_paths,
                 static_pages: static_pages
                     .into_iter()

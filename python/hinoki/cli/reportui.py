@@ -116,6 +116,14 @@ def route_row(
     return f"{verb} {style.text(path)}{pad}  {shown}{spacing} {style.dim(handler)}"
 
 
+# Marks an action declared ``check_host=False`` in ``hinoki routes``.
+ANY_HOST = "any host"
+
+
+def any_host_suffix(style: Style) -> str:
+    return "  " + style.paint(ANY_HOST, "warn")
+
+
 def lane_suffix(style: Style, lane: str, reason: str) -> str:
     colour = "good" if lane == "native" else "dim"
     return "  " + style.paint(f"[{lane}: {reason}]", colour)

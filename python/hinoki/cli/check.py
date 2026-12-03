@@ -133,6 +133,24 @@ def public_text(public: list[dict[str, str]]) -> list[str]:
     ]
 
 
+def host_exempt_actions(app: Hinoki) -> list[dict[str, str]]:
+    """The actions declared ``check_host=False``, for the report."""
+    return [
+        {"method": route.method, "path": route.path, "handler": qualified(route)}
+        for route in app.routes
+        if not route.check_host
+    ]
+
+
+def host_exempt_text(exempt: list[dict[str, str]]) -> list[str]:
+    if not exempt:
+        return []
+    return [
+        "Host-exempt actions:",
+        *(f"  {item['method']} {item['path']} ({item['handler']})" for item in exempt),
+    ]
+
+
 def profile_text(profile: dict[str, Any] | None) -> list[str]:
     """The "Profile" section: every effect of the app's profile, where it came
     from (``profile``, ``argument`` or ``removed``) and its value."""
@@ -159,9 +177,11 @@ def render(
     style: Style | None = None,
     public: list[dict[str, str]] | None = None,
     profile: dict[str, Any] | None = None,
+    host_exempt: list[dict[str, str]] | None = None,
 ) -> str:
     totals = summary(diagnostics)
     public = public or []
+    host_exempt = host_exempt or []
     if fmt == "json":
         report: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
@@ -172,8 +192,14 @@ def render(
         }
         if profile is not None:
             report["profile"] = profile
+        if host_exempt:
+            report["host_exempt"] = host_exempt
         return jsontext.dumps(report, indent=2)
-    extra = [*public_text(public), *profile_text(profile)]
+    extra = [
+        *public_text(public),
+        *host_exempt_text(host_exempt),
+        *profile_text(profile),
+    ]
     if style is not None and style.color:
         colored = check_text(style, diagnostics, rule_count, totals)
         return "\n".join([colored, *extra])
@@ -209,6 +235,7 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
             Style.detect(sys.stdout),
             public_actions(app),
             app.profile_report(),
+            host_exempt_actions(app),
         )
     )
     for extra in unused_live_columns(project):

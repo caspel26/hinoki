@@ -74,7 +74,7 @@ Declared errors, validation errors and the other framework answers are unchanged
 
 ### `allowed_hosts` {#allowed_hosts}
 
-The `Host` header of every request must match one entry:
+The `Host` header of every request must match one entry (the one exception is an action declared [`check_host=False`](#check_host)):
 
 | Entry | Matches |
 | --- | --- |
@@ -85,9 +85,59 @@ The `Host` header of every request must match one entry:
 
 Matching ignores case, the port and a trailing dot. The header must be exactly one host with an optional port; a request for another host, with two `Host` headers or without a usable one, receives `400 disallowed_host` before routing, authentication and body reading; documentation routes are covered too. Entries are names: a scheme, port, path, non-ASCII text (write an international name in its ASCII IDNA form, `xn--...`) or a partial wildcard such as `*.example.com` fails at load, and `*` cannot be mixed with other entries. A dot entry is as wide as it reads: `.com` allows every `.com` host.
 
-Set the list in a deployment that is reachable under more names than it should answer to. While `allowed_hosts` is `*` (the default, and the case for an app built without settings) and `debug` is off, each worker logs a warning at startup (logger `hinoki.runtime`, shown with the default logging settings): every `Host` header is accepted, so links, redirects and cache keys built from it, such as a password-reset link, can name a host the client chose (Host header injection). Name the hosts the deployment serves to silence it, for example `allowed_hosts=("app.example.com",)`, or `(".example.com",)` for a domain and its subdomains (`NOTES_ALLOWED_HOSTS=app.example.com`). It is only a warning for a plain API, so the default keeps working in development. An app that includes the [admin](admin.md) or registers a [WebSocket route](websockets.md) is refused at startup instead (the lifespan fails with a message naming `allowed_hosts`, and `hinoki serve` logs the error and exits with status 1; the server may already have logged that it is listening, but it answers no request): the admin's CSRF check and the WebSocket same-origin check compare the `Origin` header with the `Host` header, so with `*` a DNS-rebinding page (`Host: evil.example`, `Origin: https://evil.example`) would pass both. Name the served hosts. `debug` lifts the refusal for local development only, and then the app accepts loopback hosts only: with `debug` on and `allowed_hosts` at `*`, an app that serves an admin or a WebSocket route accepts only the Host names `localhost`, `*.localhost`, any `127.0.0.0/8` address and `[::1]` (with or without a port, in any case, with or without a trailing dot) for the whole app, and any other `Host` receives `400`, so a DNS-rebinding page cannot reach a development server; set `allowed_hosts` to serve other names (an explicit list is always used as given). An app without an admin or a WebSocket route still accepts any `Host` under `debug`. Each worker logs a startup warning while the loopback-only rule applies. With `debug` on the any-host warning is not logged, and the in-process test clients (`ASGIClient`, `SyncClient`) and the MCP `run_scenario` tool, which receive no network `Host` header, do not log it either.
+Set the list in a deployment that is reachable under more names than it should answer to. While `allowed_hosts` is `*` (the default, and the case for an app built without settings) and `debug` is off, each worker logs a warning at startup (logger `hinoki.runtime`, shown with the default logging settings): every `Host` header is accepted, so links, redirects and cache keys built from it, such as a password-reset link, can name a host the client chose (Host header injection). Name the hosts the deployment serves to silence it, for example `allowed_hosts=("app.example.com",)`, or `(".example.com",)` for a domain and its subdomains (`NOTES_ALLOWED_HOSTS=app.example.com`). It is only a warning for a plain API, so the default keeps working in development. An app that includes the [admin](admin.md) or registers a [WebSocket route](websockets.md) is refused at startup instead (the lifespan fails with a message naming `allowed_hosts`, and `hinoki serve` logs the error and exits with status 1; the server may already have logged that it is listening, but it answers no request): the admin's CSRF check and the WebSocket same-origin check compare the `Origin` header with the `Host` header, so with `*` a DNS-rebinding page (`Host: evil.example`, `Origin: https://evil.example`) would pass both. Name the served hosts. `debug` lifts the refusal for local development only, and then the app accepts loopback hosts only: with `debug` on and `allowed_hosts` at `*`, an app that serves an admin or a WebSocket route accepts only the Host names `localhost`, `*.localhost`, any `127.0.0.0/8` address and `[::1]` (with or without a port, in any case, with or without a trailing dot) for the whole app (apart from [`check_host=False`](#check_host) actions), and any other `Host` receives `400`, so a DNS-rebinding page cannot reach a development server; set `allowed_hosts` to serve other names (an explicit list is always used as given). An app without an admin or a WebSocket route still accepts any `Host` under `debug`. Each worker logs a startup warning while the loopback-only rule applies. With `debug` on the any-host warning is not logged, and the in-process test clients (`ASGIClient`, `SyncClient`) and the MCP `run_scenario` tool, which receive no network `Host` header, do not log it either.
 
 The in-process test clients send no `Host` header, so a test of an application with a restrictive list passes one: `await client.get("/x", headers={"host": "api.example.com"})`.
+
+#### Probes and health checks: `check_host=False` {#check_host}
+
+A load balancer or orchestrator often probes with a `Host` you cannot list, such as the instance's IP address and port. A `GET` action with a literal path can answer such a probe whatever the host, while every other action keeps the list:
+
+```python
+# probes/main.py
+from hinoki import Hinoki, Public, RouteGroup, http
+from hinoki.settings import AppSettings
+
+
+@http.get("/health", access=Public("probed by the load balancer"), check_host=False)
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+internal = RouteGroup("/internal")
+
+
+@internal.get("/live", check_host=False)  # /internal/live
+async def live() -> dict[str, bool]:
+    return {"live": True}
+
+
+@http.get("/items")
+async def items() -> list[str]:
+    return []
+
+
+def create_app() -> Hinoki:
+    return Hinoki(
+        settings=AppSettings(allowed_hosts=("app.example.com",)),
+        include=[health, internal, items],
+    )
+```
+
+| Request, with a `Host` outside the list | Answer |
+| --- | --- |
+| `GET` or `HEAD /health` from `10.1.2.3:8000` | served by the action |
+| `GET /items`, `GET /health/` | `400 disallowed_host` |
+| `POST /health`, `OPTIONS /health` (a CORS preflight too) | `400 disallowed_host`; with a listed host they stay `405` and the preflight answer |
+| a WebSocket upgrade on `/health` | `400 disallowed_host` on Kiso; an ASGI WebSocket handshake with such a host is always refused |
+
+- **Exact path.** Only the action's final path (after prefixes and `Mount`) is exempt, compared with the path the router reads: Kiso and an ASGI server that gives `raw_path` compare it undecoded, so `/heal%74h` is refused. A WSGI server decodes `PATH_INFO` before Hinoki sees it, so there `/heal%74h` is `/health`.
+- **One host.** Two `Host` headers, or a value with a comma, are refused like on any other action. Kiso also answers `400 bad_host` to an HTTP/1.1 request without exactly one `Host`. On ASGI and WSGI an HTTP/1.1 request that arrives with no `Host` at all is refused too, but a server may pass a missing header on as an empty one (Granian does), which the exempt action answers like any other unlisted host.
+- **No HTTPS redirect.** With [`security.redirect_https`](#browser-security-headers-and-https), a plain HTTP request with an unlisted host is answered over HTTP, because the `Location` would carry that host. A listed host is redirected as on every other action. Credentials sent to an exempt action under an unlisted host are therefore accepted over plain HTTP.
+- **Everything else applies.** `access`, rate limits, middleware, CORS and security headers, the request ID and [`error_formatter`](errors.md#customize-the-error-response-shape) work as on any action. A trusted [forwarded host](#forwarded-host) is judged like `Host`.
+- **`Request.host` is unchecked.** On such an action it is whatever the client sent: do not build links, redirects or cache keys from it. Return nothing you would not give to a page that reaches the server through DNS rebinding.
+
+`Hinoki.include` refuses the option (so `hinoki check`, `hinoki routes` and importing the application report it) on a path with a `{parameter}`, a `%` or non-ASCII text; on an action that reads the session, through a `Session` parameter or its `access`; and on a path that a [WebSocket route](websockets.md) also matches, such as `/{room}` next to `/health`. Only `http.get`, `RouteGroup.get` and `@http.get` on an `API` method take it: generated CRUD, the admin, the documentation pages and the [startup probe](serving.md#optional-startup-probe) always check the host. [`hinoki check`](inspect.md#check) and [`hinoki routes`](inspect.md#routes) list the exempt actions.
 
 ### `cors` {#cors}
 
@@ -146,7 +196,7 @@ frame_options = "deny"
 referrer_policy = "strict-origin"
 ```
 
-For configuration loaded from the environment, set `NOTES_ALLOWED_HOSTS=api.example.com` and `NOTES_SECURITY__REDIRECT_HTTPS=true`. A wildcard host policy cannot be combined with the redirect: Hinoki requires an explicit host allowlist before constructing an absolute `Location`, which avoids redirecting an attacker supplied `Host` value. The redirect is `308`, preserves the method and raw path/query, and runs before route lookup, authentication and body reading. A configured CORS preflight is answered before redirecting so browser preflight requests remain usable.
+For configuration loaded from the environment, set `NOTES_ALLOWED_HOSTS=api.example.com` and `NOTES_SECURITY__REDIRECT_HTTPS=true`. A wildcard host policy cannot be combined with the redirect: Hinoki requires an explicit host allowlist before constructing an absolute `Location`, which avoids redirecting an attacker supplied `Host` value (a [`check_host=False`](#check_host) action reached with an unlisted host is not redirected). The redirect is `308`, preserves the method and raw path/query, and runs before route lookup, authentication and body reading. A configured CORS preflight is answered before redirecting so browser preflight requests remain usable.
 
 HSTS defaults off. Hinoki emits it only when the request's effective scheme is HTTPS. Behind TLS termination, configure the exact proxy addresses in `server.trusted_proxies`; an untrusted `X-Forwarded-Proto` does not enable HSTS or suppress the redirect. `hsts_preload` also requires `hsts_include_subdomains` and a `max-age` of at least one year. Use HSTS only after confirming that HTTPS is available for every covered host: browsers retain the policy after the response.
 
@@ -195,7 +245,8 @@ Set `logging.include_request_id=true` to add the resolved ID to Hinoki's own log
 - An invalid `allowed_hosts` entry, a `*` mixed with names, or a CORS origin with a path fails when settings load, before any worker starts.
 - A served app with the admin or a WebSocket route, `allowed_hosts` at `*` and `debug` off does not start; with `debug` on it answers `400` to every `Host` that is not loopback (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`). The in-process test clients are exempt.
 - `redirect_https=True` with `allowed_hosts` left at `*` is refused at load: the redirect needs a host it can trust.
-- A request for an unlisted host receives `400 disallowed_host`; a preflight from an unlisted origin receives `403 cors_origin_denied`.
+- A request for an unlisted host receives `400 disallowed_host`, except a `GET` or `HEAD` of a [`check_host=False`](#check_host) action; a preflight from an unlisted origin receives `403 cors_origin_denied`.
+- `check_host=False` on a parameterised path, a session-reading action or a path a WebSocket route matches raises `RegistrationError`.
 - Tests with a restrictive host list pass the header: `await client.get("/health", headers={"host": "api.example.com"})`.
 
 ## See also
