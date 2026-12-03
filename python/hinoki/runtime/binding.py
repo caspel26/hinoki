@@ -4,7 +4,8 @@ Rules, checked once when a route is included (never per request):
 
 * a parameter named in the path template is a path parameter;
 * a ``Schema`` parameter is the JSON body (one per action, POST/PUT/PATCH);
-* any other supported scalar is a query parameter (optional if it has a default);
+* any other supported scalar is a query parameter (optional if it has a default;
+  ``X | None = None`` and ``Field(...)`` constraints are accepted);
 * anything else is ambiguous and rejected.
 
 Handlers must be callable by keyword, and an ``API`` class must be
@@ -14,6 +15,7 @@ constructible without arguments.
 from __future__ import annotations
 
 import collections.abc
+import dataclasses
 import inspect
 import re
 import typing
@@ -30,7 +32,6 @@ from hinoki.errors import (
     RegistrationError,
     ValidationError,
 )
-from hinoki.fields import carries_field
 from hinoki.filters import FilterSet
 from hinoki.handlerhints import hints_of, signature_of
 from hinoki.http.request import Request
@@ -54,6 +55,14 @@ from hinoki.parsers import MultiPartParser, Parser, UploadedFile, XMLParser
 from hinoki.renderers import is_default_json_renderer
 from hinoki.routing import Route
 from hinoki.runtime.deprecation import header_of
+from hinoki.runtime.queryparams import (
+    check_default,
+    check_value,
+    constraint_schema,
+    field_marks,
+    optional_arm,
+    refuse_field_default,
+)
 from hinoki.runtime.responsecheck import (
     NO_ANNOTATION,
     SIMPLE_RESPONSE_TYPES,
@@ -176,6 +185,7 @@ class Param:
     text: bool = False  # a Schema read from a text source, converted before checking
     filters: type[FilterSet] | None = None
     resource_type: type[Resource] | None = None
+    bound: type[Schema] | None = None  # checks the constraints of a query scalar
 
     def extract(self, request: RequestData) -> object:
         """Value for this parameter, from the part of the request it belongs to."""
@@ -230,7 +240,13 @@ class Param:
                 "given more than once",
                 loc=(self.source, self.name),
             )
-        return self.convert_text(values[0])
+        value = self.convert_text(values[0])
+        if self.bound is None:
+            return value
+        # a UUID is checked from its text, as a Schema field receives it
+        return check_value(
+            self.bound, self.name, values[0] if self.kind == "uuid" else value
+        )
 
     def from_body(self, request: RequestData) -> object:
         if type(request.body) is TypedBody:
@@ -264,6 +280,12 @@ class Param:
         if len(files) > 1:
             raise problem(self.name, "duplicate", "given more than once")
         return files[0]
+
+
+def filled_default(param: Param) -> bool:
+    """Whether an omitted query parameter's default can be put back beside the
+    values Rust converted: ``None`` or a value of the parameter's own type."""
+    return param.default is None or type(param.default) is KINDS_BY_NAME.get(param.kind)
 
 
 @dataclass(frozen=True, slots=True)
@@ -418,7 +440,7 @@ class Binding:
             tuple(
                 (p.name, p.default)
                 for p in self.params
-                if p.source == "query" and type(p.default) is KINDS_BY_NAME.get(p.kind)
+                if p.source == "query" and filled_default(p)
             ),
         )
 
@@ -448,6 +470,11 @@ class Binding:
     @property
     def query_param(self) -> Param | None:
         return next((p for p in self.params if p.source == "queryschema"), None)
+
+    @property
+    def constrains_query(self) -> bool:
+        """Whether a query scalar carries ``Field(...)`` constraints."""
+        return any(param.bound is not None for param in self.params)
 
     @property
     def requires_files(self) -> bool:
@@ -791,10 +818,11 @@ def text_sources(route: Route) -> dict[str, TextSource]:
     return found
 
 
-def check_scalar_constraints(route: Route, params: tuple[Param, ...]) -> None:
-    """Refuse ``Field(...)`` on a scalar path or query parameter: nothing would
-    enforce it, so the constraint would be silently ignored. ``bind`` has already
-    resolved the annotations, so a failure here cannot happen."""
+def bind_constraints(route: Route, params: tuple[Param, ...]) -> tuple[Param, ...]:
+    """Give each query parameter that carries a ``Field(...)`` the ``Schema``
+    that enforces it. On a path parameter nothing would, so it is refused.
+    ``bind`` has already resolved the annotations, so a failure here cannot
+    happen."""
     scalars = {p.name for p in params if p.source in {"path", "query"}}
     try:
         written = route.handler.__annotations__
@@ -804,15 +832,30 @@ def check_scalar_constraints(route: Route, params: tuple[Param, ...]) -> None:
     ):  # pragma: no cover - Python 3.14 evaluates annotations lazily
         written = {}
     if all(isinstance(written.get(name), type) for name in scalars):
-        return  # a plain class (`n: int`) cannot carry a `Field(...)`
-    for name, hint in hints_of(route.handler, include_extras=True).items():
-        if name in scalars and carries_field(hint):
-            raise RegistrationError(
-                f"{route.name}: `Field(...)` on the scalar parameter {name!r} "
-                "is not enforced, and its description and examples are not read "
-                "either; declare the constraints in a `Schema` and take it as "
-                "`Query[Schema]` or as the body"
-            )
+        return params  # a plain class (`n: int`) cannot carry a `Field(...)`
+    extras = hints_of(route.handler, include_extras=True)
+    return tuple(
+        constrained(route, param, extras.get(param.name))
+        if param.name in scalars
+        else param
+        for param in params
+    )
+
+
+def constrained(route: Route, param: Param, hint: object) -> Param:
+    marks = field_marks(hint)
+    if not marks:
+        return param
+    if param.source == "path":
+        raise RegistrationError(
+            f"{route.name}: `Field(...)` on the path parameter {param.name!r} "
+            "is not enforced, and its description and examples are not read "
+            "either; remove it and check the value in the handler"
+        )
+    schema = constraint_schema(route.name, param.name, KINDS_BY_NAME[param.kind], marks)
+    if param.default is not EMPTY and param.default is not None:
+        check_default(route.name, schema, param.name, param.default)
+    return dataclasses.replace(param, bound=schema)
 
 
 def declared_source(route: Route) -> TextSource | None:
@@ -924,16 +967,46 @@ def make_param(
     upload = file_parameter(route, parameter, annotation)
     if upload is not None:
         return upload
+    return scalar_param(route, parameter, annotation)
+
+
+def scalar_param(
+    route: Route, parameter: inspect.Parameter, annotation: object
+) -> Param:
+    """A path or query value read from text: ``X``, or ``X | None = None`` for
+    an optional query parameter."""
     name = parameter.name
+    refuse_field_default(route.name, name, parameter.default)
+    source = "path" if name in PATH_PARAM.findall(route.path) else "query"
+    inner = optional_arm(annotation)
+    if inner in CONVERTERS:
+        check_optional(route, parameter, source)
+        annotation = inner
     convert = CONVERTERS.get(annotation)
     if convert is None:
         raise RegistrationError(
-            f"{route.name}: unsupported type for parameter {name!r}"
+            f"{route.name}: unsupported type for parameter {name!r}; a path or "
+            "query parameter is str, int, float, bool or UUID (an optional query "
+            f"parameter is `{name}: str | None = None`). For a list or another "
+            "shape, declare a field of a `Schema` and take it as `Query[Schema]`"
         )
-    kind = KINDS[annotation]
-    if name in PATH_PARAM.findall(route.path):
-        return Param(name, "path", convert, default=parameter.default, kind=kind)
-    return Param(name, "query", convert, default=parameter.default, kind=kind)
+    return Param(
+        name, source, convert, default=parameter.default, kind=KINDS[annotation]
+    )
+
+
+def check_optional(route: Route, parameter: inspect.Parameter, source: str) -> None:
+    name = parameter.name
+    if source == "path":
+        raise RegistrationError(
+            f"{route.name}: the path parameter {name!r} is always present; remove "
+            "`| None`"
+        )
+    if parameter.default is EMPTY:
+        raise RegistrationError(
+            f"{route.name}: the optional query parameter {name!r} needs a default; "
+            "add `= None`"
+        )
 
 
 def split_request(
@@ -1019,7 +1092,7 @@ def bind_checked(route: Route) -> Binding:
         raise RegistrationError(
             f"{route.name}: pagination=... needs a PageParams or CursorParams parameter"
         )
-    check_scalar_constraints(route, params)
+    params = bind_constraints(route, params)
     check_query_schema(route, params)
     check_filters(route, params)
     check_body_and_files(route, params, sources)

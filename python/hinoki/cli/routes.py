@@ -82,6 +82,8 @@ def lanes_of(app: Hinoki) -> dict[int, tuple[str, str]]:
             reason = "middleware"
         elif binding.route.deprecated:
             reason = "deprecated"
+        elif binding.constrains_query:
+            reason = "constrained_query_parameter"
         lanes[id(binding.route)] = (lane, reason)
     return lanes
 

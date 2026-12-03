@@ -39,6 +39,7 @@ from hinoki.pagination import (
 )
 from hinoki.ratelimit import RateLimit
 from hinoki.runtime.binding import Binding, Param
+from hinoki.runtime.queryparams import VALUE
 from hinoki.runtime.responsecheck import union_arms
 from hinoki.schema import Coerce, Schema, SchemaExtra
 from hinoki.schema.base import schema_computed_fields, schema_fields
@@ -439,7 +440,11 @@ class OpenAPIBuilder:
 
     def single_parameter(self, param: Param) -> dict[str, Any]:
         required = param.source == "path" or param.default is inspect.Parameter.empty
-        schema = dict(KIND_SCHEMAS[param.kind])
+        schema = (
+            dict(KIND_SCHEMAS[param.kind])
+            if param.bound is None
+            else self.field(schema_fields(param.bound)[VALUE].ftype)
+        )
         if not required and isinstance(param.default, SIMPLE_DEFAULTS):
             schema["default"] = param.default
         return {
