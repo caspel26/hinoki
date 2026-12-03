@@ -29,6 +29,7 @@ svg[hidden] { display: none; position: absolute; }
 .hn-brand-text strong { font-size: 1.15rem; overflow-wrap: anywhere; }
 .hn-brand-text small { color: var(--hn-muted); }
 .hn-nav { display: grid; gap: .15rem; }
+.hn-nav-group { margin: .75rem 0 .1rem; padding: 0 var(--hn-nav-pad-x, .8rem); color: var(--hn-muted); font-size: .75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; overflow-wrap: anywhere; }
 .hn-nav-secondary { margin-top: auto; padding-top: .75rem; border-top: 1px solid var(--hn-line); }
 .hn-nav-secondary:empty { display: none; }
 .hn-nav-item { position: relative; isolation: isolate; display: flex; align-items: center; gap: .75rem; padding: var(--hn-nav-pad); border-radius: var(--hn-radius-sm); color: var(--hn-text); text-decoration: none; transition: color var(--hn-dur-1) var(--hn-ease), background-color var(--hn-dur-1) var(--hn-ease); }
@@ -138,6 +139,14 @@ svg[hidden] { display: none; position: absolute; }
 .hn-table th a { color: inherit; text-decoration: none; }
 .hn-table th a:hover { text-decoration: underline; }
 .hn-table td:not(:first-child):not(.hn-wrap) { white-space: nowrap; }
+/* A custom page's plain table: it keeps its rows whatever list layout the theme gives the model lists. */
+.hn-datatable { border-collapse: collapse; width: 100%; }
+.hn-datatable th, .hn-datatable td { text-align: left; padding: var(--hn-cell-pad); border-bottom: 1px solid var(--hn-line); vertical-align: middle; overflow-wrap: anywhere; }
+.hn-datatable th { font-weight: 600; color: var(--hn-text); }
+.hn-datatable td { font-family: var(--hn-font-data, inherit); }
+.hn-datatable tr:last-child td { border-bottom: 0; }
+.hn-datatable td a.hn-rowlink { color: var(--hn-text); font-weight: 600; text-decoration: none; }
+.hn-datatable td a.hn-rowlink:hover { text-decoration: underline; }
 .hn-table td.hn-check, .hn-table th.hn-check { width: 2.5rem; padding-right: 0; }
 .hn-table tbody tr:hover { background: var(--hn-hover); }
 .hn-table tbody tr.is-selected, .hn-table tbody tr.is-open { background: var(--hn-accent-soft); }
@@ -201,6 +210,7 @@ input[type="checkbox"][aria-invalid="true"] { outline: 2px solid var(--hn-danger
 .hn-form-foot { display: flex; gap: .5rem; justify-content: flex-end; align-items: center; margin-top: .5rem; }
 .hn-form-foot .hn-delete { margin-right: auto; }
 .hn-page-form { padding: 1.25rem; max-width: 46rem; }
+.hn-page-text { max-width: 68ch; line-height: 1.55; }
 .hn-page-form .hn-form-foot { padding-top: .5rem; }
 .hn-meta { display: flex; align-items: center; gap: .5rem; color: var(--hn-muted); font-size: .9rem; margin-bottom: 1rem; }
 .hn-confirm { padding: 1.25rem; max-width: 36rem; display: grid; gap: 1rem; border-top: 3px solid var(--hn-danger); }
@@ -222,6 +232,8 @@ input[type="checkbox"][aria-invalid="true"] { outline: 2px solid var(--hn-danger
 .hn-layout-topbar .hn-nav-item:hover:not([aria-current="page"]) .hn-nav-label { transform: none; }
 .hn-layout-topbar .hn-nav-item[aria-current="page"], .hn-layout-topbar .hn-nav-item[aria-current="page"]:hover { border-radius: var(--hn-radius-sm); }
 .hn-layout-topbar .hn-nav-item[aria-current="page"]::before { background: color-mix(in srgb, var(--hn-accent) 12%, transparent); box-shadow: inset 0 -2px 0 var(--hn-accent); }
+.hn-layout-topbar .hn-nav-item { flex: none; }
+.hn-layout-topbar .hn-nav-group { flex: none; align-self: center; margin: 0 .25rem 0 .75rem; padding: 0; white-space: nowrap; }
 .hn-layout-topbar .hn-nav-secondary { margin: 0 0 0 auto; padding: 0; border: 0; }
 .hn-layout-topbar .hn-user { border: 0; padding: 0; }
 .hn-layout-topbar .hn-user-text small, .hn-layout-topbar .hn-brand-text small { display: none; }
@@ -263,6 +275,7 @@ input[type="checkbox"][aria-invalid="true"] { outline: 2px solid var(--hn-danger
 .hn-layout-rail .hn-nav-item[aria-current="page"] .hn-icon { color: var(--hn-accent-ink); }
 .hn-layout-rail .hn-nav-item[aria-current="page"]::before { background: var(--hn-accent); box-shadow: 3px 3px 0 var(--hn-sidebar-ink); }
 .hn-layout-rail .hn-nav-item .hn-icon { width: 1.5rem; height: 1.5rem; }
+.hn-layout-rail .hn-nav-group { margin: .5rem 0 0; padding: 0; font-size: .6rem; text-align: center; }
 .hn-layout-rail .hn-count { position: absolute; top: .15rem; right: .25rem; padding: 0 .35rem; font-size: .65rem; }
 .hn-layout-rail .hn-user { flex-direction: column; justify-content: center; }
 .hn-layout-rail .hn-user-text { display: none; }
@@ -310,6 +323,7 @@ input[type="checkbox"][aria-invalid="true"] { outline: 2px solid var(--hn-danger
   .hn-layout-rail .hn-user { flex: none; flex-direction: row; order: 2; margin: 0 0 0 auto; padding: 0; }
   .hn-layout-rail .hn-nav { display: flex; flex: 1 1 auto; min-width: 0; gap: .3rem; width: auto; order: 0; overflow-x: auto; padding-block: 6px; }
   .hn-layout-rail .hn-nav-secondary { margin: 0; order: 1; flex: none; }
+  .hn-layout-rail .hn-nav-group { align-self: center; flex: none; margin: 0 .15rem; writing-mode: horizontal-tb; }
   .hn-layout-rail .hn-nav-item { min-width: 4.4rem; min-height: 44px; flex: none; }
   .hn-layout-rail .hn-nav-item[aria-current="page"] { box-shadow: inset 0 0 0 2px var(--hn-line-strong); }
   .hn-layout-rail .hn-main { padding-bottom: 6.5rem; }

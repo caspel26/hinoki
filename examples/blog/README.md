@@ -19,7 +19,7 @@ trail written by event handlers, a rule waiver and optional Prometheus metrics.
 | 7 | [`blog/apps/blog/accounts.py`](blog/apps/blog/accounts.py) | Password login and `/auth/me` with a JWT; login uses the built-in `RateLimit(20, 60)` per client, counted in a table every worker shares |
 | 8 | [`blog/rules.py`](blog/rules.py) | The architecture rules; `require_atomic` exempts only the MCP endpoint |
 | 9 | [`hinoki-rules.toml`](hinoki-rules.toml) | A waiver with a reason and an owner: login only reads, so it is not atomic on purpose. `hinoki check` shows it as `[waived]` when `BLOG_JWT_SECRET` is set, and warns when it matches nothing |
-| 10 | [`blog/apps/blog/adminsite.py`](blog/apps/blog/adminsite.py) | The admin: model admins, an action, stats and a dashboard (`site` and `PostAdmin`). `routes.py` mounts it at `/admin` |
+| 10 | [`blog/apps/blog/adminsite.py`](blog/apps/blog/adminsite.py) | The admin: model admins, an action, stats, a dashboard and two custom pages (`site`, `PostAdmin`, `post_finder`, `counts`). `routes.py` mounts it at `/admin` |
 | 11 | [`blog/main.py`](blog/main.py) | `build_app` assembles the app: routes, rules and the waiver file, the hasher closed at shutdown, and `expose_as_mcp` for `Posts.drafts` |
 | 12 | [`blog/settings.py`](blog/settings.py) | The environment variables (`BLOG_*`), including the Kiso-only `BLOG_METRICS__LISTEN` |
 | 13 | [`blog/apps/blog/seed.py`](blog/apps/blog/seed.py) | Synthetic demo data for a disposable database |

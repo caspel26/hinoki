@@ -34,6 +34,26 @@ description: API reference for the optional admin.
 
 ::: hinoki.admin.Stat
 
+::: hinoki.admin.Page
+
+::: hinoki.admin.PageRequest
+
+::: hinoki.admin.Redirect
+
+::: hinoki.admin.Section
+
+::: hinoki.admin.Text
+
+::: hinoki.admin.Notice
+
+::: hinoki.admin.Table
+
+::: hinoki.admin.Stats
+
+::: hinoki.admin.Form
+
+::: hinoki.admin.FormError
+
 ::: hinoki.admin.THEMES
 
 ::: hinoki.admin.action
