@@ -4,6 +4,7 @@ answer every request alike."""
 
 import asyncio
 import contextvars
+import functools
 import os
 import re
 from collections.abc import AsyncIterator, Callable, Sequence
@@ -37,12 +38,14 @@ from hinoki.runtime.nativelane import (
     build_native_body,
     guard_task_refusal,
     lane_refusal,
+    provider_refusal,
     resume,
     timeout_response,
 )
-from hinoki.runtime.nativeproof import is_context_free
+from hinoki.runtime.nativeproof import is_context_free, own_code_refusal
 from hinoki.runtime.responses import NO_PAYLOAD, Response
 from hinoki.runtime.servercore import stock_owner
+from hinoki.sessions import SessionAuth
 from tests.kisoservertest import Received, fetch
 from tests.providers import TOKENS, TokenAuth
 
@@ -1655,6 +1658,10 @@ def test_a_method_set_on_a_provider_instance_needs_a_task() -> None:
     tokens = TokenAuth()
 
     async def resolve_token(token: str) -> Caller[str] | None:
+        async with asyncio.timeout(1):
+            return None
+
+    async def provable(token: str) -> Caller[str] | None:
         return None
 
     tokens.resolve_token = resolve_token  # type: ignore[method-assign]
@@ -1664,7 +1671,12 @@ def test_a_method_set_on_a_provider_instance_needs_a_task() -> None:
         return {"who": who.id}
 
     binding = Hinoki(include=[patched]).asgi().pipeline.bindings[0]
-    assert guard_task_refusal(binding) == "resolve_token is set on the instance"
+    assert guard_task_refusal(binding) == (
+        "resolve_token is set on the instance: it uses AsyncWith"
+    )
+    # An instance-held hook that passes the proof keeps the task-less path.
+    tokens.resolve_token = provable  # type: ignore[method-assign]
+    assert guard_task_refusal(binding) is None
 
 
 class SyncKeys(APIKeyAuth[str]):
@@ -1718,3 +1730,137 @@ def test_stock_limits_and_plain_providers_keep_the_task_less_path() -> None:
         "/keys": None,
         "/sourced": None,
     }
+
+
+def with_timeout(method: Callable[..., Any]) -> Callable[..., Any]:
+    """An application wrapper around a Hinoki method: ``wraps`` copies the
+    method's module, but the wrapper is application code."""
+
+    @functools.wraps(method)
+    async def bounded(self: object, value: str) -> object:
+        async with asyncio.timeout(1):
+            return await method(self, value)
+
+    return bounded
+
+
+def waiting_for(method: Callable[..., Any]) -> Callable[..., Any]:
+    """A plain ``def`` wrapper returning a coroutine: it runs on the executor,
+    and the wait for the executor already moves the request to a task."""
+
+    @functools.wraps(method)
+    def bounded(self: object, value: str) -> object:
+        return asyncio.wait_for(method(self, value), 1)
+
+    return bounded
+
+
+class WrappedTokens(TokenAuth):
+    resolve = with_timeout(BearerAuth.resolve)
+
+
+class WaitedTokens(TokenAuth):
+    resolve = waiting_for(BearerAuth.resolve)
+
+
+@http.get("/wrapped", access=Access(auth=WrappedTokens()))
+async def wrapped(who: Caller[str]) -> dict[str, str]:
+    return {"who": who.id}
+
+
+@http.get("/waited", access=Access(auth=WaitedTokens()))
+async def waited(who: Caller[str]) -> dict[str, str]:
+    return {"who": who.id}
+
+
+async def timed_check(context: RateLimitContext) -> None:
+    async with asyncio.timeout(1):
+        await asyncio.sleep(0)
+    raise TooManyRequests(5)
+
+
+class InstanceLimit:
+    """A policy whose ``check`` is held by the instance, not its class."""
+
+    def __init__(self) -> None:
+        self.check = timed_check
+
+
+@http.get("/instance-limit", rate_limit=InstanceLimit())
+async def instance_limit() -> dict[str, str]:
+    return {"ran": "yes"}
+
+
+@http.get("/namespace-limit", rate_limit=SimpleNamespace(check=timed_check))
+async def namespace_limit() -> dict[str, str]:
+    return {"ran": "yes"}
+
+
+async def test_async_wrappers_of_hinoki_methods_start_in_a_task() -> None:
+    app = Hinoki(include=[wrapped, waited])
+    sent: list[Sent] = [
+        ("/wrapped", bearer("editor-token")),
+        ("/wrapped", bearer("nobody")),
+        ("/waited", bearer("reader-token")),
+    ]
+    served, started, in_task = await serve_lane(app, sent)
+    assert in_task == {"/wrapped"}
+    assert [r.status for r in served] == [200, 401, 200]
+    assert served[0].json() == {"who": "u-editor"}
+    assert served[2].json() == {"who": "u-reader"}
+    assert started == [True] * 3
+
+
+async def test_a_policy_holding_its_check_on_the_instance_starts_in_a_task() -> None:
+    app = Hinoki(include=[instance_limit, namespace_limit])
+    served, started, in_task = await serve_lane(
+        app, ["/instance-limit", "/namespace-limit"]
+    )
+    assert in_task == {"/instance-limit", "/namespace-limit"}
+    assert [r.status for r in served] == [429, 429]
+    assert started == [True, True]
+
+
+class RevokingTokens(ModelTokens):
+    """Adds a method Hinoki never calls: it is not judged."""
+
+    async def revoke(self, token: str) -> None:
+        async with asyncio.timeout(1):
+            await asyncio.sleep(0)
+
+
+async def resolve_session(data: Any) -> Caller[str] | None:
+    found = await LaneNote.aget_or_none(id=data["note"])
+    return None if found is None else Caller(str(found.id), found.title)
+
+
+def sync_session(data: Any) -> Caller[str] | None:
+    return TOKENS.get(data["token"])
+
+
+async def timed_session(data: Any) -> Caller[str] | None:
+    async with asyncio.timeout(1):
+        return TOKENS.get(data["token"])
+
+
+class SlotLimit:
+    __slots__ = ("check",)
+
+    def __init__(self) -> None:
+        self.check = timed_check
+
+
+def test_only_the_hooks_hinoki_calls_are_judged() -> None:
+    assert own_code_refusal(SlotLimit()) == (
+        "check is set on the instance: it uses AsyncWith"
+    )
+    assert provider_refusal(RevokingTokens(), None) is None
+    assert provider_refusal(SessionAuth(resolve_session), None) is None
+    assert provider_refusal(SessionAuth(sync_session), None) is None
+    assert provider_refusal(SessionAuth(timed_session), None) == (
+        "resolve is set on the instance: it uses AsyncWith"
+    )
+    assert provider_refusal(WrappedTokens(), None) == (
+        "WrappedTokens.resolve: wrapped by another decorator"
+    )
+    assert provider_refusal(WaitedTokens(), None) is None
