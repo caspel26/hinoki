@@ -748,8 +748,15 @@ for storing typed records as hashes across Memory, Database, and Redis:</p>
 </ul>
 <h3 id="using-records">Using records<a class="headerlink" href="#using-records" title="Permanent link">&para;</a></h3>
 <p>Handlers call the records directly: <code>CacheModule</code> makes the application's cache
-available to them. A <code>ValueRecord</code> that stores a <code>Schema</code> needs it as
-<code>schema=</code>; without it the record stores <code>str</code>.</p>
+available to them. A <code>ValueRecord</code> stores what its type argument names:
+<code>ValueRecord[Profile](...)</code> stores <code>Profile</code> and <code>ValueRecord[str](...)</code> stores
+<code>str</code>. <code>schema=</code> says the same thing without the type argument
+(<code>ValueRecord("profile", ttl=60, schema=Profile)</code>), and without either the
+record stores <code>str</code>. An annotation alone (<code>x: ValueRecord[Profile] =
+ValueRecord(...)</code>) is not visible at runtime, so pass <code>schema=</code> there. A
+<code>schema=</code> that contradicts the type argument, and a type argument that cannot
+name one schema (<code>Schema</code> itself, a union, a string reference) without
+<code>schema=</code>, raise <code>TypeError</code> on the record's first read or write.</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">timedelta</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span><span class="p">,</span> <span class="n">uuid4</span>
 
@@ -775,7 +782,7 @@ available to them. A <code>ValueRecord</code> that stores a <code>Schema</code> 
     <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
 
 
-<span class="n">profiles</span> <span class="o">=</span> <span class="n">ValueRecord</span><span class="p">[</span><span class="n">Profile</span><span class="p">](</span><span class="s2">"profile"</span><span class="p">,</span> <span class="n">ttl</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="n">minutes</span><span class="o">=</span><span class="mi">10</span><span class="p">),</span> <span class="n">schema</span><span class="o">=</span><span class="n">Profile</span><span class="p">)</span>
+<span class="n">profiles</span> <span class="o">=</span> <span class="n">ValueRecord</span><span class="p">[</span><span class="n">Profile</span><span class="p">](</span><span class="s2">"profile"</span><span class="p">,</span> <span class="n">ttl</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="n">minutes</span><span class="o">=</span><span class="mi">10</span><span class="p">))</span>
 
 
 <span class="k">class</span><span class="w"> </span><span class="nc">OtpKey</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
