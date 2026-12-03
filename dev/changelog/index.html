@@ -517,486 +517,420 @@
           <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 23, 2026 19:06:38 UTC">November 23, 2026</span></span>
-            <span>49 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 01:02:17 UTC">December 3, 2026</span></span>
+            <span>18 min read</span>
           </p>
           
         </header>
         
-<p>Every user-facing change to Hinoki, newest first. Hinoki is pre-alpha and no release has been tagged yet, so changes are listed under <strong>Unreleased</strong>. In the planned <code>0.1.x</code> line, documented Python, CLI, settings and runtime contracts, plus migration files, stay compatible across patch releases. A later <code>0.y.0</code> may include breaking changes, described in its release notes. The same text lives in <a href="https://github.com/caspel26/hinoki/blob/main/CHANGELOG.md"><code>CHANGELOG.md</code></a>.</p>
-<div class="cl" data-changelog><div class="cl__bar" data-search-exclude><nav class="cl__versions" aria-label="Versions"><a class="cl__ver" href="#v-unreleased" data-target="v-unreleased">Unreleased</a></nav><div class="cl__kinds" role="group" aria-label="Filter by type"><button type="button" class="cl__kind" data-kind="features" aria-pressed="false">New Features</button><button type="button" class="cl__kind" data-kind="improvements" aria-pressed="false">Improvements</button><button type="button" class="cl__kind" data-kind="fixes" aria-pressed="false">Fixes</button><button type="button" class="cl__kind" data-kind="docs" aria-pressed="false">Documentation</button></div></div><div class="cl__cards"><article class="cl__card" id="v-unreleased" data-version="v-unreleased"><header class="cl__head"><h2>Unreleased</h2><span class="cl__chip cl__chip--next">Next</span></header><section class="cl__sec" data-kind="other"><h3>💥 Breaking Changes</h3><h4>🔐 <code>PasswordHasher</code> sync/async pair renamed, no aliases</h4>
-<blockquote>
-<p><code>python/hinoki/crypto.py</code>, <code>python/hinoki/admin/users/</code>, <code>docs/authentication.md</code>, <code>docs/admin.md</code>, <code>docs/sync-async.md</code>, <code>docs/modules.md</code>, <code>examples/blog/</code></p>
-</blockquote>
-<p>The sync and async forms now read as a pair: <code>hash_sync</code> -&gt; <code>hash</code>, <code>verify_sync</code> -&gt; <code>verify</code>, and the awaitable <code>hash</code> -&gt; <code>ahash</code>, <code>verify</code> -&gt; <code>averify</code>. The old names are gone, so <code>hasher.hash(...)</code> is now blocking: change <code>await hasher.hash(x)</code> to <code>await hasher.ahash(x)</code> and <code>hasher.hash_sync(x)</code> to <code>hasher.hash(x)</code> (same for <code>verify</code>). A custom hasher passed to <code>AdminAccounts(hasher=...)</code> must implement <code>hash</code>, <code>ahash</code> and <code>averify</code> (and optionally <code>needs_rehash</code>).</p>
-<h4>🔁 Cache, file storage and <code>RateLimit</code> sync/async pairs renamed, no aliases</h4>
-<blockquote>
-<p><code>python/hinoki/cache.py</code>, <code>python/hinoki/storage.py</code>, <code>python/hinoki/ratelimit.py</code>, <code>docs/cache.md</code>, <code>docs/storage.md</code>, <code>docs/sync-async.md</code></p>
-</blockquote>
-<p>Same convention as <code>PasswordHasher</code>: the <code>a</code> prefix is the awaitable and the bare name is the blocking twin; the <code>_sync</code> suffix is gone. <code>Cache</code>, <code>MemoryCache</code> and <code>DatabaseCache</code>: <code>get</code>, <code>set</code>, <code>delete</code>, <code>get_bytes</code>, <code>set_bytes</code> -&gt; <code>aget</code>, <code>aset</code>, <code>adelete</code>, <code>aget_bytes</code>, <code>aset_bytes</code>, and <code>get_sync</code>, <code>set_sync</code>, <code>delete_sync</code>, <code>get_bytes_sync</code>, <code>set_bytes_sync</code> -&gt; <code>get</code>, <code>set</code>, <code>delete</code>, <code>get_bytes</code>, <code>set_bytes</code>. <code>FileStorage</code>, <code>MemoryFileStorage</code> and <code>LocalFileStorage</code>: <code>save</code>, <code>read</code>, <code>exists</code>, <code>delete</code> -&gt; <code>asave</code>, <code>aread</code>, <code>aexists</code>, <code>adelete</code>, and <code>save_sync</code>, <code>read_sync</code>, <code>exists_sync</code>, <code>delete_sync</code> -&gt; <code>save</code>, <code>read</code>, <code>exists</code>, <code>delete</code>. <code>RateLimit</code>: <code>decide</code>, <code>check</code> -&gt; <code>adecide</code>, <code>acheck</code>, and <code>decide_sync</code>, <code>check_sync</code> -&gt; <code>decide</code>, <code>check</code>. <code>get_schema</code>, <code>set_schema</code>, <code>get_or_set</code> and <code>open_response</code> have no blocking twin and keep their names. Change <code>await cache.get(k)</code> to <code>await cache.aget(k)</code> and <code>cache.get_sync(k)</code> to <code>cache.get(k)</code> (likewise for the others); a custom <code>Cache</code> or <code>FileStorage</code> backend must implement the new names.</p>
-<h4>🧹 Slim top-level <code>hinoki</code> public surface and lazy exports (<a href="docs/adr/0009-public-api-surface.md">ADR 0009</a>)</h4>
-<blockquote>
-<p><code>python/hinoki/__init__.py</code>, <code>python/hinoki/http/__init__.py</code>, <code>python/hinoki/schema/__init__.py</code>, <code>python/hinoki/auth.py</code>, <code>python/hinoki/runtime/__init__.py</code>, <code>docs/</code>, <code>examples/</code>, <code>tests/</code></p>
-</blockquote>
-<p>Reduced <code>hinoki.__all__</code> from 67 eager re-exports to 17 core symbols (<code>API</code>, <code>UNSET</code>, <code>Access</code>, <code>Caller</code>, <code>Field</code>, <code>Hinoki</code>, <code>Includable</code>, <code>Mount</code>, <code>RouteGroup</code>, <code>Schema</code>, <code>Unset</code>, <code>__version__</code>, <code>crud</code>, <code>errors</code>, <code>http</code>, <code>rules</code>, <code>settings</code>), loaded lazily via <code>__getattr__</code> (cutting <code>import hinoki</code> startup time from ~100 ms / 252 modules to ~3 ms / 8 modules). Import domain-specific symbols from their submodules instead:</p>
+<p>What each Hinoki release contains, newest first. Hinoki is pre-alpha and nothing has been released yet: <strong>Unreleased</strong> describes the features of the first release, planned as <code>0.1.0</code>, grouped by area. In the planned <code>0.1.x</code> line, documented Python, CLI, settings and runtime contracts, plus migration files, stay compatible across patch releases. A later <code>0.y.0</code> may include breaking changes, described in its release notes. The same text lives in <a href="https://github.com/caspel26/hinoki/blob/main/CHANGELOG.md"><code>CHANGELOG.md</code></a>.</p>
+<div class="cl" data-changelog><div class="cl__bar" data-search-exclude><nav class="cl__versions" aria-label="Versions"><a class="cl__ver" href="#v-unreleased" data-target="v-unreleased">Unreleased</a></nav><div class="cl__kinds" role="group" aria-label="Filter by type"><button type="button" class="cl__kind" data-kind="features" aria-pressed="false">New Features</button><button type="button" class="cl__kind" data-kind="docs" aria-pressed="false">Documentation</button></div></div><div class="cl__cards"><article class="cl__card" id="v-unreleased" data-version="v-unreleased"><header class="cl__head"><h2>Unreleased</h2><span class="cl__chip cl__chip--next">Next</span></header><section class="cl__sec" data-kind="summary"><h3>🎯 Summary</h3><p>This section will become Hinoki's first release, planned as <code>0.1.0</code>; nothing has been released yet, so every entry describes what Hinoki does.</p></section><section class="cl__sec" data-kind="features"><h3>✨ New Features</h3><h4>📦 Installation and applications</h4>
 <ul>
-<li><code>hinoki.http</code>: <code>Request</code>, <code>Response</code>, <code>set_cookie</code>, <code>UploadedFile</code>, <code>Form</code>, <code>Query</code>, <code>XML</code></li>
-<li><code>hinoki.auth</code>: <code>APIKeyAuth</code>, <code>BaseAuth</code>, <code>BearerAuth</code>, <code>HeaderAuth</code>, <code>Permission</code> (plus <code>Access</code> and <code>Caller</code>)</li>
-<li><code>hinoki.schema</code>: <code>Invalid</code>, <code>SchemaConfig</code>, <code>SchemaExtra</code>, <code>before_validate</code>, <code>field_check</code>, <code>field_normalize</code>, <code>object_check</code>, <code>computed_field</code>, <code>derive</code>, <code>Email</code>, <code>Url</code>, <code>Slug</code>, <code>Secret</code></li>
-<li><code>hinoki.parsers</code>: <code>Parser</code>, <code>JSONParser</code>, <code>FormParser</code>, <code>MultiPartParser</code>, <code>TextParser</code>, <code>BytesParser</code>, <code>XMLParser</code></li>
-<li><code>hinoki.renderers</code>: <code>Renderer</code>, <code>JSONRenderer</code>, <code>HTMLRenderer</code>, <code>XMLRenderer</code></li>
-<li><code>hinoki.modules</code>: <code>Module</code>, <code>ModuleContext</code>, <code>Resource</code></li>
-<li><code>hinoki.ratelimit</code>: <code>RateLimit</code>, <code>RateLimitContext</code>, <code>RateLimitPolicy</code></li>
-<li><code>hinoki.resources</code>: <code>Crud</code>, <code>CrudAccess</code>, <code>RowScope</code>, <code>all_rows</code>, <code>own_rows</code>, <code>from_user</code></li>
-<li><code>hinoki.routing</code>: <code>Route</code></li>
-<li><code>hinoki.runtime</code>: <code>RuntimeConfig</code></li>
+<li>
+<p><strong>One package, a small top-level import</strong>: install <code>hinoki-api</code> (<code>hinoki-api[server]</code> adds Granian) and <code>import hinoki</code>. Release wheels target Linux x86_64 and aarch64 and macOS arm64 and x86_64 on Python 3.12 or later (tested on 3.12 to 3.14); on Windows, run Hinoki inside WSL2. The top-level <code>hinoki</code> module exports only the core names and loads them lazily; everything else is imported from its submodule (<code>hinoki.http</code>, <code>hinoki.auth</code>, <code>hinoki.schema</code>, <code>hinoki.resources</code>, <code>hinoki.rules</code> and so on).</p>
+<blockquote>
+<p><code>python/hinoki/__init__.py</code>, <code>docs/release.md</code>, <code>docs/adr/0009-public-api-surface.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Projects in <code>hinoki.toml</code></strong>: a project names its application, its apps (with or without <code>models</code> and <code>migrations</code>; an app with neither is API-only) and ordered <code>[project] routes</code>, <code>middleware</code> and <code>rules</code>; apps can add <code>events</code>, <code>email_templates</code> and <code>commands</code>. <code>Hinoki()</code> loads every list you do not pass yourself (an explicit value, even an empty one, wins), and <code>manifest_routes()</code>, <code>manifest_events()</code>, <code>manifest_middleware()</code>, <code>manifest_rules()</code>, <code>manifest_email_templates()</code> and <code>manifest_commands()</code> are the explicit forms. HTTP routes are exposed in the project's <code>routes.py</code> with <code>Mount("/billing", billing_routes)</code>.</p>
+<blockquote>
+<p><code>python/hinoki/project.py</code>, <code>docs/routes.md</code>, <code>docs/new-project.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Typed settings</strong>: immutable settings classes read from the environment, dotenv files and TOML, with <code>*_FILE</code> variables for secrets and redacted output; the built-in groups are <code>execution</code>, <code>lifecycle</code>, <code>logging</code>, <code>docs</code>, <code>server</code>, <code>pagination</code>, <code>cors</code>, <code>compression</code>, <code>metrics</code>, <code>events</code>, <code>security</code>, <code>response</code> and <code>admin</code>, and optional <code>email</code>, <code>cache</code> and <code>database</code> groups install their modules.</p>
+<blockquote>
+<p><code>python/hinoki/settings.py</code>, <code>docs/settings.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Modules, resources and the worker lifespan</strong>: application <code>Module</code>s own resources such as a database pool for the life of a worker, handlers declare <code>Resource</code> parameters by type, a missing provider is a startup error, and <code>on_startup</code> and <code>on_shutdown</code> run around a defined lifespan with graceful shutdown. Installing or importing Hinoki opens no connection and changes no database.</p>
+<blockquote>
+<p><code>python/hinoki/modules.py</code>, <code>docs/modules.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Sync and async code</strong>: handlers, hooks and most APIs come in pairs, the <code>a</code>-prefixed awaitable and the blocking twin (<code>aget</code> and <code>get</code>, <code>asave</code> and <code>save</code>); blocking work runs on a bounded sync pool, and <code>hinoki.blocking.run_sync</code> calls async code from sync code. <code>with app.blocking():</code> opens the application's modules on a private loop so a script can use the blocking model, transaction, cache and client calls, and management commands, startup and shutdown hooks and the shell find the same database and cache. A blocking call made where it cannot run names the method and, where there is one, its <code>a</code>-prefixed twin.</p>
+<blockquote>
+<p><code>python/hinoki/blocking.py</code>, <code>python/hinoki/app.py</code>, <code>python/hinoki/runtime/session.py</code>, <code>python/hinoki/runtime/services.py</code>, <code>docs/sync-async.md</code></p>
+</blockquote>
+</li>
 </ul>
-<h4>📦 Move rule families to <code>hinoki.rules</code></h4>
-<blockquote>
-<p><code>python/hinoki/__init__.py</code>, <code>python/hinoki/scaffold.py</code>, <code>README.md</code>, <code>docs/rules.md</code>, <code>docs/transactions.md</code>, <code>docs/tutorial/5-rules.md</code>, <code>docs/tutorial/8-projects.md</code>, <code>examples/blog/blog/rules.py</code>, <code>examples/tracker/tracker/rules.py</code>, <code>examples/mailroom/mailroom/rules.py</code>, <code>tests/publicapicontracttest.py</code>, <code>tests/rulestest.py</code>, <code>tests/atomictest.py</code>, <code>tests/autoloadtest.py</code>, <code>tests/checkclitest.py</code>, <code>tests/importrulestest.py</code>, <code>tests/projects/rulesapp.py</code>, <code>tests/schemacollectionstest.py</code>, <code>tests/schemaenumstest.py</code>, <code>tests/schemaunionstest.py</code></p>
-</blockquote>
-<p>Removed the top-level <code>hinoki.Actions</code>, <code>hinoki.Imports</code>, <code>hinoki.Models</code>, <code>hinoki.Schemas</code> and <code>hinoki.Transactions</code> exports. Import the module with <code>from hinoki import rules</code> and use <code>rules.Actions</code>, <code>rules.Transactions</code>, etc., or import specific names from <code>hinoki.rules</code>.</p>
-<h4>🗺️ Explicit project route map and removal of <code>[[apps]] routes</code> / <code>prefix</code></h4>
-<blockquote>
-<p><code>python/hinoki/project.py</code>, <code>python/hinoki/scaffold.py</code>, <code>python/hinoki/cli/project.py</code>, <code>docs/routes.md</code>, <code>docs/cli.md</code></p>
-</blockquote>
-<p>Registering an app in <code>hinoki.toml</code> and exposing its HTTP routes in the project's <code>routes.py</code> are now separate decisions:</p>
+<h4>🧭 HTTP and routing</h4>
 <ul>
-<li>Removed <code>routes</code> and <code>prefix</code> from <code>[[apps]]</code> in <code>hinoki.toml</code> (<code>load_manifest()</code> rejects them with a <code>ProjectError</code> migration hint showing the <code>Mount(...)</code> line to add to <code>&lt;project&gt;/routes.py</code>, without inventing a target when only <code>prefix</code> is present).</li>
-<li>Removed <code>--prefix</code> from <code>hinoki app create</code>, and removed <code>--routes</code> and <code>--prefix</code> from <code>hinoki app add</code>. <code>hinoki app create</code> prints the <code>Mount("/&lt;name&gt;", &lt;name&gt;_routes)</code> snippet instead of editing <code>&lt;project&gt;/routes.py</code>.</li>
-<li><code>manifest_routes()</code> and automatic <code>Hinoki(settings=ProjectSettings)</code> loading now read only <code>[project] routes</code> (returning <code>[]</code> when omitted). Scaffolded <code>main.py</code> omits <code>include=manifest_routes()</code> and relies on automatic <code>[project] routes</code> loading; explicit <code>include=</code> (including <code>include=[]</code>) continues to override it.</li>
+<li>
+<p><strong>Decorated actions</strong>: <code>@http.get</code>, <code>@http.post</code>, <code>@http.put</code>, <code>@http.patch</code>, <code>@http.delete</code> and <code>@http.query</code> (<code>from hinoki import http</code>) declare an action on a function or an <code>API</code> class method, with <code>access=</code> and <code>atomic=</code> on the decorator. A <code>RouteGroup</code> states a prefix, access, transactions and errors once, and its decorators take the same typed options as <code>http.*</code>. An empty path <code>""</code> inside an <code>API</code> class or a <code>RouteGroup</code> maps to its own prefix.</p>
+<blockquote>
+<p><code>python/hinoki/routing.py</code>, <code>python/hinoki/api.py</code>, <code>docs/function-endpoints.md</code>, <code>docs/class-endpoints.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Request binding</strong>: an action receives path, query, header and cookie values, a JSON <code>Schema</code> body, <code>Query[Schema]</code>, XML, bounded multipart uploads (<code>UploadedFile</code>) and <code>Form[Schema]</code> for the text parts next to files. Constraints on path and query values are declared in a <code>Schema</code> taken as <code>Query[Schema]</code>: a <code>Field(...)</code> on a scalar parameter is a registration error. <code>request.cookies</code> exposes the parsed <code>Cookie</code> header.</p>
+<blockquote>
+<p><code>python/hinoki/runtime/binding.py</code>, <code>docs/endpoints.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Checked responses</strong>: every response is checked against the action's return annotation (<code>ResponseContractError</code> answers <code>500</code>), and an annotation that cannot be checked stops the start. An ORM <code>Model</code> in a return annotation is refused; convert rows with <code>Out.from_model(row)</code> or a projection. A subclass instance is sent as the class the annotation or the <code>Schema</code> field declares, with its wire names and computed fields, so fields a subclass adds never reach the wire; custom object renderers receive a <code>hinoki.core.Narrowed</code> view.</p>
+<blockquote>
+<p><code>python/hinoki/runtime/responsecheck.py</code>, <code>docs/endpoints.md</code>, <code>docs/model-schemas.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Errors</strong>: declared <code>APIError</code> classes (<code>errors.define(...)</code> builds one in a call) answer with their status and code; <code>APIError(commit=True)</code> commits the action's writes before answering. An <code>error_formatter</code> shapes every error response, including the early answers of the Rust core on both servers, from an <code>ErrorEvent</code> whose <code>problems</code> carry <code>loc</code>, <code>expected</code>, <code>got</code> and <code>ctx</code> but never the rejected value; <code>errors.pydantic_entries(...)</code> converts them and <code>errors.ErrorContract</code> documents the formatter's body in OpenAPI.</p>
+<blockquote>
+<p><code>python/hinoki/errors.py</code>, <code>docs/errors.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Cookies, redirects and HTML</strong>: <code>Response.set_cookie(...)</code> and <code>Response.delete_cookie(...)</code> write every standard attribute and validate the <code>__Secure-</code>, <code>__Host-</code>, <code>__Http-</code> and <code>__Host-Http-</code> prefixes; <code>response.cookie_format = "django"</code> writes the <code>http.cookies</code> form. <code>http.Redirect(url)</code> refuses absolute targets and control characters unless <code>allow_external=True</code>, and <code>http.HTML(body)</code> sends an HTML page.</p>
+<blockquote>
+<p><code>python/hinoki/http/response.py</code>, <code>docs/cookies.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Parsers, renderers and JSON</strong>: JSON, form, multipart, text, bytes and XML parsers and JSON, HTML and XML renderers; JSON and XML are read and written by the Rust core. <code>Decimal</code>, dates, times, <code>bytes</code>, sets, IP addresses, paths, enum members and <code>Secret</code> (always masked) are written in their wire form at any depth. Reading refuses more than 128 nested levels and writing more than 200, and <code>NaN</code> and infinities are refused. The <code>response</code> settings (<code>datetime_utc</code>, <code>datetime_precision</code>, <code>json_separators</code>, <code>ensure_ascii</code>, <code>json_charset</code>) choose the JSON bytes, also as <code>JSONRenderer</code> keywords.</p>
+<blockquote>
+<p><code>python/hinoki/renderers.py</code>, <code>python/hinoki/parsers.py</code>, <code>docs/codecs.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Pagination</strong>: <code>PageNumberPagination</code> (sizes from the <code>pagination</code> settings), <code>LimitOffsetPagination</code> and <code>QuerySet.apaginate_offset</code>, with <code>cap_page_size</code> and <code>cap_limit</code> to clamp a size instead of refusing it, and <code>CursorPagination</code> with signed, readable keyset cursors that run no <code>COUNT</code> and answer <code>422</code> when tampered with, foreign or expired (it needs <code>pagination.cursor_secret</code> of at least 32 bytes). <code>QuerySet.apaginate(..., concurrent=True)</code> runs the page and count queries together on a pool of at least two connections outside a transaction, and one after the other on SQLite.</p>
+<blockquote>
+<p><code>python/hinoki/pagination.py</code>, <code>docs/pagination.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Streamed responses</strong>: an action annotated <code>-&gt; Stream</code>, <code>-&gt; EventStream</code> (server-sent events with <code>Event</code>) or <code>-&gt; File</code> is sent while it is produced, on Kiso and Granian; a slow client slows the producer, a client that leaves closes the source, and Kiso sends a <code>File</code> without its bytes entering Python. <code>execution.max_streams</code>, <code>execution.stream_idle_timeout</code> and <code>execution.sse_keepalive</code> bound them; <code>atomic=True</code>, MCP and <code>WSGIAdapter</code> refuse streamed actions.</p>
+<blockquote>
+<p><code>python/hinoki/http/stream.py</code>, <code>docs/streaming.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>WebSockets</strong>: <code>@http.websocket("/path/{param}")</code> on a function, an <code>API</code> method or a <code>RouteGroup.websocket(...)</code> declares an action with <code>access=</code>, typed <code>message=</code> and <code>reply=</code> schemas, <code>subprotocols=</code>, <code>origins=</code>, <code>max_message_bytes=</code> and <code>idle_timeout=</code>. On Kiso the handshake, framing, ping and pong, limits and bounded queues run in Rust; Granian serves the same actions over ASGI. A same-host <code>Origin</code> must use the connection's scheme on both servers, a refused handshake is an ordinary HTTP answer, and the <code>execution.max_websockets</code> and <code>ws_*</code> settings bound connections. WebSockets over HTTP/2 and <code>permessage-deflate</code> are not provided.</p>
+<blockquote>
+<p><code>python/hinoki/websocket.py</code>, <code>docs/websockets.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Middleware</strong>: typed <code>Middleware</code> around one action or the whole application, identical on Kiso and Granian, and listed project-wide in <code>[project] middleware</code> (the first entry runs outermost).</p>
+<blockquote>
+<p><code>python/hinoki/http/middleware.py</code>, <code>docs/middleware.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>CORS per route</strong>: the <code>cors</code> settings group sets the application policy, and <code>cors=http.Cors(origins=(...))</code> on an action, a <code>RouteGroup</code> or <code>crud(...)</code> replaces it for those routes; a preflight is answered without running access checks, a transaction or the handler.</p>
+<blockquote>
+<p><code>python/hinoki/http/cors.py</code>, <code>docs/web-security.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Rate limits</strong>: <code>RateLimit(limit, window)</code> from <code>hinoki.ratelimit</code> counts in a database table shared by every worker and host, or in memory with <code>MemoryLimits</code> for development, with <code>key</code>, <code>scope</code>, <code>tenant</code>, <code>cost</code>, <code>on_error</code> and <code>headers=True</code> for <code>RateLimit-*</code> headers; a refusal answers <code>429</code>. The table belongs to the optional <code>ratelimit</code> app (<code>hinoki.ratelimit_store</code>) and is never created implicitly. A subclass can override <code>acheck(context)</code> or supply its own policy.</p>
+<blockquote>
+<p><code>python/hinoki/ratelimit.py</code>, <code>docs/endpoints.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>OpenAPI document</strong>: an OpenAPI 3.2 document (3.1 with <code>docs.openapi_version</code> or <code>Hinoki(openapi_version="3.1")</code>) built from routes, signatures and schemas, with <code>QUERY</code> as the <code>query</code> operation (<code>x-query</code> in 3.1), Swagger UI and ReDoc pages, and per-action <code>tags</code>, <code>deprecated</code>, <code>operation_id</code> and <code>include_in_schema</code>. A deprecated action also sends a <code>Deprecation</code> header and logs on the <code>hinoki.deprecated</code> logger. Component names never collide, and <code>Decimal</code> bounds and examples are written as text. Use 3.1 for tools that do not read 3.2 yet.</p>
+<blockquote>
+<p><code>python/hinoki/openapi.py</code>, <code>docs/openapi.md</code></p>
+</blockquote>
+</li>
 </ul>
-<p>Before:</p>
-<pre><code class="language-toml">[[apps]]
-name = &quot;billing&quot;
-models = &quot;acme.apps.billing.models&quot;
-migrations = &quot;acme.apps.billing.migrations&quot;
-routes = &quot;acme.apps.billing.routes:routes&quot;
-prefix = &quot;/billing&quot;
-</code></pre>
-<p>After:</p>
-<pre><code class="language-toml"># hinoki.toml
-[[apps]]
-name = &quot;billing&quot;
-models = &quot;acme.apps.billing.models&quot;
-migrations = &quot;acme.apps.billing.migrations&quot;
-</code></pre>
-<pre><code class="language-python"># acme/routes.py
-routes: list[Includable] = [health, Mount(&quot;/billing&quot;, billing_routes)]
-</code></pre>
-<h4>🧹 Remove deprecated <code>hinoki.Reply</code> alias and <code>hinoki.reply</code> shim</h4>
-<blockquote>
-<p><code>python/hinoki/__init__.py</code>, <code>python/hinoki/reply.py</code></p>
-</blockquote>
-<p>Removed the deprecated <code>hinoki.Reply</code> top-level alias and the <code>hinoki.reply</code> compatibility module. Import <code>Response</code> (<code>hinoki.Response</code>, <code>hinoki.http.Response</code>, or <code>hinoki.http.response.Response</code>) and <code>ResponseHeaders</code> / <code>set_cookie</code> / <code>encode_header</code> from <code>hinoki.http.response</code> instead.</p>
-<h4>🧹 Remove legacy <code>Schema(..., model=...)</code> class keyword</h4>
-<blockquote>
-<p><code>python/hinoki/schema/base.py</code>, <code>python/hinoki/schema/meta.py</code>, <code>python/hinoki/schema/decorators.py</code>, <code>python/hinoki/derive.py</code>, <code>docs/model-schemas.md</code>, <code>docs/schema-validation.md</code></p>
-</blockquote>
-<p>Removed the legacy <code>class Out(Schema, model=Model)</code> class keyword and <code>@derive(...)</code> without a model argument (<code>TypeError</code>). Use <code>@derive(Model, only=(...))</code> (or <code>@derive(Model)</code>) instead.</p>
-<h4>🧹 Remove implicit <code>Model → Schema</code> HTTP response conversion</h4>
-<blockquote>
-<p><code>python/hinoki/runtime/pipeline.py</code>, <code>docs/model-schemas.md</code>, <code>docs/endpoints.md</code></p>
-</blockquote>
-<p>Handlers annotated with a <code>Schema</code> return type no longer implicitly convert a returned <code>Model</code> via <code>from_model()</code>; returning a <code>Model</code> now fails the response contract check with <code>500 internal_error</code> (<code>ResponseContractError</code>, rolling back <code>atomic=True</code> transactions before the HTTP response). Convert explicitly with <code>Out.from_model(row)</code> or an ORM projection (<code>QuerySet.aproject</code>, <code>apaginate_as</code>, generated CRUD).</p></section><section class="cl__sec" data-kind="features"><h3>✨ New Features</h3><h4>🌍 Multi-locale email templates and layouts</h4>
-<blockquote>
-<p><code>python/hinoki/mail.py</code>, <code>python/hinoki/mailcli.py</code>, <code>tests/mailtemplatemoduletest.py</code>, <code>tests/mailclitest.py</code>, <code>docs/email-templates.md</code>, <code>docs/adr/0007-email-templates.md</code>, <code>docs/reference/email.md</code></p>
-</blockquote>
+<h4>🧩 Schemas</h4>
 <ul>
-<li>Added dual-mode TOML parsing (<code>default_locale</code> + <code>[locales.&lt;tag&gt;]</code>, up to <code>MAX_LOCALES = 32</code>) for <code>Template.file</code>, <code>Template.from_toml</code>, <code>Layout.file</code>, and <code>Layout.from_toml</code>, verifying every locale variant against the shared <code>Schema</code> (reporting <code>name[locale]</code> on failure).</li>
-<li>Added <code>locale=</code> to <code>Template.render</code>, <code>Template.message</code>, <code>TemplateBase.load</code>, <code>TemplateBase.compiled</code>, <code>Layout.load</code>, and <code>Mailer.loaded_template</code>, with exact normalized tag, language-prefix, and <code>default_locale</code> fallback resolution.</li>
-<li>Added <code>--locale</code> to <code>hinoki mail preview</code>.</li>
+<li>
+<p><strong><code>Schema</code> classes</strong>: strict, typed declarations of the data that crosses the API boundary, with scalar types (enums, literals, dates, decimals, bytes, addresses, <code>Secret</code>, paths), collections, unions, discriminated unions, <code>TypedDict</code> and dataclasses. Fields live in <code>__slots__</code> (a class combining two field-declaring bases sets <code>slots=False</code>, and <code>Schema</code> does not mix with <code>abc.ABC</code> or <code>Protocol</code> bases); plain schemas construct, validate, replace, dump, copy and decode a JSON body in one Rust pass, and <code>Schema.validate_json(raw)</code> exposes that pass.</p>
+<blockquote>
+<p><code>python/hinoki/schema/</code>, <code>docs/schemas.md</code>, <code>docs/schema-types.md</code>, <code>docs/schema-collections.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Validation</strong>: <code>Field(...)</code> constraints, <code>field_normalize</code>, <code>field_check</code>, <code>object_check</code>, <code>before_validate</code> and <code>computed_field</code>, with structured problems that never echo the input. <code>SchemaConfig(coerce=Coerce.LAX)</code> reads loose input such as <code>"5"</code> as <code>5</code> from a fixed table; strict is the default.</p>
+<blockquote>
+<p><code>python/hinoki/schemaconfig.py</code>, <code>docs/schema-validation.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Schemas from models</strong>: <code>@derive(Model, only=(...))</code> builds a <code>Schema</code> from a model and <code>Out.from_model(row)</code> converts a row; <code>aget_as</code>, <code>aproject</code> and <code>apaginate_as</code> project rows straight to JSON in Rust, and <code>aget_as</code> results work with <code>dataclasses.asdict</code> and <code>dataclasses.replace</code>.</p>
+<blockquote>
+<p><code>python/hinoki/derive.py</code>, <code>python/hinoki/orm/projection.py</code>, <code>docs/model-schemas.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>One <code>Secret</code> type</strong>: <code>Secret</code> (from <code>hinoki.schema</code>, also <code>settings.Secret</code>) holds secrets in schemas, settings and keys; <code>reveal()</code> reads it, and <code>repr</code>, <code>str</code>, <code>dump()</code> and responses show <code>**********</code>.</p>
+<blockquote>
+<p><code>python/hinoki/fields.py</code>, <code>docs/schema-types.md</code></p>
+</blockquote>
+</li>
 </ul>
-<h4>🧯 <code>error_formatter</code> for error responses</h4>
+<h4>🗄️ Models, ORM and migrations</h4>
 <ul>
-<li>Added <code>error_formatter</code>, which shapes framework and application error responses on ASGI, Kiso and the early answers rendered by the Rust core (404, 405 and other transport errors); <code>ErrorEvent</code> carries the method, path, route template and query (<code>python/hinoki/errors.py</code>, <code>docs/errors.md</code>).</li>
+<li>
+<p><strong>Databases</strong>: SQLite (the development default), PostgreSQL, MySQL and MariaDB, with SQL compiled and executed in Rust, a pool of at most 10 connections by default (<code>database.max_size</code>), TLS options per backend and a warning for a remote PostgreSQL URL without <code>sslmode</code>. The SQLite writer-lock wait follows <code>Database.connect(wait=...)</code>, and MySQL <code>TIME</code> columns read as ISO text.</p>
+<blockquote>
+<p><code>python/hinoki/db.py</code>, <code>docs/databases.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Models and queries</strong>: models with typed columns, primary keys, write-time validators, option decorators (indexes, uniqueness, default order, update timestamps), lifecycle hooks with instance state and after-commit callbacks, query sets with filters, <code>select_related</code>, <code>prefetch_related</code> and <code>abulk_*</code> writes in one transaction each. <code>def</code> hooks (<code>before_save</code>, <code>before_create</code>, <code>after_create</code>, <code>after_save</code>) run off the event loop, so blocking model, transaction, cache and client calls work in them and join the write's transaction, a hooked write made by a hook is a savepoint, and each <code>def</code> hook costs a thread hand-off (an <code>async def</code> hook runs on the loop). A column or method that would hide something a <code>Model</code> uses internally raises <code>RegistrationError</code> when the class is defined.</p>
+<blockquote>
+<p><code>python/hinoki/orm/</code>, <code>python/hinoki/runtime/hookthreads.py</code>, <code>docs/models.md</code>, <code>docs/model-options.md</code>, <code>docs/model-hooks.md</code>, <code>docs/queries.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Lifecycle utilities</strong>: compose <code>UUIDModel</code>, <code>TimestampedModel</code> and <code>SoftDeleteModel</code>; declare <code>uuid_pk()</code> (UUIDv4, or <code>version=7</code>) and <code>urlsafe_token()</code> columns; <code>hinoki.utils.uuid7</code> is <code>uuid.uuid7</code> on Python 3.14 and Rust-backed before. <code>@db.soft_delete()</code> hides deleted rows from default queries (<code>with_deleted()</code> and <code>only_deleted()</code> are explicit), <code>@db.track_status(...)</code> records status changes, and instances expose <code>previous()</code> and <code>changed_fields</code>.</p>
+<blockquote>
+<p><code>python/hinoki/orm/model.py</code>, <code>python/hinoki/utils.py</code>, <code>docs/models.md</code>, <code>docs/utilities.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Relations</strong>: foreign keys, one-to-one, and <code>foreign_key(..., enforce="python")</code> to apply <code>CASCADE</code>, <code>SET_NULL</code> and <code>RESTRICT</code> in the ORM inside a transaction, bounded in depth and rows (<code>ProtectedError</code> and <code>CascadeTooLarge</code> answer <code>409</code>).</p>
+<blockquote>
+<p><code>python/hinoki/orm/cascade.py</code>, <code>docs/relations.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Many-to-many</strong>: <code>tags: ClassVar[ManyToMany[Tag]] = many_to_many(Tag)</code> generates and migrates a bridge table and gives the owner <code>aadd</code>, <code>aremove</code>, <code>aset</code>, <code>alist</code>, <code>acount</code> and <code>aexists</code>, bounded by <code>max_items</code> and scoped with <code>within=</code>, plus <code>tags__name</code> filters and <code>prefetch_related("tags")</code> in one query per chunk.</p>
+<blockquote>
+<p><code>python/hinoki/orm/links.py</code>, <code>docs/relations.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Transactions</strong>: <code>atomic=True</code> on an action and <code>db.atomic</code> as a block or decorator, sync and async; a transaction rolls back before an HTTP error is sent, and <code>current_database().after_commit(...)</code> runs work after the commit.</p>
+<blockquote>
+<p><code>python/hinoki/db.py</code>, <code>docs/transactions.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Migrations</strong>: file-based migrations per app, planned, reviewed and applied with <code>hinoki migrations plan|status|apply|sql</code>, never at startup. <code>hinoki migrations adopt APP</code> records an existing PostgreSQL or SQLite database as a baseline, <code>hinoki db introspect</code> prints models for its tables, and <code>hinoki check --live</code> reports drift between models and the live schema through rule <code>HNK-DB-003</code>; all three only read the database.</p>
+<blockquote>
+<p><code>python/hinoki/orm/migrations.py</code>, <code>python/hinoki/cli/adopt.py</code>, <code>docs/migrations.md</code>, <code>docs/cli.md</code></p>
+</blockquote>
+</li>
 </ul>
-<h4>🔌 Dedicated MCP prompt and <code>--mcp</code> / <code>--no-mcp</code> flag in <code>hinoki new</code></h4>
-<blockquote>
-<p><code>python/hinoki/cli/new.py</code>, <code>python/hinoki/scaffold.py</code>, <code>tests/scaffoldtest.py</code>, <code>docs/new-project.md</code>, <code>docs/quick-start.md</code>, <code>docs/cli.md</code>, <code>docs/dev-mcp.md</code>, <code>docs/ai-workflow.md</code></p>
-</blockquote>
-<p>Separated <code>.mcp.json</code> (development MCP server configuration) from <code>--agent-files</code> (<code>AGENTS.md</code>, <code>CLAUDE.md</code>) in <code>hinoki new</code>:</p>
+<h4>🏗️ CRUD</h4>
 <ul>
-<li>Added <code>--mcp</code> / <code>--no-mcp</code> (default: enabled) and a dedicated interactive prompt (<code>Development MCP config (.mcp.json)?</code>).</li>
-<li><code>--agent-files</code> / <code>--no-agent-files</code> now controls only <code>AGENTS.md</code> and <code>CLAUDE.md</code>; passing <code>--no-mcp</code> omits <code>.mcp.json</code> and adapts <code>AGENTS.md</code> so it does not reference a missing MCP config.</li>
-<li>Preserves <code>--no-input</code> defaults (both agent instructions and <code>.mcp.json</code> remain generated by default).</li>
+<li>
+<p><strong>Generated CRUD</strong>: <code>crud(...)</code> and the <code>@crud(...)</code> class form generate <code>list</code>, <code>retrieve</code>, <code>create</code>, <code>update</code> and <code>delete</code> actions from a model; <code>omit=</code> skips any of them, <code>detail=</code>, <code>item_name=</code> and <code>operation_ids=</code> shape them, <code>stable_order=False</code> drops the primary-key tie-breaker, and a class can inherit helpers and extra routes from <code>API</code> bases. Hooks (<code>get_queryset</code>, <code>filter_queryset</code>, <code>written_queryset</code>, <code>store</code>, <code>change</code>, <code>remove</code>) can take a typed <code>Caller[User]</code>, and <code>assign=</code> accepts <code>from_user("attr")</code>.</p>
+<blockquote>
+<p><code>python/hinoki/resources.py</code>, <code>docs/crud.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Access and row scope</strong>: <code>CrudAccess</code> sets a policy per action, and a protected <code>@crud</code> class requires an explicit <code>access=</code> on its handwritten actions. <code>RowScope.by(...)</code>, <code>RowScope.by_claim(...)</code> and <code>RowScope.by_caller(...)</code> with <code>scope=</code> apply a mandatory row boundary to every generated action and assign the scope column on create; <code>owner=</code> constrains writes and warns when reads stay unscoped.</p>
+<blockquote>
+<p><code>python/hinoki/resources.py</code>, <code>docs/crud.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Filter, order and search</strong>: <code>filters=</code> takes a <code>FilterSet</code> with <code>Eq</code>, <code>In</code>, <code>Range</code>, <code>.null</code>, <code>Search</code> and an <code>ordering</code> allow-list; values are checked in Rust, anything undeclared is a <code>422</code> that never echoes the value, filters can only narrow <code>get_queryset</code>, cursors are bound to the filters, and OpenAPI lists typed parameters. <code>FilterParam</code> renames a parameter and <code>extra="ignore"</code> ignores unknown keys.</p>
+<blockquote>
+<p><code>python/hinoki/filters.py</code>, <code>docs/crud.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Many-to-many fields</strong>: generated CRUD reads and writes a relation as a <code>&lt;field&gt;_ids</code> set; <code>links=</code> with <code>all_rows(Tag)</code>, <code>own_rows(Tag, column)</code> or a scope is required, an out-of-scope id answers like a missing one, and a write replaces the set in one transaction.</p>
+<blockquote>
+<p><code>python/hinoki/resources.py</code>, <code>docs/crud.md</code></p>
+</blockquote>
+</li>
 </ul>
-<h4>🔐 Key rotation for admin and session CSRF secrets, multi-worker <code>LoginWindow</code> warning, <code>RouteGroup.websocket</code>, and MySQL <code>TIME</code> parity</h4>
-<blockquote>
-<p><code>python/hinoki/fields.py</code>, <code>python/hinoki/settings.py</code>, <code>python/hinoki/admin/</code>, <code>python/hinoki/sessions.py</code>, <code>python/hinoki/serve.py</code>, <code>python/hinoki/routing.py</code>, <code>python/hinoki/app.py</code>, <code>crates/orm/src/mysql.rs</code>, <code>docs/</code>, <code>tests/</code></p>
-</blockquote>
+<h4>🔐 Authentication and security</h4>
 <ul>
-<li><strong>Key rotation</strong>: <code>AdminSettings.secret</code>, <code>Admin(secret=...)</code>, <code>Csrf</code>, and <code>SessionSettings.csrf_secret</code> now accept either a single <code>Secret</code> or a non-empty <code>tuple[Secret, ...]</code> key ring (active key first, retired keys following for verification; <code>Csrf.issue()</code> re-mints cookies signed by retired keys onto the active key).</li>
-<li><strong>Multi-worker <code>LoginWindow</code> warning</strong>: <code>hinoki serve</code> now logs a startup warning when <code>workers &gt; 1</code> and an included <code>Admin</code> uses the default in-memory <code>LoginWindow</code> limiter.</li>
-<li><strong><code>RouteGroup.websocket(...)</code></strong>: <code>RouteGroup</code> now supports declaring WebSocket endpoints inheriting the group <code>prefix</code>, <code>access</code>, and enclosing <code>Mount</code> prefixes.</li>
-<li><strong>MySQL <code>TIME</code> decoding</strong>: <code>crates/orm/src/mysql.rs</code> now decodes native MySQL <code>TIME</code> columns (<code>HH:MM:SS</code> / <code>HH:MM:SS.ffffff</code>) into canonical ISO text values and rejects negative or <code>&gt;= 24h</code> durations with a type error.</li>
+<li>
+<p><strong>Providers and <code>Access</code> policies</strong>: providers (<code>HeaderAuth</code>, <code>APIKeyAuth</code>, <code>BearerAuth</code>, <code>JWTAuth</code>, <code>ClaimsJWTAuth</code>, <code>SessionAuth</code> or your own <code>BaseAuth</code>) resolve a <code>Caller</code>, and reusable <code>Access</code> policies check permissions. <code>AnyOf(...)</code>, or a list in <code>Access(auth=[...])</code>, tries 1 to 8 providers in order with one <code>401</code> challenge. <code>Public("reason")</code> makes an action public on purpose, and <code>hinoki check</code> lists every public action with its reason.</p>
+<blockquote>
+<p><code>python/hinoki/auth.py</code>, <code>docs/authentication.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Cookie credentials</strong>: a provider that reads a cookie requires an <code>Origin</code> or <code>Sec-Fetch-Site</code> same-origin signal on unsafe methods.</p>
+<blockquote>
+<p><code>python/hinoki/auth.py</code>, <code>docs/authentication.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Sessions and CSRF</strong>: server-side sessions with memory and database stores, cookie lifecycle and CSRF checks; <code>SessionSettings.csrf_secret</code>, <code>AdminSettings.secret</code> and <code>Csrf</code> accept a key ring (<code>tuple[Secret, ...]</code>, active key first) for rotation.</p>
+<blockquote>
+<p><code>python/hinoki/sessions.py</code>, <code>docs/sessions.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Passwords and tokens</strong>: <code>PasswordHasher</code> with <code>hash</code> and <code>ahash</code>, <code>verify</code> and <code>averify</code> and <code>needs_rehash</code>, <code>JWTKey</code> key sets and <code>random_token</code>.</p>
+<blockquote>
+<p><code>python/hinoki/crypto.py</code>, <code>docs/authentication.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Hosts, proxies and HTTPS</strong>: <code>allowed_hosts</code> restricts the answered hosts. With the default <code>*</code>, an application with an admin or a WebSocket route refuses to start unless <code>debug</code> is on, and then answers loopback hosts only. <code>server.trusted_proxies</code> and <code>server.trust_forwarded_host</code> read forwarded headers from trusted peers only, and the <code>security</code> group adds browser headers, HSTS and an opt-in <code>308</code> HTTPS redirect. Paths with a NUL byte or a dot segment and repeated <code>Host</code> headers are refused.</p>
+<blockquote>
+<p><code>python/hinoki/runtime/proxy.py</code>, <code>docs/web-security.md</code></p>
+</blockquote>
+</li>
 </ul>
-<h4>✉️ Email template comments, single-level layouts, inline CID images, <code>send</code> / <code>asend</code>, and manifest auto-import</h4>
-<blockquote>
-<p><code>crates/mail/</code>, <code>crates/bindings/src/mail*.rs</code>, <code>python/hinoki/mail.py</code>, <code>python/hinoki/project.py</code>, <code>python/hinoki/app.py</code>, <code>docs/email.md</code>, <code>docs/email-templates.md</code>, <code>docs/adr/0007-email-templates.md</code>, <code>docs/adr/0008-outbound-email.md</code></p>
-</blockquote>
+<h4>📮 Cache, events, email, storage and HTTP clients</h4>
 <ul>
-<li><strong>Email templates</strong> (<code>hinoki.mail</code>): added <code>{# ... #}</code> comments (with standalone-line removal) and single-level <code>mail.Layout</code> (<code>Layout</code>, <code>Layout.file</code>, <code>Layout.from_toml</code>, <code>{% content %}</code>) passed via <code>layout=</code> on <code>Template</code>, <code>Template.file</code>, and <code>Template.from_toml</code>, validated together through the Rust HTML XSS context classifier and shared size/node budgets.</li>
-<li><strong>Inline images (CID)</strong>: added <code>mail.InlineImage(content_id, data, content_type, filename=None)</code> and <code>inline_images</code> on <code>Message</code> and <code>Template.message</code>, emitting RFC 2387 <code>multipart/related; type="text/html"</code> with <code>Content-ID</code> and <code>Content-Disposition: inline</code>, sharing <code>max_attachments</code> and <code>max_message_bytes</code>.</li>
-<li><strong>Sync/async email sending</strong>: aligned <code>hinoki.mail</code> with Hinoki's ORM convention — <code>mail.send(...)</code> / <code>Mailer.send(...)</code> are synchronous (delegating to <code>hinoki.blocking.run_sync</code> and refusing the event loop), and <code>mail.asend(...)</code> / <code>Mailer.asend(...)</code> are asynchronous.</li>
-<li><strong>Manifest auto-import (<code>hinoki.toml</code>)</strong>: added <code>[project] email_templates</code> / <code>commands</code> and per-app <code>[[apps]] email_templates</code> / <code>commands</code>, with <code>manifest_email_templates()</code> and <code>manifest_commands()</code> automatically loaded by <code>Hinoki()</code> when omitted.</li>
+<li>
+<p><strong>Cache</strong>: <code>MemoryCache</code> (per worker), <code>DatabaseCache</code> (shared) and <code>RedisCache</code> (a Rust RESP2 client that never pickles values) behind one <code>Cache</code> API with <code>aget</code>/<code>get</code>, <code>aset</code>/<code>set</code>, <code>pop</code>, hash fields, <code>ttl</code> and <code>ping</code>; <code>HashRecord</code> and <code>ValueRecord</code> give typed records, <code>ValueRecord[Profile]</code> storing the <code>Schema</code> its type argument names (<code>HashRecord.update</code> on Redis is one atomic <code>EVAL</code>, so the Redis user needs that command), and a <code>cache: settings.CacheSettings</code> field installs <code>CacheModule</code>.</p>
+<blockquote>
+<p><code>python/hinoki/cache.py</code>, <code>docs/cache.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>File storage</strong>: <code>MemoryFileStorage</code> and <code>LocalFileStorage</code> behind <code>FileStorage</code> (<code>asave</code>/<code>save</code>, <code>aread</code>/<code>read</code>, <code>aexists</code>/<code>exists</code>, <code>adelete</code>/<code>delete</code>), bounded, with opaque keys and streamed downloads.</p>
+<blockquote>
+<p><code>python/hinoki/storage.py</code>, <code>docs/storage.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Typed events</strong>: <code>events.Handlers</code> registers <code>in_transaction</code> handlers (they can roll the writer's transaction back) and <code>after_commit</code> handlers by event class, with timeouts and bounds from the <code>events</code> settings. Model writes and generated CRUD emit <code>Created</code>, <code>Updated</code> and <code>Deleted</code>; refused requests emit <code>AuthRejected</code> and <code>RateLimited</code> without credentials or paths. Delivery stays in one worker, with no queue or retry, and <code>hinoki events</code> lists the handlers.</p>
+<blockquote>
+<p><code>python/hinoki/events.py</code>, <code>docs/events.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Send email</strong>: an <code>email: settings.EmailSettings</code> field opens one <code>Mailer</code> per worker; <code>mail.send(...)</code> (blocking) and <code>mail.asend(...)</code> deliver over SMTP with TLS, authentication, a bounded pool and retries, or use the <code>console</code> and <code>memory</code> backends. Messages can carry attachments and <code>mail.InlineImage</code> parts; failures are <code>EmailError</code> with <code>kind</code> and <code>possibly_sent</code> and never contain addresses, bodies or passwords. There is no queue and no guaranteed delivery.</p>
+<blockquote>
+<p><code>python/hinoki/mail.py</code>, <code>docs/email.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Email templates</strong>: <code>mail.Template</code> renders a subject, HTML and text from a small fixed language (values, <code>if</code>, <code>for</code>, comments) with a single-level <code>mail.Layout</code>, from TOML with per-locale variants, rendered and escaped in Rust; a template with a <code>Schema</code> context is checked when a worker starts. <code>hinoki mail check</code> and <code>hinoki mail preview NAME [--locale ...]</code> work without sending, and rule <code>HNK-MAIL-001</code> checks templates in <code>hinoki check</code>.</p>
+<blockquote>
+<p><code>python/hinoki/mail.py</code>, <code>docs/email-templates.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>HTTP clients</strong>: <code>HTTPClient</code> in <code>hinoki.http.clients</code> is a pooling HTTP/1.1 client in Rust with mandatory timeouts covering the whole call, bounded retries, opt-in redirects that drop credentials across origins, <code>TLS</code> with client certificates, secret redaction, mapping of failed calls to application errors, a validated <code>host=</code> header, <code>ClientResponse.header_items</code> with repeated headers kept, and <code>HTTPClient.fake(...)</code>; <code>ClientsModule</code> closes the clients.</p>
+<blockquote>
+<p><code>python/hinoki/http/clients.py</code>, <code>docs/http-clients.md</code></p>
+</blockquote>
+</li>
 </ul>
-<h4>📦 Align <code>hinoki.admin</code> packaging with <code>hinoki-api</code> wheel</h4>
-<blockquote>
-<p><code>python/hinoki/admin/__init__.py</code>, <code>CLAUDE.md</code>, <code>docs/admin.md</code>, <code>examples/blog/hinoki.toml</code>, <code>tests/adminpackagingtest.py</code></p>
-</blockquote>
-<p>Clarified that <code>hinoki.admin</code> (including its UI assets and user migrations) ships in the base <code>hinoki-api</code> package with explicit mounting (<code>Mount("/admin", site)</code>) and explicit migrations rather than as a separate optional extra.</p>
-<h4>🧩 Optional persistence and <code>--no-models</code> apps in <code>hinoki.toml</code></h4>
-<blockquote>
-<p><code>python/hinoki/project.py</code>, <code>python/hinoki/cli/project.py</code>, <code>python/hinoki/cli/migrations.py</code>, <code>python/hinoki/__main__.py</code></p>
-</blockquote>
-<p>Apps registered in <code>hinoki.toml</code> may now omit both <code>models</code> and <code>migrations</code> to represent API-only apps (<code>hinoki app create &lt;name&gt; --no-models</code> or <code>hinoki app add &lt;name&gt;</code> without <code>--models</code>). Declaring only one of <code>models</code> or <code>migrations</code> is rejected with <code>ProjectError</code>. <code>ProjectManifest.persistent_apps()</code> computes topological order over the full app dependency graph before filtering to persistent apps, and <code>hinoki migrations plan/status/apply/sql</code> skip API-only apps unless explicitly targeted with <code>--app</code>.</p>
-<h4>📄 Limit/offset pagination</h4>
+<h4>⚙️ Server, serving and performance behaviour</h4>
 <ul>
-<li>Added <code>LimitOffsetPagination</code>, <code>QuerySet.apaginate_offset</code>, <code>cap_page_size</code> and <code>cap_limit</code> to clamp sizes instead of rejecting them, and response envelopes whose return annotation drives validation, serialization and OpenAPI; generated <code>crud</code> lists use the offset strategy (<code>python/hinoki/pagination.py</code>, <code>docs/pagination.md</code>).</li>
+<li>
+<p><strong>Kiso, Granian and WSGI</strong>: <code>hinoki dev</code> (with reload, printing the docs URL) and <code>hinoki serve</code> run Kiso, Hinoki's Rust HTTP/1.1 server with optional TLS and, over TLS, HTTP/2 (<code>server.http2</code>), an access log and bounded execution; <code>--server granian</code> and any ASGI server also work, and <code>hinoki.wsgi.WSGIAdapter</code> wraps the application for WSGI servers.</p>
+<blockquote>
+<p><code>python/hinoki/serve.py</code>, <code>docs/serving.md</code>, <code>docs/kiso.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Native lanes</strong>: on Kiso, an <code>async def</code> handler provably limited to ORM reads and stock writes is driven from Rust without an asyncio task, and eligible generated CRUD actions run their SQL and transaction in Rust; every other route uses the Python lane with the same answers, and <code>hinoki routes --lanes</code> names the lane and the reason for every route.</p>
+<blockquote>
+<p><code>python/hinoki/runtime/</code>, <code>docs/kiso.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Reload on <code>SIGHUP</code></strong>: <code>kill -HUP</code> on the <code>hinoki serve</code> supervisor replaces workers one at a time on the same socket, keeping the old ones if a new one fails to start (<code>server.sighup = "stop"</code> turns it off).</p>
+<blockquote>
+<p><code>python/hinoki/runtime/supervisor.py</code>, <code>docs/kiso.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Response compression</strong>: Kiso can compress bodies with brotli or gzip (<code>compression.enabled</code>, off by default), with negotiation, <code>Vary</code>, size and type rules, stream flushing and a bound on concurrent compressions.</p>
+<blockquote>
+<p><code>python/hinoki/settings.py</code>, <code>docs/compression.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Prometheus metrics</strong>: Kiso can serve request, event-handler, email and rate-limit metrics from a dedicated listener (<code>metrics.listen</code>, off by default; <code>metrics.allow</code> or <code>metrics.token</code> off the loopback), with one series per worker.</p>
+<blockquote>
+<p><code>python/hinoki/settings.py</code>, <code>docs/metrics.md</code></p>
+</blockquote>
+</li>
 </ul>
-<h4>✂️ Uniform <code>crud(..., omit=...)</code> and removal of <code>replaces=</code></h4>
-<blockquote>
-<p><code>python/hinoki/resources.py</code>, <code>python/hinoki/runtime/crudplan.py</code>, <code>python/hinoki/routing.py</code>, <code>python/hinoki/api.py</code>, <code>python/hinoki/app.py</code>, <code>docs/crud.md</code>, <code>docs/class-endpoints.md</code>, <code>docs/endpoints.md</code></p>
-</blockquote>
-<p><code>crud(..., omit=...)</code> now uniformly accepts any subset of the five generated CRUD actions (<code>"list"</code>, <code>"retrieve"</code>, <code>"create"</code>, <code>"update"</code>, <code>"delete"</code>, or <code>Crud.*</code> members), skipping omitted write actions from write/schema/link checks while keeping remaining eligible actions on the native lane. The legacy <code>replaces=</code> option on <code>@http.*</code> decorators, <code>Route</code>, <code>RouteGroup</code>, <code>API</code>, and <code>Hinoki</code> has been removed in favor of explicit <code>omit=</code> and standard <code>@http.*</code> methods.</p>
-<h4>🛡️ Reusable <code>RowScope</code> and <code>crud(..., scope=...)</code> with Rust native-lane parity</h4>
-<blockquote>
-<p><code>python/hinoki/auth.py</code>, <code>python/hinoki/crypto.py</code>, <code>python/hinoki/resources.py</code>, <code>python/hinoki/runtime/crudplan.py</code>, <code>crates/bindings/src/jwt.rs</code>, <code>crates/bindings/src/crudplan.rs</code>, <code>crates/bindings/src/nativecrud.rs</code>, <code>crates/bindings/src/nativelinks.rs</code>, <code>crates/bindings/src/kiso.rs</code>, <code>docs/crud.md</code>, <code>docs/kiso.md</code></p>
-</blockquote>
-<p><code>RowScope</code> (<code>hinoki.RowScope</code>) declares a reusable mandatory row boundary across generated CRUD, handwritten actions and many-to-many <code>links=</code>: <code>RowScope.by(model, column, key)</code> reads from <code>Caller.user</code>, <code>RowScope.by_claim(model, column, claim)</code> reads a verified claim from the new immutable <code>Caller.claims</code> mapping (<code>ClaimsJWTAuth</code> populates it automatically), and <code>RowScope.by_caller(model, column)</code> binds <code>Caller.id</code>. Passing <code>scope=</code> to <code>crud(...)</code> requires an <code>Access</code> policy on every active generated action, assigns the scope column server-side on <code>create</code>, forbids it in input schemas/<code>assign</code>/<code>owner</code>, rejects missing, empty or type-incompatible scope values with <code>403</code> before any query, validates the model returned by <code>get_queryset</code>/<code>filter_queryset</code>/<code>written_queryset</code>, and unconditionally re-applies the mandatory boundary after hooks and during post-write reloads. Declarative <code>RowScope.by_caller</code> and <code>RowScope.by_claim</code> (on both resource <code>scope=</code> and <code>links=</code>) compile into <code>CrudPlan</code> SQL templates and run on Kiso's native lane with <code>ClaimsJWTAuth</code>. See <a href="docs/crud.md#mandatory-row-scope">mandatory row scope</a>.</p>
-<h4>⚡ Concurrent pagination and guarded Rust row-to-JSON projection</h4>
-<blockquote>
-<p><code>crates/orm/src/database.rs</code>, <code>crates/bindings/src/db.rs</code>, <code>crates/bindings/src/rows.rs</code>, <code>crates/bindings/src/request/json.rs</code>, <code>python/hinoki/orm/projection.py</code>, <code>python/hinoki/orm/queryset.py</code>, <code>docs/pagination.md</code>, <code>docs/queries.md</code></p>
-</blockquote>
-<p><code>QuerySet.apaginate(..., concurrent=True)</code> runs the page rows query and the <code>COUNT(*)</code> query concurrently on connection pools with at least two connections outside transactions, falling back to sequential execution inside transactions and on SQLite. <code>QuerySet.aproject</code> / <code>project</code> and <code>QuerySet.apaginate_as</code> / <code>paginate_as</code> project rows directly to UTF-8 JSON bytes in Rust off-GIL with lazy Python materialization on element/item access, preserving exact JSON parity and <code>validate_response=True</code> checks.</p>
-<h4>🤖 <code>hinoki llms</code> and an opt-in <code>llms_url</code></h4>
-<blockquote>
-<p><code>python/hinoki/ai/llms.py</code>, <code>python/hinoki/cli/llms.py</code>, <code>python/hinoki/app.py</code>, <code>python/hinoki/settings.py</code>, <code>python/hinoki/docsui/__init__.py</code>, <code>python/hinoki/runtime/pipeline.py</code>, <code>docs/openapi.md</code>, <code>docs/inspect.md</code></p>
-</blockquote>
-<p><code>hinoki llms [TARGET] [--output FILE | --check FILE]</code> renders the application's OpenAPI document as an <a href="https://llmstxt.org/">llms.txt</a> Markdown text for a coding agent: operations grouped by first tag with summary, deprecation, security scheme names and request and response components, <code>QUERY</code> included in both OpenAPI versions. Like <code>hinoki openapi</code> it opens no database, and <code>--check</code> exits <code>1</code> on drift. <code>Hinoki(llms_url="/llms.txt")</code> or the <code>docs.llms_url</code> setting serves the same text as <code>text/markdown</code>, off by default and without needing <code>openapi_url</code>; it answers <code>HEAD</code> like the OpenAPI document and leaves out what the document leaves out. See <a href="docs/openapi.md#llms">describe the API for agents</a>.</p>
-<h4>🧭 <code>AGENTS.md</code> points at Hinoki's docs for agents</h4>
-<blockquote>
-<p><code>python/hinoki/scaffold.py</code>, <code>docs/ai-workflow.md</code></p>
-</blockquote>
-<p>The <code>AGENTS.md</code> that <code>hinoki new</code> writes names <code>https://hinoki.caspel.dev/llms.txt</code>, <code>llms-full.txt</code> and the per-page Markdown, and tells the agent to prefer them and the development MCP over guessing from other frameworks.</p>
-<h4>🧰 Detail schemas, <code>item_name</code>, <code>operation_ids</code> and filter parameter names</h4>
+<h4>🤖 CLI, AI and MCP</h4>
 <ul>
-<li><code>crud(...)</code> takes <code>detail=</code>, <code>item_name=</code> and <code>operation_ids=</code>, and <code>FilterSet</code> gains <code>extra="ignore"</code> and <code>FilterParam</code> to rename a field's query parameters (<code>python/hinoki/resources.py</code>, <code>docs/crud.md</code>).</li>
+<li>
+<p><strong>Project commands</strong>: <code>hinoki new</code> creates a project and asks for a first app (<code>--app NAME</code>, <code>--no-app</code>), agent files (<code>--agent-files</code>) and a development MCP config (<code>--mcp</code>, <code>--no-mcp</code>); <code>hinoki app create|add|list</code>, <code>hinoki shell</code> with top-level <code>await</code>, <code>hinoki manage</code>, <code>hinoki completion</code>, <code>hinoki version</code> and <code>hinoki doctor</code> cover the rest. On a colour terminal, <code>hinoki new</code>, <code>hinoki app create</code>, the shell and Kiso open with a banner of aligned key and value rows.</p>
+<blockquote>
+<p><code>python/hinoki/cli/</code>, <code>docs/cli.md</code>, <code>docs/new-project.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Rules and checks</strong>: <code>hinoki.rules</code> declares typed promises about an application (<code>Actions</code>, <code>Transactions</code>, <code>Schemas</code>, <code>Models</code>, <code>Imports</code>) checked by <code>hinoki check</code> with a stable ID, a location and an explanation, waivable in <code>hinoki-rules.toml</code>; <code>--live</code> adds the live-schema rule and <code>--allow-effects</code> the email template rule.</p>
+<blockquote>
+<p><code>python/hinoki/rules.py</code>, <code>docs/rules.md</code>, <code>docs/inspect.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Inspect an application</strong>: <code>hinoki routes</code> (access policy and lane per route), <code>hinoki settings</code> (sources, secrets redacted), <code>hinoki openapi</code> (print, write or <code>--breaking-against</code> a baseline) and <code>hinoki llms</code>, which writes the API as llms.txt Markdown; <code>Hinoki(llms_url="/llms.txt")</code> or <code>docs.llms_url</code> serves it.</p>
+<blockquote>
+<p><code>python/hinoki/cli/</code>, <code>docs/inspect.md</code>, <code>docs/openapi.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>MCP for agents</strong>: <code>hinoki mcp</code> describes a project to a coding agent and runs requests against it only with <code>--scenarios</code>; <code>expose_as_mcp()</code> serves selected actions as tools to a remote MCP client; <code>hinoki skills</code> writes optional agent skills, and the generated <code>AGENTS.md</code> points at the docs' <code>llms.txt</code>.</p>
+<blockquote>
+<p><code>python/hinoki/ai/</code>, <code>docs/dev-mcp.md</code>, <code>docs/app-mcp.md</code>, <code>docs/ai-workflow.md</code></p>
+</blockquote>
+</li>
 </ul>
-<h4>🔌 WebSockets on <code>API</code> classes and typed decorators</h4>
-<blockquote>
-<p><code>python/hinoki/websocket.py</code>, <code>python/hinoki/api.py</code>, <code>python/hinoki/app.py</code>, <code>python/hinoki/runtime/asgi.py</code>, <code>docs/websockets.md</code></p>
-</blockquote>
-<p><code>@http.websocket</code> works on <code>API</code> class methods under the class prefix, keeps the handler signature for type checkers and reads annotations at include time, so forward references resolve. Under ASGI a refusal waits for <code>websocket.connect</code>. Non-finite <code>float</code> parameters are refused.</p>
-<h4>📎 <code>Form[Schema]</code> next to uploaded files</h4>
-<blockquote>
-<p><code>python/hinoki/runtime/binding.py</code>, <code>python/hinoki/runtime/requests.py</code>, <code>python/hinoki/openapi.py</code>, <code>docs/endpoints.md</code></p>
-</blockquote>
-<p>A <code>Form[Schema]</code> parameter binds the text parts of a multipart body next to <code>UploadedFile</code> parameters, and OpenAPI documents the body as one object with the schema's fields and the files.</p>
-<h4>🔑 Password hash upgrade on admin sign-in</h4>
+<h4>🛠️ Admin</h4>
 <ul>
-<li>After a successful sign-in <code>AdminAccounts</code> calls the hasher's <code>needs_rehash</code> (when it has one) and stores a fresh hash (<code>python/hinoki/admin/</code>, <code>docs/admin.md</code>).</li>
+<li>
+<p><strong>Admin pages</strong>: <code>hinoki.admin</code> ships in <code>hinoki-api</code> and is mounted explicitly (<code>Mount("/admin", site)</code>) with its own users, migrations, sign-in page and per-model permissions. Forms cover <code>date</code>, <code>time</code>, <code>Decimal</code>, <code>Enum</code>, foreign keys and many-to-many fields, lists have search, sorting, tabs and bulk actions, soft-deleted rows can be restored, and related-row fields respect the target admin's scope and the user's permissions.</p>
+<blockquote>
+<p><code>python/hinoki/admin/</code>, <code>docs/admin.md</code>, <code>docs/admin-customize.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Themes</strong>: four themes (<code>studio</code>, <code>console</code>, <code>paper</code>, <code>bento</code>) in light and dark, chosen with <code>admin.theme</code>, with a configurable logo, keyboard and reduced-motion support.</p>
+<blockquote>
+<p><code>python/hinoki/admin/themes.py</code>, <code>docs/admin-customize.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Sign-in protection</strong>: <code>LoginWindow</code> (per worker, with a startup warning when several workers use it) or <code>DatabaseLoginWindow</code> (shared, admin migration <code>0003-rate-limits</code>) limit sign-in attempts; a successful sign-in upgrades an outdated password hash, and <code>hinoki admin create-superuser|set-password</code> apply <code>admin.min_password_length</code>.</p>
+<blockquote>
+<p><code>python/hinoki/admin/users/</code>, <code>docs/admin.md</code></p>
+</blockquote>
+</li>
 </ul>
-<h4>🧩 Model lifecycle utilities</h4>
-<blockquote>
-<p><code>crates/bindings/src/crypto.rs</code>, <code>python/hinoki/utils.py</code>, <code>python/hinoki/orm/model.py</code>, <code>python/hinoki/orm/mixins.py</code>, <code>python/hinoki/orm/options.py</code>, <code>python/hinoki/orm/queryset.py</code>, <code>python/hinoki/admin/</code>, <code>docs/models.md</code>, <code>docs/queries.md</code></p>
-</blockquote>
-<p>Models can compose <code>UUIDModel</code>, <code>TimestampedModel</code> and <code>SoftDeleteModel</code>, declare configurable UUID primary keys with <code>uuid_pk()</code> (UUIDv4 by default, Rust-generated RFC 9562 <code>version=7</code> / <code>uuid7()</code>, or any custom <code>default_factory</code>), declare Rust CSPRNG URL-safe token columns with <code>urlsafe_token()</code>, mark a nullable datetime with <code>@db.soft_delete()</code>, and stack <code>@db.track_status()</code> decorators to record status changes. Soft-deleted rows leave default model and reverse-relation queries; <code>with_deleted()</code> and <code>only_deleted()</code> provide explicit scopes, while restore and hard-delete APIs make physical deletion opt-in in the admin. Instance snapshots expose <code>previous()</code> and <code>changed_fields</code>. Ordinary unique constraints still include deleted rows; <code>ON DELETE</code> actions run only for hard deletes. Bulk <code>QuerySet.aupdate()</code> timestamps any included tracked field because it does not preload old values. See <a href="docs/models.md#lifecycle-utilities">model lifecycle utilities</a>, <a href="docs/queries.md">queries</a> and <a href="docs/admin-customize.md#soft-deleted-models">admin customization</a>.</p>
-<h4>🧩 Typed handler resources, storage, sessions and cache</h4>
-<blockquote>
-<p><code>python/hinoki/modules.py</code>, <code>python/hinoki/runtime/binding.py</code>, <code>python/hinoki/storage.py</code>, <code>python/hinoki/sessions.py</code>, <code>python/hinoki/cache.py</code>, <code>docs/modules.md</code>, <code>docs/storage.md</code>, <code>docs/sessions.md</code>, <code>docs/cache.md</code></p>
-</blockquote>
-<p>Handlers can declare concrete <code>Resource</code> parameters provided by application <code>Module</code>s; a missing provider is reported during startup. File storage offers bounded in-memory and local-disk backends, sessions offer memory and database stores with <code>SessionAuth</code>, and cache offers worker-local memory and shared-database backends. Each feature documents its resource ownership, cross-worker behavior, limits and errors; in-memory state remains local to its owning worker. See <a href="docs/modules.md">modules</a>, <a href="docs/storage.md">file storage</a>, <a href="docs/sessions.md">sessions</a> and <a href="docs/cache.md">cache</a>.</p>
-<h4>🧭 Typed <code>Caller</code> hooks and <code>from_user</code> in <code>@crud</code></h4>
-<blockquote>
-<p><code>python/hinoki/resources.py</code>, <code>python/hinoki/runtime/crudplan.py</code>, <code>python/hinoki/__init__.py</code>, <code>examples/tracker/tracker/apps/tasks/api.py</code>, <code>examples/blog/blog/apps/blog/api.py</code>, <code>docs/crud.md</code></p>
-</blockquote>
-<p><code>@crud</code> hooks (<code>get_queryset</code>, <code>filter_queryset</code>, <code>written_queryset</code>, <code>store</code>, <code>change</code>, <code>remove</code>) now accept a non-optional <code>Caller[User]</code> annotation when every generated action calling that hook is protected by an <code>Access</code> policy; declaring a non-optional <code>Caller</code> on a hook reachable by a public action, or mismatching <code>Caller[User]</code> against a parameterized <code>BaseAuth[User]</code>, fails at registration time with <code>RegistrationError</code>. <code>from_user("attr")</code> (also exported as <code>hinoki.from_user</code>) provides a declarative attribute extractor for <code>crud(..., assign=...)</code> as an alternative to <code>operator.attrgetter</code> while preserving full compatibility with arbitrary callables and the conservative Python-lane fallback. See <a href="docs/crud.md">CRUD</a>.</p>
-<h4>🚦 Shared rate limit</h4>
-<blockquote>
-<p><code>python/hinoki/ratelimit.py</code>, <code>python/hinoki/ratelimit_store</code>, <code>python/hinoki/admin/users/limits.py</code>, <code>python/hinoki/runtime/pipeline.py</code>, <code>python/hinoki/runtime/kiso.py</code>, <code>python/hinoki/openapi.py</code>, <code>crates/ratelimit</code>, <code>crates/bindings/src/ratelimit.rs</code>, <code>crates/kiso/src/metrics.rs</code>, <code>crates/orm</code></p>
-</blockquote>
-<p><code>hinoki.RateLimit(limit, window)</code> limits a route with counters in a database table shared by every worker and host (or in memory with <code>MemoryLimits</code>, for development). It is counted in the Rust core by a cell rate algorithm, in one statement per request, on async and sync handlers, and a route stays on Kiso's native handler lane. Options: <code>key</code> (<code>"client"</code>, <code>"caller"</code> or a function), <code>scope</code>, <code>tenant</code>, <code>cost</code>, <code>unknown_factor</code>, <code>on_error</code> (<code>"closed"</code> answers <code>503</code>, <code>"open"</code> admits), <code>headers=True</code> for <code>RateLimit-*</code> response headers (listed in OpenAPI), and <code>clock</code>. Keys are hashed before they reach SQL. The default scope is the method and the route template. The table <code>hinoki_rate_limits</code> (indexed on <code>state</code>) belongs to the optional <code>ratelimit</code> app (<code>hinoki app add ratelimit --models hinoki.ratelimit_store.models --migrations hinoki.ratelimit_store.migrations</code>); nothing creates it implicitly. <code>hinoki_rate_limit_decisions_total{decision}</code> counts decisions in the metrics. <code>Database::execute_scalar</code> (Rust ORM crate) runs a statement and returns its one value. Arguments are validated at construction (<code>timeout</code> 0.001 to 5 seconds, no bool, the integer maxima of the core). <code>MemoryLimits</code> keeps its buckets on the instance, so routes sharing it share counters. A worker's metrics replace an earlier worker's in the same process, and the limiters let go of the worker's database at shutdown.</p>
-<p>Migration note: <code>DatabaseLoginWindow</code> of the admin now uses the same algorithm and a new table <code>hinoki_admin_rate_limits</code> (admin migration <code>0003-rate-limits</code>, apply it before using the policy). It no longer reads <code>hinoki_admin_login_windows</code>, which stays in place unused. <code>AdminAccounts</code> still defaults to the per-worker <code>LoginWindow</code>.</p>
-<h4>📨 Email templates</h4>
-<blockquote>
-<p><code>python/hinoki/mail.py</code>, <code>python/hinoki/mailcli.py</code>, <code>python/hinoki/app.py</code>, <code>python/hinoki/rules.py</code>, <code>crates/mail/src/template</code>, <code>crates/bindings/src/mailtemplate.rs</code>, <code>crates/kiso/src/metrics.rs</code>, <code>examples/mailroom</code></p>
-</blockquote>
-<p><code>mail.Template</code> renders a subject, an HTML body and an optional text body from a small fixed language (<code>{{ path }}</code>, <code>{% if %}</code>, <code>{% for %}</code>; no expressions, filters, includes or inheritance). Templates come from a TOML file (<code>Template.file</code>), TOML text (<code>Template.from_toml</code>) or strings, with a context <code>Schema</code> or a plain <code>dict</code>, and are listed in <code>Hinoki(email_templates=[...])</code> or <code>EmailModule(templates=[...])</code>. Parsing, checking, rendering, HTML escaping (inserted values only), the refusal of control characters in a subject value and the plain text derived from the HTML are Rust, with fixed limits. A template with a <code>Schema</code> is read and checked when a worker starts: an unknown variable, an unused field, a <code>Secret</code> field or a wrong shape stops the start. <code>template.message(context, to=...)</code> returns a <code>Message</code> for <code>mail.send</code>. Failures are <code>TemplateError</code> (kind <code>template</code>, with a <code>reason</code>, part, line, column and variable, never a value), counted as outcome <code>template</code> in <code>hinoki_email_messages_total</code> when a mailer is current. <code>hinoki mail check</code> and <code>hinoki mail preview NAME [--context FILE] [--part ...]</code> check and render templates without sending, and the opt-in rule <code>HNK-MAIL-001</code> (<code>hinoki.rules.EmailTemplatesMatch</code>) checks them in <code>hinoki check --allow-effects</code>. See <a href="docs/email-templates.md">Email templates</a> and the <code>examples/mailroom</code> project.</p>
-<h4>✉️ Send email</h4>
-<blockquote>
-<p><code>python/hinoki/mail.py</code>, <code>python/hinoki/settings.py</code>, <code>python/hinoki/app.py</code>, <code>python/hinoki/runtime/kiso.py</code>, <code>crates/mail</code>, <code>crates/bindings/src/mail.rs</code>, <code>crates/kiso/src/metrics.rs</code></p>
-</blockquote>
-<p>An <code>email: settings.EmailSettings</code> field installs <code>EmailModule</code>, which opens one <code>hinoki.mail.Mailer</code> per worker and closes it at shutdown. <code>await mail.send(mail.Message(to=("ada@example.com",), subject=..., text=..., html=...))</code> delivers over SMTP (STARTTLS, implicit TLS or, on the loopback or with <code>allow_insecure</code>, none; <code>PLAIN</code> and <code>LOGIN</code> authentication; a bounded pool; timeouts; retries of transient failures), or prints (<code>console</code>) or keeps (<code>memory</code>, <code>mailer.outbox</code>) the message. Rendering, header and address validation (a line break or other control character is refused; text that looks like an encoded word is encoded), limits, the SMTP conversation, TLS verification (it cannot be turned off) and the pool are Rust; the message and the result cross the binding as Python objects. Failures are <code>EmailError</code> with a <code>kind</code>, reply code, <code>attempts</code> and <code>possibly_sent</code>, and their text never holds an address, subject, body, password or server reply. Send after a commit with <code>current_database().after_commit(...)</code>; from a sync handler use <code>run_sync(mail.send(...))</code>. With <code>metrics.listen</code> on Kiso the families <code>hinoki_email_messages_total</code>, <code>hinoki_email_send_duration_seconds</code> and <code>hinoki_email_retries_total</code> are exported. There is no queue and no guaranteed delivery, no SMTPUTF8, XOAUTH2 or DKIM, and the admin sends no email. See <a href="docs/email.md">Send email</a>.</p>
-<h4>🔗 Many-to-many relations</h4>
-<blockquote>
-<p><code>python/hinoki/orm/links.py</code>, <code>python/hinoki/resources.py</code>, <code>python/hinoki/schema/__init__.py</code>, <code>crates/orm/src/links.rs</code>, <code>crates/bindings/src/links.rs</code></p>
-</blockquote>
-<p><code>tags: ClassVar[ManyToMany[Tag]] = many_to_many(Tag)</code> generates and migrates a bridge table and gives the owner <code>aadd</code>, <code>aremove</code>, <code>aset</code>, <code>alist</code>, <code>acount</code> and <code>aexists</code> (bounded by <code>max_items</code>, native SQL, owner row locked, <code>within=</code> scopes), <code>tags__name</code> filters and <code>prefetch_related("tags")</code>. Generated CRUD reads and writes the relation as a <code>&lt;field&gt;_ids</code> set (<code>tags_ids</code>; <code>ids_name=</code> renames it); <code>links=</code> (or <code>all_rows(Tag)</code>) is mandatory and scopes the targets, an out-of-scope id answers like a missing one (<code>422</code>), and a write replaces the set inside one transaction. See <a href="docs/relations.md#many-to-many">many-to-many</a> and <a href="docs/crud.md#many-to-many-fields">many-to-many fields</a>. The admin edits the relation as a limited multi-select that respects the target admin's scope and the user's permissions (<a href="docs/admin-customize.md#many-to-many-fields">admin</a>), and the development MCP's <code>inspect_project</code> describes it. Routes whose schemas carry an ids field run on the native generated-CRUD lane when <code>links=</code> entries are <code>all_rows(Target)</code> or <code>own_rows(Target, column)</code> (new: targets whose text <code>column</code> equals the caller's id, applied in the ids read and inside the write's locked transaction), reading the ids with one extra query per page and writing the bridge in the row's transaction; a custom scope callable, a hook or a <code>Linked</code>/<code>Unlinked</code> handler keeps the route on the Python lane, and the answers are the same. The reverse side of a relation applies the declaring side's <code>max_items</code>, both ends lock the declaring rows first (scoped by <code>within=</code>) and then the owner row, a refused write undoes itself in a savepoint even when the caller catches the error, links stored beyond <code>max_items</code> read as a server fault (<code>StoredLinksOverLimit</code>, <code>500</code>), and the owner row is locked and re-checked against its scope before the bridge is written (a row deleted meanwhile answers <code>404</code>, one taken out of scope <code>403</code>). <code>within=</code> is keyword-only on every <code>LinkSet</code> method; a many-to-many annotated without <code>ClassVar</code> is a registration error; <code>state_of</code>/<code>plan</code> include the generated bridges of the owners they are given; <code>prefetch_related</code> refuses unknown relation names; <code>Schema.from_model</code> reads prefetched ids into set fields.</p>
-<h4>🔎 Filter, order and search generated lists</h4>
-<blockquote>
-<p><code>python/hinoki/filters.py</code>, <code>python/hinoki/resources.py</code>, <code>python/hinoki/runtime/binding.py</code>, <code>python/hinoki/runtime/rowplan.py</code>, <code>python/hinoki/orm/keyset.py</code>, <code>python/hinoki/pagination.py</code>, <code>python/hinoki/openapi.py</code>, <code>crates/bindings/src/filters.rs</code></p>
-</blockquote>
-<p><code>crud(Invoice, path="/invoices", read=InvoiceOut, filters=InvoiceFilters)</code> makes the list accept the query parameters of a <code>hinoki.filters.FilterSet</code>: <code>Eq[T]</code> (<code>?paid=false</code>), <code>In[T]</code> (<code>?status=open,overdue</code>), <code>Range[T]</code> (<code>?issued.from=...&amp;issued.to=...</code>), <code>?name.null=true</code> for nullable fields, <code>Search("reference", "customer_name")</code> (<code>?search=acme</code>) and an <code>ordering</code> allow-list (<code>?ordering=-issued</code>). Names, operators, types and values are checked in Rust; anything outside the declaration is a <code>422</code> with structured problems (<code>type</code>, <code>choice</code>, <code>unknown</code>, <code>operator</code>, <code>duplicate</code>, <code>too_long</code>, <code>too_many</code>) that never echo the client's value, and no client text becomes an SQL identifier. The filters are combined with AND on top of <code>get_queryset</code> and can only narrow it; the optional <code>filter_queryset(query, params, principal)</code> hook of the class form runs next, then the client's ordering (with the primary key as the last key) and pagination. A <code>CursorPagination</code> cursor is now bound to the client's filters and ordering (a different set answers <code>422 invalid</code>; unfiltered cursors stay valid). The list documents typed parameters in OpenAPI 3.1 and 3.2, with an <code>enum</code> for <code>ordering</code>. On Kiso, an offset-paginated filtered list without custom <code>get_queryset</code>/<code>filter_queryset</code> hooks runs on the native generated-CRUD list lane; cursor pagination and custom hooks stay on the Python lane. The wire path of a plain list now orders by the primary key only when the query has no order, as before; a client <code>ordering</code> always ends with it. A <code>Range[Decimal]</code> filter or an <code>ordering</code> entry naming a <code>Decimal</code> column is a named <code>422 unsupported</code> on SQLite (it stores a <code>Decimal</code> as text, which only compares by equality); a <code>FilterSet</code> field whose produced name collides with the pagination parameters (<code>page</code>/<code>page_size</code> or <code>cursor</code>/<code>limit</code>) is refused when the routes are declared, for <code>crud(...)</code> and for a manual action alike. See <a href="docs/crud.md#filter-order-and-search-the-list">filter, order and search the list</a>.</p>
-<h4>📘 OpenAPI 3.2 and <code>query</code> as a first-class method</h4>
-<blockquote>
-<p><code>python/hinoki/openapi.py</code>, <code>python/hinoki/app.py</code>, <code>python/hinoki/settings.py</code>, <code>python/hinoki/ai/openapidiff.py</code>, <code>python/hinoki/ai/mcp.py</code>, <code>python/hinoki/ai/mcpapp.py</code>, <code>python/hinoki/docsui/</code></p>
-</blockquote>
-<p>The generated document is now OpenAPI <code>3.2.0</code>, and an <code>@http.query</code> action is written as the path item's <code>query</code> operation instead of the <code>x-query</code> extension. <code>Hinoki(openapi_version="3.1")</code> or <code>docs.openapi_version = "3.1"</code> keeps a <code>3.1.0</code> document with <code>x-query</code>; nothing else in the document differs. <code>hinoki openapi --breaking-against</code> treats <code>x-query</code> and <code>query</code> as the same operation, so a 3.1 baseline compares with a 3.2 document. The bundled viewers are now Swagger UI 5.35.1 and ReDoc 3.2.0, since the previous 5.17.14 and 2.1.5 refused a 3.2 document; ReDoc 3 is served as a JavaScript module. Some third-party tools read only 3.1 (<code>@apidevtools/swagger-parser</code> 13.1.0 rejects every 3.2 document), so set <code>openapi_version</code> to <code>3.1</code> for them. See <a href="docs/openapi.md#the-document-version">the document version</a>.</p>
-<h4>📣 Typed events</h4>
-<blockquote>
-<p><code>python/hinoki/events.py</code>, <code>python/hinoki/cli/events.py</code>, <code>python/hinoki/project.py</code>, <code>python/hinoki/cli/project.py</code>, <code>python/hinoki/settings.py</code>, <code>python/hinoki/runtime/pipeline.py</code>, <code>python/hinoki/runtime/requests.py</code>, <code>python/hinoki/runtime/lifespan.py</code>, <code>python/hinoki/runtime/kiso.py</code>, <code>crates/kiso/src/metrics.rs</code>, <code>crates/bindings/src/metrics.rs</code>, <code>crates/bindings/src/kiso.rs</code></p>
-</blockquote>
-<p><code>events.Handlers</code> registers handlers by event class: <code>@handlers.in_transaction(E)</code> (async, runs in the writer's transaction and can roll it back) and <code>@handlers.after_commit(E)</code> (runs after the outermost commit, failures are logged and never propagated). Applications list their collections in <code>Hinoki(events=[...])</code> or declare <code>events = "module:attribute"</code> per app in <code>hinoki.toml</code> (<code>manifest_events()</code>, <code>hinoki app add --events</code>; the module is yours to write, <code>hinoki app create</code> generates none). Order is deterministic; each handler has a timeout, and handlers per event and nested depth are bounded (<code>events</code> settings). <code>Created[M]</code>, <code>Updated[M]</code> and <code>Deleted[M]</code> are emitted by the model write paths (<code>acreate</code>, <code>asave</code>, the bulk methods, <code>adelete</code> and generated CRUD) only when a handler or <code>capture()</code> listens; an <code>in_transaction</code> handler makes the write transactional so it can roll it back, bulk and filter UPDATEs (<code>QuerySet.aupdate</code>) emit nothing, and a model with a handler for one of them leaves the native lane for the matching generated create, update or delete (reason <code>model_event_handlers</code>). Nothing registers by import and delivery stays inside one worker: no queue, no retry. <code>AuthRejected</code> (<code>missing</code>, <code>invalid</code> or <code>forbidden</code>, route template and method) and <code>RateLimited</code> (policy class name, route template, <code>retry_after</code>) are emitted when an access policy or a rate-limit policy refuses a request, from the one place each decision is made; they take <code>after_commit</code> handlers only (<code>in_transaction</code> is refused at registration), carry no credential, caller, address or raw path, cannot change the response, are bounded by <code>events.handler_timeout</code>, and cost nothing without a handler. While a handler listens for <code>AuthRejected</code>, Kiso leaves native authentication of those routes to Python (reason <code>auth_event_handlers</code> for generated CRUD). <code>hinoki events</code> lists the registered handlers, the limits and the apps' <code>events</code> targets. Worker lifecycle events are not included (use <code>on_startup</code> and <code>on_shutdown</code>). With <code>metrics.listen</code> on Kiso, every handler run is counted in <code>hinoki_events_total{event,phase,outcome}</code> and timed in <code>hinoki_event_handler_duration_seconds{event,phase}</code>; the series are fixed at startup from the registered handlers, so no label comes from a payload, and a bus without metrics pays one <code>None</code> check per run. See <a href="docs/events.md#authentication-and-rate-limit-events">Events</a> and <a href="docs/metrics.md#event-handlers">Metrics</a>.</p>
-<h4>🧱 Project-wide middleware and rules in <code>hinoki.toml</code></h4>
-<blockquote>
-<p><code>python/hinoki/app.py</code>, <code>python/hinoki/project.py</code>, <code>python/hinoki/cli/project.py</code>, <code>python/hinoki/scaffold.py</code></p>
-</blockquote>
-<p>The <code>[project]</code> table takes two ordered lists of <code>module:attribute</code> entries, edited by hand (there is no command): <code>middleware = [...]</code> (each entry one <code>Middleware</code> or a list or tuple of them; the first listed runs outermost, with no dependency ordering) and <code>rules = [...]</code> (each entry a <code>RuleSet</code>; they are merged in listed order, and the same rule, with the same id and summary, listed by two entries is a <code>ProjectError</code> naming both). <code>manifest_middleware()</code> and the new <code>manifest_rules()</code> are the explicit forms, next to <code>manifest_events()</code>. <code>Hinoki()</code> loads routes, events, middleware and rules on its own for each of <code>include=</code>, <code>events=</code>, <code>middleware=</code> and <code>rules=</code> you leave out (an explicit value, even <code>()</code> or an empty <code>RuleSet()</code>, wins), and <code>hinoki check</code> and <code>hinoki mcp</code> use the app's rules when <code>--rules</code> is not given. Events stay per app. <code>hinoki new</code> writes <code>rules = ["&lt;package&gt;.rules:project_rules"]</code> and its <code>main.py</code> no longer passes <code>rules=</code>. A list that is not <code>module:attribute</code> strings, or a target that does not import or has the wrong type, is a <code>ProjectError</code>. The per-app <code>middleware</code> key, <code>hinoki app add --middleware</code> and the <code>middleware</code> field of <code>hinoki app list</code> are removed. See <a href="docs/middleware.md#declaring-middleware-in-hinokitoml">Middleware</a> and <a href="docs/rules.md#which-rules-run">Rules</a>.</p>
-<h4>🔌 WebSockets</h4>
-<blockquote>
-<p><code>crates/kiso/src/ws.rs</code>, <code>crates/kiso/src/wsrun.rs</code>, <code>crates/bindings/src/websocket.rs</code>, <code>crates/bindings/src/server/mod.rs</code>, <code>python/hinoki/websocket.py</code>, <code>python/hinoki/runtime/websockets.py</code>, <code>python/hinoki/runtime/asgisocket.py</code>, <code>python/hinoki/openapi.py</code>, <code>python/hinoki/settings.py</code></p>
-</blockquote>
-<p><code>@http.websocket("/path/{param}")</code> declares a WebSocket action with <code>access=</code>, <code>message=</code> and <code>reply=</code> (<code>Schema</code> classes), <code>subprotocols=</code>, <code>origins=</code>, <code>max_message_bytes=</code> and <code>idle_timeout=</code>; the handler is an <code>async def</code> that takes an <code>http.WebSocket</code> and reads and sends text, binary or typed JSON messages. On Kiso the handshake, framing, masking, UTF-8 checks, ping and pong, the close handshake, message size limits, bounded queues and timers run in Rust; a refused handshake (<code>426</code>, <code>400</code>, <code>401</code>, <code>403</code>, an Origin that is not allowed, <code>503</code> over the connection limit) is an ordinary HTTP answer before the upgrade, and a server stop or reload closes open connections with <code>1001</code>. Granian serves the same actions through the ASGI <code>websocket</code> scope. New <code>execution</code> settings <code>max_websockets</code>, <code>ws_max_message_bytes</code>, <code>ws_queue</code>, <code>ws_ping_interval</code>, <code>ws_pong_timeout</code> and <code>ws_close_timeout</code>. The OpenAPI document describes the actions under <code>x-hinoki-websockets</code>. WebSocket over HTTP/2 and <code>permessage-deflate</code> are not provided. See <a href="docs/websockets.md">WebSockets</a>.</p>
-<h4>🌿 A branch banner for the CLI</h4>
-<blockquote>
-<p><code>python/hinoki/terminal.py</code>, <code>python/hinoki/runtime/banner.py</code>, <code>python/hinoki/cli/new.py</code>, <code>python/hinoki/cli/shellui.py</code></p>
-</blockquote>
-<p>The banner of <code>hinoki new</code>, <code>hinoki app create</code>, the shell and Kiso at start is now a branch (<code>╭─</code>, <code>│</code>, <code>╰─</code>) titled <code>Hinoki</code> or <code>Kiso</code>, with the tagline and the version, then aligned key and value rows: Kiso's mode, workers, scheme, access log and native lane; the Python version, documentation and source for <code>hinoki new</code>; the application, settings, models and Python version for the shell. Without colour the output is the same plain line. See <a href="docs/new-project.md#how-it-looks-in-a-terminal"><code>hinoki new</code></a> and <a href="docs/kiso.md">Kiso</a>.</p>
-<h4>🧭 Cursor (keyset) pagination</h4>
-<blockquote>
-<p><code>crates/orm/src/query.rs</code>, <code>crates/bindings/src/cursor.rs</code>, <code>crates/bindings/src/rows.rs</code>, <code>crates/bindings/src/db.rs</code>, <code>python/hinoki/pagination.py</code>, <code>python/hinoki/orm/keyset.py</code>, <code>python/hinoki/resources.py</code>, <code>python/hinoki/settings.py</code></p>
-</blockquote>
-<p><code>pagination=CursorPagination()</code> pages generated lists and handwritten routes by position: the response carries signed, tamper-proof but readable (not encrypted) <code>next</code> and <code>previous</code> cursors that clients should treat as opaque, runs no <code>COUNT</code>, and costs the same at any depth when the sort columns are indexed. The keyset <code>WHERE</code>, the signature and, for generated lists, the JSON page are built in Rust. The cursor holds only a position, so <code>get_queryset</code>, ownership and tenant policies apply to every page; a tampered, foreign or expired cursor answers <code>422</code>. A secret of at least 32 bytes is required (<code>CursorPagination(secret=...)</code> or <code>pagination.cursor_secret</code>); <code>cursor_ttl_seconds</code> is optional. See <a href="docs/pagination.md#cursor-keyset-pagination">cursor pagination</a>.</p>
-<h4>📣 Deprecated actions tell their callers</h4>
-<blockquote>
-<p><code>python/hinoki/runtime/deprecation.py</code>, <code>python/hinoki/runtime/binding.py</code>, <code>python/hinoki/runtime/pipeline.py</code>, <code>python/hinoki/runtime/servercore.py</code>, <code>python/hinoki/runtime/crudplan.py</code>, <code>python/hinoki/routing.py</code>, <code>python/hinoki/cli/routes.py</code></p>
-</blockquote>
-<p><code>deprecated=True</code> or <code>deprecated=date(2026, 11, 22)</code> on an action (or on <code>crud(...)</code>) now also adds a <code>Deprecation</code> header to its responses and logs a warning on the <code>hinoki.deprecated</code> logger when it is called, at most once a minute per action. The action leaves the native lane (<code>lane_reason</code> <code>deprecated</code>).</p>
-<pre><code class="language-python">@http.get(&quot;/v1/tasks&quot;, deprecated=date(2026, 11, 22))
-async def list_tasks_v1() -&gt; list[str]: ...
-</code></pre>
-<h4>🏷️ Per-action OpenAPI controls</h4>
-<blockquote>
-<p><code>python/hinoki/routing.py</code>, <code>python/hinoki/openapi.py</code>, <code>python/hinoki/resources.py</code>, <code>python/hinoki/app.py</code>, <code>python/hinoki/ai/mcpapp.py</code></p>
-</blockquote>
-<p><code>@http.get(..., include_in_schema=False)</code> leaves an action out of the OpenAPI document without changing how it is served or protected; <code>tags</code>, <code>deprecated</code> and <code>operation_id</code> describe it. <code>RouteGroup(...)</code> and <code>crud(...)</code> take the same controls, and a duplicate <code>operation_id</code> stops registration. MCP refuses an action that is left out.</p>
-<pre><code class="language-python">@http.get(&quot;/ops/reindex&quot;, access=admin_only, include_in_schema=False)
-async def reindex() -&gt; dict[str, str]: ...
-</code></pre>
-<h4>🔄 Reload on SIGHUP in Kiso</h4>
-<blockquote>
-<p><code>python/hinoki/runtime/supervisor.py</code>, <code>python/hinoki/runtime/kiso.py</code>, <code>python/hinoki/runtime/wsgiworker.py</code>, <code>python/hinoki/runtime/listener.py</code>, <code>python/hinoki/serve.py</code>, <code>python/hinoki/settings.py</code></p>
-</blockquote>
-<p><code>kill -HUP</code> on the supervisor of <code>hinoki serve</code> replaces the workers one at a time on the same listening socket: a new worker imports the code and reads the settings again, reports once its lifespan has started and it serves, and only then is the old one stopped gracefully. A new worker that does not start keeps the old ones running and the reload stops with an error. New setting <code>server.sighup</code> (<code>"reload"</code>, the default, or <code>"stop"</code> for the earlier behavior; Kiso only). <code>hinoki serve</code> now runs a supervisor even with one worker unless <code>sighup</code> is <code>"stop"</code>; on Windows, which has no <code>SIGHUP</code>, nothing changes. A worker that is stopping now answers requests already sent to it instead of refusing them with <code>503</code>, and a replacement worker's metrics use the next free <code>worker</code> number. See <a href="docs/kiso.md#reload-on-sighup">reload on <code>SIGHUP</code></a>.</p>
-<h4>⚡ One-pass JSON bodies for plain schemas</h4>
-<blockquote>
-<p><code>crates/bindings/src/schema/typeddecode/mod.rs</code>, <code>crates/bindings/src/schema/mod.rs</code>, <code>python/hinoki/schema/__init__.py</code>, <code>python/hinoki/runtime/pipeline.py</code></p>
-</blockquote>
-<p>On Kiso, the JSON body of a <code>Schema</code> parameter without <code>pattern</code>, <code>normalize</code>, <code>one_of</code>, collections, <code>@before_validate</code> or checks is read by Rust straight into the instance's fields, without the intermediate dict and list tree. Any invalid or unusual body falls back to the ordinary decode and validation on the same bytes, so errors do not change. <code>Schema.validate_json(raw)</code> returns the instance, or <code>None</code> when the ordinary path must run. See <a href="docs/schema-validation.md#one-pass-json-body">one-pass JSON body</a>.</p>
-<p>Schema fields now live in <code>__slots__</code>: they are no longer in <code>vars(instance)</code>, and a class that combines two bases that declare fields needs <code>slots=False</code> on all but one (a <code>RegistrationError</code> says so). Classes made with <code>model=</code> keep their fields in the instance dict. <code>Schema</code> now has a metaclass, so it cannot be combined with an <code>abc.ABC</code> or <code>Protocol</code> base.</p>
-<p>The same plain schemas now construct (<code>Item(...)</code>), <code>validate</code>, <code>validate_text</code>, <code>replace</code> and <code>dump</code> in Rust, with the same results and errors; anything outside the plan runs the Python code. A <code>default_factory</code> whose value is rejected may be called twice. <code>validate</code> reads a plain dict straight into the slots, and <code>copy</code>, <code>deepcopy</code> and pickling of an instance run in Rust. See <a href="docs/schema-validation.md#native-constructor-and-validate">native constructor and <code>validate</code></a>.</p>
-<h4>📈 Prometheus metrics on Kiso</h4>
-<blockquote>
-<p><code>crates/kiso/src/metrics.rs</code>, <code>crates/kiso/src/scrape.rs</code>, <code>crates/bindings/src/metrics.rs</code>, <code>python/hinoki/settings.py</code>, <code>python/hinoki/serve.py</code>, <code>python/hinoki/runtime/supervisor.py</code></p>
-</blockquote>
-<p>Kiso can serve request metrics in the Prometheus text format from a dedicated listener (<code>metrics.listen</code>, off by default; Kiso only, and <code>hinoki serve --server granian</code> refuses it). Requests by route pattern, method and status class, duration histograms, requests in flight, response bytes and errors are counted in Rust with atomics; with several workers each keeps its series, told apart by a <code>worker</code> label. A <code>listen</code> address off the loopback needs <code>metrics.allow</code> or <code>metrics.token</code>. See <a href="docs/metrics.md">export Prometheus metrics</a>.</p>
-<h4>🌐 Per-route CORS</h4>
-<blockquote>
-<p><code>python/hinoki/http/cors.py</code>, <code>python/hinoki/routing.py</code>, <code>python/hinoki/resources.py</code>, <code>python/hinoki/runtime/pipeline.py</code>, <code>python/hinoki/runtime/origins.py</code>, <code>python/hinoki/runtime/servercore.py</code>, <code>crates/bindings/src/server/mod.rs</code></p>
-</blockquote>
-<p><code>@http.get(..., cors=http.Cors(origins=(...)))</code> gives one action its own CORS policy, which replaces the application's for that route; <code>RouteGroup(..., cors=...)</code> sets a default for its actions and <code>crud(..., cors=...)</code> for the generated ones. A preflight is answered for the route named by <code>Access-Control-Request-Method</code> and the path (Kiso decides it natively), without running <code>access</code>, a transaction or the handler. See <a href="docs/web-security.md#cors-per-route">CORS per route</a>.</p>
-<h4>🗜️ Response compression on Kiso</h4>
-<blockquote>
-<p><code>crates/kiso/src/compress.rs</code>, <code>crates/kiso/src/encode.rs</code>, <code>crates/bindings/src/compression.rs</code>, <code>python/hinoki/settings.py</code>, <code>python/hinoki/runtime/kiso.py</code>, <code>python/hinoki/serve.py</code></p>
-</blockquote>
-<p>Kiso can compress response bodies with brotli or gzip. It is off by default and Kiso only: <code>hinoki serve --server granian</code> refuses <code>compression.enabled</code>. A new <code>compression</code> settings group (<code>enabled</code>, <code>encodings</code>, <code>min_size</code>, <code>types</code>, <code>event_streams</code>, <code>files</code>, <code>gzip_level</code>, <code>brotli_quality</code> (0 to 9), <code>max_concurrent</code>) controls it. Kiso negotiates <code>accept-encoding</code>, adds <code>Vary</code>, skips small bodies, other content types and answers with <code>cache-control: no-transform</code>, flushes a stream whenever its producer pauses, and sends an answer uncompressed when <code>max_concurrent</code> compressions are already running. The release wheel grows with the two new Rust crates (flate2 and brotli). See <a href="docs/compression.md">compress responses</a>.</p>
-<h4>🌊 Streaming responses</h4>
-<blockquote>
-<p><code>python/hinoki/http/stream.py</code>, <code>python/hinoki/runtime/streaming.py</code>, <code>crates/bindings/src/streamlimit.rs</code>, <code>crates/bindings/src/filelocate.rs</code>, <code>crates/bindings/src/tally.rs</code>, <code>crates/bindings/src/disposition.rs</code>, <code>python/hinoki/runtime/kiso.py</code>, <code>python/hinoki/runtime/asgi.py</code>, <code>python/hinoki/testing.py</code>, <code>crates/kiso</code>, <code>crates/bindings</code></p>
-</blockquote>
-<p>An action annotated <code>-&gt; Stream</code>, <code>-&gt; EventStream</code> or <code>-&gt; File</code> is sent while it is produced, on Kiso and on Granian: <code>Stream</code> for bytes or text from an async or plain iterable, <code>EventStream</code> and <code>Event</code> for server-sent events, and <code>File</code> for a file that Kiso sends without its bytes entering Python. A slow client slows the producer down, a client that leaves closes the source, and a stream that fails after the head is cut instead of ending as complete. New settings <code>execution.max_streams</code> (64), <code>execution.stream_idle_timeout</code> and <code>execution.sse_keepalive</code> (15 s). <code>atomic=True</code>, a generator handler and status <code>204</code>/<code>304</code> are refused at registration; <code>WSGIAdapter</code> refuses an application with a streamed action when it starts, and the application MCP endpoint will not expose one. <code>ASGIClient.stream()</code> and <code>SyncClient.stream()</code> read the pieces as they are sent, and <code>client.get()</code> stops with <code>BodyTooLarge</code> on a body that does not end. See <a href="docs/streaming.md">stream a response</a>.</p>
-<h4>🧭 Create an app at the end of <code>hinoki new</code></h4>
-<blockquote>
-<p><code>python/hinoki/cli/new.py</code>, <code>python/hinoki/cli/appprompts.py</code>, <code>python/hinoki/scaffold.py</code> (#405, #408, #410)</p>
-</blockquote>
-<p><code>hinoki new</code> creates a project without models. In an interactive terminal it now asks whether to create the first app and reuses the same code as <code>hinoki app create</code>; <code>--app NAME</code> creates it without asking and <code>--no-app</code> skips the question. Project and app names may contain single underscores.</p>
-<h4>📍 Docs URL when the dev server starts</h4>
-<blockquote>
-<p><code>python/hinoki/serve.py</code>, <code>python/hinoki/runtime/supervisor.py</code> (#411)</p>
-</blockquote>
-<p><code>hinoki dev</code> prints the documentation URL next to the server address.</p>
-<h4>🎨 Admin theme and logo</h4>
-<blockquote>
-<p><code>python/hinoki/settings.py</code>, <code>python/hinoki/admin/core.py</code>, <code>python/hinoki/admin/authviews.py</code> (#399, #421)</p>
-</blockquote>
-<p>The <code>admin.theme</code> setting selects the default admin theme, and the admin logo is configurable.</p>
-<h4>🖥️ Terminal banner</h4>
-<blockquote>
-<p><code>python/hinoki/runtime/banner.py</code>, <code>python/hinoki/terminal.py</code> (#412, #415)</p>
-</blockquote>
-<p>The Hinoki box appears on every colour terminal and shows Kiso's startup in the <code>hinoki new</code> box.</p></section><section class="cl__sec" data-kind="improvements"><h3>🔧 Improvements</h3><h4>🔒 Explicit <code>access=</code> on handwritten actions of protected <code>@crud</code> classes (breaking)</h4>
-<blockquote>
-<p><code>python/hinoki/routing.py</code>, <code>python/hinoki/websocket.py</code>, <code>python/hinoki/resources.py</code>, <code>examples/blog/blog/apps/blog/api.py</code>, <code>docs/crud.md</code>, <code>docs/class-endpoints.md</code></p>
-</blockquote>
-<p>Handwritten <code>@http.*</code> and <code>@http.websocket</code> actions on a protected <code>@crud</code> class (any resource where at least one generated action has an <code>Access</code> policy) must now declare <code>access=...</code> explicitly (or <code>access=None</code> to make the action public on purpose). Route descriptors distinguish omitted <code>access</code> from explicit <code>access=None</code>, so omitting <code>access=</code> raises <code>RegistrationError</code> at class declaration instead of silently exposing a public endpoint.</p>
-<pre><code class="language-python">@crud(Post, path=&quot;/posts&quot;, read=PostOut, create=PostCreate, access=editor)
-class Posts(API):
-    @http.get(&quot;/&quot;, access=None)  # public on purpose
-    async def listing(self) -&gt; list[PostOut]: ...
-</code></pre>
-<h4>📦 Wheel and sdist smoke tests</h4>
+<h4>🔁 Porting and import tools</h4>
 <ul>
-<li>The release workflow installs the built wheel in clean Python 3.12, 3.13 and 3.14 environments and builds and installs the source distribution outside the checkout; the smoke script exercises a JSON body round trip. The lockfile moves <code>curve25519-dalek</code> to 5.1.0.</li>
+<li>
+<p><strong>Porting profiles</strong>: <code>Hinoki(profile=...)</code> with <code>hinoki.porting.fastapi</code>, <code>hinoki.porting.django_rest_framework</code>, <code>hinoki.porting.litestar</code> or <code>hinoki.porting.django_ninja</code> answers errors and invalid input in the shapes those frameworks write (the django-ninja profile also matches its JSON bytes, datetimes and cookies); <code>Profile.replace</code> and <code>without</code> change one effect, and <code>hinoki check</code> lists every effect. The django-ninja helpers (<code>Schema</code>, <code>FilterSet</code>, <code>LimitOffset</code>, <code>crud</code>) are opt-in per declaration.</p>
+<blockquote>
+<p><code>python/hinoki/profiles.py</code>, <code>python/hinoki/porting/</code>, <code>docs/porting-profiles.md</code>, <code>docs/migrating-from-django-ninja.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong><code>hinoki import openapi</code></strong>: turns an OpenAPI 3.x JSON document into a package of schemas, errors, access stubs and routes whose handlers raise <code>NotImplementedError</code>; output is deterministic, a re-run never overwrites an edited file, nothing in the document is executed or fetched, and <code>--verify</code> compares the regenerated document with the input.</p>
+<blockquote>
+<p><code>python/hinoki/openapiimport/</code>, <code>docs/import-openapi.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong><code>hinoki parity</code></strong>: <code>hinoki parity run</code> sends one request catalogue to a reference and a candidate server and compares status, headers and body; only <code>GET</code> runs by default, secrets come from the environment and are redacted, and <code>hinoki parity init --from-openapi</code> writes a starter catalogue.</p>
+<blockquote>
+<p><code>python/hinoki/parity/</code>, <code>docs/parity.md</code></p>
+</blockquote>
+</li>
 </ul>
-<h4>⚡ Fewer allocations per native-lane response, and a one-pass response check</h4>
-<blockquote>
-<p><code>crates/kiso/src/headers.rs</code>, <code>crates/bindings/src/server/core.rs</code>, <code>crates/bindings/src/server/routes.rs</code>, <code>crates/bindings/src/server/prepared.rs</code>, <code>crates/bindings/src/request/pyapi.rs</code>, <code>crates/bindings/src/request/json.rs</code>, <code>python/hinoki/runtime/pipeline.py</code>, <code>python/hinoki/runtime/nativelane.py</code></p>
-</blockquote>
-<p>Response heads share the server's policy headers and move the answer's own headers instead of copying them, <code>header_dict</code> is filled directly for plain ASCII headers, and a route without a rate limit no longer hands its peer address to the request data. A route that returns <code>list[dict[str, object]]</code> with <code>validate_response=True</code> on the native lane is checked while Rust encodes it, so the list is walked once; any value the one-pass check cannot vouch for (subclasses, non-<code>str</code> keys, objects that could run Python code, encode errors) takes the previous two-step path, so the same <code>ResponseContractError</code> or encode error is raised and the bytes are identical. A route whose rows the one-pass check cannot vouch for (for example rows holding datetimes) stops using it after the first such response and keeps the previous behaviour. No API changes. On a loopback run on one machine, <code>/json-10k</code> served about 9% more requests per second; the other routes measured within noise. These are relative figures, not benchmark claims.</p>
-<h4>🔗 One query per many-to-many prefetch chunk</h4>
-<blockquote>
-<p><code>python/hinoki/orm/links.py</code>, <code>python/hinoki/orm/queryset.py</code>, <code>crates/bindings/src/modelrows.rs</code>, <code>crates/orm/src/query.rs</code>, <code>docs/relations.md</code></p>
-</blockquote>
-<p>Many-to-many prefetch reads targets and their bridge in one bounded query per
-owner chunk. On PostgreSQL, NULL now sorts before non-NULL values in ascending
-order and after them in descending order even when targets fit in one chunk,
-matching the order previously used when target reads spanned multiple chunks.</p>
-<h4>🔐 One <code>Secret</code> type (breaking)</h4>
-<blockquote>
-<p><code>python/hinoki/fields.py</code>, <code>python/hinoki/settings.py</code>, <code>python/hinoki/crypto.py</code>, <code>python/hinoki/sessions.py</code>, <code>crates/bindings/src/pytypes.rs</code>, <code>docs/schema-types.md</code>, <code>docs/settings.md</code></p>
-</blockquote>
-<p><code>SecretStr</code> is removed; <code>hinoki.Secret</code> (also <code>settings.Secret</code>) is the only secret type, for <code>Schema</code> fields, settings, <code>JWTKey(key=...)</code> and <code>SessionSettings(csrf_secret=...)</code>. Read it with <code>reveal()</code>; <code>repr</code> gives <code>Secret('**********')</code>, <code>str</code>, <code>dump()</code> and responses <code>**********</code>. Settings coerce text into a <code>Secret | None</code> field.</p>
-<pre><code class="language-python">from hinoki import Secret
-from hinoki.crypto import JWTKey
-
-key = JWTKey(&quot;2026-11&quot;, &quot;HS256&quot;, Secret(&quot;from-a-secret-manager-at-least-32-bytes&quot;))
-</code></pre>
-<h4>🧹 Public exports (breaking)</h4>
-<blockquote>
-<p><code>python/hinoki/orm/__init__.py</code>, <code>python/hinoki/db.py</code>, <code>python/hinoki/http/</code>, <code>python/hinoki/reply.py</code></p>
-</blockquote>
-<p><code>hinoki.orm</code> no longer exports internals (<code>IN_CHUNK</code>, <code>MARK</code>, <code>OPERATORS</code>, <code>SEPARATOR</code>, <code>SNAPSHOT</code>, <code>FieldMeta</code>, <code>condition</code>, <code>database_var</code>, <code>fetch_in</code>); <code>hinoki.db</code> exports <code>AtomicScope</code> and <code>DatabaseModule</code>, <code>hinoki</code> exports <code>TextParser</code>, <code>hinoki.http</code> exports <code>set_cookie</code>, and the response header alias in <code>hinoki.http.response</code> is now <code>ResponseHeaders</code>.</p>
-<h4>🧾 Wire forms at any depth (breaking)</h4>
-<blockquote>
-<p><code>crates/bindings/src/request/json.rs</code>, <code>crates/bindings/src/xml_encode.rs</code>, <code>docs/codecs.md</code></p>
-</blockquote>
-<p>The JSON and XML encoders write <code>Decimal</code>, <code>date</code>, <code>time</code>, <code>timedelta</code>, <code>bytes</code>, sets, IP addresses, paths, <code>Secret</code> and enum members in their wire form anywhere, including at the top level, instead of raising <code>TypeError</code> outside a <code>Schema</code>. A <code>JSONRenderer(default=...)</code> hook still sees such values first outside a <code>Schema</code>, except a <code>Secret</code>, which is always masked.</p>
-<h4>⚡ Lifecycle models on the native CRUD lane</h4>
-<blockquote>
-<p><code>crates/bindings/src/crudplan.rs</code>, <code>crates/bindings/src/nativecrud.rs</code>, <code>crates/bindings/src/rows.rs</code>, <code>python/hinoki/runtime/crudplan.py</code>, <code>python/hinoki/runtime/rowplan.py</code>, <code>python/hinoki/runtime/servercore.py</code>, <code>python/hinoki/runtime/requests.py</code>, <code>python/hinoki/runtime/pipeline.py</code>, <code>python/hinoki/runtime/kiso.py</code>, <code>docs/kiso.md</code></p>
-</blockquote>
-<p>Generated <code>crud(...)</code> routes over <code>SoftDeleteModel</code>, <code>UUIDModel</code> (<code>uuid_pk()</code> with UUIDv4 or <code>version=7</code>), <code>urlsafe_token()</code> columns and <code>Decimal</code> or <code>date</code> columns now run on Kiso's native CRUD lane instead of falling back to Python. A soft delete stamps <code>deleted_at</code> (and <code>updated_at</code>) in Rust, and every native read only sees live rows, with the same SQL as the Python lane. A <code>Decimal</code> that Rust cannot render exactly as Python would, such as one Python writes in exponent form, is handed back to Python. <code>Enum</code> columns and <code>CursorPagination</code> lists still use the Python lane. With debug logging on, startup logs the reason each generated CRUD route stays on the Python lane.</p>
-<p>The Python lane also does less work per request:</p>
+<h4>🧪 Testing</h4>
 <ul>
-<li>row-wire list guards run once per worker start instead of on every request, and soft-delete lists use them;</li>
-<li>a JSON <code>Schema</code> body is validated in one Rust pass from the bytes;</li>
-<li>a request Kiso has already routed no longer repeats the host, CORS, redirect, probe and size checks in Python;</li>
-<li>native responses are moved rather than copied;</li>
-<li>the CRUD query string is parsed once.</li>
-</ul>
-<h4>⚡ Native Kiso lane for filtered <code>crud(...)</code> lists</h4>
-<blockquote>
-<p><code>crates/bindings/src/filters.rs</code>, <code>crates/bindings/src/crudplan.rs</code>, <code>crates/bindings/src/nativecrud.rs</code>, <code>python/hinoki/runtime/crudplan.py</code>, <code>python/hinoki/core.pyi</code>, <code>docs/crud.md</code>, <code>docs/status.md</code></p>
+<li><strong>Test clients</strong>: <code>ASGIClient</code> and <code>SyncClient</code> test through the whole stack, read streamed answers with <code>stream()</code>, take the query string as <code>query=</code> (a <code>?</code> in the path raises <code>ValueError</code>) and accept <code>datetime</code> and <code>UUID</code> values in <code>json=</code>; <code>hinoki new</code> generates a first test against a disposable database. Fakes and recorders (<code>HTTPClient.fake(...)</code>, the <code>memory</code> mail backend, event <code>capture()</code>, test clocks) avoid real services.<blockquote>
+<p><code>python/hinoki/testing.py</code>, <code>docs/testing.md</code></p>
 </blockquote>
-<p>Offset-paginated (<code>PageNumberPagination</code>) generated <code>crud(...)</code> <code>list</code> endpoints with a plain <code>FilterSet</code> and no custom <code>get_queryset</code>/<code>filter_queryset</code> hooks now run on Kiso's native Rust lane: query parsing, filter predicates (<code>Eq</code>, <code>In</code>, <code>Range</code>, <code>.null</code>, <code>Search</code>), dialect-aware <code>LIKE</code> escaping and stable primary-key tie-breaker ordering execute without invoking Python <code>FilterSet.parse</code>, while invalid requests (422), <code>CursorPagination</code>, custom hooks and SQLite <code>Decimal</code> filters fall back transparently to the Python lane. See <a href="docs/crud.md#filter-order-and-search-the-list">CRUD</a>.</p>
-<h4>✨ A softer cursor glow on the homepage</h4>
+</li>
+</ul></section><section class="cl__sec" data-kind="docs"><h3>📚 Documentation</h3><ul>
+<li>
+<p><strong>Documentation site</strong>: guides for every feature, a tutorial, the API reference, a glossary, troubleshooting, best practices and the benchmark method, with <code>llms.txt</code>, <code>llms-full.txt</code> and a Markdown copy of every page for agents, versioned <code>dev</code> and release docs, and this explorable changelog.</p>
 <blockquote>
-<p><code>theme/static/js/home.js</code>, <code>theme/static/css/home.css</code></p>
+<p><code>docs/</code>, <code>docsite/</code>, <code>docs/documentation-versions.md</code></p>
 </blockquote>
-<p>The hero glow now follows the cursor with a smaller, softer ellipse and a short eased motion that settles when the pointer stops. It stays visible over the IDE panel while keeping its code clear, fades on entry and exit, and remains off for coarse pointers and reduced-motion preferences.</p>
-<h4>📦 Release build and package name</h4>
+</li>
+<li>
+<p><strong>Examples</strong>: Notes (easy), Tracker (medium), Blog (complete) and Mailroom (email), each a self-contained project with its own <code>hinoki.toml</code>, tests and README.</p>
 <blockquote>
-<p><code>pyproject.toml</code>, <code>crates/bindings/src/lib.rs</code>, <code>.github/workflows/release-build.yml</code>, <code>scripts/smoke_wheel.py</code>, <code>python/hinoki/scaffold.py</code>, <code>python/hinoki/serve.py</code>, <code>docs/release.md</code></p>
+<p><code>examples/</code></p>
 </blockquote>
-<p>The PyPI package is now named <code>hinoki-api</code> (the module is still <code>import hinoki</code>, the command still <code>hinoki</code>), because the <code>hinoki</code> name belongs to an unrelated project. Generated projects depend on <code>hinoki-api[server]</code> and name it under <code>[tool.uv.sources]</code>. A new <code>Release build</code> workflow builds manylinux x86_64/aarch64 and macOS arm64/x86_64 wheels and the sdist, smoke-tests each wheel and keeps them as artifacts; it publishes nothing. Windows is not supported natively: building the extension there stops with a message that points to WSL2. <code>docs/release.md</code> is the release checklist.</p>
-<h4>🧾 XML responses written in Rust</h4>
-<blockquote>
-<p><code>crates/bindings/src/xml_encode.rs</code>, <code>python/hinoki/renderers.py</code>, <code>python/hinoki/core.pyi</code>, <code>docs/codecs.md</code></p>
-</blockquote>
-<p><code>XMLRenderer</code> now writes through <code>core.encode_xml</code> instead of Python. It takes the same values as <code>JSONRenderer</code> and shares its depth limit (200) and its rules for UUIDs, datetimes, <code>Schema</code> instances and <code>dump()</code> objects. Behavior change: a float exponent is no longer zero-padded (<code>1e-7</code>, not <code>1e-07</code>). Everything else is byte-identical. <code>docs/codecs.md</code> now states the exact round-trip rules (<code>None</code>, <code>""</code>, <code>{}</code> and <code>[]</code> all read back as <code>None</code>).</p>
-<h4>⚡ Less work per request</h4>
-<blockquote>
-<p><code>python/hinoki/schemafast.py</code>, <code>python/hinoki/schema/__init__.py</code>, <code>python/hinoki/runtime/pipeline.py</code>, <code>python/hinoki/runtime/binding.py</code></p>
-</blockquote>
-<p>A request now does less Python work with the same behaviour: a coroutine that finishes without suspending runs inline with no task and no timer, the <code>Request</code> object is built only when the action, a renderer or a body needs it, response header shapes are computed once per route shape, and a <code>Schema</code> whose fields hold exactly the declared types is accepted by a compiled per-class check instead of the full validation. A <code>Schema</code> that overrides <code>_validate_instance</code>, <code>native_schema</code> or <code>specs</code> keeps the full validation. Indicative single-core runs on a loaded host gave about +40% to +70% on a minimal action and +28% on a one-row read; the official comparative numbers are not yet re-measured.</p>
-<p>On Kiso, an ORM read chain that uses <code>select_related(...)</code> now stays on the native handler lane, since the join is part of the same single query; <code>prefetch_related</code> still runs in an asyncio task (<code>python/hinoki/runtime/nativeproof.py</code>). An indicative single-core run of a one-row joined read gave about +14%.</p>
-<h4>🔒 Hardened HTTP and WSGI edges</h4>
-<blockquote>
-<p><code>crates/kiso/src/conn.rs</code>, <code>crates/kiso/src/stream.rs</code>, <code>crates/bindings/src/wsgi.rs</code> (#389, #401, #402)</p>
-</blockquote>
-<p>Middleware, raw responses and the WSGI path are stricter: a path with a NUL byte or a dot segment is refused, and a WSGI stream whose application goes silent is reset.</p>
-<h4>🦀 Native page encoding and joined rows</h4>
-<blockquote>
-<p><code>crates/bindings/src/request/mod.rs</code>, <code>crates/bindings/src/schema/mod.rs</code>, <code>crates/bindings/src/modelrows.rs</code>, <code>python/hinoki/orm/queryset.py</code></p>
-</blockquote>
-<p>The JSON encoder writes a <code>Page</code> of <code>Schema</code> instances directly instead of building the dumped dicts first; a <code>Page</code> subclass or an item with a custom <code>dump</code> still goes through <code>dump()</code>. Encoding a <code>Schema</code> no longer raises and catches a <code>KeyError</code> per class lookup. Queries with <code>select_related(...)</code> now build the model and its joined instances in the native row builder whenever every involved model can already use it (no custom <code>from_row</code> or row hooks). The produced JSON and instances are unchanged. Indicative single-core runs gave about +21% on a paginated list of 20 rows, a further +4% on that list with a joined author, and +2% to +4% on a minimal action; the official comparative numbers are not yet re-measured.</p>
-<h4>🗄️ Database defaults and messages</h4>
-<blockquote>
-<p><code>python/hinoki/db.py</code>, <code>crates/orm/src/database.rs</code> (#395, #397)</p>
-</blockquote>
-<p>The database pool defaults to the settings size of 10, and a URL scheme that lacks its slashes is named in the error.</p>
-<h4>🧮 JSON is read and written by the Rust core</h4>
-<blockquote>
-<p><code>python/hinoki/jsontext.py</code>, <code>crates/bindings/src/request/mod.rs</code>, <code>crates/bindings/src/modelrows.rs</code></p>
-</blockquote>
-<p>The command line, the migration state files, the JSON log format, the MCP server and the test client no longer use Python's <code>json</code> module. Output is the same data with compact separators (<code>{"a":1}</code>) where it was not indented, and floats such as <code>1e-07</code> print as <code>1e-7</code>. Command-line, log, MCP and migration-state output stays ASCII. What changes for callers:</p>
-<ul>
-<li><code>NaN</code> and infinities are refused when written or read.</li>
-<li>Reading refuses more than 128 nested arrays or objects (the standard library allowed about 1000); this applies to MCP input and to the test client.</li>
-<li>The test client's <code>json=</code> also accepts <code>datetime</code> and <code>UUID</code> values.</li>
-<li>A JSON column whose bytes start with a UTF-8 byte order mark raises <code>FieldError</code>.</li>
-</ul></section><section class="cl__sec" data-kind="other"><h3>🔒 Security</h3><ul>
-<li><strong>Breaking.</strong> Any <code>Field(...)</code> on a scalar path or query parameter of an HTTP or WebSocket route now fails registration with a <code>RegistrationError</code>, including <code>Field(description=...)</code> and optional forms such as <code>Annotated[int, Field(ge=1)] | None</code> on a WebSocket. It was silently ignored before, so the constraint never ran. Declare constraints in a <code>Schema</code> taken as <code>Query[Schema]</code> or as the body; on a WebSocket validate in the handler. (<code>python/hinoki/runtime/binding.py</code>, <code>python/hinoki/websocket.py</code>, <code>python/hinoki/fields.py</code>, <code>docs/endpoints.md</code>)</li>
-<li><strong>Breaking.</strong> Serving an admin or a WebSocket route with <code>allowed_hosts</code> at its default <code>*</code> (also for an app built without settings) now refuses to start unless <code>debug</code> is on, and with <code>debug</code> on it accepts loopback <code>Host</code> names only (<code>localhost</code>, <code>*.localhost</code>, <code>127.0.0.0/8</code>, <code>[::1]</code>; any other <code>Host</code> receives <code>400</code>, so DNS rebinding against a local development server is refused; apps without an admin or WebSocket route accept any <code>Host</code> as before, and an explicit <code>allowed_hosts</code> is used as given): the admin's CSRF check and the WebSocket same-origin check compare <code>Origin</code> with the client-supplied <code>Host</code>, so DNS rebinding passed both. Set <code>allowed_hosts</code> to the served hosts; <code>debug</code> only lifts the refusal for local development; serving a non-loopback name there needs <code>allowed_hosts</code>. Apps without those features still only log the startup warning, which an app built without settings now also logs (it never did before), and the in-process test clients are unchanged. See <a href="docs/web-security.md#allowed_hosts">Hosts, CORS and HTTPS</a>. (<code>python/hinoki/runtime/asgi.py</code>, <code>python/hinoki/runtime/origins.py</code>, <code>crates/kiso/src/hosts.rs</code>, <code>python/hinoki/app.py</code>, <code>docs/web-security.md</code>, <code>docs/admin.md</code>, <code>docs/websockets.md</code>, <code>docs/settings.md</code>, <code>examples/blog/README.md</code>)</li>
-<li><strong>Breaking.</strong> One scheme-exact WebSocket <code>Origin</code> rule now serves Kiso and Granian. Kiso accepted both <code>https://host</code> and <code>http://host</code> as a same-host <code>Origin</code> on a connection it did not know to be TLS, while Granian accepted only the scheme of the connection. Both lanes now call one Rust predicate: a same-host <code>Origin</code> must use the scheme the connection has (<code>https</code> for direct TLS or a trusted proxy reporting it, <code>wss</code> on Granian; otherwise <code>http</code>). Behind a TLS-terminating proxy that does not report the scheme, a page on <code>https://app.example</code> is now refused with <code>403</code> on Kiso too: list it in <code>origins=</code> on the route or in the CORS origins, or have the trusted proxy send <code>X-Forwarded-Proto</code>. A literal <code>*</code> <code>Origin</code> no longer matches a CORS <code>*</code>. (<code>crates/bindings/src/web.rs</code>, <code>crates/bindings/src/server/routes.rs</code>, <code>python/hinoki/runtime/asgisocket.py</code>, <code>docs/websockets.md</code>)</li>
-<li><strong>Breaking.</strong> A subclass instance is sent as the type the response or the <code>Schema</code> field declares, so fields a subclass adds (<code>Private(Public)</code>) no longer reach the wire. Narrowed positions: <code>Schema</code> fields (<code>S</code>, <code>S | None</code>, <code>list[S]</code>, <code>list[S | None]</code>, <code>list[list[S]]</code>, <code>tuple[S, ...]</code>, <code>tuple[S, T]</code>, <code>dict[str, S]</code>, a generic <code>Envelope[S]</code>), lazy <code>aget_as</code> / <code>aproject</code> projections held in any of them, the return annotation of a <code>@computed_field</code> (including a type parameter such as <code>-&gt; T</code> on <code>Envelope[S]</code>), the <code>reply=</code> of a WebSocket route (<code>send_json</code>), and the top level of a response: <code>S</code>, <code>S | None</code>, <code>list[S]</code> (also when a tuple is returned, with <code>validate_response=False</code>: the response check answers <code>500</code> for it), <code>Page[S]</code>, <code>CursorPage[S]</code>, <code>dict[str, S]</code>, <code>tuple[S, ...]</code>, <code>tuple[S, T]</code>, <code>list[S | None]</code>, <code>list[list[S]]</code>, a union of <code>S</code> with other types, a <code>TypedDict</code> of them, the abstract forms <code>Sequence[S]</code>, <code>MutableSequence[S]</code>, <code>Collection[S]</code>, <code>Iterable[S]</code>, <code>set[S]</code>, <code>frozenset[S]</code>, <code>Set[S]</code>, <code>MutableSet[S]</code> (a set holding a subclass instance is written as a list in set iteration order, not deterministic for subclass members), <code>Mapping[str, S]</code> and <code>MutableMapping[str, S]</code>, and a PEP 695 <code>type</code> alias of any of these (a generic one too). The JSON, XML and <code>dump()</code> encoders write the declared class's fields and <code>@computed_field</code> values only; an exact instance costs one pointer comparison, and lists and pages of exact instances are sent unchanged. Written whole: a position typed <code>Any</code> or <code>object</code> (no declared schema), a dataclass, a <code>Page</code> inside another container, a value that is not a <code>list</code>, <code>tuple</code>, <code>set</code>, <code>frozenset</code> or <code>dict</code> where a collection is declared (a generator, a mapping that is not a <code>dict</code>: the JSON and XML encoders refuse it), and a <code>TypedDict</code> that refers to itself, narrowed at its first level only (a <code>Tree</code> nested in it, at any depth, is written as it is). Custom object-consuming renderers (<code>consumes_objects = True</code>, or a <code>JSONRenderer</code> overriding <code>prepare</code>) always receive a <code>hinoki.core.Narrowed</code> view for declared <code>Schema</code> positions—including exact instances, never the raw class—which reads as the declared class (<code>isinstance</code>, its fields and computed values as attributes, <code>dump()</code> with the keywords of <code>Schema.dump</code>), so a subclass instance in a nested field cannot leak through attribute walking. (<code>crates/bindings/src/schema/narrow.rs</code>, <code>crates/bindings/src/responsecheck.rs</code>, <code>python/hinoki/runtime/pipeline.py</code>, <code>python/hinoki/runtime/binding.py</code>, <code>python/hinoki/runtime/responsecheck.py</code>, <code>python/hinoki/websocket.py</code>, <code>docs/model-schemas.md</code>, <code>docs/schemas.md</code>, <code>docs/codecs.md</code>, <code>docs/websockets.md</code>)</li>
-<li><strong>Breaking.</strong> When a declared <code>Schema</code> overrides <code>dump()</code>, the declared class's <code>dump()</code> now runs on the instance restricted to the declared fields (a subclass's own <code>dump()</code> no longer decides the shape, at top level or in nested positions). (<code>crates/bindings/src/schema/serialize.rs</code>, <code>crates/bindings/src/schema/narrow.rs</code>, <code>crates/bindings/src/request/json.rs</code>, <code>crates/bindings/src/xml_encode.rs</code>, <code>docs/model-schemas.md</code>)</li>
-<li><strong>Breaking.</strong> Fail-closed annotation checks for narrowing: a <code>@computed_field</code> whose return annotation does not resolve (such as a <code>TYPE_CHECKING</code>-only import under <code>from __future__ import annotations</code>) raises <code>RegistrationError</code> at the first compile of the class (<code>validate</code>, body decoding, <code>dump</code> or OpenAPI; not at <code>Hinoki(include=...)</code> or <code>hinoki check</code>); a recursive PEP 695 <code>type</code> alias holding a <code>Schema</code> is refused at startup with <code>RegistrationError</code> even with <code>validate_response=False</code>; a PEP 695 <code>type</code> alias with a <code>TypeVarTuple</code> parameter is refused at startup with <code>RegistrationError</code>; a <code>TypedDict</code> return annotation whose key does not resolve is refused at bind with <code>RegistrationError</code> naming the action, the <code>TypedDict</code> and the key; a recursive <code>TypedDict</code> holding a <code>Schema</code> that requires narrowing is refused at bind even with <code>validate_response=False</code>. (<code>python/hinoki/computed.py</code>, <code>python/hinoki/runtime/binding.py</code>, <code>python/hinoki/runtime/responsecheck.py</code>, <code>docs/model-schemas.md</code>)</li>
-<li><strong>Breaking.</strong> A narrowed value is written with the wire names (aliases) an exact instance uses and keeps the declared <code>@computed_field</code> values: a subclass of a <code>Field(alias="ID")</code> schema used to write <code>{"ident":3}</code> and now writes <code>{"ID":3}</code>, and a declared computed field is no longer dropped. The computed value is read from the subclass instance, so an override in the subclass decides it, and a computed field that returns a subclass instance is written as the class its return annotation declares.</li>
-<li><strong>Breaking.</strong> <code>dump_for_storage</code>, which <code>Cache.set_schema</code> uses to store a <code>Schema</code>, now writes a subclass instance held in a field with the fields its declared class has: for a <code>Holder</code> with <code>inner: Public</code> that holds a <code>Private(Public)</code>, the cache stores <code>{"inner": {"id": 1}}</code> where it stored <code>{"inner": {"id": 1, "secret": "s"}}</code>. The value passed to <code>set_schema</code> itself is still written with its own class's fields (<code>python/hinoki/cache.py</code>, <code>crates/bindings/src/schema/serialize.rs</code>, <code>docs/schemas.md</code>).</li>
-</ul></section><section class="cl__sec" data-kind="fixes"><h3>🐛 Fixes</h3><ul>
-<li><strong>Atomic stream rollback:</strong> returning a streamed response (<code>Stream</code>, <code>EventStream</code>, or <code>File</code>) from an <code>atomic=True</code> action annotated <code>-&gt; http.Response</code> now discards the stream and raises <code>ResponseContractError</code> inside the transaction block so the SQL transaction rolls back before translating the <code>500</code> response; intentional non-stream <code>Response</code> returns such as <code>409</code> still commit (<code>python/hinoki/runtime/pipeline.py</code>, <code>docs/transactions.md</code>, <code>docs/sessions.md</code>).</li>
-<li><strong>Cookie-authenticated unsafe requests:</strong> providers that read a cookie (<code>JWTAuth</code> and <code>ClaimsJWTAuth</code> with a cookie, or a <code>BaseAuth</code> with <code>uses_cookie</code>) now require an <code>Origin</code> or <code>Sec-Fetch-Site</code> same-origin signal on unsafe methods; such routes leave the native handler and claims lanes so the check runs before authentication (<code>python/hinoki/auth.py</code>, <code>docs/authentication.md</code>).</li>
-<li><strong>Typed <code>RouteGroup</code> decorator options:</strong> <code>RouteGroup.get</code>, <code>post</code>, <code>put</code>, <code>patch</code>, <code>delete</code>, and <code>query</code> now expose the same typed keyword-only options as <code>http.*</code> instead of <code>**options: Any</code>, so type checkers reject mistyped or misspelled route options at check time (<code>python/hinoki/routing.py</code>, <code>docs/typing.md</code>, <code>docs/function-endpoints.md</code>).</li>
-<li><strong>Unresolved PEP 695 type aliases:</strong> a PEP 695 <code>type</code> alias naming an undefined symbol in a return annotation (such as <code>type Bad = list[Undefined]</code>) now raises <code>RegistrationError</code> naming the action at startup, both with and without <code>validate_response</code>, instead of a raw <code>NameError</code> (<code>python/hinoki/runtime/responsecheck.py</code>, <code>python/hinoki/runtime/binding.py</code>).</li>
-<li><strong>MCP tool response headers:</strong> a nested MCP tool dispatch no longer overwrites the endpoint CORS and rate-limit headers, and <code>origin</code>, <code>sec-fetch-site</code> and <code>x-csrf-token</code> are forwarded to the dispatched route (<code>python/hinoki/ai/mcpapp.py</code>, <code>docs/app-mcp.md</code>).</li>
-<li><strong>Test client query in the path:</strong> <code>ASGIClient</code> and <code>SyncClient</code> (<code>request</code>, <code>stream</code> and the method shortcuts) raise <code>ValueError</code> when <code>path</code> contains <code>?</code> or <code>#</code>, instead of routing the whole string as a path and answering a confusing 404. Pass the query string as <code>query=</code> (<code>client.get("/b", query="n=999")</code>). <code>python/hinoki/testing.py</code>, <code>docs/testing.md</code></li>
-<li><strong><code>@crud</code> owner reads:</strong> <code>crud(..., owner=...)</code> constrains writes only; declaring it with generated <code>list</code> or <code>retrieve</code> and no <code>get_queryset</code> override now emits a <code>UserWarning</code> at registration, attributed to the declaring code, because every owner's rows are readable (<code>python/hinoki/resources.py</code>, <code>docs/crud.md</code>).</li>
-<li><strong>ORM models in response annotations:</strong> a <code>Model</code> anywhere in a return annotation now raises <code>RegistrationError</code> at startup, even with <code>validate_response=False</code> (<code>python/hinoki/runtime/binding.py</code>, <code>docs/endpoints.md</code>).</li>
-<li><strong>Projected items as dataclasses:</strong> <code>aget_as</code> / <code>get_as</code> results pass <code>dataclasses.is_dataclass</code> and work with <code>dataclasses.asdict</code> and <code>dataclasses.replace</code> (<code>python/hinoki/orm/projection.py</code>, <code>docs/queries.md</code>).</li>
-<li><strong>OpenAPI names and decimals.</strong> Security schemes, page envelopes and <code>Schema</code> classes that would share a component name get a numeric suffix instead of overwriting each other; page envelopes of scalar items are named after the item (<code>Page_integer</code>). <code>Decimal</code> bounds are written as <code>x-minimum</code>/<code>x-maximum</code>/<code>x-exclusiveMinimum</code>/<code>x-exclusiveMaximum</code> strings and decimal examples as text. <code>Field(description=..., examples=..., deprecated=..., discriminator=...)</code> used as a default now reaches the schema, and its overloads type-check as a default.</li>
-<li><strong>Invalid stored rows in native CRUD:</strong> a natively fetched row that no longer satisfies the read schema is answered with a generic <code>500 internal_error</code> that leaks no validation details (<code>python/hinoki/runtime/crudplan.py</code>).</li>
-<li><strong>Kiso request heads:</strong> blank lines before the request line now count toward <code>execution.max_header_bytes</code>, so the head bound matches what the HTTP parser reads (<code>crates/kiso/src/framing.rs</code>).</li>
-<li><strong>Admin forms and lists:</strong> create and edit forms accept <code>date</code>, <code>time</code>, <code>Decimal</code> and <code>Enum</code> columns (a select of member names); required columns of these types no longer make creation fail. A soft-delete model with custom <code>tabs</code> keeps its Deleted tab, an admin at <code>Admin(prefix="")</code> links to <code>/</code>, the bento theme keeps Sign out and Change password on phones, the bulk bar works without JavaScript, and the paper and bento lists keep column sorting and select-all. Navigation links drop a stale success banner, the search form and tab bar are omitted when there is nothing to search or choose, and the admin UI reads its component and icon files on first use instead of at import (<code>python/hinoki/admin/</code>).</li>
-<li><strong>WebSocket admission limits over ASGI:</strong> the ASGI adapter refuses a handshake before the app is ready, over the request size bounds or past <code>max_websockets</code>, and both the ASGI and Kiso origin checks refuse a repeated <code>Origin</code> or <code>Host</code> header (<code>docs/websockets.md</code>).</li>
-<li><strong><code>hinoki admin</code>:</strong> the command builds <code>AdminAccounts</code> from the project's <code>admin</code> settings, so <code>admin.min_password_length</code> applies to <code>create-superuser</code> and <code>set-password</code> (<code>python/hinoki/cli/admin.py</code>).</li>
-<li><strong>MCP, OpenAPI diff and rules:</strong> <code>expose_as_mcp()</code> refuses an exposure that selects no allowed action, a streaming action or an action left out of the schema when it is built, not on the first call; <code>hinoki openapi --breaking-against</code> also reports a parameter that becomes required or changes type, a newly required request body and a dropped response body; generated <code>time</code> samples carry a UTC offset; <code>Schemas.forbid_exposure</code> reports a <code>dict</code> return as unverifiable (<code>python/hinoki/ai/</code>, <code>python/hinoki/rules.py</code>).</li>
-<li><strong>Failed atomic commit:</strong> a database error raised by <code>commit</code> (such as a deferred foreign key) is re-raised without a second rollback and without its misleading log line (<code>python/hinoki/runtime/</code>).</li>
-<li><strong>SQLite lock waits:</strong> the SQLite writer-lock wait now follows a larger <code>Database.connect(wait=...)</code> value instead of always ending after five seconds; the default remains five seconds (<code>crates/orm/src/sqlite.rs</code>).</li>
-<li><strong>Long page indexes:</strong> the sticky table of contents now scrolls within the viewport instead of extending over the footer (<code>theme/static/css/base.css</code>).</li>
-<li><strong>Schema and ORM binding:</strong> raw native slot stores require a plain absolute offset, <code>NativeInit</code> exposes the initializer signature, a <code>Schema</code> with a field named <code>fields</code> keeps its declared fields, and values assigned to a model JSON column bind as JSON on writes.</li>
-<li><strong>Security review fixes:</strong> WebSocket handshakes over ASGI route on the raw path and honour <code>allowed_hosts</code> and trusted proxies, and the same-origin check compares the scheme (also on Kiso over HTTPS); a duplicate <code>Host</code> on HTTP/1.0 is refused; a non-numeric <code>Host</code> port no longer breaks WSGI; the admin form uses the admin timezone; documentation URLs are escaped; a full sign-in table keeps blocked addresses, sign-in and password change count apart, and a user name is delayed after repeated failures; MySQL <code>require_ssl</code> precedes a URL fragment; Kiso's WSGI host bounds the body bytes being read; a remote PostgreSQL URL without <code>sslmode</code> and a world-readable TLS key log a warning.</li>
-<li><strong>Manifests and scaffolds:</strong> names and paths with characters above the Basic Multilingual Plane (for example emoji) are written as valid TOML; they used to be written as surrogate-pair escapes, which TOML rejects (<code>python/hinoki/projectcli.py</code>, <code>python/hinoki/scaffold.py</code>).</li>
-<li><strong>Admin foreign keys and hooks:</strong> a foreign-key field whose target is not registered in the admin or not viewable by the caller is read-only, and a save on a model with hooks updates through the admin queryset scope (<code>python/hinoki/admin/</code>, <code>docs/admin.md</code>).</li>
-<li><strong><code>hinoki check</code>:</strong> it imports the manifest's models before running the rules and warns when it ran no rules (<code>python/hinoki/checkcli.py</code>, #391, #393).</li>
-<li><strong>Migrations:</strong> a plan error no longer suggests running <code>migrations plan</code> (#392).</li>
-<li><strong>Admin login window:</strong> IPv4-mapped IPv6 clients count in their IPv4 login window (<code>python/hinoki/admin/</code>).</li>
-<li><strong>Model validation:</strong> text length errors count characters, not items (<code>python/hinoki/orm/model.py</code>, #396).</li>
-<li><strong>WSGI:</strong> a plain WSGI callable reads its settings from the environment (<code>python/hinoki/runtime/wsgiworker.py</code>, #400).</li>
-<li><strong>Admin secret error:</strong> the error for an app with no admin secret names the real environment variable (for example <code>BLOG_ADMIN__SECRET</code>, from the settings class prefix) instead of a placeholder (<code>python/hinoki/admin/core.py</code>, <code>python/hinoki/app.py</code>).</li>
-<li><strong><code>hinoki doctor</code>:</strong> when the application cannot be built because of a Hinoki declaration error, the finding shows that error's message and a fix that points to it, instead of only the exception class (<code>python/hinoki/cli/doctor.py</code>, <code>docs/inspect.md</code>).</li>
-<li><strong><code>hinoki routes</code>:</strong> the handler column stays aligned when an access name is longer than 24 characters, in plain and coloured output (<code>python/hinoki/cli/routes.py</code>, <code>python/hinoki/cli/reportui.py</code>).</li>
-<li><strong>JSON nesting limits:</strong> reading accepts exactly 128 nested arrays or objects and writing exactly 200, as documented; the 129th and the 201st are refused. An empty innermost array or object used to count as one more, and a <code>Schema</code> object is now counted as a container (<code>crates/bindings/src/request.rs</code>).</li>
-</ul></section><section class="cl__sec" data-kind="docs"><h3>📚 Documentation</h3><p>The docs site publishes <code>llms.txt</code>, <code>llms-full.txt</code> and a Markdown copy of every page at the site root and under each version, generated at build time by <code>docsite/llms.py</code> and checked in CI (<code>docs/ai-workflow.md</code>, <code>.github/workflows/deploy-docs.yml</code>).</p>
-<p>The docsite has a new navigation, rules explorer, entry cards, footer and page transitions. The README is restructured around an animated request flow, the demo is rendered in HD at 60 fps, the comparative benchmark page is reorganized, and documentation links point at <code>hinoki.caspel.dev</code> (#388, #406, #409, #413, #416, #417, #419, #420, #423, #425, #426).</p>
-<p>Kiso's fuzz workflow now covers request-line framing and request-head limits
-with <code>head_framing</code> and <code>request_head_limits</code> (<code>fuzz/</code>,
-<code>.github/workflows/fuzz.yml</code>, <code>docs/kiso.md</code>).</p>
-<p>The <a href="docs/benchmarks.md">benchmarks page</a> now shows a run on a dedicated 8 vCPU AMD EPYC server, with Fastify, Hono and <code>Bun.serve</code> as an extra group and the load average held at or below 2 before every sample. Hinoki in this run is commit <code>478e1452</code>.</p>
-<p>The <a href="docs/benchmarks.md">benchmarks page</a> is redesigned: 8 workers and 1 worker sit behind tabs, a Summary compares Hinoki on Kiso with the other stacks (ratios of medians, ties and unsettled results shown), and each route has its own table with the ratio, p50, p99, range and CV; the other runtimes stay a separate view (#529).</p>
-<p>The README, the site description and the docs home now use the repository description, and the README's <code>Write an API</code> example follows the recommended syntax: <code>crud(...)</code> with <code>update</code> and <code>delete</code> in <code>routes.py</code> and a handwritten <code>@http.get</code> action. The footer credits MkDocs in a compact link (#531).</p></section><section class="cl__sec" data-kind="summary"><h3>🎯 Summary</h3><p>This is the running list of changes since the repository started. The first tagged release will be 0.1.0: <code>Unreleased</code> becomes <code>[0.1.0] - date</code>.</p></section></article></div></div>
+</li>
+</ul></section></article></div></div>
         
       </article>
 
@@ -1020,7 +954,7 @@ with <code>head_framing</code> and <code>request_head_limits</code> (<code>fuzz/
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 23, 2026 19:06:38 UTC">November 23, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 01:02:17 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/changelog.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

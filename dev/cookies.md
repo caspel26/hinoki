@@ -49,7 +49,7 @@ The older function `http.set_cookie(...)`, which returns a header tuple for `Res
 
 ### Header form
 
-By default the attributes come in Hinoki's order (`Path`, `Domain`, `Expires`, `SameSite`, `Max-Age`, `HttpOnly`, `Secure`) and an empty value is written `name=`. Set `wire.cookie_format` to `"django"` to write the form Python's `http.cookies` and Django write, for clients that compare the header text:
+By default the attributes come in Hinoki's order (`Path`, `Domain`, `Expires`, `SameSite`, `Max-Age`, `HttpOnly`, `Secure`) and an empty value is written `name=`. Set `response.cookie_format` to `"django"` to write the form Python's `http.cookies` and Django write, for clients that compare the header text:
 
 ```python
 from hinoki.settings import AppSettings, CookieFormat, ResponseSettings
