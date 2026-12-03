@@ -352,8 +352,10 @@ class QuerySet[M: Model]:
         return query
 
     def has_explicit_write_filter(self) -> bool:
-        """Ignore only the default live/deleted marker added by model scopes."""
-        return len(self.filters) > self.implicit_filter_count or bool(self.subfilters)
+        """Whether the caller narrowed a write: neither the default live/deleted
+        marker of a model scope counts, nor a condition that matches every row."""
+        narrowing = sum(not matches_every_row(item) for item in self.filters)
+        return narrowing > self.implicit_filter_count or bool(self.subfilters)
 
     def with_subfilters(self, extra: tuple[SubQuery, ...]) -> QuerySet[M]:
         """The query with more conditions across a many-to-many relation."""
@@ -1387,6 +1389,21 @@ def refuse_unsupported_columns(
         refuse_sqlite_decimal(model, leaf_conditions(filters), order)
     elif dialect in NO_RETURNING:
         refuse_mysql_json(model, leaf_conditions(filters))
+
+
+def matches_every_row(item: tuple[str, str, list[Any]]) -> bool:
+    """An empty ``__not_in``, or an exclusion of conditions no row can meet:
+    ``NOT (a AND b)`` holds everywhere as soon as one of them never does."""
+    _, op, values = item
+    if op == NOT_OP:
+        return any(matches_no_row(member) for member in values)
+    return op == "not_in" and not values
+
+
+def matches_no_row(item: tuple[str, str, list[Any]]) -> bool:
+    """``IN`` over nothing but ``NULL``, an empty list included."""
+    _, op, values = item
+    return op == "in" and all(value is None for value in values)
 
 
 def leaf_conditions(
