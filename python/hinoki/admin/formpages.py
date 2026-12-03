@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import decimal
 from collections.abc import Mapping
 from typing import Any
 
@@ -22,6 +23,7 @@ from hinoki.http.request import Request
 from hinoki.http.response import Response
 
 COLLECTIONS = frozenset({"choices", "links"})
+SHOWN_DEFAULTS = (bool, int, float, str, decimal.Decimal)
 
 
 async def option_lists(
@@ -223,6 +225,20 @@ def form_fields(entry: ModelAdmin[Any], *, creating: bool) -> list[FormField]:
         for extra in entry.extras()
     ]
     return [*columns, *link_form_fields(entry), *extras]
+
+
+def initial_values(entry: ModelAdmin[Any], fields: list[FormField]) -> dict[str, Any]:
+    """What the add form shows: the static default of each editable column, so a
+    checkbox whose default is true starts checked. A ``default_factory`` is never
+    called to draw a form, and only plain scalars are shown."""
+    columns = dataclasses.fields(entry.model)
+    defaults = {item.name: item.default for item in columns}
+    return {
+        f.name: defaults[f.name]
+        for f in fields
+        if not (f.virtual or f.shown_only)
+        and isinstance(defaults.get(f.name), SHOWN_DEFAULTS)
+    }
 
 
 async def current_values(
