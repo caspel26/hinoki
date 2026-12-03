@@ -66,6 +66,17 @@ impl InputKind {
             _ => return None,
         })
     }
+
+    /// The name the Python lane gives the same converter (`ErrorDetail.expected`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Str => "str",
+            Self::Int => "int",
+            Self::Float => "float",
+            Self::Bool => "bool",
+            Self::Uuid => "uuid",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

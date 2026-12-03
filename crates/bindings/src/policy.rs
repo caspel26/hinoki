@@ -10,7 +10,7 @@ use std::net::IpAddr;
 use kiso::cors::{Cors, PreflightError};
 use kiso::headers::Header;
 use kiso::hosts::{self, Hosts};
-use kiso::proxy::{parse_forwarded_proto, Forwarded, Networks};
+use kiso::proxy::{parse_forwarded_host, parse_forwarded_proto, Forwarded, Networks};
 use kiso::{redirect, requestid};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -51,14 +51,53 @@ fn forwarded_warning<T>(outcome: &Forwarded<T>) -> Option<&'static str> {
 #[pyclass(frozen, name = "ProxyPolicy", module = "hinoki.core")]
 pub struct PyProxyPolicy {
     networks: Networks,
+    forwarded_host: bool,
 }
 
 #[pymethods]
 impl PyProxyPolicy {
     #[new]
-    fn new(networks: Vec<String>) -> PyResult<Self> {
+    #[pyo3(signature = (networks, forwarded_host=false))]
+    fn new(networks: Vec<String>, forwarded_host: bool) -> PyResult<Self> {
         let parsed = Networks::parse(&networks).map_err(PyValueError::new_err)?;
-        Ok(Self { networks: parsed })
+        Ok(Self {
+            networks: parsed,
+            forwarded_host,
+        })
+    }
+
+    /// Whether `X-Forwarded-Host` from a trusted peer replaces `Host`.
+    fn trusts_forwarded_host(&self) -> bool {
+        self.forwarded_host
+    }
+
+    /// The host a trusted peer forwards and the warning for a value that is
+    /// ignored, `(host, warn)`. Nothing is read unless the policy trusts
+    /// `X-Forwarded-Host` and the peer is a trusted proxy; the caller keeps the
+    /// `Host` header for `None`.
+    fn resolve_host(
+        &self,
+        peer: Option<&str>,
+        headers: &Bound<'_, PyAny>,
+    ) -> PyResult<(Option<String>, Option<&'static str>)> {
+        if !self.forwarded_host || self.trusted_peer_ip(peer).is_none() {
+            return Ok((None, None));
+        }
+        let mut kept = Vec::new();
+        for item in headers.try_iter()? {
+            let (name, value) = byte_pair(&item?)?;
+            if name.as_bytes().eq_ignore_ascii_case(b"x-forwarded-host") {
+                kept.push(value);
+            }
+        }
+        let refs: Vec<&[u8]> = kept.iter().map(|v| v.as_bytes()).collect();
+        let outcome = parse_forwarded_host(&refs);
+        let warn = forwarded_warning(&outcome);
+        let host = match outcome {
+            Forwarded::Valid(raw) => std::str::from_utf8(raw).ok().map(str::to_owned),
+            _ => None,
+        };
+        Ok((host, warn))
     }
 
     fn is_empty(&self) -> bool {

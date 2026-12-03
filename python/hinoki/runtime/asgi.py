@@ -145,7 +145,7 @@ class ASGIAdapter:
         pipeline = self.pipeline
         if not pipeline.lifespan.ready or not self._request_size_allowed(scope):
             return None
-        scope, _ = effective_scope(scope, pipeline.trusted_proxies)
+        scope, _ = effective_scope(scope, pipeline.proxy_policy)
         resolved = self._websocket_target(scope)
         if resolved is None or not self._websocket_origin_allowed(resolved[1], scope):
             return None

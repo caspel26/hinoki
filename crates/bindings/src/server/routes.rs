@@ -149,6 +149,16 @@ impl RequestHeaders {
         }
     }
 
+    /// The host one trusted peer forwards: the single valid `x-forwarded-host`
+    /// value, else `None` (absent, repeated or malformed), so `Host` stands.
+    pub(crate) fn forwarded_host(&self) -> Option<Vec<u8>> {
+        let found = self.all_values(b"x-forwarded-host");
+        match proxy::parse_forwarded_host(&found) {
+            proxy::Forwarded::Valid(host) => Some(host.to_vec()),
+            _ => None,
+        }
+    }
+
     pub(crate) fn to_py_list<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
         let out = PyList::empty(py);
         match self {
@@ -473,7 +483,7 @@ impl Core {
                 return self.answer(&asked, Early::UpgradeRequired, Vec::new())
             }
         }
-        if !self.origin_allowed(&head.headers, asked.https, plan) {
+        if !self.origin_allowed(&head, asked.https, plan) {
             return self.answer(&asked, Early::CorsOriginDenied, Vec::new());
         }
         let Ok(hold) = Arc::clone(&self.ws_slots).try_acquire_owned() else {
@@ -502,15 +512,27 @@ impl Core {
     }
 
     /// The rule is `web::websocket_origin_allowed`, which the Python lane calls too.
-    fn origin_allowed(&self, headers: &RequestHeaders, https: bool, plan: &WsPlan) -> bool {
-        let Ok(origin) = headers.single("origin") else {
+    fn origin_allowed(&self, head: &Head, https: bool, plan: &WsPlan) -> bool {
+        let Ok(origin) = head.headers.single("origin") else {
             return false;
         };
-        let Ok(host) = headers.single("host") else {
+        let Ok(host) = head.headers.single("host") else {
             return false;
         };
+        let forwarded = self.forwarded_host(head);
+        let host = forwarded.as_deref().or(host);
         let cors: &[Vec<u8>] = self.cors.as_ref().map_or(&[], |cors| &cors.origins);
         websocket_origin_allowed(origin.unwrap_or_default(), host, https, &plan.origins, cors)
+    }
+
+    /// The host a trusted proxy forwards, when the application trusts it. A
+    /// repeated, malformed or absent value leaves `Host` in charge.
+    fn forwarded_host(&self, head: &Head) -> Option<Vec<u8>> {
+        if head.trusted && self.trust_forwarded_host {
+            head.headers.forwarded_host()
+        } else {
+            None
+        }
     }
 
     /// Authenticate a native route that uses a claims-only provider, in the order
@@ -576,7 +598,11 @@ impl Core {
             return Ok(None);
         }
         // `Hosts` reads the header as the Latin-1 text `join_headers` makes.
-        let host = head.headers.joined("host").map(latin1_bytes);
+        let forwarded = self.forwarded_host(head);
+        let host = match forwarded {
+            Some(host) => Some(Cow::Owned(host)),
+            None => head.headers.joined("host").map(latin1_bytes),
+        };
         let host_bytes = host.as_deref().unwrap_or_default();
         if self
             .hosts

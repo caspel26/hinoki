@@ -20,6 +20,13 @@ from hinoki.scaffold import NAME, RESERVED_NAMES
 from hinoki.sourcenames import snake_name
 
 PREVIEW_PACKAGE = "app"
+# --profile NAME: the module whose ``Schema`` the generated classes derive from.
+PROFILE_SCHEMAS = {
+    "django-ninja": "hinoki.porting.django_ninja",
+    "django-rest-framework": "hinoki.porting.django_rest_framework",
+    "fastapi": "hinoki.porting.fastapi",
+    "litestar": "hinoki.porting.litestar",
+}
 
 
 def add_arguments(
@@ -47,10 +54,19 @@ def add_arguments(
         help="exit 1 if regeneration would change a file; writes nothing",
     )
     sub.add_argument(
+        "--profile",
+        choices=sorted(PROFILE_SCHEMAS),
+        help="derive the generated schemas from that profile's Schema base",
+    )
+    sub.add_argument(
         "--verify",
         action="store_true",
         help="import the result in an isolated interpreter and compare its OpenAPI",
     )
+
+
+def schema_module(args: argparse.Namespace) -> str:
+    return PROFILE_SCHEMAS.get(args.profile, "hinoki")
 
 
 def package_name(output: Path | None, given: str | None) -> str:
@@ -68,6 +84,7 @@ def package_name(output: Path | None, given: str | None) -> str:
 def preview(args: argparse.Namespace, package: str) -> int:
     spec = load(args.spec)
     model = build(spec, NameBook(), package)
+    model.schema_module = schema_module(args)
     files = {**generated_files(model, package), **module_files(model, package)}
     for rel, text in files.items():
         if text:
@@ -84,7 +101,9 @@ def generate(args: argparse.Namespace) -> int:
     if args.check and args.verify:
         raise SpecError("use --check or --verify, not both")
     spec = load(args.spec)
-    outcome = writer.run(spec, args.output, package, check=args.check)
+    outcome = writer.run(
+        spec, args.output, package, check=args.check, schema_module=schema_module(args)
+    )
     for line in outcome.lines:
         print(line, file=sys.stderr)
     if args.verify and outcome.status == 0:
