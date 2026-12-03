@@ -4,6 +4,7 @@ import contextlib
 import enum
 import logging
 import os
+import re
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Annotated, Any
@@ -36,7 +37,7 @@ from hinoki.auth import BaseAuth, Caller
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import RegistrationError
 from hinoki.fields import Secret
-from hinoki.orm import Model, field, migrator, use_database
+from hinoki.orm import Model, current_database, field, migrator, use_database
 from hinoki.settings import AdminSettings, AppSettings
 from hinoki.testing import ASGIClient, Response
 from tests.adminusersuitest import (
@@ -69,6 +70,7 @@ class Lookup(Schema):
     plan: Plan = Plan.FREE
     qty: int = 1
     agree: bool = False
+    news: bool = True
 
 
 class Resend(Schema):
@@ -86,6 +88,7 @@ def build_site() -> Admin:
     add_lookup_pages(site)
     add_read_pages(site)
     add_broken_pages(site)
+    add_write_pages(site)
     return site
 
 
@@ -177,6 +180,32 @@ def add_broken_pages(site: Admin) -> None:
     @site.page("/raises", title="Raises")
     async def raises(page: PageRequest[None]) -> Page:
         raise FormError({"": "nope"})
+
+
+def add_write_pages(site: Admin) -> None:
+    @site.page("/write-then-break", title="Write then break", form=Resend)
+    async def write_then_break(page: PageRequest[Resend]) -> Any:
+        if page.data is None:
+            return Page(Form())
+        await PageNote.acreate(title=page.data.email)
+        broken: dict[str, Any] = {
+            "redirect": Redirect(notice="undeclared"),
+            "dict": {"a": 1},
+            "forms": Page(Form(), Section("S", Form())),
+            "block": Page("plain text"),  # type: ignore[arg-type]
+        }
+        return broken[page.data.email]
+
+    @site.page("/db-fail", title="DB fail", form=Resend)
+    async def db_fail(page: PageRequest[Resend]) -> Page:
+        if page.data is not None:
+            await PageNote.acreate(title=page.data.email)
+            await current_database().execute("INSERT INTO no_such_table VALUES (1)")
+        return Page(Form())
+
+    @site.page("/twins", title="Twins")
+    async def twins(page: PageRequest[None]) -> Page:
+        return Page(Section("Same", Text("one")), Section("Same", Text("two")))
 
 
 @pytest.fixture(autouse=True)
@@ -310,7 +339,11 @@ async def test_a_page_needs_its_own_grant_and_is_hidden_from_the_menu_without_it
     client, _ = world
     headers = await staff(client, ("pg-notes", "view"))
 
-    assert (await client.get("/admin/user-lookup", headers=headers)).status == 404
+    denied_get = await client.get("/admin/user-lookup", headers=headers)
+    unknown = await client.get("/admin/no-such-slug", headers=headers)
+    assert denied_get.status == unknown.status == 404
+    assert "No such model." in body(denied_get)  # the same words as an unknown slug
+    assert "No such page" not in body(denied_get)
     csrf = token_of(await client.get("/admin/pg-notes", headers=headers))
     denied = await client.post(
         "/admin/user-lookup",
@@ -677,6 +710,58 @@ async def test_a_form_error_raised_outside_a_submission_is_a_logged_server_error
     assert "raised FormError while rendering" in caplog.text
 
 
+async def test_a_handler_that_writes_then_breaks_the_return_contract_writes_nothing(
+    world: tuple[ASGIClient, Database],
+) -> None:
+    client, _ = world
+    headers = await root(client)
+
+    for email in ("redirect", "dict", "forms", "block"):
+        path = "/admin/write-then-break"
+        reply = await submit(client, headers, path, ("email", email))
+        assert reply.status == 500, email
+    assert await count_notes() == 0
+
+
+async def test_a_database_error_in_a_handler_is_answered_409_and_rolled_back(
+    world: tuple[ASGIClient, Database],
+) -> None:
+    client, _ = world
+    headers = await root(client)
+
+    reply = await submit(client, headers, "/admin/db-fail", ("email", "a@x"))
+
+    assert reply.status == 409
+    assert "The database rejected these values." in body(reply)
+    assert await count_notes() == 0
+
+
+async def test_a_checkbox_that_defaults_to_true_is_checked_on_a_get(
+    world: tuple[ASGIClient, Database],
+) -> None:
+    client, _ = world
+    headers = await root(client)
+
+    text = body(await client.get("/admin/user-lookup", headers=headers))
+
+    assert re.search(r'<input type="checkbox"[^>]*name="news"[^>]*checked', text) or (
+        re.search(r'<input type="checkbox"[^>]*checked[^>]*name="news"', text)
+    )
+    assert not re.search(r'name="agree"[^>]*checked|checked[^>]*name="agree"', text)
+
+
+async def test_sections_with_the_same_title_get_distinct_ids(
+    world: tuple[ASGIClient, Database],
+) -> None:
+    client, _ = world
+    headers = await root(client)
+
+    text = body(await client.get("/admin/twins", headers=headers))
+
+    ids = re.findall(r'id="(hn-section-[^"]+)"', text)
+    assert len(ids) == 2 and len(set(ids)) == 2
+
+
 async def test_the_users_editor_offers_each_page_grant_and_stores_it(
     world: tuple[ASGIClient, Database],
 ) -> None:
@@ -793,6 +878,10 @@ class Plain(Schema):
     name: str
 
 
+class Csrfy(Schema):
+    csrf: str
+
+
 import datetime  # noqa: E402 - the annotation above is resolved lazily
 
 
@@ -812,6 +901,7 @@ import datetime  # noqa: E402 - the annotation above is resolved lazily
         ("/ok", {"atomic": "yes"}, "atomic"),
         ("/ok", {"form": dict}, "Schema class"),
         ("/ok", {"form": WithDate}, "do not support"),
+        ("/ok", {"form": Csrfy}, "csrf"),
         ("/ok", {"notices": {"Bad Key": "x"}}, "notice"),
         ("/ok", {"notices": {"fine": ""}}, "notice"),
     ],

@@ -12,8 +12,8 @@ import pytest
 
 from hinoki.admin import users
 from hinoki.admin.users import AdminAccounts, AdminSession, AdminUser, AdminUserError
-from hinoki.crypto import PasswordHasher
-from hinoki.db import Database
+from hinoki.crypto import HashingBusy, PasswordHasher
+from hinoki.db import Database, DatabaseError
 from hinoki.orm import migrator, use_database
 from hinoki.settings import AdminSettings
 from hinoki.utils import utc_now
@@ -470,3 +470,45 @@ async def test_non_legacy_hashes_fall_through_to_argon2id(
     assert user.password_hash.startswith("$argon2id$")
     assert await legacy_accounts.verify("fresh", PASSWORD) is not None
     assert not legacy_accounts.hasher.needs_rehash(user.password_hash)
+
+
+async def test_a_password_reset_during_the_sign_in_is_not_overwritten_by_the_upgrade(
+    database: Database, legacy_accounts: AdminAccounts
+) -> None:
+    user = await old_user(PASSWORD)
+    hasher = legacy_accounts.hasher
+    new_hash = hasher.hash("a brand new password")
+
+    class Racing(LegacyPasswordHasher):
+        async def averify(self, password: str, stored: str) -> bool:
+            genuine = await super().averify(password, stored)
+            await AdminUser.aupdate(id=user.id, password_hash=new_hash)  # a reset
+            return genuine
+
+    legacy_accounts.hasher = Racing(memory_kib=8, time_cost=1, allow_weak=True)
+
+    assert await legacy_accounts.verify("legacy", PASSWORD) is None
+
+    assert (await AdminUser.aget(id=user.id)).password_hash == new_hash
+
+
+@pytest.mark.parametrize("failure", [HashingBusy(), DatabaseError("down")])
+async def test_a_failed_upgrade_does_not_fail_a_verified_sign_in(
+    database: Database,
+    legacy_accounts: AdminAccounts,
+    failure: Exception,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    user = await old_user(PASSWORD)
+    before = user.password_hash
+
+    async def broken(password: str) -> str:
+        raise failure
+
+    legacy_accounts.hasher.ahash = broken  # type: ignore[method-assign]
+
+    assert await legacy_accounts.verify("legacy", PASSWORD) is not None
+
+    assert (await AdminUser.aget(id=user.id)).password_hash == before
+    assert PASSWORD not in caplog.text
+    assert await legacy_accounts.verify("legacy", PASSWORD) is not None  # no backoff
