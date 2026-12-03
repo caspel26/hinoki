@@ -222,7 +222,8 @@ The page is served at `<admin>/post-finder`, listed in the sidebar under **Conte
 * `nav_group` is a sidebar heading; pages without one come first, then each group in the order of its first page. `icon` is a built-in icon name; an unknown name falls back to `file-text`.
 * `form` is a `Schema` class. It enables `POST` on the same path; without it the page is GET-only and a `POST` is answered `405`.
 * `notices` maps a code (`[a-z0-9-]+`) to the text shown after `Redirect(notice=code)`.
-* `atomic=True` runs the `POST` handler in a transaction savepoint. Pass `atomic=False` for a page that writes no database rows.
+* `atomic=True` runs the `POST` handler, and the building of its answer, in a transaction savepoint. Pass `atomic=False` for a page that writes no database rows: nothing is rolled back for it.
+* A field of the form cannot be named `csrf`, which the form posts itself: it is a `RegistrationError` when the page is declared (give the field an alias).
 
 ### What a handler receives and returns
 
@@ -256,16 +257,16 @@ Fields come from the `Schema`: `str` is a text input (a textarea above 200 chara
 | `POST` with a missing or invalid CSRF token | `403` "The form expired or is invalid. Reload and try again."; the handler is not called. |
 | `POST` that fails validation | `422`; the handler is called with `data=None` and `errors` to show the page again, with the submitted values (never a `Secret`). |
 | `POST` that passes | The handler runs with `data`; its `Page` is `200`, its `Redirect` `303`. |
-| The handler raises `FormError({"field": "message"})` | Its writes are rolled back; `422` with the messages on the form. A name that is not a field goes to the form-level message. |
-| The handler raises `Refusal("message")` | Its writes are rolled back; `409` with the message on the form. |
+| The handler raises `FormError({"field": "message"})` | Its writes are rolled back (unless `atomic=False`); `422` with the messages on the form. A name that is not a field goes to the form-level message. |
+| The handler raises `Refusal("message")`, or a database write it made is refused (a unique, foreign-key, not-null or check violation) | Its writes are rolled back (unless `atomic=False`); `409` with the message on the form, worded as in the model forms. |
 
-`FormError` and `Refusal` belong to a submission. Raised on a `GET`, or when the page is shown again, they are a bug in the handler: a logged `RuntimeError` and a `500`. Return a `Notice(..., kind="error")` to show a message on a `GET`. A handler that returns anything but a `Page` or `Redirect`, a `Form` on a page with no `form=`, or two forms is a logged `TypeError` and a `500`; so is a `Redirect` to a notice the page did not declare.
+`FormError` and `Refusal` belong to a submission. Raised on a `GET`, or when the page is shown again, they are a bug in the handler: a logged `RuntimeError` and a `500`. Return a `Notice(..., kind="error")` to show a message on a `GET`. A handler that returns anything but a `Page` or `Redirect`, a `Form` on a page with no `form=`, or two forms is a logged `TypeError` and a `500`; so is a `Redirect` to a notice the page did not declare. On a `POST` these are found before the savepoint ends, so the handler's writes are rolled back too.
 
 ### Who may open a page
 
 * With the admin's own users, a page needs the grant `<slug>:view`. The Users editor lists it as "`<title>`: open" after the model permissions. `permission="posts:change"` reuses another grant instead: an action on a registered model, or the `view` of a page that has its own grant. Anything else is a `RegistrationError` when the admin is built. A superuser opens every page.
 * With `Admin(access=...)` there are no grants: any caller the policy admits opens a page, unless `permission="support"` names a permission the `Caller` must hold (or `"*"`).
-* A caller who may not open a page gets `404` "No such page." on `GET` and `POST` (the CSRF check never runs), the page is left out of the sidebar, and a `?done=page:...` notice is not shown. Signing in is unchanged.
+* A caller who may not open a page gets the same `404` "No such model." as for an unknown address on `GET`, and on `POST` of a page with a form (the CSRF check never runs); the page is left out of the sidebar, and a `?done=page:...` notice is not shown. One difference remains: a `POST` to an unknown address, or to a page without a form, is answered `405`, so a `POST` can tell a page that has a form from one that does not. Signing in is unchanged.
 
 A download is not a page, because a page answers HTML only. Declare an ordinary route behind the admin's access policy:
 

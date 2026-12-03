@@ -148,7 +148,7 @@ A superuser sees a **Users** section in the sidebar: create a user, choose the m
 | `hasher.hash(password) -> str` | The dummy hash verified for an unknown user, so timing does not say who exists. |
 | `await hasher.ahash(password) -> str` | Every new hash (a new user, a password change, an upgrade). |
 | `await hasher.averify(password, stored) -> bool` | Sign-in. `PasswordHasher.averify` runs `verify` on the hasher's pool, so overriding `verify` covers both. |
-| `hasher.needs_rehash(stored) -> bool` (optional) | After a successful sign-in: when true, the password is hashed again with `ahash` and the row is updated. |
+| `hasher.needs_rehash(stored) -> bool` (optional) | After a successful sign-in: when true, the password is hashed again with `ahash` and the row is updated only if it still holds the hash that was verified. If the password was reset meanwhile, the sign-in is refused; if hashing is busy or the write fails, the sign-in still completes (a warning is logged) and the upgrade waits for the next one. |
 
 A user imported from an older system keeps its hash and signs in with the old password; the first sign-in replaces the hash with Argon2id. The built-in `verify` and `needs_rehash` raise `ValueError` for anything that is not an Argon2id string, so a subclass must recognise the old format first:
 
