@@ -1,6 +1,6 @@
 """``QuerySet.exclude`` and the ``__not_in`` lookup."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -10,7 +10,15 @@ import pytest
 
 from hinoki.db import Database
 from hinoki.errors import FieldError, RegistrationError
-from hinoki.orm import Model, OnDelete, field, foreign_key, soft_delete, use_database
+from hinoki.orm import (
+    Model,
+    OnDelete,
+    QuerySet,
+    field,
+    foreign_key,
+    soft_delete,
+    use_database,
+)
 from hinoki.orm.migrations import create_table_sql, table_state
 from hinoki.orm.queryset import _filter_signature, refuse_unsupported_columns
 from hinoki.pagination import PageParams
@@ -261,6 +269,82 @@ def test_the_binding_refuses_a_nested_group() -> None:
     query = Post.all().derive(filters=(("", "not", [inner]),))
     with pytest.raises(ValueError, match="cannot nest"):
         query.compile(dialect="postgres")
+
+
+def test_the_binding_refuses_a_column_on_a_group() -> None:
+    group = ("rank", "not", [("rank", "eq", [1])])
+    query = Post.all().derive(filters=(group,))
+    with pytest.raises(ValueError, match="takes no column"):
+        query.compile(dialect="postgres")
+
+
+EVERY_ROW: list[Callable[[], QuerySet[Post]]] = [
+    lambda: Post.filter(id__not_in=[]),
+    lambda: Post.exclude(id__in=[]),
+    lambda: Post.exclude(rank__in=[None]),
+    lambda: Post.exclude(id__in=[], state="open"),
+    lambda: Post.exclude(state="open", id__in=()),
+    lambda: Post.exclude(id__in=[]).exclude(rank__in=[]),
+    lambda: Post.filter(id__not_in=[]).exclude(id__in=[]),
+]
+
+
+async def everything() -> list[tuple[int, str | None]]:
+    return [(row.id, row.title) for row in await Post.all().order_by("id")]
+
+
+@pytest.mark.parametrize("scope", EVERY_ROW)
+async def test_a_condition_matching_every_row_does_not_license_a_write(
+    db: Database, scope: Callable[[], QuerySet[Post]]
+) -> None:
+    await seed()
+    before = await everything()
+    assert await ids(scope()) == {1, 2, 3, 4}  # reads are unchanged
+    writes: list[tuple[str, Callable[[], Awaitable[object]]]] = [
+        ("aupdate needs filters", lambda: scope().aupdate({"title": "x"})),
+        ("adelete needs", lambda: scope().adelete()),
+        ("ahard_delete needs", lambda: scope().ahard_delete()),
+    ]
+    for message, write in writes:
+        with pytest.raises(FieldError, match=message):
+            await write()
+    assert await everything() == before
+
+
+async def test_model_level_writes_refuse_an_empty_exclusion(db: Database) -> None:
+    await seed()
+    before = await everything()
+    with pytest.raises(FieldError, match="aupdate needs filters"):
+        await Post.aupdate_where({"id__not_in": []}, {"title": "x"})
+    with pytest.raises(FieldError, match="adelete needs"):
+        await Post.adelete(id__not_in=[])
+    assert await everything() == before
+
+
+async def test_soft_deleted_scopes_refuse_an_empty_exclusion(db: Database) -> None:
+    await Draft.acreate(id=1, kind="a")
+    await Draft.acreate(id=2, kind="b")
+    await Draft.adelete(id=2)
+    for write, message in (
+        (Draft.exclude(id__in=[]).adelete, "adelete needs"),
+        (Draft.only_deleted().exclude(id__in=[]).arestore, "arestore needs"),
+        (Draft.with_deleted().filter(id__not_in=[]).ahard_delete, "ahard_delete"),
+        (Draft.only_deleted().filter(id__not_in=[]).arestore, "arestore needs"),
+    ):
+        with pytest.raises(FieldError, match=message):
+            await write()
+    assert (await Draft.all().acount(), await Draft.with_deleted().acount()) == (1, 2)
+
+
+async def test_a_real_condition_beside_one_matching_every_row_writes(
+    db: Database,
+) -> None:
+    await seed()
+    scope = Post.filter(id=1).exclude(id__in=[])
+    assert len(await scope.aupdate({"title": "x"})) == 1
+    # NOT (id IN (1) AND state = 'open') still narrows: one member can match.
+    assert await Post.exclude(id__in=[1], state="open").adelete() == 3
+    assert await Post.filter(rank__not_in=[], id=1).adelete() == 1
 
 
 def test_a_column_cannot_shadow_exclude() -> None:

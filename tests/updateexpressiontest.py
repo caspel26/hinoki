@@ -11,7 +11,8 @@ import pytest
 from hinoki import Hinoki, events, http
 from hinoki.db import Database, DatabaseError, DatabaseModule
 from hinoki.errors import FieldError, ModelValidationError
-from hinoki.orm import F
+from hinoki.orm import F, Model, field
+from hinoki.orm.migrations import create_table_sql, table_state
 from hinoki.orm.queryset import write_statement
 from hinoki.testing import ASGIClient
 from tests.lockingsupport import (
@@ -118,6 +119,32 @@ async def test_a_task_that_cannot_nest_is_refused_before_writing(
         # An unchecked column needs no savepoint, except an int on SQLite.
         assert await asyncio.create_task(child)
     assert (await stored()).stock == 5
+
+
+class Spender(Model, table="lk_spenders"):
+    id: int = field(primary_key=True)
+
+    def before_save(self) -> None:
+        Post.update(id=1, stock=F("stock") - 1)  # a checked column: a savepoint
+
+
+async def test_a_hook_of_a_task_that_cannot_nest_is_not_lent_the_transaction(
+    db: Database,
+) -> None:
+    await db.execute("DROP TABLE IF EXISTS lk_spenders")
+    await db.execute(
+        create_table_sql("lk_spenders", table_state(Spender, db.dialect), db.dialect)
+    )
+    try:
+        async with db.atomic():
+            await Spender.acreate(id=1)  # the owner's hook is lent it
+            with pytest.raises(DatabaseError, match="cannot open one"):
+                await asyncio.create_task(Spender.acreate(id=2))
+            assert (await stored()).stock == 4
+        await asyncio.create_task(Spender.acreate(id=3))  # no open transaction
+        assert (await stored()).stock == 3
+    finally:
+        await db.execute("DROP TABLE lk_spenders")
 
 
 async def test_timestamps_and_status_tracking(db: Database) -> None:
