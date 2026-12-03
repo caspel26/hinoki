@@ -4,6 +4,8 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **Blocking calls in scripts and commands (`app.blocking()`)**: `with app.blocking():` opens the application's modules on a private loop so a script can use the blocking model, transaction, cache and client calls. Management commands now find the database and the cache (before, `current_database()` and `current_cache()` failed in them), startup and shutdown hooks and the shell find the cache, and a Ctrl-C during a blocking call cancels it.
+> `python/hinoki/app.py`, `python/hinoki/runtime/session.py`, `python/hinoki/runtime/services.py`, `docs/sync-async.md`
 - **Blocking call errors name the method**: a blocking call made on the event loop or in a thread without a Hinoki sync context now names the method and its `a...` twin (cache, records, models, querysets, HTTP clients), for example ``await `ValueRecord.aget` `` in place of the text about sync model methods; `QuerySet.list` and `with db.atomic()` get a general message, a database cache `get` names `get_bytes`, and the refusal after a request ended reads `blocking calls are refused`.
 > `python/hinoki/blocking.py`, `docs/cache.md`
 - **Porting profiles for FastAPI, Django REST framework and Litestar**: `hinoki.porting.fastapi`, `hinoki.porting.django_rest_framework` and `hinoki.porting.litestar` each offer `PROFILE` and a loose `Schema`, answering errors and invalid input in the shapes those frameworks wrote when run; `hinoki import openapi --profile` accepts them. `ErrorContract(validation_status=...)` documents a validation status other than `422`.

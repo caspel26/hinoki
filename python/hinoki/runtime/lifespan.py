@@ -9,16 +9,14 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 
-from hinoki import context
 from hinoki.db import Database
 from hinoki.errors import STARTUP_HOOK, ShutdownError, StartupError
-from hinoki.events import EventBus, events_var
-from hinoki.mail import Mailer, mailer_var
+from hinoki.events import EventBus
 from hinoki.modules import Module, ModuleContext, Resource, order_modules
-from hinoki.orm.context import database_var
 from hinoki.runtime.config import RuntimeConfig
 from hinoki.runtime.executor import SyncExecutor
 from hinoki.runtime.rowplan import refreeze_row_wire
+from hinoki.runtime.services import bound_services
 
 log = logging.getLogger("hinoki.runtime")
 
@@ -197,13 +195,9 @@ class Lifespan:
     async def _call(self, hook: Hook, *, shutdown: bool = False) -> None:
         """Await an ``async def`` hook; run a plain ``def`` one on the bounded
         sync executor, as sync handlers run."""
-        # Models reach the worker's Database in a hook as they do in a request.
-        token = database_var.set(self.ctx.find(Database))
-        events_token = events_var.set(self.events)
-        mailer_token = mailer_var.set(self.ctx.find(Mailer))
         run_sync = self.executor.run_shutdown if shutdown else self.executor.run
-        runner_token = context.sync_runner.set(run_sync)
-        try:
+        # A hook reaches the worker's resources as a request does.
+        with bound_services(self.ctx, run_sync, self.events):
             try:
                 if inspect.iscoroutinefunction(hook):
                     result = await hook(self.ctx)
@@ -219,11 +213,6 @@ class Lifespan:
                 if self._is_external_cancellation(exc):
                     raise
                 raise _HookRaised(exc) from None
-        finally:
-            context.sync_runner.reset(runner_token)
-            mailer_var.reset(mailer_token)
-            events_var.reset(events_token)
-            database_var.reset(token)
 
     async def _enter(self, manager: AbstractAsyncContextManager[object]) -> None:
         await manager.__aenter__()
