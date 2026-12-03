@@ -14,6 +14,7 @@ from hinoki.admin.formpages import (
     current_values,
     form_fields,
     form_response,
+    initial_values,
     submitted,
 )
 from hinoki.admin.forms import (
@@ -197,7 +198,8 @@ async def add_form(
     if entry is None or not entry.can(principal, "add"):
         return await site.problem(404, "No such model.")
     fields = form_fields(entry, creating=True)
-    return await form_response(site, FormView(model, entry, None, fields, {}))
+    values = initial_values(entry, fields)
+    return await form_response(site, FormView(model, entry, None, fields, values))
 
 
 async def add_submit(
