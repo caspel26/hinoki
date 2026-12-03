@@ -4,8 +4,8 @@
 
 use hinoki_orm::query::{
     compile_delete_with, compile_insert_with, compile_select_bound, compile_select_linked,
-    compile_update_with, like_pattern, Delete, Dialect, Filter, Insert, Join, Keyset, Op,
-    QueryError, Select, SubFilter, Update,
+    compile_update_with, like_pattern, Delete, Dialect, Filter, Insert, Join, Keyset, Offset, Op,
+    QueryError, RowLock, Select, SubFilter, Update,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -23,6 +23,10 @@ pub(crate) type RawJoin = (
 );
 pub(crate) type RawFilter = (String, String, Vec<Py<PyAny>>);
 type RawKeyset = (Vec<(String, bool)>, Vec<Py<PyAny>>);
+/// `(column, source column, subtract, amount)`.
+type RawOffset = (String, String, bool, Py<PyAny>);
+/// The operator of a negated group; its values are the grouped filters.
+const NOT_GROUP: &str = "not";
 
 /// `(table, column, joins, filters, subfilters)`: the select behind a subquery.
 #[derive(FromPyObject)]
@@ -67,14 +71,52 @@ impl Store {
         raw: Vec<RawFilter>,
     ) -> PyResult<Vec<Filter<usize>>> {
         raw.into_iter()
-            .map(|(column, op, values)| {
-                let op = Op::parse(&op)
-                    .ok_or_else(|| PyValueError::new_err(format!("unknown operator {op:?}")))?;
-                let (op, values) = prebuild_pattern(py, dialect, op, values);
-                let values = values.into_iter().map(|v| self.add(v)).collect();
-                Ok(Filter { column, op, values })
+            .map(|filter| match filter.1.as_str() {
+                NOT_GROUP => self.negated(py, dialect, filter.2),
+                _ => self.filter(py, dialect, filter),
             })
             .collect()
+    }
+
+    fn filter(
+        &mut self,
+        py: Python<'_>,
+        dialect: Dialect,
+        (column, op, values): RawFilter,
+    ) -> PyResult<Filter<usize>> {
+        let op = Op::parse(&op)
+            .ok_or_else(|| PyValueError::new_err(format!("unknown operator {op:?}")))?;
+        let (op, values) = prebuild_pattern(py, dialect, op, values);
+        let values = values.into_iter().map(|v| self.add(v)).collect();
+        Ok(Filter {
+            column,
+            op,
+            values,
+            group: Vec::new(),
+        })
+    }
+
+    /// A `("", "not", [filter, ...])` entry; the grouped filters are plain.
+    fn negated(
+        &mut self,
+        py: Python<'_>,
+        dialect: Dialect,
+        raw: Vec<Py<PyAny>>,
+    ) -> PyResult<Filter<usize>> {
+        let mut group = Vec::with_capacity(raw.len());
+        for item in raw {
+            let inner: RawFilter = item.extract(py)?;
+            if inner.1 == NOT_GROUP {
+                return Err(PyValueError::new_err("a negated group cannot nest"));
+            }
+            group.push(self.filter(py, dialect, inner)?);
+        }
+        Ok(Filter {
+            column: String::new(),
+            op: Op::NotAll,
+            values: Vec::new(),
+            group,
+        })
     }
 
     pub(crate) fn subfilters(
@@ -97,6 +139,7 @@ impl Store {
                     limit: None,
                     offset: None,
                     count: false,
+                    lock: None,
                 };
                 Ok(SubFilter {
                     column,
@@ -113,6 +156,17 @@ impl Store {
 
     fn assignments(&mut self, raw: Vec<(String, Py<PyAny>)>) -> Vec<(String, usize)> {
         raw.into_iter().map(|(c, v)| (c, self.add(v))).collect()
+    }
+
+    fn offsets(&mut self, raw: Vec<RawOffset>) -> Vec<Offset<usize>> {
+        raw.into_iter()
+            .map(|(column, source, subtract, value)| Offset {
+                column,
+                source,
+                subtract,
+                value: self.add(value),
+            })
+            .collect()
     }
 
     fn resolve(
@@ -158,6 +212,18 @@ fn prebuild_pattern(
     }
 }
 
+fn parse_lock(mode: Option<&str>) -> PyResult<Option<RowLock>> {
+    match mode {
+        None => Ok(None),
+        Some("wait") => Ok(Some(RowLock::Wait)),
+        Some("nowait") => Ok(Some(RowLock::NoWait)),
+        Some("skip_locked") => Ok(Some(RowLock::SkipLocked)),
+        Some(other) => Err(PyValueError::new_err(format!(
+            "unknown lock mode {other:?}"
+        ))),
+    }
+}
+
 pub(crate) fn parse_dialect(name: &str) -> PyResult<Dialect> {
     match name {
         "postgres" => Ok(Dialect::Postgres),
@@ -173,7 +239,7 @@ pub(crate) fn parse_dialect(name: &str) -> PyResult<Dialect> {
 /// `delete`; unused arguments are ignored. Returns `(sql, params)` with
 /// placeholders for the requested dialect in the order of `params`.
 #[pyfunction]
-#[pyo3(signature = (kind, table, *, columns=None, filters=None, assignments=None, returning=None, order=None, limit=None, offset=None, joins=None, keyset=None, subfilters=None, dialect="postgres", linked=false))]
+#[pyo3(signature = (kind, table, *, columns=None, filters=None, assignments=None, returning=None, order=None, limit=None, offset=None, joins=None, keyset=None, subfilters=None, dialect="postgres", linked=false, lock=None, offsets=None))]
 #[allow(clippy::too_many_arguments)]
 pub fn compile_query(
     py: Python<'_>,
@@ -191,6 +257,8 @@ pub fn compile_query(
     subfilters: Option<Vec<RawSub>>,
     dialect: &str,
     linked: bool,
+    lock: Option<&str>,
+    offsets: Option<Vec<RawOffset>>,
 ) -> PyResult<(String, Vec<Py<PyAny>>)> {
     let dialect = parse_dialect(dialect)?;
     let mut store = Store::default();
@@ -204,6 +272,8 @@ pub fn compile_query(
         values: values.into_iter().map(|value| store.add(value)).collect(),
     });
     let assignments = store.assignments(assignments.unwrap_or_default());
+    let offsets = store.offsets(offsets.unwrap_or_default());
+    let lock = parse_lock(lock)?;
     let returning = returning.unwrap_or_default();
     let compiled = match kind {
         "select" | "count" => {
@@ -218,6 +288,7 @@ pub fn compile_query(
                 limit,
                 offset,
                 count: kind == "count",
+                lock,
             };
             let mut count = |n| store.add(PyInt::new(py, n).into_any().unbind());
             if linked {
@@ -241,6 +312,7 @@ pub fn compile_query(
                 filters,
                 subfilters,
                 returning,
+                offsets,
             },
             dialect,
         ),

@@ -29,6 +29,10 @@ pub enum Op {
     ContainsPattern,
     /// `ContainsAny` with an already built pattern.
     ContainsAnyPattern,
+    /// `(a AND b) IS NOT TRUE` over [`Filter::group`]: the rows the group does
+    /// not select, those where it is `NULL` included; never produced by
+    /// [`Op::parse`].
+    NotAll,
 }
 
 impl Op {
@@ -45,6 +49,7 @@ impl Op {
             "lt" => Self::Lt,
             "lte" => Self::Lte,
             "in" => Self::In,
+            "not_in" => Self::NotIn,
             "isnull" => Self::IsNull,
             "notnull" => Self::NotNull,
             "contains" => Self::Contains,
@@ -59,6 +64,8 @@ pub struct Filter<V> {
     pub column: String,
     pub op: Op,
     pub values: Vec<V>,
+    /// The conditions [`Op::NotAll`] negates; empty for every other operator.
+    pub group: Vec<Filter<V>>,
 }
 
 /// "Rows strictly after this position" for keyset pagination: `columns` are the
@@ -117,6 +124,16 @@ pub struct Select<V> {
     pub offset: Option<u64>,
     /// `SELECT count(*)` instead of columns.
     pub count: bool,
+    /// Lock the selected rows of `table` until the transaction ends.
+    pub lock: Option<RowLock>,
+}
+
+/// How a locking `SELECT` treats a row another transaction holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowLock {
+    Wait,
+    NoWait,
+    SkipLocked,
 }
 
 #[derive(Debug, Clone)]
@@ -130,9 +147,20 @@ pub struct Insert<V> {
 pub struct Update<V> {
     pub table: String,
     pub assignments: Vec<(String, V)>,
+    /// Columns computed from the stored row, set after `assignments`.
+    pub offsets: Vec<Offset<V>>,
     pub filters: Vec<Filter<V>>,
     pub subfilters: Vec<SubFilter<V>>,
     pub returning: Vec<String>,
+}
+
+/// `column = source + value` (or `- value`) in an `UPDATE`.
+#[derive(Debug, Clone)]
+pub struct Offset<V> {
+    pub column: String,
+    pub source: String,
+    pub subtract: bool,
+    pub value: V,
 }
 
 #[derive(Debug, Clone)]
@@ -158,6 +186,7 @@ impl<V> Filter<V> {
                 .into_iter()
                 .map(&mut *convert)
                 .collect::<Result<_, _>>()?,
+            group: map_filters(self.group, convert)?,
         })
     }
 }
@@ -183,6 +212,7 @@ impl<V> SubFilter<V> {
                 limit: None,
                 offset: None,
                 count: false,
+                lock: None,
             }),
         })
     }
@@ -448,6 +478,9 @@ impl<V: Clone> Builder<V> {
                 "a subquery selects one column and takes no paging".into(),
             ));
         }
+        if q.lock.is_some() {
+            return Err(QueryError::BadFilter("a subquery cannot lock rows".into()));
+        }
         let joined = !q.joins.is_empty();
         let base = joined.then_some(q.table.as_str());
         let column = column_ref(&q.columns[0], base, self.dialect)?;
@@ -522,7 +555,27 @@ impl<V: Clone> Builder<V> {
         )
     }
 
+    /// `(a AND b) IS NOT TRUE`: unlike `NOT (...)`, true for the rows where
+    /// the group is `NULL`.
+    fn negation(&mut self, filter: &Filter<V>) -> Result<String, QueryError> {
+        let nested = filter.group.iter().any(|item| item.op == Op::NotAll);
+        if filter.group.is_empty() || !filter.values.is_empty() || nested {
+            return Err(QueryError::BadFilter(
+                "a negated group needs plain conditions and no value of its own".into(),
+            ));
+        }
+        let parts = filter
+            .group
+            .iter()
+            .map(|item| self.clause(item))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(format!("({}) IS NOT TRUE", parts.join(" AND ")))
+    }
+
     fn clause(&mut self, filter: &Filter<V>) -> Result<String, QueryError> {
+        if filter.op == Op::NotAll {
+            return self.negation(filter);
+        }
         if matches!(filter.op, Op::ContainsAny | Op::ContainsAnyPattern) {
             return self.contains_any(filter);
         }
@@ -549,6 +602,7 @@ impl<V: Clone> Builder<V> {
             Op::Contains | Op::ContainsAny | Op::ContainsPattern | Op::ContainsAnyPattern => {
                 return self.contains(&column, filter)
             }
+            Op::NotAll => return self.negation(filter),
         };
         let [value] = filter.values.as_slice() else {
             return Err(QueryError::BadFilter(format!(
@@ -614,6 +668,14 @@ impl<V: Clone> Builder<V> {
             .collect();
         let word = if negated { "NOT IN" } else { "IN" };
         Ok(format!("{column} {word} ({})", holders.join(", ")))
+    }
+
+    fn offset_set(&mut self, offset: &Offset<V>) -> Result<String, QueryError> {
+        let column = quote_with(&offset.column, self.dialect)?;
+        let source = quote_with(&offset.source, self.dialect)?;
+        let sign = if offset.subtract { "-" } else { "+" };
+        let holder = self.placeholder(offset.value.clone());
+        Ok(format!("{column} = {source} {sign} {holder}"))
     }
 
     fn returning(&mut self, columns: &[String]) -> Result<(), QueryError> {
@@ -779,7 +841,36 @@ fn compile_select_counted<V: Clone>(
         b.sql.push_str(&order);
     }
     b.limit_clause(q.limit, q.offset, count);
+    b.sql.push_str(&lock_clause(q, dialect)?);
     Ok((b.sql, b.params))
+}
+
+/// The row-locking tail of a `SELECT`. PostgreSQL names the base table, so
+/// joined rows stay unlocked; MySQL and MariaDB cannot (MariaDB has no `OF`),
+/// so a joined query is refused there. SQLite has no row locks: a transaction
+/// already holds the database write lock, and the waiting modes cannot apply.
+fn lock_clause<V>(q: &Select<V>, dialect: Dialect) -> Result<String, QueryError> {
+    let Some(lock) = q.lock else {
+        return Ok(String::new());
+    };
+    if q.count {
+        return Err(QueryError::BadFilter("a count cannot lock rows".into()));
+    }
+    let wait = match lock {
+        RowLock::Wait => "",
+        RowLock::NoWait => " NOWAIT",
+        RowLock::SkipLocked => " SKIP LOCKED",
+    };
+    match dialect {
+        Dialect::Postgres => Ok(format!(
+            " FOR UPDATE OF {}{wait}",
+            quote_with(&q.table, dialect)?
+        )),
+        Dialect::Mysql if q.joins.is_empty() => Ok(format!(" FOR UPDATE{wait}")),
+        Dialect::Mysql => Err(QueryError::Unsupported("FOR UPDATE on a joined query")),
+        Dialect::Sqlite if lock == RowLock::Wait => Ok(String::new()),
+        Dialect::Sqlite => Err(QueryError::Unsupported("NOWAIT and SKIP LOCKED")),
+    }
 }
 
 fn order_clause(
@@ -881,7 +972,7 @@ pub fn compile_update<V: Clone>(q: &Update<V>) -> Compiled<V> {
 
 pub fn compile_update_with<V: Clone>(q: &Update<V>, dialect: Dialect) -> Compiled<V> {
     let table = quote_with(&q.table, dialect)?;
-    if q.assignments.is_empty() {
+    if q.assignments.is_empty() && q.offsets.is_empty() {
         return Err(QueryError::Empty("assignments"));
     }
     let mut b = Builder::new(String::new(), dialect);
@@ -892,6 +983,9 @@ pub fn compile_update_with<V: Clone>(q: &Update<V>, dialect: Dialect) -> Compile
             quote_with(column, dialect)?,
             b.placeholder(value.clone())
         ));
+    }
+    for offset in &q.offsets {
+        sets.push(b.offset_set(offset)?);
     }
     b.sql = format!("UPDATE {table} SET {}", sets.join(", "));
     if !q.subfilters.is_empty() {
@@ -942,6 +1036,7 @@ mod tests {
             column: column.into(),
             op,
             values: values.to_vec(),
+            group: Vec::new(),
         }
     }
 
@@ -957,6 +1052,7 @@ mod tests {
             limit: None,
             offset: None,
             count: false,
+            lock: None,
         }
     }
 
@@ -1239,6 +1335,7 @@ mod tests {
             filters: vec![f("id", Op::Eq, &[9])],
             subfilters: vec![],
             returning: vec![],
+            offsets: Vec::new(),
         };
         let (sql, params) = compile_update(&update).unwrap();
         assert_eq!(sql, "UPDATE \"posts\" SET \"title\" = $1 WHERE \"id\" = $2");
@@ -1321,6 +1418,7 @@ mod tests {
                 column: "title,body".into(),
                 op: Op::ContainsAny,
                 values: vec!["needle".to_owned()],
+                group: Vec::new(),
             }],
             subfilters: vec![],
             keyset: None,
@@ -1328,6 +1426,7 @@ mod tests {
             limit: None,
             offset: None,
             count: false,
+            lock: None,
         };
         let (sql, params) = compile_select_with(&query, Dialect::Mysql).unwrap();
         assert!(sql.contains("LOWER(CAST(`title` AS CHAR)) LIKE CONCAT('%', LOWER("));
@@ -1378,6 +1477,7 @@ mod tests {
     #[test]
     fn updates_need_assignments_and_comparisons_need_one_value() {
         let update = Update::<i32> {
+            offsets: Vec::new(),
             table: "t".into(),
             assignments: vec![],
             filters: vec![],
@@ -1567,5 +1667,194 @@ mod tests {
             .0
             .ends_with("RETURNING \"tag_id\""));
         assert!(compile_delete_with(&delete, Dialect::Mysql).is_err());
+    }
+
+    fn locked(lock: RowLock) -> Select<i32> {
+        let mut q = select(vec![f("published", Op::Eq, &[1])]);
+        q.lock = Some(lock);
+        q.limit = Some(2);
+        q
+    }
+
+    fn joined() -> Join {
+        Join {
+            table: "authors".into(),
+            alias: "rel_author".into(),
+            local: "author_id".into(),
+            remote: "id".into(),
+            left: true,
+            columns: vec![],
+            live: None,
+        }
+    }
+
+    #[test]
+    fn row_locks_end_the_statement_per_dialect() {
+        for (lock, tail) in [
+            (RowLock::Wait, ""),
+            (RowLock::NoWait, " NOWAIT"),
+            (RowLock::SkipLocked, " SKIP LOCKED"),
+        ] {
+            let mut q = locked(lock);
+            let (pg, _) = compile_select_with(&q, Dialect::Postgres).unwrap();
+            assert!(pg.ends_with(&format!("LIMIT $2 FOR UPDATE OF \"posts\"{tail}")));
+            let (mysql, _) = compile_select_with(&q, Dialect::Mysql).unwrap();
+            assert!(mysql.ends_with(&format!("LIMIT ? FOR UPDATE{tail}")));
+            q.joins = vec![joined()];
+            let (pg, _) = compile_select_with(&q, Dialect::Postgres).unwrap();
+            assert!(pg.ends_with(&format!(" FOR UPDATE OF \"posts\"{tail}")));
+            assert_eq!(
+                compile_select_with(&q, Dialect::Mysql),
+                Err(QueryError::Unsupported("FOR UPDATE on a joined query"))
+            );
+        }
+        let (sqlite, _) = compile_select_with(&locked(RowLock::Wait), Dialect::Sqlite).unwrap();
+        assert!(sqlite.ends_with("LIMIT ?2"));
+        for lock in [RowLock::NoWait, RowLock::SkipLocked] {
+            assert_eq!(
+                compile_select_with(&locked(lock), Dialect::Sqlite),
+                Err(QueryError::Unsupported("NOWAIT and SKIP LOCKED"))
+            );
+        }
+    }
+
+    #[test]
+    fn a_count_or_a_subquery_cannot_lock_rows() {
+        let mut q = locked(RowLock::Wait);
+        q.count = true;
+        for dialect in [Dialect::Postgres, Dialect::Mysql, Dialect::Sqlite] {
+            assert!(matches!(
+                compile_select_with(&q, dialect),
+                Err(QueryError::BadFilter(_))
+            ));
+        }
+        let mut inner = locked(RowLock::Wait);
+        inner.columns = vec!["id".into()];
+        inner.limit = None;
+        let mut outer = select(vec![]);
+        outer.subfilters = vec![SubFilter {
+            column: "id".into(),
+            negated: false,
+            select: Box::new(inner),
+        }];
+        assert!(matches!(
+            compile_select(&outer),
+            Err(QueryError::BadFilter(_))
+        ));
+        let mapped = outer.subfilters.remove(0);
+        let mapped = mapped.try_map(&mut |v| Ok::<_, ()>(v)).unwrap();
+        assert_eq!(mapped.select.lock, None);
+    }
+
+    fn offset(column: &str, source: &str, subtract: bool, value: i32) -> Offset<i32> {
+        Offset {
+            column: column.into(),
+            source: source.into(),
+            subtract,
+            value,
+        }
+    }
+
+    #[test]
+    fn offsets_follow_assignments_and_number_before_the_conditions() {
+        let mut update = Update {
+            table: "posts".into(),
+            assignments: vec![("title".into(), 1)],
+            offsets: vec![
+                offset("views", "views", false, 2),
+                offset("n", "m", true, 3),
+            ],
+            filters: vec![f("id", Op::Eq, &[4])],
+            subfilters: vec![],
+            returning: vec![],
+        };
+        for (dialect, expected) in [
+            (
+                Dialect::Postgres,
+                "UPDATE \"posts\" SET \"title\" = $1, \"views\" = \"views\" + $2, \
+                 \"n\" = \"m\" - $3 WHERE \"id\" = $4",
+            ),
+            (
+                Dialect::Sqlite,
+                "UPDATE \"posts\" SET \"title\" = ?1, \"views\" = \"views\" + ?2, \
+                 \"n\" = \"m\" - ?3 WHERE \"id\" = ?4",
+            ),
+            (
+                Dialect::Mysql,
+                "UPDATE `posts` SET `title` = ?, `views` = `views` + ?, \
+                 `n` = `m` - ? WHERE `id` = ?",
+            ),
+        ] {
+            let (sql, params) = compile_update_with(&update, dialect).unwrap();
+            assert_eq!(sql, expected);
+            assert_eq!(params, vec![1, 2, 3, 4]);
+        }
+        update.assignments.clear();
+        let (sql, _) = compile_update(&update).unwrap();
+        assert!(sql.starts_with("UPDATE \"posts\" SET \"views\" = \"views\" + $1,"));
+        update.offsets.clear();
+        assert_eq!(
+            compile_update(&update),
+            Err(QueryError::Empty("assignments"))
+        );
+        update.offsets = vec![offset("bad name", "n", false, 1)];
+        assert!(matches!(
+            compile_update(&update),
+            Err(QueryError::BadIdentifier(_))
+        ));
+    }
+
+    fn negated(group: Vec<Filter<i32>>) -> Filter<i32> {
+        let mut filter = f("", Op::NotAll, &[]);
+        filter.group = group;
+        filter
+    }
+
+    #[test]
+    fn a_negated_group_is_not_true_and_keeps_placeholder_order() {
+        let mut q = select(vec![
+            f("n", Op::Gt, &[1]),
+            negated(vec![
+                f("published", Op::Eq, &[2]),
+                f("rel_author.name", Op::In, &[3, 4]),
+            ]),
+            f("n", Op::Lt, &[5]),
+        ]);
+        q.joins = vec![joined()];
+        let (sql, params) = compile_select(&q).unwrap();
+        assert!(sql.ends_with(
+            "WHERE \"posts\".\"n\" > $1 AND (\"posts\".\"published\" = $2 AND \
+             \"rel_author\".\"name\" IN ($3, $4)) IS NOT TRUE AND \"posts\".\"n\" < $5"
+        ));
+        assert_eq!(params, vec![1, 2, 3, 4, 5]);
+        let mapped = q.filters.remove(1);
+        let mapped = mapped.try_map(&mut |v| Ok::<_, ()>(v * 10)).unwrap();
+        assert_eq!(mapped.group[1].values, vec![30, 40]);
+    }
+
+    #[test]
+    fn a_negated_group_refuses_empty_valued_and_nested_forms() {
+        let mut valued = negated(vec![f("n", Op::Eq, &[1])]);
+        valued.values = vec![1];
+        for bad in [
+            negated(vec![]),
+            valued,
+            negated(vec![negated(vec![f("n", Op::Eq, &[1])])]),
+        ] {
+            assert!(matches!(
+                compile_select(&select(vec![bad])),
+                Err(QueryError::BadFilter(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn not_in_parses_and_an_empty_list_excludes_nothing() {
+        assert_eq!(Op::parse("not_in"), Some(Op::NotIn));
+        assert_eq!(Op::parse("not"), None);
+        let (sql, _) = compile_select(&select(vec![f("n", Op::NotIn, &[1, 2])])).unwrap();
+        assert!(sql.ends_with("WHERE \"n\" NOT IN ($1, $2)"));
+        let (sql, _) = compile_select(&select(vec![f("n", Op::NotIn, &[])])).unwrap();
+        assert!(sql.ends_with("WHERE TRUE"));
     }
 }

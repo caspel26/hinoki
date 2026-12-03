@@ -13,6 +13,8 @@ pub enum ErrorKind {
     ForeignKey,
     NotNull,
     Check,
+    /// A row lock another transaction holds could not be taken.
+    LockNotAvailable,
     Type,
     Other,
 }
@@ -66,6 +68,8 @@ impl DbError {
             (ErrorKind::NotNull, "not-null constraint violated")
         } else if *code == SqlState::CHECK_VIOLATION {
             (ErrorKind::Check, "check constraint violated")
+        } else if *code == SqlState::LOCK_NOT_AVAILABLE {
+            (ErrorKind::LockNotAvailable, "row lock not available")
         } else {
             (ErrorKind::Other, "database error")
         };

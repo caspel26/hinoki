@@ -526,6 +526,7 @@ impl CrudPlan {
                 ),
                 subfilters: Vec::new(),
                 returning: returning_columns(&self.columns, dialect),
+                offsets: Vec::new(),
             },
             dialect,
         )
@@ -555,6 +556,7 @@ impl CrudPlan {
                 limit: Some(page_size),
                 offset: Some(offset),
                 count: false,
+                lock: None,
             },
             dialect,
         )
@@ -582,6 +584,7 @@ impl CrudPlan {
                 limit: None,
                 offset: None,
                 count: true,
+                lock: None,
             },
             dialect,
         )
@@ -616,6 +619,7 @@ impl CrudPlan {
                 limit: Some(page_size),
                 offset: Some(offset),
                 count: false,
+                lock: None,
             },
             dialect,
         )
@@ -632,6 +636,7 @@ impl CrudPlan {
                 column: spec.column.clone(),
                 op: Op::Eq,
                 values: vec![value],
+                group: Vec::new(),
             });
         }
         scoped.extend(filters);
@@ -1164,6 +1169,7 @@ fn update_template(
             filters: scoped_filters(key, scope, owner, assignments.len()),
             subfilters: Vec::new(),
             returning: returning_columns(returning, dialect),
+            offsets: Vec::new(),
         },
         dialect,
     )
@@ -1202,6 +1208,7 @@ fn delete_template(plan: &CrudPlan, dialect: Dialect) -> PyResult<String> {
             filters,
             subfilters: Vec::new(),
             returning: Vec::new(),
+            offsets: Vec::new(),
         },
         dialect,
     )
@@ -1227,6 +1234,7 @@ fn select_write_sql(
             limit: None,
             offset: None,
             count: false,
+            lock: None,
         },
         dialect,
     )
@@ -1258,6 +1266,7 @@ fn select_sql(
             limit,
             offset,
             count,
+            lock: None,
         },
         dialect,
         &mut |value| usize::try_from(value).unwrap_or(0),
@@ -1289,6 +1298,7 @@ fn select_filtered_sql(
             limit: Some(ONE_ROW_LIMIT.unsigned_abs()),
             offset: None,
             count: false,
+            lock: None,
         },
         dialect,
         &mut |_| limit_param,
@@ -1315,6 +1325,7 @@ fn equality_filter(column: &str, value: usize) -> Filter<usize> {
         column: column.to_owned(),
         op: Op::Eq,
         values: vec![value],
+        group: Vec::new(),
     }
 }
 
@@ -1325,6 +1336,7 @@ fn soft_filters<V>(column: Option<&str>) -> Vec<Filter<V>> {
             column: column.to_owned(),
             op: Op::IsNull,
             values: Vec::new(),
+            group: Vec::new(),
         })
         .into_iter()
         .collect()

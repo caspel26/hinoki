@@ -181,6 +181,7 @@ impl Scope {
                 column: column.to_owned(),
                 op: Op::Eq,
                 values: vec![value],
+                group: Vec::new(),
             }],
             subfilters: Vec::new(),
         }
@@ -403,6 +404,7 @@ impl Ctx<'_> {
             column: t.owner_pk.clone(),
             op: Op::Eq,
             values: vec![self.owner_value()],
+            group: Vec::new(),
         }];
         filters.extend(self.owner_scope.filters.iter().cloned());
         let select = Select {
@@ -416,6 +418,7 @@ impl Ctx<'_> {
             limit: None,
             offset: None,
             count: false,
+            lock: None,
         };
         let (mut sql, params) =
             compile_select_with(&select, self.dialect).map_err(compile_error)?;
@@ -476,6 +479,7 @@ impl Ctx<'_> {
             column: t.target_pk.clone(),
             op: Op::In,
             values: chunk.iter().map(Canon::to_value).collect(),
+            group: Vec::new(),
         }];
         filters.extend(self.scope.filters.iter().cloned());
         let clause = b
@@ -633,6 +637,7 @@ impl Ctx<'_> {
             column: t.target_pk.clone(),
             op: Op::In,
             values: chunk.iter().map(Canon::to_value).collect(),
+            group: Vec::new(),
         }];
         filters.extend(self.scope.filters.iter().cloned());
         let clause = b
@@ -672,12 +677,14 @@ impl Ctx<'_> {
             column: t.owner_column.clone(),
             op: Op::Eq,
             values: vec![self.owner_value()],
+            group: Vec::new(),
         }];
         if let Some(keys) = keys {
             filters.push(Filter {
                 column: t.target_column.clone(),
                 op: Op::In,
                 values: keys.iter().map(Canon::to_value).collect(),
+                group: Vec::new(),
             });
         }
         let select = Select {
@@ -691,6 +698,7 @@ impl Ctx<'_> {
             limit: None,
             offset: None,
             count: false,
+            lock: None,
         };
         compile_select_with(&select, self.dialect).map_err(compile_error)
     }
@@ -780,11 +788,13 @@ impl Ctx<'_> {
                     column: t.owner_column.clone(),
                     op: Op::Eq,
                     values: vec![self.owner_value()],
+                    group: Vec::new(),
                 },
                 Filter {
                     column: t.target_column.clone(),
                     op: Op::In,
                     values: chunk.iter().map(Canon::to_value).collect(),
+                    group: Vec::new(),
                 },
             ],
             subfilters: if scoped && returning {
@@ -878,6 +888,7 @@ fn scope_subfilter(table: &LinkTable, scope: &Scope) -> Vec<SubFilter<Value>> {
             limit: None,
             offset: None,
             count: false,
+            lock: None,
         }),
     }]
 }
@@ -893,6 +904,7 @@ fn count_select(
         column: column.clone(),
         op: Op::IsNull,
         values: Vec::new(),
+        group: Vec::new(),
     });
     let scope = Scope {
         filters: live.collect(),
@@ -906,6 +918,7 @@ fn count_select(
             column: table.owner_column.clone(),
             op: Op::Eq,
             values: vec![owner],
+            group: Vec::new(),
         }],
         subfilters: scope_subfilter(table, &scope),
         keyset: None,
@@ -913,6 +926,7 @@ fn count_select(
         limit: None,
         offset: None,
         count: true,
+        lock: None,
     };
     compile_select_with(&select, dialect).map_err(compile_error)
 }
@@ -935,6 +949,7 @@ pub fn ids_select(
             column: table.owner_column.clone(),
             op: Op::In,
             values: owners.iter().map(Canon::to_value).collect(),
+            group: Vec::new(),
         }],
         subfilters: scope_subfilter(table, scope),
         keyset: None,
@@ -942,6 +957,7 @@ pub fn ids_select(
         limit: Some(owners.len() as u64 * table.max_items as u64 + 1),
         offset: None,
         count: false,
+        lock: None,
     };
     compile_select_with(&select, dialect).map_err(compile_error)
 }

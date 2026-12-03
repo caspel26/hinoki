@@ -503,6 +503,8 @@ fn error(error: &mysql_async::Error, fallback: ErrorKind) -> DbError {
             1451 | 1452 => (ErrorKind::ForeignKey, "foreign key constraint violated"),
             1048 => (ErrorKind::NotNull, "not-null constraint violated"),
             3819 => (ErrorKind::Check, "check constraint violated"),
+            // NOWAIT, and a lock wait that ran past the server's timeout
+            3572 | 1205 => (ErrorKind::LockNotAvailable, "row lock not available"),
             _ => (ErrorKind::Other, "database error"),
         };
         let mut result = DbError::new(kind, message);
@@ -518,8 +520,25 @@ mod require_ssl_tests {
 
     use tokio::sync::Semaphore;
 
-    use super::{require_ssl, MysqlLease};
+    use super::{error, require_ssl, MysqlLease};
     use crate::error::ErrorKind;
+
+    #[test]
+    fn a_row_lock_not_taken_has_its_own_kind() {
+        for (code, kind) in [
+            (3572, ErrorKind::LockNotAvailable),
+            (1205, ErrorKind::LockNotAvailable),
+            (1690, ErrorKind::Other),
+        ] {
+            let server = mysql_async::ServerError {
+                code,
+                message: String::new(),
+                state: "HY000".into(),
+            };
+            let mapped = error(&mysql_async::Error::Server(server), ErrorKind::Other);
+            assert_eq!(mapped.kind, kind, "{code}");
+        }
+    }
 
     #[test]
     fn tls_is_required_before_any_fragment() {

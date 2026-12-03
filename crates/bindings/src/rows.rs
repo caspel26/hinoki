@@ -207,12 +207,14 @@ impl PrefetchPlan {
                 column: col.clone(),
                 op: Op::IsNull,
                 values: Vec::new(),
+                group: Vec::new(),
             });
         }
         filters.push(Filter {
             column: self.filter_column.clone(),
             op: Op::In,
             values: owners.to_vec(),
+            group: Vec::new(),
         });
         let (joins, limit, linked) = match &self.bridge {
             Some(bridge) => {
@@ -243,6 +245,7 @@ impl PrefetchPlan {
             limit,
             offset: None,
             count: false,
+            lock: None,
         };
         let mut bind_int = Value::Int;
         if linked {
