@@ -94,11 +94,37 @@ class Statement(Model):
   database trigger if independent writers need database-authoritative times.
 * Both columns are ordinary fields, visible to type checkers and migrations.
 
+## UUIDv7
+
+`hinoki.utils.uuid7` (also `hinoki.orm.uuid7`) returns a time-ordered RFC 9562
+version 7 UUID and is the factory behind `uuid_pk(version=7)`. On Python 3.14
+and later it is the standard library `uuid.uuid7` itself, so both names declare
+the same default. Python 3.12 and 3.13 have no `uuid.uuid7`: there Hinoki
+generates the value in Rust. The column's migration state does not depend on
+the Python version, and [native CRUD](kiso.md#generated-crud) creates generate
+the value in Rust on every version.
+
+```python
+# notes/apps/billing/models.py
+from uuid import UUID
+
+from hinoki.orm import Model, pk
+from hinoki.utils import uuid7
+
+
+class Receipt(Model):
+    id: UUID = pk(default_factory=uuid7)  # on 3.14+, the same as uuid.uuid7
+```
+
+Do not rely on ids to order rows created within one millisecond by different
+processes. On 3.14 and later this also applies within one process: Python code
+and the native lane use separate generators.
+
 ## Other common needs
 
 | Need | Use |
 | --- | --- |
-| UUID identifiers | `uuid.uuid4()` |
+| UUID identifiers | `uuid.uuid4()`, or [`uuid7`](#uuidv7) for time-ordered keys |
 | secret tokens | `secrets`, or `hinoki.crypto.random_token()` for Hinoki authentication |
 | file system paths | `pathlib.Path` |
 | configuration | [settings](settings.md) |

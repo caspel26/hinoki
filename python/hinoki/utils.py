@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from datetime import UTC, date, datetime
 from typing import Protocol
 from uuid import UUID
@@ -15,9 +16,20 @@ class Clock(Protocol):
     def __call__(self) -> datetime: ...
 
 
-def uuid7() -> UUID:
-    """Return a time-ordered UUID version 7 (RFC 9562), generated in Rust."""
-    return UUID(bytes=core.make_uuid7())
+# From Python 3.14 ``uuid7`` is the standard library function itself, so a field
+# declared with either name has the same default factory.
+if sys.version_info >= (3, 14):
+    # The alias marks an explicit re-export for type checkers.
+    from uuid import uuid7 as uuid7  # noqa: PLC0414
+else:
+
+    def uuid7() -> UUID:
+        """Return a time-ordered UUID version 7 (RFC 9562).
+
+        On Python 3.14 and later this name is the standard library
+        ``uuid.uuid7``; on 3.12 and 3.13 the value is generated in Rust.
+        """
+        return UUID(bytes=core.make_uuid7())
 
 
 def utc_now() -> datetime:
