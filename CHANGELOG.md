@@ -4,6 +4,8 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **`def` `after_commit` handlers have threads of their own**: they queued behind the sync handler threads, so when those were all saving, emitting, or `atomic=True` requests held the connections the handlers needed, nothing ran until `events.handler_timeout` and the events were lost. They now run on separate threads with the same `sync_workers` and `sync_queue` limits, opened on first use; a worker can therefore run more threads than before.
+> `python/hinoki/events.py`, `python/hinoki/runtime/executor.py`, `docs/events.md`
 - **`RateLimit.acheck` overrides**: a `RateLimit` subclass that overrides `acheck(context)` is awaited on the event loop and keeps the refusal handling (`TooManyRequests(60)` gives `429`); only the stock `check`/`acheck` pair takes the native decision path, and a check-only custom policy still works.
 > `python/hinoki/runtime/pipeline.py`, `docs/endpoints.md`
 - **`settings.CacheSettings`**: a `cache: settings.CacheSettings` field installs `CacheModule` with the `memory` (default, per process), `database` or `redis` backend, each with its own group (`cache.memory`, `cache.redis`, `redis.url` is a `Secret` that also reads `*_FILE`); a field of an unselected backend, `redis` without a URL, `database` without a `database` group and a second `CacheModule` in `modules=` are startup errors.

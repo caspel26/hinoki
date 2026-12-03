@@ -56,7 +56,7 @@ Your own events can be a `Schema` (as above: frozen, keyword-only and validated 
 | `@handlers.after_commit(E)` | After the outermost transaction commits | No | `def` or `async def` |
 
 - An `in_transaction` handler must be quick and may only use the active transaction's connection. It is `async def` only because its timeout can be enforced on awaiting code only, and a synchronous call on another thread cannot join a transaction another task opened. Emitting such an event with no transaction active raises `EventError`.
-- An `after_commit` handler is queued on the transaction and dropped if the transaction (or its savepoint) rolls back. Outside a transaction it runs at once. Its failure is logged, counted and never propagated: the write has already committed. A plain `def` runs on the bounded sync executor.
+- An `after_commit` handler is queued on the transaction and dropped if the transaction (or its savepoint) rolls back. Outside a transaction it runs at once. Its failure is logged, counted and never propagated: the write has already committed. A plain `def` runs on [bounded threads of its own](#threads-of-def-handlers).
 - A handler that writes to the database from `after_commit` must open its own transaction.
 
 ## Typing and subjects
@@ -74,6 +74,25 @@ Handlers run in the order of the `events=` collections, then in registration ord
 | `events.max_depth` | `4` | How deep handlers may emit events from handlers; more raises `EventError`, which stops cycles. |
 
 An `in_transaction` failure or timeout propagates to the writer, which rolls back before any HTTP error is translated. An `after_commit` failure is isolated: the remaining handlers still run.
+
+## Threads of `def` handlers
+
+A plain `def` `after_commit` handler does not run on the sync handler threads. A sync handler waits while its `save()`, `with db.atomic():` or `run_sync(events.emit(...))` delivers the event, and a request of an `atomic=True` route holds a database connection while it waits for a thread, so a `def` handler queued behind them could never start. It runs on a second set of threads, opened on first use, with the same `execution.sync_workers` and `execution.sync_queue` limits; beyond both, the handler is not run and the failure is logged and counted. A `def` handler that itself writes or emits to another `def` handler uses a further set, so a worker can hold up to `sync_workers` additional threads for each level of nesting in use, bounded by `events.max_depth`.
+
+```python
+from hinoki.blocking import run_sync
+
+
+@handlers.after_commit(NoteSaved)
+def index(event: NoteSaved) -> None:
+    # Blocking work is safe here, also when a sync handler saved the note.
+    print("index", event.text)
+
+
+@http.post("/notes/{title}")
+def create(title: str) -> None:
+    run_sync(events.emit(NoteSaved(text=title)))
+```
 
 ## Declaring handlers in `hinoki.toml`
 

@@ -69,7 +69,7 @@ A name with the `a` prefix awaits the database (`aget`, `acreate`, `acount`); th
 
 ## Size the pool
 
-`execution.sync_workers` (default `8`) threads serve sync handlers and hooks; `execution.sync_queue` (default `64`) requests may wait for one. A full queue answers `503 overloaded` with `Retry-After`. See [settings](settings.md).
+`execution.sync_workers` (default `8`) threads serve sync handlers and hooks; `execution.sync_queue` (default `64`) requests may wait for one. A full queue answers `503 overloaded` with `Retry-After`. Plain `def` `after_commit` event handlers use [further threads of the same size](events.md#threads-of-def-handlers), opened on first use. See [settings](settings.md).
 
 ## Errors and edge cases
 
