@@ -113,11 +113,15 @@ def render(text: str, repo_url: str) -> str:
         f"{html.escape(r.name)}</a>"
         for r in releases
     )
+    # A filter is offered only for a section type some release has.
+    present = {
+        kind_of(m.group("title")) for r in releases for m in SECTION.finditer(r.body)
+    }
     kinds = "".join(
         f'<button type="button" class="cl__kind" data-kind="{kind}" '
         f'aria-pressed="false">{label}</button>'
         for kind, label in KINDS
-        if kind != "summary"
+        if kind != "summary" and kind in present
     )
     cards = "".join(
         render_card(r, latest=r is latest, repo_url=repo_url) for r in releases
