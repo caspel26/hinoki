@@ -57,12 +57,17 @@ class UserAdmin(ModelAdmin[AdminUser], model=AdminUser):
         return self.site.accounts  # type: ignore[no-any-return]
 
     def extras(self) -> tuple[Extra, ...]:
-        """A password, and one checkbox for each action on each other model."""
+        """A password, one checkbox for each action on each other model, and one for
+        opening each custom page."""
         choices = tuple(
             (f"{slug}:{action}", f"{entry.plural()}: {action}")
             for slug, entry in self.site.models.items()
             if entry.model not in ADMIN_TABLES
             for action in ACTIONS
+        ) + tuple(
+            (f"{slug}:view", f"{spec.title}: open")
+            for slug, spec in self.site.pages.items()
+            if spec.permission is None
         )
         return (
             Extra("password", "Password", "password", KEEP_NOTE),

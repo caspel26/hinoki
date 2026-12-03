@@ -1,5 +1,8 @@
 """The admin's own accounts: passwords, sessions, expiry and grants."""
 
+import base64
+import hashlib
+import hmac
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -9,8 +12,8 @@ import pytest
 
 from hinoki.admin import users
 from hinoki.admin.users import AdminAccounts, AdminSession, AdminUser, AdminUserError
-from hinoki.crypto import PasswordHasher
-from hinoki.db import Database
+from hinoki.crypto import HashingBusy, PasswordHasher
+from hinoki.db import Database, DatabaseError
 from hinoki.orm import migrator, use_database
 from hinoki.settings import AdminSettings
 from hinoki.utils import utc_now
@@ -328,3 +331,184 @@ async def test_custom_hasher_uses_the_sync_async_pair_names(
     assert await svc.verify("grace", "wrong") is None
     for removed in ("hash_sync", "verify_sync"):
         assert not hasattr(PasswordHasher, removed)
+
+
+# -- legacy PBKDF2 hashes: the worked example of docs/admin.md --------------------
+# keep in sync with docs/admin.md#legacy-password-hashes
+
+LEGACY = "pbkdf2_sha256$"
+MIN_ITERATIONS = 10_000
+# The highest count your old system ever wrote: it bounds the work a forged or
+# corrupted row can cause at each sign-in.
+MAX_ITERATIONS = 2_000_000
+
+
+def parse_pbkdf2(stored: str) -> tuple[int, bytes, bytes] | None:
+    """``(iterations, salt, digest)`` of ``pbkdf2_sha256$<iterations>$<salt>$<base64
+    sha256>``, or ``None`` for anything malformed or out of bounds."""
+    parts = stored.split("$")
+    if len(parts) != 4:
+        return None
+    _, iterations, salt, expected = parts
+    try:
+        wanted = base64.b64decode(expected, validate=True)
+    except ValueError:  # binascii.Error
+        return None
+    digits = iterations.isascii() and iterations.isdigit() and len(iterations) <= 9
+    rounds = int(iterations) if digits else 0
+    sound = MIN_ITERATIONS <= rounds <= MAX_ITERATIONS and bool(salt)
+    if not sound or len(wanted) != hashlib.sha256().digest_size:
+        return None
+    return rounds, salt.encode(), wanted
+
+
+def verify_pbkdf2(password: str, stored: str) -> bool:
+    """A wrong password, never an error, for a malformed or out-of-bounds hash."""
+    parsed = parse_pbkdf2(stored)
+    if parsed is None:
+        return False
+    rounds, salt, wanted = parsed
+    actual = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, rounds)
+    return hmac.compare_digest(actual, wanted)
+
+
+class LegacyPasswordHasher(PasswordHasher):
+    """Argon2id for every new hash; legacy PBKDF2 hashes still verify and are
+    replaced by Argon2id at the user's next sign-in."""
+
+    def verify(self, password: str, stored: str) -> bool:
+        if stored.startswith(LEGACY):
+            return verify_pbkdf2(password, stored)
+        return super().verify(password, stored)
+
+    def needs_rehash(self, stored: str) -> bool:
+        return stored.startswith(LEGACY) or super().needs_rehash(stored)
+
+
+def legacy(password: str, rounds: int = 10_000, salt: str = "pepper") -> str:
+    """A hash as the old system wrote it, built independently of the code under test."""
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), rounds)
+    return f"pbkdf2_sha256${rounds}${salt}${base64.b64encode(digest).decode()}"
+
+
+@pytest.fixture
+def legacy_accounts(clock: Clock) -> AdminAccounts:
+    hasher = LegacyPasswordHasher(memory_kib=8, time_cost=1, allow_weak=True)
+    return AdminAccounts(
+        AdminSettings(session_hours=2, idle_minutes=30), hasher=hasher, clock=clock
+    )
+
+
+async def old_user(password: str, stored: str | None = None) -> AdminUser:
+    return await AdminUser.acreate(
+        username="legacy",
+        password_hash=stored or legacy(password),
+        is_active=True,
+        created_at=utc_now(),
+    )
+
+
+async def test_legacy_pbkdf2_hash_verifies_and_is_upgraded_to_argon2id(
+    database: Database, legacy_accounts: AdminAccounts
+) -> None:
+    user = await old_user(PASSWORD)
+
+    assert await legacy_accounts.verify("legacy", PASSWORD) is not None
+
+    stored = (await AdminUser.aget(id=user.id)).password_hash
+    assert stored.startswith("$argon2id$")
+    assert await legacy_accounts.verify("legacy", PASSWORD) is not None  # now Argon2id
+    assert (await AdminUser.aget(id=user.id)).password_hash == stored
+
+
+async def test_wrong_password_leaves_the_legacy_hash_unchanged(
+    database: Database, legacy_accounts: AdminAccounts
+) -> None:
+    user = await old_user(PASSWORD)
+    before = user.password_hash
+
+    assert await legacy_accounts.verify("legacy", "wrong") is None
+
+    assert (await AdminUser.aget(id=user.id)).password_hash == before
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        legacy(PASSWORD, rounds=MAX_ITERATIONS + 1),
+        legacy(PASSWORD, rounds=1),
+        "pbkdf2_sha256$x$s$h",
+        "pbkdf2_sha256$10000$$" + base64.b64encode(b"x" * 32).decode(),
+        "pbkdf2_sha256$10000$s$not base64!",
+        "pbkdf2_sha256$10000$s$" + base64.b64encode(b"x" * 16).decode(),
+        "pbkdf2_sha256$10000$s$a$b",
+        "pbkdf2_sha256$\uff11\uff10\uff10\uff10\uff10$s$" + "A" * 44,
+    ],
+)
+def test_out_of_bounds_and_malformed_legacy_hashes_are_wrong_passwords(
+    stored: str,
+) -> None:
+    assert verify_pbkdf2(PASSWORD, stored) is False
+
+
+async def test_a_short_legacy_password_still_signs_in_and_is_upgraded(
+    database: Database, legacy_accounts: AdminAccounts
+) -> None:
+    short = "eight888"  # under the default min_password_length of 12
+    user = await old_user(short)
+
+    assert await legacy_accounts.verify("legacy", short) is not None
+
+    assert (await AdminUser.aget(id=user.id)).password_hash.startswith("$argon2id$")
+
+
+async def test_non_legacy_hashes_fall_through_to_argon2id(
+    database: Database, legacy_accounts: AdminAccounts
+) -> None:
+    user = await legacy_accounts.create_user("fresh", PASSWORD)
+
+    assert user.password_hash.startswith("$argon2id$")
+    assert await legacy_accounts.verify("fresh", PASSWORD) is not None
+    assert not legacy_accounts.hasher.needs_rehash(user.password_hash)
+
+
+async def test_a_password_reset_during_the_sign_in_is_not_overwritten_by_the_upgrade(
+    database: Database, legacy_accounts: AdminAccounts
+) -> None:
+    user = await old_user(PASSWORD)
+    hasher = legacy_accounts.hasher
+    new_hash = hasher.hash("a brand new password")
+
+    class Racing(LegacyPasswordHasher):
+        async def averify(self, password: str, stored: str) -> bool:
+            genuine = await super().averify(password, stored)
+            await AdminUser.aupdate(id=user.id, password_hash=new_hash)  # a reset
+            return genuine
+
+    legacy_accounts.hasher = Racing(memory_kib=8, time_cost=1, allow_weak=True)
+
+    assert await legacy_accounts.verify("legacy", PASSWORD) is None
+
+    assert (await AdminUser.aget(id=user.id)).password_hash == new_hash
+
+
+@pytest.mark.parametrize("failure", [HashingBusy(), DatabaseError("down")])
+async def test_a_failed_upgrade_does_not_fail_a_verified_sign_in(
+    database: Database,
+    legacy_accounts: AdminAccounts,
+    failure: Exception,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    user = await old_user(PASSWORD)
+    before = user.password_hash
+
+    async def broken(password: str) -> str:
+        raise failure
+
+    legacy_accounts.hasher.ahash = broken  # type: ignore[method-assign]
+
+    assert await legacy_accounts.verify("legacy", PASSWORD) is not None
+
+    assert (await AdminUser.aget(id=user.id)).password_hash == before
+    assert PASSWORD not in caplog.text
+    assert await legacy_accounts.verify("legacy", PASSWORD) is not None  # no backoff

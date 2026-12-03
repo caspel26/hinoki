@@ -13,6 +13,7 @@ from hinoki.admin.csrf import cookie_header
 from hinoki.admin.modeladmin import ModelAdmin, OutOfScope
 from hinoki.admin.parts import Refusal
 from hinoki.admin.templates import Raw, escape
+from hinoki.admin.users.auth import EVERYTHING
 from hinoki.auth import Caller
 from hinoki.db import (
     CheckViolation,
@@ -30,6 +31,7 @@ from hinoki.runtime.binding import to_int
 if typing.TYPE_CHECKING:
     from hinoki.admin.core import Admin
     from hinoki.admin.modeladmin import ModelAdmin
+    from hinoki.admin.pages import PageSpec
 
 CSP = "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"
 SECURITY_HEADERS = (
@@ -151,7 +153,35 @@ class Site:
                 )
             )
         home = self.parts.nav_item(self.url(), "Overview", "house", None, active == "")
-        return Raw("\n".join([home, *items]))
+        return Raw("\n".join([home, *items, *self.page_items(active)]))
+
+    def may_open(self, spec: PageSpec) -> bool:
+        """Whether the caller may open a custom page: the grant ``<slug>:view`` (or
+        the page's own ``permission``) with the admin's own users; with
+        ``Admin(access=...)`` anyone admitted, unless the page names a permission."""
+        needed = spec.permission
+        if needed is None:
+            if self.admin.users is None:
+                return True
+            needed = f"{spec.slug}:view"
+        held = self.principal.permissions
+        return EVERYTHING in held or needed in held
+
+    def page_items(self, active: str) -> list[str]:
+        """The pages the caller may open: those without a group first, then each
+        group under its heading, in the order of the group's first page."""
+        groups: dict[str, list[str]] = {"": []}
+        for slug, spec in self.admin.pages.items():
+            if self.may_open(spec):
+                item = self.parts.nav_item(
+                    self.url(slug), spec.title, spec.icon, None, slug == active
+                )
+                groups.setdefault(spec.nav_group or "", []).append(item)
+        items = groups.pop("")
+        for group, entries in groups.items():
+            items.append(f'<p class="hn-nav-group">{escape(group)}</p>')
+            items.extend(entries)
+        return items
 
     def extra_links(self) -> Raw:
         return Raw(
@@ -290,10 +320,23 @@ class Site:
         return self.admin.csrf.valid(self.request, self.principal.id)
 
     def done_notice(self) -> Raw:
-        text = NOTICES.get(self.state.done)
-        if text is None:
-            text = self.action_done_notice()
+        text = (
+            NOTICES.get(self.state.done)
+            or self.action_done_notice()
+            or self.page_done_notice()
+        )
         return self.parts.notice("ok", text) if text else Raw("")
+
+    def page_done_notice(self) -> str:
+        """The text of ``?done=page:<slug>:<code>``, only when the page exists, the
+        caller may open it and it declares the code."""
+        parts = self.state.done.split(":")
+        if len(parts) != ACTION_NOTICE_PARTS or parts[0] != "page":
+            return ""
+        spec = self.admin.pages.get(parts[1])
+        if spec is None or not self.may_open(spec):
+            return ""
+        return spec.notices.get(parts[2], "")
 
     def action_done_notice(self) -> str:
         """The confirmed bulk action message, after checking model visibility."""
@@ -328,24 +371,43 @@ class Site:
 # -- list pages --------------------------------------------------------------
 
 
+REFUSALS = (
+    UniqueViolation,
+    ForeignKeyViolation,
+    ProtectedError,
+    CascadeTooLarge,
+    Refusal,
+    OutOfScope,
+    ModelValidationError,
+    NotNullViolation,
+    CheckViolation,
+    DatabaseError,
+)
+
+
+def refusal_message(error: BaseException) -> str:
+    """The message a form shows for a refused write (one of ``REFUSALS``)."""
+    if isinstance(error, UniqueViolation):
+        return "That value is already in use."
+    if isinstance(error, ForeignKeyViolation | ProtectedError | CascadeTooLarge):
+        return "That refers to, or is used by, another row."
+    if isinstance(error, Refusal):
+        return str(error)
+    if isinstance(error, OutOfScope):
+        return "That change would move the row out of the rows you may manage."
+    if isinstance(error, ModelValidationError):
+        return "; ".join(f"{item.path}: {item.message}" for item in error.details)
+    return "The database rejected these values."
+
+
 async def guarded(operation: Awaitable[Any]) -> str:
     """Run a write in its own savepoint so a refused statement rolls back alone;
     returns a message for the form, or ``""`` on success."""
     try:
         async with current_database().atomic():
             await operation
-    except UniqueViolation:
-        return "That value is already in use."
-    except (ForeignKeyViolation, ProtectedError, CascadeTooLarge):
-        return "That refers to, or is used by, another row."
-    except Refusal as error:
-        return str(error)
-    except OutOfScope:
-        return "That change would move the row out of the rows you may manage."
-    except ModelValidationError as error:
-        return "; ".join(f"{item.path}: {item.message}" for item in error.details)
-    except (NotNullViolation, CheckViolation, DatabaseError):
-        return "The database rejected these values."
+    except REFUSALS as error:
+        return refusal_message(error)
     return ""
 
 

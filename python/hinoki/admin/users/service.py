@@ -9,6 +9,7 @@ runs at import.
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import secrets
 from collections.abc import Callable
@@ -18,11 +19,14 @@ from uuid import UUID
 from hinoki.admin.parts import Refusal
 from hinoki.admin.users.limits import LoginWindow, UserBackoff
 from hinoki.admin.users.models import AdminGrant, AdminSession, AdminUser
-from hinoki.crypto import PasswordHasher
+from hinoki.crypto import HashingBusy, PasswordHasher
+from hinoki.db import DatabaseError
 from hinoki.orm.context import current_database
 from hinoki.ratelimit import RateLimitPolicy
 from hinoki.settings import AdminSettings
 from hinoki.utils import utc_now
+
+log = logging.getLogger("hinoki.admin")
 
 USERNAME = re.compile(r"[a-z0-9][a-z0-9_.@+-]{0,149}")
 ACTIONS = ("view", "add", "change", "delete")
@@ -145,15 +149,36 @@ class AdminAccounts:
         if user is None or not genuine or not user.is_active:
             self.backoff.failed(name)
             return None
-        await self._maybe_rehash(user, password)
+        if not await self._maybe_rehash(user, password):
+            self.backoff.failed(name)  # the password changed during this sign-in
+            return None
         self.backoff.succeeded(name)
         return user
 
-    async def _maybe_rehash(self, user: AdminUser, password: str) -> None:
+    async def _maybe_rehash(self, user: AdminUser, password: str) -> bool:
+        """Upgrade the stored hash of a user whose password was just verified.
+        ``False`` means the stored hash is no longer the one verified (the
+        password was reset meanwhile), so the sign-in must not go on. A busy hasher
+        or a failed write only postpones the upgrade to the next sign-in."""
         needs_rehash = getattr(self.hasher, "needs_rehash", None)
-        if callable(needs_rehash) and needs_rehash(user.password_hash):
-            user.password_hash = await self.hash_password(password)
-            await user.asave()
+        verified = user.password_hash
+        if not callable(needs_rehash) or not needs_rehash(verified):
+            return True
+        try:
+            # The length rule (which applies when a password is set) must not turn
+            # an upgrade into a failed sign-in.
+            upgraded = await self.hasher.ahash(password)
+            changed = await AdminUser.aupdate_where(
+                {"id": user.id, "password_hash": verified},
+                {"password_hash": upgraded},
+                returning=False,
+            )
+        except (HashingBusy, DatabaseError):
+            log.warning("admin: password hash upgrade postponed", exc_info=True)
+            return True
+        if changed:
+            user.password_hash = upgraded
+        return bool(changed)
 
     # -- sessions --------------------------------------------------------------
 

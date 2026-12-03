@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import types
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, tzinfo
 from typing import Any, overload
 
@@ -13,6 +13,7 @@ from hinoki.admin.components import Components, logo_fragment
 from hinoki.admin.csrf import COOKIE as CSRF_COOKIE
 from hinoki.admin.csrf import Csrf
 from hinoki.admin.modeladmin import ModelAdmin
+from hinoki.admin.pages import PageSpec, build_spec, check_permission, page_view
 from hinoki.admin.parts import Event, Link
 from hinoki.admin.site import SECURITY_HEADERS
 from hinoki.admin.templates import Templates
@@ -44,6 +45,7 @@ from hinoki.orm.naming import table_names_conflict
 from hinoki.parsers import FormParser
 from hinoki.renderers import HTMLRenderer
 from hinoki.routing import Options, RouteDeclaration
+from hinoki.schema import Schema
 from hinoki.settings import AdminSettings
 
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]*")
@@ -142,6 +144,7 @@ class Admin:
         self._templates_directory = templates
         self._theme_given = theme is not None
         self.models: dict[str, ModelAdmin[Any]] = {}
+        self.pages: dict[str, PageSpec] = {}
         self.manage_users = manage_users
         self.use_theme(theme or "studio")
 
@@ -255,6 +258,58 @@ class Admin:
             self.attach(target, admin, slug)
         return target
 
+    def page[F: Callable[..., Awaitable[Any]]](  # noqa: PLR0913 - keyword-only options
+        self,
+        path: str,
+        *,
+        title: str,
+        nav_group: str | None = None,
+        icon: str = "file-text",
+        permission: str | None = None,
+        form: type[Schema] | None = None,
+        notices: Mapping[str, str] | None = None,
+        atomic: bool = True,
+    ) -> Callable[[F], F]:
+        """Add a page inside the admin and return the handler, so it decorates:
+
+            @site.page("/user-lookup", title="User lookup", nav_group="Support")
+            async def user_lookup(page: PageRequest[None]) -> Page:
+                return Page(Text("Find a customer."))
+
+        It is served at ``<admin>/user-lookup`` behind the admin's sign-in, the
+        page's grant (or ``permission=``) and the admin's security headers; a form
+        (``form=`` a ``Schema``) is POSTed with the admin's CSRF check. The handler
+        returns content blocks or a ``Redirect``, never HTML."""
+
+        def decorate(handler: F) -> F:
+            slug = path[1:] if path.startswith("/") else ""
+            if not SLUG.fullmatch(slug) or slug in RESERVED:
+                raise RegistrationError(
+                    "admin: page path must be one segment like '/user-lookup' "
+                    f"that no model can use, got {path!r}"
+                )
+            if self._served is not None:
+                raise RegistrationError(
+                    f"admin: page {slug} was added after the admin was included; "
+                    "declare pages before including the admin"
+                )
+            if slug in self.pages or slug in self.models:
+                raise RegistrationError(f"admin: invalid or duplicate slug {slug!r}")
+            self.pages[slug] = build_spec(
+                slug,
+                handler,
+                title=title,
+                nav_group=nav_group,
+                icon=icon,
+                permission=permission,
+                form=form,
+                notices=notices,
+                atomic=atomic,
+            )
+            return handler
+
+        return decorate
+
     def refuse_own_tables(self, model: type[Model], admin: object) -> None:
         """The admin's own account tables are managed by the Users section only: a
         plain model admin would show the password hash and let a grant holder edit
@@ -318,7 +373,12 @@ class Admin:
                     f"{existing.model.__table__!r} and {model.__table__!r}"
                 )
         name = slug or model.__table__.replace("_", "-").lower()
-        if not SLUG.fullmatch(name) or name in RESERVED or name in self.models:
+        if (
+            not SLUG.fullmatch(name)
+            or name in RESERVED
+            or name in self.models
+            or name in self.pages
+        ):
             raise RegistrationError(f"admin: invalid or duplicate slug {name!r}")
         declared = getattr(admin, "model", None)
         if declared is not None and declared is not model:
@@ -349,6 +409,7 @@ class Admin:
         """The ``API`` class to ``include`` in the application."""
         self.add_user_admin()
         self.check_dashboard()
+        self.check_pages()
         self._served = self.prefix  # links must match the routes built below
         namespace: dict[str, Any] = {
             "admin": self,
@@ -360,6 +421,7 @@ class Admin:
                 continue
             declare = RouteDeclaration(method, path, self.route_options(name, write))
             namespace[name] = declare(clone(VIEWS[name], name))
+        self.declare_pages(namespace)
         namespace["bind_mount"] = staticmethod(self.bind_mount)
         return types.new_class(
             "AdminSite", (API,), {"path": self.prefix}, lambda ns: ns.update(namespace)
@@ -380,6 +442,30 @@ class Admin:
                 raise RegistrationError(
                     f"admin: dashboard names unknown model {slug!r}"
                 )
+
+    def check_pages(self) -> None:
+        if self.users is not None:
+            for spec in self.pages.values():
+                check_permission(spec, self.models, self.pages)
+
+    def declare_pages(self, namespace: dict[str, Any]) -> None:
+        """One GET route per page, and a POST twin for a page with a form."""
+        for slug, spec in self.pages.items():
+            name = "page__" + slug.replace("-", "_")
+            reading = Options(access=self.access, renderers=[HTMLRenderer()])
+            namespace[name] = RouteDeclaration("GET", f"/{slug}", reading)(
+                clone(page_view(slug, submit=False), name)
+            )
+            if spec.form is not None:
+                writing = Options(
+                    access=self.access,
+                    atomic=False,
+                    parsers=[FormParser()],
+                    renderers=[HTMLRenderer()],
+                )
+                namespace[name + "_submit"] = RouteDeclaration(
+                    "POST", f"/{slug}", writing
+                )(clone(page_view(slug, submit=True), name + "_submit"))
 
     def route_options(self, name: str, write: bool) -> Options:
         """The options of one admin view: public views name no access policy, and
