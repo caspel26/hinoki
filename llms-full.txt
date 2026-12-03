@@ -6104,6 +6104,7 @@ Use `@http.get`, `@http.post`, `@http.put`, `@http.patch`, `@http.delete` or `@h
 | `errors` | `APIError` classes the action may raise ([errors](https://hinoki.caspel.dev/dev/errors.md)) |
 | `rate_limit` | A rate-limit policy ([below](https://hinoki.caspel.dev/dev/endpoints.md#rate-limit-an-action)) |
 | `cors` | `http.Cors(...)`: this action's own CORS policy, replacing the application's ([CORS](https://hinoki.caspel.dev/dev/web-security.md#cors-per-route)) |
+| `check_host` | `GET` only: `False` answers a `Host` outside `allowed_hosts` on this literal path, for probes ([`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host)) |
 | `include_in_schema`, `tags`, `deprecated`, `operation_id` | What the [OpenAPI document](https://hinoki.caspel.dev/dev/openapi.md#per-action-controls) says about the action; `include_in_schema=False` leaves it out without changing how it is served or protected, and `deprecated` (`True` or a `date`) also adds a `Deprecation` header and a warning log ([deprecate an action](https://hinoki.caspel.dev/dev/openapi.md#deprecate-an-action)) |
 | `validate_response` | `False` skips the [response check](https://hinoki.caspel.dev/dev/endpoints.md#the-response-is-checked-against-the-annotation) |
 
@@ -7112,15 +7113,53 @@ app = Hinoki(error_formatter=format_error)
 
 * Return `None` to keep Hinoki's default JSON response for that event. If the formatter raises or returns an invalid response, Hinoki logs a generic warning and sends the default response. Returned responses are validated again, including their status, body and headers. A formatted `405` retains the router's `Allow` header unless the formatter supplies one.
 * `ErrorEvent` carries `method`, `path`, `route`, `query` and `allowed_methods`:
-  * `method`: HTTP method (e.g. `"GET"`), or `""` for startup/transport-level early answers without a request context.
+  * `method`: HTTP method (e.g. `"GET"`), or `""` when the answer was made without a request: the [early answers Kiso renders at startup](https://hinoki.caspel.dev/dev/errors.md#early-answers), and `503 not_ready` on ASGI and WSGI. `path` and `query` are then `""` too.
   * `path`: raw requested path (e.g. `"/items/42"`).
   * `route`: registered route template (e.g. `"/items/{item_id}"`), or `None` before routing or when no route matched (unmatched `404` and `405`).
   * `query`: raw query string without a leading `?`. Because query strings may carry user-supplied values, Hinoki never emits `query` automatically in default error responses or logs.
   * `allowed_methods`: tuple of allowed HTTP methods on `405` responses (from the router's `Allow` header), or `()` otherwise.
 * `ErrorEvent.problems` carries the structured validation problems of a `422` (see below) and `()` for every other answer. A `413 payload_too_large` and a `415` also go through the formatter on ASGI and Kiso.
-* On Kiso, when `error_formatter` is set, unmatched `404` and `405` answers are routed through the formatter just like Granian/ASGI so `method`, `path`, `route=None`, `query`, `allowed_methods` and `headers` match across both servers. Other early framework answers (`400`, `401`/`403` for `ClaimsJWTAuth`, `414`, `431`, `503`) are pre-rendered at startup through `error_formatter` with a placeholder `request_id`. Transport-level framing errors before an application context exists (malformed HTTP/1.1 request lines or headers) still close with a bare `400`.
+* The formatter shapes the framework's answers on Kiso, ASGI and WSGI, including those given before an action runs. Kiso gives some of them without entering Python: see [early answers](https://hinoki.caspel.dev/dev/errors.md#early-answers).
 * A formatter registered or configured during `on_startup` is rendered after startup and is active before the worker starts serving. A matched request that fails inside the pipeline carries its method, decoded path, route template and raw query to the formatter, including for a request execution timeout (`504`).
 * Generated `crud(...)` write/validation errors fall back to the Python lane when `error_formatter` is set so every `400`/`403`/`422` uses your formatter; `2xx` native handlers stay on Kiso's native lane. Non-default [JSON wire settings](https://hinoki.caspel.dev/dev/codecs.md#match-another-stacks-json-bytes) write the default error body in their form and keep generated CRUD on the Python lane for the same reason.
+
+### Early answers and middleware {#early-answers}
+
+On ASGI and WSGI the formatter runs for each request and receives its `method`, `path` and `query` (`503 not_ready` is the exception: all three are `""`). On Kiso:
+
+| Answers | The event on Kiso |
+| --- | --- |
+| unmatched `404` and `405`, the [startup probe](https://hinoki.caspel.dev/dev/serving.md#optional-startup-probe)'s `405`, and everything after an action is chosen (`413`, `415`, `422`, a malformed query string, `504`, ...) except the refusals below | built for the request, as on ASGI |
+| `400 bad_host`, `disallowed_host` and `bad_upgrade`; `403 cors_origin_denied`; `414`; `431`; `426 upgrade_required`; `503 overloaded` and `503 not_ready`; the startup probe's `406` and `400 invalid_query`; the `401` and `403` of `ClaimsJWTAuth` routes that Kiso authenticates itself | rendered **once**, after startup: `method`, `path` and `query` are `""` and `route` is `None` |
+
+For the second row, keep the formatter a function of the event: a timestamp or a counter in it is frozen at startup. `request_id` is a placeholder that Kiso replaces with each request's ID in the headers and in the body, so do not transform it (no truncation or case change). In the body Kiso escapes the ID for your `Content-Type`: as a JSON string for `application/json` and `+json` types, as HTML entities (`& < > \" '`) for any other; generated IDs are hexadecimal and read the same either way. A [trusted inbound ID](https://hinoki.caspel.dev/dev/web-security.md#reverse-proxies-and-request-ids) is client text: where your formatter runs per request it receives the ID as sent and must escape it itself (`html.escape` for HTML), and neither escaping makes it safe inside a script or style block; a body may repeat it up to 64 times, and a worker whose formatter repeats it more often does not start.
+
+None of the early answers, and no unmatched `404` or `405`, reaches a [middleware](https://hinoki.caspel.dev/dev/middleware.md#order-and-what-stays-outside) on any server. A malformed query string on a matched route does: its `400 invalid_query` is raised inside the action's middleware.
+
+Some answers are outside the formatter: a bare `400` for malformed HTTP/1.1 framing, and the [`WSGIAdapter`](https://hinoki.caspel.dev/dev/serving.md#wsgi)'s own `503` (the application could not start) and `400 bad_content_length`, which are fixed JSON bodies.
+
+```python
+import json
+
+from hinoki import Hinoki
+from hinoki.errors import ErrorEvent
+from hinoki.http import Response
+from hinoki.settings import AppSettings
+
+
+def format_error(event: ErrorEvent) -> Response:
+    # No clock or counter: Kiso may render this once and reuse it.
+    body = {"code": event.code, "path": event.path, "id": event.request_id}
+    return Response(event.status, json.dumps(body), content_type="application/json")
+
+
+app = Hinoki(
+    settings=AppSettings(allowed_hosts=("app.example.com",)),
+    error_formatter=format_error,
+)
+```
+
+A request for another host answers `{"code": "disallowed_host", "path": "", "id": "..."}` on Kiso and the same with the requested path on ASGI and WSGI.
 
 ### Structured validation problems
 
@@ -10341,7 +10380,7 @@ Declared errors, validation errors and the other framework answers are unchanged
 
 ### `allowed_hosts` {#allowed_hosts}
 
-The `Host` header of every request must match one entry:
+The `Host` header of every request must match one entry (the one exception is an action declared [`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host)):
 
 | Entry | Matches |
 | --- | --- |
@@ -10352,9 +10391,59 @@ The `Host` header of every request must match one entry:
 
 Matching ignores case, the port and a trailing dot. The header must be exactly one host with an optional port; a request for another host, with two `Host` headers or without a usable one, receives `400 disallowed_host` before routing, authentication and body reading; documentation routes are covered too. Entries are names: a scheme, port, path, non-ASCII text (write an international name in its ASCII IDNA form, `xn--...`) or a partial wildcard such as `*.example.com` fails at load, and `*` cannot be mixed with other entries. A dot entry is as wide as it reads: `.com` allows every `.com` host.
 
-Set the list in a deployment that is reachable under more names than it should answer to. While `allowed_hosts` is `*` (the default, and the case for an app built without settings) and `debug` is off, each worker logs a warning at startup (logger `hinoki.runtime`, shown with the default logging settings): every `Host` header is accepted, so links, redirects and cache keys built from it, such as a password-reset link, can name a host the client chose (Host header injection). Name the hosts the deployment serves to silence it, for example `allowed_hosts=("app.example.com",)`, or `(".example.com",)` for a domain and its subdomains (`NOTES_ALLOWED_HOSTS=app.example.com`). It is only a warning for a plain API, so the default keeps working in development. An app that includes the [admin](https://hinoki.caspel.dev/dev/admin.md) or registers a [WebSocket route](https://hinoki.caspel.dev/dev/websockets.md) is refused at startup instead (the lifespan fails with a message naming `allowed_hosts`, and `hinoki serve` logs the error and exits with status 1; the server may already have logged that it is listening, but it answers no request): the admin's CSRF check and the WebSocket same-origin check compare the `Origin` header with the `Host` header, so with `*` a DNS-rebinding page (`Host: evil.example`, `Origin: https://evil.example`) would pass both. Name the served hosts. `debug` lifts the refusal for local development only, and then the app accepts loopback hosts only: with `debug` on and `allowed_hosts` at `*`, an app that serves an admin or a WebSocket route accepts only the Host names `localhost`, `*.localhost`, any `127.0.0.0/8` address and `[::1]` (with or without a port, in any case, with or without a trailing dot) for the whole app, and any other `Host` receives `400`, so a DNS-rebinding page cannot reach a development server; set `allowed_hosts` to serve other names (an explicit list is always used as given). An app without an admin or a WebSocket route still accepts any `Host` under `debug`. Each worker logs a startup warning while the loopback-only rule applies. With `debug` on the any-host warning is not logged, and the in-process test clients (`ASGIClient`, `SyncClient`) and the MCP `run_scenario` tool, which receive no network `Host` header, do not log it either.
+Set the list in a deployment that is reachable under more names than it should answer to. While `allowed_hosts` is `*` (the default, and the case for an app built without settings) and `debug` is off, each worker logs a warning at startup (logger `hinoki.runtime`, shown with the default logging settings): every `Host` header is accepted, so links, redirects and cache keys built from it, such as a password-reset link, can name a host the client chose (Host header injection). Name the hosts the deployment serves to silence it, for example `allowed_hosts=("app.example.com",)`, or `(".example.com",)` for a domain and its subdomains (`NOTES_ALLOWED_HOSTS=app.example.com`). It is only a warning for a plain API, so the default keeps working in development. An app that includes the [admin](https://hinoki.caspel.dev/dev/admin.md) or registers a [WebSocket route](https://hinoki.caspel.dev/dev/websockets.md) is refused at startup instead (the lifespan fails with a message naming `allowed_hosts`, and `hinoki serve` logs the error and exits with status 1; the server may already have logged that it is listening, but it answers no request): the admin's CSRF check and the WebSocket same-origin check compare the `Origin` header with the `Host` header, so with `*` a DNS-rebinding page (`Host: evil.example`, `Origin: https://evil.example`) would pass both. Name the served hosts. `debug` lifts the refusal for local development only, and then the app accepts loopback hosts only: with `debug` on and `allowed_hosts` at `*`, an app that serves an admin or a WebSocket route accepts only the Host names `localhost`, `*.localhost`, any `127.0.0.0/8` address and `[::1]` (with or without a port, in any case, with or without a trailing dot) for the whole app (apart from [`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host) actions), and any other `Host` receives `400`, so a DNS-rebinding page cannot reach a development server; set `allowed_hosts` to serve other names (an explicit list is always used as given). An app without an admin or a WebSocket route still accepts any `Host` under `debug`. Each worker logs a startup warning while the loopback-only rule applies. With `debug` on the any-host warning is not logged, and the in-process test clients (`ASGIClient`, `SyncClient`) and the MCP `run_scenario` tool, which receive no network `Host` header, do not log it either.
 
 The in-process test clients send no `Host` header, so a test of an application with a restrictive list passes one: `await client.get("/x", headers={"host": "api.example.com"})`.
+
+#### Probes and health checks: `check_host=False` {#check_host}
+
+A load balancer or orchestrator often probes with a `Host` you cannot list, such as the instance's IP address and port. A `GET` action with a literal path can answer such a probe whatever the host, while every other action keeps the list:
+
+```python
+# probes/main.py
+from hinoki import Hinoki, Public, RouteGroup, http
+from hinoki.settings import AppSettings
+
+
+@http.get("/health", access=Public("probed by the load balancer"), check_host=False)
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+internal = RouteGroup("/internal")
+
+
+@internal.get("/live", check_host=False)  # /internal/live
+async def live() -> dict[str, bool]:
+    return {"live": True}
+
+
+@http.get("/items")
+async def items() -> list[str]:
+    return []
+
+
+def create_app() -> Hinoki:
+    return Hinoki(
+        settings=AppSettings(allowed_hosts=("app.example.com",)),
+        include=[health, internal, items],
+    )
+```
+
+| Request, with a `Host` outside the list | Answer |
+| --- | --- |
+| `GET` or `HEAD /health` from `10.1.2.3:8000` | served by the action |
+| `GET /items`, `GET /health/` | `400 disallowed_host` |
+| `POST /health`, `OPTIONS /health` (a CORS preflight too) | `400 disallowed_host`; with a listed host they stay `405` and the preflight answer |
+| a WebSocket upgrade on `/health` | `400 disallowed_host` on Kiso; an ASGI WebSocket handshake with such a host is always refused |
+
+- **Exact path.** Only the action's final path (after prefixes and `Mount`) is exempt, compared with the path the router reads: Kiso and an ASGI server that gives `raw_path` compare it undecoded, so `/heal%74h` is refused. A WSGI server decodes `PATH_INFO` before Hinoki sees it, so there `/heal%74h` is `/health`.
+- **One host.** Two `Host` headers, or a value with a comma, are refused like on any other action. Kiso also answers `400 bad_host` to an HTTP/1.1 request without exactly one `Host`. On ASGI and WSGI an HTTP/1.1 request that arrives with no `Host` at all is refused too, but a server may pass a missing header on as an empty one (Granian does), which the exempt action answers like any other unlisted host.
+- **No HTTPS redirect.** With [`security.redirect_https`](https://hinoki.caspel.dev/dev/web-security.md#browser-security-headers-and-https), a plain HTTP request with an unlisted host is answered over HTTP, because the `Location` would carry that host. A listed host is redirected as on every other action. Credentials sent to an exempt action under an unlisted host are therefore accepted over plain HTTP.
+- **Everything else applies.** `access`, rate limits, middleware, CORS and security headers, the request ID and [`error_formatter`](https://hinoki.caspel.dev/dev/errors.md#customize-the-error-response-shape) work as on any action. A trusted [forwarded host](https://hinoki.caspel.dev/dev/web-security.md#forwarded-host) is judged like `Host`.
+- **`Request.host` is unchecked.** On such an action it is whatever the client sent: do not build links, redirects or cache keys from it. Return nothing you would not give to a page that reaches the server through DNS rebinding.
+
+`Hinoki.include` refuses the option (so `hinoki check`, `hinoki routes` and importing the application report it) on a path with a `{parameter}`, a `%` or non-ASCII text; on an action that reads the session, through a `Session` parameter or its `access`; and on a path that a [WebSocket route](https://hinoki.caspel.dev/dev/websockets.md) also matches, such as `/{room}` next to `/health`. Only `http.get`, `RouteGroup.get` and `@http.get` on an `API` method take it: generated CRUD, the admin, the documentation pages and the [startup probe](https://hinoki.caspel.dev/dev/serving.md#optional-startup-probe) always check the host. [`hinoki check`](https://hinoki.caspel.dev/dev/inspect.md#check) and [`hinoki routes`](https://hinoki.caspel.dev/dev/inspect.md#routes) list the exempt actions.
 
 ### `cors` {#cors}
 
@@ -10413,7 +10502,7 @@ frame_options = "deny"
 referrer_policy = "strict-origin"
 ```
 
-For configuration loaded from the environment, set `NOTES_ALLOWED_HOSTS=api.example.com` and `NOTES_SECURITY__REDIRECT_HTTPS=true`. A wildcard host policy cannot be combined with the redirect: Hinoki requires an explicit host allowlist before constructing an absolute `Location`, which avoids redirecting an attacker supplied `Host` value. The redirect is `308`, preserves the method and raw path/query, and runs before route lookup, authentication and body reading. A configured CORS preflight is answered before redirecting so browser preflight requests remain usable.
+For configuration loaded from the environment, set `NOTES_ALLOWED_HOSTS=api.example.com` and `NOTES_SECURITY__REDIRECT_HTTPS=true`. A wildcard host policy cannot be combined with the redirect: Hinoki requires an explicit host allowlist before constructing an absolute `Location`, which avoids redirecting an attacker supplied `Host` value (a [`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host) action reached with an unlisted host is not redirected). The redirect is `308`, preserves the method and raw path/query, and runs before route lookup, authentication and body reading. A configured CORS preflight is answered before redirecting so browser preflight requests remain usable.
 
 HSTS defaults off. Hinoki emits it only when the request's effective scheme is HTTPS. Behind TLS termination, configure the exact proxy addresses in `server.trusted_proxies`; an untrusted `X-Forwarded-Proto` does not enable HSTS or suppress the redirect. `hsts_preload` also requires `hsts_include_subdomains` and a `max-age` of at least one year. Use HSTS only after confirming that HTTPS is available for every covered host: browsers retain the policy after the response.
 
@@ -10462,7 +10551,8 @@ Set `logging.include_request_id=true` to add the resolved ID to Hinoki's own log
 - An invalid `allowed_hosts` entry, a `*` mixed with names, or a CORS origin with a path fails when settings load, before any worker starts.
 - A served app with the admin or a WebSocket route, `allowed_hosts` at `*` and `debug` off does not start; with `debug` on it answers `400` to every `Host` that is not loopback (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`). The in-process test clients are exempt.
 - `redirect_https=True` with `allowed_hosts` left at `*` is refused at load: the redirect needs a host it can trust.
-- A request for an unlisted host receives `400 disallowed_host`; a preflight from an unlisted origin receives `403 cors_origin_denied`.
+- A request for an unlisted host receives `400 disallowed_host`, except a `GET` or `HEAD` of a [`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host) action; a preflight from an unlisted origin receives `403 cors_origin_denied`.
+- `check_host=False` on a parameterised path, a session-reading action or a path a WebSocket route matches raises `RegistrationError`.
 - Tests with a restrictive host list pass the header: `await client.get("/health", headers={"host": "api.example.com"})`.
 
 ## See also
@@ -12043,7 +12133,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `security` | `referrer_policy` | `same-origin` | A supported `settings.ReferrerPolicy` enum value |
 | (top level) | `timezone` | `UTC` | IANA timezone name used by `app.now()` |
 | (top level) | `debug` | `false` | Adds exception details to `500` answers; development only |
-| (top level) | `allowed_hosts` | `*` | Host names, `.domain` or `*`; other `Host` values receive `400`; `*` with `debug` off refuses to start an app that includes the admin or a WebSocket route; with `debug` on, such an app accepts loopback hosts only (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`) |
+| (top level) | `allowed_hosts` | `*` | Host names, `.domain` or `*`; other `Host` values receive `400` (except on [`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host) actions); `*` with `debug` off refuses to start an app that includes the admin or a WebSocket route; with `debug` on, such an app accepts loopback hosts only (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`) |
 
 A porting [profile](https://hinoki.caspel.dev/dev/migrating-from-django-ninja.md#the-profile) is not a setting: `Hinoki(profile=...)` takes an object whose effects include functions and classes, which environment variables cannot carry. Precedence is an explicit `Hinoki(...)` argument, then the profile, then settings, then the default. A profile that sets `response` while `settings.response` differs from `ResponseSettings()` is a startup error naming both; `profile.without("response", "cookies")` lets the settings decide.
 
@@ -12342,6 +12432,20 @@ If the native extension of a build has no Kiso, `--server kiso` fails with an er
 
 This is a **startup probe**, not a general readiness or liveness check. A `200` says that startup completed (and, on Kiso, its request wake reader was installed); it does not check database availability, downstream services, request capacity, or whether the Python event loop continues to make progress. It answers independently of the Python request queue when Kiso can apply the response directly. Before readiness it returns `503 not_ready`; during shutdown readiness is cleared before graceful draining begins.
 
+The probe is **host-checked**: with an explicit [`allowed_hosts`](https://hinoki.caspel.dev/dev/web-security.md#allowed_hosts), a prober that sends the instance's address as `Host` receives `400 disallowed_host`. Kubernetes `httpGet` does so unless the probe names a listed host:
+
+```yaml
+startupProbe:
+  httpGet:
+    path: /health
+    port: 8000
+    httpHeaders:
+      - name: Host
+        value: app.example.com
+```
+
+When the prober cannot set `Host`, declare your own action with [`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host) instead; `startup_url` has no such option.
+
 ASGI/Granian and WSGI answer it in the Python pipeline after host, CORS and HTTPS-redirect checks. Kiso checks host restrictions, answers CORS preflights and redirects plain HTTP requests on its Tokio thread before it considers the probe. `GET` and `HEAD` negotiate `application/json` and validate query syntax; other methods return `405` with `Allow: GET, HEAD`, unless CORS answers a preflight first. WSGI reads request bodies before the pipeline, so its body-size behavior differs from Kiso for a body sent to this `GET`/`HEAD` endpoint. WSGI also starts lazily on the first request and uses its adapter-level `503` if startup fails. Since WSGI exposes a decoded `PATH_INFO` rather than the raw request path, percent-encoded aliases may be indistinguishable from the literal probe path there.
 
 ## Other runners
@@ -12455,6 +12559,7 @@ The adapter drives the same ASGI callable on a background event loop that it own
 * **Startup is lazy** under Granian (Kiso starts them with the worker). Modules (including the database pool) start on the first request of each worker process, so a pre-forking server can import the file in its master process. If startup fails, every request answers `503` with `not_ready` and the error is logged.
 * **Shutdown** runs on `WSGIAdapter.close()` or, otherwise, at interpreter exit. A server that kills workers without exiting normally skips it, as it would any `atexit` hook.
 * **Async handlers** run on the adapter's loop and **sync handlers** on the bounded executor, as under ASGI. Each WSGI server thread blocks for the duration of its request, so concurrency is the server's thread count rather than the event loop.
+* **Two answers skip `error_formatter`.** The adapter's own `503` when the application could not start and its `400 bad_content_length` are fixed JSON bodies, without a request ID or the security headers.
 * **Bodies are buffered.** Request bodies are read up to `max_body_bytes` plus one byte, so an oversized upload still answers `413`. On Kiso the bytes of the bodies being read are bounded by what the threads and the queue could hold (`(threads + queue) * max_body_bytes`); a request that would pass it answers `503` before its body is read. Responses are complete before they are sent: an application with an action that returns `Stream`, `EventStream` or `File` is refused when the adapter starts (`WSGIStartupError` naming the actions; serve it with ASGI or Kiso, see [streaming](https://hinoki.caspel.dev/dev/streaming.md)), and a client disconnect is not reported to the handler.
 * **Paths.** The server decodes the path once and the adapter passes it on without decoding again, so a client's `%2520` reaches the handler as `%20`, as under ASGI. A percent-encoded slash (`%2F`) cannot be told apart from a real one in WSGI and is not available inside a path parameter. A bad `Content-Length` answers `400`.
 * **One protocol per process.** Do not serve the same application object over ASGI and WSGI in one process; the adapter owns its own loop and module lifespan. Run two processes if you need both.
@@ -13546,6 +13651,20 @@ or `removed` by `Profile.without`) and the value. The JSON report gains a
 "origin"}]}`) only in that case; an application without a profile prints the same
 output as before.
 
+Actions declared [`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host) are listed after
+the public ones. From the application in that section (here with the module path
+`probes.main:create_app`):
+
+```text
+Host-exempt actions:
+  GET /health (probes.main.health)
+  GET /internal/live (probes.main.live)
+```
+
+The JSON report gains `"host_exempt": [{"method", "path", "handler"}]` only when
+there is such an action; an application without one prints the same output as
+before.
+
 Exit status is `0` when no rule fails, `1` for violations and `2` when the target
 or the checks cannot run. An application with no rules passes with `0 rule(s)` and
 a warning on standard error, since nothing was checked. What each rule checks, and
@@ -13587,12 +13706,25 @@ GET     /tasks            MemberTokens[tracker:use] tracker.apps.tasks.api.Tasks
 GET     /tasks/{item_id}  MemberTokens[tracker:use] tracker.apps.tasks.api.Tasks.retrieve
 ```
 
+A row ends with `any host` when the action is declared
+[`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host):
+
+```sh
+uv run hinoki routes probes.main:create_app
+```
+
+```text
+GET     /health         public                   probes.main.health  any host
+GET     /internal/live  public                   probes.main.live  any host
+GET     /items          public                   probes.main.items
+```
+
 `--lanes` adds, per route, whether [Kiso](https://hinoki.caspel.dev/dev/kiso.md#the-native-handler-lane) runs
 the handler natively (`native`) or through the Python pipeline (`python`), with
 the reason. The access log's `lane` field means something narrower: a request
 for a `native` route here still logs `python` unless Rust runs a generated CRUD
-plan for it. JSON always has `method`, `path`, `handler`, `access`, `status`,
-`lane` and `lane_reason`.
+plan for it. JSON always has `method`, `path`, `handler`, `access`,
+`public_reason`, `status`, `check_host`, `lane` and `lane_reason`.
 
 ## List event handlers with `events` {#events}
 
@@ -14911,7 +15043,7 @@ listen = "127.0.0.1:9100"
 ```
 
 * **Graceful shutdown and reloads:** `SIGTERM` stops accepting new connections, drains in-flight requests for up to `lifecycle.shutdown_timeout`, and runs module shutdown cleanly. Sending `SIGHUP` to the Kiso supervisor (when `server.sighup = "reload"`, the default) replaces workers one by one without closing the listening socket ([Kiso server](https://hinoki.caspel.dev/dev/kiso.md#reload-on-sighup)).
-* **Startup probe:** opt in with `Hinoki(startup_url="/health")` to expose a fixed `GET`/`HEAD` endpoint returning `200 {"status":"ok"}` once worker startup completes (`503 not_ready` before startup or during shutdown). Treat it as a startup probe — it does not query the database or downstream services ([optional startup probe](https://hinoki.caspel.dev/dev/serving.md#optional-startup-probe)).
+* **Startup probe:** opt in with `Hinoki(startup_url="/health")` to expose a fixed `GET`/`HEAD` endpoint returning `200 {"status":"ok"}` once worker startup completes (`503 not_ready` before startup or during shutdown). Treat it as a startup probe — it does not query the database or downstream services ([optional startup probe](https://hinoki.caspel.dev/dev/serving.md#optional-startup-probe)). It is host-checked, so give the prober a listed `Host` or probe an action declared [`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host).
 * **Metrics and structured logs:** enable Kiso's dedicated Prometheus listener via `metrics.listen` (protected by `metrics.allow` or `metrics.token` whenever bound off loopback; never exposed on the application port), emit JSON application logs with `logging.format = "json"` and `logging.include_request_id = true`, and emit JSON access logs with `server.access_log_format = "json"` ([export Prometheus metrics](https://hinoki.caspel.dev/dev/metrics.md), [serve an application](https://hinoki.caspel.dev/dev/serving.md)).
 
 ### Pre-deploy checklist
