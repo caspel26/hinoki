@@ -38,6 +38,8 @@ Model write validation raises `ModelValidationError` from `hinoki.errors`, with 
     options:
       show_if_no_docstring: true
 
+::: hinoki.orm.F
+
 ::: hinoki.pagination.PageParams
 
 ::: hinoki.pagination.Page

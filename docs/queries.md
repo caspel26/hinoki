@@ -53,8 +53,8 @@ accident: iterate the list that `await` or `.list()` returns.
 
 `PageParams` comes from `hinoki.pagination`. `aget` and `aget_as` raise
 `Invoice.NotFound` (a 404 in a request) or `MultipleObjectsReturned`. Building a
-query (`filter`, `order_by`, `limit`, `offset`, `select_related`,
-`prefetch_related`) issues no SQL; awaiting it or calling an evaluation method
+query (`filter`, `exclude`, `order_by`, `limit`, `offset`, `for_update`,
+`select_related`, `prefetch_related`) issues no SQL; awaiting it or calling an evaluation method
 does. `aproject` / `project`, `apaginate_as` / `paginate_as`, `aget_as` /
 `get_as`, and `aget_or_none_as` / `get_or_none_as` encode eligible scalar,
 `select_related`, and 1-level `prefetch_related` (reverse foreign keys and
@@ -73,6 +73,7 @@ handlers and a matching sync form for `def` handlers.
 | --- | --- | --- |
 | `Model.all()` | `QuerySet[M]` | All rows (live rows only on `@db.soft_delete()` models). |
 | `Model.filter(**conditions)` | `QuerySet[M]` | Shortcut for `Model.all().filter(**conditions)`. |
+| `Model.exclude(**conditions)` | `QuerySet[M]` | Shortcut for `Model.all().exclude(**conditions)`. |
 | `Model.with_deleted()` | `QuerySet[M]` | Includes soft-deleted rows on `@db.soft_delete()` models. |
 | `Model.only_deleted()` | `QuerySet[M]` | Only soft-deleted rows on `@db.soft_delete()` models. |
 | `Model.aget(**conditions)` / `Model.get(...)` | `M` | Fetch exactly one row; raises `Model.NotFound` or `MultipleObjectsReturned`. |
@@ -85,6 +86,8 @@ These methods return a new `QuerySet` without touching the database.
 | Method | Behavior |
 | --- | --- |
 | `.filter(**conditions)` | Add one or more `AND` conditions (`field=value` or `field__op=value`). |
+| `.exclude(**conditions)` | Keep the rows `.filter(**conditions)` would not return. See [Exclude rows](#exclude-rows). |
+| `.for_update(*, nowait=False, skip_locked=False)` | Lock the returned rows until the transaction ends. See [Lock rows](#lock-rows). |
 | `.order_by(*names)` | Sort ascending (`"issued_at"`) or descending (`"-issued_at"`). Overrides `@db.ordered_by`. |
 | `.limit(count)` | Cap the number of returned rows. |
 | `.offset(count)` | Skip the first `count` rows. |
@@ -146,11 +149,13 @@ metadata.
 | `lt` | `total__lt=500` | `total < $1` | Rejects `None` (`FieldError`). |
 | `lte` | `total__lte=500` | `total <= $1` | Rejects `None` (`FieldError`). |
 | `in` | `status__in=["open", "overdue"]` | `status IN ($1, $2)` | Takes a sequence/set; rejects `str` and `bytes` (`FieldError`) so strings are never split by character. |
+| `not_in` | `status__not_in=["void", "draft"]` | `status NOT IN ($1, $2)` | Takes a sequence/set like `in`; refuses `None` inside it. `NULL` rows do not match, except with an empty list, which matches every row. |
 | `isnull` | `voided_at__isnull=True` | `voided_at IS NULL` | `False` compiles to `IS NOT NULL`. |
 | `contains` | `reference__contains="inv-"` | case-insensitive `LIKE` | Escapes `%`, `_` and `\` literally. Rejected on `Decimal` columns (`FieldError`). |
 
-* `field__ne=value` compiles to `<>`: rows where the column is `NULL` are not
-  returned. Add an `isnull` filter when they matter.
+* `field__ne=value` compiles to `<>` and `field__not_in=[...]` to `NOT IN`: rows
+  where the column is `NULL` are not returned. Add an `isnull` filter when they
+  matter, or use [`exclude`](#exclude-rows), which keeps them.
 * `contains` matches text case-insensitively and treats `%`, `_` and `\`
   literally. SQLite folds ASCII case only; MySQL and MariaDB assume the
   `NO_BACKSLASH_ESCAPES` mode is off (the default).
@@ -272,6 +277,179 @@ class InvoiceAdmin(ModelAdmin[Invoice]):
 !!! warning "Not a security boundary"
     `Model.all()` and raw SQL skip a reusable query. Keep ownership and
     permissions in `access=`, `owner=` and `ModelAdmin.can()`.
+
+## Exclude rows
+
+`exclude(**conditions)` is the exact complement of `filter(**conditions)`: on the
+same query, every row is returned by one of the two and never by both. Rows for
+which the condition is unknown, because the column is `NULL` or the related row
+is missing, are therefore kept by `exclude`:
+
+```python
+# inside an async operation
+others = await Invoice.exclude(reference="INV-7")
+open_or_new = await Invoice.filter(customer_id=customer.id).exclude(paid=True)
+elsewhere = await Invoice.exclude(customer__name__contains="acme")
+both = await Invoice.exclude(paid=True, reference="INV-7")  # NOT (a AND b)
+each = await Invoice.exclude(paid=True).exclude(reference="INV-7")  # NOT a AND NOT b
+```
+
+| Query | A row whose `state` is `NULL` |
+| --- | --- |
+| `filter(state="closed")` | not returned |
+| `filter(state__ne="closed")` | not returned |
+| `filter(state__not_in=["closed"])` | not returned |
+| `exclude(state="closed")` | returned |
+
+* Lookups and forward relations work as in `filter`; `exclude()` without
+  conditions returns the same query.
+* Reverse relations are refused as in `filter`. Many-to-many keys raise
+  `FieldError`: filter the related ids first and use `id__not_in`.
+* `exclude(...)` counts as a condition for `adelete()` and `aupdate()`. Note that
+  `exclude(id__in=[])` excludes nothing, so it matches every row.
+* A negated condition compiles to `(...) IS NOT TRUE`, which a plain index range
+  does not serve, as with `<>`.
+
+## Lock rows
+
+`for_update()` locks the rows a query returns until the transaction ends, so a
+read-modify-write cannot lose another writer's change:
+
+```python
+# inside an async operation
+async with db.atomic():
+    invoice = await Invoice.filter(id=invoice_id).for_update().aget()
+    if not invoice.paid:
+        invoice.paid = True
+        await invoice.asave()
+```
+
+A query that meets a held row waits for it. `skip_locked=True` leaves held rows
+out, which suits a queue of workers, and `nowait=True` raises
+`hinoki.db.LockNotAvailable` at once; the two cannot be combined. PostgreSQL
+aborts the whole transaction after that error, so take the lock in a nested
+`db.atomic()` when the transaction should go on:
+
+```python
+# notes/apps/billing/operations.py (PostgreSQL, MySQL or MariaDB)
+from uuid import UUID
+
+from hinoki import db, errors
+from hinoki.db import LockNotAvailable
+
+
+class InvoiceBusy(errors.Conflict):
+    code = "invoice_busy"
+    message = "The invoice is being changed."
+
+
+async def claim_unpaid(limit: int) -> list[Invoice]:
+    async with db.atomic():
+        query = Invoice.filter(paid=False).order_by("reference").limit(limit)
+        claimed = await query.for_update(skip_locked=True)
+        for invoice in claimed:
+            await invoice.aupdate_from(paid=True)
+    return claimed
+
+
+async def mark_paid(invoice_id: UUID) -> Invoice:
+    async with db.atomic():
+        try:
+            async with db.atomic():  # savepoint
+                query = Invoice.filter(id=invoice_id).for_update(nowait=True)
+                invoice = await query.aget()
+        except LockNotAvailable:
+            raise InvoiceBusy() from None
+        return await invoice.aupdate_from(paid=True)
+```
+
+`LockNotAvailable` is a `DatabaseError`; unhandled, it answers `500` like any
+other. It also reports a lock wait that ran past a server's lock timeout.
+
+| On a locked query | Behavior |
+| --- | --- |
+| `await qs`, `afirst`, `aget`, `aexists` and their sync forms | Lock the rows they return. Outside a transaction they raise `DatabaseError`; building the query needs none. |
+| `select_related` and filters across a relation | PostgreSQL locks only the queried model's rows. MySQL and MariaDB raise `FieldError`: they could not leave the joined rows unlocked. |
+| `prefetch_related` | The prefetch queries lock nothing. A scoped prefetch or link `within=` query that uses `for_update` raises `FieldError`. |
+| many-to-many conditions | Only the outer rows are locked. |
+| `acount`, `apaginate*`, `aproject`, `aget_as`, `aget_or_none_as` and cursor pages | `FieldError`: lock with `limit()` and read the rows instead. |
+| `aupdate`, `adelete`, `arestore`, `ahard_delete` | The lock option is ignored; the statement takes its own locks. |
+
+* SQLite has no row locks. Every Hinoki transaction on SQLite already holds the
+  database write lock from its start, so plain `for_update()` adds no SQL there
+  and a competing transaction waits at its start, up to the busy timeout.
+  `nowait` and `skip_locked` raise `FieldError`.
+* Do not lock in a generated CRUD `get_queryset`: the list actions count or page
+  that query and fail, and a retrieve outside a transaction fails too.
+* An `async def` handler that uses `for_update` runs on the Python lane of the
+  native server.
+
+## Update with `F` expressions
+
+`F("column") + n` and `F("column") - n` make the database compute the new value
+from the stored row, in one statement, so concurrent updates cannot overwrite
+each other. They are values of `QuerySet.aupdate`, `Model.aupdate`,
+`Model.aupdate_where` and their sync forms:
+
+```python
+# notes/apps/billing/stock.py
+from typing import Annotated
+from uuid import UUID, uuid4
+
+from hinoki import Field
+from hinoki.orm import F, Model, pk
+
+
+class Product(Model):
+    id: UUID = pk(default_factory=uuid4)
+    stock: Annotated[int, Field(ge=0)] = 0
+    sold: int = 0
+
+
+async def sell(product_id: UUID, quantity: int) -> Product:
+    return await Product.aupdate(
+        id=product_id, stock=F("stock") - quantity, sold=F("sold") + quantity
+    )
+
+
+async def restock_empty(quantity: int) -> int:
+    return await Product.aupdate_where(
+        {"stock": 0}, {"stock": F("stock") + quantity}, returning=False
+    )
+```
+
+Here `sell` raises `ModelValidationError` and changes nothing when the stock
+would drop below zero. To update only when enough is left, put that in the
+condition instead (`Product.filter(id=pid, stock__gte=n)`), which updates no row.
+
+* The column written and the column read must both be `int`, both `float` or both
+  `Decimal`, and neither may be the primary key or an enum; a foreign key cannot
+  be written. A column may read another one only when the same update does not
+  write it.
+* An `int` column takes an `int` amount, a `float` column an `int` or `float`, a
+  `Decimal` column a `Decimal` or `int` with no more places than its
+  `decimal_places`. Anything else raises `FieldError`; other arithmetic on `F`
+  raises `TypeError`.
+* `Decimal` arithmetic is refused on SQLite, which stores a `Decimal` as text.
+* An instance never holds an expression: `asave`, `acreate`, `abulk_create` and
+  `abulk_update` raise `FieldError`.
+* `NULL` plus or minus anything stays `NULL`.
+* Integer or numeric overflow raises `DatabaseError` with `sqlstate == "22003"`
+  and writes nothing. MySQL and MariaDB report it in strict mode, their default;
+  other modes are not supported.
+* When the written column declares field checks, they run on the new rows inside
+  the write's transaction; a failure raises `ModelValidationError` and rolls the
+  update back. SQLite integer columns are read back the same way to catch
+  overflow. Such an update reads every changed row even with `returning=False`,
+  and its count is then the matched rows on every database.
+* That check needs a savepoint. Inside a transaction owned by another task (for
+  example `asyncio.gather` or `create_task` within `db.atomic()`, or your own
+  `run_sync` call from a sync handler) the update raises `DatabaseError` before
+  writing: run it in the owning task, or use the sync `update` and
+  `update_where` methods.
+* As for any queryset update, no model hooks run and no events are emitted;
+  `@db.timestamps()` stamps the row and a tracked status column written with `F`
+  stamps its `changed_at`, even when the amount is zero.
 
 ## Create and update
 
