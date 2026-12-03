@@ -25,7 +25,18 @@ pyo3::create_exception!(core, BodyReadError, PyException);
 const ALLOW_ORIGIN: &[u8] = b"access-control-allow-origin";
 
 pub(super) type NativeArgs = Vec<(String, InputValue)>;
-pub(super) type NativeDetails = Vec<(String, String, String)>;
+/// One rejected path or query parameter, as the Python lane describes it:
+/// `(name, code, message, source, expected, got)`. `expected` and `got` are set
+/// for a `type` problem only; none of it holds the submitted text.
+pub(super) type NativeDetail = (
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+);
+pub(super) type NativeDetails = Vec<NativeDetail>;
 type NativeErrorData = (String, String, Option<String>, NativeDetails);
 pub(super) type DecodedPathParams = Vec<(String, String)>;
 

@@ -43,6 +43,17 @@ def block(lines: list[str]) -> str:
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
+def schema_imports(module: str) -> list[str]:
+    """The ``hinoki`` names the schemas use; ``Schema`` comes from ``module``
+    (the profile's base when ``--profile`` is given)."""
+    if module == "hinoki":
+        return [f"from hinoki import UNSET, Field, Schema, Unset{NOQA}"]
+    return [
+        f"from hinoki import UNSET, Field, Unset{NOQA}",
+        f"from {module} import Schema{NOQA}",
+    ]
+
+
 def schemas_text(model: Model) -> str:
     body = [definition_text(d) for d in model.definitions]
     text = "\n\n\n".join(body)
@@ -53,7 +64,7 @@ def schemas_text(model: Model) -> str:
             if re.search(rf"\b{n}\b", text)
         ),
         *(line + NOQA for n, line in STDLIB.items() if re.search(rf"\b{n}\b", text)),
-        f"from hinoki import UNSET, Field, Schema, Unset{NOQA}",
+        *schema_imports(model.schema_module),
     ]
     head = generated_header(model.spec_sha) + "\n".join(sorted(imports)) + "\n\n\n"
     return head + (text + "\n" if text else "")
