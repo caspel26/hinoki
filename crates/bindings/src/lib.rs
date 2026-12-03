@@ -63,6 +63,28 @@ mod wsgi;
 mod xml;
 mod xml_encode;
 
+/// Entry points for the fuzz targets in `fuzz/`: the parsers of bytes a client or
+/// an identity provider chooses. Not part of any public interface.
+#[doc(hidden)]
+pub mod fuzzing {
+    use crate::jwt::{self, Alg};
+
+    const ALL: [Alg; 3] = [Alg::Rs256, Alg::Es256, Alg::EdDsa];
+
+    /// Read a JWKS document the way `JWKSSource` does.
+    pub fn jwks_document(bytes: &[u8]) {
+        if let Ok(map) = jwt::object(bytes) {
+            let _ = crate::jwk::parse_jwks(&map, &ALL, 256);
+            let _ = crate::jwk::parse_jwk(&map, &ALL);
+        }
+    }
+
+    /// Read the header and claims of a token whose signature is not checked.
+    pub fn unverified_token(token: &str) {
+        let _ = jwt::read_unverified(token);
+    }
+}
+
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
