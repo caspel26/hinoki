@@ -95,6 +95,11 @@ def _wait[T](future: Future[T]) -> T:
         raise
 
 
+async def _borrowing[T](coroutine: Coroutine[Any, Any, T]) -> T:
+    context.borrower.set(asyncio.current_task())
+    return await coroutine
+
+
 def run_sync[T](coroutine: Coroutine[Any, Any, T]) -> T:
     """Run ``coroutine`` on the worker's loop and wait for its result."""
     try:
@@ -110,6 +115,8 @@ def run_sync[T](coroutine: Coroutine[Any, Any, T]) -> T:
     if handoff is not None and handoff.closed:
         coroutine.close()
         raise RuntimeError("the request ended; blocking calls are refused")
+    if context.lends_transaction.get():
+        coroutine = _borrowing(coroutine)
     future = asyncio.run_coroutine_threadsafe(coroutine, loop)
     if handoff is None:
         return _wait(future)

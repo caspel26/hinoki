@@ -50,6 +50,7 @@ A name with the `a` prefix awaits the database (`aget`, `acreate`, `acount`); th
 | CRUD hooks (`get_queryset`, `written_queryset`, `to_schema`, `store`, `change`, `remove`) | `async def` | `def` | Same executor as handlers |
 | Auth providers (`authenticate`, `resolve`, `resolve_token`, JWT `resolve_claims`) | `async def` | `def` | Sync hooks run on the executor |
 | Model writes and lookups | `acreate`, `aget`, `aget_or_none`, `aget_as`, `aget_or_none_as`, `aupdate`, `aupdate_where`, `adelete`, `asave`, `aupdate_from`, `abulk_create`, `abulk_update`, `abulk_delete` | The same names without `a` | Sync calls work in a sync handler, hook or command served by Hinoki and in [`app.blocking()`](#scripts-and-other-synchronous-code); both take `returning=False` ([queries](queries.md#writes-that-do-not-read-the-row-back)) |
+| Model lifecycle hooks (`before_save`, `before_create`, `after_create`, `after_save`) | `async def` | `def` | Sync runs on [hook threads](model-hooks.md#where-hooks-run), where blocking calls join the write's transaction |
 | QuerySet reads | `await qs`, `afirst`, `aget`, `aget_as`, `aget_or_none_as`, `acount`, `aexists`, `aproject`, `apaginate`, `apaginate_as` | `list`, `first`, `get`, `get_as`, `get_or_none_as`, `count`, `exists`, `project`, `paginate`, `paginate_as` | |
 | QuerySet writes | `aupdate`, `adelete` | `update`, `delete` | |
 | Relations | `select_related`, `prefetch_related` | same | Never lazy in either style |
