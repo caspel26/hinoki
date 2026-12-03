@@ -12,6 +12,7 @@ import contextlib
 import gc
 import json
 import logging
+import math
 from collections.abc import AsyncIterator, Sequence
 from typing import Any, ClassVar, Unpack
 
@@ -28,6 +29,7 @@ from hinoki.crypto import (
     KeySet,
     KeysUnavailable,
     UnverifiedToken,
+    _Fetch,
 )
 from hinoki.errors import APIError
 from hinoki.events import AuthRejected, Handlers
@@ -473,6 +475,29 @@ def test_a_source_serves_one_event_loop_after_another() -> None:
     assert asyncio.run(accepted(tokens, signed(B)))
 
 
+async def test_keys_sharing_a_kid_are_dropped_and_the_others_still_work() -> None:
+    twin = JWTKey("a", "EdDSA", bytes([3]) * 32)
+    idp = Provider(A, twin, B)
+    tokens = using(idp.source())
+    assert await accepted(tokens, signed(B))
+    assert not await accepted(tokens, signed(A))
+    assert not await accepted(tokens, signed(twin))
+
+
+async def test_a_cold_source_fetching_on_another_loop_does_not_answer_503() -> None:
+    idp, clock = Provider(A), Clock()
+    source = idp.source(clock)
+    other = asyncio.new_event_loop()
+    try:
+        # Another loop's fetch is running and was started just now.
+        pending = other.create_future()
+        source._inflight[other] = _Fetch(pending, 0.0, -math.inf)  # type: ignore[arg-type]
+        source._last_attempt = clock.now
+        assert (await source.key_set(A.kid)).has_kid(A.kid)
+    finally:
+        other.close()
+
+
 async def test_logs_carry_no_token_claim_document_or_unverified_kid(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -568,6 +593,18 @@ def test_the_least_recently_used_source_leaves_a_full_cache() -> None:
     assert cache.source(URL, issuer="one") is one
     assert cache.source(URL, issuer="two") is not two
     assert cache.source(URL, issuer="one", audience="x") is not one
+
+
+async def test_an_evicted_source_comes_back_with_its_keys() -> None:
+    client, clock = tenant_client(), Clock()
+    cache = JWKSCache(client=client, algorithms=["EdDSA"], max_sources=1, clock=clock)
+    first = cache.source("https://fake.local/a", issuer="https://a.example")
+    await first.key_set(A.kid)
+    cache.source("https://fake.local/b", issuer="https://b.example")
+    back = cache.source("https://fake.local/a", issuer="https://a.example")
+    assert back is not first
+    assert (await back.key_set(A.kid)).has_kid(A.kid)
+    assert len(client.calls) == 1
 
 
 async def test_the_sources_of_a_cache_share_a_fetch_budget() -> None:
