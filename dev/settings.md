@@ -42,7 +42,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 
 | Group | Field | Default | Constraint or effect |
 | --- | --- | --- | --- |
-| `execution` | `sync_workers` | `8` | `1` to `1024` worker threads |
+| `execution` | `sync_workers` | `8` | `1` to `1024` worker threads; [`def` event handlers](https://hinoki.caspel.dev/dev/events.md#threads-of-def-handlers) get further threads of the same number |
 | `execution` | `sync_queue` | `64` | `0` or greater queued calls |
 | `execution` | `request_timeout` | `30.0` seconds | Must be positive; request expiry returns `504` |
 | `execution` | `max_body_bytes` | `1048576` (1 MiB) | `1` to `1073741824` bytes; larger request bodies return `413` |

@@ -517,7 +517,7 @@
           <h1 id="sync-and-async-code">Sync and async code<a class="headerlink" href="#sync-and-async-code" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 18:17:22 UTC">December 2, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 00:06:16 UTC">December 3, 2026</span></span>
             <span>5 min read</span>
           </p>
           
@@ -712,7 +712,7 @@ that fails to start raises <code>StartupError</code>; one that fails to close ra
 <code>ShutdownError</code>, or adds a note to the error that is already propagating. An
 interrupt (Ctrl-C) during a call cancels the call before the modules close.</p>
 <h2 id="size-the-pool">Size the pool<a class="headerlink" href="#size-the-pool" title="Permanent link">&para;</a></h2>
-<p><code>execution.sync_workers</code> (default <code>8</code>) threads serve sync handlers and hooks; <code>execution.sync_queue</code> (default <code>64</code>) requests may wait for one. A full queue answers <code>503 overloaded</code> with <code>Retry-After</code>. See <a href="../settings/">settings</a>.</p>
+<p><code>execution.sync_workers</code> (default <code>8</code>) threads serve sync handlers and hooks; <code>execution.sync_queue</code> (default <code>64</code>) requests may wait for one. A full queue answers <code>503 overloaded</code> with <code>Retry-After</code>. Plain <code>def</code> <code>after_commit</code> event handlers use <a href="../events/#threads-of-def-handlers">further threads of the same size</a>, opened on first use. See <a href="../settings/">settings</a>.</p>
 <h2 id="errors-and-edge-cases">Errors and edge cases<a class="headerlink" href="#errors-and-edge-cases" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Sync hooks share the pool with sync handlers.</strong> A flood of bad credentials or slow hooks can fill the queue and turn legitimate sync work into <code>503</code>. Keep sync hooks short, reject malformed credentials before touching the database, and prefer async hooks.</li>
@@ -756,7 +756,7 @@ interrupt (Ctrl-C) during a call cancels the call before the modules close.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 18:17:22 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 00:06:16 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/sync-async.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
