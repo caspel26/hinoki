@@ -121,7 +121,35 @@ async def recent_invoices(filters: Query[InvoiceFilter]) -> InvoiceRecent:
 
 Text is converted to the `int`, `float` and `bool` the `Schema` declares before the strict validation (a repeated key fills a `list` field, a single one still does). A value that does not convert, a repeated key for a scalar, a missing required field and an unknown key (by default) are `422` errors, reported with the parameter name as prefix. The `Schema` owns the whole query string, so the action takes no other query or page parameters, at most one `Query[...]`, and it cannot be a path parameter. OpenAPI lists one query parameter per field.
 
-A plain path or query parameter (`n: int`, `slug: str`) takes no constraints: `Annotated[int, Field(ge=1)]` on one is refused with a `RegistrationError` when the routes are declared, because nothing would enforce it. Any `Field(...)` is refused, even one with only `description` or `examples`: scalar parameters read none of its attributes, and refusing every form is simpler and more explicit than allowing a subset. The same holds for the path and query parameters of a WebSocket route. Put the constraints in a `Schema` and take it as `Query[...]` (above) or as the body; on a WebSocket, validate inside the handler.
+## Optional and constrained query parameters
+
+A query parameter is `str`, `int`, `float`, `bool` or `UUID`. A default makes it optional, and `| None = None` says that it may be absent. `Field(...)` in `Annotated` adds constraints and documentation:
+
+```python
+# notes/apps/billing/api.py (continued)
+@invoices.get("/lookup")
+async def lookup_invoices(
+    reference: Annotated[str, Field(max_length=40)] | None = None,
+    paid: bool | None = None,
+    limit: Annotated[int, Field(ge=1, le=100)] = 20,
+) -> list[InvoiceOut]:
+    rows = Invoice.all()
+    if reference is not None:
+        rows = rows.filter(reference=reference)
+    if paid is not None:
+        rows = rows.filter(paid=paid)
+    return InvoiceOut.from_models(await rows.limit(limit))  # ?paid=true&limit=5
+```
+
+`?limit=101` is a `422` whose detail is `{"path": "limit", "code": "le", "message": "must be less than or equal to 100"}`.
+
+* The text is converted first, so a missing, repeated or unconvertible value fails as for any other scalar parameter. The constraints then run on the converted value, with the codes and messages of the same field in a `Schema`, reported under the parameter name. `strip`, `lower` and `upper` change the value the handler receives.
+* A default other than `None` is checked once, when the routes are declared, and reaches the handler as written. One that the `Field(...)` rejects (`Annotated[int, Field(ge=1)] = 0`) or would rewrite (`"A "` under `strip`) raises `RegistrationError`; change it, or write `| None = None`.
+* `Annotated[str | None, Field(max_length=40)] = None` means the same as the spelling above. A `str` without `max_length` is accepted, and [`Schemas.require_string_limits()`](rules.md) looks at request `Schema` classes only.
+* `X | None` needs a default (`= None`). A list or another shape is a field of a `Schema` taken as `Query[...]` (above).
+* `Field(alias=...)`, `discriminator` and `default_factory`, and `Field(...)` written as the default (`q: str = Field(...)`), raise `RegistrationError` when the routes are declared; so do other types.
+* A path parameter takes neither `| None` nor `Field(...)`: nothing would enforce it. The path and query parameters of a [WebSocket](websockets.md) route take no `Field(...)` either; validate inside the handler.
+* OpenAPI describes the constraints on the parameter. On [Kiso](kiso.md#what-is-native-and-what-still-runs-in-python), a route with a `Field(...)` on a query parameter, even one with only a `description`, is served by the Python pipeline (`hinoki routes --lanes` shows `constrained_query_parameter`).
 
 ## Form bodies
 
