@@ -31,6 +31,16 @@ class Parcel(Model, table="event_parcels"):
     name: str
 
 
+class Labelled(Model, table="event_parcels"):
+    """A parcel whose plain ``def`` hook runs on the model hook threads."""
+
+    id: UUID = field(primary_key=True, default_factory=uuid4)
+    name: str
+
+    def after_create(self) -> None:
+        run_sync(events.emit(Noted(1)))
+
+
 @pytest.fixture
 async def url(tmp_path: Path) -> str:
     address = f"sqlite://{tmp_path / 'threads.sqlite3'}"
@@ -164,3 +174,41 @@ async def test_atomic_sync_writes_do_not_starve_handlers_that_write(url: str) ->
     app.install(DatabaseModule(url, max_size=1))
     assert await post_all(app, "/atomic") == [204] * WRITES
     assert app.events.stats() == {("Created[Parcel]", "after_commit", "ok"): 2 * WRITES}
+
+
+def test_a_blocking_session_delivers_to_sync_handlers() -> None:
+    seen: list[int] = []
+    handlers = events.Handlers()
+
+    @handlers.after_commit(Noted)
+    def record(event: Noted) -> None:
+        seen.append(event.depth)
+
+    app = application(handlers)
+    with app.blocking():
+        run_sync(events.emit(Noted(1)))
+    assert seen == [1]
+    assert app.events.stats() == {("Noted", "after_commit", "ok"): 1}
+
+
+async def test_sync_handlers_emitted_from_def_model_hooks(url: str) -> None:
+    seen: list[str] = []
+    handlers = events.Handlers()
+
+    @handlers.after_commit(Noted)
+    def noted(event: Noted) -> None:
+        seen.append("noted")
+
+    @handlers.after_commit(events.Created[Labelled])
+    def created(event: events.Created[Labelled]) -> None:
+        seen.append("created")
+
+    @http.post("/labelled")
+    def add() -> None:
+        Labelled.create(name="box")
+
+    app = application(handlers, add)
+    app.install(DatabaseModule(url, max_size=2))
+    assert await post_all(app, "/labelled") == [204] * WRITES
+    assert sorted(seen) == ["created"] * WRITES + ["noted"] * WRITES
+    assert {key[2] for key in app.events.stats()} == {"ok"}
