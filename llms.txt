@@ -152,7 +152,7 @@ assert "/greeting" in app.openapi()["paths"]
 ## Optional
 
 - [Operating: Benchmarks](https://hinoki.caspel.dev/dev/benchmarks.md): retained measurements with their environment, method and limits.
-- [Operating: Changelog](https://hinoki.caspel.dev/dev/changelog.md): every user-facing change, explorable by version and type.
+- [Operating: Changelog](https://hinoki.caspel.dev/dev/changelog.md): what each release contains, explorable by version and type.
 - [Operating: Native CRUD orientation run](https://hinoki.caspel.dev/dev/rust-crud-orientation.md): a workload-specific measurement of generated CRUD.
 - [Reference: Overview](https://hinoki.caspel.dev/dev/reference/index.md): public names, signatures and docstrings.
 - [Reference: Core API](https://hinoki.caspel.dev/dev/reference/web.md): `from hinoki import Hinoki, RouteGroup, Mount, http, errors` and `from hinoki.project import manifest_routes`.
