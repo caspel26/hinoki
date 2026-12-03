@@ -517,7 +517,7 @@
           <h1 id="serve-an-application">Serve an application<a class="headerlink" href="#serve-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 14:53:59 UTC">December 2, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:16 UTC">December 3, 2026</span></span>
             <span>14 min read</span>
           </p>
           
@@ -732,6 +732,16 @@ debug is off: ...</code> at startup, on every server.</p>
 <h2 id="optional-startup-probe">Optional startup probe<a class="headerlink" href="#optional-startup-probe" title="Permanent link">&para;</a></h2>
 <p><code>Hinoki(startup_url="/health")</code> reserves one public, fixed <code>GET</code>/<code>HEAD</code> endpoint and returns <code>{"status":"ok"}</code> after that worker's lifespan startup has completed. The setting is off by default. Its path must be a literal ASCII path; query strings, fragments, parameters, percent escapes and dot segments are rejected. It must not match an application route or an enabled OpenAPI/docs path. The endpoint is not an application route and does not appear in OpenAPI or generated CRUD/MCP tools.</p>
 <p>This is a <strong>startup probe</strong>, not a general readiness or liveness check. A <code>200</code> says that startup completed (and, on Kiso, its request wake reader was installed); it does not check database availability, downstream services, request capacity, or whether the Python event loop continues to make progress. It answers independently of the Python request queue when Kiso can apply the response directly. Before readiness it returns <code>503 not_ready</code>; during shutdown readiness is cleared before graceful draining begins.</p>
+<p>The probe is <strong>host-checked</strong>: with an explicit <a href="../web-security/#allowed_hosts"><code>allowed_hosts</code></a>, a prober that sends the instance's address as <code>Host</code> receives <code>400 disallowed_host</code>. Kubernetes <code>httpGet</code> does so unless the probe names a listed host:</p>
+<div class="language-yaml highlight"><pre><span></span><code><span class="nt">startupProbe</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">httpGet</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/health</span>
+<span class="w">    </span><span class="nt">port</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">8000</span>
+<span class="w">    </span><span class="nt">httpHeaders</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Host</span>
+<span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">app.example.com</span>
+</code></pre></div>
+<p>When the prober cannot set <code>Host</code>, declare your own action with <a href="../web-security/#check_host"><code>check_host=False</code></a> instead; <code>startup_url</code> has no such option.</p>
 <p>ASGI/Granian and WSGI answer it in the Python pipeline after host, CORS and HTTPS-redirect checks. Kiso checks host restrictions, answers CORS preflights and redirects plain HTTP requests on its Tokio thread before it considers the probe. <code>GET</code> and <code>HEAD</code> negotiate <code>application/json</code> and validate query syntax; other methods return <code>405</code> with <code>Allow: GET, HEAD</code>, unless CORS answers a preflight first. WSGI reads request bodies before the pipeline, so its body-size behavior differs from Kiso for a body sent to this <code>GET</code>/<code>HEAD</code> endpoint. WSGI also starts lazily on the first request and uses its adapter-level <code>503</code> if startup fails. Since WSGI exposes a decoded <code>PATH_INFO</code> rather than the raw request path, percent-encoded aliases may be indistinguishable from the literal probe path there.</p>
 <h2 id="other-runners">Other runners<a class="headerlink" href="#other-runners" title="Permanent link">&para;</a></h2>
 <p><code>dev</code> and <code>serve</code> are conveniences. The application is a plain ASGI app, so any
@@ -823,6 +833,7 @@ sockets, TLS, the access log, the limits and the end of the response.</p>
 <li><strong>Startup is lazy</strong> under Granian (Kiso starts them with the worker). Modules (including the database pool) start on the first request of each worker process, so a pre-forking server can import the file in its master process. If startup fails, every request answers <code>503</code> with <code>not_ready</code> and the error is logged.</li>
 <li><strong>Shutdown</strong> runs on <code>WSGIAdapter.close()</code> or, otherwise, at interpreter exit. A server that kills workers without exiting normally skips it, as it would any <code>atexit</code> hook.</li>
 <li><strong>Async handlers</strong> run on the adapter's loop and <strong>sync handlers</strong> on the bounded executor, as under ASGI. Each WSGI server thread blocks for the duration of its request, so concurrency is the server's thread count rather than the event loop.</li>
+<li><strong>Two answers skip <code>error_formatter</code>.</strong> The adapter's own <code>503</code> when the application could not start and its <code>400 bad_content_length</code> are fixed JSON bodies, without a request ID or the security headers.</li>
 <li><strong>Bodies are buffered.</strong> Request bodies are read up to <code>max_body_bytes</code> plus one byte, so an oversized upload still answers <code>413</code>. On Kiso the bytes of the bodies being read are bounded by what the threads and the queue could hold (<code>(threads + queue) * max_body_bytes</code>); a request that would pass it answers <code>503</code> before its body is read. Responses are complete before they are sent: an application with an action that returns <code>Stream</code>, <code>EventStream</code> or <code>File</code> is refused when the adapter starts (<code>WSGIStartupError</code> naming the actions; serve it with ASGI or Kiso, see <a href="../streaming/">streaming</a>), and a client disconnect is not reported to the handler.</li>
 <li><strong>Paths.</strong> The server decodes the path once and the adapter passes it on without decoding again, so a client's <code>%2520</code> reaches the handler as <code>%20</code>, as under ASGI. A percent-encoded slash (<code>%2F</code>) cannot be told apart from a real one in WSGI and is not available inside a path parameter. A bad <code>Content-Length</code> answers <code>400</code>.</li>
 <li><strong>One protocol per process.</strong> Do not serve the same application object over ASGI and WSGI in one process; the adapter owns its own loop and module lifespan. Run two processes if you need both.</li>
@@ -885,7 +896,7 @@ sockets, TLS, the access log, the limits and the end of the response.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 14:53:59 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:16 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/serving.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -517,7 +517,7 @@
           <h1 id="best-practices">Best practices<a class="headerlink" href="#best-practices" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:15 UTC">December 3, 2026</span></span>
             <span>13 min read</span>
           </p>
           
@@ -785,7 +785,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
 </code></pre></div>
 <ul>
 <li><strong>Graceful shutdown and reloads:</strong> <code>SIGTERM</code> stops accepting new connections, drains in-flight requests for up to <code>lifecycle.shutdown_timeout</code>, and runs module shutdown cleanly. Sending <code>SIGHUP</code> to the Kiso supervisor (when <code>server.sighup = "reload"</code>, the default) replaces workers one by one without closing the listening socket (<a href="../kiso/#reload-on-sighup">Kiso server</a>).</li>
-<li><strong>Startup probe:</strong> opt in with <code>Hinoki(startup_url="/health")</code> to expose a fixed <code>GET</code>/<code>HEAD</code> endpoint returning <code>200 {"status":"ok"}</code> once worker startup completes (<code>503 not_ready</code> before startup or during shutdown). Treat it as a startup probe — it does not query the database or downstream services (<a href="../serving/#optional-startup-probe">optional startup probe</a>).</li>
+<li><strong>Startup probe:</strong> opt in with <code>Hinoki(startup_url="/health")</code> to expose a fixed <code>GET</code>/<code>HEAD</code> endpoint returning <code>200 {"status":"ok"}</code> once worker startup completes (<code>503 not_ready</code> before startup or during shutdown). Treat it as a startup probe — it does not query the database or downstream services (<a href="../serving/#optional-startup-probe">optional startup probe</a>). It is host-checked, so give the prober a listed <code>Host</code> or probe an action declared <a href="../web-security/#check_host"><code>check_host=False</code></a>.</li>
 <li><strong>Metrics and structured logs:</strong> enable Kiso's dedicated Prometheus listener via <code>metrics.listen</code> (protected by <code>metrics.allow</code> or <code>metrics.token</code> whenever bound off loopback; never exposed on the application port), emit JSON application logs with <code>logging.format = "json"</code> and <code>logging.include_request_id = true</code>, and emit JSON access logs with <code>server.access_log_format = "json"</code> (<a href="../metrics/">export Prometheus metrics</a>, <a href="../serving/">serve an application</a>).</li>
 </ul>
 <h3 id="pre-deploy-checklist">Pre-deploy checklist<a class="headerlink" href="#pre-deploy-checklist" title="Permanent link">&para;</a></h3>
@@ -839,7 +839,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:15 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/best-practices.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -517,8 +517,8 @@
           <h1 id="inspect-an-application">Inspect an application<a class="headerlink" href="#inspect-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 01:19:56 UTC">December 2, 2026</span></span>
-            <span>7 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:15 UTC">December 3, 2026</span></span>
+            <span>8 min read</span>
           </p>
           
         </header>
@@ -625,6 +625,16 @@ or <code>removed</code> by <code>Profile.without</code>) and the value. The JSON
 <code>"profile"</code> object (<code>{"name", "effects": [{"id", "field", "level", "value",
 "origin"}]}</code>) only in that case; an application without a profile prints the same
 output as before.</p>
+<p>Actions declared <a href="../web-security/#check_host"><code>check_host=False</code></a> are listed after
+the public ones. From the application in that section (here with the module path
+<code>probes.main:create_app</code>):</p>
+<div class="language-text highlight"><pre><span></span><code>Host-exempt actions:
+  GET /health (probes.main.health)
+  GET /internal/live (probes.main.live)
+</code></pre></div>
+<p>The JSON report gains <code>"host_exempt": [{"method", "path", "handler"}]</code> only when
+there is such an action; an application without one prints the same output as
+before.</p>
 <p>Exit status is <code>0</code> when no rule fails, <code>1</code> for violations and <code>2</code> when the target
 or the checks cannot run. An application with no rules passes with <code>0 rule(s)</code> and
 a warning on standard error, since nothing was checked. What each rule checks, and
@@ -654,12 +664,20 @@ that start with the prefix, <code>--method</code> one method; no match prints
 <div class="language-text highlight"><pre><span></span><code>GET     /tasks            MemberTokens[tracker:use] tracker.apps.tasks.api.Tasks.list
 GET     /tasks/{item_id}  MemberTokens[tracker:use] tracker.apps.tasks.api.Tasks.retrieve
 </code></pre></div>
+<p>A row ends with <code>any host</code> when the action is declared
+<a href="../web-security/#check_host"><code>check_host=False</code></a>:</p>
+<div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>routes<span class="w"> </span>probes.main:create_app
+</code></pre></div>
+<div class="language-text highlight"><pre><span></span><code>GET     /health         public                   probes.main.health  any host
+GET     /internal/live  public                   probes.main.live  any host
+GET     /items          public                   probes.main.items
+</code></pre></div>
 <p><code>--lanes</code> adds, per route, whether <a href="../kiso/#the-native-handler-lane">Kiso</a> runs
 the handler natively (<code>native</code>) or through the Python pipeline (<code>python</code>), with
 the reason. The access log's <code>lane</code> field means something narrower: a request
 for a <code>native</code> route here still logs <code>python</code> unless Rust runs a generated CRUD
-plan for it. JSON always has <code>method</code>, <code>path</code>, <code>handler</code>, <code>access</code>, <code>status</code>,
-<code>lane</code> and <code>lane_reason</code>.</p>
+plan for it. JSON always has <code>method</code>, <code>path</code>, <code>handler</code>, <code>access</code>,
+<code>public_reason</code>, <code>status</code>, <code>check_host</code>, <code>lane</code> and <code>lane_reason</code>.</p>
 <h2 id="events">List event handlers with <code>events</code><a class="headerlink" href="#events" title="Permanent link">&para;</a></h2>
 <div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>events
 uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>events<span class="w"> </span>notes.main:app<span class="w"> </span>--format<span class="w"> </span>json
@@ -749,7 +767,7 @@ values with no printable default (secrets, unset values). See
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 01:19:56 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:15 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/inspect.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

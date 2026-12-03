@@ -30,7 +30,7 @@ The address is in use, or the host or port is invalid. Stop the other process or
 
 ## Every request answers `400 disallowed_host` or `503 not_ready`
 
-`400 disallowed_host`: the `Host` header is not in [`allowed_hosts`](https://hinoki.caspel.dev/dev/web-security.md#allowed_hosts). `503 not_ready`: the worker has not finished starting, or has begun shutting down ([startup probe](https://hinoki.caspel.dev/dev/serving.md#optional-startup-probe)).
+`400 disallowed_host`: the `Host` header is not in [`allowed_hosts`](https://hinoki.caspel.dev/dev/web-security.md#allowed_hosts). When only a load balancer or orchestrator probe fails, give it a listed `Host` or probe a [`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host) action. `503 not_ready`: the worker has not finished starting, or has begun shutting down ([startup probe](https://hinoki.caspel.dev/dev/serving.md#optional-startup-probe)).
 
 ## `RelationNotLoaded`
 

@@ -249,7 +249,7 @@
           <h1 id="troubleshooting">Troubleshooting<a class="headerlink" href="#troubleshooting" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 20, 2026 14:04:21 UTC">November 20, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:15 UTC">December 3, 2026</span></span>
             <span>2 min read</span>
           </p>
           
@@ -270,7 +270,7 @@
 <h2 id="cannot-listen-on-hostport"><code>cannot listen on HOST:PORT</code><a class="headerlink" href="#cannot-listen-on-hostport" title="Permanent link">&para;</a></h2>
 <p>The address is in use, or the host or port is invalid. Stop the other process or pass another <code>--port</code>; the command exits with status 2.</p>
 <h2 id="every-request-answers-400-disallowed_host-or-503-not_ready">Every request answers <code>400 disallowed_host</code> or <code>503 not_ready</code><a class="headerlink" href="#every-request-answers-400-disallowed_host-or-503-not_ready" title="Permanent link">&para;</a></h2>
-<p><code>400 disallowed_host</code>: the <code>Host</code> header is not in <a href="../web-security/#allowed_hosts"><code>allowed_hosts</code></a>. <code>503 not_ready</code>: the worker has not finished starting, or has begun shutting down (<a href="../serving/#optional-startup-probe">startup probe</a>).</p>
+<p><code>400 disallowed_host</code>: the <code>Host</code> header is not in <a href="../web-security/#allowed_hosts"><code>allowed_hosts</code></a>. When only a load balancer or orchestrator probe fails, give it a listed <code>Host</code> or probe a <a href="../web-security/#check_host"><code>check_host=False</code></a> action. <code>503 not_ready</code>: the worker has not finished starting, or has begun shutting down (<a href="../serving/#optional-startup-probe">startup probe</a>).</p>
 <h2 id="relationnotloaded"><code>RelationNotLoaded</code><a class="headerlink" href="#relationnotloaded" title="Permanent link">&para;</a></h2>
 <p>Relations are never loaded lazily. Name the relation in the query that needs it: <code>select_related("author")</code> for a single row, <code>prefetch_related("posts")</code> for a collection. See <a href="../relations/">relations</a>.</p>
 <h2 id="hinoki-check-reports-unverifiable"><code>hinoki check</code> reports <code>unverifiable</code><a class="headerlink" href="#hinoki-check-reports-unverifiable" title="Permanent link">&para;</a></h2>
@@ -313,7 +313,7 @@ hinoki<span class="w"> </span>doctor
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 20, 2026 14:04:21 UTC">November 20, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:15 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/troubleshooting.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

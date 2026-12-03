@@ -517,8 +517,8 @@
           <h1 id="errors">Errors<a class="headerlink" href="#errors" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 15:20:00 UTC">December 2, 2026</span></span>
-            <span>11 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:16 UTC">December 3, 2026</span></span>
+            <span>13 min read</span>
           </p>
           
         </header>
@@ -679,16 +679,59 @@
 <ul>
 <li>Return <code>None</code> to keep Hinoki's default JSON response for that event. If the formatter raises or returns an invalid response, Hinoki logs a generic warning and sends the default response. Returned responses are validated again, including their status, body and headers. A formatted <code>405</code> retains the router's <code>Allow</code> header unless the formatter supplies one.</li>
 <li><code>ErrorEvent</code> carries <code>method</code>, <code>path</code>, <code>route</code>, <code>query</code> and <code>allowed_methods</code>:</li>
-<li><code>method</code>: HTTP method (e.g. <code>"GET"</code>), or <code>""</code> for startup/transport-level early answers without a request context.</li>
+<li><code>method</code>: HTTP method (e.g. <code>"GET"</code>), or <code>""</code> when the answer was made without a request: the <a href="#early-answers">early answers Kiso renders at startup</a>, and <code>503 not_ready</code> on ASGI and WSGI. <code>path</code> and <code>query</code> are then <code>""</code> too.</li>
 <li><code>path</code>: raw requested path (e.g. <code>"/items/42"</code>).</li>
 <li><code>route</code>: registered route template (e.g. <code>"/items/{item_id}"</code>), or <code>None</code> before routing or when no route matched (unmatched <code>404</code> and <code>405</code>).</li>
 <li><code>query</code>: raw query string without a leading <code>?</code>. Because query strings may carry user-supplied values, Hinoki never emits <code>query</code> automatically in default error responses or logs.</li>
 <li><code>allowed_methods</code>: tuple of allowed HTTP methods on <code>405</code> responses (from the router's <code>Allow</code> header), or <code>()</code> otherwise.</li>
 <li><code>ErrorEvent.problems</code> carries the structured validation problems of a <code>422</code> (see below) and <code>()</code> for every other answer. A <code>413 payload_too_large</code> and a <code>415</code> also go through the formatter on ASGI and Kiso.</li>
-<li>On Kiso, when <code>error_formatter</code> is set, unmatched <code>404</code> and <code>405</code> answers are routed through the formatter just like Granian/ASGI so <code>method</code>, <code>path</code>, <code>route=None</code>, <code>query</code>, <code>allowed_methods</code> and <code>headers</code> match across both servers. Other early framework answers (<code>400</code>, <code>401</code>/<code>403</code> for <code>ClaimsJWTAuth</code>, <code>414</code>, <code>431</code>, <code>503</code>) are pre-rendered at startup through <code>error_formatter</code> with a placeholder <code>request_id</code>. Transport-level framing errors before an application context exists (malformed HTTP/1.1 request lines or headers) still close with a bare <code>400</code>.</li>
+<li>The formatter shapes the framework's answers on Kiso, ASGI and WSGI, including those given before an action runs. Kiso gives some of them without entering Python: see <a href="#early-answers">early answers</a>.</li>
 <li>A formatter registered or configured during <code>on_startup</code> is rendered after startup and is active before the worker starts serving. A matched request that fails inside the pipeline carries its method, decoded path, route template and raw query to the formatter, including for a request execution timeout (<code>504</code>).</li>
 <li>Generated <code>crud(...)</code> write/validation errors fall back to the Python lane when <code>error_formatter</code> is set so every <code>400</code>/<code>403</code>/<code>422</code> uses your formatter; <code>2xx</code> native handlers stay on Kiso's native lane. Non-default <a href="../codecs/#match-another-stacks-json-bytes">JSON wire settings</a> write the default error body in their form and keep generated CRUD on the Python lane for the same reason.</li>
 </ul>
+<h3 id="early-answers">Early answers and middleware<a class="headerlink" href="#early-answers" title="Permanent link">&para;</a></h3>
+<p>On ASGI and WSGI the formatter runs for each request and receives its <code>method</code>, <code>path</code> and <code>query</code> (<code>503 not_ready</code> is the exception: all three are <code>""</code>). On Kiso:</p>
+<table>
+<thead>
+<tr>
+<th>Answers</th>
+<th>The event on Kiso</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>unmatched <code>404</code> and <code>405</code>, the <a href="../serving/#optional-startup-probe">startup probe</a>'s <code>405</code>, and everything after an action is chosen (<code>413</code>, <code>415</code>, <code>422</code>, a malformed query string, <code>504</code>, ...) except the refusals below</td>
+<td>built for the request, as on ASGI</td>
+</tr>
+<tr>
+<td><code>400 bad_host</code>, <code>disallowed_host</code> and <code>bad_upgrade</code>; <code>403 cors_origin_denied</code>; <code>414</code>; <code>431</code>; <code>426 upgrade_required</code>; <code>503 overloaded</code> and <code>503 not_ready</code>; the startup probe's <code>406</code> and <code>400 invalid_query</code>; the <code>401</code> and <code>403</code> of <code>ClaimsJWTAuth</code> routes that Kiso authenticates itself</td>
+<td>rendered <strong>once</strong>, after startup: <code>method</code>, <code>path</code> and <code>query</code> are <code>""</code> and <code>route</code> is <code>None</code></td>
+</tr>
+</tbody>
+</table>
+<p>For the second row, keep the formatter a function of the event: a timestamp or a counter in it is frozen at startup. <code>request_id</code> is a placeholder that Kiso replaces with each request's ID in the headers and in the body, so do not transform it (no truncation or case change). In the body Kiso escapes the ID for your <code>Content-Type</code>: as a JSON string for <code>application/json</code> and <code>+json</code> types, as HTML entities (<code>&amp; &lt; &gt; \" '</code>) for any other; generated IDs are hexadecimal and read the same either way. A <a href="../web-security/#reverse-proxies-and-request-ids">trusted inbound ID</a> is client text: where your formatter runs per request it receives the ID as sent and must escape it itself (<code>html.escape</code> for HTML), and neither escaping makes it safe inside a script or style block; a body may repeat it up to 64 times, and a worker whose formatter repeats it more often does not start.</p>
+<p>None of the early answers, and no unmatched <code>404</code> or <code>405</code>, reaches a <a href="../middleware/#order-and-what-stays-outside">middleware</a> on any server. A malformed query string on a matched route does: its <code>400 invalid_query</code> is raised inside the action's middleware.</p>
+<p>Some answers are outside the formatter: a bare <code>400</code> for malformed HTTP/1.1 framing, and the <a href="../serving/#wsgi"><code>WSGIAdapter</code></a>'s own <code>503</code> (the application could not start) and <code>400 bad_content_length</code>, which are fixed JSON bodies.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.errors</span><span class="w"> </span><span class="kn">import</span> <span class="n">ErrorEvent</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.http</span><span class="w"> </span><span class="kn">import</span> <span class="n">Response</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.settings</span><span class="w"> </span><span class="kn">import</span> <span class="n">AppSettings</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">format_error</span><span class="p">(</span><span class="n">event</span><span class="p">:</span> <span class="n">ErrorEvent</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Response</span><span class="p">:</span>
+    <span class="c1"># No clock or counter: Kiso may render this once and reuse it.</span>
+    <span class="n">body</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"code"</span><span class="p">:</span> <span class="n">event</span><span class="o">.</span><span class="n">code</span><span class="p">,</span> <span class="s2">"path"</span><span class="p">:</span> <span class="n">event</span><span class="o">.</span><span class="n">path</span><span class="p">,</span> <span class="s2">"id"</span><span class="p">:</span> <span class="n">event</span><span class="o">.</span><span class="n">request_id</span><span class="p">}</span>
+    <span class="k">return</span> <span class="n">Response</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">status</span><span class="p">,</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">body</span><span class="p">),</span> <span class="n">content_type</span><span class="o">=</span><span class="s2">"application/json"</span><span class="p">)</span>
+
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">Hinoki</span><span class="p">(</span>
+    <span class="n">settings</span><span class="o">=</span><span class="n">AppSettings</span><span class="p">(</span><span class="n">allowed_hosts</span><span class="o">=</span><span class="p">(</span><span class="s2">"app.example.com"</span><span class="p">,)),</span>
+    <span class="n">error_formatter</span><span class="o">=</span><span class="n">format_error</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<p>A request for another host answers <code>{"code": "disallowed_host", "path": "", "id": "..."}</code> on Kiso and the same with the requested path on ASGI and WSGI.</p>
 <h3 id="structured-validation-problems">Structured validation problems<a class="headerlink" href="#structured-validation-problems" title="Permanent link">&para;</a></h3>
 <p>For a <code>422</code>, <code>ErrorEvent.problems</code> holds the validation problems as <code>ErrorDetail</code> objects. The default body still carries only <code>path</code>, <code>code</code> and <code>message</code>; the extra fields are for a formatter and never hold the rejected input:</p>
 <table>
@@ -780,14 +823,14 @@
             <ul><li><a href="#built-in-http-errors">Built-in HTTP errors</a></li><li><a href="#your-own-errors-need-no-registration">Your own errors need no registration</a>
             <ul><li><a href="#define-an-error-in-one-call">Define an error in one call</a></li></ul>
           </li><li><a href="#exceptions-you-cannot-change">Exceptions you cannot change</a></li><li><a href="#customize-the-error-response-shape">Customize the error response shape</a>
-            <ul><li><a href="#structured-validation-problems">Structured validation problems</a></li><li><a href="#describe-the-error-body-in-openapi">Describe the error body in OpenAPI</a></li></ul>
+            <ul><li><a href="#early-answers">Early answers and middleware</a></li><li><a href="#structured-validation-problems">Structured validation problems</a></li><li><a href="#describe-the-error-body-in-openapi">Describe the error body in OpenAPI</a></li></ul>
           </li><li><a href="#validation-and-binding-errors">Validation and binding errors</a></li><li><a href="#check-the-contract">Check the contract</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 15:20:00 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:16 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/errors.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -129,7 +129,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `security` | `referrer_policy` | `same-origin` | A supported `settings.ReferrerPolicy` enum value |
 | (top level) | `timezone` | `UTC` | IANA timezone name used by `app.now()` |
 | (top level) | `debug` | `false` | Adds exception details to `500` answers; development only |
-| (top level) | `allowed_hosts` | `*` | Host names, `.domain` or `*`; other `Host` values receive `400`; `*` with `debug` off refuses to start an app that includes the admin or a WebSocket route; with `debug` on, such an app accepts loopback hosts only (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`) |
+| (top level) | `allowed_hosts` | `*` | Host names, `.domain` or `*`; other `Host` values receive `400` (except on [`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host) actions); `*` with `debug` off refuses to start an app that includes the admin or a WebSocket route; with `debug` on, such an app accepts loopback hosts only (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`) |
 
 A porting [profile](https://hinoki.caspel.dev/dev/migrating-from-django-ninja.md#the-profile) is not a setting: `Hinoki(profile=...)` takes an object whose effects include functions and classes, which environment variables cannot carry. Precedence is an explicit `Hinoki(...)` argument, then the profile, then settings, then the default. A profile that sets `response` while `settings.response` differs from `ResponseSettings()` is a startup error naming both; `profile.without("response", "cookies")` lets the settings decide.
 

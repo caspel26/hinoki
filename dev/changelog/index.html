@@ -518,7 +518,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 01:02:17 UTC">December 3, 2026</span></span>
-            <span>19 min read</span>
+            <span>20 min read</span>
           </p>
           
         </header>
@@ -578,9 +578,9 @@
 </blockquote>
 </li>
 <li>
-<p><strong>Errors</strong>: declared <code>APIError</code> classes (<code>errors.define(...)</code> builds one in a call) answer with their status and code; <code>APIError(commit=True)</code> commits the action's writes before answering. An <code>error_formatter</code> shapes every error response, including the early answers of the Rust core on both servers, from an <code>ErrorEvent</code> whose <code>problems</code> carry <code>loc</code>, <code>expected</code>, <code>got</code> and <code>ctx</code> but never the rejected value; <code>errors.pydantic_entries(...)</code> converts them and <code>errors.ErrorContract</code> documents the formatter's body in OpenAPI.</p>
+<p><strong>Errors</strong>: declared <code>APIError</code> classes (<code>errors.define(...)</code> builds one in a call) answer with their status and code; <code>APIError(commit=True)</code> commits the action's writes before answering. An <code>error_formatter</code> shapes the framework's error answers on Kiso, Granian and WSGI, including those Kiso gives before Python runs (rendered once after startup, so their event carries no request method, path or query; the request ID may appear more than once in the body and is escaped there for the content type), while malformed HTTP framing and the WSGI adapter's own startup and <code>Content-Length</code> refusals keep fixed answers. It builds each response from an <code>ErrorEvent</code> whose <code>problems</code> carry <code>loc</code>, <code>expected</code>, <code>got</code> and <code>ctx</code> but never the rejected value; <code>errors.pydantic_entries(...)</code> converts them and <code>errors.ErrorContract</code> documents the formatter's body in OpenAPI.</p>
 <blockquote>
-<p><code>python/hinoki/errors.py</code>, <code>docs/errors.md</code></p>
+<p><code>python/hinoki/errors.py</code>, <code>crates/kiso/src/early.rs</code>, <code>docs/errors.md</code></p>
 </blockquote>
 </li>
 <li>
@@ -782,9 +782,9 @@
 </blockquote>
 </li>
 <li>
-<p><strong>Hosts, proxies and HTTPS</strong>: <code>allowed_hosts</code> restricts the answered hosts. With the default <code>*</code>, an application with an admin or a WebSocket route refuses to start unless <code>debug</code> is on, and then answers loopback hosts only. <code>server.trusted_proxies</code> and <code>server.trust_forwarded_host</code> read forwarded headers from trusted peers only, and the <code>security</code> group adds browser headers, HSTS and an opt-in <code>308</code> HTTPS redirect. Paths with a NUL byte or a dot segment and repeated <code>Host</code> headers are refused.</p>
+<p><strong>Hosts, proxies and HTTPS</strong>: <code>allowed_hosts</code> restricts the answered hosts. With the default <code>*</code>, an application with an admin or a WebSocket route refuses to start unless <code>debug</code> is on, and then answers loopback hosts only. <code>server.trusted_proxies</code> and <code>server.trust_forwarded_host</code> read forwarded headers from trusted peers only, and the <code>security</code> group adds browser headers, HSTS and an opt-in <code>308</code> HTTPS redirect. Paths with a NUL byte or a dot segment and repeated <code>Host</code> headers are refused. A <code>GET</code> action declared <code>check_host=False</code> answers any single <code>Host</code> on its exact literal path (for load-balancer and orchestrator probes), without an HTTPS redirect for a host outside the list, while other methods, CORS preflights and upgrades on that path still answer <code>400</code>; <code>hinoki check</code> and <code>hinoki routes</code> list such actions.</p>
 <blockquote>
-<p><code>python/hinoki/runtime/proxy.py</code>, <code>docs/web-security.md</code></p>
+<p><code>python/hinoki/runtime/proxy.py</code>, <code>python/hinoki/routing.py</code>, <code>python/hinoki/runtime/pipeline.py</code>, <code>crates/bindings/src/server/routes.rs</code>, <code>docs/web-security.md</code></p>
 </blockquote>
 </li>
 </ul>
