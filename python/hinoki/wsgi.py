@@ -46,6 +46,7 @@ class WSGIAdapter:
     def start(self) -> None:
         """Start the loop and the application's startup; safe to call twice."""
         with self._lock:
+            self._refuse_forwarded_host()
             self._refuse_streams()
             if self._loop is not None:
                 if self._failure is not None:
@@ -63,6 +64,17 @@ class WSGIAdapter:
                 self._failure = str(exc) or type(exc).__name__
                 raise
             atexit.register(self.close)
+
+    def _refuse_forwarded_host(self) -> None:
+        """A WSGI environ files ``X_Forwarded_Host`` and ``X-Forwarded-Host``
+        under one key, so a client header could replace the proxy's value."""
+        server = getattr(getattr(self.app, "settings", None), "server", None)
+        if getattr(server, "trust_forwarded_host", False):
+            raise WSGIStartupError(
+                "server.trust_forwarded_host is not supported by WSGIAdapter: WSGI "
+                "cannot tell X_Forwarded_Host from X-Forwarded-Host; unset it, or "
+                "serve with ASGI or Kiso"
+            )
 
     def _refuse_streams(self) -> None:
         """Stream, EventStream and File answers need a transport that can send a
