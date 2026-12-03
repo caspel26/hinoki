@@ -53,7 +53,8 @@ app = Hinoki(
 )
 ```
 
-A client closed by the module stays closed.
+A client closed by the module stays closed. [JWT keys read from a JWKS
+endpoint](https://hinoki.caspel.dev/dev/authentication.md#keys-from-a-jwks-endpoint) are fetched with such a client.
 
 ## Receiving a client as a parameter
 

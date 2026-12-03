@@ -517,7 +517,7 @@
           <h1 id="http-clients">HTTP clients<a class="headerlink" href="#http-clients" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 14:03:31 UTC">December 2, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 20:47:40 UTC">December 3, 2026</span></span>
             <span>8 min read</span>
           </p>
           
@@ -571,7 +571,8 @@ opens no connection:</p>
     <span class="n">modules</span><span class="o">=</span><span class="p">[</span><span class="n">ClientsModule</span><span class="p">(</span><span class="n">billing</span><span class="p">,</span> <span class="n">ledger</span><span class="p">)],</span>
 <span class="p">)</span>
 </code></pre></div>
-<p>A client closed by the module stays closed.</p>
+<p>A client closed by the module stays closed. <a href="../authentication/#keys-from-a-jwks-endpoint">JWT keys read from a JWKS
+endpoint</a> are fetched with such a client.</p>
 <h2 id="receiving-a-client-as-a-parameter">Receiving a client as a parameter<a class="headerlink" href="#receiving-a-client-as-a-parameter" title="Permanent link">&para;</a></h2>
 <p>Handler parameters are resolved by type, so a client that handlers should
 receive needs a class of its own. This keeps handlers free of globals, lets each
@@ -749,7 +750,7 @@ server for those transport behaviors.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 14:03:31 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 20:47:40 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/http-clients.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

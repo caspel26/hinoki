@@ -203,6 +203,260 @@ For `JWTAuth`, Rust verifies the signature and registered claims using the curre
 
 Cookie authentication requires a same-origin `Origin` or `Sec-Fetch-Site` signal on unsafe HTTP methods. Unsafe cookie-backed JWT routes run through the Python request pipeline so this check is applied before authentication; safe methods can stay on Kiso's native lane. Custom `BaseAuth` providers that read cookies must set `uses_cookie = True`. Composed providers inherit the check from children held in instance attributes, lists, tuples, sets or mapping values. This check is separate from the session CSRF token used by `SessionAuth`.
 
+### Asymmetric keys: `RS256` and `ES256`
+
+Tokens signed by another service with its private key are verified with its public
+key, given as a [JWK](https://www.rfc-editor.org/rfc/rfc7517) mapping:
+
+```python
+# notes/idptokens.py
+from collections.abc import Sequence
+from typing import ClassVar
+
+from hinoki.crypto import ClaimsJWTAuth, JWTKey
+
+IDP_KEY = JWTKey.from_jwk(
+    {
+        "kty": "EC",
+        "crv": "P-256",
+        "kid": "2026-12",
+        "alg": "ES256",
+        "use": "sig",
+        "x": "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU",
+        "y": "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0",
+    }
+)
+
+
+class IdpTokens(ClaimsJWTAuth):
+    keys: ClassVar[Sequence[JWTKey]] = (IDP_KEY,)
+    issuer = "https://idp.example.com/"
+    audience = "notes"
+```
+
+* `from_jwk` reads `RSA` keys of 2048 to 8192 bits (`RS256`), `EC` keys on
+  `P-256` (`ES256`) and `OKP` `Ed25519` keys (`EdDSA`); `algorithms=` narrows
+  that list. A key with private or symmetric members, `use` other than `sig`,
+  `key_ops` without `verify`, an `alg` that does not fit the key, or an unusable
+  size raises `ValueError` with the reason. `x5c`, `x5u` and thumbprints are
+  ignored and never fetched. PEM files are not read.
+* The algorithm belongs to the key: the token's `alg` must equal it. Header
+  members that name or carry a key (`jku`, `x5u`, `jwk`, `x5c`) are never used.
+* An `ES256` signature is not unique: `(r, s)` and `(r, n - s)` both verify. Do not
+  revoke tokens by their text or hash; use a `jti` claim.
+* `RS256` and `ES256` keys only verify. With no key that can sign, `issue()`
+  raises `RuntimeError`.
+* A `kid` is 1 to 255 printable characters; with several keys each needs its own.
+* `key.public_jwk()` returns the public JWK of an `RS256`, `ES256` or `EdDSA` key.
+* An unmodified `ClaimsJWTAuth` with these keys is authenticated by Rust on the
+  same routes as with HMAC keys.
+
+### Keys from a JWKS endpoint
+
+An identity provider publishes its current public keys as a JWKS document and
+rotates them. Set `jwks` to a `JWKSSource` instead of `keys`. It fetches with an
+[`HTTPClient`](https://hinoki.caspel.dev/dev/http-clients.md) of yours, so give that client to `ClientsModule`,
+which closes it at worker shutdown:
+
+```python
+# notes/sso.py
+from hinoki import Access, Caller, Hinoki, http
+from hinoki.crypto import ClaimsJWTAuth, JWKSSource
+from hinoki.http.clients import ClientsModule, HTTPClient
+
+
+class IdentityProvider(HTTPClient):
+    """Used for the keys only: its default headers go to the identity provider."""
+
+
+idp = IdentityProvider()
+
+
+class SSOTokens(ClaimsJWTAuth):
+    jwks = JWKSSource(
+        "https://idp.example.com/.well-known/jwks.json",
+        client=idp,
+        algorithms=["RS256"],
+        issuer="https://idp.example.com/",
+    )
+    audience = "notes"
+
+
+@http.get("/me", access=Access(SSOTokens()))
+async def me(caller: Caller[None]) -> dict[str, str]:
+    return {"id": caller.id}
+
+
+app = Hinoki(include=[me], modules=[ClientsModule(idp)])
+```
+
+`algorithms` is required. The source's `issuer` and `audience`, when set, replace
+the provider's for tokens verified with its keys; set an `issuer` in one of the
+two places, or tokens of any issuer holding a listed key are accepted. A provider
+has either `keys` or `jwks`/`keys_for`, never both.
+
+Keys from a shared identity provider also verify tokens it issued for other
+applications: set `audience` so that only yours are accepted.
+
+The URL must be `https`, without user information or fragment; plain `http` is
+accepted only for `localhost`, `127.0.0.1` and `[::1]`. A client with
+`TLS(verify=False)` is refused for any other host. A client with default `headers` or a client
+certificate is refused too, because every JWKS host would receive them: give the
+sources a dedicated `HTTPClient`. Building a source or the
+application, and `hinoki check`, fetch nothing; a refused setting fails at import.
+
+| Setting | Default (range) | Meaning |
+| --- | --- | --- |
+| `ttl` | 300 s (30 to 86400) | How long fetched keys are used before they are fetched again |
+| `min_refresh` | 30 s (1 to 3600, at most `ttl`) | The shortest time between two fetches, whatever tokens arrive |
+| `stale_for` | 3600 s (0 to 86400) | How long past `ttl` the keys are still used while fetching fails |
+| `max_keys` | 64 (1 to 256) | A document with more entries is refused |
+| `max_bytes` | 65536 (1024 to 1048576) | A larger response is refused |
+| `timeouts` | connect 2 s, read 5 s, total 5 s (total at most 60 s) | Bounds of one fetch |
+
+A fetch is one `GET` without retries or redirects. It runs when a request needs
+it: on first use, after `ttl`, or for a `kid` the cached keys do not hold.
+Requests that arrive meanwhile on the same event loop wait for that single fetch.
+Cancelling one of them (its deadline, or shutdown) leaves the fetch to the others;
+cancelling the last one cancels it, and the next fetch still waits for
+`min_refresh`. Each worker process has its own cache. Keys removed by the identity provider stay accepted until the next
+successful fetch, so up to `ttl`, and up to `ttl + stale_for` if it cannot be
+reached: lower both to revoke faster.
+
+Document entries that cannot be used (another type or algorithm, `use: enc`,
+private material, a short key) are skipped. Keys that share a `kid` are all skipped (a token
+could not say which it means). The whole document is refused when several keys lack a
+`kid`, or when none is usable.
+
+| Situation | Answer |
+| --- | --- |
+| Malformed token, `crit` or `zip`, wrong `alg`, bad signature, expired, wrong `iss` or `aud` | `401` |
+| Unknown `kid`, still unknown after a permitted fetch, or no fetch permitted yet | `401` |
+| `keys_for` returns `None` | `401` |
+| `keys_for` raises, or returns something else | `500` |
+| Fetch fails and cached keys are within `ttl + stale_for` | The cached keys are used; a warning is logged |
+| Fetch fails and there are no usable keys | `503` `auth_unavailable` (`KeysUnavailable`) |
+
+While a source with no usable keys waits for `min_refresh` it answers `503`
+without fetching. So does a request on a second event loop of the same process
+that arrives during the first fetch. `KeysUnavailable` is not an
+`Unauthorized`: it ends an `AnyOf` chain, even with `on_invalid="continue"`, and
+emits no `AuthRejected` event. Logs carry the URL without its query and a short
+reason, never the document, a token, claims or the token's `kid`.
+
+### Choose keys for each token
+
+Override `keys_for(token, credentials)`, `async def` or plain `def`, to return a
+`KeySet`, a `JWKSSource` or `None` (refuse). `token` is an `UnverifiedToken`
+(`algorithm`, `kid`, `claims`, `issuer`): **nothing in it has been verified**, and
+anyone can write it. Use it only to look up keys you already trust.
+
+* Never build a URL from the token (`iss`, `kid`, `jku`, `x5u`): map an issuer to
+  a URL through your own list or table, otherwise a caller chooses what your
+  server fetches and which keys it believes.
+* `JWKSCache.source(url, issuer=...)` returns one cached source per URL, issuer
+  and audience, and requires the issuer its tokens must name.
+* `credentials` are the request's, and `None` when your code calls
+  `resolve_token` itself.
+* With several issuers, each controls its own claims. Make `Caller.id` include
+  the verified issuer, and grant only the permissions that issuer may grant.
+
+```python
+# notes/tenants.py
+from typing import Any, ClassVar
+
+from hinoki import Access, Caller, Hinoki, http
+from hinoki.auth import Credentials
+from hinoki.crypto import ClaimsJWTAuth, JWKSCache, JWKSSource, UnverifiedToken
+from hinoki.http.clients import ClientsModule, HTTPClient
+
+idp = HTTPClient()
+TENANTS = {"https://acme.idp.example.com/": "https://acme.idp.example.com/jwks.json"}
+
+
+class TenantTokens(ClaimsJWTAuth):
+    sources: ClassVar[JWKSCache] = JWKSCache(client=idp, algorithms=["RS256", "ES256"])
+    audience = "notes"
+
+    async def keys_for(
+        self, token: UnverifiedToken, credentials: Credentials | None
+    ) -> JWKSSource | None:
+        issuer = token.issuer  # unverified: only a lookup key
+        if issuer is None or issuer not in TENANTS:
+            return None
+        return self.sources.source(TENANTS[issuer], issuer=issuer)
+
+    def resolve_claims(self, claims: dict[str, Any]) -> Caller[None] | None:
+        caller = super().resolve_claims(claims)
+        if caller is None:
+            return None
+        # Two tenants may use the same "sub", and no tenant grants permissions.
+        return Caller(f"{claims['iss']}|{caller.id}", None, claims=claims)
+
+
+@http.get("/tenant/me", access=Access(TenantTokens()))
+async def tenant_me(caller: Caller[None]) -> dict[str, str]:
+    return {"id": caller.id}
+
+
+app = Hinoki(include=[tenant_me], modules=[ClientsModule(idp)])
+```
+
+The cache keeps at most `max_sources` sources (128, up to 10000; the least
+recently used leaves first) and all of them together fetch at most
+`fetches_per_minute` times a minute (60, up to 600); a source denied by that
+budget behaves as one waiting for `min_refresh`. Refetches caused by a token
+that names an unknown `kid` (input anyone can send) draw on a smaller budget of
+their own, a quarter of `fetches_per_minute`, so they cannot keep a cold or
+expired source from loading its keys. A fetch abandoned before it answers does
+not use up `min_refresh`. The other settings are those of
+`JWKSSource`. `KeySet(keys, issuer=..., audience=...)` and
+`KeySet.from_jwks(document, algorithms=[...])` give fixed keys without a fetch.
+
+A provider that sets `jwks` or overrides `keys_for` is authenticated in Python on
+both servers, including on Kiso's native lane; Rust still verifies the signature.
+
+### Test a provider that fetches keys
+
+Replace the source with one that uses `HTTPClient.fake`, and sign test tokens
+with an `EdDSA` key whose public JWK the fake publishes. Replacing the client in
+`ClientsModule` alone is not enough: the source holds its own reference.
+
+```python
+# notes_tests/sso_test.py
+import pytest
+
+from hinoki.crypto import ClaimsJWTAuth, JWKSSource, JWTKey
+from hinoki.http.clients import FakeReply, HTTPClient
+from hinoki.testing import ASGIClient
+from notes.sso import SSOTokens, app
+
+SIGNER = JWTKey("test", "EdDSA", b"t" * 32)
+
+
+class Signer(ClaimsJWTAuth):
+    keys = (SIGNER,)
+    issuer = "https://idp.example.com/"
+    audience = "notes"
+
+
+async def test_a_token_of_the_identity_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    published = FakeReply(json={"keys": [SIGNER.public_jwk()]})
+    source = JWKSSource(
+        "https://idp.example.com/.well-known/jwks.json",
+        client=HTTPClient.fake({("GET", "/.well-known/jwks.json"): published}),
+        algorithms=["EdDSA"],
+        issuer="https://idp.example.com/",
+    )
+    monkeypatch.setattr(SSOTokens, "jwks", source)
+    headers = {"authorization": f"Bearer {Signer().issue({'sub': 'ada'})}"}
+    async with ASGIClient(app) as client:
+        reply = await client.get("/me", headers=headers)
+    assert (reply.status, reply.body) == (200, {"id": "ada"})
+```
+
 ## Claims-only tokens on the native lane
 
 `ClaimsJWTAuth` is a `JWTAuth` whose caller comes from the token alone: `sub` (a
@@ -290,14 +544,14 @@ Generated CRUD routes protected by an unmodified `ClaimsJWTAuth` can run on the 
 
 Rust verifies the token on these routes too: a handler route protected by an unmodified `ClaimsJWTAuth` (not generated CRUD) is authenticated by Rust, which admits the caller or answers `401` or `403` itself with the same body and `WWW-Authenticate` challenge as Python, in the same order relative to path/query errors, the rate limit and body validation. Rust defers to Python for anything it cannot decide identically: several `Authorization` headers, a value that is not a plain `Bearer <token>`, or a request Rust already found malformed. A rate limit still runs afterwards in Python, with the admitted caller. Error handlers registered with `app.errors` do not apply to these answers, on either path, because they translate other exceptions. The provider and policy are checked about once per second as for CRUD routes.
 
-## Custom multi-credential providers and external JWKS
+## Custom multi-credential providers
 
 When an application accepts several credential types in priority order (for example a `Bearer` session token, an external OIDC JWT, and a cookie), subclass `BaseAuth` (`from hinoki.auth import BaseAuth, Credentials`):
 
 * `credentials.headers` has lowercased header names; `credentials.cookies` is the parsed `Cookie` header (first value of a repeated name, quotes removed), see [cookies](https://hinoki.caspel.dev/dev/cookies.md#read-the-requests-cookies). `core.extract_cookie(credentials.headers.get("cookie", ""), "cookie_name")` still reads one cookie.
 * Set `uses_cookie = True` when reading a cookie. Unsafe HTTP methods then require same-origin `Origin` or `Sec-Fetch-Site` evidence. Set `uses_session = True` only when the provider also reads `Credentials.session`, which additionally requires the session CSRF token.
 * Set `challenge = None` to omit `WWW-Authenticate` on `401`.
-* `database_var` is active during `authenticate`, so ORM queries work directly. For external JWKS/HTTP clients with timeouts and TTL caches, manage the client in a worker-owned `Module.lifespan` ([modules](https://hinoki.caspel.dev/dev/modules.md)) and read it via a module-bound handle or `ContextVar`.
+* `database_var` is active during `authenticate`, so ORM queries work directly. For HTTP clients of your own, manage the client in a worker-owned `Module.lifespan` ([modules](https://hinoki.caspel.dev/dev/modules.md)) and read it via a module-bound handle or `ContextVar`.
 * Custom `BaseAuth` providers run in Python on both Granian and Kiso (Rust zero-Python auth is limited to unmodified `ClaimsJWTAuth`).
 
 ### Combine providers with `AnyOf`
@@ -330,6 +584,7 @@ user_access = Access(auth=[HeaderToken(), AccessToken(), CookieSession()])
 
 - Return `None` for an unknown credential; let unexpected exceptions propagate, they are server errors, not `401`.
 - `JWTAuth` leeway must be 0–120 seconds; another value fails when the provider is built.
+- A provider whose JWKS cannot be read and has no usable keys answers `503` `auth_unavailable`; see [keys from a JWKS endpoint](https://hinoki.caspel.dev/dev/authentication.md#keys-from-a-jwks-endpoint).
 - Providers hold no per-request state: one instance serves every request and worker thread.
 - Hinoki does not create users, sessions or permission rules: those remain your application's data and policy.
 - A refusal by an access policy emits an `AuthRejected` [event](https://hinoki.caspel.dev/dev/events.md#authentication-and-rate-limit-events) (`missing`, `invalid` or `forbidden`, the route template and the method; never credentials or the requested path) when the application has a handler for it. The handler cannot change the answer. On Kiso, a route that Rust would authenticate is authenticated by Python while such a handler is registered, so the event can fire.

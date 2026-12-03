@@ -297,8 +297,8 @@
           <h1 id="auth-and-crypto">Auth and crypto<a class="headerlink" href="#auth-and-crypto" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 19, 2026 01:33:42 UTC">November 19, 2026</span></span>
-            <span>6 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 20:47:40 UTC">December 3, 2026</span></span>
+            <span>11 min read</span>
           </p>
           
         </header>
@@ -880,9 +880,11 @@ or plain <code>def</code>.</p>
         <p>One verification (and optionally signing) key.</p>
 <p>HMAC secrets must be at least as long as the hash (32/48/64 bytes). For
 <code>EdDSA</code> the key is the 32-byte private seed, or with <code>public=True</code> the
-32-byte public key of a verify-only deployment. <code>key</code> is bytes, text or a
-<code>Secret</code> (such as a <code>Settings</code> field). <code>kid</code> is required when several
-keys are configured. The key is excluded from <code>repr</code>.</p>
+32-byte public key of a verify-only deployment. <code>RS256</code> and <code>ES256</code> keys
+are public keys that only verify: build them with <code>from_jwk</code>. <code>key</code> is
+bytes, text or a <code>Secret</code> (such as a <code>Settings</code> field). <code>kid</code> is
+required when several keys are configured. The key is excluded from
+<code>repr</code>.</p>
 
 
 
@@ -925,6 +927,57 @@ keys are configured. The key is excluded from <code>repr</code>.</p>
         <p>An Ed25519 <em>public</em> key (32 bytes) that can verify but never sign. Use
 this, not the plain constructor, wherever you hold only the public key:
 a public key passed as a seed would let anyone who knows it forge tokens.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.crypto.JWTKey.from_jwk" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">from_jwk</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.crypto.JWTKey.from_jwk" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">from_jwk</span><span class="p">(</span>
+    <span class="n">jwk</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">],</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">algorithms</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">JWK_ALGORITHMS</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">JWTKey</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>A verify-only key from a public JWK: <code>RSA</code> (2048 to 8192 bits),
+<code>EC</code> on <code>P-256</code> or <code>OKP</code> <code>Ed25519</code>. <code>ValueError</code> says why a key
+is refused: private or symmetric material always is.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.crypto.JWTKey.public_jwk" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">public_jwk</span>
+
+
+<a href="#hinoki.crypto.JWTKey.public_jwk" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">public_jwk</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The public JWK of an <code>RS256</code>, <code>ES256</code> or <code>EdDSA</code> key, to publish
+in a JWKS. HMAC keys have none (<code>ValueError</code>).</p>
 
 
     </div>
@@ -977,6 +1030,8 @@ a public key passed as a seed would let anyone who knows it forge tokens.</p>
         scopes = frozenset(s for s in raw if isinstance(s, str))
         return Caller(subject, user, scopes)
 </code></pre></div>
+<p>Instead of <code>keys</code>, set <code>jwks</code> to a <code>JWKSSource</code>, or override
+<code>keys_for</code> to choose keys for each token.</p>
 
 
 
@@ -998,6 +1053,36 @@ a public key passed as a seed would let anyone who knows it forge tokens.</p>
 
 
 
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.crypto.JWTAuth.keys_for" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">keys_for</span>
+
+
+<a href="#hinoki.crypto.JWTAuth.keys_for" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">keys_for</span><span class="p">(</span>
+    <span class="n">token</span><span class="p">:</span> <span class="n">UnverifiedToken</span><span class="p">,</span> <span class="n">credentials</span><span class="p">:</span> <span class="n">Credentials</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="p">(</span>
+    <span class="n">KeySet</span>
+    <span class="o">|</span> <span class="n">JWKSSource</span>
+    <span class="o">|</span> <span class="n">Awaitable</span><span class="p">[</span><span class="n">KeySet</span> <span class="o">|</span> <span class="n">JWKSSource</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
+    <span class="o">|</span> <span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The keys to verify <code>token</code>, or <code>None</code> to refuse it (<code>401</code>);
+<code>async def</code> or plain <code>def</code>. The default is <code>jwks</code>. <code>token</code> is
+unverified. <code>credentials</code> are the request's, or <code>None</code> when your code
+calls <code>resolve_token</code> itself.</p>
+
+
+    </div>
+
+</div>
 
 <div class="doc doc-object doc-function">
 
@@ -1109,6 +1194,460 @@ when a revoked or deleted account must be refused immediately.</p>
 <p>Because it runs no application code, the Rust server can authenticate
 generated CRUD routes that use it without entering Python. Overriding any
 method keeps the routes on the Python request pipeline.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.crypto.KeySet" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.crypto.KeySet</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.crypto.KeySet" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">KeySet</span><span class="p">(</span>
+    <span class="n">keys</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">JWTKey</span><span class="p">],</span>
+    <span class="n">issuer</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">audience</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Immutable verification keys, with the <code>issuer</code> and <code>audience</code> their
+tokens must carry. <code>None</code> leaves the provider's own setting in force.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.crypto.KeySet.verifier" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">verifier</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.crypto.KeySet.verifier" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">verifier</span><span class="p">:</span> <span class="n">_JWTVerifier</span> <span class="o">=</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">field</span><span class="p">(</span>
+    <span class="n">init</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="nb">repr</span><span class="o">=</span><span class="kc">False</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The compiled native verifier of these keys.</p>
+
+    </div>
+
+</div>
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.crypto.KeySet.from_jwks" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">from_jwks</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.crypto.KeySet.from_jwks" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">from_jwks</span><span class="p">(</span>
+    <span class="n">document</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">],</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">algorithms</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
+    <span class="n">issuer</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">audience</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">max_keys</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">64</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">KeySet</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The usable public keys of a JWKS document (<code>{"keys": [...]}</code>) for
+the allowed <code>algorithms</code>. <code>ValueError</code> when the document is invalid
+or holds no usable key.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.crypto.KeySet.has_kid" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">has_kid</span>
+
+
+<a href="#hinoki.crypto.KeySet.has_kid" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">has_kid</span><span class="p">(</span><span class="n">kid</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Whether a token with this <code>kid</code> has a key here: a matching <code>kid</code>,
+or no <code>kid</code> and exactly one key.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.crypto.JWKSSource" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.crypto.JWKSSource</span>
+
+
+<a href="#hinoki.crypto.JWKSSource" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">JWKSSource</span><span class="p">(</span>
+    <span class="n">url</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">client</span><span class="p">:</span> <span class="n">HTTPClient</span><span class="p">,</span>
+    <span class="n">algorithms</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
+    <span class="n">issuer</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">audience</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">300.0</span><span class="p">,</span>
+    <span class="n">min_refresh</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">30.0</span><span class="p">,</span>
+    <span class="n">stale_for</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">3600.0</span><span class="p">,</span>
+    <span class="n">max_keys</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">64</span><span class="p">,</span>
+    <span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">65536</span><span class="p">,</span>
+    <span class="n">timeouts</span><span class="p">:</span> <span class="n">Timeouts</span> <span class="o">=</span> <span class="n">_JWKS_TIMEOUTS</span><span class="p">,</span>
+    <span class="n">clock</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">monotonic</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>The keys of one JWKS URL, fetched with <code>client</code> and cached.</p>
+<p>Keys are served for <code>ttl</code> seconds. After that, or for a <code>kid</code> they do
+not hold, they are fetched again, at most once every <code>min_refresh</code> seconds
+whatever tokens arrive; requests that arrive meanwhile on the same event loop
+wait for that one fetch. When fetching fails, keys are used for up to
+<code>stale_for</code> seconds past <code>ttl</code>; without usable keys requests are answered
+<code>503</code> (<code>KeysUnavailable</code>).</p>
+<p>Building a source performs no I/O. The fetch is one <code>GET</code> without retries
+or redirects, bounded by <code>timeouts</code> (at most 60 s in total) and
+<code>max_bytes</code>. It runs in its own task, which requests wait for: cancelling
+one of them leaves it to the others, and cancelling the last one cancels it.
+The source does not own <code>client</code>: give it to <code>ClientsModule</code> so it
+closes at shutdown.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.crypto.JWKSSource.key_set" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">key_set</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.crypto.JWKSSource.key_set" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">key_set</span><span class="p">(</span><span class="n">kid</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">KeySet</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Keys to verify a token naming <code>kid</code>, refreshed when due. They may
+not hold <code>kid</code>: verification then refuses the token. Raises
+<code>KeysUnavailable</code> when there are no usable keys at all.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.crypto.JWKSCache" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.crypto.JWKSCache</span>
+
+
+<a href="#hinoki.crypto.JWKSCache" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">JWKSCache</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">client</span><span class="p">:</span> <span class="n">HTTPClient</span><span class="p">,</span>
+    <span class="n">algorithms</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
+    <span class="n">max_sources</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">128</span><span class="p">,</span>
+    <span class="n">fetches_per_minute</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">60</span><span class="p">,</span>
+    <span class="o">**</span><span class="n">options</span><span class="p">:</span> <span class="n">Unpack</span><span class="p">[</span><span class="n">JWKSOptions</span><span class="p">],</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p><code>JWKSSource</code> objects for many issuers, such as the tenants of a database
+table. At most <code>max_sources</code> are kept (the least recently used leaves
+first) and together they fetch at most <code>fetches_per_minute</code> times a minute.
+Every other setting is that of <code>JWKSSource</code> and applies to each source.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.crypto.JWKSCache.source" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">source</span>
+
+
+<a href="#hinoki.crypto.JWKSCache.source" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">source</span><span class="p">(</span>
+    <span class="n">url</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">issuer</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">audience</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">JWKSSource</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The source of <code>url</code> whose tokens must name <code>issuer</code>: the same
+object for the same arguments while it is kept. <code>url</code> and <code>issuer</code>
+must come from your own trusted data, never from a token.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.crypto.UnverifiedToken" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.crypto.UnverifiedToken</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.crypto.UnverifiedToken" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">UnverifiedToken</span><span class="p">(</span>
+    <span class="n">algorithm</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">kid</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">claims</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">],</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Header and claims of a token whose signature has NOT been checked. Use
+them only to choose keys, never to authorize: anyone can write them.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.crypto.UnverifiedToken.issuer" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">issuer</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#hinoki.crypto.UnverifiedToken.issuer" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">issuer</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The <code>iss</code> claim when it is a string. Unverified.</p>
+
+    </div>
+
+</div>
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.crypto.KeysUnavailable" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.crypto.KeysUnavailable</span>
+
+
+<a href="#hinoki.crypto.KeysUnavailable" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">KeysUnavailable</span><span class="p">(</span>
+    <span class="n">message</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">code</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">status</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">details</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">headers</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">commit</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.errors.APIError" href="../web/#hinoki.errors.APIError">APIError</a></code></p>
+
+
+
+        <p>No usable verification keys: the JWKS endpoint cannot be read (HTTP 503).</p>
 
 
 
@@ -1354,10 +1893,18 @@ closed stops its pool when it is garbage-collected.</p>
           </li><li><a href="#hinoki.auth.BearerAuth">BearerAuth</a>
             <ul><li><a href="#hinoki.auth.BearerAuth.resolve_token">resolve_token</a></li></ul>
           </li><li><a href="#hinoki.auth.APIKeyAuth">APIKeyAuth</a></li><li><a href="#hinoki.crypto.JWTKey">JWTKey</a>
-            <ul><li><a href="#hinoki.crypto.JWTKey.verify_only">verify_only</a></li></ul>
+            <ul><li><a href="#hinoki.crypto.JWTKey.verify_only">verify_only</a></li><li><a href="#hinoki.crypto.JWTKey.from_jwk">from_jwk</a></li><li><a href="#hinoki.crypto.JWTKey.public_jwk">public_jwk</a></li></ul>
           </li><li><a href="#hinoki.crypto.JWTAuth">JWTAuth</a>
-            <ul><li><a href="#hinoki.crypto.JWTAuth.now">now</a></li><li><a href="#hinoki.crypto.JWTAuth.resolve_claims">resolve_claims</a></li><li><a href="#hinoki.crypto.JWTAuth.issue">issue</a></li></ul>
-          </li><li><a href="#hinoki.crypto.ClaimsJWTAuth">ClaimsJWTAuth</a></li><li><a href="#hinoki.crypto.PasswordHasher">PasswordHasher</a>
+            <ul><li><a href="#hinoki.crypto.JWTAuth.keys_for">keys_for</a></li><li><a href="#hinoki.crypto.JWTAuth.now">now</a></li><li><a href="#hinoki.crypto.JWTAuth.resolve_claims">resolve_claims</a></li><li><a href="#hinoki.crypto.JWTAuth.issue">issue</a></li></ul>
+          </li><li><a href="#hinoki.crypto.ClaimsJWTAuth">ClaimsJWTAuth</a></li><li><a href="#hinoki.crypto.KeySet">KeySet</a>
+            <ul><li><a href="#hinoki.crypto.KeySet.verifier">verifier</a></li><li><a href="#hinoki.crypto.KeySet.from_jwks">from_jwks</a></li><li><a href="#hinoki.crypto.KeySet.has_kid">has_kid</a></li></ul>
+          </li><li><a href="#hinoki.crypto.JWKSSource">JWKSSource</a>
+            <ul><li><a href="#hinoki.crypto.JWKSSource.key_set">key_set</a></li></ul>
+          </li><li><a href="#hinoki.crypto.JWKSCache">JWKSCache</a>
+            <ul><li><a href="#hinoki.crypto.JWKSCache.source">source</a></li></ul>
+          </li><li><a href="#hinoki.crypto.UnverifiedToken">UnverifiedToken</a>
+            <ul><li><a href="#hinoki.crypto.UnverifiedToken.issuer">issuer</a></li></ul>
+          </li><li><a href="#hinoki.crypto.KeysUnavailable">KeysUnavailable</a></li><li><a href="#hinoki.crypto.PasswordHasher">PasswordHasher</a>
             <ul><li><a href="#hinoki.crypto.PasswordHasher.pool">pool</a></li><li><a href="#hinoki.crypto.PasswordHasher.hash">hash</a></li><li><a href="#hinoki.crypto.PasswordHasher.verify">verify</a></li><li><a href="#hinoki.crypto.PasswordHasher.needs_rehash">needs_rehash</a></li><li><a href="#hinoki.crypto.PasswordHasher.close">close</a></li></ul>
           </li><li><a href="#hinoki.crypto.random_token">random_token</a></li></ul>
           
@@ -1365,7 +1912,7 @@ closed stops its pool when it is garbage-collected.</p>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 19, 2026 01:33:42 UTC">November 19, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 20:47:40 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/auth.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

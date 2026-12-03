@@ -22,6 +22,16 @@
 
 - `hinoki.crypto.ClaimsJWTAuth() -> 'None'`: A JWT provider whose caller comes from the signed claims alone. [reference](https://hinoki.caspel.dev/dev/reference/auth/#hinoki.crypto.ClaimsJWTAuth)
 
+- `hinoki.crypto.KeySet(keys: 'Sequence[JWTKey]', issuer: 'str | None' = None, audience: 'str | None' = None) -> 'None'`: Immutable verification keys, with the ``issuer`` and ``audience`` their tokens must carry. [reference](https://hinoki.caspel.dev/dev/reference/auth/#hinoki.crypto.KeySet)
+
+- `hinoki.crypto.JWKSSource(...)`: The keys of one JWKS URL, fetched with ``client`` and cached. [reference](https://hinoki.caspel.dev/dev/reference/auth/#hinoki.crypto.JWKSSource)
+
+- `hinoki.crypto.JWKSCache(*, client: 'HTTPClient', algorithms: 'Collection[str]', max_sources: 'int' = 128, fetches_per_minute: 'int' = 60, **options: 'Unpack[JWKSOptions]') -> 'None'`: ``JWKSSource`` objects for many issuers, such as the tenants of a database table. [reference](https://hinoki.caspel.dev/dev/reference/auth/#hinoki.crypto.JWKSCache)
+
+- `hinoki.crypto.UnverifiedToken(algorithm: 'str', kid: 'str | None', claims: 'Mapping[str, object]') -> None`: Header and claims of a token whose signature has NOT been checked. [reference](https://hinoki.caspel.dev/dev/reference/auth/#hinoki.crypto.UnverifiedToken)
+
+- `hinoki.crypto.KeysUnavailable(...)`: No usable verification keys: the JWKS endpoint cannot be read (HTTP 503). [reference](https://hinoki.caspel.dev/dev/reference/auth/#hinoki.crypto.KeysUnavailable)
+
 - `hinoki.crypto.PasswordHasher(*, memory_kib: 'int' = 19456, time_cost: 'int' = 2, lanes: 'int' = 1, workers: 'int' = 2, max_pending: 'int' = 64, allow_weak: 'bool' = False) -> 'None'`: Argon2id hashes in PHC format, computed off the event loop. [reference](https://hinoki.caspel.dev/dev/reference/auth/#hinoki.crypto.PasswordHasher)
 
 - `hinoki.crypto.random_token(size: 'int' = 32) -> 'str'`: ``size`` random bytes (1 to 1024) as URL-safe text, from the OS CSPRNG. [reference](https://hinoki.caspel.dev/dev/reference/auth/#hinoki.crypto.random_token)

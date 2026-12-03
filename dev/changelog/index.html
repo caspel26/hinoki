@@ -776,7 +776,19 @@
 </blockquote>
 </li>
 <li>
-<p><strong>Passwords and tokens</strong>: <code>PasswordHasher</code> with <code>hash</code> and <code>ahash</code>, <code>verify</code> and <code>averify</code> and <code>needs_rehash</code>, <code>JWTKey</code> key sets and <code>random_token</code>.</p>
+<p><strong>Asymmetric JWT verification</strong>: <code>JWTAuth</code> and <code>ClaimsJWTAuth</code> verify <code>RS256</code> (2048 to 8192-bit keys) and <code>ES256</code> tokens from public keys given as JWK (<code>JWTKey.from_jwk</code>, <code>public_jwk()</code>), and an unmodified <code>ClaimsJWTAuth</code> with these keys is authenticated by Rust.</p>
+<blockquote>
+<p><code>python/hinoki/crypto.py</code>, <code>crates/bindings/src/jwt.rs</code>, <code>crates/bindings/src/jwk.rs</code>, <code>docs/authentication.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Keys from JWKS endpoints</strong>: <code>JWKSSource</code> fetches and caches a JWKS with the application's <code>HTTPClient</code> (TTL, at most one fetch per refresh interval whatever the <code>kid</code>, bounded size, cached keys during an outage, <code>503 auth_unavailable</code> without usable keys), <code>JWKSCache</code> keeps per-issuer sources under a fetch budget, and a <code>keys_for</code> hook picks keys per token from its unverified header and claims (<code>UnverifiedToken</code>).</p>
+<blockquote>
+<p><code>python/hinoki/crypto.py</code>, <code>docs/authentication.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Passwords and tokens</strong>: <code>PasswordHasher</code> with <code>hash</code> and <code>ahash</code>, <code>verify</code> and <code>averify</code> and <code>needs_rehash</code>, <code>JWTKey</code> and <code>KeySet</code> key sets and <code>random_token</code>.</p>
 <blockquote>
 <p><code>python/hinoki/crypto.py</code>, <code>docs/authentication.md</code></p>
 </blockquote>

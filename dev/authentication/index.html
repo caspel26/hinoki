@@ -517,8 +517,8 @@
           <h1 id="protect-endpoints-with-authentication-and-access">Protect endpoints with authentication and access<a class="headerlink" href="#protect-endpoints-with-authentication-and-access" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 22:06:17 UTC">December 1, 2026</span></span>
-            <span>13 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 21:19:51 UTC">December 3, 2026</span></span>
+            <span>21 min read</span>
           </p>
           
         </header>
@@ -731,6 +731,295 @@ turns verified claims into a <code>Caller</code> (or <code>None</code>). Read se
 <code>settings.Secret</code> field and pass it as the key: <code>JWTKey("2026-11", "HS256", app_settings.jwt_key)</code> accepts <code>bytes</code>, text or a <code>Secret</code>, and the key never appears in its <code>repr</code>.</p>
 <p>For <code>JWTAuth</code>, Rust verifies the signature and registered claims using the current key snapshot. <code>now()</code> and the configured issuer, audience, leeway (0 to 120 seconds; a provider with another value fails when it is built) and expiry policy are read for each verification. A request already verifying with a captured key snapshot finishes with that snapshot; a later verification observes key rotation. Set <code>cookie = "access_token"</code> on a <code>JWTAuth</code> or <code>ClaimsJWTAuth</code> subclass to read the token from a cookie instead of <code>Authorization: Bearer</code> (its OpenAPI scheme becomes <code>apiKey</code> in <code>cookie</code>, and <code>challenge</code> defaults to <code>None</code>). Rust does not turn token claims into a <code>Caller</code> for <code>JWTAuth</code>: the application's <code>resolve_claims</code> hook still runs for every valid token, and remains responsible for loading or rejecting the identity and deciding its permissions. Sync, async and sync functions returning awaitables follow the normal hook execution path.</p>
 <p>Cookie authentication requires a same-origin <code>Origin</code> or <code>Sec-Fetch-Site</code> signal on unsafe HTTP methods. Unsafe cookie-backed JWT routes run through the Python request pipeline so this check is applied before authentication; safe methods can stay on Kiso's native lane. Custom <code>BaseAuth</code> providers that read cookies must set <code>uses_cookie = True</code>. Composed providers inherit the check from children held in instance attributes, lists, tuples, sets or mapping values. This check is separate from the session CSRF token used by <code>SessionAuth</code>.</p>
+<h3 id="asymmetric-keys-rs256-and-es256">Asymmetric keys: <code>RS256</code> and <code>ES256</code><a class="headerlink" href="#asymmetric-keys-rs256-and-es256" title="Permanent link">&para;</a></h3>
+<p>Tokens signed by another service with its private key are verified with its public
+key, given as a <a href="https://www.rfc-editor.org/rfc/rfc7517">JWK</a> mapping:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/idptokens.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClassVar</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.crypto</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClaimsJWTAuth</span><span class="p">,</span> <span class="n">JWTKey</span>
+
+<span class="n">IDP_KEY</span> <span class="o">=</span> <span class="n">JWTKey</span><span class="o">.</span><span class="n">from_jwk</span><span class="p">(</span>
+    <span class="p">{</span>
+        <span class="s2">"kty"</span><span class="p">:</span> <span class="s2">"EC"</span><span class="p">,</span>
+        <span class="s2">"crv"</span><span class="p">:</span> <span class="s2">"P-256"</span><span class="p">,</span>
+        <span class="s2">"kid"</span><span class="p">:</span> <span class="s2">"2026-12"</span><span class="p">,</span>
+        <span class="s2">"alg"</span><span class="p">:</span> <span class="s2">"ES256"</span><span class="p">,</span>
+        <span class="s2">"use"</span><span class="p">:</span> <span class="s2">"sig"</span><span class="p">,</span>
+        <span class="s2">"x"</span><span class="p">:</span> <span class="s2">"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU"</span><span class="p">,</span>
+        <span class="s2">"y"</span><span class="p">:</span> <span class="s2">"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"</span><span class="p">,</span>
+    <span class="p">}</span>
+<span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">IdpTokens</span><span class="p">(</span><span class="n">ClaimsJWTAuth</span><span class="p">):</span>
+    <span class="n">keys</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="n">JWTKey</span><span class="p">]]</span> <span class="o">=</span> <span class="p">(</span><span class="n">IDP_KEY</span><span class="p">,)</span>
+    <span class="n">issuer</span> <span class="o">=</span> <span class="s2">"https://idp.example.com/"</span>
+    <span class="n">audience</span> <span class="o">=</span> <span class="s2">"notes"</span>
+</code></pre></div>
+<ul>
+<li><code>from_jwk</code> reads <code>RSA</code> keys of 2048 to 8192 bits (<code>RS256</code>), <code>EC</code> keys on
+  <code>P-256</code> (<code>ES256</code>) and <code>OKP</code> <code>Ed25519</code> keys (<code>EdDSA</code>); <code>algorithms=</code> narrows
+  that list. A key with private or symmetric members, <code>use</code> other than <code>sig</code>,
+  <code>key_ops</code> without <code>verify</code>, an <code>alg</code> that does not fit the key, or an unusable
+  size raises <code>ValueError</code> with the reason. <code>x5c</code>, <code>x5u</code> and thumbprints are
+  ignored and never fetched. PEM files are not read.</li>
+<li>The algorithm belongs to the key: the token's <code>alg</code> must equal it. Header
+  members that name or carry a key (<code>jku</code>, <code>x5u</code>, <code>jwk</code>, <code>x5c</code>) are never used.</li>
+<li>An <code>ES256</code> signature is not unique: <code>(r, s)</code> and <code>(r, n - s)</code> both verify. Do not
+  revoke tokens by their text or hash; use a <code>jti</code> claim.</li>
+<li><code>RS256</code> and <code>ES256</code> keys only verify. With no key that can sign, <code>issue()</code>
+  raises <code>RuntimeError</code>.</li>
+<li>A <code>kid</code> is 1 to 255 printable characters; with several keys each needs its own.</li>
+<li><code>key.public_jwk()</code> returns the public JWK of an <code>RS256</code>, <code>ES256</code> or <code>EdDSA</code> key.</li>
+<li>An unmodified <code>ClaimsJWTAuth</code> with these keys is authenticated by Rust on the
+  same routes as with HMAC keys.</li>
+</ul>
+<h3 id="keys-from-a-jwks-endpoint">Keys from a JWKS endpoint<a class="headerlink" href="#keys-from-a-jwks-endpoint" title="Permanent link">&para;</a></h3>
+<p>An identity provider publishes its current public keys as a JWKS document and
+rotates them. Set <code>jwks</code> to a <code>JWKSSource</code> instead of <code>keys</code>. It fetches with an
+<a href="../http-clients/"><code>HTTPClient</code></a> of yours, so give that client to <code>ClientsModule</code>,
+which closes it at worker shutdown:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/sso.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Access</span><span class="p">,</span> <span class="n">Caller</span><span class="p">,</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">http</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.crypto</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClaimsJWTAuth</span><span class="p">,</span> <span class="n">JWKSSource</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.http.clients</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClientsModule</span><span class="p">,</span> <span class="n">HTTPClient</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">IdentityProvider</span><span class="p">(</span><span class="n">HTTPClient</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Used for the keys only: its default headers go to the identity provider."""</span>
+
+
+<span class="n">idp</span> <span class="o">=</span> <span class="n">IdentityProvider</span><span class="p">()</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">SSOTokens</span><span class="p">(</span><span class="n">ClaimsJWTAuth</span><span class="p">):</span>
+    <span class="n">jwks</span> <span class="o">=</span> <span class="n">JWKSSource</span><span class="p">(</span>
+        <span class="s2">"https://idp.example.com/.well-known/jwks.json"</span><span class="p">,</span>
+        <span class="n">client</span><span class="o">=</span><span class="n">idp</span><span class="p">,</span>
+        <span class="n">algorithms</span><span class="o">=</span><span class="p">[</span><span class="s2">"RS256"</span><span class="p">],</span>
+        <span class="n">issuer</span><span class="o">=</span><span class="s2">"https://idp.example.com/"</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">audience</span> <span class="o">=</span> <span class="s2">"notes"</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/me"</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">Access</span><span class="p">(</span><span class="n">SSOTokens</span><span class="p">()))</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">me</span><span class="p">(</span><span class="n">caller</span><span class="p">:</span> <span class="n">Caller</span><span class="p">[</span><span class="kc">None</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"id"</span><span class="p">:</span> <span class="n">caller</span><span class="o">.</span><span class="n">id</span><span class="p">}</span>
+
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">Hinoki</span><span class="p">(</span><span class="n">include</span><span class="o">=</span><span class="p">[</span><span class="n">me</span><span class="p">],</span> <span class="n">modules</span><span class="o">=</span><span class="p">[</span><span class="n">ClientsModule</span><span class="p">(</span><span class="n">idp</span><span class="p">)])</span>
+</code></pre></div>
+<p><code>algorithms</code> is required. The source's <code>issuer</code> and <code>audience</code>, when set, replace
+the provider's for tokens verified with its keys; set an <code>issuer</code> in one of the
+two places, or tokens of any issuer holding a listed key are accepted. A provider
+has either <code>keys</code> or <code>jwks</code>/<code>keys_for</code>, never both.</p>
+<p>Keys from a shared identity provider also verify tokens it issued for other
+applications: set <code>audience</code> so that only yours are accepted.</p>
+<p>The URL must be <code>https</code>, without user information or fragment; plain <code>http</code> is
+accepted only for <code>localhost</code>, <code>127.0.0.1</code> and <code>[::1]</code>. A client with
+<code>TLS(verify=False)</code> is refused for any other host. A client with default <code>headers</code> or a client
+certificate is refused too, because every JWKS host would receive them: give the
+sources a dedicated <code>HTTPClient</code>. Building a source or the
+application, and <code>hinoki check</code>, fetch nothing; a refused setting fails at import.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default (range)</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ttl</code></td>
+<td>300 s (30 to 86400)</td>
+<td>How long fetched keys are used before they are fetched again</td>
+</tr>
+<tr>
+<td><code>min_refresh</code></td>
+<td>30 s (1 to 3600, at most <code>ttl</code>)</td>
+<td>The shortest time between two fetches, whatever tokens arrive</td>
+</tr>
+<tr>
+<td><code>stale_for</code></td>
+<td>3600 s (0 to 86400)</td>
+<td>How long past <code>ttl</code> the keys are still used while fetching fails</td>
+</tr>
+<tr>
+<td><code>max_keys</code></td>
+<td>64 (1 to 256)</td>
+<td>A document with more entries is refused</td>
+</tr>
+<tr>
+<td><code>max_bytes</code></td>
+<td>65536 (1024 to 1048576)</td>
+<td>A larger response is refused</td>
+</tr>
+<tr>
+<td><code>timeouts</code></td>
+<td>connect 2 s, read 5 s, total 5 s (total at most 60 s)</td>
+<td>Bounds of one fetch</td>
+</tr>
+</tbody>
+</table>
+<p>A fetch is one <code>GET</code> without retries or redirects. It runs when a request needs
+it: on first use, after <code>ttl</code>, or for a <code>kid</code> the cached keys do not hold.
+Requests that arrive meanwhile on the same event loop wait for that single fetch.
+Cancelling one of them (its deadline, or shutdown) leaves the fetch to the others;
+cancelling the last one cancels it, and the next fetch still waits for
+<code>min_refresh</code>. Each worker process has its own cache. Keys removed by the identity provider stay accepted until the next
+successful fetch, so up to <code>ttl</code>, and up to <code>ttl + stale_for</code> if it cannot be
+reached: lower both to revoke faster.</p>
+<p>Document entries that cannot be used (another type or algorithm, <code>use: enc</code>,
+private material, a short key) are skipped. Keys that share a <code>kid</code> are all skipped (a token
+could not say which it means). The whole document is refused when several keys lack a
+<code>kid</code>, or when none is usable.</p>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Malformed token, <code>crit</code> or <code>zip</code>, wrong <code>alg</code>, bad signature, expired, wrong <code>iss</code> or <code>aud</code></td>
+<td><code>401</code></td>
+</tr>
+<tr>
+<td>Unknown <code>kid</code>, still unknown after a permitted fetch, or no fetch permitted yet</td>
+<td><code>401</code></td>
+</tr>
+<tr>
+<td><code>keys_for</code> returns <code>None</code></td>
+<td><code>401</code></td>
+</tr>
+<tr>
+<td><code>keys_for</code> raises, or returns something else</td>
+<td><code>500</code></td>
+</tr>
+<tr>
+<td>Fetch fails and cached keys are within <code>ttl + stale_for</code></td>
+<td>The cached keys are used; a warning is logged</td>
+</tr>
+<tr>
+<td>Fetch fails and there are no usable keys</td>
+<td><code>503</code> <code>auth_unavailable</code> (<code>KeysUnavailable</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>While a source with no usable keys waits for <code>min_refresh</code> it answers <code>503</code>
+without fetching. So does a request on a second event loop of the same process
+that arrives during the first fetch. <code>KeysUnavailable</code> is not an
+<code>Unauthorized</code>: it ends an <code>AnyOf</code> chain, even with <code>on_invalid="continue"</code>, and
+emits no <code>AuthRejected</code> event. Logs carry the URL without its query and a short
+reason, never the document, a token, claims or the token's <code>kid</code>.</p>
+<h3 id="choose-keys-for-each-token">Choose keys for each token<a class="headerlink" href="#choose-keys-for-each-token" title="Permanent link">&para;</a></h3>
+<p>Override <code>keys_for(token, credentials)</code>, <code>async def</code> or plain <code>def</code>, to return a
+<code>KeySet</code>, a <code>JWKSSource</code> or <code>None</code> (refuse). <code>token</code> is an <code>UnverifiedToken</code>
+(<code>algorithm</code>, <code>kid</code>, <code>claims</code>, <code>issuer</code>): <strong>nothing in it has been verified</strong>, and
+anyone can write it. Use it only to look up keys you already trust.</p>
+<ul>
+<li>Never build a URL from the token (<code>iss</code>, <code>kid</code>, <code>jku</code>, <code>x5u</code>): map an issuer to
+  a URL through your own list or table, otherwise a caller chooses what your
+  server fetches and which keys it believes.</li>
+<li><code>JWKSCache.source(url, issuer=...)</code> returns one cached source per URL, issuer
+  and audience, and requires the issuer its tokens must name.</li>
+<li><code>credentials</code> are the request's, and <code>None</code> when your code calls
+  <code>resolve_token</code> itself.</li>
+<li>With several issuers, each controls its own claims. Make <code>Caller.id</code> include
+  the verified issuer, and grant only the permissions that issuer may grant.</li>
+</ul>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/tenants.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">ClassVar</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Access</span><span class="p">,</span> <span class="n">Caller</span><span class="p">,</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">http</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.auth</span><span class="w"> </span><span class="kn">import</span> <span class="n">Credentials</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.crypto</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClaimsJWTAuth</span><span class="p">,</span> <span class="n">JWKSCache</span><span class="p">,</span> <span class="n">JWKSSource</span><span class="p">,</span> <span class="n">UnverifiedToken</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.http.clients</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClientsModule</span><span class="p">,</span> <span class="n">HTTPClient</span>
+
+<span class="n">idp</span> <span class="o">=</span> <span class="n">HTTPClient</span><span class="p">()</span>
+<span class="n">TENANTS</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"https://acme.idp.example.com/"</span><span class="p">:</span> <span class="s2">"https://acme.idp.example.com/jwks.json"</span><span class="p">}</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">TenantTokens</span><span class="p">(</span><span class="n">ClaimsJWTAuth</span><span class="p">):</span>
+    <span class="n">sources</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="n">JWKSCache</span><span class="p">]</span> <span class="o">=</span> <span class="n">JWKSCache</span><span class="p">(</span><span class="n">client</span><span class="o">=</span><span class="n">idp</span><span class="p">,</span> <span class="n">algorithms</span><span class="o">=</span><span class="p">[</span><span class="s2">"RS256"</span><span class="p">,</span> <span class="s2">"ES256"</span><span class="p">])</span>
+    <span class="n">audience</span> <span class="o">=</span> <span class="s2">"notes"</span>
+
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">keys_for</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">token</span><span class="p">:</span> <span class="n">UnverifiedToken</span><span class="p">,</span> <span class="n">credentials</span><span class="p">:</span> <span class="n">Credentials</span> <span class="o">|</span> <span class="kc">None</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">JWKSSource</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">issuer</span> <span class="o">=</span> <span class="n">token</span><span class="o">.</span><span class="n">issuer</span>  <span class="c1"># unverified: only a lookup key</span>
+        <span class="k">if</span> <span class="n">issuer</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">issuer</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">TENANTS</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">sources</span><span class="o">.</span><span class="n">source</span><span class="p">(</span><span class="n">TENANTS</span><span class="p">[</span><span class="n">issuer</span><span class="p">],</span> <span class="n">issuer</span><span class="o">=</span><span class="n">issuer</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">resolve_claims</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">claims</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Caller</span><span class="p">[</span><span class="kc">None</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">caller</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">resolve_claims</span><span class="p">(</span><span class="n">claims</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">caller</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="c1"># Two tenants may use the same "sub", and no tenant grants permissions.</span>
+        <span class="k">return</span> <span class="n">Caller</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">claims</span><span class="p">[</span><span class="s1">'iss'</span><span class="p">]</span><span class="si">}</span><span class="s2">|</span><span class="si">{</span><span class="n">caller</span><span class="o">.</span><span class="n">id</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="n">claims</span><span class="o">=</span><span class="n">claims</span><span class="p">)</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/tenant/me"</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">Access</span><span class="p">(</span><span class="n">TenantTokens</span><span class="p">()))</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">tenant_me</span><span class="p">(</span><span class="n">caller</span><span class="p">:</span> <span class="n">Caller</span><span class="p">[</span><span class="kc">None</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"id"</span><span class="p">:</span> <span class="n">caller</span><span class="o">.</span><span class="n">id</span><span class="p">}</span>
+
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">Hinoki</span><span class="p">(</span><span class="n">include</span><span class="o">=</span><span class="p">[</span><span class="n">tenant_me</span><span class="p">],</span> <span class="n">modules</span><span class="o">=</span><span class="p">[</span><span class="n">ClientsModule</span><span class="p">(</span><span class="n">idp</span><span class="p">)])</span>
+</code></pre></div>
+<p>The cache keeps at most <code>max_sources</code> sources (128, up to 10000; the least
+recently used leaves first) and all of them together fetch at most
+<code>fetches_per_minute</code> times a minute (60, up to 600); a source denied by that
+budget behaves as one waiting for <code>min_refresh</code>. Refetches caused by a token
+that names an unknown <code>kid</code> (input anyone can send) draw on a smaller budget of
+their own, a quarter of <code>fetches_per_minute</code>, so they cannot keep a cold or
+expired source from loading its keys. A fetch abandoned before it answers does
+not use up <code>min_refresh</code>. The other settings are those of
+<code>JWKSSource</code>. <code>KeySet(keys, issuer=..., audience=...)</code> and
+<code>KeySet.from_jwks(document, algorithms=[...])</code> give fixed keys without a fetch.</p>
+<p>A provider that sets <code>jwks</code> or overrides <code>keys_for</code> is authenticated in Python on
+both servers, including on Kiso's native lane; Rust still verifies the signature.</p>
+<h3 id="test-a-provider-that-fetches-keys">Test a provider that fetches keys<a class="headerlink" href="#test-a-provider-that-fetches-keys" title="Permanent link">&para;</a></h3>
+<p>Replace the source with one that uses <code>HTTPClient.fake</code>, and sign test tokens
+with an <code>EdDSA</code> key whose public JWK the fake publishes. Replacing the client in
+<code>ClientsModule</code> alone is not enough: the source holds its own reference.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes_tests/sso_test.py</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pytest</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.crypto</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClaimsJWTAuth</span><span class="p">,</span> <span class="n">JWKSSource</span><span class="p">,</span> <span class="n">JWTKey</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.http.clients</span><span class="w"> </span><span class="kn">import</span> <span class="n">FakeReply</span><span class="p">,</span> <span class="n">HTTPClient</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.testing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ASGIClient</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.sso</span><span class="w"> </span><span class="kn">import</span> <span class="n">SSOTokens</span><span class="p">,</span> <span class="n">app</span>
+
+<span class="n">SIGNER</span> <span class="o">=</span> <span class="n">JWTKey</span><span class="p">(</span><span class="s2">"test"</span><span class="p">,</span> <span class="s2">"EdDSA"</span><span class="p">,</span> <span class="sa">b</span><span class="s2">"t"</span> <span class="o">*</span> <span class="mi">32</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Signer</span><span class="p">(</span><span class="n">ClaimsJWTAuth</span><span class="p">):</span>
+    <span class="n">keys</span> <span class="o">=</span> <span class="p">(</span><span class="n">SIGNER</span><span class="p">,)</span>
+    <span class="n">issuer</span> <span class="o">=</span> <span class="s2">"https://idp.example.com/"</span>
+    <span class="n">audience</span> <span class="o">=</span> <span class="s2">"notes"</span>
+
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">test_a_token_of_the_identity_provider</span><span class="p">(</span>
+    <span class="n">monkeypatch</span><span class="p">:</span> <span class="n">pytest</span><span class="o">.</span><span class="n">MonkeyPatch</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">published</span> <span class="o">=</span> <span class="n">FakeReply</span><span class="p">(</span><span class="n">json</span><span class="o">=</span><span class="p">{</span><span class="s2">"keys"</span><span class="p">:</span> <span class="p">[</span><span class="n">SIGNER</span><span class="o">.</span><span class="n">public_jwk</span><span class="p">()]})</span>
+    <span class="n">source</span> <span class="o">=</span> <span class="n">JWKSSource</span><span class="p">(</span>
+        <span class="s2">"https://idp.example.com/.well-known/jwks.json"</span><span class="p">,</span>
+        <span class="n">client</span><span class="o">=</span><span class="n">HTTPClient</span><span class="o">.</span><span class="n">fake</span><span class="p">({(</span><span class="s2">"GET"</span><span class="p">,</span> <span class="s2">"/.well-known/jwks.json"</span><span class="p">):</span> <span class="n">published</span><span class="p">}),</span>
+        <span class="n">algorithms</span><span class="o">=</span><span class="p">[</span><span class="s2">"EdDSA"</span><span class="p">],</span>
+        <span class="n">issuer</span><span class="o">=</span><span class="s2">"https://idp.example.com/"</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">monkeypatch</span><span class="o">.</span><span class="n">setattr</span><span class="p">(</span><span class="n">SSOTokens</span><span class="p">,</span> <span class="s2">"jwks"</span><span class="p">,</span> <span class="n">source</span><span class="p">)</span>
+    <span class="n">headers</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"authorization"</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"Bearer </span><span class="si">{</span><span class="n">Signer</span><span class="p">()</span><span class="o">.</span><span class="n">issue</span><span class="p">({</span><span class="s1">'sub'</span><span class="p">:</span><span class="w"> </span><span class="s1">'ada'</span><span class="p">})</span><span class="si">}</span><span class="s2">"</span><span class="p">}</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">ASGIClient</span><span class="p">(</span><span class="n">app</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+        <span class="n">reply</span> <span class="o">=</span> <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/me"</span><span class="p">,</span> <span class="n">headers</span><span class="o">=</span><span class="n">headers</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="p">(</span><span class="n">reply</span><span class="o">.</span><span class="n">status</span><span class="p">,</span> <span class="n">reply</span><span class="o">.</span><span class="n">body</span><span class="p">)</span> <span class="o">==</span> <span class="p">(</span><span class="mi">200</span><span class="p">,</span> <span class="p">{</span><span class="s2">"id"</span><span class="p">:</span> <span class="s2">"ada"</span><span class="p">})</span>
+</code></pre></div>
 <h2 id="claims-only-tokens-on-the-native-lane">Claims-only tokens on the native lane<a class="headerlink" href="#claims-only-tokens-on-the-native-lane" title="Permanent link">&para;</a></h2>
 <p><code>ClaimsJWTAuth</code> is a <code>JWTAuth</code> whose caller comes from the token alone: <code>sub</code> (a
 non-empty string) becomes <code>Caller.id</code>, the claim named by <code>scope_claim</code> (default
@@ -806,13 +1095,13 @@ passes <code>billing_staff</code>; without a token the answer is <code>401</code
 that lacks the permission it is <code>403</code>.</p>
 <p>Generated CRUD routes protected by an unmodified <code>ClaimsJWTAuth</code> can run on the native lane. Rust only admits requests: a single <code>Authorization: Bearer &lt;token&gt;</code> header whose token verifies (signature, expiry, issuer, audience, <code>sub</code>) and carries every required permission goes straight to the native action. Every other request, including a missing, malformed, expired, forged or under-privileged one, is handed to the Python pipeline, which answers exactly as it does without the native lane (<code>401</code> with the challenge, or <code>403</code>). With <code>owner</code> and <code>identity_key = caller_id</code>, create, update and delete are native too: Rust sets the owner column from <code>sub</code>, and update/delete are constrained to rows that <code>sub</code> owns. Foreign or missing rows, and MySQL/MariaDB, are answered by the Python pipeline. A subclass that overrides a method, a modified instance, or any other auth class keeps the route on Python. The route's key, issuer, audience, leeway and permission snapshot is rechecked about once per second; reassigning them disarms the native plan until the worker restarts, so a rotation reaches native routes after that interval, not per verification. <code>hinoki routes --lanes</code> shows which lane each route uses.</p>
 <p>Rust verifies the token on these routes too: a handler route protected by an unmodified <code>ClaimsJWTAuth</code> (not generated CRUD) is authenticated by Rust, which admits the caller or answers <code>401</code> or <code>403</code> itself with the same body and <code>WWW-Authenticate</code> challenge as Python, in the same order relative to path/query errors, the rate limit and body validation. Rust defers to Python for anything it cannot decide identically: several <code>Authorization</code> headers, a value that is not a plain <code>Bearer &lt;token&gt;</code>, or a request Rust already found malformed. A rate limit still runs afterwards in Python, with the admitted caller. Error handlers registered with <code>app.errors</code> do not apply to these answers, on either path, because they translate other exceptions. The provider and policy are checked about once per second as for CRUD routes.</p>
-<h2 id="custom-multi-credential-providers-and-external-jwks">Custom multi-credential providers and external JWKS<a class="headerlink" href="#custom-multi-credential-providers-and-external-jwks" title="Permanent link">&para;</a></h2>
+<h2 id="custom-multi-credential-providers">Custom multi-credential providers<a class="headerlink" href="#custom-multi-credential-providers" title="Permanent link">&para;</a></h2>
 <p>When an application accepts several credential types in priority order (for example a <code>Bearer</code> session token, an external OIDC JWT, and a cookie), subclass <code>BaseAuth</code> (<code>from hinoki.auth import BaseAuth, Credentials</code>):</p>
 <ul>
 <li><code>credentials.headers</code> has lowercased header names; <code>credentials.cookies</code> is the parsed <code>Cookie</code> header (first value of a repeated name, quotes removed), see <a href="../cookies/#read-the-requests-cookies">cookies</a>. <code>core.extract_cookie(credentials.headers.get("cookie", ""), "cookie_name")</code> still reads one cookie.</li>
 <li>Set <code>uses_cookie = True</code> when reading a cookie. Unsafe HTTP methods then require same-origin <code>Origin</code> or <code>Sec-Fetch-Site</code> evidence. Set <code>uses_session = True</code> only when the provider also reads <code>Credentials.session</code>, which additionally requires the session CSRF token.</li>
 <li>Set <code>challenge = None</code> to omit <code>WWW-Authenticate</code> on <code>401</code>.</li>
-<li><code>database_var</code> is active during <code>authenticate</code>, so ORM queries work directly. For external JWKS/HTTP clients with timeouts and TTL caches, manage the client in a worker-owned <code>Module.lifespan</code> (<a href="../modules/">modules</a>) and read it via a module-bound handle or <code>ContextVar</code>.</li>
+<li><code>database_var</code> is active during <code>authenticate</code>, so ORM queries work directly. For HTTP clients of your own, manage the client in a worker-owned <code>Module.lifespan</code> (<a href="../modules/">modules</a>) and read it via a module-bound handle or <code>ContextVar</code>.</li>
 <li>Custom <code>BaseAuth</code> providers run in Python on both Granian and Kiso (Rust zero-Python auth is limited to unmodified <code>ClaimsJWTAuth</code>).</li>
 </ul>
 <h3 id="combine-providers-with-anyof">Combine providers with <code>AnyOf</code><a class="headerlink" href="#combine-providers-with-anyof" title="Permanent link">&para;</a></h3>
@@ -839,6 +1128,7 @@ that lacks the permission it is <code>403</code>.</p>
 <ul>
 <li>Return <code>None</code> for an unknown credential; let unexpected exceptions propagate, they are server errors, not <code>401</code>.</li>
 <li><code>JWTAuth</code> leeway must be 0–120 seconds; another value fails when the provider is built.</li>
+<li>A provider whose JWKS cannot be read and has no usable keys answers <code>503</code> <code>auth_unavailable</code>; see <a href="#keys-from-a-jwks-endpoint">keys from a JWKS endpoint</a>.</li>
 <li>Providers hold no per-request state: one instance serves every request and worker thread.</li>
 <li>Hinoki does not create users, sessions or permission rules: those remain your application's data and policy.</li>
 <li>A refusal by an access policy emits an <code>AuthRejected</code> <a href="../events/#authentication-and-rate-limit-events">event</a> (<code>missing</code>, <code>invalid</code> or <code>forbidden</code>, the route template and the method; never credentials or the requested path) when the application has a handler for it. The handler cannot change the answer. On Kiso, a route that Rust would authenticate is authenticated by Python while such a handler is registered, so the event can fire.</li>
@@ -873,9 +1163,11 @@ that lacks the permission it is <code>403</code>.</p>
           
             <ul><li><a href="#name-your-permissions">Name your permissions</a></li><li><a href="#define-a-provider">Define a provider</a></li><li><a href="#attach-a-policy">Attach a policy</a>
             <ul><li><a href="#declare-a-public-action-with-a-reason">Declare a public action with a reason</a></li></ul>
-          </li><li><a href="#what-clients-receive">What clients receive</a></li><li><a href="#hash-passwords">Hash passwords</a></li><li><a href="#verify-json-web-tokens">Verify JSON Web Tokens</a></li><li><a href="#claims-only-tokens-on-the-native-lane">Claims-only tokens on the native lane</a>
+          </li><li><a href="#what-clients-receive">What clients receive</a></li><li><a href="#hash-passwords">Hash passwords</a></li><li><a href="#verify-json-web-tokens">Verify JSON Web Tokens</a>
+            <ul><li><a href="#asymmetric-keys-rs256-and-es256">Asymmetric keys: RS256 and ES256</a></li><li><a href="#keys-from-a-jwks-endpoint">Keys from a JWKS endpoint</a></li><li><a href="#choose-keys-for-each-token">Choose keys for each token</a></li><li><a href="#test-a-provider-that-fetches-keys">Test a provider that fetches keys</a></li></ul>
+          </li><li><a href="#claims-only-tokens-on-the-native-lane">Claims-only tokens on the native lane</a>
             <ul><li><a href="#billing-policies">The policies of the billing examples</a></li></ul>
-          </li><li><a href="#custom-multi-credential-providers-and-external-jwks">Custom multi-credential providers and external JWKS</a>
+          </li><li><a href="#custom-multi-credential-providers">Custom multi-credential providers</a>
             <ul><li><a href="#combine-providers-with-anyof">Combine providers with AnyOf</a></li></ul>
           </li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
@@ -883,7 +1175,7 @@ that lacks the permission it is <code>403</code>.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 22:06:17 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 21:19:51 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/authentication.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
