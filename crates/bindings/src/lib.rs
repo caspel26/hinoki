@@ -23,6 +23,7 @@ mod filelocate;
 mod filters;
 mod handoff;
 mod jsonvalue;
+mod jwk;
 mod jwt;
 mod kiso;
 mod links;
@@ -61,6 +62,28 @@ mod websocket;
 mod wsgi;
 mod xml;
 mod xml_encode;
+
+/// Entry points for the fuzz targets in `fuzz/`: the parsers of bytes a client or
+/// an identity provider chooses. Not part of any public interface.
+#[doc(hidden)]
+pub mod fuzzing {
+    use crate::jwt::{self, Alg};
+
+    const ALL: [Alg; 3] = [Alg::Rs256, Alg::Es256, Alg::EdDsa];
+
+    /// Read a JWKS document the way `JWKSSource` does.
+    pub fn jwks_document(bytes: &[u8]) {
+        if let Ok(map) = jwt::object(bytes) {
+            let _ = crate::jwk::parse_jwks(&map, &ALL, 256);
+            let _ = crate::jwk::parse_jwk(&map, &ALL);
+        }
+    }
+
+    /// Read the header and claims of a token whose signature is not checked.
+    pub fn unverified_token(token: &str) {
+        let _ = jwt::read_unverified(token);
+    }
+}
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -220,6 +243,11 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(jwt::jwt_encode, m)?)?;
     m.add_function(wrap_pyfunction!(jwt::jwt_decode, m)?)?;
     m.add_function(wrap_pyfunction!(jwt::extract_cookie, m)?)?;
+    m.add_function(wrap_pyfunction!(jwt::jwt_unverified, m)?)?;
+    m.add_function(wrap_pyfunction!(jwt::jwt_check_key, m)?)?;
+    m.add_function(wrap_pyfunction!(jwk::jwk_key, m)?)?;
+    m.add_function(wrap_pyfunction!(jwk::jwks_keys, m)?)?;
+    m.add_function(wrap_pyfunction!(jwk::jwk_public, m)?)?;
     m.add_class::<jwt::PyJWTVerifier>()?;
     m.add_class::<jwt::PyClaimsAuth>()?;
     m.add_function(wrap_pyfunction!(crypto::hash_password, m)?)?;
