@@ -2844,6 +2844,9 @@ models from [Define models](https://hinoki.caspel.dev/dev/models.md).
     maybe_projected = Invoice.get_or_none_as(InvoiceOut, reference="INV-7")
     ```
 
+A `QuerySet` is not iterable, so that no loop or serializer runs a query by
+accident: iterate the list that `await` or `.list()` returns.
+
 `PageParams` comes from `hinoki.pagination`. `aget` and `aget_as` raise
 `Invoice.NotFound` (a 404 in a request) or `MultipleObjectsReturned`. Building a
 query (`filter`, `order_by`, `limit`, `offset`, `select_related`,
@@ -3995,8 +3998,39 @@ out.dump(by_alias=False)
   its own shape. A `@computed_field` is narrowed by its return annotation. `dump_for_storage` (the cache) narrows the same way. The OpenAPI document already describes the declared type. [Which positions are narrowed](https://hinoki.caspel.dev/dev/model-schemas.md#subclass-instances).
 * Filtering a dump is not authorization and does not change the OpenAPI
   document: declare a `Schema` with only the fields the caller may see.
-* `dump` and `replace` are reserved method names; a field with either name
-  raises `RegistrationError`.
+
+## Fields named like a method
+
+A field may take the name of a `Schema` class method, such as `fields`,
+`specs`, `validate` or `from_model`. The value is read on the instance and the
+method stays on the class:
+
+```python
+from hinoki import Field, Schema
+
+
+class Report(Schema):
+    fields: list[str] = Field(default_factory=list)  # type: ignore[assignment]
+
+
+report = Report.validate({"fields": ["total"]})
+report.fields  # ["total"]
+list(Report.fields())  # type: ignore[operator]  # ["fields"]
+```
+
+A strict type checker reports such a field as an incompatible override of the
+base method, and then reads `Report.fields` as the field, hence the comments
+above. An alias keeps the same wire name without them:
+
+```python
+class Report(Schema):
+    columns: list[str] = Field(default_factory=list, alias="fields")
+```
+
+`dump`, `replace` and `to_dict` are called on instances, so a field cannot take
+these names (nor those of the private `_build_schema` and `_validate_...`
+methods). The class definition raises `RegistrationError` and shows the alias to
+write.
 
 ## Wire aliases
 
@@ -5840,7 +5874,35 @@ async def recent_invoices(filters: Query[InvoiceFilter]) -> InvoiceRecent:
 
 Text is converted to the `int`, `float` and `bool` the `Schema` declares before the strict validation (a repeated key fills a `list` field, a single one still does). A value that does not convert, a repeated key for a scalar, a missing required field and an unknown key (by default) are `422` errors, reported with the parameter name as prefix. The `Schema` owns the whole query string, so the action takes no other query or page parameters, at most one `Query[...]`, and it cannot be a path parameter. OpenAPI lists one query parameter per field.
 
-A plain path or query parameter (`n: int`, `slug: str`) takes no constraints: `Annotated[int, Field(ge=1)]` on one is refused with a `RegistrationError` when the routes are declared, because nothing would enforce it. Any `Field(...)` is refused, even one with only `description` or `examples`: scalar parameters read none of its attributes, and refusing every form is simpler and more explicit than allowing a subset. The same holds for the path and query parameters of a WebSocket route. Put the constraints in a `Schema` and take it as `Query[...]` (above) or as the body; on a WebSocket, validate inside the handler.
+## Optional and constrained query parameters
+
+A query parameter is `str`, `int`, `float`, `bool` or `UUID`. A default makes it optional, and `| None = None` says that it may be absent. `Field(...)` in `Annotated` adds constraints and documentation:
+
+```python
+# notes/apps/billing/api.py (continued)
+@invoices.get("/lookup")
+async def lookup_invoices(
+    reference: Annotated[str, Field(max_length=40)] | None = None,
+    paid: bool | None = None,
+    limit: Annotated[int, Field(ge=1, le=100)] = 20,
+) -> list[InvoiceOut]:
+    rows = Invoice.all()
+    if reference is not None:
+        rows = rows.filter(reference=reference)
+    if paid is not None:
+        rows = rows.filter(paid=paid)
+    return InvoiceOut.from_models(await rows.limit(limit))  # ?paid=true&limit=5
+```
+
+`?limit=101` is a `422` whose detail is `{"path": "limit", "code": "le", "message": "must be less than or equal to 100"}`.
+
+* The text is converted first, so a missing, repeated or unconvertible value fails as for any other scalar parameter. The constraints then run on the converted value, with the codes and messages of the same field in a `Schema`, reported under the parameter name. `strip`, `lower` and `upper` change the value the handler receives.
+* A default other than `None` is checked once, when the routes are declared, and reaches the handler as written. One that the `Field(...)` rejects (`Annotated[int, Field(ge=1)] = 0`) or would rewrite (`"A "` under `strip`) raises `RegistrationError`; change it, or write `| None = None`.
+* `Annotated[str | None, Field(max_length=40)] = None` means the same as the spelling above. A `str` without `max_length` is accepted, and [`Schemas.require_string_limits()`](https://hinoki.caspel.dev/dev/rules.md) looks at request `Schema` classes only.
+* `X | None` needs a default (`= None`). A list or another shape is a field of a `Schema` taken as `Query[...]` (above).
+* `Field(alias=...)`, `discriminator` and `default_factory`, and `Field(...)` written as the default (`q: str = Field(...)`), raise `RegistrationError` when the routes are declared; so do other types.
+* A path parameter takes neither `| None` nor `Field(...)`: nothing would enforce it. The path and query parameters of a [WebSocket](https://hinoki.caspel.dev/dev/websockets.md) route take no `Field(...)` either; validate inside the handler.
+* OpenAPI describes the constraints on the parameter. On [Kiso](https://hinoki.caspel.dev/dev/kiso.md#what-is-native-and-what-still-runs-in-python), a route with a `Field(...)` on a query parameter, even one with only a `description`, is served by the Python pipeline (`hinoki routes --lanes` shows `constrained_query_parameter`).
 
 ## Form bodies
 
@@ -12147,7 +12209,7 @@ The listener, HTTP/1.1 parsing, connection and header limits, body framing and i
 
 The lifespan, handwritten handlers and their database calls still use Python. The OpenAPI document and the documentation pages and assets are built once at startup by the same Python code and answered by the Rust classifier for `GET` and `HEAD` (other methods continue to route lookup), with the same status, headers, request ID, CORS and security headers; they cross into Python only when a request target is not plain ASCII. Host allow-list checks, CORS preflight answers and HTTPS redirects run in the Rust classifier before docs and route lookup, with the same response order and headers as the Python pipeline. For matched routes that continue through the Python pipeline, Kiso also percent-decodes the captured path values and passes them to Python; an invalid UTF-8 escape is carried as an error marker and reported at the same point where the pipeline previously decoded it. Python still applies `str`, `int`, UUID, bool and custom converters, and owns authentication, hooks, body/query binding, handlers, error translation and response assembly.
 
-For an eligible public `GET`, `DELETE`, `POST`, `PUT`, `PATCH` or `QUERY` function, Kiso skips Python route matching and request binding. It accepts parameters from the path and query string annotated `str`, `int`, `float`, `bool` or `UUID` with the built-in converter, and query parameters whose default has exactly that type. Rust decodes provided values, converts them with the same rules as the Python converters (an invalid value gives the same `422`), validates the full query, negotiates `Accept`, and prepares the handler arguments. An absent optional query uses its declared default, including when a wrapper observes the keyword arguments; an empty value is still an explicitly supplied empty string. Missing required or repeated query parameters use the same validation response as the Python pipeline. Error translation and `Response` creation remain in Python; JSON encoding uses Hinoki's Rust encoder, and Rust finalizes the response headers and suppresses the body for `HEAD`. Those final headers include the CORS headers for the request's `Origin`, on successful and error answers alike, exactly as the Python pipeline adds them; an answer that sets its own `Access-Control-Allow-Origin` keeps its CORS headers. An async handler runs in its ordinary asyncio task, unless it qualifies for [the native handler lane](https://hinoki.caspel.dev/dev/kiso.md#the-native-handler-lane); a sync handler uses the bounded executor. If a sync handler returns an awaitable, Hinoki awaits it on the same request task after the executor call completes. An integer longer than 18 digits is left to the Python pipeline, which applies Python's own integer limits. A body method is eligible with exactly one `Schema` body parameter and only built-in parsers (`JSONParser`, `FormParser`, `TextParser`, `BytesParser`, exact types without overrides; a custom parser or a `JSONParser.prepare` override uses the Python pipeline). The route's parser is chosen from the `Content-Type` after the body is read, so an unlisted type is the same `415`. Its body is read from the native connection only when the handler's turn comes, after content negotiation, with the same limits, and is then decoded and validated by the Rust decoder and validator. The failures keep the order and the answers of the Python pipeline: a declared length above the limit or a body read failure first, then a malformed query string, then the content type (`415`) and malformed JSON (`400`), then one `422` listing every path, query and body problem in declaration order. A refusal before the body is read closes the connection, as on the Python pipeline. The automatic path does not accept several body parameters, file or `Request` parameters, custom parsers, multipart uploads, defaults on path parameters, custom response headers or custom renderers. The built-in `JSONRenderer`, `HTMLRenderer`, `TextRenderer` and `XMLRenderer`, alone or several on one route, are eligible: Rust negotiates `Accept` (including `406`) and Python renders with the chosen one, exactly as on the Python pipeline. A subclass of a built-in renderer or one with extra attributes is custom. A route with an `access` policy stays eligible, with at most one `Caller` principal parameter: Python authenticates the request before anything else, so the order of the answers (`400`, `invalid_query`, `401`/`403`) matches the Python pipeline, and the body is still read only after authentication succeeds. When that access policy uses an unmodified [`ClaimsJWTAuth`](https://hinoki.caspel.dev/dev/authentication.md#claims-only-tokens-on-the-native-lane), Rust also answers the refusals itself (`401` with the challenge, or `403`) without crossing into Python, and hands the admitted caller to the handler. A route with a `rate_limit` policy is eligible too: Python asks the policy, with the same client address as the Python pipeline (the forwarded client when the TCP peer is a trusted proxy, otherwise the peer) and the authenticated caller, right after authentication and before negotiation, the body and validation, so a refused client gets the same `429` or `503` without the server reading its body. A route with `atomic=True` stays eligible: the handler runs inside the same transaction as on the Python pipeline, the commit follows the encoding of the answer, and any error or timeout rolls back before it is translated. Host restrictions, CORS and HTTPS redirects are checked natively and do not make an otherwise eligible route fall back. Every other route uses the full Python request pipeline for binding, validation, error translation and response assembly. The request body is read natively only when that pipeline asks for it, after authentication, so an unauthenticated client cannot make the server buffer a body. Handlers themselves remain Python code; this is not an application written in Rust, and no performance figure is claimed here. A `Query[Schema]` parameter of a `GET` or `DELETE` is eligible too (Python converts and validates the query string, reporting errors in the pipeline order; it does not combine with a body). A `Form[Schema]` or `XML[Schema]` body is eligible too: the text is converted and validated as described in [Form bodies](https://hinoki.caspel.dev/dev/endpoints.md#form-bodies) and [XML bodies](https://hinoki.caspel.dev/dev/endpoints.md#xml-bodies).
+For an eligible public `GET`, `DELETE`, `POST`, `PUT`, `PATCH` or `QUERY` function, Kiso skips Python route matching and request binding. It accepts parameters from the path and query string annotated `str`, `int`, `float`, `bool` or `UUID` with the built-in converter, and query parameters whose default is `None` or has exactly that type (`q: str | None = None` included). A route with a [`Field(...)` on a query parameter](https://hinoki.caspel.dev/dev/endpoints.md#optional-and-constrained-query-parameters), even a documentation-only one, uses the Python pipeline. Rust decodes provided values, converts them with the same rules as the Python converters (an invalid value gives the same `422`), validates the full query, negotiates `Accept`, and prepares the handler arguments. An absent optional query uses its declared default, including when a wrapper observes the keyword arguments; an empty value is still an explicitly supplied empty string. Missing required or repeated query parameters use the same validation response as the Python pipeline. Error translation and `Response` creation remain in Python; JSON encoding uses Hinoki's Rust encoder, and Rust finalizes the response headers and suppresses the body for `HEAD`. Those final headers include the CORS headers for the request's `Origin`, on successful and error answers alike, exactly as the Python pipeline adds them; an answer that sets its own `Access-Control-Allow-Origin` keeps its CORS headers. An async handler runs in its ordinary asyncio task, unless it qualifies for [the native handler lane](https://hinoki.caspel.dev/dev/kiso.md#the-native-handler-lane); a sync handler uses the bounded executor. If a sync handler returns an awaitable, Hinoki awaits it on the same request task after the executor call completes. An integer longer than 18 digits is left to the Python pipeline, which applies Python's own integer limits. A body method is eligible with exactly one `Schema` body parameter and only built-in parsers (`JSONParser`, `FormParser`, `TextParser`, `BytesParser`, exact types without overrides; a custom parser or a `JSONParser.prepare` override uses the Python pipeline). The route's parser is chosen from the `Content-Type` after the body is read, so an unlisted type is the same `415`. Its body is read from the native connection only when the handler's turn comes, after content negotiation, with the same limits, and is then decoded and validated by the Rust decoder and validator. The failures keep the order and the answers of the Python pipeline: a declared length above the limit or a body read failure first, then a malformed query string, then the content type (`415`) and malformed JSON (`400`), then one `422` listing every path, query and body problem in declaration order. A refusal before the body is read closes the connection, as on the Python pipeline. The automatic path does not accept several body parameters, file or `Request` parameters, custom parsers, multipart uploads, defaults on path parameters, custom response headers or custom renderers. The built-in `JSONRenderer`, `HTMLRenderer`, `TextRenderer` and `XMLRenderer`, alone or several on one route, are eligible: Rust negotiates `Accept` (including `406`) and Python renders with the chosen one, exactly as on the Python pipeline. A subclass of a built-in renderer or one with extra attributes is custom. A route with an `access` policy stays eligible, with at most one `Caller` principal parameter: Python authenticates the request before anything else, so the order of the answers (`400`, `invalid_query`, `401`/`403`) matches the Python pipeline, and the body is still read only after authentication succeeds. When that access policy uses an unmodified [`ClaimsJWTAuth`](https://hinoki.caspel.dev/dev/authentication.md#claims-only-tokens-on-the-native-lane), Rust also answers the refusals itself (`401` with the challenge, or `403`) without crossing into Python, and hands the admitted caller to the handler. A route with a `rate_limit` policy is eligible too: Python asks the policy, with the same client address as the Python pipeline (the forwarded client when the TCP peer is a trusted proxy, otherwise the peer) and the authenticated caller, right after authentication and before negotiation, the body and validation, so a refused client gets the same `429` or `503` without the server reading its body. A route with `atomic=True` stays eligible: the handler runs inside the same transaction as on the Python pipeline, the commit follows the encoding of the answer, and any error or timeout rolls back before it is translated. Host restrictions, CORS and HTTPS redirects are checked natively and do not make an otherwise eligible route fall back. Every other route uses the full Python request pipeline for binding, validation, error translation and response assembly. The request body is read natively only when that pipeline asks for it, after authentication, so an unauthenticated client cannot make the server buffer a body. Handlers themselves remain Python code; this is not an application written in Rust, and no performance figure is claimed here. A `Query[Schema]` parameter of a `GET` or `DELETE` is eligible too (Python converts and validates the query string, reporting errors in the pipeline order; it does not combine with a body). A `Form[Schema]` or `XML[Schema]` body is eligible too: the text is converted and validated as described in [Form bodies](https://hinoki.caspel.dev/dev/endpoints.md#form-bodies) and [XML bodies](https://hinoki.caspel.dev/dev/endpoints.md#xml-bodies).
 
 ## The native handler lane
 
@@ -13421,9 +13483,47 @@ await task.asave()
 
 Fields inherited from an abstract model are part of the checked constructor. Fields that come from a plain (non-model) mixin exist at run time but are not constructor arguments for a type checker; use an abstract model when you need them checked.
 
-`Model.acreate(**values)` and some filter/update keyword calls cannot currently verify each field name against the model class. Use the constructor plus `asave()` when you want field-level checking on insertion. This limitation does not affect runtime validation of model fields or database constraints.
+`Model.acreate(**values)` and some filter/update keyword calls cannot currently verify each field name against the model class. Use the constructor plus `asave()` when you want field-level checking on insertion. This limitation does not affect runtime validation of model fields or database constraints. For the same reason a dictionary unpacks into `acreate`, `create`, `aupdate` and `update` whatever its value type (`dict[str, str]`, `dict[str, object]`), and a `returning=` argument that is not a `bool` is not reported as an error.
 
-The return types of the write methods are checked: `aupdate` returns the model, `aupdate_where` and `QuerySet.aupdate` a list of it, and with a literal `returning=False` each returns `int` ([writes that do not read the row back](https://hinoki.caspel.dev/dev/queries.md#writes-that-do-not-read-the-row-back)). A `returning` value that is a plain `bool` gives the union of both. `acreate` and `insert` return the model either way. Unpacking a dictionary into `aupdate(**values)` or `update(**values)` gives `Any`, because the dictionary could hold `returning`; pass `returning=True` explicitly to keep the model type.
+The return types of the write methods are checked: `aupdate` returns the model, `aupdate_where` and `QuerySet.aupdate` a list of it, and with a literal `returning=False` each returns `int` ([writes that do not read the row back](https://hinoki.caspel.dev/dev/queries.md#writes-that-do-not-read-the-row-back)). A `returning` value that is a plain `bool` gives the union of both. `acreate` and `insert` return the model either way. Because a dictionary could hold `returning`, unpacking a `dict[str, str]` or `dict[str, object]` into `aupdate` or `update` gives the model or `int`, and so does a `returning=` that is not a `bool`; unpacking a `dict[str, Any]` (or `**kwargs: Any`) gives `Any`. Pass `returning=True` explicitly to get the model type.
+
+## Generic helpers
+
+A `Model` does not promise a column called `id`: the primary key has whatever name and type the model gives it. A helper that reads it binds its type variable to an abstract base that declares it:
+
+```python
+from typing import Any
+from uuid import UUID, uuid4
+
+from hinoki.orm import Model, QuerySet, field
+
+
+class Keyed(Model, abstract=True):
+    id: UUID = field(primary_key=True, default_factory=uuid4)
+
+
+class Ticket(Keyed, table="tickets"):
+    title: str = field(max_length=40)
+
+
+class Repository[M: Keyed]:
+    def __init__(self, model: type[M]) -> None:
+        self.model = model
+
+    async def add(self, **values: Any) -> M:
+        return await self.model.acreate(**values)
+
+    async def change(self, **values: Any) -> M:
+        return await self.model.aupdate(returning=True, **values)
+
+    def ids(self, query: QuerySet[M]) -> list[UUID]:  # in a sync handler
+        return [row.id for row in query.list()]
+
+
+tickets = Repository(Ticket)
+```
+
+A type variable used in `QuerySet[M]` or `type[M]` is bounded by `Model` or a subclass (`[M: Model]`). A `QuerySet` is invariant, so a function that accepts the queries of every subclass is generic (`def count[M: Keyed](query: QuerySet[M])`) rather than annotated `QuerySet[Keyed]`. A queryset is not iterable: iterate `await query`, or `query.list()` in sync code.
 
 The Python package includes typing metadata, and the compiled `hinoki.core` module has a matching stub. See the [API reference](https://hinoki.caspel.dev/dev/reference/index.md) for the public signatures.
 

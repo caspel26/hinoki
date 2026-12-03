@@ -518,7 +518,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 01:02:17 UTC">December 3, 2026</span></span>
-            <span>18 min read</span>
+            <span>19 min read</span>
           </p>
           
         </header>
@@ -566,9 +566,9 @@
 </blockquote>
 </li>
 <li>
-<p><strong>Request binding</strong>: an action receives path, query, header and cookie values, a JSON <code>Schema</code> body, <code>Query[Schema]</code>, XML, bounded multipart uploads (<code>UploadedFile</code>) and <code>Form[Schema]</code> for the text parts next to files. Constraints on path and query values are declared in a <code>Schema</code> taken as <code>Query[Schema]</code>: a <code>Field(...)</code> on a scalar parameter is a registration error. <code>request.cookies</code> exposes the parsed <code>Cookie</code> header.</p>
+<p><strong>Request binding</strong>: an action receives path, query, header and cookie values, a JSON <code>Schema</code> body, <code>Query[Schema]</code>, XML, bounded multipart uploads (<code>UploadedFile</code>) and <code>Form[Schema]</code> for the text parts next to files. A scalar query parameter may be optional (<code>q: str | None = None</code>) and may carry <code>Field(...)</code> constraints in <code>Annotated</code>, answered like the same field of a <code>Schema</code> on every server and described in OpenAPI; a route with a <code>Field(...)</code> on a query parameter runs on Kiso's Python lane. A path parameter takes no <code>Field(...)</code>. <code>request.cookies</code> exposes the parsed <code>Cookie</code> header.</p>
 <blockquote>
-<p><code>python/hinoki/runtime/binding.py</code>, <code>docs/endpoints.md</code></p>
+<p><code>python/hinoki/runtime/binding.py</code>, <code>python/hinoki/runtime/queryparams.py</code>, <code>python/hinoki/runtime/servercore.py</code>, <code>docs/endpoints.md</code>, <code>docs/kiso.md</code></p>
 </blockquote>
 </li>
 <li>
@@ -641,7 +641,7 @@
 <h4>🧩 Schemas</h4>
 <ul>
 <li>
-<p><strong><code>Schema</code> classes</strong>: strict, typed declarations of the data that crosses the API boundary, with scalar types (enums, literals, dates, decimals, bytes, addresses, <code>Secret</code>, paths), collections, unions, discriminated unions, <code>TypedDict</code> and dataclasses. Fields live in <code>__slots__</code> (a class combining two field-declaring bases sets <code>slots=False</code>, and <code>Schema</code> does not mix with <code>abc.ABC</code> or <code>Protocol</code> bases); plain schemas construct, validate, replace, dump, copy and decode a JSON body in one Rust pass, and <code>Schema.validate_json(raw)</code> exposes that pass.</p>
+<p><strong><code>Schema</code> classes</strong>: strict, typed declarations of the data that crosses the API boundary, with scalar types (enums, literals, dates, decimals, bytes, addresses, <code>Secret</code>, paths), collections, unions, discriminated unions, <code>TypedDict</code> and dataclasses. Fields live in <code>__slots__</code> (a class combining two field-declaring bases sets <code>slots=False</code>, and <code>Schema</code> does not mix with <code>abc.ABC</code> or <code>Protocol</code> bases); plain schemas construct, validate, replace, dump, copy and decode a JSON body in one Rust pass, and <code>Schema.validate_json(raw)</code> exposes that pass. A field may be named like a class method (<code>fields</code>, <code>specs</code>, <code>validate</code>...), which stays callable on the class; the names of instance methods (<code>dump</code>, <code>replace</code>, <code>to_dict</code>) are refused with the alias to write instead.</p>
 <blockquote>
 <p><code>python/hinoki/schema/</code>, <code>docs/schemas.md</code>, <code>docs/schema-types.md</code>, <code>docs/schema-collections.md</code></p>
 </blockquote>
@@ -674,9 +674,9 @@
 </blockquote>
 </li>
 <li>
-<p><strong>Models and queries</strong>: models with typed columns, primary keys, write-time validators, option decorators (indexes, uniqueness, default order, update timestamps), lifecycle hooks with instance state and after-commit callbacks, query sets with filters, <code>select_related</code>, <code>prefetch_related</code> and <code>abulk_*</code> writes in one transaction each. <code>def</code> hooks (<code>before_save</code>, <code>before_create</code>, <code>after_create</code>, <code>after_save</code>) run off the event loop, so blocking model, transaction, cache and client calls work in them and join the write's transaction, a hooked write made by a hook is a savepoint, and each <code>def</code> hook costs a thread hand-off (an <code>async def</code> hook runs on the loop). A column or method that would hide something a <code>Model</code> uses internally raises <code>RegistrationError</code> when the class is defined.</p>
+<p><strong>Models and queries</strong>: models with typed columns, primary keys, write-time validators, option decorators (indexes, uniqueness, default order, update timestamps), lifecycle hooks with instance state and after-commit callbacks, query sets with filters, <code>select_related</code>, <code>prefetch_related</code> and <code>abulk_*</code> writes in one transaction each. <code>def</code> hooks (<code>before_save</code>, <code>before_create</code>, <code>after_create</code>, <code>after_save</code>) run off the event loop, so blocking model, transaction, cache and client calls work in them and join the write's transaction, a hooked write made by a hook is a savepoint, and each <code>def</code> hook costs a thread hand-off (an <code>async def</code> hook runs on the loop). A column or method that would hide something a <code>Model</code> uses internally raises <code>RegistrationError</code> when the class is defined. Under mypy strict, <code>acreate</code>, <code>create</code>, <code>aupdate</code> and <code>update</code> accept an unpacked <code>dict[str, str]</code> or <code>dict[str, object]</code>; for the two updates the result is then the model or <code>int</code> unless the call passes <code>returning=True</code>.</p>
 <blockquote>
-<p><code>python/hinoki/orm/</code>, <code>python/hinoki/runtime/hookthreads.py</code>, <code>docs/models.md</code>, <code>docs/model-options.md</code>, <code>docs/model-hooks.md</code>, <code>docs/queries.md</code></p>
+<p><code>python/hinoki/orm/</code>, <code>python/hinoki/runtime/hookthreads.py</code>, <code>docs/models.md</code>, <code>docs/model-options.md</code>, <code>docs/model-hooks.md</code>, <code>docs/queries.md</code>, <code>docs/typing.md</code></p>
 </blockquote>
 </li>
 <li>

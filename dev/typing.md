@@ -38,8 +38,46 @@ await task.asave()
 
 Fields inherited from an abstract model are part of the checked constructor. Fields that come from a plain (non-model) mixin exist at run time but are not constructor arguments for a type checker; use an abstract model when you need them checked.
 
-`Model.acreate(**values)` and some filter/update keyword calls cannot currently verify each field name against the model class. Use the constructor plus `asave()` when you want field-level checking on insertion. This limitation does not affect runtime validation of model fields or database constraints.
+`Model.acreate(**values)` and some filter/update keyword calls cannot currently verify each field name against the model class. Use the constructor plus `asave()` when you want field-level checking on insertion. This limitation does not affect runtime validation of model fields or database constraints. For the same reason a dictionary unpacks into `acreate`, `create`, `aupdate` and `update` whatever its value type (`dict[str, str]`, `dict[str, object]`), and a `returning=` argument that is not a `bool` is not reported as an error.
 
-The return types of the write methods are checked: `aupdate` returns the model, `aupdate_where` and `QuerySet.aupdate` a list of it, and with a literal `returning=False` each returns `int` ([writes that do not read the row back](https://hinoki.caspel.dev/dev/queries.md#writes-that-do-not-read-the-row-back)). A `returning` value that is a plain `bool` gives the union of both. `acreate` and `insert` return the model either way. Unpacking a dictionary into `aupdate(**values)` or `update(**values)` gives `Any`, because the dictionary could hold `returning`; pass `returning=True` explicitly to keep the model type.
+The return types of the write methods are checked: `aupdate` returns the model, `aupdate_where` and `QuerySet.aupdate` a list of it, and with a literal `returning=False` each returns `int` ([writes that do not read the row back](https://hinoki.caspel.dev/dev/queries.md#writes-that-do-not-read-the-row-back)). A `returning` value that is a plain `bool` gives the union of both. `acreate` and `insert` return the model either way. Because a dictionary could hold `returning`, unpacking a `dict[str, str]` or `dict[str, object]` into `aupdate` or `update` gives the model or `int`, and so does a `returning=` that is not a `bool`; unpacking a `dict[str, Any]` (or `**kwargs: Any`) gives `Any`. Pass `returning=True` explicitly to get the model type.
+
+## Generic helpers
+
+A `Model` does not promise a column called `id`: the primary key has whatever name and type the model gives it. A helper that reads it binds its type variable to an abstract base that declares it:
+
+```python
+from typing import Any
+from uuid import UUID, uuid4
+
+from hinoki.orm import Model, QuerySet, field
+
+
+class Keyed(Model, abstract=True):
+    id: UUID = field(primary_key=True, default_factory=uuid4)
+
+
+class Ticket(Keyed, table="tickets"):
+    title: str = field(max_length=40)
+
+
+class Repository[M: Keyed]:
+    def __init__(self, model: type[M]) -> None:
+        self.model = model
+
+    async def add(self, **values: Any) -> M:
+        return await self.model.acreate(**values)
+
+    async def change(self, **values: Any) -> M:
+        return await self.model.aupdate(returning=True, **values)
+
+    def ids(self, query: QuerySet[M]) -> list[UUID]:  # in a sync handler
+        return [row.id for row in query.list()]
+
+
+tickets = Repository(Ticket)
+```
+
+A type variable used in `QuerySet[M]` or `type[M]` is bounded by `Model` or a subclass (`[M: Model]`). A `QuerySet` is invariant, so a function that accepts the queries of every subclass is generic (`def count[M: Keyed](query: QuerySet[M])`) rather than annotated `QuerySet[Keyed]`. A queryset is not iterable: iterate `await query`, or `query.list()` in sync code.
 
 The Python package includes typing metadata, and the compiled `hinoki.core` module has a matching stub. See the [API reference](https://hinoki.caspel.dev/dev/reference/index.md) for the public signatures.

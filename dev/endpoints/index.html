@@ -517,8 +517,8 @@
           <h1 id="requests-and-responses">Requests and responses<a class="headerlink" href="#requests-and-responses" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 00:17:02 UTC">December 2, 2026</span></span>
-            <span>18 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 10:29:44 UTC">December 3, 2026</span></span>
+            <span>20 min read</span>
           </p>
           
         </header>
@@ -647,7 +647,32 @@
     <span class="k">return</span> <span class="n">InvoiceRecent</span><span class="p">(</span><span class="n">items</span><span class="o">=</span><span class="n">InvoiceOut</span><span class="o">.</span><span class="n">from_models</span><span class="p">(</span><span class="n">rows</span><span class="p">))</span>  <span class="c1"># ?paid=true&amp;limit=5</span>
 </code></pre></div>
 <p>Text is converted to the <code>int</code>, <code>float</code> and <code>bool</code> the <code>Schema</code> declares before the strict validation (a repeated key fills a <code>list</code> field, a single one still does). A value that does not convert, a repeated key for a scalar, a missing required field and an unknown key (by default) are <code>422</code> errors, reported with the parameter name as prefix. The <code>Schema</code> owns the whole query string, so the action takes no other query or page parameters, at most one <code>Query[...]</code>, and it cannot be a path parameter. OpenAPI lists one query parameter per field.</p>
-<p>A plain path or query parameter (<code>n: int</code>, <code>slug: str</code>) takes no constraints: <code>Annotated[int, Field(ge=1)]</code> on one is refused with a <code>RegistrationError</code> when the routes are declared, because nothing would enforce it. Any <code>Field(...)</code> is refused, even one with only <code>description</code> or <code>examples</code>: scalar parameters read none of its attributes, and refusing every form is simpler and more explicit than allowing a subset. The same holds for the path and query parameters of a WebSocket route. Put the constraints in a <code>Schema</code> and take it as <code>Query[...]</code> (above) or as the body; on a WebSocket, validate inside the handler.</p>
+<h2 id="optional-and-constrained-query-parameters">Optional and constrained query parameters<a class="headerlink" href="#optional-and-constrained-query-parameters" title="Permanent link">&para;</a></h2>
+<p>A query parameter is <code>str</code>, <code>int</code>, <code>float</code>, <code>bool</code> or <code>UUID</code>. A default makes it optional, and <code>| None = None</code> says that it may be absent. <code>Field(...)</code> in <code>Annotated</code> adds constraints and documentation:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
+<span class="nd">@invoices</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/lookup"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">lookup_invoices</span><span class="p">(</span>
+    <span class="n">reference</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">40</span><span class="p">)]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">paid</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">limit</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">ge</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">le</span><span class="o">=</span><span class="mi">100</span><span class="p">)]</span> <span class="o">=</span> <span class="mi">20</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">InvoiceOut</span><span class="p">]:</span>
+    <span class="n">rows</span> <span class="o">=</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">reference</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">rows</span> <span class="o">=</span> <span class="n">rows</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">reference</span><span class="o">=</span><span class="n">reference</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">paid</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">rows</span> <span class="o">=</span> <span class="n">rows</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">paid</span><span class="o">=</span><span class="n">paid</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">InvoiceOut</span><span class="o">.</span><span class="n">from_models</span><span class="p">(</span><span class="k">await</span> <span class="n">rows</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="n">limit</span><span class="p">))</span>  <span class="c1"># ?paid=true&amp;limit=5</span>
+</code></pre></div>
+<p><code>?limit=101</code> is a <code>422</code> whose detail is <code>{"path": "limit", "code": "le", "message": "must be less than or equal to 100"}</code>.</p>
+<ul>
+<li>The text is converted first, so a missing, repeated or unconvertible value fails as for any other scalar parameter. The constraints then run on the converted value, with the codes and messages of the same field in a <code>Schema</code>, reported under the parameter name. <code>strip</code>, <code>lower</code> and <code>upper</code> change the value the handler receives.</li>
+<li>A default other than <code>None</code> is checked once, when the routes are declared, and reaches the handler as written. One that the <code>Field(...)</code> rejects (<code>Annotated[int, Field(ge=1)] = 0</code>) or would rewrite (<code>"A "</code> under <code>strip</code>) raises <code>RegistrationError</code>; change it, or write <code>| None = None</code>.</li>
+<li><code>Annotated[str | None, Field(max_length=40)] = None</code> means the same as the spelling above. A <code>str</code> without <code>max_length</code> is accepted, and <a href="../rules/"><code>Schemas.require_string_limits()</code></a> looks at request <code>Schema</code> classes only.</li>
+<li><code>X | None</code> needs a default (<code>= None</code>). A list or another shape is a field of a <code>Schema</code> taken as <code>Query[...]</code> (above).</li>
+<li><code>Field(alias=...)</code>, <code>discriminator</code> and <code>default_factory</code>, and <code>Field(...)</code> written as the default (<code>q: str = Field(...)</code>), raise <code>RegistrationError</code> when the routes are declared; so do other types.</li>
+<li>A path parameter takes neither <code>| None</code> nor <code>Field(...)</code>: nothing would enforce it. The path and query parameters of a <a href="../websockets/">WebSocket</a> route take no <code>Field(...)</code> either; validate inside the handler.</li>
+<li>OpenAPI describes the constraints on the parameter. On <a href="../kiso/#what-is-native-and-what-still-runs-in-python">Kiso</a>, a route with a <code>Field(...)</code> on a query parameter, even one with only a <code>description</code>, is served by the Python pipeline (<code>hinoki routes --lanes</code> shows <code>constrained_query_parameter</code>).</li>
+</ul>
 <h2 id="form-bodies">Form bodies<a class="headerlink" href="#form-bodies" title="Permanent link">&para;</a></h2>
 <p>A plain <code>Schema</code> parameter is a strict JSON body. Wrap it in <code>Form[...]</code> to read the same <code>Schema</code> from a form, whose values are all text:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
@@ -845,7 +870,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#declare-an-action">Declare an action</a></li><li><a href="#read-with-a-body-httpquery">Read with a body: @http.query</a></li><li><a href="#bind-request-values">Bind request values</a></li><li><a href="#query-strings-as-a-schema">Query strings as a Schema</a></li><li><a href="#form-bodies">Form bodies</a></li><li><a href="#xml-bodies">XML bodies</a></li><li><a href="#upload-files">Upload files</a></li><li><a href="#responses">Responses</a>
+            <ul><li><a href="#declare-an-action">Declare an action</a></li><li><a href="#read-with-a-body-httpquery">Read with a body: @http.query</a></li><li><a href="#bind-request-values">Bind request values</a></li><li><a href="#query-strings-as-a-schema">Query strings as a Schema</a></li><li><a href="#optional-and-constrained-query-parameters">Optional and constrained query parameters</a></li><li><a href="#form-bodies">Form bodies</a></li><li><a href="#xml-bodies">XML bodies</a></li><li><a href="#upload-files">Upload files</a></li><li><a href="#responses">Responses</a>
             <ul><li><a href="#rate-limit-an-action">Rate limit an action</a></li><li><a href="#the-response-is-checked-against-the-annotation">The response is checked against the annotation</a></li></ul>
           </li><li><a href="#see-also">See also</a></li></ul>
           
@@ -853,7 +878,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 00:17:02 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 10:29:44 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/endpoints.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

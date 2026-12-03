@@ -517,7 +517,7 @@
           <h1 id="query-and-write-rows">Query and write rows<a class="headerlink" href="#query-and-write-rows" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 25, 2026 22:51:38 UTC">November 25, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 10:29:44 UTC">December 3, 2026</span></span>
             <span>12 min read</span>
           </p>
           
@@ -559,6 +559,8 @@ models from <a href="../models/">Define models</a>.</p>
 </div>
 </div>
 </div>
+<p>A <code>QuerySet</code> is not iterable, so that no loop or serializer runs a query by
+accident: iterate the list that <code>await</code> or <code>.list()</code> returns.</p>
 <p><code>PageParams</code> comes from <code>hinoki.pagination</code>. <code>aget</code> and <code>aget_as</code> raise
 <code>Invoice.NotFound</code> (a 404 in a request) or <code>MultipleObjectsReturned</code>. Building a
 query (<code>filter</code>, <code>order_by</code>, <code>limit</code>, <code>offset</code>, <code>select_related</code>,
@@ -1180,7 +1182,7 @@ declare a field named <code>returning</code>.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 25, 2026 22:51:38 UTC">November 25, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 10:29:44 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/queries.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -38,6 +38,9 @@ models from [Define models](https://hinoki.caspel.dev/dev/models.md).
     maybe_projected = Invoice.get_or_none_as(InvoiceOut, reference="INV-7")
     ```
 
+A `QuerySet` is not iterable, so that no loop or serializer runs a query by
+accident: iterate the list that `await` or `.list()` returns.
+
 `PageParams` comes from `hinoki.pagination`. `aget` and `aget_as` raise
 `Invoice.NotFound` (a 404 in a request) or `MultipleObjectsReturned`. Building a
 query (`filter`, `order_by`, `limit`, `offset`, `select_related`,

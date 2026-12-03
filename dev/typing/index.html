@@ -517,8 +517,8 @@
           <h1 id="type-checking-hinoki-applications">Type checking Hinoki applications<a class="headerlink" href="#type-checking-hinoki-applications" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 10:41:24 UTC">November 26, 2026</span></span>
-            <span>2 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 10:29:44 UTC">December 3, 2026</span></span>
+            <span>4 min read</span>
           </p>
           
         </header>
@@ -569,8 +569,41 @@ group:</p>
 <span class="k">await</span> <span class="n">task</span><span class="o">.</span><span class="n">asave</span><span class="p">()</span>
 </code></pre></div>
 <p>Fields inherited from an abstract model are part of the checked constructor. Fields that come from a plain (non-model) mixin exist at run time but are not constructor arguments for a type checker; use an abstract model when you need them checked.</p>
-<p><code>Model.acreate(**values)</code> and some filter/update keyword calls cannot currently verify each field name against the model class. Use the constructor plus <code>asave()</code> when you want field-level checking on insertion. This limitation does not affect runtime validation of model fields or database constraints.</p>
-<p>The return types of the write methods are checked: <code>aupdate</code> returns the model, <code>aupdate_where</code> and <code>QuerySet.aupdate</code> a list of it, and with a literal <code>returning=False</code> each returns <code>int</code> (<a href="../queries/#writes-that-do-not-read-the-row-back">writes that do not read the row back</a>). A <code>returning</code> value that is a plain <code>bool</code> gives the union of both. <code>acreate</code> and <code>insert</code> return the model either way. Unpacking a dictionary into <code>aupdate(**values)</code> or <code>update(**values)</code> gives <code>Any</code>, because the dictionary could hold <code>returning</code>; pass <code>returning=True</code> explicitly to keep the model type.</p>
+<p><code>Model.acreate(**values)</code> and some filter/update keyword calls cannot currently verify each field name against the model class. Use the constructor plus <code>asave()</code> when you want field-level checking on insertion. This limitation does not affect runtime validation of model fields or database constraints. For the same reason a dictionary unpacks into <code>acreate</code>, <code>create</code>, <code>aupdate</code> and <code>update</code> whatever its value type (<code>dict[str, str]</code>, <code>dict[str, object]</code>), and a <code>returning=</code> argument that is not a <code>bool</code> is not reported as an error.</p>
+<p>The return types of the write methods are checked: <code>aupdate</code> returns the model, <code>aupdate_where</code> and <code>QuerySet.aupdate</code> a list of it, and with a literal <code>returning=False</code> each returns <code>int</code> (<a href="../queries/#writes-that-do-not-read-the-row-back">writes that do not read the row back</a>). A <code>returning</code> value that is a plain <code>bool</code> gives the union of both. <code>acreate</code> and <code>insert</code> return the model either way. Because a dictionary could hold <code>returning</code>, unpacking a <code>dict[str, str]</code> or <code>dict[str, object]</code> into <code>aupdate</code> or <code>update</code> gives the model or <code>int</code>, and so does a <code>returning=</code> that is not a <code>bool</code>; unpacking a <code>dict[str, Any]</code> (or <code>**kwargs: Any</code>) gives <code>Any</code>. Pass <code>returning=True</code> explicitly to get the model type.</p>
+<h2 id="generic-helpers">Generic helpers<a class="headerlink" href="#generic-helpers" title="Permanent link">&para;</a></h2>
+<p>A <code>Model</code> does not promise a column called <code>id</code>: the primary key has whatever name and type the model gives it. A helper that reads it binds its type variable to an abstract base that declares it:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span><span class="p">,</span> <span class="n">uuid4</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Model</span><span class="p">,</span> <span class="n">QuerySet</span><span class="p">,</span> <span class="n">field</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Keyed</span><span class="p">(</span><span class="n">Model</span><span class="p">,</span> <span class="n">abstract</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">default_factory</span><span class="o">=</span><span class="n">uuid4</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Ticket</span><span class="p">(</span><span class="n">Keyed</span><span class="p">,</span> <span class="n">table</span><span class="o">=</span><span class="s2">"tickets"</span><span class="p">):</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">40</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Repository</span><span class="p">[</span><span class="n">M</span><span class="p">:</span> <span class="n">Keyed</span><span class="p">]:</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">model</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">M</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">model</span> <span class="o">=</span> <span class="n">model</span>
+
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">add</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">**</span><span class="n">values</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">M</span><span class="p">:</span>
+        <span class="k">return</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="o">**</span><span class="n">values</span><span class="p">)</span>
+
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">change</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">**</span><span class="n">values</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">M</span><span class="p">:</span>
+        <span class="k">return</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">aupdate</span><span class="p">(</span><span class="n">returning</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="o">**</span><span class="n">values</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">ids</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">query</span><span class="p">:</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">M</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">UUID</span><span class="p">]:</span>  <span class="c1"># in a sync handler</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">row</span><span class="o">.</span><span class="n">id</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">query</span><span class="o">.</span><span class="n">list</span><span class="p">()]</span>
+
+
+<span class="n">tickets</span> <span class="o">=</span> <span class="n">Repository</span><span class="p">(</span><span class="n">Ticket</span><span class="p">)</span>
+</code></pre></div>
+<p>A type variable used in <code>QuerySet[M]</code> or <code>type[M]</code> is bounded by <code>Model</code> or a subclass (<code>[M: Model]</code>). A <code>QuerySet</code> is invariant, so a function that accepts the queries of every subclass is generic (<code>def count[M: Keyed](query: QuerySet[M])</code>) rather than annotated <code>QuerySet[Keyed]</code>. A queryset is not iterable: iterate <code>await query</code>, or <code>query.list()</code> in sync code.</p>
 <p>The Python package includes typing metadata, and the compiled <code>hinoki.core</code> module has a matching stub. See the <a href="../reference/">API reference</a> for the public signatures.</p>
         
         <aside class="related" aria-label="Related pages">
@@ -594,13 +627,13 @@ group:</p>
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#typed-surfaces">Typed surfaces</a></li><li><a href="#orm-method-signatures">ORM method signatures</a></li></ul>
+            <ul><li><a href="#typed-surfaces">Typed surfaces</a></li><li><a href="#orm-method-signatures">ORM method signatures</a></li><li><a href="#generic-helpers">Generic helpers</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 10:41:24 UTC">November 26, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 10:29:44 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/typing.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

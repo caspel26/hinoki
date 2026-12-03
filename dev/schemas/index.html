@@ -517,7 +517,7 @@
           <h1 id="schemas">Schemas<a class="headerlink" href="#schemas" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:46:02 UTC">December 1, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 10:29:44 UTC">December 3, 2026</span></span>
             <span>7 min read</span>
           </p>
           
@@ -619,9 +619,32 @@ unknown name raises <code>TypeError</code>:</p>
   its own shape. A <code>@computed_field</code> is narrowed by its return annotation. <code>dump_for_storage</code> (the cache) narrows the same way. The OpenAPI document already describes the declared type. <a href="../model-schemas/#subclass-instances">Which positions are narrowed</a>.</li>
 <li>Filtering a dump is not authorization and does not change the OpenAPI
   document: declare a <code>Schema</code> with only the fields the caller may see.</li>
-<li><code>dump</code> and <code>replace</code> are reserved method names; a field with either name
-  raises <code>RegistrationError</code>.</li>
 </ul>
+<h2 id="fields-named-like-a-method">Fields named like a method<a class="headerlink" href="#fields-named-like-a-method" title="Permanent link">&para;</a></h2>
+<p>A field may take the name of a <code>Schema</code> class method, such as <code>fields</code>,
+<code>specs</code>, <code>validate</code> or <code>from_model</code>. The value is read on the instance and the
+method stays on the class:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span><span class="p">,</span> <span class="n">Schema</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Report</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">fields</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>  <span class="c1"># type: ignore[assignment]</span>
+
+
+<span class="n">report</span> <span class="o">=</span> <span class="n">Report</span><span class="o">.</span><span class="n">validate</span><span class="p">({</span><span class="s2">"fields"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"total"</span><span class="p">]})</span>
+<span class="n">report</span><span class="o">.</span><span class="n">fields</span>  <span class="c1"># ["total"]</span>
+<span class="nb">list</span><span class="p">(</span><span class="n">Report</span><span class="o">.</span><span class="n">fields</span><span class="p">())</span>  <span class="c1"># type: ignore[operator]  # ["fields"]</span>
+</code></pre></div>
+<p>A strict type checker reports such a field as an incompatible override of the
+base method, and then reads <code>Report.fields</code> as the field, hence the comments
+above. An alias keeps the same wire name without them:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Report</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">columns</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">,</span> <span class="n">alias</span><span class="o">=</span><span class="s2">"fields"</span><span class="p">)</span>
+</code></pre></div>
+<p><code>dump</code>, <code>replace</code> and <code>to_dict</code> are called on instances, so a field cannot take
+these names (nor those of the private <code>_build_schema</code> and <code>_validate_...</code>
+methods). The class definition raises <code>RegistrationError</code> and shows the alias to
+write.</p>
 <h2 id="wire-aliases">Wire aliases<a class="headerlink" href="#wire-aliases" title="Permanent link">&para;</a></h2>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/schemas.py (continued)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">CustomerOut</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
@@ -750,13 +773,13 @@ following are intentionally out of scope:</p>
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#validate-input">Validate input</a></li><li><a href="#partial-updates">Partial updates</a></li><li><a href="#convert-to-and-from-rows">Convert to and from rows</a></li><li><a href="#construct-change-and-project">Construct, change and project</a></li><li><a href="#wire-aliases">Wire aliases</a></li><li><a href="#document-a-field">Document a field</a></li><li><a href="#many-to-many-ids-fields">Many-to-many ids fields</a></li><li><a href="#computed-fields">Computed fields</a></li><li><a href="#class-configuration">Class configuration</a></li><li><a href="#generic-schemas">Generic schemas</a></li><li><a href="#scope-and-non-goals">Scope and non-goals</a></li><li><a href="#see-also">See also</a></li></ul>
+            <ul><li><a href="#validate-input">Validate input</a></li><li><a href="#partial-updates">Partial updates</a></li><li><a href="#convert-to-and-from-rows">Convert to and from rows</a></li><li><a href="#construct-change-and-project">Construct, change and project</a></li><li><a href="#fields-named-like-a-method">Fields named like a method</a></li><li><a href="#wire-aliases">Wire aliases</a></li><li><a href="#document-a-field">Document a field</a></li><li><a href="#many-to-many-ids-fields">Many-to-many ids fields</a></li><li><a href="#computed-fields">Computed fields</a></li><li><a href="#class-configuration">Class configuration</a></li><li><a href="#generic-schemas">Generic schemas</a></li><li><a href="#scope-and-non-goals">Scope and non-goals</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:46:02 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 10:29:44 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/schemas.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
