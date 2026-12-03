@@ -73,3 +73,13 @@ def test_headings_are_escaped_and_empty_file_is_explained() -> None:
     body = changelog.render_body("### <b>x</b>\n\ntext")
     assert "<b>x</b>" not in body
     assert "No releases" in changelog.render("# nothing", "https://example.test")
+
+
+def test_only_the_section_types_present_get_a_filter() -> None:
+    page = changelog.render(
+        "## [Unreleased]\n\n### ✨ New Features\n\ntext\n\n### 🎯 Summary\n\nx",
+        "https://example.test/repo",
+    )
+    assert 'class="cl__kind" data-kind="features"' in page
+    assert 'class="cl__kind" data-kind="fixes"' not in page
+    assert 'class="cl__kind" data-kind="summary"' not in page
