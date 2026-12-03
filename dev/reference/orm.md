@@ -61,7 +61,7 @@ Model write validation raises `ModelValidationError` from `hinoki.errors`, with 
 
 - `hinoki.orm.urlsafe_token(...)`: Declare a URL-safe random token column backed by Rust's CSPRNG (``hinoki.core.make_token``). [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.urlsafe_token)
 
-- `hinoki.orm.uuid7() -> 'UUID'`: Return a time-ordered UUID version 7 (RFC 9562), generated in Rust. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.uuid7)
+- `hinoki.orm.uuid7() -> 'UUID'`: Return a time-ordered UUID version 7 (RFC 9562). [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.uuid7)
 
 - `hinoki.orm.current_database() -> 'Database'`. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.current_database)
 

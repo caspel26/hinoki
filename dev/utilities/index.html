@@ -517,8 +517,8 @@
           <h1 id="time-and-utilities">Time and utilities<a class="headerlink" href="#time-and-utilities" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 20, 2026 12:43:17 UTC">November 20, 2026</span></span>
-            <span>2 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 15:25:24 UTC">December 2, 2026</span></span>
+            <span>3 min read</span>
           </p>
           
         </header>
@@ -592,6 +592,27 @@ process can use different timezones; there is no <code>Hinoki(timezone=...)</cod
   database trigger if independent writers need database-authoritative times.</li>
 <li>Both columns are ordinary fields, visible to type checkers and migrations.</li>
 </ul>
+<h2 id="uuidv7">UUIDv7<a class="headerlink" href="#uuidv7" title="Permanent link">&para;</a></h2>
+<p><code>hinoki.utils.uuid7</code> (also <code>hinoki.orm.uuid7</code>) returns a time-ordered RFC 9562
+version 7 UUID and is the factory behind <code>uuid_pk(version=7)</code>. On Python 3.14
+and later it is the standard library <code>uuid.uuid7</code> itself, so both names declare
+the same default. Python 3.12 and 3.13 have no <code>uuid.uuid7</code>: there Hinoki
+generates the value in Rust. The column's migration state does not depend on
+the Python version, and <a href="../kiso/#generated-crud">native CRUD</a> creates generate
+the value in Rust on every version.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/models.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Model</span><span class="p">,</span> <span class="n">pk</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">uuid7</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Receipt</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">=</span> <span class="n">pk</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">uuid7</span><span class="p">)</span>  <span class="c1"># on 3.14+, the same as uuid.uuid7</span>
+</code></pre></div>
+<p>Do not rely on ids to order rows created within one millisecond by different
+processes. On 3.14 and later this also applies within one process: Python code
+and the native lane use separate generators.</p>
 <h2 id="other-common-needs">Other common needs<a class="headerlink" href="#other-common-needs" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -603,7 +624,7 @@ process can use different timezones; there is no <code>Hinoki(timezone=...)</cod
 <tbody>
 <tr>
 <td>UUID identifiers</td>
-<td><code>uuid.uuid4()</code></td>
+<td><code>uuid.uuid4()</code>, or <a href="#uuidv7"><code>uuid7</code></a> for time-ordered keys</td>
 </tr>
 <tr>
 <td>secret tokens</td>
@@ -652,13 +673,13 @@ application.</p>
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#utc-time">UTC time</a></li><li><a href="#test-clocks">Test clocks</a></li><li><a href="#application-timezone">Application timezone</a></li><li><a href="#model-update-timestamps">Model update timestamps</a></li><li><a href="#other-common-needs">Other common needs</a></li><li><a href="#see-also">See also</a></li></ul>
+            <ul><li><a href="#utc-time">UTC time</a></li><li><a href="#test-clocks">Test clocks</a></li><li><a href="#application-timezone">Application timezone</a></li><li><a href="#model-update-timestamps">Model update timestamps</a></li><li><a href="#uuidv7">UUIDv7</a></li><li><a href="#other-common-needs">Other common needs</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 20, 2026 12:43:17 UTC">November 20, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 15:25:24 UTC">December 2, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/utilities.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
