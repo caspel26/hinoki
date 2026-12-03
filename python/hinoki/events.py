@@ -307,9 +307,11 @@ _muted: ContextVar[bool] = ContextVar("hinoki_event_muted", default=False)
 def event_runner() -> Any:
     """Where a plain ``def`` handler runs: never on the sync handler threads,
     which may all be waiting for it or for a connection a request holds."""
-    if context.event_loop.get() is asyncio.get_running_loop():
-        # Emitted for a sync thread: one level below the threads that wait.
-        return context.nested_runner.get()
+    nested = context.nested_runner.get()
+    if nested is not None and context.event_loop.get() is asyncio.get_running_loop():
+        # Emitted for an executor thread: one level below the threads that wait.
+        return nested
+    # From the loop, or for a thread of its own (``app.blocking()``).
     runner = context.sync_runner.get()
     executor = getattr(runner, "__self__", None)
     return getattr(executor, "run_nested", runner)
