@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use hinoki_orm::Database;
 use kiso::cors::Cors;
-use kiso::early::TemplateError;
+use kiso::early::{TemplateError, MAX_SENTINELS};
 use kiso::headers::Header;
 use kiso::hosts::Hosts;
 use kiso::queue::Push;
@@ -584,7 +584,9 @@ impl ServerCore {
             .map(|(kind, status, body, headers)| kind_of(&kind).map(|k| (k, status, body, headers)))
             .collect::<PyResult<Vec<_>>>()?;
         let bodies = EarlyBodies::from_specs(rendered).map_err(|TemplateError::Sentinel(n)| {
-            PyValueError::new_err(format!("early body has {n} sentinels, expected at most 1"))
+            PyValueError::new_err(format!(
+                "early body has {n} request ids, at most {MAX_SENTINELS} are supported"
+            ))
         })?;
         let compiled_policies = [
             kiso::headers::compile_headers(&policies.0).map(Arc::from),
