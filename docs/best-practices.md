@@ -329,7 +329,7 @@ listen = "127.0.0.1:9100"
 ```
 
 * **Graceful shutdown and reloads:** `SIGTERM` stops accepting new connections, drains in-flight requests for up to `lifecycle.shutdown_timeout`, and runs module shutdown cleanly. Sending `SIGHUP` to the Kiso supervisor (when `server.sighup = "reload"`, the default) replaces workers one by one without closing the listening socket ([Kiso server](kiso.md#reload-on-sighup)).
-* **Startup probe:** opt in with `Hinoki(startup_url="/health")` to expose a fixed `GET`/`HEAD` endpoint returning `200 {"status":"ok"}` once worker startup completes (`503 not_ready` before startup or during shutdown). Treat it as a startup probe — it does not query the database or downstream services ([optional startup probe](serving.md#optional-startup-probe)).
+* **Startup probe:** opt in with `Hinoki(startup_url="/health")` to expose a fixed `GET`/`HEAD` endpoint returning `200 {"status":"ok"}` once worker startup completes (`503 not_ready` before startup or during shutdown). Treat it as a startup probe — it does not query the database or downstream services ([optional startup probe](serving.md#optional-startup-probe)). It is host-checked, so give the prober a listed `Host` or probe an action declared [`check_host=False`](web-security.md#check_host).
 * **Metrics and structured logs:** enable Kiso's dedicated Prometheus listener via `metrics.listen` (protected by `metrics.allow` or `metrics.token` whenever bound off loopback; never exposed on the application port), emit JSON application logs with `logging.format = "json"` and `logging.include_request_id = true`, and emit JSON access logs with `server.access_log_format = "json"` ([export Prometheus metrics](metrics.md), [serve an application](serving.md)).
 
 ### Pre-deploy checklist

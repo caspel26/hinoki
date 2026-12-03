@@ -122,6 +122,20 @@ If the native extension of a build has no Kiso, `--server kiso` fails with an er
 
 This is a **startup probe**, not a general readiness or liveness check. A `200` says that startup completed (and, on Kiso, its request wake reader was installed); it does not check database availability, downstream services, request capacity, or whether the Python event loop continues to make progress. It answers independently of the Python request queue when Kiso can apply the response directly. Before readiness it returns `503 not_ready`; during shutdown readiness is cleared before graceful draining begins.
 
+The probe is **host-checked**: with an explicit [`allowed_hosts`](web-security.md#allowed_hosts), a prober that sends the instance's address as `Host` receives `400 disallowed_host`. Kubernetes `httpGet` does so unless the probe names a listed host:
+
+```yaml
+startupProbe:
+  httpGet:
+    path: /health
+    port: 8000
+    httpHeaders:
+      - name: Host
+        value: app.example.com
+```
+
+When the prober cannot set `Host`, declare your own action with [`check_host=False`](web-security.md#check_host) instead; `startup_url` has no such option.
+
 ASGI/Granian and WSGI answer it in the Python pipeline after host, CORS and HTTPS-redirect checks. Kiso checks host restrictions, answers CORS preflights and redirects plain HTTP requests on its Tokio thread before it considers the probe. `GET` and `HEAD` negotiate `application/json` and validate query syntax; other methods return `405` with `Allow: GET, HEAD`, unless CORS answers a preflight first. WSGI reads request bodies before the pipeline, so its body-size behavior differs from Kiso for a body sent to this `GET`/`HEAD` endpoint. WSGI also starts lazily on the first request and uses its adapter-level `503` if startup fails. Since WSGI exposes a decoded `PATH_INFO` rather than the raw request path, percent-encoded aliases may be indistinguishable from the literal probe path there.
 
 ## Other runners

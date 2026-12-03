@@ -85,6 +85,20 @@ or `removed` by `Profile.without`) and the value. The JSON report gains a
 "origin"}]}`) only in that case; an application without a profile prints the same
 output as before.
 
+Actions declared [`check_host=False`](web-security.md#check_host) are listed after
+the public ones. From the application in that section (here with the module path
+`probes.main:create_app`):
+
+```text
+Host-exempt actions:
+  GET /health (probes.main.health)
+  GET /internal/live (probes.main.live)
+```
+
+The JSON report gains `"host_exempt": [{"method", "path", "handler"}]` only when
+there is such an action; an application without one prints the same output as
+before.
+
 Exit status is `0` when no rule fails, `1` for violations and `2` when the target
 or the checks cannot run. An application with no rules passes with `0 rule(s)` and
 a warning on standard error, since nothing was checked. What each rule checks, and
@@ -126,12 +140,25 @@ GET     /tasks            MemberTokens[tracker:use] tracker.apps.tasks.api.Tasks
 GET     /tasks/{item_id}  MemberTokens[tracker:use] tracker.apps.tasks.api.Tasks.retrieve
 ```
 
+A row ends with `any host` when the action is declared
+[`check_host=False`](web-security.md#check_host):
+
+```sh
+uv run hinoki routes probes.main:create_app
+```
+
+```text
+GET     /health         public                   probes.main.health  any host
+GET     /internal/live  public                   probes.main.live  any host
+GET     /items          public                   probes.main.items
+```
+
 `--lanes` adds, per route, whether [Kiso](kiso.md#the-native-handler-lane) runs
 the handler natively (`native`) or through the Python pipeline (`python`), with
 the reason. The access log's `lane` field means something narrower: a request
 for a `native` route here still logs `python` unless Rust runs a generated CRUD
-plan for it. JSON always has `method`, `path`, `handler`, `access`, `status`,
-`lane` and `lane_reason`.
+plan for it. JSON always has `method`, `path`, `handler`, `access`,
+`public_reason`, `status`, `check_host`, `lane` and `lane_reason`.
 
 ## List event handlers with `events` {#events}
 
