@@ -33,7 +33,7 @@ import inspect
 import textwrap
 import types
 from collections.abc import Callable
-from typing import Any, TypeGuard
+from typing import Any, cast
 
 from hinoki.events import Created, Deleted, EventBus, Updated
 from hinoki.orm.model import Model
@@ -374,10 +374,23 @@ GUARD_HOOKS = (
     "_resolved_claims",
     "_find_keys",
 )
+# The hooks Hinoki awaits whatever they are: a plain ``def`` one returns an
+# awaitable that runs without the executor's move to a task. ``JWTAuth`` also
+# awaits ``resolve_token`` directly for a token read from a cookie.
+AWAITED_HOOKS = frozenset(
+    {"acheck", "adecide", "_read_request", "_authenticate_cookie"}
+    | {"_resolved_claims", "_find_keys"}
+)
 
 
-def is_async(func: object) -> TypeGuard[Callable[..., Any]]:
+def is_async(func: object) -> bool:
     return inspect.iscoroutinefunction(func) or inspect.isasyncgenfunction(func)
+
+
+def is_awaited(target: object, name: str) -> bool:
+    if name == "resolve_token":
+        return inspect.getattr_static(target, "cookie", None) is not None
+    return name in AWAITED_HOOKS
 
 
 def is_hinoki_module(name: object) -> bool:
@@ -417,13 +430,15 @@ def hook_refusal(
     target: object, name: str, bus: EventBus | None, judged: set[int]
 ) -> str | None:
     """Why the hook ``name`` of a guard may need an asyncio task: an ``async
-    def`` that is not Hinoki's own and that the proof refuses."""
+    def``, or any callable Hinoki awaits directly, that is not Hinoki's own
+    and that the proof refuses."""
     value, klass = hook_of(target, name)
     func = getattr(value, "__func__", value)
-    if not is_async(func) or id(func) in judged or is_hinoki_own(func, klass):
+    judge = is_async(func) or (callable(func) and is_awaited(target, name))
+    if not judge or id(func) in judged or is_hinoki_own(func, klass):
         return None
     judged.add(id(func))
-    reason = native_refusal(func, bus)
+    reason = native_refusal(cast("Callable[..., Any]", func), bus)
     if reason is not None and klass is None:
         reason = f"{name} is set on the instance: {reason}"
     elif reason is not None:
@@ -438,7 +453,7 @@ def own_code_refusal(target: object, bus: EventBus | None = None) -> str | None:
     Hinoki's own, synchronous or provable. Other methods are reached only from
     a hook, whose ``await self.helper()`` the proof already refuses. A plain
     ``def`` hook runs on the executor, and that wait already moves the request
-    to a task."""
+    to a task, except where Hinoki awaits it directly (``is_awaited``)."""
     judged: set[int] = set()
     for name in GUARD_HOOKS:
         reason = hook_refusal(target, name, bus, judged)
