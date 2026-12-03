@@ -336,6 +336,7 @@ _QUERYSET_SLOTS = (
     "offset_by",
     "loading",
     "implicit_filter_count",
+    "lock",
 )
 
 
@@ -407,6 +408,7 @@ def valid_query_state(
         and attributes["order"] == order
         and attributes["limit_to"] == limit
         and attributes["offset_by"] == offset
+        and attributes["lock"] is None
         and valid_loading(attributes["loading"])
     )
 

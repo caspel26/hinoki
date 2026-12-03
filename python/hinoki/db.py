@@ -39,6 +39,7 @@ from hinoki.core import (
     CheckViolation,
     DatabaseError,
     ForeignKeyViolation,
+    LockNotAvailable,
     NotNullViolation,
     UniqueViolation,
 )
@@ -73,6 +74,7 @@ __all__ = [
     "DatabaseError",
     "DatabaseModule",
     "ForeignKeyViolation",
+    "LockNotAvailable",
     "NotNullViolation",
     "UniqueViolation",
     "atomic",
@@ -168,6 +170,17 @@ def may_nest(active: ActiveTransaction) -> bool:
     transaction, or a ``def`` model hook lent it to this task."""
     owner = current_owner()
     return owner is active.owner or (owner is not None and owner is borrower.get())
+
+
+@contextmanager
+def lending_transaction() -> Iterator[None]:
+    """For a thread about to block in ``run_sync``: the task it hands over may
+    open savepoints in the transaction the thread is working in."""
+    token = lends_transaction.set(True)
+    try:
+        yield
+    finally:
+        lends_transaction.reset(token)
 
 
 @contextmanager

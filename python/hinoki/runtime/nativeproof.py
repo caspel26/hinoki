@@ -33,7 +33,7 @@ from typing import Any
 from hinoki.events import Created, Deleted, EventBus, Updated
 from hinoki.orm.model import Model
 
-MODEL_STARTS = frozenset({"filter", "all"})
+MODEL_STARTS = frozenset({"filter", "exclude", "all"})
 MODEL_TERMINALS = frozenset({"aget", "aget_or_none", "aget_as", "aget_or_none_as"})
 MODEL_WRITES = frozenset(
     {
@@ -47,7 +47,15 @@ MODEL_WRITES = frozenset(
     }
 )
 QUERYSET_BUILDERS = frozenset(
-    {"filter", "select_related", "prefetch_related", "order_by", "limit", "offset"}
+    {
+        "filter",
+        "exclude",
+        "select_related",
+        "prefetch_related",
+        "order_by",
+        "limit",
+        "offset",
+    }
 )
 QUERYSET_TERMINALS = frozenset(
     {

@@ -9,16 +9,28 @@ import contextlib
 import dataclasses
 import weakref
 from collections import OrderedDict
-from collections.abc import Callable, Generator, Iterable
-from contextlib import AbstractAsyncContextManager
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
+from contextlib import AbstractAsyncContextManager, AbstractContextManager
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from hinoki import core, events
 from hinoki.blocking import run_sync
-from hinoki.db import Database, may_nest, stored_rows
+from hinoki.db import (
+    Database,
+    DatabaseError,
+    lending_transaction,
+    may_nest,
+    stored_rows,
+)
 from hinoki.errors import FieldError, ModelError, MultipleObjectsReturned
 from hinoki.orm.context import current_database
+from hinoki.orm.expressions import (
+    Delta,
+    has_expressions,
+    needs_row_check,
+    split_deltas,
+)
 from hinoki.orm.keyset import fetch_page
 from hinoki.orm.relations import (
     ALIAS_PREFIX,
@@ -44,8 +56,12 @@ if TYPE_CHECKING:
     from hinoki.orm.model import Model
     from hinoki.schema import Schema
 
-OPERATORS = {"gt", "gte", "lt", "lte", "ne", "in", "isnull", "contains"}
+OPERATORS = {"gt", "gte", "lt", "lte", "ne", "in", "not_in", "isnull", "contains"}
+MEMBERSHIP = frozenset({"in", "not_in"})
 SEPARATOR = "__"
+# One ``exclude`` call is the filter ``(NOT_GROUP, NOT_OP, [condition, ...])``.
+NOT_GROUP = ""
+NOT_OP = "not"
 IN_CHUNK = 10000
 # Dialects without INSERT/UPDATE ... RETURNING: the written rows are re-selected.
 NO_RETURNING = frozenset({"mysql", "mariadb"})
@@ -175,7 +191,7 @@ def _filter_signature(
             sig.append((col, op, 1))
         elif op in ("isnull", "notnull") and arity == 0:
             sig.append((col, op, 0))
-        elif op == "in" and arity <= _MAX_CACHED_IN_ARITY:
+        elif op in MEMBERSHIP and arity <= _MAX_CACHED_IN_ARITY:
             sig.append((col, op, arity))
         else:
             return None
@@ -277,6 +293,7 @@ class QuerySet[M: Model]:
         "implicit_filter_count",
         "limit_to",
         "loading",
+        "lock",
         "model",
         "offset_by",
         "order",
@@ -305,6 +322,8 @@ class QuerySet[M: Model]:
         self.offset_by = offset_by
         self.loading = loading
         self.implicit_filter_count = 0
+        # ``None``, or how ``for_update`` waits: "wait", "nowait", "skip_locked".
+        self.lock: str | None = None
 
     def derive(
         self,
@@ -315,6 +334,7 @@ class QuerySet[M: Model]:
         offset_by: Any = _UNSET,
         loading: Any = _UNSET,
         implicit_filter_count: Any = _UNSET,
+        lock: Any = _UNSET,
     ) -> QuerySet[M]:
         query = object.__new__(QuerySet)
         query.model = self.model
@@ -328,6 +348,7 @@ class QuerySet[M: Model]:
             if implicit_filter_count is _UNSET
             else implicit_filter_count
         )
+        query.lock = self.lock if lock is _UNSET else lock
         return query
 
     def has_explicit_write_filter(self) -> bool:
@@ -346,6 +367,7 @@ class QuerySet[M: Model]:
             (*self.subfilters, *extra),
         )
         query.implicit_filter_count = self.implicit_filter_count
+        query.lock = self.lock
         return query
 
     def filter(self, **conditions: Any) -> QuerySet[M]:
@@ -360,6 +382,25 @@ class QuerySet[M: Model]:
                 raise
             return self.filter_with_links(conditions)
         return query
+
+    def exclude(self, **conditions: Any) -> QuerySet[M]:
+        """The rows ``filter(**conditions)`` would not return, those where a
+        condition is ``NULL`` included. Several conditions of one call are
+        negated together: ``NOT (a AND b)``."""
+        if not conditions:
+            return self
+        for key in conditions:
+            name = key.partition(SEPARATOR)[0]
+            if name in self.model.__links__:
+                raise FieldError(
+                    f"exclude cannot cross the many-to-many relation {name!r}; "
+                    "filter the related ids first and use id__not_in"
+                )
+        negated = self.derive(filters=())
+        for key, value in conditions.items():
+            negated = negated.with_condition(key, value)
+        group = (NOT_GROUP, NOT_OP, list(negated.filters))
+        return self.derive(filters=(*self.filters, group), loading=negated.loading)
 
     def filter_with_links(self, conditions: dict[str, Any]) -> QuerySet[M]:
         query = self
@@ -493,6 +534,51 @@ class QuerySet[M: Model]:
     def offset(self, count: int) -> QuerySet[M]:
         return self.derive(offset_by=count)
 
+    def for_update(
+        self, *, nowait: bool = False, skip_locked: bool = False
+    ) -> QuerySet[M]:
+        """Lock the rows this query returns until the transaction ends. A held
+        row is waited for; ``nowait`` raises ``LockNotAvailable`` instead and
+        ``skip_locked`` leaves it out. Running the query needs an open
+        transaction."""
+        if nowait and skip_locked:
+            raise FieldError("for_update takes nowait or skip_locked, not both")
+        mode = "wait"
+        if nowait:
+            mode = "nowait"
+        elif skip_locked:
+            mode = "skip_locked"
+        return self.derive(lock=mode)
+
+    def refuse_lock(self, action: str) -> None:
+        if self.lock is not None:
+            raise FieldError(
+                f"{action} cannot run on a for_update() query; lock the rows with "
+                "limit() and read them instead"
+            )
+
+    def refuse_cursor_lock(self) -> None:
+        if self.lock is not None:
+            raise FieldError("for_update cannot run on a cursor page")
+
+    def check_lock(self, dialect: str, cursor: bool) -> None:
+        """Refuse a locked statement this database or page style cannot honour."""
+        if self.lock is None:
+            return
+        if cursor:
+            self.refuse_cursor_lock()
+        if dialect == "sqlite" and self.lock != "wait":
+            raise FieldError(
+                "for_update(nowait/skip_locked) is not supported on SQLite: a "
+                "SQLite transaction already holds the database write lock"
+            )
+        if dialect in NO_RETURNING and self.joins():
+            raise FieldError(
+                "for_update cannot lock a joined query on MySQL or MariaDB; drop "
+                "select_related or the filter across a relation, or lock the "
+                "related rows with their own query"
+            )
+
     def joins(
         self, counting: bool = False
     ) -> list[tuple[str, str, str, str, bool, list[str], str | None]]:
@@ -539,7 +625,8 @@ class QuerySet[M: Model]:
         order: tuple[tuple[str, bool], ...] | None = None,
     ) -> tuple[str, list[Any]] | None:
         if (
-            kind not in ("select", "count")
+            self.lock is not None  # locked statements are never cached
+            or kind not in ("select", "count")
             or not _valid_bound_int(limit_to)
             or not _valid_bound_int(offset_by)
         ):
@@ -588,6 +675,7 @@ class QuerySet[M: Model]:
             cached = self._compile_cached(kind, dialect, self.limit_to, self.offset_by)
             if cached is not None:
                 return cached
+        self.check_lock(dialect, keyset is not None)
         refuse_unsupported_columns(self.model, self.filters, self.order, dialect)
         return core.compile_query(
             kind,
@@ -600,6 +688,7 @@ class QuerySet[M: Model]:
             joins=self.joins(counting=kind == "count"),
             keyset=keyset,
             dialect=dialect,
+            lock=self.lock,
         )
 
     def compile_through(
@@ -758,6 +847,11 @@ class QuerySet[M: Model]:
         self, database: Database, sql: str, params: list[Any]
     ) -> list[M]:
         """Run ``sql`` compiled from this query and build its rows."""
+        if self.lock is not None and database.active() is None:
+            raise DatabaseError(
+                "for_update needs an open transaction: run the query inside "
+                "database.atomic() or an atomic=True action"
+            )
         plan = self._model_plan()
         fetch_models = getattr(database, "fetch_models", None)
         if plan is not None and fetch_models is not None:
@@ -804,20 +898,17 @@ class QuerySet[M: Model]:
         statement) and return them. Ordering and loading are ignored; a query
         with ``limit`` or ``offset`` is refused, because the statement would
         change every matching row. ``returning=False`` reads nothing back and
-        returns the row count the database reports instead."""
+        returns the row count the database reports instead.
+
+        A value may be ``F("column") + n`` or ``F("column") - n``: the database
+        computes it from the stored row. When the written column has field
+        checks, they run on the new rows and a failure rolls the update back."""
         if not self.has_explicit_write_filter() or not values:
             raise FieldError("aupdate needs filters and values")
         self.refuse_window("aupdate")
         for name in values:
             self.model.check_field(name)
-        timestamp = self.model.__updated_at__
-        if timestamp is not None:
-            values = {
-                **values,
-                timestamp: _read_utc(self.model.__clock__),
-            }
-        values = tracked_values(self.model, values)
-        values = self.model.validate_values(values)
+        values, deltas = update_values(self.model, values)
         if self.loading.joined or self.subfilters:
             raise FieldError("updates cannot filter across a relation")
         database = current_database()
@@ -826,17 +917,20 @@ class QuerySet[M: Model]:
             "update",
             list(values.items()),
             list(self.filters),
-            returning=returning,
+            returning=returning or checks_rows(self.model, deltas, database),
             dialect=database.dialect,
+            offsets=deltas,
         )
+        by_key = self.model.__primary_key__ not in values
+        if checks_rows(self.model, deltas, database):
+            written = await checked_rows(
+                self.model, sql, params, list(self.filters), deltas, by_key=by_key
+            )
+            return written if returning else len(written)
         if not returning:
             return await database.execute(sql, *params)
         rows = await written_rows(
-            self.model,
-            sql,
-            params,
-            list(self.filters),
-            by_key=self.model.__primary_key__ not in values,
+            self.model, sql, params, list(self.filters), by_key=by_key
         )
         return [self.model.from_row(row) for row in rows]
 
@@ -985,6 +1079,7 @@ class QuerySet[M: Model]:
             )
 
     async def acount(self) -> int:
+        self.refuse_lock("acount")
         database = current_database()
         sql, params = self.derive(order=(), limit_to=None, offset_by=None).compile(
             "count", database.dialect
@@ -1019,9 +1114,10 @@ class QuerySet[M: Model]:
         self, values: dict[str, Any], *, returning: bool = True
     ) -> builtins.list[M] | int:
         """Sync ``aupdate``."""
-        if not returning:
-            return run_sync(self.aupdate(values, returning=False))
-        return run_sync(self.aupdate(values))
+        with blocked_write(values):
+            if not returning:
+                return run_sync(self.aupdate(values, returning=False))
+            return run_sync(self.aupdate(values))
 
     def delete(self) -> int:
         """Sync ``adelete``."""
@@ -1081,6 +1177,7 @@ class QuerySet[M: Model]:
         returning a lazy ``list[S]`` that emits pre-encoded JSON with zero
         Python ``Model``/``Schema`` allocations and materializes transparently
         on Python access without a second database query."""
+        self.refuse_lock("aproject")
         project_list, _, _, _, _ = _projection_hooks()
         result: builtins.list[S] = await project_list(self, schema, current_database())
         return result
@@ -1089,6 +1186,7 @@ class QuerySet[M: Model]:
         """Fetch exactly one row and project it directly to ``schema`` in Rust
         when eligible; raises ``Model.NotFound`` or ``MultipleObjectsReturned``
         otherwise."""
+        self.refuse_lock("aget_as")
         _, project_one, _, _, _ = _projection_hooks()
         found: S | None = await project_one(
             self, schema, current_database(), allow_none=False
@@ -1102,6 +1200,7 @@ class QuerySet[M: Model]:
         """Fetch at most one row and project it directly to ``schema`` in Rust
         when eligible; returns ``None`` if no row matches and raises
         ``MultipleObjectsReturned`` if several match."""
+        self.refuse_lock("aget_or_none_as")
         _, project_one, _, _, _ = _projection_hooks()
         found: S | None = await project_one(
             self, schema, current_database(), allow_none=True
@@ -1118,6 +1217,7 @@ class QuerySet[M: Model]:
         """Paginate and project matching rows directly to ``schema`` in Rust
         when eligible, returning a lazy ``Page[S]`` that emits pre-encoded JSON
         and materializes ``.items`` transparently without a second query."""
+        self.refuse_lock("apaginate_as")
         _, _, paginate_projected, _, _ = _projection_hooks()
         resolved = PageParams(1, DEFAULT_PAGE_SIZE) if params is None else params
         page: Page[S] = await paginate_projected(
@@ -1140,6 +1240,7 @@ class QuerySet[M: Model]:
         transaction); SQLite, single-connection pools and active transactions
         always run them sequentially. ``stable=False`` leaves the order as it is.
         """
+        self.refuse_lock("apaginate")
         resolved = PageParams(1, DEFAULT_PAGE_SIZE) if params is None else params
         ordered = self.stably_ordered() if stable else self
         if not concurrent:
@@ -1159,6 +1260,7 @@ class QuerySet[M: Model]:
     ) -> OffsetPage[M]:
         """One limit/offset slice plus the total, ordered stably by primary key
         (unless ``stable`` is false)."""
+        self.refuse_lock("apaginate_offset")
         resolved = OffsetParams(DEFAULT_PAGE_SIZE, 0) if params is None else params
         ordered = self.stably_ordered() if stable else self
         total = await self.acount()
@@ -1208,6 +1310,7 @@ class QuerySet[M: Model]:
         """One keyset page: ordered like this query with the primary key as the
         final sort key, bounded by the signed cursor in ``params``, without a
         COUNT. This query's filters apply; its limit and offset do not."""
+        self.refuse_lock("apaginate_cursor")
         return await fetch_page(self, params)
 
     def paginate_cursor(self, params: CursorParams) -> CursorPage[M]:
@@ -1236,7 +1339,7 @@ ROW_WIRE_METHODS_ORIGINAL = tuple(getattr(QuerySet, name) for name in ROW_WIRE_M
 _STOCK_QS_BUILD: Any = QuerySet.build
 _STOCK_QS_HYDRATE: Any = QuerySet._hydrate
 
-TEXT_DECIMAL_OPERATORS = frozenset({"eq", "ne", "in", "isnull", "notnull"})
+TEXT_DECIMAL_OPERATORS = frozenset({"eq", "ne", "in", "not_in", "isnull", "notnull"})
 
 
 def decimal_value(model: type[Model], name: str, value: Any) -> Decimal:
@@ -1281,9 +1384,20 @@ def refuse_unsupported_columns(
         if column_kind(model, column) == "jsonvalue":
             raise FieldError(f"{column} is a JsonValue column: it cannot be ordered by")
     if dialect == "sqlite":
-        refuse_sqlite_decimal(model, filters, order)
+        refuse_sqlite_decimal(model, leaf_conditions(filters), order)
     elif dialect in NO_RETURNING:
-        refuse_mysql_json(model, filters)
+        refuse_mysql_json(model, leaf_conditions(filters))
+
+
+def leaf_conditions(
+    filters: Iterable[tuple[str, str, list[Any]]],
+) -> Iterator[tuple[str, str, list[Any]]]:
+    """``filters`` with each excluded group replaced by its conditions."""
+    for item in filters:
+        if item[1] == NOT_OP:
+            yield from item[2]
+        else:
+            yield item
 
 
 def refuse_mysql_json(
@@ -1340,7 +1454,7 @@ class LinkedQuerySet[M: Model](QuerySet[M]):
         super().__init__(model, filters, order, limit_to, offset_by, loading)
         self.subfilters = subfilters
 
-    def derive(
+    def derive(  # noqa: PLR0913 - one keyword per queryset slot
         self,
         *,
         filters: Any = _UNSET,
@@ -1349,6 +1463,7 @@ class LinkedQuerySet[M: Model](QuerySet[M]):
         offset_by: Any = _UNSET,
         loading: Any = _UNSET,
         implicit_filter_count: Any = _UNSET,
+        lock: Any = _UNSET,
         subfilters: Any = _UNSET,
     ) -> QuerySet[M]:
         query = LinkedQuerySet(
@@ -1365,6 +1480,7 @@ class LinkedQuerySet[M: Model](QuerySet[M]):
             if implicit_filter_count is _UNSET
             else implicit_filter_count
         )
+        query.lock = self.lock if lock is _UNSET else lock
         return query
 
     def compile(
@@ -1373,6 +1489,7 @@ class LinkedQuerySet[M: Model](QuerySet[M]):
         dialect: str = "postgres",
         keyset: tuple[list[tuple[str, bool]], list[Any]] | None = None,
     ) -> tuple[str, list[Any]]:
+        self.check_lock(dialect, keyset is not None)
         refuse_unsupported_columns(self.model, self.filters, self.order, dialect)
         for sub in self.subfilters:
             refuse_unsupported_columns(sub.model, sub.checks, (), dialect)
@@ -1388,6 +1505,7 @@ class LinkedQuerySet[M: Model](QuerySet[M]):
             keyset=keyset,
             subfilters=[sub.raw() for sub in self.subfilters],
             dialect=dialect,
+            lock=self.lock,
         )
 
 
@@ -1406,6 +1524,8 @@ def condition(model: type[Model], key: str, value: Any) -> tuple[str, str, list[
             raise FieldError(f"{key} cannot compare with None")
         return name, "isnull" if suffix == "eq" else "notnull", []
     values = condition_values(key, suffix, value)
+    if suffix == "not_in":
+        refuse_null_member(key, values)
     if model.__field_types__[name].kind == "decimal":
         if suffix == "contains":
             raise FieldError(f"{key}: contains does not apply to a Decimal column")
@@ -1413,7 +1533,7 @@ def condition(model: type[Model], key: str, value: Any) -> tuple[str, str, list[
     return name, suffix, values
 
 
-JSON_OPERATORS = frozenset({"eq", "ne", "in"})
+JSON_OPERATORS = frozenset({"eq", "ne", "in", "not_in"})
 
 
 def json_condition(
@@ -1424,15 +1544,13 @@ def json_condition(
     if suffix not in JSON_OPERATORS:
         raise FieldError(f"{key}: {suffix} does not apply to a JsonValue column")
     stores_null = name in model.__json_null_columns__
-    if value is None and not stores_null:
-        if suffix == "in":
+    if value is None and (suffix == "not_in" or not stores_null):
+        if suffix in MEMBERSHIP:
             raise FieldError(f"{key} cannot compare with None")
         return name, "isnull" if suffix == "eq" else "notnull", []
-    values = (
-        [value]
-        if value is None or suffix != "in"
-        else condition_values(key, suffix, value)
-    )
+    values = [value] if value is None else condition_values(key, suffix, value)
+    if suffix == "not_in" and not stores_null:
+        refuse_null_member(key, values)
     return name, suffix, [json_operand(key, item, stores_null) for item in values]
 
 
@@ -1447,13 +1565,22 @@ def json_operand(key: str, value: Any, stores_null: bool) -> Any:
 
 
 def condition_values(key: str, suffix: str, value: Any) -> list[Any]:
-    """The values one filter compares with: ``__in`` takes a collection, never a
-    string, which would be split into its characters."""
-    if suffix != "in":
+    """The values one filter compares with: ``__in`` and ``__not_in`` take a
+    collection, never a string, which would be split into its characters."""
+    if suffix not in MEMBERSHIP:
         return [value]
     if isinstance(value, str | bytes):
         raise FieldError(f"{key} needs a list of values, not a string")
     return list(value)
+
+
+def refuse_null_member(key: str, values: list[Any]) -> None:
+    if any(item is None for item in values):
+        field_name = key.removesuffix(f"{SEPARATOR}not_in")
+        raise FieldError(
+            f"{key} cannot hold None: NOT IN with NULL matches no row; combine "
+            f"with {field_name}__isnull"
+        )
 
 
 Filter = tuple[str, str, list[Any]]
@@ -1467,14 +1594,18 @@ def write_statement(
     *,
     returning: bool,
     dialect: str,
+    offsets: Mapping[str, Delta] | None = None,
 ) -> tuple[str, list[Any]]:
     """An INSERT or UPDATE that returns every column when ``returning`` is set
-    and the dialect supports it, and nothing otherwise."""
+    and the dialect supports it, and nothing otherwise. ``offsets`` are the
+    columns an UPDATE computes from the stored row."""
     reads = returning and dialect not in NO_RETURNING
+    offsets = offsets or {}
     if kind == "update":
         assigned = dict(assignments)
         for track in model.__status_tracks__:
-            if track.field in assigned and track.changed_at not in assigned:
+            written = track.field in assigned or track.field in offsets
+            if written and track.changed_at not in assigned:
                 assigned[track.changed_at] = _read_utc(track.clock or model.__clock__)
         assignments = list(assigned.items())
     if model.__json_columns__:
@@ -1487,6 +1618,10 @@ def write_statement(
         filters=filters,
         returning=list(model.__columns__) if reads else [],
         dialect=dialect,
+        offsets=[
+            (target, delta.column, delta.sign == "-", delta.amount)
+            for target, delta in offsets.items()
+        ],
     )
 
 
@@ -1516,6 +1651,81 @@ def tracked_values(model: type[Model], values: dict[str, Any]) -> dict[str, Any]
         if item.field in tracked and item.changed_at not in tracked:
             tracked[item.changed_at] = _read_utc(item.clock or model.__clock__)
     return tracked
+
+
+def update_values(
+    model: type[Model], values: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Delta]]:
+    """What a queryset update writes: the checked plain values, the timestamps
+    among them, and the checked expressions."""
+    deltas: dict[str, Delta] = {}
+    if has_expressions(values.values()):
+        values, deltas = split_deltas(model, values, current_database().dialect)
+    timestamp = model.__updated_at__
+    if timestamp is not None:
+        values = {**values, timestamp: _read_utc(model.__clock__)}
+    tracked = tracked_values(model, {**values, **deltas})
+    plain = {name: value for name, value in tracked.items() if name not in deltas}
+    return model.validate_values(plain), deltas
+
+
+def blocked_write(values: Mapping[str, Any]) -> AbstractContextManager[None]:
+    """Around the wait of a sync update with expressions: its thread is blocked,
+    so the task running it may open the savepoint a row check rolls back."""
+    if has_expressions(values.values()):
+        return lending_transaction()
+    return contextlib.nullcontext()
+
+
+def checks_rows(
+    model: type[Model], deltas: Mapping[str, Delta], database: Database
+) -> bool:
+    return bool(deltas) and needs_row_check(model, deltas, database.dialect)
+
+
+async def checked_rows[M: Model](
+    model: type[M],
+    sql: str,
+    params: list[Any],
+    filters: list[Filter],
+    deltas: Mapping[str, Delta],
+    *,
+    by_key: bool,
+) -> list[M]:
+    """Run an update with expressions and check the rows it wrote before it may
+    commit. It needs a transaction or savepoint of its own: without one, a
+    caller that caught the error would still commit the refused values."""
+    database = current_database()
+    active = database.active()
+    if active is not None and not may_nest(active):
+        raise DatabaseError(
+            f"F(...) on {model.__name__} checks the new rows in a savepoint, and "
+            "this task cannot open one in a transaction another task owns; "
+            "update from the owning task, or with the sync update methods"
+        )
+    async with write_transaction(database):
+        rows = await written_rows(model, sql, params, filters, by_key=by_key)
+        return [checked_row(model, row, deltas, database.dialect) for row in rows]
+
+
+def checked_row[M: Model](
+    model: type[M], row: Row, targets: Iterable[str], dialect: str
+) -> M:
+    if dialect == "sqlite":
+        refuse_overflow(model, row, targets)
+    instance = model.from_row(row)
+    model.validate_values({name: getattr(instance, name) for name in targets})
+    return instance
+
+
+def refuse_overflow(model: type[Model], row: Row, targets: Iterable[str]) -> None:
+    """SQLite turns an integer that overflows into a float instead of failing."""
+    for name in targets:
+        if model.__field_types__[name].kind == "int" and type(row[name]) is float:
+            error = DatabaseError("integer out of range")
+            error.sqlstate = "22003"
+            error.constraint = error.table = None
+            raise error
 
 
 def write_transaction(database: Database) -> AbstractAsyncContextManager[Any]:
