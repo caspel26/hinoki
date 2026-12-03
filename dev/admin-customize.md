@@ -168,6 +168,106 @@ class PostAdmin(ModelAdmin[Post]):
 * The action runs in the admin's write transaction with the selected rows locked, on at most 200 distinct rows (more answer `400`). A failure rolls everything back; success redirects to the list with a notice.
 * Handlers still apply their own domain conditions to writes that involve related records or external state.
 
+## Add a page
+
+`@site.page` adds a page of your own inside the admin: a support lookup, a report, a one-field action. It inherits the sign-in, the permission check, the CSRF check, the security headers, the layout, the theme and the sidebar, so it looks and behaves like the model pages.
+
+```python
+from typing import Annotated
+
+from hinoki import Field, Schema
+from hinoki.admin import Badge, Form, Page, PageRequest, Section, Table
+
+from .models import Post
+
+
+class Finder(Schema):
+    word: Annotated[str, Field(min_length=2, max_length=40)]
+
+
+@site.page(
+    "/post-finder",
+    title="Post finder",
+    nav_group="Content",
+    icon="search",
+    form=Finder,
+)
+async def post_finder(page: PageRequest[Finder]) -> Page:
+    found: list[Post] = []
+    if page.data is not None:
+        found = await Post.filter(title__contains=page.data.word).limit(10)
+    rows = [
+        [post.title, Badge("Published" if post.published else "Draft")]
+        for post in found
+    ]
+    return Page(
+        Form(submit="Search"),
+        Section("Matches", Table(("Title", "State"), rows, empty="No post matches.")),
+        subtitle="Find posts by a word in the title.",
+    )
+```
+
+The page is served at `<admin>/post-finder`, listed in the sidebar under **Content** after the models, and its form is validated by the `Schema` before the handler runs. Declare pages before the admin is included.
+
+`site.page(path, *, title, nav_group=None, icon="file-text", permission=None, form=None, notices=None, atomic=True)` decorates an `async` function and returns it unchanged:
+
+* `path` is one segment such as `"/post-finder"`. It cannot be a reserved word (`static`, `search`, `login`, `logout`, `password`) or the slug of a model or another page.
+* `nav_group` is a sidebar heading; pages without one come first, then each group in the order of its first page. `icon` is a built-in icon name; an unknown name falls back to `file-text`.
+* `form` is a `Schema` class. It enables `POST` on the same path; without it the page is GET-only and a `POST` is answered `405`.
+* `notices` maps a code (`[a-z0-9-]+`) to the text shown after `Redirect(notice=code)`.
+* `atomic=True` runs the `POST` handler, and the building of its answer, in a transaction savepoint. Pass `atomic=False` for a page that writes no database rows: nothing is rolled back for it.
+* A field of the form cannot be named `csrf`, which the form posts itself: it is a `RegistrationError` when the page is declared (give the field an alias).
+
+### What a handler receives and returns
+
+The handler takes a `PageRequest` and returns a `Page` or a `Redirect`. It never returns HTML: every string in a block is escaped, a `Raw` string included.
+
+| `PageRequest` | Meaning |
+| --- | --- |
+| `request`, `principal` | The admin request and the signed-in `Caller`, as in other admin views. |
+| `data` | The validated form on a `POST` that passed validation; `None` on a `GET` and when the page is shown again after errors. Write only under `if page.data is not None`. |
+| `errors` | Field name to message when the page is shown again; `""` is a message for the whole form. |
+| `path`, `url(**query)` | This page's URL, with an optional query string. |
+
+| Block | Shows |
+| --- | --- |
+| `Page(*blocks, subtitle="")` | The page header, then the blocks in order. |
+| `Section(title, *blocks)` | A titled card. Sections do not nest (`TypeError`). |
+| `Text(text)`, `Notice(text, kind="info")` | A paragraph; a message box (`"info"`, `"ok"` or `"error"`). |
+| `Table(columns, rows, empty=..., caption="")` | A plain table. A cell is text, a number, a date, `None`, a `Badge`, `Avatar` or `Link` (an address that is not a same-site path or `http(s)` is shown as text). A row of another length is a `ValueError`. |
+| `Stats(*stats)` | Stat cards from `Stat`. |
+| `Form(submit="Save", initial=None)` | The `form=` schema as a form; `initial` maps field names to the values a `GET` shows. At most one per page. |
+
+`Redirect(notice=None, query=None)` answers `303` back to the same page, with `?done=page:<slug>:<code>`; the notice text is looked up in `notices`, so a URL can never carry text of its own.
+
+### The form
+
+Fields come from the `Schema`: `str` is a text input (a textarea above 200 characters or with no `max_length`), `Secret` a password input that is never filled in again, `int` and `float` a number, `Decimal`, `bool` a checkbox, `date`, `UUID`, and an `Enum` a select. Any other type (`datetime`, `list`, a nested `Schema`, ...) is a `RegistrationError` when the page is declared. Only the declared fields are read from the post; the `csrf` field and extra keys never reach the schema.
+
+| Request | Answer |
+| --- | --- |
+| `GET` | `200`, or `303` if the handler returns a `Redirect`. |
+| `POST` with a missing or invalid CSRF token | `403` "The form expired or is invalid. Reload and try again."; the handler is not called. |
+| `POST` that fails validation | `422`; the handler is called with `data=None` and `errors` to show the page again, with the submitted values (never a `Secret`). |
+| `POST` that passes | The handler runs with `data`; its `Page` is `200`, its `Redirect` `303`. |
+| The handler raises `FormError({"field": "message"})` | Its writes are rolled back (unless `atomic=False`); `422` with the messages on the form. A name that is not a field goes to the form-level message. |
+| The handler raises `Refusal("message")`, or a database write it made is refused (a unique, foreign-key, not-null or check violation) | Its writes are rolled back (unless `atomic=False`); `409` with the message on the form, worded as in the model forms. |
+
+`FormError` and `Refusal` belong to a submission. Raised on a `GET`, or when the page is shown again, they are a bug in the handler: a logged `RuntimeError` and a `500`. Return a `Notice(..., kind="error")` to show a message on a `GET`. A handler that returns anything but a `Page` or `Redirect`, a `Form` on a page with no `form=`, or two forms is a logged `TypeError` and a `500`; so is a `Redirect` to a notice the page did not declare. On a `POST` these are found before the savepoint ends, so the handler's writes are rolled back too.
+
+### Who may open a page
+
+* With the admin's own users, a page needs the grant `<slug>:view`. The Users editor lists it as "`<title>`: open" after the model permissions. `permission="posts:change"` reuses another grant instead: an action on a registered model, or the `view` of a page that has its own grant. Anything else is a `RegistrationError` when the admin is built. A superuser opens every page.
+* With `Admin(access=...)` there are no grants: any caller the policy admits opens a page, unless `permission="support"` names a permission the `Caller` must hold (or `"*"`).
+* A caller who may not open a page gets the same `404` "No such model." as for an unknown address on `GET`, and on `POST` of a page with a form (the CSRF check never runs); the page is left out of the sidebar, and a `?done=page:...` notice is not shown. One difference remains: a `POST` to an unknown address, or to a page without a form, is answered `405`, so a `POST` can tell a page that has a form from one that does not. Signing in is unchanged.
+
+A download is not a page, because a page answers HTML only. Declare an ordinary route behind the admin's access policy:
+
+```python
+@http.get("/admin-exports/orders.csv", access=site.access)
+async def export_orders() -> http.Response: ...
+```
+
 ## Replace the HTML or the stylesheet
 
 `Admin(templates="admin_ui")` reads `admin_ui/components/NAME.html` before the built-in component of the same name (`shell`, `sidebar`, `table`, `form`, `field`, `auth` for the sign-in page, ...) and appends `admin_ui/admin.css` after the theme. Copy the built-in component from the package as a starting point; keep its `{{ value }}` (escaped) and `{{{ raw }}}` placeholders.
@@ -243,6 +343,7 @@ All of these fail when the `Admin` is created or the model registered, not on a 
 | A `ModelAdmin` naming a different model than the one registered | `RegistrationError` |
 | `search` naming an `exclude`d column | `RegistrationError` |
 | A bulk action named `view`, `add`, `change` or `delete` | `RegistrationError` |
+| A page with a path that is not one slug, a reserved or duplicate slug (also of a model), a sync handler, a `form` that is not a `Schema` or has an unsupported field type, a bad `notices` code, a `permission` no grant can hold, or one declared after the admin is included | `RegistrationError` |
 | A template file that is not a component, an unknown placeholder, `{{ }}` changed to `{{{ }}}`, or a `form`, `table`, `confirm` or `auth` override without `{{ csrf }}` | `TemplateError` |
 | A theme with a missing token, unknown layout or bad name | `ValueError` from the `Theme`, before any page is served |
 

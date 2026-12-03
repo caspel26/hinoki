@@ -517,8 +517,8 @@
           <h1 id="add-an-admin">Add an admin<a class="headerlink" href="#add-an-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:07:03 UTC">December 3, 2026</span></span>
-            <span>10 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 22:34:22 UTC">December 3, 2026</span></span>
+            <span>14 min read</span>
           </p>
           
         </header>
@@ -700,12 +700,110 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
 <p>A superuser sees a <strong>Users</strong> section in the sidebar: create a user, choose the models and actions it may use, rename, deactivate, change a password or delete.</p>
 <ul>
 <li>Only a superuser opens it. No grant does, because a user who could edit users could grant itself everything.</li>
-<li>The permission checkboxes list <code>view</code>, <code>add</code>, <code>change</code> and <code>delete</code> for each registered model.</li>
+<li>The permission checkboxes list <code>view</code>, <code>add</code>, <code>change</code> and <code>delete</code> for each registered model, then one "open" checkbox for each <a href="../admin-customize/#add-a-page">custom page</a> that has its own grant.</li>
 <li>An empty password on edit keeps the current one. A new one signs the user out everywhere. Passwords are never written back into the page.</li>
 <li>You cannot deactivate yourself, remove your own superuser status or delete yourself. Every write checks that an active superuser remains; <code>hinoki admin create-superuser</code> recovers if two superusers demote each other at the same instant.</li>
 <li>Deleting a user removes its sessions and grants.</li>
 </ul>
-<p><code>Admin(users=AdminAccounts(), manage_users=False)</code> leaves the section out, for a site whose users are created another way. <code>AdminAccounts.set_active(user, False)</code> deactivates a user from code and ends its sessions. Passing <code>AdminAccounts(hasher=...)</code> accepts a custom password hasher (<code>hash</code>, <code>ahash</code>, <code>averify</code>, and optional <code>needs_rehash(stored) -&gt; bool</code> to upgrade legacy hashes lazily on sign-in). For external user tables or SSO, pass <code>Admin(access=..., logout_url=...)</code> instead of <code>users=</code>.</p>
+<p><code>Admin(users=AdminAccounts(), manage_users=False)</code> leaves the section out, for a site whose users are created another way. <code>AdminAccounts.set_active(user, False)</code> deactivates a user from code and ends its sessions. <code>AdminAccounts(hasher=...)</code> takes your own password hasher; see <a href="#legacy-password-hashes">legacy password hashes</a>. For external user tables or SSO, pass <code>Admin(access=..., logout_url=...)</code> instead of <code>users=</code>.</p>
+<h3 id="legacy-password-hashes">Legacy password hashes<a class="headerlink" href="#legacy-password-hashes" title="Permanent link">&para;</a></h3>
+<p><code>AdminAccounts(hasher=...)</code> takes a <code>PasswordHasher</code> (subclass it to keep its bounded thread pool and <code>HashingBusy</code> limit). The accounts call it in four ways:</p>
+<table>
+<thead>
+<tr>
+<th>Call</th>
+<th>Used for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hasher.hash(password) -&gt; str</code></td>
+<td>The dummy hash verified for an unknown user, so timing does not say who exists.</td>
+</tr>
+<tr>
+<td><code>await hasher.ahash(password) -&gt; str</code></td>
+<td>Every new hash (a new user, a password change, an upgrade).</td>
+</tr>
+<tr>
+<td><code>await hasher.averify(password, stored) -&gt; bool</code></td>
+<td>Sign-in. <code>PasswordHasher.averify</code> runs <code>verify</code> on the hasher's pool, so overriding <code>verify</code> covers both.</td>
+</tr>
+<tr>
+<td><code>hasher.needs_rehash(stored) -&gt; bool</code> (optional)</td>
+<td>After a successful sign-in: when true, the password is hashed again with <code>ahash</code> and the row is updated only if it still holds the hash that was verified. If the password was reset meanwhile, the sign-in is refused; if hashing is busy or the write fails, the sign-in still completes (a warning is logged) and the upgrade waits for the next one.</td>
+</tr>
+</tbody>
+</table>
+<p>A user imported from an older system keeps its hash and signs in with the old password; the first sign-in replaces the hash with Argon2id. The built-in <code>verify</code> and <code>needs_rehash</code> raise <code>ValueError</code> for anything that is not an Argon2id string, so a subclass must recognise the old format first:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># myproject/hashers.py</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">base64</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">hashlib</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">hmac</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.crypto</span><span class="w"> </span><span class="kn">import</span> <span class="n">PasswordHasher</span>
+
+<span class="n">LEGACY</span> <span class="o">=</span> <span class="s2">"pbkdf2_sha256$"</span>
+<span class="n">MIN_ITERATIONS</span> <span class="o">=</span> <span class="mi">10_000</span>
+<span class="c1"># The highest count your old system ever wrote: it bounds the work a forged or</span>
+<span class="c1"># corrupted row can cause at each sign-in.</span>
+<span class="n">MAX_ITERATIONS</span> <span class="o">=</span> <span class="mi">2_000_000</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">parse_pbkdf2</span><span class="p">(</span><span class="n">stored</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""``(iterations, salt, digest)`` of ``pbkdf2_sha256$&lt;iterations&gt;$&lt;salt&gt;$&lt;base64</span>
+<span class="sd">    sha256&gt;``, or ``None`` for anything malformed or out of bounds."""</span>
+    <span class="n">parts</span> <span class="o">=</span> <span class="n">stored</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"$"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">parts</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">4</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="n">_</span><span class="p">,</span> <span class="n">iterations</span><span class="p">,</span> <span class="n">salt</span><span class="p">,</span> <span class="n">expected</span> <span class="o">=</span> <span class="n">parts</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">wanted</span> <span class="o">=</span> <span class="n">base64</span><span class="o">.</span><span class="n">b64decode</span><span class="p">(</span><span class="n">expected</span><span class="p">,</span> <span class="n">validate</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>  <span class="c1"># binascii.Error</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="n">digits</span> <span class="o">=</span> <span class="n">iterations</span><span class="o">.</span><span class="n">isascii</span><span class="p">()</span> <span class="ow">and</span> <span class="n">iterations</span><span class="o">.</span><span class="n">isdigit</span><span class="p">()</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">iterations</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mi">9</span>
+    <span class="n">rounds</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">iterations</span><span class="p">)</span> <span class="k">if</span> <span class="n">digits</span> <span class="k">else</span> <span class="mi">0</span>
+    <span class="n">sound</span> <span class="o">=</span> <span class="n">MIN_ITERATIONS</span> <span class="o">&lt;=</span> <span class="n">rounds</span> <span class="o">&lt;=</span> <span class="n">MAX_ITERATIONS</span> <span class="ow">and</span> <span class="nb">bool</span><span class="p">(</span><span class="n">salt</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">sound</span> <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="n">wanted</span><span class="p">)</span> <span class="o">!=</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">()</span><span class="o">.</span><span class="n">digest_size</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="n">rounds</span><span class="p">,</span> <span class="n">salt</span><span class="o">.</span><span class="n">encode</span><span class="p">(),</span> <span class="n">wanted</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">verify_pbkdf2</span><span class="p">(</span><span class="n">password</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">stored</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""A wrong password, never an error, for a malformed or out-of-bounds hash."""</span>
+    <span class="n">parsed</span> <span class="o">=</span> <span class="n">parse_pbkdf2</span><span class="p">(</span><span class="n">stored</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">parsed</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="n">rounds</span><span class="p">,</span> <span class="n">salt</span><span class="p">,</span> <span class="n">wanted</span> <span class="o">=</span> <span class="n">parsed</span>
+    <span class="n">actual</span> <span class="o">=</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">pbkdf2_hmac</span><span class="p">(</span><span class="s2">"sha256"</span><span class="p">,</span> <span class="n">password</span><span class="o">.</span><span class="n">encode</span><span class="p">(),</span> <span class="n">salt</span><span class="p">,</span> <span class="n">rounds</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">hmac</span><span class="o">.</span><span class="n">compare_digest</span><span class="p">(</span><span class="n">actual</span><span class="p">,</span> <span class="n">wanted</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">LegacyPasswordHasher</span><span class="p">(</span><span class="n">PasswordHasher</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Argon2id for every new hash; legacy PBKDF2 hashes still verify and are</span>
+<span class="sd">    replaced by Argon2id at the user's next sign-in."""</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">verify</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">password</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">stored</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">stored</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">LEGACY</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">verify_pbkdf2</span><span class="p">(</span><span class="n">password</span><span class="p">,</span> <span class="n">stored</span><span class="p">)</span>
+        <span class="k">return</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">verify</span><span class="p">(</span><span class="n">password</span><span class="p">,</span> <span class="n">stored</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">needs_rehash</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">stored</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">stored</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">LEGACY</span><span class="p">)</span> <span class="ow">or</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">needs_rehash</span><span class="p">(</span><span class="n">stored</span><span class="p">)</span>
+</code></pre></div>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.admin</span><span class="w"> </span><span class="kn">import</span> <span class="n">Admin</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.admin.users</span><span class="w"> </span><span class="kn">import</span> <span class="n">AdminAccounts</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">myproject.hashers</span><span class="w"> </span><span class="kn">import</span> <span class="n">LegacyPasswordHasher</span>
+
+<span class="n">site</span> <span class="o">=</span> <span class="n">Admin</span><span class="p">(</span><span class="n">users</span><span class="o">=</span><span class="n">AdminAccounts</span><span class="p">(</span><span class="n">hasher</span><span class="o">=</span><span class="n">LegacyPasswordHasher</span><span class="p">()))</span>
+</code></pre></div>
+<p>Import the old rows with the hash as stored, for example <code>AdminUser.acreate(username=..., password_hash="pbkdf2_sha256$600000$...", is_active=True)</code>.</p>
+<ul>
+<li>The comparison is constant time (<code>hmac.compare_digest</code>), and the iteration count is bounded: set <code>MAX_ITERATIONS</code> to the most your old system wrote.</li>
+<li>PBKDF2 runs on the hasher's thread pool, because <code>averify</code> calls <code>verify</code> there.</li>
+<li>The upgrade applies to any verified password, including one shorter than <code>admin.min_password_length</code>: the length rule applies when a password is set, not when an accepted one is stored again.</li>
+<li>A rehash replaces <code>password_hash</code>, and a session is bound to a digest of it, so the user's <em>other</em> open sessions end at the upgrade. The sign-in that triggered it keeps working.</li>
+<li>A PBKDF2 check takes a different time than an Argon2id one, so response time can tell a not-yet-upgraded account from the others. The set shrinks as users sign in; force a password reset for the rest.</li>
+</ul>
 <h2 id="limit-sign-in-attempts">Limit sign-in attempts<a class="headerlink" href="#limit-sign-in-attempts" title="Permanent link">&para;</a></h2>
 <p>The sign-in and password forms pass through a rate limit policy before any password is hashed, and hold no database connection while hashing.</p>
 <table>
@@ -849,7 +947,9 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
           
             <ul><li><a href="#create-the-admins-tables">Create the admin's tables</a></li><li><a href="#set-the-signing-secret">Set the signing secret</a></li><li><a href="#who-may-sign-in">Who may sign in</a></li><li><a href="#the-sign-in-page">The sign-in page</a>
             <ul><li><a href="#the-logo">The logo</a></li><li><a href="#sessions-and-cookies">Sessions and cookies</a></li></ul>
-          </li><li><a href="#manage-users">Manage users</a></li><li><a href="#limit-sign-in-attempts">Limit sign-in attempts</a></li><li><a href="#serve-it-under-another-path">Serve it under another path</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a>
+          </li><li><a href="#manage-users">Manage users</a>
+            <ul><li><a href="#legacy-password-hashes">Legacy password hashes</a></li></ul>
+          </li><li><a href="#limit-sign-in-attempts">Limit sign-in attempts</a></li><li><a href="#serve-it-under-another-path">Serve it under another path</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a>
             <ul><li><a href="#theme-tokens-and-wcag-contrast">Theme tokens and WCAG contrast</a></li></ul>
           </li><li><a href="#see-also">See also</a></li></ul>
           
@@ -857,7 +957,7 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:07:03 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 22:34:22 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -518,7 +518,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 01:02:17 UTC">December 3, 2026</span></span>
-            <span>20 min read</span>
+            <span>21 min read</span>
           </p>
           
         </header>
@@ -902,9 +902,15 @@
 <h4>🛠️ Admin</h4>
 <ul>
 <li>
-<p><strong>Admin pages</strong>: <code>hinoki.admin</code> ships in <code>hinoki-api</code> and is mounted explicitly (<code>Mount("/admin", site)</code>) with its own users, migrations, sign-in page and per-model permissions. Forms cover <code>date</code>, <code>time</code>, <code>Decimal</code>, <code>Enum</code>, foreign keys and many-to-many fields, lists have search, sorting, tabs and bulk actions, soft-deleted rows can be restored, and related-row fields respect the target admin's scope and the user's permissions.</p>
+<p><strong>Admin pages</strong>: <code>hinoki.admin</code> ships in <code>hinoki-api</code> and is mounted explicitly (<code>Mount("/admin", site)</code>) with its own users, migrations, sign-in page and per-model permissions. Forms cover <code>date</code>, <code>time</code>, <code>Decimal</code>, <code>Enum</code>, foreign keys and many-to-many fields, lists have search, sorting, tabs and bulk actions, soft-deleted rows can be restored, and related-row fields respect the target admin's scope and the user's permissions. <code>AdminAccounts(hasher=...)</code> takes a <code>PasswordHasher</code> subclass that verifies legacy hashes and upgrades them to Argon2id at sign-in (<code>needs_rehash</code>).</p>
 <blockquote>
 <p><code>python/hinoki/admin/</code>, <code>docs/admin.md</code>, <code>docs/admin-customize.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Custom pages</strong>: <code>@site.page("/path", title=..., nav_group=..., form=Schema, permission=..., notices=...)</code> adds a page inside the admin shell behind the admin's sign-in, a per-user grant and mandatory CSRF on its form; handlers return escaped content blocks (<code>Page</code>, <code>Section</code>, <code>Table</code>, <code>Stats</code>, <code>Text</code>, <code>Notice</code>, <code>Form</code>) or <code>Redirect(notice=...)</code>, and <code>FormError</code> shows field errors.</p>
+<blockquote>
+<p><code>python/hinoki/admin/pages.py</code>, <code>docs/admin-customize.md</code></p>
 </blockquote>
 </li>
 <li>

@@ -129,7 +129,7 @@ assert "/greeting" in app.openapi()["paths"]
 ## Integrations
 
 - [Add an admin](https://hinoki.caspel.dev/dev/admin.md): staff pages for your models, with a sign-in page, users and per-model permissions.
-- [Customize the admin](https://hinoki.caspel.dev/dev/admin-customize.md): columns, hooks, bulk actions, templates and themes.
+- [Customize the admin](https://hinoki.caspel.dev/dev/admin-customize.md): columns, hooks, bulk actions, custom pages, templates and themes.
 - [Expose actions over MCP](https://hinoki.caspel.dev/dev/app-mcp.md): selected actions as tools for a remote MCP client.
 - [Development MCP](https://hinoki.caspel.dev/dev/dev-mcp.md): a server that describes your app to a coding agent; it can run requests against the app only when you enable `--scenarios`.
 - [Build with a coding agent](https://hinoki.caspel.dev/dev/ai-workflow.md): a project, rules and tools ready for an agent, the llms.txt files and Markdown mirrors of these docs, and where its authority ends.

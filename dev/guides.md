@@ -67,7 +67,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 ## Integrations
 
 - [Add an admin](https://hinoki.caspel.dev/dev/admin.md): staff pages for your models, with a sign-in page, users and per-model permissions.
-- [Customize the admin](https://hinoki.caspel.dev/dev/admin-customize.md): columns, hooks, bulk actions, templates and themes.
+- [Customize the admin](https://hinoki.caspel.dev/dev/admin-customize.md): columns, hooks, bulk actions, custom pages, templates and themes.
 - [Send email](https://hinoki.caspel.dev/dev/email.md): SMTP, console and memory backends from a per-worker mailer, sent after a commit; no queue.
 - [Email templates](https://hinoki.caspel.dev/dev/email-templates.md): typed TOML templates rendered in Rust, checked at startup and previewed from the CLI.
 - [Expose actions over MCP](https://hinoki.caspel.dev/dev/app-mcp.md): selected actions as tools for a remote MCP client.

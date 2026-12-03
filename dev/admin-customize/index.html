@@ -517,8 +517,8 @@
           <h1 id="customize-the-admin">Customize the admin<a class="headerlink" href="#customize-the-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:39:22 UTC">December 1, 2026</span></span>
-            <span>10 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 22:34:22 UTC">December 3, 2026</span></span>
+            <span>16 min read</span>
           </p>
           
         </header>
@@ -711,6 +711,161 @@ purging is hidden and refused unless the model admin opts in with
 <li>The action runs in the admin's write transaction with the selected rows locked, on at most 200 distinct rows (more answer <code>400</code>). A failure rolls everything back; success redirects to the list with a notice.</li>
 <li>Handlers still apply their own domain conditions to writes that involve related records or external state.</li>
 </ul>
+<h2 id="add-a-page">Add a page<a class="headerlink" href="#add-a-page" title="Permanent link">&para;</a></h2>
+<p><code>@site.page</code> adds a page of your own inside the admin: a support lookup, a report, a one-field action. It inherits the sign-in, the permission check, the CSRF check, the security headers, the layout, the theme and the sidebar, so it looks and behaves like the model pages.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span><span class="p">,</span> <span class="n">Schema</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.admin</span><span class="w"> </span><span class="kn">import</span> <span class="n">Badge</span><span class="p">,</span> <span class="n">Form</span><span class="p">,</span> <span class="n">Page</span><span class="p">,</span> <span class="n">PageRequest</span><span class="p">,</span> <span class="n">Section</span><span class="p">,</span> <span class="n">Table</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Post</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Finder</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">word</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">40</span><span class="p">)]</span>
+
+
+<span class="nd">@site</span><span class="o">.</span><span class="n">page</span><span class="p">(</span>
+    <span class="s2">"/post-finder"</span><span class="p">,</span>
+    <span class="n">title</span><span class="o">=</span><span class="s2">"Post finder"</span><span class="p">,</span>
+    <span class="n">nav_group</span><span class="o">=</span><span class="s2">"Content"</span><span class="p">,</span>
+    <span class="n">icon</span><span class="o">=</span><span class="s2">"search"</span><span class="p">,</span>
+    <span class="n">form</span><span class="o">=</span><span class="n">Finder</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">post_finder</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">PageRequest</span><span class="p">[</span><span class="n">Finder</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Page</span><span class="p">:</span>
+    <span class="n">found</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Post</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">if</span> <span class="n">page</span><span class="o">.</span><span class="n">data</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">found</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Post</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">title__contains</span><span class="o">=</span><span class="n">page</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">word</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">10</span><span class="p">)</span>
+    <span class="n">rows</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="p">[</span><span class="n">post</span><span class="o">.</span><span class="n">title</span><span class="p">,</span> <span class="n">Badge</span><span class="p">(</span><span class="s2">"Published"</span> <span class="k">if</span> <span class="n">post</span><span class="o">.</span><span class="n">published</span> <span class="k">else</span> <span class="s2">"Draft"</span><span class="p">)]</span>
+        <span class="k">for</span> <span class="n">post</span> <span class="ow">in</span> <span class="n">found</span>
+    <span class="p">]</span>
+    <span class="k">return</span> <span class="n">Page</span><span class="p">(</span>
+        <span class="n">Form</span><span class="p">(</span><span class="n">submit</span><span class="o">=</span><span class="s2">"Search"</span><span class="p">),</span>
+        <span class="n">Section</span><span class="p">(</span><span class="s2">"Matches"</span><span class="p">,</span> <span class="n">Table</span><span class="p">((</span><span class="s2">"Title"</span><span class="p">,</span> <span class="s2">"State"</span><span class="p">),</span> <span class="n">rows</span><span class="p">,</span> <span class="n">empty</span><span class="o">=</span><span class="s2">"No post matches."</span><span class="p">)),</span>
+        <span class="n">subtitle</span><span class="o">=</span><span class="s2">"Find posts by a word in the title."</span><span class="p">,</span>
+    <span class="p">)</span>
+</code></pre></div>
+<p>The page is served at <code>&lt;admin&gt;/post-finder</code>, listed in the sidebar under <strong>Content</strong> after the models, and its form is validated by the <code>Schema</code> before the handler runs. Declare pages before the admin is included.</p>
+<p><code>site.page(path, *, title, nav_group=None, icon="file-text", permission=None, form=None, notices=None, atomic=True)</code> decorates an <code>async</code> function and returns it unchanged:</p>
+<ul>
+<li><code>path</code> is one segment such as <code>"/post-finder"</code>. It cannot be a reserved word (<code>static</code>, <code>search</code>, <code>login</code>, <code>logout</code>, <code>password</code>) or the slug of a model or another page.</li>
+<li><code>nav_group</code> is a sidebar heading; pages without one come first, then each group in the order of its first page. <code>icon</code> is a built-in icon name; an unknown name falls back to <code>file-text</code>.</li>
+<li><code>form</code> is a <code>Schema</code> class. It enables <code>POST</code> on the same path; without it the page is GET-only and a <code>POST</code> is answered <code>405</code>.</li>
+<li><code>notices</code> maps a code (<code>[a-z0-9-]+</code>) to the text shown after <code>Redirect(notice=code)</code>.</li>
+<li><code>atomic=True</code> runs the <code>POST</code> handler, and the building of its answer, in a transaction savepoint. Pass <code>atomic=False</code> for a page that writes no database rows: nothing is rolled back for it.</li>
+<li>A field of the form cannot be named <code>csrf</code>, which the form posts itself: it is a <code>RegistrationError</code> when the page is declared (give the field an alias).</li>
+</ul>
+<h3 id="what-a-handler-receives-and-returns">What a handler receives and returns<a class="headerlink" href="#what-a-handler-receives-and-returns" title="Permanent link">&para;</a></h3>
+<p>The handler takes a <code>PageRequest</code> and returns a <code>Page</code> or a <code>Redirect</code>. It never returns HTML: every string in a block is escaped, a <code>Raw</code> string included.</p>
+<table>
+<thead>
+<tr>
+<th><code>PageRequest</code></th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>request</code>, <code>principal</code></td>
+<td>The admin request and the signed-in <code>Caller</code>, as in other admin views.</td>
+</tr>
+<tr>
+<td><code>data</code></td>
+<td>The validated form on a <code>POST</code> that passed validation; <code>None</code> on a <code>GET</code> and when the page is shown again after errors. Write only under <code>if page.data is not None</code>.</td>
+</tr>
+<tr>
+<td><code>errors</code></td>
+<td>Field name to message when the page is shown again; <code>""</code> is a message for the whole form.</td>
+</tr>
+<tr>
+<td><code>path</code>, <code>url(**query)</code></td>
+<td>This page's URL, with an optional query string.</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Block</th>
+<th>Shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Page(*blocks, subtitle="")</code></td>
+<td>The page header, then the blocks in order.</td>
+</tr>
+<tr>
+<td><code>Section(title, *blocks)</code></td>
+<td>A titled card. Sections do not nest (<code>TypeError</code>).</td>
+</tr>
+<tr>
+<td><code>Text(text)</code>, <code>Notice(text, kind="info")</code></td>
+<td>A paragraph; a message box (<code>"info"</code>, <code>"ok"</code> or <code>"error"</code>).</td>
+</tr>
+<tr>
+<td><code>Table(columns, rows, empty=..., caption="")</code></td>
+<td>A plain table. A cell is text, a number, a date, <code>None</code>, a <code>Badge</code>, <code>Avatar</code> or <code>Link</code> (an address that is not a same-site path or <code>http(s)</code> is shown as text). A row of another length is a <code>ValueError</code>.</td>
+</tr>
+<tr>
+<td><code>Stats(*stats)</code></td>
+<td>Stat cards from <code>Stat</code>.</td>
+</tr>
+<tr>
+<td><code>Form(submit="Save", initial=None)</code></td>
+<td>The <code>form=</code> schema as a form; <code>initial</code> maps field names to the values a <code>GET</code> shows. At most one per page.</td>
+</tr>
+</tbody>
+</table>
+<p><code>Redirect(notice=None, query=None)</code> answers <code>303</code> back to the same page, with <code>?done=page:&lt;slug&gt;:&lt;code&gt;</code>; the notice text is looked up in <code>notices</code>, so a URL can never carry text of its own.</p>
+<h3 id="the-form">The form<a class="headerlink" href="#the-form" title="Permanent link">&para;</a></h3>
+<p>Fields come from the <code>Schema</code>: <code>str</code> is a text input (a textarea above 200 characters or with no <code>max_length</code>), <code>Secret</code> a password input that is never filled in again, <code>int</code> and <code>float</code> a number, <code>Decimal</code>, <code>bool</code> a checkbox, <code>date</code>, <code>UUID</code>, and an <code>Enum</code> a select. Any other type (<code>datetime</code>, <code>list</code>, a nested <code>Schema</code>, ...) is a <code>RegistrationError</code> when the page is declared. Only the declared fields are read from the post; the <code>csrf</code> field and extra keys never reach the schema.</p>
+<table>
+<thead>
+<tr>
+<th>Request</th>
+<th>Answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET</code></td>
+<td><code>200</code>, or <code>303</code> if the handler returns a <code>Redirect</code>.</td>
+</tr>
+<tr>
+<td><code>POST</code> with a missing or invalid CSRF token</td>
+<td><code>403</code> "The form expired or is invalid. Reload and try again."; the handler is not called.</td>
+</tr>
+<tr>
+<td><code>POST</code> that fails validation</td>
+<td><code>422</code>; the handler is called with <code>data=None</code> and <code>errors</code> to show the page again, with the submitted values (never a <code>Secret</code>).</td>
+</tr>
+<tr>
+<td><code>POST</code> that passes</td>
+<td>The handler runs with <code>data</code>; its <code>Page</code> is <code>200</code>, its <code>Redirect</code> <code>303</code>.</td>
+</tr>
+<tr>
+<td>The handler raises <code>FormError({"field": "message"})</code></td>
+<td>Its writes are rolled back (unless <code>atomic=False</code>); <code>422</code> with the messages on the form. A name that is not a field goes to the form-level message.</td>
+</tr>
+<tr>
+<td>The handler raises <code>Refusal("message")</code>, or a database write it made is refused (a unique, foreign-key, not-null or check violation)</td>
+<td>Its writes are rolled back (unless <code>atomic=False</code>); <code>409</code> with the message on the form, worded as in the model forms.</td>
+</tr>
+</tbody>
+</table>
+<p><code>FormError</code> and <code>Refusal</code> belong to a submission. Raised on a <code>GET</code>, or when the page is shown again, they are a bug in the handler: a logged <code>RuntimeError</code> and a <code>500</code>. Return a <code>Notice(..., kind="error")</code> to show a message on a <code>GET</code>. A handler that returns anything but a <code>Page</code> or <code>Redirect</code>, a <code>Form</code> on a page with no <code>form=</code>, or two forms is a logged <code>TypeError</code> and a <code>500</code>; so is a <code>Redirect</code> to a notice the page did not declare. On a <code>POST</code> these are found before the savepoint ends, so the handler's writes are rolled back too.</p>
+<h3 id="who-may-open-a-page">Who may open a page<a class="headerlink" href="#who-may-open-a-page" title="Permanent link">&para;</a></h3>
+<ul>
+<li>With the admin's own users, a page needs the grant <code>&lt;slug&gt;:view</code>. The Users editor lists it as "<code>&lt;title&gt;</code>: open" after the model permissions. <code>permission="posts:change"</code> reuses another grant instead: an action on a registered model, or the <code>view</code> of a page that has its own grant. Anything else is a <code>RegistrationError</code> when the admin is built. A superuser opens every page.</li>
+<li>With <code>Admin(access=...)</code> there are no grants: any caller the policy admits opens a page, unless <code>permission="support"</code> names a permission the <code>Caller</code> must hold (or <code>"*"</code>).</li>
+<li>A caller who may not open a page gets the same <code>404</code> "No such model." as for an unknown address on <code>GET</code>, and on <code>POST</code> of a page with a form (the CSRF check never runs); the page is left out of the sidebar, and a <code>?done=page:...</code> notice is not shown. One difference remains: a <code>POST</code> to an unknown address, or to a page without a form, is answered <code>405</code>, so a <code>POST</code> can tell a page that has a form from one that does not. Signing in is unchanged.</li>
+</ul>
+<p>A download is not a page, because a page answers HTML only. Declare an ordinary route behind the admin's access policy:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/admin-exports/orders.csv"</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">site</span><span class="o">.</span><span class="n">access</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">export_orders</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">http</span><span class="o">.</span><span class="n">Response</span><span class="p">:</span> <span class="o">...</span>
+</code></pre></div>
 <h2 id="replace-the-html-or-the-stylesheet">Replace the HTML or the stylesheet<a class="headerlink" href="#replace-the-html-or-the-stylesheet" title="Permanent link">&para;</a></h2>
 <p><code>Admin(templates="admin_ui")</code> reads <code>admin_ui/components/NAME.html</code> before the built-in component of the same name (<code>shell</code>, <code>sidebar</code>, <code>table</code>, <code>form</code>, <code>field</code>, <code>auth</code> for the sign-in page, ...) and appends <code>admin_ui/admin.css</code> after the theme. Copy the built-in component from the package as a starting point; keep its <code>{{ value }}</code> (escaped) and <code>{{{ raw }}}</code> placeholders.</p>
 <div class="language-css highlight"><pre><span></span><code><span class="c">/* admin_ui/admin.css */</span>
@@ -824,6 +979,10 @@ purging is hidden and refused unless the model admin opts in with
 <td><code>RegistrationError</code></td>
 </tr>
 <tr>
+<td>A page with a path that is not one slug, a reserved or duplicate slug (also of a model), a sync handler, a <code>form</code> that is not a <code>Schema</code> or has an unsupported field type, a bad <code>notices</code> code, a <code>permission</code> no grant can hold, or one declared after the admin is included</td>
+<td><code>RegistrationError</code></td>
+</tr>
+<tr>
 <td>A template file that is not a component, an unknown placeholder, <code>{{ }}</code> changed to <code>{{{ }}}</code>, or a <code>form</code>, <code>table</code>, <code>confirm</code> or <code>auth</code> override without <code>{{ csrf }}</code></td>
 <td><code>TemplateError</code></td>
 </tr>
@@ -865,13 +1024,15 @@ purging is hidden and refused unless the model admin opts in with
             <ul><li><a href="#soft-deleted-models">Soft-deleted models</a></li></ul>
           </li><li><a href="#override-behaviour">Override behaviour</a></li><li><a href="#add-fields-that-are-not-columns">Add fields that are not columns</a>
             <ul><li><a href="#many-to-many-fields">Many-to-many fields</a></li></ul>
-          </li><li><a href="#add-a-bulk-action">Add a bulk action</a></li><li><a href="#replace-the-html-or-the-stylesheet">Replace the HTML or the stylesheet</a></li><li><a href="#choose-or-build-a-theme">Choose or build a theme</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#add-a-bulk-action">Add a bulk action</a></li><li><a href="#add-a-page">Add a page</a>
+            <ul><li><a href="#what-a-handler-receives-and-returns">What a handler receives and returns</a></li><li><a href="#the-form">The form</a></li><li><a href="#who-may-open-a-page">Who may open a page</a></li></ul>
+          </li><li><a href="#replace-the-html-or-the-stylesheet">Replace the HTML or the stylesheet</a></li><li><a href="#choose-or-build-a-theme">Choose or build a theme</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:39:22 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 22:34:22 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin-customize.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -26,6 +26,26 @@
 
 - `hinoki.admin.Stat(label: 'str', value: 'int | str', icon: 'str' = 'file-text', tone: 'Tone | str' = <Tone.ACCENT: 'accent'>, series: 'tuple[float, ...]' = ()) -> None`: A dashboard card. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Stat)
 
+- `hinoki.admin.Page(*blocks: 'Block', subtitle: 'str' = '') -> 'None'`: What a handler returns to show a page: blocks under the page header. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Page)
+
+- `hinoki.admin.PageRequest(request: 'Request', principal: 'Caller[Any]', data: 'S | None' = None, errors: 'Mapping[str, str]' = <factory>, path: 'str' = '') -> None`: What a page handler receives. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.PageRequest)
+
+- `hinoki.admin.Redirect(notice: 'str | None' = None, query: 'Mapping[str, str] | None' = None) -> None`: Answer ``303`` back to the same page, optionally with a notice declared in the page's ``notices=`` and extra query parameters. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Redirect)
+
+- `hinoki.admin.Section(title: 'str', *blocks: 'Block') -> 'None'`: A titled card holding other blocks; sections do not nest. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Section)
+
+- `hinoki.admin.Text(text: 'str') -> None`: A paragraph. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Text)
+
+- `hinoki.admin.Notice(text: 'str', kind: 'str' = 'info') -> None`: A message box; ``kind`` is ``"info"``, ``"ok"`` or ``"error"``. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Notice)
+
+- `hinoki.admin.Table(columns: 'Sequence[str]', rows: 'Sequence[Sequence[Cell]]', empty: 'str' = 'Nothing to show.', caption: 'str' = '') -> None`: A plain read-only table. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Table)
+
+- `hinoki.admin.Stats(*stats: 'Stat') -> 'None'`: A row of stat cards. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Stats)
+
+- `hinoki.admin.Form(submit: 'str' = 'Save', initial: 'Mapping[str, Any]' = <factory>) -> None`: The page's ``form=`` schema as a form. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Form)
+
+- `hinoki.admin.FormError(errors: 'Mapping[str, str]') -> 'None'`: Raised by a page handler to refuse a submitted form with one message per field (``""`` is a message for the whole form). [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.FormError)
+
 - `hinoki.admin.THEMES`: dict() -> new empty dictionary dict(mapping) -> new dictionary initialized from a mapping object's (key, value) pairs dict(iterable) -> new dictionary…. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.THEMES)
 
 - `hinoki.admin.action(label: 'str' = '', *, confirm: 'str' = '') -> 'Callable[[F], F]'`: Declare a bulk action on a ``ModelAdmin`` method. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.action)
