@@ -7,16 +7,23 @@ rows are the authors of posts, a different thing from the people who sign in.
 """
 
 import datetime
-from typing import Any, ClassVar
+from typing import Annotated, Any, ClassVar
 
-from hinoki import Caller
+from hinoki import Caller, Field, Schema
 from hinoki.admin import (
     Admin,
     Avatar,
+    Badge,
     Event,
+    Form,
     Link,
     ModelAdmin,
+    Page,
+    PageRequest,
+    Section,
     Stat,
+    Stats,
+    Table,
     Tone,
     action,
 )
@@ -149,3 +156,52 @@ class UserAdmin(ModelAdmin[User]):
 
     async def stats(self, principal: Caller[Any]) -> list[Stat]:
         return []
+
+
+class Finder(Schema):
+    word: Annotated[str, Field(min_length=2, max_length=40)]
+
+
+@site.page(
+    "/post-finder",
+    title="Post finder",
+    nav_group="Content",
+    icon="search",
+    form=Finder,
+)
+async def post_finder(page: PageRequest[Finder]) -> Page:
+    """A page with a form: the schema validates it, the table shows the matches."""
+    found: list[Post] = []
+    if page.data is not None:
+        found = await Post.filter(title__contains=page.data.word).limit(10)
+    rows = [
+        [
+            post.title,
+            Badge("Published", Tone.OK)
+            if post.published
+            else Badge("Draft", Tone.WARN),
+        ]
+        for post in found
+    ]
+    return Page(
+        Form(submit="Search"),
+        Section("Matches", Table(("Title", "State"), rows, empty="No post matches.")),
+        subtitle="Find posts by a word in the title.",
+    )
+
+
+@site.page("/counts", title="Counts", nav_group="Content", icon="chart-line")
+async def counts(page: PageRequest[None]) -> Page:
+    """A read-only page: stat cards and a table, from real counts."""
+    total = await Post.all().acount()
+    published = await Post.filter(published=True).acount()
+    return Page(
+        Stats(Stat("Posts", total, "file-text"), Stat("Published", published)),
+        Section(
+            "By state",
+            Table(
+                ("State", "Posts"),
+                [["Published", published], ["Draft", total - published]],
+            ),
+        ),
+    )

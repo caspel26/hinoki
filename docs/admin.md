@@ -132,12 +132,98 @@ An image path must start with a single `/`: the admin's content security policy 
 A superuser sees a **Users** section in the sidebar: create a user, choose the models and actions it may use, rename, deactivate, change a password or delete.
 
 * Only a superuser opens it. No grant does, because a user who could edit users could grant itself everything.
-* The permission checkboxes list `view`, `add`, `change` and `delete` for each registered model.
+* The permission checkboxes list `view`, `add`, `change` and `delete` for each registered model, then one "open" checkbox for each [custom page](admin-customize.md#add-a-page) that has its own grant.
 * An empty password on edit keeps the current one. A new one signs the user out everywhere. Passwords are never written back into the page.
 * You cannot deactivate yourself, remove your own superuser status or delete yourself. Every write checks that an active superuser remains; `hinoki admin create-superuser` recovers if two superusers demote each other at the same instant.
 * Deleting a user removes its sessions and grants.
 
-`Admin(users=AdminAccounts(), manage_users=False)` leaves the section out, for a site whose users are created another way. `AdminAccounts.set_active(user, False)` deactivates a user from code and ends its sessions. Passing `AdminAccounts(hasher=...)` accepts a custom password hasher (`hash`, `ahash`, `averify`, and optional `needs_rehash(stored) -> bool` to upgrade legacy hashes lazily on sign-in). For external user tables or SSO, pass `Admin(access=..., logout_url=...)` instead of `users=`.
+`Admin(users=AdminAccounts(), manage_users=False)` leaves the section out, for a site whose users are created another way. `AdminAccounts.set_active(user, False)` deactivates a user from code and ends its sessions. `AdminAccounts(hasher=...)` takes your own password hasher; see [legacy password hashes](#legacy-password-hashes). For external user tables or SSO, pass `Admin(access=..., logout_url=...)` instead of `users=`.
+
+### Legacy password hashes {#legacy-password-hashes}
+
+`AdminAccounts(hasher=...)` takes a `PasswordHasher` (subclass it to keep its bounded thread pool and `HashingBusy` limit). The accounts call it in four ways:
+
+| Call | Used for |
+| --- | --- |
+| `hasher.hash(password) -> str` | The dummy hash verified for an unknown user, so timing does not say who exists. |
+| `await hasher.ahash(password) -> str` | Every new hash (a new user, a password change, an upgrade). |
+| `await hasher.averify(password, stored) -> bool` | Sign-in. `PasswordHasher.averify` runs `verify` on the hasher's pool, so overriding `verify` covers both. |
+| `hasher.needs_rehash(stored) -> bool` (optional) | After a successful sign-in: when true, the password is hashed again with `ahash` and the row is updated. |
+
+A user imported from an older system keeps its hash and signs in with the old password; the first sign-in replaces the hash with Argon2id. The built-in `verify` and `needs_rehash` raise `ValueError` for anything that is not an Argon2id string, so a subclass must recognise the old format first:
+
+```python
+# myproject/hashers.py
+import base64
+import hashlib
+import hmac
+
+from hinoki.crypto import PasswordHasher
+
+LEGACY = "pbkdf2_sha256$"
+MIN_ITERATIONS = 10_000
+# The highest count your old system ever wrote: it bounds the work a forged or
+# corrupted row can cause at each sign-in.
+MAX_ITERATIONS = 2_000_000
+
+
+def parse_pbkdf2(stored: str) -> tuple[int, bytes, bytes] | None:
+    """``(iterations, salt, digest)`` of ``pbkdf2_sha256$<iterations>$<salt>$<base64
+    sha256>``, or ``None`` for anything malformed or out of bounds."""
+    parts = stored.split("$")
+    if len(parts) != 4:
+        return None
+    _, iterations, salt, expected = parts
+    try:
+        wanted = base64.b64decode(expected, validate=True)
+    except ValueError:  # binascii.Error
+        return None
+    digits = iterations.isascii() and iterations.isdigit() and len(iterations) <= 9
+    rounds = int(iterations) if digits else 0
+    sound = MIN_ITERATIONS <= rounds <= MAX_ITERATIONS and bool(salt)
+    if not sound or len(wanted) != hashlib.sha256().digest_size:
+        return None
+    return rounds, salt.encode(), wanted
+
+
+def verify_pbkdf2(password: str, stored: str) -> bool:
+    """A wrong password, never an error, for a malformed or out-of-bounds hash."""
+    parsed = parse_pbkdf2(stored)
+    if parsed is None:
+        return False
+    rounds, salt, wanted = parsed
+    actual = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, rounds)
+    return hmac.compare_digest(actual, wanted)
+
+
+class LegacyPasswordHasher(PasswordHasher):
+    """Argon2id for every new hash; legacy PBKDF2 hashes still verify and are
+    replaced by Argon2id at the user's next sign-in."""
+
+    def verify(self, password: str, stored: str) -> bool:
+        if stored.startswith(LEGACY):
+            return verify_pbkdf2(password, stored)
+        return super().verify(password, stored)
+
+    def needs_rehash(self, stored: str) -> bool:
+        return stored.startswith(LEGACY) or super().needs_rehash(stored)
+```
+
+```python
+from hinoki.admin import Admin
+from hinoki.admin.users import AdminAccounts
+from myproject.hashers import LegacyPasswordHasher
+
+site = Admin(users=AdminAccounts(hasher=LegacyPasswordHasher()))
+```
+
+Import the old rows with the hash as stored, for example `AdminUser.acreate(username=..., password_hash="pbkdf2_sha256$600000$...", is_active=True)`.
+
+* The comparison is constant time (`hmac.compare_digest`), and the iteration count is bounded: set `MAX_ITERATIONS` to the most your old system wrote.
+* PBKDF2 runs on the hasher's thread pool, because `averify` calls `verify` there.
+* The upgrade applies to any verified password, including one shorter than `admin.min_password_length`: the length rule applies when a password is set, not when an accepted one is stored again.
+* A rehash replaces `password_hash`, and a session is bound to a digest of it, so the user's *other* open sessions end at the upgrade. The sign-in that triggered it keeps working.
+* A PBKDF2 check takes a different time than an Argon2id one, so response time can tell a not-yet-upgraded account from the others. The set shrinks as users sign in; force a password reset for the rest.
 
 ## Limit sign-in attempts
 
