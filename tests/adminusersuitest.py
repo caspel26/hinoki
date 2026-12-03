@@ -487,3 +487,42 @@ async def test_the_guard_refuses_a_write_that_would_leave_no_active_superuser(
 
     with pytest.raises(AdminUserError, match="at least one active superuser"):
         await UserAdmin.keep_a_superuser()
+
+
+def is_checked(page: str, name: str) -> bool:
+    tag = re.search(rf'<input type="checkbox"[^>]*name="{name}"[^>]*>', page)
+    assert tag is not None
+    return " checked" in tag.group(0)
+
+
+async def test_the_add_form_shows_the_model_defaults_and_keeps_privileges_off(
+    world: tuple[ASGIClient, Database],
+) -> None:
+    client, _ = world
+    await accounts().create_user("root", PASSWORD, superuser=True)
+    root = await sign_in(client, "root")
+
+    page = str((await client.get("/admin/users/add", headers=root)).body)
+
+    assert is_checked(page, "is_active")
+    assert not is_checked(page, "is_superuser")
+
+
+@pytest.mark.parametrize(("uncheck", "active"), [(False, True), (True, False)])
+async def test_the_users_add_form_creates_an_active_user_unless_unchecked(
+    world: tuple[ASGIClient, Database], uncheck: bool, active: bool
+) -> None:
+    client, _ = world
+    await accounts().create_user("root", PASSWORD, superuser=True)
+    root = await sign_in(client, "root")
+    page = str((await client.get("/admin/users/add", headers=root)).body)
+    pairs = [("username", "carol"), ("password", OTHER)]
+    # A browser sends the boxes that are checked and leaves the others out.
+    if is_checked(page, "is_active") and not uncheck:
+        pairs.append(("is_active", "on"))
+
+    reply = await post(client, "/admin/users/add", root, "/admin/users/add", *pairs)
+
+    assert reply.status == 303
+    carol = await AdminUser.aget(username="carol")
+    assert (carol.is_active, carol.is_superuser) == (active, False)
