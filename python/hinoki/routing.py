@@ -79,6 +79,7 @@ class Route:
     operation_id: str | None = None
     access_explicit: bool = False
     public_reason: str | None = None
+    check_host: bool = True
 
     @property
     def is_async(self) -> bool:
@@ -110,6 +111,7 @@ class Options:
     operation_id: str | None = None
     access_explicit: bool = False
     public_reason: str | None = None
+    check_host: bool = True
 
 
 def _resolve_access(
@@ -137,6 +139,8 @@ class RouteDeclaration:
             raise ValueError(f"route path must start with '/': {path!r}")
         if not MIN_STATUS <= options.status <= MAX_STATUS:
             raise ValueError(f"invalid HTTP status {options.status}")
+        if not check_flag("check_host", options.check_host) and method != "GET":
+            raise ValueError("check_host=False is only for GET actions")
         self.method = method
         self.path = path
         self.options = options
@@ -176,6 +180,7 @@ class RouteDeclaration:
             operation_id=check_operation_id(options.operation_id),
             access_explicit=options.access_explicit,
             public_reason=options.public_reason,
+            check_host=options.check_host,
         )
         setattr(fn, ROUTE_ATTR, route)
         return fn
@@ -277,10 +282,13 @@ def get(
     tags: Sequence[str] = (),
     deprecated: bool | date = False,
     operation_id: str | None = None,
+    check_host: bool = True,
 ) -> RouteDeclaration:
     """Declare a GET action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
-    MCP tool description then show."""
+    MCP tool description then show. ``check_host=False``, only for a literal
+    path, answers a request whose host is not in ``allowed_hosts`` (a load
+    balancer or orchestrator probe); ``Request.host`` is then unchecked."""
     resolved_access, access_explicit, public_reason = _resolve_access(access)
     options = Options(
         status,
@@ -300,6 +308,7 @@ def get(
         operation_id,
         access_explicit,
         public_reason,
+        check_host,
     )
     return RouteDeclaration("GET", path, options)
 
@@ -573,6 +582,7 @@ class GroupActionOptions(TypedDict, total=False):
     tags: Sequence[str]
     deprecated: bool | date
     operation_id: str | None
+    check_host: bool  # GET actions only
 
 
 class RouteGroup:
@@ -687,6 +697,7 @@ class RouteGroup:
             operation_id=options.pop("operation_id", None),
             access_explicit=not isinstance(access, Unset),
             public_reason=public_reason,
+            check_host=options.pop("check_host", True),
         )
         if options:
             raise TypeError(f"unknown action options {sorted(options)}")

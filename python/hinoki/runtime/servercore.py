@@ -450,6 +450,7 @@ def build_server_core(
             else b""
         ),
         hosts=hosts_of(pipeline),
+        host_exempt=sorted(pipeline.host_exempt),
         redirect_https=pipeline.security.redirect_https,
         static_pages=static_pages_of(pipeline),
         route_auth=route_auth_of(pipeline),

@@ -207,6 +207,26 @@ def origin_of(scope: Scope) -> str:
     return b", ".join(found).decode("latin-1")
 
 
+def routed_path(scope: Scope) -> str:
+    """The path as the router reads it: the raw target when the server gives one,
+    else the decoded ``path``. Never raises: a target that is not ASCII equals no
+    path a ``check_host=False`` action can have."""
+    raw_path: bytes | None = scope.get("raw_path")
+    if raw_path is None:
+        return str(scope.get("path", ""))
+    return raw_path.split(b"?", 1)[0].decode("latin-1")
+
+
+def names_one_host(scope: Scope, headers: dict[str, str]) -> bool:
+    """Whether the request names its host as Kiso requires before any policy:
+    repeated ``Host`` headers read as one comma-joined value, and HTTP/1.1 needs
+    the header."""
+    host = headers.get("host")
+    if host is None:
+        return str(scope.get("http_version", "1.1")) != "1.1"
+    return "," not in host
+
+
 # (name, code, message, source, expected, got), as the Rust server core reports it.
 type NativeDetail = tuple[str, str, str, str, str | None, str | None]
 # (code, message, available media types, details) of a request Rust rejected.
@@ -283,6 +303,10 @@ class Pipeline:
         self.debug = isinstance(app.settings, AppSettings) and app.settings.debug
         self.hosts = HostPolicy.of(
             app.settings, host_trusting=host_trusting_feature(app) is not None
+        )
+        # The paths of the ``check_host=False`` actions, all literal GET routes.
+        self.host_exempt = frozenset(
+            b.route.path for b in self.bindings if not b.route.check_host
         )
         self.cors = CorsPolicy.of(app.settings)
         self.route_cors = [
@@ -1218,24 +1242,9 @@ class Pipeline:
         self, scope: Scope, headers: dict[str, str]
     ) -> Response | None:
         """Apply request policies and serve generated documentation early."""
-        if (
-            self.hosts is not None
-            or self.cors is not None
-            or self.has_route_cors
-            or self.security.redirect_https
-        ):
-            preflight = self._guard(scope, headers)
-            if preflight is not None:
-                return preflight
-            redirect = https_redirect(
-                scope,
-                headers,
-                self.app.settings
-                if isinstance(self.app.settings, AppSettings)
-                else None,
-            )
-            if redirect is not None:
-                return redirect
+        refusal = self._policy_response(scope, headers)
+        if refusal is not None:
+            return refusal
         startup = self._startup_response(scope, headers)
         if startup is not None:
             return startup
@@ -1541,10 +1550,48 @@ class Pipeline:
                 HTTPStatus.REQUEST_HEADER_FIELDS_TOO_LARGE, "headers_too_large"
             )
 
-    def _guard(self, scope: Scope, headers: dict[str, str]) -> Response | None:
-        """Refuse a host that is not allowed; answer a CORS preflight."""
-        if self.hosts is not None and not self.hosts.exempts(scope):
+    def _policy_response(
+        self, scope: Scope, headers: dict[str, str]
+    ) -> Response | None:
+        """The host, CORS preflight and HTTPS redirect policies, in that order:
+        an answer, ``None`` to go on, or a refusal raised."""
+        if (
+            self.hosts is None
+            and self.cors is None
+            and not self.has_route_cors
+            and not self.security.redirect_https
+        ):
+            return None
+        if self._unchecked_host(scope, headers):
+            return None  # no preflight, and no redirect to a host nobody allowed
+        preflight = self._preflight(scope, headers)
+        if preflight is not None:
+            return preflight
+        settings = self.app.settings
+        return https_redirect(
+            scope, headers, settings if isinstance(settings, AppSettings) else None
+        )
+
+    def _unchecked_host(self, scope: Scope, headers: dict[str, str]) -> bool:
+        """``False`` for an allowed host. ``True`` for a ``GET`` or ``HEAD`` of a
+        ``check_host=False`` action under any other host. Everything else under
+        such a host is refused."""
+        if self.hosts is None or self.hosts.exempts(scope):
+            return False
+        try:
             self.hosts.check(headers.get("host", ""))
+        except HTTPError:
+            if not (
+                scope["method"] in {"GET", "HEAD"}
+                and routed_path(scope) in self.host_exempt
+                and names_one_host(scope, headers)
+            ):
+                raise
+            return True
+        return False
+
+    def _preflight(self, scope: Scope, headers: dict[str, str]) -> Response | None:
+        """Answer a CORS preflight, or refuse it."""
         policy = self._preflight_policy(scope, headers)
         if policy is None:
             return None

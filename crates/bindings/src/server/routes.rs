@@ -609,6 +609,10 @@ impl Core {
             .as_ref()
             .is_some_and(|policy| !policy.allows(host_bytes))
         {
+            if self.host_exempt_request(head, host_bytes) {
+                // No preflight, and no redirect to a host nobody allowed.
+                return Ok(None);
+            }
             return self
                 .answer(asked, Early::DisallowedHost, Vec::new())
                 .map(Some);
@@ -631,6 +635,15 @@ impl Core {
             Vec::new(),
         )
         .map(|reply| Some(Outcome::Early(reply)))
+    }
+
+    /// A plain `GET` or `HEAD`, with no upgrade offered, of a `check_host=False`
+    /// action's raw path. A comma means repeated `Host` headers, joined.
+    fn host_exempt_request(&self, head: &Head, host: &[u8]) -> bool {
+        matches!(head.method.as_str(), "GET" | "HEAD")
+            && matches!(head.upgrade, Upgrade::Absent)
+            && !host.contains(&b',')
+            && self.host_exempt.contains(head.uri.path())
     }
 
     /// The answer to a CORS preflight, or its refusal; `None` for any other request.

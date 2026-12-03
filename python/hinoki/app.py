@@ -12,7 +12,7 @@ from datetime import UTC, datetime, tzinfo
 from functools import partial
 from pathlib import Path
 from types import FrameType, ModuleType
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo
 
 from hinoki.api import API
@@ -639,6 +639,9 @@ class Hinoki:
         refuse_duplicate_operation_ids([*self._routes, *pending])
         pending = [self.with_defaults(route) for route in pending]
         bound = [bind(route) for route in pending]  # bad signatures fail here
+        refuse_host_exemptions(
+            [*self._bindings, *bound], ws_router, [*self._websockets, *sockets]
+        )
         # CRUD row plans must be scoped to this app's resolved renderers and binding.
         from hinoki.runtime import rowplan  # noqa: PLC0415 - CRUD is optional here
 
@@ -993,6 +996,39 @@ def refuse_shared_names(routes: Sequence[Route]) -> None:
             raise RegistrationError(
                 f"{name} is declared by two classes ({first[1]} and {route.path}); "
                 "give one a distinct class name, or crud(..., name=...)"
+            )
+
+
+def refuse_host_exemptions(
+    bindings: Sequence[Binding],
+    ws_router: Router,
+    websockets: Sequence[WebSocketRoute],
+) -> None:
+    """``check_host=False`` only on a literal path that reads the same decoded or
+    not, that no WebSocket route matches, for an action that reads no session.
+    The bindings of earlier ``include()`` calls are checked again: a WebSocket
+    route added later may match their path."""
+    for binding in bindings:
+        route = binding.route
+        if route.check_host:
+            continue
+        refused = f"{route.name}: check_host=False"
+        if "{" in route.path:
+            raise RegistrationError(f"{refused} needs a literal path, got {route.path}")
+        if "%" in route.path or not route.path.isascii():
+            raise RegistrationError(
+                f"{refused} needs an ASCII path without '%', got {route.path}"
+            )
+        if binding.needs_session:
+            raise RegistrationError(
+                f"{refused} cannot be used on an action that reads the session"
+            )
+        found = ws_router.find("GET", route.path)
+        if found is not None:
+            socket = websockets[cast(int, found[0])]
+            raise RegistrationError(
+                f"{refused}: {route.path} is also matched by WebSocket route "
+                f"{socket.name}, whose handshake always checks the host"
             )
 
 
