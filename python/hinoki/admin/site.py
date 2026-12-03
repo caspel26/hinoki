@@ -371,24 +371,43 @@ class Site:
 # -- list pages --------------------------------------------------------------
 
 
+REFUSALS = (
+    UniqueViolation,
+    ForeignKeyViolation,
+    ProtectedError,
+    CascadeTooLarge,
+    Refusal,
+    OutOfScope,
+    ModelValidationError,
+    NotNullViolation,
+    CheckViolation,
+    DatabaseError,
+)
+
+
+def refusal_message(error: BaseException) -> str:
+    """The message a form shows for a refused write (one of ``REFUSALS``)."""
+    if isinstance(error, UniqueViolation):
+        return "That value is already in use."
+    if isinstance(error, ForeignKeyViolation | ProtectedError | CascadeTooLarge):
+        return "That refers to, or is used by, another row."
+    if isinstance(error, Refusal):
+        return str(error)
+    if isinstance(error, OutOfScope):
+        return "That change would move the row out of the rows you may manage."
+    if isinstance(error, ModelValidationError):
+        return "; ".join(f"{item.path}: {item.message}" for item in error.details)
+    return "The database rejected these values."
+
+
 async def guarded(operation: Awaitable[Any]) -> str:
     """Run a write in its own savepoint so a refused statement rolls back alone;
     returns a message for the form, or ``""`` on success."""
     try:
         async with current_database().atomic():
             await operation
-    except UniqueViolation:
-        return "That value is already in use."
-    except (ForeignKeyViolation, ProtectedError, CascadeTooLarge):
-        return "That refers to, or is used by, another row."
-    except Refusal as error:
-        return str(error)
-    except OutOfScope:
-        return "That change would move the row out of the rows you may manage."
-    except ModelValidationError as error:
-        return "; ".join(f"{item.path}: {item.message}" for item in error.details)
-    except (NotNullViolation, CheckViolation, DatabaseError):
-        return "The database rejected these values."
+    except REFUSALS as error:
+        return refusal_message(error)
     return ""
 
 

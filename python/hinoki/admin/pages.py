@@ -12,16 +12,17 @@ from __future__ import annotations
 import dataclasses
 import enum
 import inspect
+import itertools
 import re
-import zlib
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from typing import Any
 from urllib.parse import urlencode
 
 from hinoki.admin.components import icon_name, plain_text
+from hinoki.admin.csrf import FIELD as CSRF_FIELD
 from hinoki.admin.forms import TEXT_KINDS, FormField, label_of, render_field
 from hinoki.admin.parts import Avatar, Badge, Link, Refusal, Stat
-from hinoki.admin.site import Site
+from hinoki.admin.site import REFUSALS, Site, refusal_message
 from hinoki.admin.templates import Raw, escape
 from hinoki.admin.users.service import ACTIONS
 from hinoki.api import API
@@ -56,7 +57,8 @@ type Handler = Callable[[PageRequest[Any]], Awaitable[Page | Redirect]]
 class FormError(Exception):
     """Raised by a page handler to refuse a submitted form with one message per
     field (``""`` is a message for the whole form). The handler's writes are rolled
-    back and the page is shown again with status ``422``."""
+    back (unless the page declares ``atomic=False``) and the page is shown again
+    with status ``422``."""
 
     def __init__(self, errors: Mapping[str, str]) -> None:
         super().__init__("; ".join(errors.values()))
@@ -204,6 +206,7 @@ class PageSpec:
     atomic: bool
     handler: Handler
     fields: tuple[FormField, ...]
+    defaults: Mapping[str, Any]
 
 
 def build_spec(  # noqa: PLR0913 - one value per option of the decorator
@@ -236,9 +239,10 @@ def build_spec(  # noqa: PLR0913 - one value per option of the decorator
     if form is not None and not (isinstance(form, type) and issubclass(form, Schema)):
         raise RegistrationError(refuse + "form must be a Schema class")
     fields = fields_for_schema(slug, form) if form is not None else ()
+    defaults = schema_defaults(form)
     return PageSpec(
         slug, title, nav_group, icon_name(icon), permission, form, declared,
-        atomic, handler, fields,
+        atomic, handler, fields, defaults,
     )  # fmt: skip
 
 
@@ -260,7 +264,26 @@ def check_notices(refuse: str, notices: Mapping[str, str] | None) -> dict[str, s
 def fields_for_schema(slug: str, form: type[Schema]) -> tuple[FormField, ...]:
     """The form fields of a ``Schema``; a type no admin control exists for is
     refused now, not when the page is first opened."""
+    for spec in form.specs().values():
+        if spec.wire_name == CSRF_FIELD:
+            raise RegistrationError(
+                f"admin: page {slug}: field {spec.name!r} is named {CSRF_FIELD!r}, "
+                "which the form posts itself; give it another name or an alias"
+            )
     return tuple(field_for(slug, spec) for spec in form.specs().values())
+
+
+def schema_defaults(form: type[Schema] | None) -> dict[str, Any]:
+    """The plain defaults of a schema by wire name; a ``default_factory`` is not run
+    just to show a form."""
+    if form is None:
+        return {}
+    wire = {name: spec.wire_name for name, spec in form.specs().items()}
+    return {
+        wire[item.name]: item.default
+        for item in dataclasses.fields(form)  # type: ignore[arg-type]
+        if item.default is not dataclasses.MISSING and item.name in wire
+    }
 
 
 def field_for(slug: str, spec: FieldSpec) -> FormField:
@@ -373,11 +396,13 @@ def submitted(spec: PageSpec, request: Request) -> dict[str, Any]:
 
 
 def initial_values(spec: PageSpec, initial: Mapping[str, Any]) -> dict[str, Any]:
-    """What a GET shows: an enum member is shown by its value, as it is posted."""
+    """What a GET shows: ``initial``, else the schema's default; an enum member is
+    shown by its value, as it is posted."""
+    names = {field.name for field in spec.fields}
     return {
         name: value.value if isinstance(value, enum.Enum) else value
-        for name, value in initial.items()
-        if name in {field.name for field in spec.fields}
+        for name, value in {**spec.defaults, **initial}.items()
+        if name in names
     }
 
 
@@ -394,6 +419,7 @@ class View:
     errors: Mapping[str, str]
     label: str = ""
     nested: bool = False
+    ids: Iterator[int] = dataclasses.field(default_factory=itertools.count)
 
 
 def page_cell(view: View, value: Cell) -> Raw:
@@ -481,7 +507,7 @@ def render_form(view: View, block: Form) -> Raw:
 
 def render_section(view: View, section: Section) -> Raw:
     inner = dataclasses.replace(view, label=section.title, nested=True)
-    ident = f"hn-section-{zlib.crc32(section.title.encode()):08x}"
+    ident = f"hn-section-{next(view.ids)}"  # one counter per render: ids never repeat
     return view.site.parts.panel(
         ident, section.title, render_blocks(inner, section.blocks)
     )
@@ -611,13 +637,18 @@ async def render_call(spec: PageSpec, page: PageRequest[Any]) -> object:
         ) from exc
 
 
-async def write_call(spec: PageSpec, page: PageRequest[Any]) -> object:
-    """Call the handler with the validated form, in a savepoint unless the page
-    opted out; a refusal raised inside rolls the savepoint back."""
-    if spec.atomic:
+async def write_call(view: View, page: PageRequest[Any]) -> Response:
+    """Call the handler with the validated form and build its answer, in a savepoint
+    unless the page opted out: a refusal, or a result that cannot be shown, rolls
+    the handler's writes back."""
+
+    async def run() -> Response:
+        return await answer(view, await view.spec.handler(page), 200)
+
+    if view.spec.atomic:
         async with current_database().atomic():
-            return await spec.handler(page)
-    return await spec.handler(page)
+            return await run()
+    return await run()
 
 
 async def serve_get(site: Site, spec: PageSpec) -> Response:
@@ -643,21 +674,21 @@ async def serve_post(site: Site, spec: PageSpec) -> Response:
     values = submitted(spec, site.request)
     if errors:
         return await refuse_form(site, spec, values, errors, 422)
+    page = request_for(site, spec, data)
     try:
-        result = await write_call(spec, request_for(site, spec, data))
+        return await write_call(View(site, spec, values, {}), page)
     except FormError as exc:
         return await refuse_form(
             site, spec, values, merge_unknown(spec, exc.errors), 422
         )
-    except Refusal as exc:
-        return await refuse_form(site, spec, values, {"": str(exc)}, 409)
-    return await answer(View(site, spec, values, {}), result, 200)
+    except REFUSALS as exc:  # a Refusal, or the database refusing the write
+        return await refuse_form(site, spec, values, {"": refusal_message(exc)}, 409)
 
 
 async def serve_page(site: Site, spec: PageSpec, *, submit: bool) -> Response:
     """The whole flow of one page request, after the admin's access policy."""
     if not site.may_open(spec):
-        return await site.problem(404, "No such page.")
+        return await site.problem(404, "No such model.")  # as for an unknown slug
     if not submit:
         return await serve_get(site, spec)
     if not site.csrf_ok():
