@@ -143,6 +143,7 @@ class SyncExecutor:
         self.capacity = workers + queue
         self.in_flight = 0
         self._pool: WorkerPool | None = None
+        self._nested: SyncExecutor | None = None
 
     async def __aenter__(self) -> SyncExecutor:
         self.start()
@@ -160,6 +161,9 @@ class SyncExecutor:
         self.close()
 
     def close(self) -> None:
+        nested, self._nested = self._nested, None
+        if nested is not None:
+            nested.close()
         pool, self._pool = self._pool, None
         if pool is not None:
             # Never block the loop on a stuck thread; queued work is dropped.
@@ -171,6 +175,20 @@ class SyncExecutor:
 
     async def run(self, fn: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R:
         return await self._run(fn, False, *args, **kwargs)
+
+    async def run_nested(
+        self, fn: Callable[P, R], *args: P.args, **kwargs: P.kwargs
+    ) -> R:
+        """Run ``fn`` for work that a thread of this executor waits for: on a
+        second pool of the same size, opened on first use, so it never queues
+        behind the waiting threads. Its threads nest into a pool of their own."""
+        if self._nested is None:
+            if self._pool is None:
+                raise RuntimeError("executor is not running")
+            nested = SyncExecutor(self.workers, self.capacity - self.workers)
+            nested.start()
+            self._nested = nested
+        return await self._nested.run(fn, *args, **kwargs)
 
     async def run_shutdown(
         self, fn: Callable[P, R], *args: P.args, **kwargs: P.kwargs
@@ -218,8 +236,8 @@ class SyncExecutor:
             handed.close()
             raise
 
-    @staticmethod
-    def _attach(loop: asyncio.AbstractEventLoop, handed: context.Handoff) -> None:
+    def _attach(self, loop: asyncio.AbstractEventLoop, handed: context.Handoff) -> None:
+        context.nested_runner.set(self.run_nested)
         context.event_loop.set(loop)
         context.handed_off.set(handed)
 
@@ -293,10 +311,15 @@ class SyncExecutor:
         """Wait, bounded, for running sync calls (even abandoned ones) to end."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
-        while self.in_flight and loop.time() < deadline:
+        while self._running() and loop.time() < deadline:
             await asyncio.sleep(0.02)
-        if self.in_flight:
-            log.warning("%d sync call(s) still running after drain", self.in_flight)
+        if running := self._running():
+            log.warning("%d sync call(s) still running after drain", running)
+
+    def _running(self) -> int:
+        """Calls still running here and in the nested pools."""
+        nested = 0 if self._nested is None else self._nested._running()
+        return self.in_flight + nested
 
     def _notify(self, loop: asyncio.AbstractEventLoop, _future: object) -> None:
         """Runs on the worker thread: hand the slot release back to the loop."""
