@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -13,6 +14,7 @@ import pytest
 
 from hinoki import Access, Caller, Hinoki, Schema, context, core, crud, db, errors, http
 from hinoki.auth import BaseAuth, Credentials
+from hinoki.crypto import ClaimsJWTAuth, JWTKey
 from hinoki.db import DatabaseModule, ForeignKeyViolation, UniqueViolation
 from hinoki.errors import ErrorEvent
 from hinoki.http import Response
@@ -29,8 +31,9 @@ from hinoki.pagination import (
 from hinoki.runtime import RuntimeConfig
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.runtime.responses import HTTPError, format_http_error
-from hinoki.settings import AppSettings
+from hinoki.settings import AppSettings, CorsSettings, ServerSettings
 from hinoki.testing import ASGIClient
+from hinoki.wsgi import WSGIAdapter
 from tests.kisoservertest import fetch
 
 VALID_BEARER = "hdr-ok"
@@ -700,3 +703,200 @@ async def test_kiso_early_formatter_header_uses_request_id() -> None:
         assert reply.status == 414
         request_id = reply.header("x-request-id")
         assert reply.header("x-correlation") == f"{request_id}/{request_id}"
+
+
+def twice_formatter(event: ErrorEvent) -> Response:
+    return Response(
+        event.status,
+        json.dumps({"id": event.request_id, "trace": {"request": event.request_id}}),
+        content_type="application/json",
+    )
+
+
+async def test_kiso_early_formatter_body_may_repeat_the_request_id() -> None:
+    app = Hinoki(
+        runtime=RuntimeConfig(max_query_bytes=1), error_formatter=twice_formatter
+    )
+    async with kiso_server(app) as port:
+        reply = await fetch(port, "GET", "/?q=1", host="localhost")
+        assert reply.status == 414
+        request_id = reply.header("x-request-id")
+        assert json.loads(reply.body) == {
+            "id": request_id,
+            "trace": {"request": request_id},
+        }
+
+
+async def test_kiso_refuses_a_body_with_too_many_request_ids() -> None:
+    def formatter(event: ErrorEvent) -> Response:
+        return Response(event.status, event.request_id * 65)
+
+    worker = KisoWorker(Hinoki(error_formatter=formatter), "127.0.0.1", 0)
+    with pytest.raises(ValueError, match="65 request ids, at most 64"):
+        await worker.start()
+
+
+class ProbeTokens(ClaimsJWTAuth):
+    keys = (JWTKey(None, "HS256", b"k" * 32),)
+
+
+@http.get("/claimed", access=Access(ProbeTokens(), permissions=["probe:read"]))
+async def claimed() -> dict[str, str]:
+    return {}
+
+
+@http.websocket("/socket")
+async def echo_socket(socket: http.WebSocket) -> None:
+    await socket.send_text("hi")
+
+
+def meta_formatter(event: ErrorEvent) -> Response:
+    return Response(
+        event.status,
+        json.dumps([event.code, event.method, event.path, event.query]),
+        content_type="application/json",
+    )
+
+
+def meta_app() -> Hinoki:
+    return Hinoki(
+        include=[claimed, echo_socket],
+        settings=AppSettings(
+            allowed_hosts=("localhost",),
+            cors=CorsSettings(origins=("https://ui.example",)),
+        ),
+        runtime=RuntimeConfig(max_query_bytes=64, max_header_bytes=512),
+        startup_url="/started",
+        error_formatter=meta_formatter,
+    )
+
+
+def unscoped_token() -> str:
+    claims = {"sub": "probe", "exp": 4_102_444_800}
+    key = (None, "HS256", b"k" * 32, False)
+    return core.jwt_encode(core.encode_json(claims), key)
+
+
+async def raw_answer(port: int, target: str, *lines: str) -> list[str]:
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    method, path = target.split(" ")
+    head = "".join(f"{line}\r\n" for line in lines)
+    writer.write(f"{method} {path} HTTP/1.1\r\n{head}\r\n".encode())
+    top = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)
+    length = int(top.lower().split(b"content-length:")[1].split(b"\r\n")[0])
+    body = await asyncio.wait_for(reader.readexactly(length), 5)
+    writer.close()
+    return list(json.loads(body))
+
+
+HOST = "host: localhost"
+PRERENDERED = [
+    ("bad_host", "GET /claimed?q=1", [HOST, HOST]),
+    ("disallowed_host", "GET /claimed?q=1", ["host: evil.example"]),
+    (
+        "cors_origin_denied",
+        "OPTIONS /claimed?q=1",
+        [HOST, "origin: https://no.example", "access-control-request-method: GET"],
+    ),
+    ("uri_too_long", "GET /claimed?q=" + "1" * 80, [HOST]),
+    ("headers_too_large", "GET /claimed?q=1", [HOST, "x-big: " + "a" * 600]),
+    ("unauthorized", "GET /claimed?q=1", [HOST]),
+    ("forbidden", "GET /claimed?q=1", [HOST, "authorization: Bearer TOKEN"]),
+    ("upgrade_required", "GET /socket?q=1", [HOST]),
+    (
+        "bad_upgrade",
+        "GET /socket?q=1",
+        [
+            HOST,
+            "connection: upgrade",
+            "upgrade: websocket",
+            "sec-websocket-version: 13",
+        ],
+    ),
+    ("not_acceptable", "GET /started?q=1", [HOST, "accept: text/html"]),
+    ("invalid_query", "GET /started?q=%FF", [HOST]),
+]
+
+
+async def test_kiso_prerendered_answers_carry_no_request_path() -> None:
+    """The documented list, pinned so that a change to it is deliberate."""
+    worker = KisoWorker(meta_app(), "127.0.0.1", 0)
+    port = await worker.start()
+    try:
+        for code, target, lines in PRERENDERED:
+            sent = [line.replace("TOKEN", unscoped_token()) for line in lines]
+            assert await raw_answer(port, target, *sent) == [code, "", "", ""], code
+        worker.core.set_ready(False)  # as while the worker shuts down
+        draining = await raw_answer(port, "GET /claimed?q=1", HOST)
+        assert draining == ["not_ready", "", "", ""]
+        worker.core.set_ready(True)
+        for target, code in (
+            ("GET /nowhere?q=1", "not_found"),
+            ("POST /claimed?q=1", "method_not_allowed"),
+            ("POST /started?q=1", "method_not_allowed"),
+        ):
+            method, rest = target.split(" ")
+            path, query = rest.split("?")
+            answer = await raw_answer(port, target, HOST, "content-length: 0")
+            assert answer == [code, method, path, query]
+    finally:
+        await worker.stop()
+
+
+@pytest.mark.parametrize(
+    ("host", "code"),
+    [("localhost", "unauthorized"), ("evil.example", "disallowed_host")],
+)
+async def test_asgi_early_answers_carry_the_request(host: str, code: str) -> None:
+    async with ASGIClient(meta_app()) as client:
+        answer = await client.get("/claimed", query="q=1", headers={"host": host})
+        assert answer.body == [code, "GET", "/claimed", "q=1"]
+
+
+@pytest.mark.parametrize(
+    ("content_type", "written"),
+    [
+        ("text/html", "&quot;&gt;&lt;svg/onload=alert(1)&gt;&#x27;&amp;"),
+        ("application/problem+json", "\\\"><svg/onload=alert(1)>'&"),
+    ],
+)
+async def test_kiso_escapes_a_trusted_request_id_for_the_body_type(
+    content_type: str, written: str
+) -> None:
+    def formatter(event: ErrorEvent) -> Response:
+        body = f'"{event.request_id}"'
+        return Response(event.status, body, content_type=content_type)
+
+    app = Hinoki(
+        settings=AppSettings(
+            allowed_hosts=("localhost",),
+            server=ServerSettings(
+                trusted_proxies=("127.0.0.1/32",), trust_request_id=True
+            ),
+        ),
+        error_formatter=formatter,
+    )
+    sent = "\"><svg/onload=alert(1)>'&"
+    async with kiso_server(app) as port:
+        extra = f"x-request-id: {sent}\r\n"
+        reply = await fetch(port, "GET", "/", extra, host="evil.example")
+        assert reply.status == 400
+        assert reply.header("x-request-id") == sent
+        assert reply.body.decode() == f'"{written}"'
+
+
+def test_wsgi_adapter_refusals_keep_their_fixed_bodies() -> None:
+    adapter = WSGIAdapter(Hinoki(error_formatter=meta_formatter))
+    seen: list[tuple[str, list[tuple[str, str]]]] = []
+    environ = {
+        "REQUEST_METHOD": "POST",
+        "PATH_INFO": "/",
+        "CONTENT_LENGTH": "many",
+        "wsgi.input": io.BytesIO(b""),
+    }
+    try:
+        body = b"".join(adapter(environ, lambda s, h: seen.append((s, h))))
+    finally:
+        adapter.close()
+    assert seen == [("400 Bad Request", [("content-type", "application/json")])]
+    assert json.loads(body)["error"] == "bad_content_length"
