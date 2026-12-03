@@ -152,7 +152,9 @@ class AdminAccounts:
     async def _maybe_rehash(self, user: AdminUser, password: str) -> None:
         needs_rehash = getattr(self.hasher, "needs_rehash", None)
         if callable(needs_rehash) and needs_rehash(user.password_hash):
-            user.password_hash = await self.hash_password(password)
+            # The password was just verified, so the length rule (which applies when
+            # a password is set) must not turn an upgrade into a failed sign-in.
+            user.password_hash = await self.hasher.ahash(password)
             await user.asave()
 
     # -- sessions --------------------------------------------------------------
