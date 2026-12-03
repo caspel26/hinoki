@@ -536,7 +536,9 @@ class JWKSSource:
             fetch = self._inflight.get(loop)
             if fetch is None or fetch.task.done():
                 now = self.clock()
-                if now - self._last_attempt < self.min_refresh:
+                if now - self._last_attempt < self.min_refresh and not (
+                    self._current is None and self._fetching_elsewhere()
+                ):
                     return None
                 budget = self._kid_budget if unknown_kid else self._budget
                 if budget is not None and not budget.take():
@@ -551,6 +553,11 @@ class JWKSSource:
                 self._inflight[loop] = fetch
             fetch.waiters += 1
             return fetch
+
+    def _fetching_elsewhere(self) -> bool:
+        """A cold source has a fetch running on another event loop: this loop
+        starts its own rather than answer ``503`` for a fetch it cannot await."""
+        return any(not fetch.task.done() for fetch in self._inflight.values())
 
     def _leave(self, loop: asyncio.AbstractEventLoop, fetch: _Fetch) -> None:
         """The last waiter to leave forgets the fetch, and cancels it if it is
@@ -633,6 +640,10 @@ class JWKSCache:
         self._sources: OrderedDict[tuple[str, str, str | None], JWKSSource] = (
             OrderedDict()
         )
+        # What the evicted sources had fetched, so that coming back costs no fetch.
+        self._evicted: OrderedDict[
+            tuple[str, str, str | None], tuple[tuple[KeySet, float] | None, float]
+        ] = OrderedDict()
         self._lock = threading.Lock()
 
     def source(
@@ -657,9 +668,15 @@ class JWKSCache:
                 )
                 found._budget = self._budget
                 found._kid_budget = self._kid_budget
+                kept = self._evicted.pop(wanted, None)
+                if kept is not None:
+                    found._current, found._last_attempt = kept
                 self._sources[wanted] = found
                 if len(self._sources) > self.max_sources:
-                    self._sources.popitem(last=False)
+                    gone, source = self._sources.popitem(last=False)
+                    self._evicted[gone] = (source._current, source._last_attempt)
+                    if len(self._evicted) > self.max_sources:
+                        self._evicted.popitem(last=False)
             self._sources.move_to_end(wanted)
             return found
 

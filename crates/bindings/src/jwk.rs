@@ -25,6 +25,7 @@ const MAX_KID: usize = 255;
 /// No JWK or JWKS document larger than this is parsed.
 const MAX_DOCUMENT: usize = 1024 * 1024;
 const MAX_KEYS: usize = 256;
+const SHARED_KID: &str = "kid shared by several keys";
 const PRIVATE_MEMBERS: [&str; 8] = ["d", "p", "q", "dp", "dq", "qi", "oth", "k"];
 
 /// Why a JWK is not used.
@@ -238,11 +239,22 @@ fn drop_unnamed(set: &mut ParsedSet) -> Result<(), &'static str> {
     }
 }
 
-fn distinct_kids(keys: &[ParsedKey]) -> bool {
-    let mut seen = std::collections::HashSet::new();
-    keys.iter()
-        .filter_map(|key| key.kid.as_deref())
-        .all(|kid| seen.insert(kid))
+/// A `kid` several keys share names none of them: the token could not say which
+/// is meant, so those keys are dropped and the others stay usable.
+fn drop_shared_kids(set: &mut ParsedSet) {
+    let mut seen = std::collections::HashMap::new();
+    for kid in set.keys.iter().filter_map(|key| key.kid.as_deref()) {
+        *seen.entry(kid.to_owned()).or_insert(0_usize) += 1;
+    }
+    let before = set.keys.len();
+    set.keys.retain(|key| {
+        key.kid
+            .as_deref()
+            .is_none_or(|kid| seen.get(kid).copied() == Some(1))
+    });
+    if set.keys.len() != before {
+        set.skipped.push(SHARED_KID);
+    }
 }
 
 pub(crate) fn parse_jwks(
@@ -270,9 +282,7 @@ pub(crate) fn parse_jwks(
             Err(skip) => set.skipped.push(skip.reason()),
         }
     }
-    if !distinct_kids(&set.keys) {
-        return Err("two keys share a kid");
-    }
+    drop_shared_kids(&mut set);
     drop_unnamed(&mut set)?;
     Ok(set)
 }
@@ -535,10 +545,17 @@ mod tests {
         assert!(parse_jwks(&two, &ALL, 1).is_err());
         assert_eq!(parse_jwks(&two, &ALL, 2).unwrap().keys.len(), 2);
         let same = document(serde_json::json!([named(Some("a")), named(Some("a"))]));
-        assert_eq!(
-            parse_jwks(&same, &ALL, 4).unwrap_err(),
-            "two keys share a kid"
-        );
+        let set = parse_jwks(&same, &ALL, 4).unwrap();
+        assert!(set.keys.is_empty());
+        assert_eq!(set.skipped, [SHARED_KID]);
+        let rest = document(serde_json::json!([
+            named(Some("a")),
+            named(Some("a")),
+            named(Some("b"))
+        ]));
+        let set = parse_jwks(&rest, &ALL, 4).unwrap();
+        assert_eq!(set.keys.len(), 1);
+        assert_eq!(set.keys[0].kid.as_deref(), Some("b"));
         let unnamed = document(serde_json::json!([named(None), named(None)]));
         assert!(parse_jwks(&unnamed, &ALL, 4).is_err());
         let mixed = document(serde_json::json!([named(None), named(Some("a")), 5]));
