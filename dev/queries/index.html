@@ -517,8 +517,8 @@
           <h1 id="query-and-write-rows">Query and write rows<a class="headerlink" href="#query-and-write-rows" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 10:29:44 UTC">December 3, 2026</span></span>
-            <span>12 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:04:52 UTC">December 3, 2026</span></span>
+            <span>18 min read</span>
           </p>
           
         </header>
@@ -563,8 +563,8 @@ models from <a href="../models/">Define models</a>.</p>
 accident: iterate the list that <code>await</code> or <code>.list()</code> returns.</p>
 <p><code>PageParams</code> comes from <code>hinoki.pagination</code>. <code>aget</code> and <code>aget_as</code> raise
 <code>Invoice.NotFound</code> (a 404 in a request) or <code>MultipleObjectsReturned</code>. Building a
-query (<code>filter</code>, <code>order_by</code>, <code>limit</code>, <code>offset</code>, <code>select_related</code>,
-<code>prefetch_related</code>) issues no SQL; awaiting it or calling an evaluation method
+query (<code>filter</code>, <code>exclude</code>, <code>order_by</code>, <code>limit</code>, <code>offset</code>, <code>for_update</code>,
+<code>select_related</code>, <code>prefetch_related</code>) issues no SQL; awaiting it or calling an evaluation method
 does. <code>aproject</code> / <code>project</code>, <code>apaginate_as</code> / <code>paginate_as</code>, <code>aget_as</code> /
 <code>get_as</code>, and <code>aget_or_none_as</code> / <code>get_or_none_as</code> encode eligible scalar,
 <code>select_related</code>, and 1-level <code>prefetch_related</code> (reverse foreign keys and
@@ -593,6 +593,11 @@ handlers and a matching sync form for <code>def</code> handlers.</p>
 <td><code>Model.filter(**conditions)</code></td>
 <td><code>QuerySet[M]</code></td>
 <td>Shortcut for <code>Model.all().filter(**conditions)</code>.</td>
+</tr>
+<tr>
+<td><code>Model.exclude(**conditions)</code></td>
+<td><code>QuerySet[M]</code></td>
+<td>Shortcut for <code>Model.all().exclude(**conditions)</code>.</td>
 </tr>
 <tr>
 <td><code>Model.with_deleted()</code></td>
@@ -629,6 +634,14 @@ handlers and a matching sync form for <code>def</code> handlers.</p>
 <tr>
 <td><code>.filter(**conditions)</code></td>
 <td>Add one or more <code>AND</code> conditions (<code>field=value</code> or <code>field__op=value</code>).</td>
+</tr>
+<tr>
+<td><code>.exclude(**conditions)</code></td>
+<td>Keep the rows <code>.filter(**conditions)</code> would not return. See <a href="#exclude-rows">Exclude rows</a>.</td>
+</tr>
+<tr>
+<td><code>.for_update(*, nowait=False, skip_locked=False)</code></td>
+<td>Lock the returned rows until the transaction ends. See <a href="#lock-rows">Lock rows</a>.</td>
 </tr>
 <tr>
 <td><code>.order_by(*names)</code></td>
@@ -876,6 +889,12 @@ metadata.</p>
 <td>Takes a sequence/set; rejects <code>str</code> and <code>bytes</code> (<code>FieldError</code>) so strings are never split by character.</td>
 </tr>
 <tr>
+<td><code>not_in</code></td>
+<td><code>status__not_in=["void", "draft"]</code></td>
+<td><code>status NOT IN ($1, $2)</code></td>
+<td>Takes a sequence/set like <code>in</code>; refuses <code>None</code> inside it. <code>NULL</code> rows do not match, except with an empty list, which matches every row.</td>
+</tr>
+<tr>
 <td><code>isnull</code></td>
 <td><code>voided_at__isnull=True</code></td>
 <td><code>voided_at IS NULL</code></td>
@@ -890,8 +909,9 @@ metadata.</p>
 </tbody>
 </table>
 <ul>
-<li><code>field__ne=value</code> compiles to <code>&lt;&gt;</code>: rows where the column is <code>NULL</code> are not
-  returned. Add an <code>isnull</code> filter when they matter.</li>
+<li><code>field__ne=value</code> compiles to <code>&lt;&gt;</code> and <code>field__not_in=[...]</code> to <code>NOT IN</code>: rows
+  where the column is <code>NULL</code> are not returned. Add an <code>isnull</code> filter when they
+  matter, or use <a href="#exclude-rows"><code>exclude</code></a>, which keeps them.</li>
 <li><code>contains</code> matches text case-insensitively and treats <code>%</code>, <code>_</code> and <code>\</code>
   literally. SQLite folds ASCII case only; MySQL and MariaDB assume the
   <code>NO_BACKSLASH_ESCAPES</code> mode is off (the default).</li>
@@ -1043,6 +1063,213 @@ same rows:</p>
 <p><code>Model.all()</code> and raw SQL skip a reusable query. Keep ownership and
 permissions in <code>access=</code>, <code>owner=</code> and <code>ModelAdmin.can()</code>.</p>
 </div>
+<h2 id="exclude-rows">Exclude rows<a class="headerlink" href="#exclude-rows" title="Permanent link">&para;</a></h2>
+<p><code>exclude(**conditions)</code> is the exact complement of <code>filter(**conditions)</code>: on the
+same query, every row is returned by one of the two and never by both. Rows for
+which the condition is unknown, because the column is <code>NULL</code> or the related row
+is missing, are therefore kept by <code>exclude</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
+<span class="n">others</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">exclude</span><span class="p">(</span><span class="n">reference</span><span class="o">=</span><span class="s2">"INV-7"</span><span class="p">)</span>
+<span class="n">open_or_new</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">customer_id</span><span class="o">=</span><span class="n">customer</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">exclude</span><span class="p">(</span><span class="n">paid</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">elsewhere</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">exclude</span><span class="p">(</span><span class="n">customer__name__contains</span><span class="o">=</span><span class="s2">"acme"</span><span class="p">)</span>
+<span class="n">both</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">exclude</span><span class="p">(</span><span class="n">paid</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">reference</span><span class="o">=</span><span class="s2">"INV-7"</span><span class="p">)</span>  <span class="c1"># NOT (a AND b)</span>
+<span class="n">each</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">exclude</span><span class="p">(</span><span class="n">paid</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">exclude</span><span class="p">(</span><span class="n">reference</span><span class="o">=</span><span class="s2">"INV-7"</span><span class="p">)</span>  <span class="c1"># NOT a AND NOT b</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Query</th>
+<th>A row whose <code>state</code> is <code>NULL</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>filter(state="closed")</code></td>
+<td>not returned</td>
+</tr>
+<tr>
+<td><code>filter(state__ne="closed")</code></td>
+<td>not returned</td>
+</tr>
+<tr>
+<td><code>filter(state__not_in=["closed"])</code></td>
+<td>not returned</td>
+</tr>
+<tr>
+<td><code>exclude(state="closed")</code></td>
+<td>returned</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Lookups and forward relations work as in <code>filter</code>; <code>exclude()</code> without
+  conditions returns the same query.</li>
+<li>Reverse relations are refused as in <code>filter</code>. Many-to-many keys raise
+  <code>FieldError</code>: filter the related ids first and use <code>id__not_in</code>.</li>
+<li><code>exclude(...)</code> counts as a condition for <code>adelete()</code> and <code>aupdate()</code>, unless it
+  matches every row: <code>exclude(id__in=[])</code>, like <code>filter(id__not_in=[])</code>, reads
+  all rows, and a write (<code>aupdate</code>, <code>aupdate_where</code>, <code>adelete</code>, <code>arestore</code>,
+  <code>ahard_delete</code> and their sync forms) with no other condition raises
+  <code>FieldError</code>.</li>
+<li>A negated condition compiles to <code>(...) IS NOT TRUE</code>, which a plain index range
+  does not serve, as with <code>&lt;&gt;</code>.</li>
+</ul>
+<h2 id="lock-rows">Lock rows<a class="headerlink" href="#lock-rows" title="Permanent link">&para;</a></h2>
+<p><code>for_update()</code> locks the rows a query returns until the transaction ends, so a
+read-modify-write cannot lose another writer's change:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
+<span class="k">async</span> <span class="k">with</span> <span class="n">db</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
+    <span class="n">invoice</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">invoice_id</span><span class="p">)</span><span class="o">.</span><span class="n">for_update</span><span class="p">()</span><span class="o">.</span><span class="n">aget</span><span class="p">()</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">invoice</span><span class="o">.</span><span class="n">paid</span><span class="p">:</span>
+        <span class="n">invoice</span><span class="o">.</span><span class="n">paid</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="k">await</span> <span class="n">invoice</span><span class="o">.</span><span class="n">asave</span><span class="p">()</span>
+</code></pre></div>
+<p>A query that meets a held row waits for it. <code>skip_locked=True</code> leaves held rows
+out, which suits a queue of workers, and <code>nowait=True</code> raises
+<code>hinoki.db.LockNotAvailable</code> at once; the two cannot be combined. PostgreSQL
+aborts the whole transaction after that error, so take the lock in a nested
+<code>db.atomic()</code> when the transaction should go on:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/operations.py (PostgreSQL, MySQL or MariaDB)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">db</span><span class="p">,</span> <span class="n">errors</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.db</span><span class="w"> </span><span class="kn">import</span> <span class="n">LockNotAvailable</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">InvoiceBusy</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">Conflict</span><span class="p">):</span>
+    <span class="n">code</span> <span class="o">=</span> <span class="s2">"invoice_busy"</span>
+    <span class="n">message</span> <span class="o">=</span> <span class="s2">"The invoice is being changed."</span>
+
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">claim_unpaid</span><span class="p">(</span><span class="n">limit</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Invoice</span><span class="p">]:</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">db</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
+        <span class="n">query</span> <span class="o">=</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">paid</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="s2">"reference"</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="n">limit</span><span class="p">)</span>
+        <span class="n">claimed</span> <span class="o">=</span> <span class="k">await</span> <span class="n">query</span><span class="o">.</span><span class="n">for_update</span><span class="p">(</span><span class="n">skip_locked</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">invoice</span> <span class="ow">in</span> <span class="n">claimed</span><span class="p">:</span>
+            <span class="k">await</span> <span class="n">invoice</span><span class="o">.</span><span class="n">aupdate_from</span><span class="p">(</span><span class="n">paid</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">claimed</span>
+
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">mark_paid</span><span class="p">(</span><span class="n">invoice_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Invoice</span><span class="p">:</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">db</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">async</span> <span class="k">with</span> <span class="n">db</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>  <span class="c1"># savepoint</span>
+                <span class="n">query</span> <span class="o">=</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">invoice_id</span><span class="p">)</span><span class="o">.</span><span class="n">for_update</span><span class="p">(</span><span class="n">nowait</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+                <span class="n">invoice</span> <span class="o">=</span> <span class="k">await</span> <span class="n">query</span><span class="o">.</span><span class="n">aget</span><span class="p">()</span>
+        <span class="k">except</span> <span class="n">LockNotAvailable</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">InvoiceBusy</span><span class="p">()</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
+        <span class="k">return</span> <span class="k">await</span> <span class="n">invoice</span><span class="o">.</span><span class="n">aupdate_from</span><span class="p">(</span><span class="n">paid</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p><code>LockNotAvailable</code> is a <code>DatabaseError</code>; unhandled, it answers <code>500</code> like any
+other. It also reports a lock wait that ran past a server's lock timeout.</p>
+<table>
+<thead>
+<tr>
+<th>On a locked query</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>await qs</code>, <code>afirst</code>, <code>aget</code>, <code>aexists</code> and their sync forms</td>
+<td>Lock the rows they return. Outside a transaction they raise <code>DatabaseError</code>; building the query needs none.</td>
+</tr>
+<tr>
+<td><code>select_related</code> and filters across a relation</td>
+<td>PostgreSQL locks only the queried model's rows. MySQL and MariaDB raise <code>FieldError</code>: they could not leave the joined rows unlocked.</td>
+</tr>
+<tr>
+<td><code>prefetch_related</code></td>
+<td>The prefetch queries lock nothing. A scoped prefetch or link <code>within=</code> query that uses <code>for_update</code> raises <code>FieldError</code>.</td>
+</tr>
+<tr>
+<td>many-to-many conditions</td>
+<td>Only the outer rows are locked.</td>
+</tr>
+<tr>
+<td><code>acount</code>, <code>apaginate*</code>, <code>aproject</code>, <code>aget_as</code>, <code>aget_or_none_as</code> and cursor pages</td>
+<td><code>FieldError</code>: lock with <code>limit()</code> and read the rows instead.</td>
+</tr>
+<tr>
+<td><code>aupdate</code>, <code>adelete</code>, <code>arestore</code>, <code>ahard_delete</code></td>
+<td>The lock option is ignored; the statement takes its own locks.</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>SQLite has no row locks. Every Hinoki transaction on SQLite already holds the
+  database write lock from its start, so plain <code>for_update()</code> adds no SQL there
+  and a competing transaction waits at its start, up to the busy timeout.
+  <code>nowait</code> and <code>skip_locked</code> raise <code>FieldError</code>.</li>
+<li>Do not lock in a generated CRUD <code>get_queryset</code>: the list actions count or page
+  that query and fail, and a retrieve outside a transaction fails too.</li>
+<li>An <code>async def</code> handler that uses <code>for_update</code> runs on the Python lane of the
+  native server.</li>
+</ul>
+<h2 id="update-with-f-expressions">Update with <code>F</code> expressions<a class="headerlink" href="#update-with-f-expressions" title="Permanent link">&para;</a></h2>
+<p><code>F("column") + n</code> and <code>F("column") - n</code> make the database compute the new value
+from the stored row, in one statement, so concurrent updates cannot overwrite
+each other. They are values of <code>QuerySet.aupdate</code>, <code>Model.aupdate</code>,
+<code>Model.aupdate_where</code> and their sync forms:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/stock.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span><span class="p">,</span> <span class="n">uuid4</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">F</span><span class="p">,</span> <span class="n">Model</span><span class="p">,</span> <span class="n">pk</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Product</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">=</span> <span class="n">pk</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">uuid4</span><span class="p">)</span>
+    <span class="n">stock</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">)]</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="n">sold</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sell</span><span class="p">(</span><span class="n">product_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">,</span> <span class="n">quantity</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Product</span><span class="p">:</span>
+    <span class="k">return</span> <span class="k">await</span> <span class="n">Product</span><span class="o">.</span><span class="n">aupdate</span><span class="p">(</span>
+        <span class="nb">id</span><span class="o">=</span><span class="n">product_id</span><span class="p">,</span> <span class="n">stock</span><span class="o">=</span><span class="n">F</span><span class="p">(</span><span class="s2">"stock"</span><span class="p">)</span> <span class="o">-</span> <span class="n">quantity</span><span class="p">,</span> <span class="n">sold</span><span class="o">=</span><span class="n">F</span><span class="p">(</span><span class="s2">"sold"</span><span class="p">)</span> <span class="o">+</span> <span class="n">quantity</span>
+    <span class="p">)</span>
+
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">restock_empty</span><span class="p">(</span><span class="n">quantity</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+    <span class="k">return</span> <span class="k">await</span> <span class="n">Product</span><span class="o">.</span><span class="n">aupdate_where</span><span class="p">(</span>
+        <span class="p">{</span><span class="s2">"stock"</span><span class="p">:</span> <span class="mi">0</span><span class="p">},</span> <span class="p">{</span><span class="s2">"stock"</span><span class="p">:</span> <span class="n">F</span><span class="p">(</span><span class="s2">"stock"</span><span class="p">)</span> <span class="o">+</span> <span class="n">quantity</span><span class="p">},</span> <span class="n">returning</span><span class="o">=</span><span class="kc">False</span>
+    <span class="p">)</span>
+</code></pre></div>
+<p>Here <code>sell</code> raises <code>ModelValidationError</code> and changes nothing when the stock
+would drop below zero. To update only when enough is left, put that in the
+condition instead (<code>Product.filter(id=pid, stock__gte=n)</code>), which updates no row.</p>
+<ul>
+<li>The column written and the column read must both be <code>int</code>, both <code>float</code> or both
+  <code>Decimal</code>, and neither may be the primary key or an enum; a foreign key cannot
+  be written. A column may read another one only when the same update does not
+  write it.</li>
+<li>An <code>int</code> column takes an <code>int</code> amount, a <code>float</code> column an <code>int</code> or <code>float</code>, a
+  <code>Decimal</code> column a <code>Decimal</code> or <code>int</code> with no more places than its
+  <code>decimal_places</code>. Anything else raises <code>FieldError</code>; other arithmetic on <code>F</code>
+  raises <code>TypeError</code>.</li>
+<li><code>Decimal</code> arithmetic is refused on SQLite, which stores a <code>Decimal</code> as text.</li>
+<li>An instance never holds an expression: <code>asave</code>, <code>acreate</code>, <code>abulk_create</code> and
+  <code>abulk_update</code> raise <code>FieldError</code>.</li>
+<li><code>NULL</code> plus or minus anything stays <code>NULL</code>.</li>
+<li>Integer or numeric overflow raises <code>DatabaseError</code> with <code>sqlstate == "22003"</code>
+  and writes nothing. MySQL and MariaDB report it in strict mode, their default;
+  other modes are not supported.</li>
+<li>When the written column declares field checks, they run on the new rows inside
+  the write's transaction; a failure raises <code>ModelValidationError</code> and rolls the
+  update back. SQLite integer columns are read back the same way to catch
+  overflow. Such an update reads every changed row even with <code>returning=False</code>,
+  and its count is then the matched rows on every database.</li>
+<li>That check needs a savepoint. Inside a transaction owned by another task (for
+  example <code>asyncio.gather</code> or <code>create_task</code> within <code>db.atomic()</code>, or your own
+  <code>run_sync</code> call from a sync handler) the update raises <code>DatabaseError</code> before
+  writing: run it in the owning task, or use the sync <code>update</code> and
+  <code>update_where</code> methods. A <code>def</code> model hook of a write made from another task
+  is refused the same way, sync methods included.</li>
+<li>As for any queryset update, no model hooks run and no events are emitted;
+  <code>@db.timestamps()</code> stamps the row and a tracked status column written with <code>F</code>
+  stamps its <code>changed_at</code>, even when the amount is zero.</li>
+</ul>
 <h2 id="create-and-update">Create and update<a class="headerlink" href="#create-and-update" title="Permanent link">&para;</a></h2>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
 <span class="n">invoice</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="n">InvoiceIn</span><span class="p">(</span><span class="n">reference</span><span class="o">=</span><span class="s2">"INV-8"</span><span class="p">),</span> <span class="n">customer_id</span><span class="o">=</span><span class="n">customer</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
@@ -1176,13 +1403,13 @@ declare a field named <code>returning</code>.</p>
             <ul><li><a href="#starting-a-query-on-model">Starting a query on Model</a></li><li><a href="#chainable-queryset-methods">Chainable QuerySet methods</a></li><li><a href="#evaluating-a-queryset-reads">Evaluating a QuerySet (reads)</a></li><li><a href="#write-and-soft-delete-methods">Write and soft-delete methods</a></li></ul>
           </li><li><a href="#filter-operators">Filter operators</a>
             <ul><li><a href="#filtering-across-relations">Filtering across relations</a></li><li><a href="#client-query-filters-filterset">Client query filters (FilterSet)</a></li></ul>
-          </li><li><a href="#reusable-queries">Reusable queries</a></li><li><a href="#create-and-update">Create and update</a></li><li><a href="#writing-many-rows-at-once">Writing many rows at once</a></li><li><a href="#writes-that-do-not-read-the-row-back">Writes that do not read the row back</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#reusable-queries">Reusable queries</a></li><li><a href="#exclude-rows">Exclude rows</a></li><li><a href="#lock-rows">Lock rows</a></li><li><a href="#update-with-f-expressions">Update with F expressions</a></li><li><a href="#create-and-update">Create and update</a></li><li><a href="#writing-many-rows-at-once">Writing many rows at once</a></li><li><a href="#writes-that-do-not-read-the-row-back">Writes that do not read the row back</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 10:29:44 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:04:52 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/queries.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -674,9 +674,27 @@
 </blockquote>
 </li>
 <li>
-<p><strong>Models and queries</strong>: models with typed columns, primary keys, write-time validators, option decorators (indexes, uniqueness, default order, update timestamps), lifecycle hooks with instance state and after-commit callbacks, query sets with filters, <code>select_related</code>, <code>prefetch_related</code> and <code>abulk_*</code> writes in one transaction each. A <code>hinoki.schema.JsonValue</code> column holds any JSON value (object, array, string, number, boolean or null), checked on write and compared by <code>=</code>, <code>__ne</code>, <code>__in</code> and <code>__isnull</code> (only <code>__isnull</code> on MySQL and MariaDB); <code>dict</code> and <code>list</code> columns return the stored JSON without checking its kind. <code>def</code> hooks (<code>before_save</code>, <code>before_create</code>, <code>after_create</code>, <code>after_save</code>) run off the event loop, so blocking model, transaction, cache and client calls work in them and join the write's transaction, a hooked write made by a hook is a savepoint, and each <code>def</code> hook costs a thread hand-off (an <code>async def</code> hook runs on the loop). A column or method that would hide something a <code>Model</code> uses internally raises <code>RegistrationError</code> when the class is defined. Under mypy strict, <code>acreate</code>, <code>create</code>, <code>aupdate</code> and <code>update</code> accept an unpacked <code>dict[str, str]</code> or <code>dict[str, object]</code>; for the two updates the result is then the model or <code>int</code> unless the call passes <code>returning=True</code>.</p>
+<p><strong>Models and queries</strong>: models with typed columns, primary keys, write-time validators, option decorators (indexes, uniqueness, default order, update timestamps), lifecycle hooks with instance state and after-commit callbacks, query sets with filters, <code>select_related</code>, <code>prefetch_related</code> and <code>abulk_*</code> writes in one transaction each. A <code>hinoki.schema.JsonValue</code> column holds any JSON value (object, array, string, number, boolean or null), checked on write and compared by <code>=</code>, <code>__ne</code>, <code>__in</code>, <code>__not_in</code> and <code>__isnull</code> (only <code>__isnull</code> on MySQL and MariaDB); <code>dict</code> and <code>list</code> columns return the stored JSON without checking its kind. <code>def</code> hooks (<code>before_save</code>, <code>before_create</code>, <code>after_create</code>, <code>after_save</code>) run off the event loop, so blocking model, transaction, cache and client calls work in them and join the write's transaction, a hooked write made by a hook is a savepoint, and each <code>def</code> hook costs a thread hand-off (an <code>async def</code> hook runs on the loop). A column or method that would hide something a <code>Model</code> uses internally raises <code>RegistrationError</code> when the class is defined. Under mypy strict, <code>acreate</code>, <code>create</code>, <code>aupdate</code> and <code>update</code> accept an unpacked <code>dict[str, str]</code> or <code>dict[str, object]</code>; for the two updates the result is then the model or <code>int</code> unless the call passes <code>returning=True</code>.</p>
 <blockquote>
 <p><code>python/hinoki/orm/</code>, <code>python/hinoki/runtime/hookthreads.py</code>, <code>docs/models.md</code>, <code>docs/model-options.md</code>, <code>docs/model-hooks.md</code>, <code>docs/queries.md</code>, <code>docs/typing.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Row locks</strong>: <code>QuerySet.for_update(nowait=..., skip_locked=...)</code> locks the rows a read returns inside a transaction (<code>FOR UPDATE OF</code> on PostgreSQL, <code>FOR UPDATE</code> on MySQL and MariaDB, the SQLite transaction's own write lock), and <code>hinoki.db.LockNotAvailable</code> reports a lock that <code>nowait</code> could not take.</p>
+<blockquote>
+<p><code>python/hinoki/orm/queryset.py</code>, <code>crates/orm/src/query.rs</code>, <code>docs/queries.md</code>, <code>docs/transactions.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Update expressions</strong>: <code>F("column") + n</code> and <code>F("column") - n</code> in queryset and primary-key updates compute the new value in the database in one statement; field checks of the written column run on the new rows before the write commits.</p>
+<blockquote>
+<p><code>python/hinoki/orm/expressions.py</code>, <code>python/hinoki/orm/queryset.py</code>, <code>docs/queries.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Exclusions</strong>: <code>exclude(...)</code> returns the rows a <code>filter(...)</code> with the same conditions does not, <code>NULL</code> ones included, and <code>__not_in</code> compiles to <code>NOT IN</code>.</p>
+<blockquote>
+<p><code>python/hinoki/orm/queryset.py</code>, <code>crates/orm/src/query.rs</code>, <code>docs/queries.md</code></p>
 </blockquote>
 </li>
 <li>

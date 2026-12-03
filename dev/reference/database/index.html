@@ -297,7 +297,7 @@
           <h1 id="database-api">Database API<a class="headerlink" href="#database-api" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 22:11:48 UTC">November 26, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:48:47 UTC">December 3, 2026</span></span>
             <span>7 min read</span>
           </p>
           
@@ -341,7 +341,7 @@ as a distinct backend even though it uses the MySQL wire driver and SQL dialect.
 <tr>
 <td>SQLite</td>
 <td>Supported</td>
-<td>Default for local development. SQLite permits one writer at a time. Table changes that SQLite cannot express directly use a table rebuild.</td>
+<td>Default for local development. SQLite permits one writer at a time; <code>for_update()</code> is satisfied by the transaction's write lock, and <code>nowait</code> and <code>skip_locked</code> are refused. Table changes that SQLite cannot express directly use a table rebuild.</td>
 </tr>
 <tr>
 <td>PostgreSQL</td>
@@ -351,12 +351,12 @@ as a distinct backend even though it uses the MySQL wire driver and SQL dialect.
 <tr>
 <td>MySQL</td>
 <td>Supported</td>
-<td>Uses InnoDB tables, binary UUIDs and MySQL-native JSON. MySQL DDL implicitly commits, so a failed migration can leave earlier DDL applied; inspect migration status and table state before retrying. <code>RETURNING</code> is not supported by the compiler; ORM create/update operations use follow-up reads. TLS is required by default.</td>
+<td>Uses InnoDB tables, binary UUIDs and MySQL-native JSON. MySQL DDL implicitly commits, so a failed migration can leave earlier DDL applied; inspect migration status and table state before retrying. <code>RETURNING</code> is not supported by the compiler; ORM create/update operations use follow-up reads. <code>for_update()</code> is refused on a joined query, and <code>F</code> expression overflow is reported in strict mode. TLS is required by default.</td>
 </tr>
 <tr>
 <td>MariaDB</td>
 <td>Supported</td>
-<td>Tested independently on MariaDB 11.4. Its <code>JSON</code> alias is text, so typed ORM <code>dict</code>/<code>list</code> fields are decoded from the model declaration. Low-level <code>Database.fetch()</code> returns JSON values as bytes because arbitrary text columns cannot be safely inferred as JSON. DDL can implicitly commit; TLS is required by default.</td>
+<td>Tested independently on MariaDB 11.4. Its <code>JSON</code> alias is text, so typed ORM <code>dict</code>/<code>list</code> fields are decoded from the model declaration. Low-level <code>Database.fetch()</code> returns JSON values as bytes because arbitrary text columns cannot be safely inferred as JSON. DDL can implicitly commit. <code>for_update()</code> and <code>F</code> expressions behave as on MySQL. TLS is required by default.</td>
 </tr>
 </tbody>
 </table>
@@ -1568,6 +1568,52 @@ max_size), so <code>Hinoki(settings=..., modules=[DatabaseModule])</code> works.
     </div>
 
 </div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.db.LockNotAvailable" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.db.LockNotAvailable</span>
+
+
+<a href="#hinoki.db.LockNotAvailable" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.db.DatabaseError (hinoki.core.DatabaseError)" href="#hinoki.db.DatabaseError">DatabaseError</a></code></p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
         
       </article>
 
@@ -1593,13 +1639,13 @@ max_size), so <code>Hinoki(settings=..., modules=[DatabaseModule])</code> works.
             <ul><li><a href="#hinoki.db.AtomicScope.open">open</a></li><li><a href="#hinoki.db.AtomicScope.leave_savepoint">leave_savepoint</a></li><li><a href="#hinoki.db.AtomicScope.undo_savepoint">undo_savepoint</a></li><li><a href="#hinoki.db.AtomicScope.rollback">rollback</a></li></ul>
           </li><li><a href="#hinoki.db.DatabaseModule">DatabaseModule</a>
             <ul><li><a href="#hinoki.db.DatabaseModule.name">name</a></li><li><a href="#hinoki.db.DatabaseModule.url">url</a></li><li><a href="#hinoki.db.DatabaseModule.max_size">max_size</a></li><li><a href="#hinoki.db.DatabaseModule.wait">wait</a></li><li><a href="#hinoki.db.DatabaseModule.from_settings">from_settings</a></li><li><a href="#hinoki.db.DatabaseModule.lifespan">lifespan</a></li></ul>
-          </li><li><a href="#hinoki.db.DatabaseError">DatabaseError</a></li><li><a href="#hinoki.db.UniqueViolation">UniqueViolation</a></li><li><a href="#hinoki.db.ForeignKeyViolation">ForeignKeyViolation</a></li><li><a href="#hinoki.db.NotNullViolation">NotNullViolation</a></li><li><a href="#hinoki.db.CheckViolation">CheckViolation</a></li></ul>
+          </li><li><a href="#hinoki.db.DatabaseError">DatabaseError</a></li><li><a href="#hinoki.db.UniqueViolation">UniqueViolation</a></li><li><a href="#hinoki.db.ForeignKeyViolation">ForeignKeyViolation</a></li><li><a href="#hinoki.db.NotNullViolation">NotNullViolation</a></li><li><a href="#hinoki.db.CheckViolation">CheckViolation</a></li><li><a href="#hinoki.db.LockNotAvailable">LockNotAvailable</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 22:11:48 UTC">November 26, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:48:47 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/database.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

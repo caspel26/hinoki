@@ -517,8 +517,8 @@
           <h1 id="run-writes-in-transactions">Run writes in transactions<a class="headerlink" href="#run-writes-in-transactions" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 18:14:32 UTC">December 2, 2026</span></span>
-            <span>8 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:48:47 UTC">December 3, 2026</span></span>
+            <span>9 min read</span>
           </p>
           
         </header>
@@ -628,6 +628,17 @@ you record the decision. List the action in <code>except_</code> in <code>notes/
 <h3 id="decorated-functions-and-routes">Decorated functions and routes<a class="headerlink" href="#decorated-functions-and-routes" title="Permanent link">&para;</a></h3>
 <p>A function decorated with <code>@db.atomic</code> can also be a route handler (put the HTTP decorator outermost). Binding, OpenAPI and the native server see the original signature, and the handler runs inside its own atomic scope. That scope covers the handler call only: it commits when the handler returns, before the response is encoded. <code>atomic=True</code> on the action is the declaration that also covers response encoding, and it is what <code>HNK-TXN-001</code> (<code>rules.Transactions.require_atomic</code>) reads: the rule does not inspect decorators, so an action that is only decorated with <code>@db.atomic</code> is still reported. Prefer <code>atomic=True</code> on actions and keep <code>db.atomic</code> for application code that the action calls.</p>
 <p>On the native server lane, a handler is still Python code: Rust calls the Python function, so a <code>@db.atomic</code> function behaves exactly as on the Python pipeline, including the rollback when it raises.</p>
+<h2 id="row-locks">Row locks<a class="headerlink" href="#row-locks" title="Permanent link">&para;</a></h2>
+<p>Inside a transaction, <code>QuerySet.for_update()</code> locks the rows a read returns until
+it ends, and <code>F</code> expressions update a column without reading it first:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
+<span class="k">async</span> <span class="k">with</span> <span class="n">db</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
+    <span class="n">coupon</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Coupon</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">coupon_id</span><span class="p">)</span><span class="o">.</span><span class="n">for_update</span><span class="p">()</span><span class="o">.</span><span class="n">aget</span><span class="p">()</span>
+</code></pre></div>
+<p>PostgreSQL aborts the transaction when <code>for_update(nowait=True)</code> cannot take a
+lock, as after any failed statement: take it in a nested <code>db.atomic()</code> to carry
+on. See <a href="../queries/#lock-rows">lock rows</a> and
+<a href="../queries/#update-with-f-expressions"><code>F</code> expressions</a>.</p>
 <h2 id="keep-writes-and-still-answer-an-error">Keep writes and still answer an error<a class="headerlink" href="#keep-writes-and-still-answer-an-error" title="Permanent link">&para;</a></h2>
 <p>A raised <code>APIError</code> rolls the transaction back. When some writes must survive the error, such as deleting an expired session and then answering <code>401</code>, raise the error with <code>commit=True</code>. The transaction commits, the <code>after_commit</code> callbacks run, and the error is answered as usual (and sent to <code>error_formatter</code>):</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/auth/api.py</span>
@@ -707,13 +718,13 @@ you record the decision. List the action in <code>except_</code> in <code>notes/
           
             <ul><li><a href="#what-rolls-back">What rolls back</a></li><li><a href="#atomic-blocks-and-functions-in-application-code">Atomic blocks and functions in application code</a>
             <ul><li><a href="#nesting-and-savepoints">Nesting and savepoints</a></li><li><a href="#decorated-functions-and-routes">Decorated functions and routes</a></li></ul>
-          </li><li><a href="#keep-writes-and-still-answer-an-error">Keep writes and still answer an error</a></li><li><a href="#after-commit-callbacks">After-commit callbacks</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#row-locks">Row locks</a></li><li><a href="#keep-writes-and-still-answer-an-error">Keep writes and still answer an error</a></li><li><a href="#after-commit-callbacks">After-commit callbacks</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 18:14:32 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:48:47 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/transactions.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

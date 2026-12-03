@@ -36,10 +36,10 @@ as a distinct backend even though it uses the MySQL wire driver and SQL dialect.
 
 | Backend | Status | Notes |
 | --- | --- | --- |
-| SQLite | Supported | Default for local development. SQLite permits one writer at a time. Table changes that SQLite cannot express directly use a table rebuild. |
+| SQLite | Supported | Default for local development. SQLite permits one writer at a time; `for_update()` is satisfied by the transaction's write lock, and `nowait` and `skip_locked` are refused. Table changes that SQLite cannot express directly use a table rebuild. |
 | PostgreSQL | Supported | Uses PostgreSQL-native UUID, timestamp, JSON and byte types. |
-| MySQL | Supported | Uses InnoDB tables, binary UUIDs and MySQL-native JSON. MySQL DDL implicitly commits, so a failed migration can leave earlier DDL applied; inspect migration status and table state before retrying. `RETURNING` is not supported by the compiler; ORM create/update operations use follow-up reads. TLS is required by default. |
-| MariaDB | Supported | Tested independently on MariaDB 11.4. Its `JSON` alias is text, so typed ORM `dict`/`list` fields are decoded from the model declaration. Low-level `Database.fetch()` returns JSON values as bytes because arbitrary text columns cannot be safely inferred as JSON. DDL can implicitly commit; TLS is required by default. |
+| MySQL | Supported | Uses InnoDB tables, binary UUIDs and MySQL-native JSON. MySQL DDL implicitly commits, so a failed migration can leave earlier DDL applied; inspect migration status and table state before retrying. `RETURNING` is not supported by the compiler; ORM create/update operations use follow-up reads. `for_update()` is refused on a joined query, and `F` expression overflow is reported in strict mode. TLS is required by default. |
+| MariaDB | Supported | Tested independently on MariaDB 11.4. Its `JSON` alias is text, so typed ORM `dict`/`list` fields are decoded from the model declaration. Low-level `Database.fetch()` returns JSON values as bytes because arbitrary text columns cannot be safely inferred as JSON. DDL can implicitly commit. `for_update()` and `F` expressions behave as on MySQL. TLS is required by default. |
 
 SQL Server and Oracle are not currently supported. Do not assume that MySQL
 compatibility implies MariaDB compatibility. Hinoki does not silently roll
@@ -73,3 +73,5 @@ operations may need backend-specific SQL.
 - `hinoki.db.NotNullViolation`: Common base class for all non-exit exceptions. [reference](https://hinoki.caspel.dev/dev/reference/database/#hinoki.db.NotNullViolation)
 
 - `hinoki.db.CheckViolation`: Common base class for all non-exit exceptions. [reference](https://hinoki.caspel.dev/dev/reference/database/#hinoki.db.CheckViolation)
+
+- `hinoki.db.LockNotAvailable`: Common base class for all non-exit exceptions. [reference](https://hinoki.caspel.dev/dev/reference/database/#hinoki.db.LockNotAvailable)

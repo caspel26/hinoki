@@ -249,7 +249,7 @@
           <h1 id="migrate-from-django-and-django-ninja">Migrate from Django and django-ninja<a class="headerlink" href="#migrate-from-django-and-django-ninja" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 16:47:36 UTC">December 2, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:48:47 UTC">December 3, 2026</span></span>
             <span>13 min read</span>
           </p>
           
@@ -690,7 +690,7 @@
 <li><strong>Sessions.</strong> Only <code>MemorySessionStore</code> and <code>DatabaseSessionStore</code> (a <code>hinoki_sessions</code> table) exist; there is no signed-cookie, cache or file backend. Reading existing Django session data is not documented, so plan for users to sign in again (not verified).</li>
 <li><strong>Implicit signals.</strong> <code>post_save</code> on any sender and third-party receivers have no counterpart: events and hooks are declared per model and handler.</li>
 <li><strong>Header and cookie parameter binding</strong>, and their OpenAPI entries.</li>
-<li><strong>Django ORM features without a documented counterpart.</strong> The filter lookups are exactly <code>exact</code>, <code>ne</code>, <code>gt</code>, <code>gte</code>, <code>lt</code>, <code>lte</code>, <code>in</code>, <code>isnull</code> and <code>contains</code> (<a href="../queries/#filter-operators">filter operators</a>). A search of <code>docs/</code> and <code>python/hinoki/orm</code> finds no <code>Q</code> objects or OR conditions, <code>F</code> expressions, <code>annotate</code>, <code>aggregate</code> (only <code>acount</code>), <code>values</code> and <code>values_list</code> (use <code>aproject(Schema)</code>), <code>distinct</code>, <code>exclude</code> (use <code>ne</code> or <code>isnull</code>), <code>get_or_create</code>, <code>update_or_create</code>, <code>select_for_update</code>, <code>union</code>, the lookups <code>iexact</code>, <code>startswith</code>, <code>endswith</code>, <code>range</code>, <code>regex</code>, <code>year</code> and <code>date</code>, generic foreign keys or content types, or multi-table model inheritance (abstract models and mixins exist: <a href="../models/#share-fields-abstract-models-and-mixins">share fields</a>). Raw SQL is available (<a href="../reference/database/">database reference</a>).</li>
+<li><strong>Django ORM features without a documented counterpart.</strong> The filter lookups are exactly <code>exact</code>, <code>ne</code>, <code>gt</code>, <code>gte</code>, <code>lt</code>, <code>lte</code>, <code>in</code>, <code>not_in</code>, <code>isnull</code> and <code>contains</code> (<a href="../queries/#filter-operators">filter operators</a>). <a href="../queries/#exclude-rows"><code>exclude</code></a> exists (many-to-many keys are refused), <code>select_for_update</code> is <a href="../queries/#lock-rows"><code>for_update</code></a>, and <a href="../queries/#update-with-f-expressions"><code>F</code> expressions</a> only add or subtract an amount in an update. A search of <code>docs/</code> and <code>python/hinoki/orm</code> finds no <code>Q</code> objects or OR conditions, <code>annotate</code>, <code>aggregate</code> (only <code>acount</code>), <code>values</code> and <code>values_list</code> (use <code>aproject(Schema)</code>), <code>distinct</code>, <code>get_or_create</code>, <code>update_or_create</code>, <code>union</code>, the lookups <code>iexact</code>, <code>startswith</code>, <code>endswith</code>, <code>range</code>, <code>regex</code>, <code>year</code> and <code>date</code>, generic foreign keys or content types, or multi-table model inheritance (abstract models and mixins exist: <a href="../models/#share-fields-abstract-models-and-mixins">share fields</a>). Raw SQL is available (<a href="../reference/database/">database reference</a>).</li>
 <li><strong>Django's HTML 403, 404, 405 and 500 pages.</strong> Hinoki answers its own JSON body; list each as an accepted divergence in the parity catalogue, or write the page in your own <code>error_formatter</code>.</li>
 <li><strong>Management commands that depend on Django internals.</strong> <code>hinoki manage</code> runs the <code>Command</code> classes your application declares; <code>manage.py</code> built-ins such as <code>dumpdata</code> and <code>collectstatic</code> have no direct counterpart.</li>
 </ul>
@@ -782,7 +782,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 16:47:36 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:48:47 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/migrating-from-django-ninja.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

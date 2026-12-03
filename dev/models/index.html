@@ -517,7 +517,7 @@
           <h1 id="define-models">Define models<a class="headerlink" href="#define-models" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:07:03 UTC">December 3, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:48:47 UTC">December 3, 2026</span></span>
             <span>15 min read</span>
           </p>
           
@@ -744,8 +744,8 @@ string, a number, a boolean or <code>null</code>.</p>
   <code>null</code>. A <code>JsonValue | None</code> column stores <code>None</code> as SQL <code>NULL</code>; a JSON <code>null</code>
   that another program stored there also reads as <code>None</code>, but <code>isnull</code> and
   <code>=None</code> do not match it.</li>
-<li><strong>Filters.</strong> Equality, <code>__ne</code>, <code>__in</code> and <code>__isnull</code> compare whole values.
-  <code>contains</code> and ranges raise <code>FieldError</code>, and so does <code>order_by</code>;
+<li><strong>Filters.</strong> Equality, <code>__ne</code>, <code>__in</code>, <code>__not_in</code> and <code>__isnull</code> compare whole
+  values. <code>contains</code> and ranges raise <code>FieldError</code>, and so does <code>order_by</code>;
   <code>@db.ordered_by</code> on the column raises <code>RegistrationError</code>. PostgreSQL compares
   <code>jsonb</code> columns, which migrations create, so key order and spacing do not
   matter and <code>1</code> equals <code>1.0</code>. SQLite
@@ -755,7 +755,7 @@ string, a number, a boolean or <code>null</code>.</p>
   <code>__isnull</code>. A <code>FilterSet</code> cannot declare a JSON column.</li>
 <li><strong>PostgreSQL <code>json</code> columns.</strong> The <code>json</code> type of an adopted table has no
   equality or ordering operator. Rows read and write, but comparing with a value
-  (<code>=</code>, <code>__ne</code>, <code>__in</code>) raises <code>DatabaseError</code> on <code>JsonValue</code>, <code>dict</code> and <code>list</code>
+  (<code>=</code>, <code>__ne</code>, <code>__in</code>, <code>__not_in</code>) raises <code>DatabaseError</code> on <code>JsonValue</code>, <code>dict</code> and <code>list</code>
   columns, and so does ordering by a <code>dict</code> or <code>list</code> column. <code>__isnull</code> works,
   and so do <code>=None</code> and <code>__ne=None</code> where they test for SQL <code>NULL</code>; on a
   required <code>JsonValue</code> column they compare with JSON <code>null</code> and raise too.
@@ -1110,7 +1110,7 @@ partial unique index for live rows needs a custom SQL migration.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:07:03 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:48:47 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/models.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

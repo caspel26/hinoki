@@ -29,6 +29,8 @@ Model write validation raises `ModelValidationError` from `hinoki.errors`, with 
 
 - `hinoki.orm.QuerySet(...)`: Lazy, immutable query description; nothing runs until an ``a...`` call. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.QuerySet)
 
+- `hinoki.orm.F(name: 'str') -> None`: A column of the row being updated, for ``F("n") + 1`` in an update. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.F)
+
 - `hinoki.pagination.PageParams(page: 'int', page_size: 'int') -> None`: Validated request for one page (1-based). [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.pagination.PageParams)
 
 - `hinoki.pagination.Page(items: 'list[T]', page: 'int', page_size: 'int', total: 'int', envelope: 'Callable[[Page[Any]], object] | None' = None) -> None`: One page of results plus the totals needed to navigate. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.pagination.Page)

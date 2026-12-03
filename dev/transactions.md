@@ -138,6 +138,22 @@ A function decorated with `@db.atomic` can also be a route handler (put the HTTP
 
 On the native server lane, a handler is still Python code: Rust calls the Python function, so a `@db.atomic` function behaves exactly as on the Python pipeline, including the rollback when it raises.
 
+## Row locks
+
+Inside a transaction, `QuerySet.for_update()` locks the rows a read returns until
+it ends, and `F` expressions update a column without reading it first:
+
+```python
+# inside an async operation
+async with db.atomic():
+    coupon = await Coupon.filter(id=coupon_id).for_update().aget()
+```
+
+PostgreSQL aborts the transaction when `for_update(nowait=True)` cannot take a
+lock, as after any failed statement: take it in a nested `db.atomic()` to carry
+on. See [lock rows](https://hinoki.caspel.dev/dev/queries.md#lock-rows) and
+[`F` expressions](https://hinoki.caspel.dev/dev/queries.md#update-with-f-expressions).
+
 ## Keep writes and still answer an error
 
 A raised `APIError` rolls the transaction back. When some writes must survive the error, such as deleting an expired session and then answering `401`, raise the error with `commit=True`. The transaction commits, the `after_commit` callbacks run, and the error is answered as usual (and sent to `error_formatter`):

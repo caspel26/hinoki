@@ -157,8 +157,8 @@ asyncio.run(main())
   `null`. A `JsonValue | None` column stores `None` as SQL `NULL`; a JSON `null`
   that another program stored there also reads as `None`, but `isnull` and
   `=None` do not match it.
-* **Filters.** Equality, `__ne`, `__in` and `__isnull` compare whole values.
-  `contains` and ranges raise `FieldError`, and so does `order_by`;
+* **Filters.** Equality, `__ne`, `__in`, `__not_in` and `__isnull` compare whole
+  values. `contains` and ranges raise `FieldError`, and so does `order_by`;
   `@db.ordered_by` on the column raises `RegistrationError`. PostgreSQL compares
   `jsonb` columns, which migrations create, so key order and spacing do not
   matter and `1` equals `1.0`. SQLite
@@ -168,7 +168,7 @@ asyncio.run(main())
   `__isnull`. A `FilterSet` cannot declare a JSON column.
 * **PostgreSQL `json` columns.** The `json` type of an adopted table has no
   equality or ordering operator. Rows read and write, but comparing with a value
-  (`=`, `__ne`, `__in`) raises `DatabaseError` on `JsonValue`, `dict` and `list`
+  (`=`, `__ne`, `__in`, `__not_in`) raises `DatabaseError` on `JsonValue`, `dict` and `list`
   columns, and so does ordering by a `dict` or `list` column. `__isnull` works,
   and so do `=None` and `__ne=None` where they test for SQL `NULL`; on a
   required `JsonValue` column they compare with JSON `null` and raise too.
