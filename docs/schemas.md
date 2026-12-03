@@ -122,8 +122,39 @@ out.dump(by_alias=False)
   its own shape. A `@computed_field` is narrowed by its return annotation. `dump_for_storage` (the cache) narrows the same way. The OpenAPI document already describes the declared type. [Which positions are narrowed](model-schemas.md#subclass-instances).
 * Filtering a dump is not authorization and does not change the OpenAPI
   document: declare a `Schema` with only the fields the caller may see.
-* `dump` and `replace` are reserved method names; a field with either name
-  raises `RegistrationError`.
+
+## Fields named like a method
+
+A field may take the name of a `Schema` class method, such as `fields`,
+`specs`, `validate` or `from_model`. The value is read on the instance and the
+method stays on the class:
+
+```python
+from hinoki import Field, Schema
+
+
+class Report(Schema):
+    fields: list[str] = Field(default_factory=list)  # type: ignore[assignment]
+
+
+report = Report.validate({"fields": ["total"]})
+report.fields  # ["total"]
+list(Report.fields())  # type: ignore[operator]  # ["fields"]
+```
+
+A strict type checker reports such a field as an incompatible override of the
+base method, and then reads `Report.fields` as the field, hence the comments
+above. An alias keeps the same wire name without them:
+
+```python
+class Report(Schema):
+    columns: list[str] = Field(default_factory=list, alias="fields")
+```
+
+`dump`, `replace` and `to_dict` are called on instances, so a field cannot take
+these names (nor those of the private `_build_schema` and `_validate_...`
+methods). The class definition raises `RegistrationError` and shows the alias to
+write.
 
 ## Wire aliases
 
