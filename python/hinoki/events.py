@@ -304,6 +304,17 @@ _captured: ContextVar[list[object] | None] = ContextVar(
 _muted: ContextVar[bool] = ContextVar("hinoki_event_muted", default=False)
 
 
+def event_runner() -> Any:
+    """Where a plain ``def`` handler runs: never on the sync handler threads,
+    which may all be waiting for it or for a connection a request holds."""
+    if context.event_loop.get() is asyncio.get_running_loop():
+        # Emitted for a sync thread: one level below the threads that wait.
+        return context.nested_runner.get()
+    runner = context.sync_runner.get()
+    executor = getattr(runner, "__self__", None)
+    return getattr(executor, "run_nested", runner)
+
+
 class EventBus:
     """The handlers an application listed, in a fixed order, and ``emit``.
 
@@ -529,7 +540,7 @@ class EventBus:
 
     @staticmethod
     async def call_sync(item: Registration, event: object) -> None:
-        runner = context.sync_runner.get()
+        runner = event_runner()
         if runner is None:
             raise EventError(
                 f"{item.name} is a plain 'def' handler and no worker executor "
