@@ -108,7 +108,7 @@ def mark_paid_sync(invoice: Invoice) -> None:
         invoice.save()
 ```
 
-The sync forms only work on a worker thread served by Hinoki, as the sync model methods do; on the event loop they raise `RuntimeError` (use `async with` there). A nested sync scope is a savepoint, like the async one. Raw `Database.execute` and `fetch` remain async-only (see [sync and async](https://hinoki.caspel.dev/dev/sync-async.md)).
+The sync forms work on a worker thread served by Hinoki or inside [`app.blocking()`](https://hinoki.caspel.dev/dev/sync-async.md#scripts-and-other-synchronous-code), as the sync model methods do; on the event loop they raise `RuntimeError` (use `async with` there). A nested sync scope is a savepoint, like the async one. Raw `Database.execute` and `fetch` remain async-only (see [sync and async](https://hinoki.caspel.dev/dev/sync-async.md)).
 
 `db.atomic()` is `current_database().atomic()` resolved when the block is entered or the function is called. When you hold a `Database` yourself (a script, a module lifespan, `ctx.get(Database)`), call `database.atomic()` directly; it behaves the same. `Database.migration()` is the separate, exclusive scope used for migrations.
 

@@ -50,10 +50,13 @@ this write's changes while they run.
 
 With any hook defined, the write runs in a transaction (a savepoint inside an
 open one): an exception in a hook rolls the write back and reaches the caller.
-A hook that opens its own `db.atomic()` fails with `DatabaseError` (`nested
-atomic scopes (savepoints) must be opened by the task that owns the
-transaction`) when a sync write runs inside a sync handler's
-`with db.atomic():`; from async code it nests as a savepoint.
+A hook may open its own `db.atomic()`, which is a savepoint of the write's
+transaction. A hooked write made by a hook is a savepoint too, so a hook that
+catches its error keeps none of its rows. The exception is a write inside a sync
+handler's transaction (`with db.atomic():`, or an `atomic=True` route): it joins
+that transaction, as the handler's other writes do, so catching an application
+error there keeps the rows it had written (a database error still fails the whole
+transaction at commit).
 `after_*` hooks run before the commit. Work that must happen only after it goes
 through `self.after_commit(callback)`, a sync or async callable without
 arguments. Callbacks run in order after the outermost commit; a rollback drops
@@ -69,17 +72,55 @@ them; an exception in one is logged and does not undo the commit. See
   writes (and from `adelete`), with handlers registered per application
   instead of overridden on the class. `after_commit` on a model and
   `db.after_commit` keep working unchanged.
-* Sync hooks run inline on the event loop: keep them short and use
-  `async def` for I/O.
+* A `def` hook runs on a hook thread, not on the event loop, so it may use the
+  blocking model, transaction, cache and client calls; they join the write's
+  transaction. It sees no running loop (`asyncio.get_running_loop()` raises),
+  and a context variable it sets is not visible after it returns. Each hook costs
+  a hand-off to a thread; an `async def` hook has none. See
+  [where hooks run](https://hinoki.caspel.dev/dev/model-hooks.md#where-hooks-run).
 * `is_new`, `is_dirty`, `changes`, `was_changed`, `after_commit` and the four
   hook names are reserved field names.
-* From a helper task of a transaction (the sync model methods of a sync
-  handler), a hooked write joins that transaction; an error still rolls the
-  whole transaction back.
+* From a helper task of a transaction (the sync model methods of a sync handler
+  inside `with db.atomic():` or an `atomic=True` route), a hooked write joins
+  that transaction; let its error reach the end of the scope so that the whole
+  transaction rolls back.
+* A `def` callback of `self.after_commit` runs on the event loop even when a
+  `def` hook registered it: it cannot make blocking calls. Register an
+  `async def` callback for I/O.
 * A hook assigned to the class after creation is used from the next write.
 * Generated CRUD and the admin's create and edit forms save through the same
   methods, so hooks run there too; deletes run none
   ([CRUD](https://hinoki.caspel.dev/dev/crud.md#model-hooks-and-kiso)).
+
+## Where hooks run
+
+```python
+class Invoice(Model):
+    ...
+
+    def before_save(self) -> None:  # a hook thread: blocking calls work
+        if Customer.get(id=self.customer_id).blocked:
+            raise Conflict("customer_blocked")
+
+    async def after_create(self) -> None:  # the event loop: await
+        await current_cache().adelete("invoice-count")
+```
+
+Hook threads belong to the `Database` of the write: as many threads as its pool
+has connections (`max_size`, default 10), started at the first `def` hook and
+stopped by `Database.close()`. A write running a hook holds a connection, so a
+write that locked a row is never kept waiting for a thread by the writes waiting
+for that row. Writes sharing one transaction (`asyncio.gather` inside a scope)
+share one connection and are not covered by that guarantee, and neither are the
+threads of abandoned writes: after a timeout a hook still running Python code
+keeps its thread until it returns. They are separate from the
+`execution.sync_workers` pool. A write waits for a free thread; when 1024 writes
+are already waiting the next one is refused as overloaded, which a request
+answers `503` with `Retry-After`. A hook that writes a model with its own `def`
+hook uses a second set of threads, and so on; nesting deeper than eight raises
+`ModelError`. A request timeout or cancellation rolls the write back and refuses
+further blocking calls from the hook; Python code already running in the thread
+is not stopped.
 
 ## See also
 

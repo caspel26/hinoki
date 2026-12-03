@@ -517,7 +517,7 @@
           <h1 id="run-writes-in-transactions">Run writes in transactions<a class="headerlink" href="#run-writes-in-transactions" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 19:21:15 UTC">December 1, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 18:14:32 UTC">December 2, 2026</span></span>
             <span>8 min read</span>
           </p>
           
@@ -608,7 +608,7 @@ you record the decision. List the action in <code>except_</code> in <code>notes/
         <span class="n">invoice</span><span class="o">.</span><span class="n">paid</span> <span class="o">=</span> <span class="kc">True</span>
         <span class="n">invoice</span><span class="o">.</span><span class="n">save</span><span class="p">()</span>
 </code></pre></div>
-<p>The sync forms only work on a worker thread served by Hinoki, as the sync model methods do; on the event loop they raise <code>RuntimeError</code> (use <code>async with</code> there). A nested sync scope is a savepoint, like the async one. Raw <code>Database.execute</code> and <code>fetch</code> remain async-only (see <a href="../sync-async/">sync and async</a>).</p>
+<p>The sync forms work on a worker thread served by Hinoki or inside <a href="../sync-async/#scripts-and-other-synchronous-code"><code>app.blocking()</code></a>, as the sync model methods do; on the event loop they raise <code>RuntimeError</code> (use <code>async with</code> there). A nested sync scope is a savepoint, like the async one. Raw <code>Database.execute</code> and <code>fetch</code> remain async-only (see <a href="../sync-async/">sync and async</a>).</p>
 <p><code>db.atomic()</code> is <code>current_database().atomic()</code> resolved when the block is entered or the function is called. When you hold a <code>Database</code> yourself (a script, a module lifespan, <code>ctx.get(Database)</code>), call <code>database.atomic()</code> directly; it behaves the same. <code>Database.migration()</code> is the separate, exclusive scope used for migrations.</p>
 <h3 id="nesting-and-savepoints">Nesting and savepoints<a class="headerlink" href="#nesting-and-savepoints" title="Permanent link">&para;</a></h3>
 <p>A scope opened while another scope of the same task is already open becomes a savepoint, whether it comes from <code>atomic=True</code>, <code>async with</code>, or a decorated function. An exception inside the inner scope rolls back only that savepoint; the outer transaction continues and commits when it ends. A decorated function called from an <code>atomic=True</code> action therefore joins the request's transaction as a savepoint rather than committing on its own.</p>
@@ -713,7 +713,7 @@ you record the decision. List the action in <code>except_</code> in <code>notes/
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 19:21:15 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 18:14:32 UTC">December 2, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/transactions.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

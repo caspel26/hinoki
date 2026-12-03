@@ -517,8 +517,8 @@
           <h1 id="lifecycle-hooks">Lifecycle hooks<a class="headerlink" href="#lifecycle-hooks" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 22, 2026 05:19:12 UTC">November 22, 2026</span></span>
-            <span>3 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 18:17:22 UTC">December 2, 2026</span></span>
+            <span>4 min read</span>
           </p>
           
         </header>
@@ -597,10 +597,13 @@ this write's changes while they run.</p>
 <h2 id="transactions-and-after_commit">Transactions and <code>after_commit</code><a class="headerlink" href="#transactions-and-after_commit" title="Permanent link">&para;</a></h2>
 <p>With any hook defined, the write runs in a transaction (a savepoint inside an
 open one): an exception in a hook rolls the write back and reaches the caller.
-A hook that opens its own <code>db.atomic()</code> fails with <code>DatabaseError</code> (<code>nested
-atomic scopes (savepoints) must be opened by the task that owns the
-transaction</code>) when a sync write runs inside a sync handler's
-<code>with db.atomic():</code>; from async code it nests as a savepoint.
+A hook may open its own <code>db.atomic()</code>, which is a savepoint of the write's
+transaction. A hooked write made by a hook is a savepoint too, so a hook that
+catches its error keeps none of its rows. The exception is a write inside a sync
+handler's transaction (<code>with db.atomic():</code>, or an <code>atomic=True</code> route): it joins
+that transaction, as the handler's other writes do, so catching an application
+error there keeps the rows it had written (a database error still fails the whole
+transaction at commit).
 <code>after_*</code> hooks run before the commit. Work that must happen only after it goes
 through <code>self.after_commit(callback)</code>, a sync or async callable without
 arguments. Callbacks run in order after the outermost commit; a rollback drops
@@ -615,18 +618,52 @@ them; an exception in one is logged and does not undo the commit. See
   writes (and from <code>adelete</code>), with handlers registered per application
   instead of overridden on the class. <code>after_commit</code> on a model and
   <code>db.after_commit</code> keep working unchanged.</li>
-<li>Sync hooks run inline on the event loop: keep them short and use
-  <code>async def</code> for I/O.</li>
+<li>A <code>def</code> hook runs on a hook thread, not on the event loop, so it may use the
+  blocking model, transaction, cache and client calls; they join the write's
+  transaction. It sees no running loop (<code>asyncio.get_running_loop()</code> raises),
+  and a context variable it sets is not visible after it returns. Each hook costs
+  a hand-off to a thread; an <code>async def</code> hook has none. See
+  <a href="#where-hooks-run">where hooks run</a>.</li>
 <li><code>is_new</code>, <code>is_dirty</code>, <code>changes</code>, <code>was_changed</code>, <code>after_commit</code> and the four
   hook names are reserved field names.</li>
-<li>From a helper task of a transaction (the sync model methods of a sync
-  handler), a hooked write joins that transaction; an error still rolls the
-  whole transaction back.</li>
+<li>From a helper task of a transaction (the sync model methods of a sync handler
+  inside <code>with db.atomic():</code> or an <code>atomic=True</code> route), a hooked write joins
+  that transaction; let its error reach the end of the scope so that the whole
+  transaction rolls back.</li>
+<li>A <code>def</code> callback of <code>self.after_commit</code> runs on the event loop even when a
+  <code>def</code> hook registered it: it cannot make blocking calls. Register an
+  <code>async def</code> callback for I/O.</li>
 <li>A hook assigned to the class after creation is used from the next write.</li>
 <li>Generated CRUD and the admin's create and edit forms save through the same
   methods, so hooks run there too; deletes run none
   (<a href="../crud/#model-hooks-and-kiso">CRUD</a>).</li>
 </ul>
+<h2 id="where-hooks-run">Where hooks run<a class="headerlink" href="#where-hooks-run" title="Permanent link">&para;</a></h2>
+<div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Invoice</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
+    <span class="o">...</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">before_save</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># a hook thread: blocking calls work</span>
+        <span class="k">if</span> <span class="n">Customer</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">customer_id</span><span class="p">)</span><span class="o">.</span><span class="n">blocked</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">Conflict</span><span class="p">(</span><span class="s2">"customer_blocked"</span><span class="p">)</span>
+
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">after_create</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># the event loop: await</span>
+        <span class="k">await</span> <span class="n">current_cache</span><span class="p">()</span><span class="o">.</span><span class="n">adelete</span><span class="p">(</span><span class="s2">"invoice-count"</span><span class="p">)</span>
+</code></pre></div>
+<p>Hook threads belong to the <code>Database</code> of the write: as many threads as its pool
+has connections (<code>max_size</code>, default 10), started at the first <code>def</code> hook and
+stopped by <code>Database.close()</code>. A write running a hook holds a connection, so a
+write that locked a row is never kept waiting for a thread by the writes waiting
+for that row. Writes sharing one transaction (<code>asyncio.gather</code> inside a scope)
+share one connection and are not covered by that guarantee, and neither are the
+threads of abandoned writes: after a timeout a hook still running Python code
+keeps its thread until it returns. They are separate from the
+<code>execution.sync_workers</code> pool. A write waits for a free thread; when 1024 writes
+are already waiting the next one is refused as overloaded, which a request
+answers <code>503</code> with <code>Retry-After</code>. A hook that writes a model with its own <code>def</code>
+hook uses a second set of threads, and so on; nesting deeper than eight raises
+<code>ModelError</code>. A request timeout or cancellation rolls the write back and refuses
+further blocking calls from the hook; Python code already running in the thread
+is not stopped.</p>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../queries/">Query and write rows</a></li>
@@ -654,13 +691,13 @@ them; an exception in one is logged and does not undo the commit. See
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#order">Order</a></li><li><a href="#instance-state">Instance state</a></li><li><a href="#transactions-and-after_commit">Transactions and after_commit</a></li><li><a href="#limits">Limits</a></li><li><a href="#see-also">See also</a></li></ul>
+            <ul><li><a href="#order">Order</a></li><li><a href="#instance-state">Instance state</a></li><li><a href="#transactions-and-after_commit">Transactions and after_commit</a></li><li><a href="#limits">Limits</a></li><li><a href="#where-hooks-run">Where hooks run</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 22, 2026 05:19:12 UTC">November 22, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 18:17:22 UTC">December 2, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/model-hooks.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

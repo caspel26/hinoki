@@ -517,7 +517,7 @@
           <h1 id="own-resources-with-modules">Own resources with modules<a class="headerlink" href="#own-resources-with-modules" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 19:13:03 UTC">December 1, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 18:14:32 UTC">December 2, 2026</span></span>
             <span>8 min read</span>
           </p>
           
@@ -751,7 +751,8 @@ application instead of writing a module (<code>ProjectSettings</code> here decla
 <p>Hooks run where the application serves requests: under <code>hinoki dev</code>/<code>serve</code> and any ASGI server, on the first request of each WSGI worker, and in the <a href="../testing/">test clients</a>. <code>hinoki manage</code> commands, <code>check</code>, <code>routes</code> and <code>migrations</code> do not run them.</p>
 <h2 id="scripts-outside-the-server">Scripts outside the server<a class="headerlink" href="#scripts-outside-the-server" title="Permanent link">&para;</a></h2>
 <p>For app maintenance tasks, declare a <a href="../cli/#manage">management command</a> and list its required module classes in <code>Command.requires</code>. Hinoki starts only those modules and their dependencies for one command run, so a database module is opened and closed without starting the HTTP server or unrelated modules.</p>
-<p>Standalone scripts outside Hinoki's server or management-command runner have no module lifespan. Open their own <code>Database</code> and close it explicitly; do not import a module-global pool. The blog seed script demonstrates this pattern.</p>
+<p>Inside a command, models, the cache and mail find the resources of the started modules, as in a request.</p>
+<p>A standalone script opens every module of the application with <a href="../sync-async/#scripts-and-other-synchronous-code"><code>with app.blocking():</code></a> and uses the blocking calls. An async script can instead open its own <code>Database</code> and close it explicitly, as the blog seed script does; do not import a module-global pool.</p>
 <h2 id="errors-and-edge-cases">Errors and edge cases<a class="headerlink" href="#errors-and-edge-cases" title="Permanent link">&para;</a></h2>
 <ul>
 <li><code>ctx.get</code> for a type nobody provided raises <code>LookupError: &lt;Type&gt; was not provided</code>; declare the providing module in <code>requires</code>.</li>
@@ -792,7 +793,7 @@ application instead of writing a module (<code>ProjectSettings</code> here decla
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 19:13:03 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 18:14:32 UTC">December 2, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/modules.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

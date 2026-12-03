@@ -54,7 +54,7 @@ Raw SQL must use the placeholders for the configured backend. Prefer ORM query
 methods when the same code should work across backends; raw SQL and migration
 operations may need backend-specific SQL.
 
-- `hinoki.db.Database(engine: 'core.Database') -> 'None'`: A connection pool for one configured database backend. [reference](https://hinoki.caspel.dev/dev/reference/database/#hinoki.db.Database)
+- `hinoki.db.Database(engine: 'core.Database', max_size: 'int' = 10) -> 'None'`: A connection pool for one configured database backend. [reference](https://hinoki.caspel.dev/dev/reference/database/#hinoki.db.Database)
 
 - `hinoki.db.atomic(func: 'Callable[..., Any] | None' = None, /) -> 'Any'`: ``async with db.atomic():``, ``with db.atomic():``, ``@db.atomic`` or ``@db.atomic()``: run a block or a function, ``async def`` or plain ``def``, atomically…. [reference](https://hinoki.caspel.dev/dev/reference/database/#hinoki.db.atomic)
 

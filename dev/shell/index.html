@@ -517,7 +517,7 @@
           <h1 id="explore-an-application-in-the-shell">Explore an application in the shell<a class="headerlink" href="#explore-an-application-in-the-shell" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 23, 2026 23:25:08 UTC">November 23, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 18:14:32 UTC">December 2, 2026</span></span>
             <span>3 min read</span>
           </p>
           
@@ -564,7 +564,8 @@ prompt; select the modules you need with <code>--models</code>. A model may not 
 <p>The shell keeps one event loop for the session, so top-level <code>await</code> and
 multiline statements work. Use the async ORM methods (<code>acount()</code>, <code>aget()</code>,
 awaiting a query): the synchronous ones are meant for <code>def</code> handlers and cannot
-block the shell's loop.</p>
+block the shell's loop. The application's database, cache and mailer are the
+current ones at the prompt.</p>
 <h2 id="choose-the-application-and-models">Choose the application and models<a class="headerlink" href="#choose-the-application-and-models" title="Permanent link">&para;</a></h2>
 <div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>shell<span class="w"> </span>--models<span class="w"> </span>notes.apps.notes.models
 uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>shell<span class="w"> </span>notes.main:app
@@ -642,7 +643,7 @@ and Python's <code>&gt;&gt;&gt;</code> / <code>...</code> prompts.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 23, 2026 23:25:08 UTC">November 23, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 18:14:32 UTC">December 2, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/shell.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

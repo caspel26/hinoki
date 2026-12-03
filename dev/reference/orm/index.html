@@ -1361,7 +1361,9 @@ that would otherwise write with one scoped UPDATE checks it first.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Run the overridden hooks among <code>names</code>, <code>def</code> or <code>async def</code>.</p>
+        <p>Run the overridden hooks among <code>names</code>: <code>async def</code> ones on the
+event loop, <code>def</code> ones on a hook thread, where blocking calls work and
+join the write's transaction.</p>
 
 
     </div>

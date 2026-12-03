@@ -517,8 +517,8 @@
           <h1 id="cache-values">Cache values<a class="headerlink" href="#cache-values" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 14:15:53 UTC">December 2, 2026</span></span>
-            <span>10 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 18:14:32 UTC">December 2, 2026</span></span>
+            <span>11 min read</span>
           </p>
           
         </header>
@@ -556,8 +556,13 @@ awaitable method has the prefix (<code>aget</code>, <code>aset</code>, <code>ade
 <code>delete</code>, <code>get_bytes</code>, <code>set_bytes</code>). <code>get_schema</code>, <code>set_schema</code> and <code>get_or_set</code>
 are async only. A sync handler uses the blocking methods. The memory backend calls
 its Rust cache directly; the database backend bridges its blocking methods to the
-worker event loop, so use those only in a Hinoki sync handler or another Hinoki
-sync execution context.</p>
+worker event loop, so use those in a Hinoki sync handler, hook or command, or
+inside <a href="../sync-async/#scripts-and-other-synchronous-code"><code>app.blocking()</code></a>. Calling a bridged blocking method anywhere else raises
+<code>RuntimeError</code> with both names, on the event loop and in a thread without a
+Hinoki sync context:</p>
+<div class="language-text highlight"><pre><span></span><code>`ValueRecord.get` was called on the event loop; await `ValueRecord.aget` instead
+`ValueRecord.get` needs a Hinoki sync context (a sync handler, hook, command or `with app.blocking():`); in async code await `ValueRecord.aget`
+</code></pre></div>
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Visits</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
     <span class="n">count</span><span class="p">:</span> <span class="nb">int</span>
 
@@ -852,7 +857,7 @@ query caching, distributed invalidation, or security-sensitive rate limiting.</p
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 14:15:53 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 18:14:32 UTC">December 2, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cache.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
