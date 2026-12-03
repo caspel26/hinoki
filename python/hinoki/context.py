@@ -54,10 +54,12 @@ class Handoff:
 handed_off: ContextVar[Handoff | None] = ContextVar("hinoki_handed_off", default=None)
 
 
-# Set while a write waits for a ``def`` model hook on another thread: the tasks
-# that thread hands to the loop act for the waiting task.
-lends_transaction: ContextVar[bool] = ContextVar(
-    "hinoki_lends_transaction", default=False
+# True while a thread's hand-offs may act for the task waiting on it (a write
+# waiting for a ``def`` model hook, or a blocked sync update with expressions);
+# False in a hook of a task that may not nest in the open transaction, which no
+# later lending overrides; None otherwise.
+lends_transaction: ContextVar[bool | None] = ContextVar(
+    "hinoki_lends_transaction", default=None
 )
 
 # The task a lent transaction was handed to. It may open savepoints in it; tasks
