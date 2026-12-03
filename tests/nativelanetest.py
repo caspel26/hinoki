@@ -15,18 +15,19 @@ from typing import Any, ClassVar, cast
 import pytest
 
 from hinoki import API, Access, Caller, Hinoki, Schema, context, core, http
-from hinoki.auth import BearerAuth
+from hinoki.auth import APIKeyAuth, BearerAuth
 from hinoki.cli.routes import lanes_of
 from hinoki.context import request_id
-from hinoki.crypto import JWTAuth, JWTKey
+from hinoki.crypto import JWKSSource, JWTAuth, JWTKey
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import TooManyRequests
 from hinoki.http import Query
+from hinoki.http.clients import HTTPClient
 from hinoki.modules import Module, ModuleContext
 from hinoki.orm import Model, OnDelete, field, foreign_key
 from hinoki.orm.options import table
 from hinoki.orm.relations import Related
-from hinoki.ratelimit import RateLimitContext
+from hinoki.ratelimit import MemoryLimits, RateLimit, RateLimitContext
 from hinoki.renderers import HTMLRenderer, JSONRenderer
 from hinoki.runtime import RuntimeConfig
 from hinoki.runtime.kiso import KisoWorker
@@ -1664,3 +1665,56 @@ def test_a_method_set_on_a_provider_instance_needs_a_task() -> None:
 
     binding = Hinoki(include=[patched]).asgi().pipeline.bindings[0]
     assert guard_task_refusal(binding) == "resolve_token is set on the instance"
+
+
+class SyncKeys(APIKeyAuth[str]):
+    def resolve(self, value: str) -> Caller[str] | None:
+        return TOKENS.get(value)
+
+
+class SourcedTokens(JWTAuth[str]):
+    jwks = JWKSSource(
+        "https://fake.local/jwks", client=HTTPClient.fake(), algorithms=["EdDSA"]
+    )
+
+    async def resolve_claims(self, claims: dict[str, Any]) -> Caller[str] | None:
+        return Caller(claims["sub"], "user")
+
+
+def by_header(context: RateLimitContext) -> str:
+    return "fixed"
+
+
+def test_stock_limits_and_plain_providers_keep_the_task_less_path() -> None:
+    limits = [
+        RateLimit(10, 60),
+        RateLimit(10, 60, key="caller"),
+        RateLimit(10, 60, key=by_header),
+        RateLimit(10, 60, storage=MemoryLimits()),
+    ]
+    routes = []
+    for number, limit in enumerate(limits):
+
+        @http.get(f"/stock/{number}", rate_limit=limit)
+        async def stock() -> dict[str, str]:
+            return {}
+
+        routes.append(stock)
+
+    @http.get("/keys", access=Access(auth=SyncKeys()))
+    async def keyed(who: Caller[str]) -> dict[str, str]:
+        return {"who": who.id}
+
+    @http.get("/sourced", access=Access(auth=SourcedTokens()))
+    async def sourced(who: Caller[str]) -> dict[str, str]:
+        return {"who": who.id}
+
+    bindings = Hinoki(include=[*routes, keyed, sourced]).asgi().pipeline.bindings
+    assert {b.route.path: guard_task_refusal(b) for b in bindings} == {
+        "/stock/0": None,
+        "/stock/1": None,
+        "/stock/2": None,
+        "/stock/3": None,
+        "/keys": None,
+        "/sourced": None,
+    }
