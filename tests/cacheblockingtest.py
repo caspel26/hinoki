@@ -168,8 +168,7 @@ def exercise_value_record() -> None:
     assert left is not None and 0 < left <= 60
     assert names.consume("k") == "ada"
     assert names.delete("k") is False
-    # ValueRecord[Profile] does not type-check yet: T is limited to str or Schema.
-    profiles: ValueRecord[Schema] = ValueRecord("profiles", ttl=60, schema=Profile)
+    profiles: ValueRecord[Profile] = ValueRecord("profiles", ttl=60, schema=Profile)
     profiles.set("p", Profile(name="ada"))
     assert profiles.get("p") == Profile(name="ada")
     assert profiles.delete("p") is True
@@ -202,11 +201,11 @@ def test_a_value_record_refuses_a_bad_declaration(
 async def test_a_value_record_refuses_the_wrong_type_and_bad_stored_bytes() -> None:
     cache = MemoryCache()
     names: ValueRecord[str] = ValueRecord("names", ttl=60)
-    profiles: ValueRecord[Schema] = ValueRecord("profiles", ttl=60, schema=Profile)
+    profiles: ValueRecord[Profile] = ValueRecord("profiles", ttl=60, schema=Profile)
     with pytest.raises(TypeError, match="stores str"):
-        await names.aset("k", Profile(name="ada"), cache=cache)
+        await names.aset("k", Profile(name="ada"), cache=cache)  # type: ignore[arg-type]
     with pytest.raises(TypeError, match="expected a Profile"):
-        await profiles.aset("k", "ada", cache=cache)
+        await profiles.aset("k", "ada", cache=cache)  # type: ignore[arg-type]
     await cache.namespace("names").aset_bytes("k", b"\xff", ttl=60)
     with pytest.raises(CacheDecodeError, match="not UTF-8"):
         await names.aget("k", cache=cache)
