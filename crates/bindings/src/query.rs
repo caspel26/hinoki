@@ -72,7 +72,7 @@ impl Store {
     ) -> PyResult<Vec<Filter<usize>>> {
         raw.into_iter()
             .map(|filter| match filter.1.as_str() {
-                NOT_GROUP => self.negated(py, dialect, filter.2),
+                NOT_GROUP => self.negated(py, dialect, filter),
                 _ => self.filter(py, dialect, filter),
             })
             .collect()
@@ -101,8 +101,11 @@ impl Store {
         &mut self,
         py: Python<'_>,
         dialect: Dialect,
-        raw: Vec<Py<PyAny>>,
+        (column, _, raw): RawFilter,
     ) -> PyResult<Filter<usize>> {
+        if !column.is_empty() {
+            return Err(PyValueError::new_err("a negated group takes no column"));
+        }
         let mut group = Vec::with_capacity(raw.len());
         for item in raw {
             let inner: RawFilter = item.extract(py)?;
