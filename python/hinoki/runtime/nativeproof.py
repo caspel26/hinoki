@@ -20,6 +20,11 @@ nested ``async def`` or ``yield`` means no proof, and so does a direct use of
 outside a task). The proof assumes the ORM and the model classes are not
 replaced after startup, and it does not look into functions the handler calls:
 their own use of the current task is outside its reach.
+
+The guards of a route (its authentication provider and rate limit policy) are
+judged by the same rules, method by method (``own_code_refusal``): a guard with
+an unprovable ``async def`` of the application does not keep the route off the
+lane, but makes it start in an asyncio task.
 """
 
 import ast
@@ -349,6 +354,36 @@ def native_refusal(func: Callable[..., Any], bus: EventBus | None = None) -> str
         prove(func, bus)
     except ProofError as reason:
         return str(reason)
+    return None
+
+
+def is_hinoki_code(func: object) -> bool:
+    module = getattr(func, "__module__", None) or ""
+    return module.split(".")[0] == "hinoki"
+
+
+def own_code_refusal(target: object, bus: EventBus | None = None) -> str | None:
+    """Why the application code of a guard (an authentication provider or a
+    rate limit policy) may need an asyncio task, or ``None`` when every
+    ``async def`` its class has from outside Hinoki is provable. Hinoki's own
+    methods never ask for the current task; a method set on the instance is
+    not provable. Sync methods run on the executor and are not judged."""
+    cls = type(target)
+    for name, value in getattr(target, "__dict__", {}).items():
+        if callable(value) and hasattr(cls, name):
+            return f"{name} is set on the instance"
+    judged: set[object] = set()
+    # Public names first, so a private alias of a method is not the one named.
+    for name in sorted(dir(cls), key=lambda name: name.startswith("_")):
+        value = inspect.getattr_static(cls, name)
+        func = getattr(value, "__func__", value)
+        is_async = inspect.iscoroutinefunction(func) or inspect.isasyncgenfunction(func)
+        if not is_async or is_hinoki_code(func) or func in judged:
+            continue
+        judged.add(func)
+        reason = native_refusal(func, bus)
+        if reason is not None:
+            return f"{cls.__name__}.{name}: {reason}"
     return None
 
 
