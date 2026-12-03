@@ -5,6 +5,7 @@
 
 Lists method, path, handler and access in path order. Nothing is served and no
 database is opened; the application is built the way ``hinoki check`` builds it.
+An action declared ``check_host=False`` is marked ``any host``.
 ``--lanes`` adds, for each route, whether the Rust server can run it natively
 (generated CRUD) and, if not, the reason it uses the Python lane.
 """
@@ -18,7 +19,7 @@ from hinoki import jsontext
 from hinoki.access import Access
 from hinoki.app import Hinoki
 from hinoki.cli.check import USAGE_ERRORS, build_app
-from hinoki.cli.reportui import lane_suffix, route_row
+from hinoki.cli.reportui import ANY_HOST, any_host_suffix, lane_suffix, route_row
 from hinoki.routing import Route
 from hinoki.rules import qualified
 from hinoki.runtime.crudplan import select_crud_plan
@@ -63,6 +64,10 @@ def handler_of(route: Route) -> str:
     return qualified(route)
 
 
+# What a route reports when no lane was computed.
+UNKNOWN_LANE = ("python", "not_generated_crud_action")
+
+
 def lanes_of(app: Hinoki) -> dict[int, tuple[str, str]]:
     """Lane and reason per route (by identity), as the Rust server would select
     them at worker startup (``native_dispatch`` off keeps ``async def`` handlers on
@@ -105,7 +110,6 @@ def run_routes(args: argparse.Namespace) -> int:
         return 2
     routes = selected(list(app.routes), args.path, args.method.upper())
     lanes = lanes_of(app) if args.lanes or args.format == "json" else {}
-    unknown = ("python", "not_generated_crud_action")
     if args.format == "json":
         print(
             jsontext.dumps(
@@ -117,8 +121,9 @@ def run_routes(args: argparse.Namespace) -> int:
                         "access": access_of(route),
                         "public_reason": route.public_reason,
                         "status": route.status,
-                        "lane": lanes.get(id(route), unknown)[0],
-                        "lane_reason": lanes.get(id(route), unknown)[1],
+                        "check_host": route.check_host,
+                        "lane": lanes.get(id(route), UNKNOWN_LANE)[0],
+                        "lane_reason": lanes.get(id(route), UNKNOWN_LANE)[1],
                     }
                     for route in routes
                 ],
@@ -129,20 +134,29 @@ def run_routes(args: argparse.Namespace) -> int:
     if not routes:
         print("no routes match", file=sys.stderr)
         return 1
+    print_rows(routes, lanes, args.lanes)
+    return 0
+
+
+def print_rows(
+    routes: list[Route], lanes: dict[int, tuple[str, str]], show_lanes: bool
+) -> None:
+    """The text report: one aligned line per route, then its markers."""
     style = Style.detect(sys.stdout)
     width = max(len(route.path) for route in routes)
     access_width = max(24, *(len(access_of(route)) for route in routes))
     for route in routes:
-        lane, reason = lanes.get(id(route), unknown)
+        lane, reason = lanes.get(id(route), UNKNOWN_LANE)
         access, handler = access_of(route), handler_of(route)
         if style.color:
-            suffix = lane_suffix(style, lane, reason) if args.lanes else ""
+            suffix = "" if route.check_host else any_host_suffix(style)
+            suffix += lane_suffix(style, lane, reason) if show_lanes else ""
             row = route_row(
                 style, route.method, route.path, width, access, handler, access_width
             )
             print(row + suffix)
             continue
-        suffix = f"  [{lane}: {reason}]" if args.lanes else ""
+        suffix = "" if route.check_host else f"  {ANY_HOST}"
+        suffix += f"  [{lane}: {reason}]" if show_lanes else ""
         left = f"{route.method:<7} {route.path:<{width}}  {access:<{access_width}}"
         print(f"{left} {handler}{suffix}")
-    return 0
