@@ -118,6 +118,7 @@ def prepare(
 ) -> CursorRequest:
     """Validate the token against this query's ordering (and the client filters
     in ``scope``) and build the walk."""
+    query.refuse_cursor_lock()  # the first page has no keyset to refuse it by
     order = cursor_order(query)
     codec = params.strategy.codec(fingerprint(query.model.__table__, order, scope))
     backward, values = False, None

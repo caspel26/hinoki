@@ -31,6 +31,7 @@ pyo3::create_exception!(core, UniqueViolation, DatabaseError);
 pyo3::create_exception!(core, ForeignKeyViolation, DatabaseError);
 pyo3::create_exception!(core, NotNullViolation, DatabaseError);
 pyo3::create_exception!(core, CheckViolation, DatabaseError);
+pyo3::create_exception!(core, LockNotAvailable, DatabaseError);
 
 static WORKER_THREADS: AtomicUsize = AtomicUsize::new(1);
 static RUNTIME: Once = Once::new();
@@ -70,6 +71,7 @@ pub(crate) fn db_error(py: Python<'_>, err: &DbError) -> PyErr {
         ErrorKind::ForeignKey => py.get_type::<ForeignKeyViolation>(),
         ErrorKind::NotNull => py.get_type::<NotNullViolation>(),
         ErrorKind::Check => py.get_type::<CheckViolation>(),
+        ErrorKind::LockNotAvailable => py.get_type::<LockNotAvailable>(),
         _ => kind,
     };
     match class.call1((err.message.clone(),)) {
@@ -1508,6 +1510,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         exception.setattr("__module__", &module_name)?;
     }
     m.add("DatabaseError", py.get_type::<DatabaseError>())?;
+    m.add("LockNotAvailable", py.get_type::<LockNotAvailable>())?;
     m.add("UniqueViolation", py.get_type::<UniqueViolation>())?;
     m.add("ForeignKeyViolation", py.get_type::<ForeignKeyViolation>())?;
     m.add("NotNullViolation", py.get_type::<NotNullViolation>())?;

@@ -174,6 +174,11 @@ class LinkSide:
 
     def check_within(self, query: QuerySet[Any]) -> None:
         """A scope is a query of the target made only of conditions."""
+        if query.lock is not None:
+            raise FieldError(
+                f"{self.name}: the scope cannot use for_update; link and prefetch "
+                "queries do not lock the rows it matches"
+            )
         loading = query.loading
         if query.model is not self.target:
             raise FieldError(

@@ -110,6 +110,7 @@ async fn typed_values_round_trip_and_pool_recovers_after_errors() {
             column: "slug,n".into(),
             op: Op::ContainsAny,
             values: vec![Value::Text("hello".into())],
+            group: Vec::new(),
         }],
         subfilters: vec![],
         keyset: None,
@@ -117,6 +118,7 @@ async fn typed_values_round_trip_and_pool_recovers_after_errors() {
         limit: None,
         offset: None,
         count: false,
+        lock: None,
     };
     let (sql, params) = compile_select_with(&query, Dialect::Mysql).unwrap();
     assert_eq!(db.fetch(&sql, &params).await.unwrap().len(), 1);

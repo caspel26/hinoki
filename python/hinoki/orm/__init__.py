@@ -16,6 +16,7 @@ Everything most code needs is importable from ``hinoki.orm`` itself.
 
 from hinoki.orm.cascade import CascadeTooLarge, ProtectedError
 from hinoki.orm.context import current_database, use_database
+from hinoki.orm.expressions import F
 from hinoki.orm.links import LinkChange, LinkKey, LinkSet, ManyToMany, many_to_many
 from hinoki.orm.mixins import SoftDeleteModel, TimestampedModel, UUIDModel
 from hinoki.orm.model import (
@@ -47,6 +48,7 @@ from hinoki.utils import uuid7
 __all__ = [
     "CascadeTooLarge",
     "Change",
+    "F",
     "LinkChange",
     "LinkKey",
     "LinkSet",

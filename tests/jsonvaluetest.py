@@ -405,6 +405,7 @@ async def test_a_postgres_json_column_cannot_compare_values(url: str) -> None:
                 {"payload": {"a": 1}},
                 {"payload__ne": 1},
                 {"payload__in": [1]},
+                {"payload__not_in": [1]},
                 {"payload": None},
                 {"options": {"a": 1}},
             ):
@@ -440,6 +441,29 @@ async def test_text_written_elsewhere_compares_as_the_database_does(
     await Holder.acreate(id=3, payload={"b": 1, "a": 2})
     reordered = await Holder.filter(payload={"a": 2, "b": 1}).acount()
     assert reordered == (0 if db.dialect == "sqlite" else 1)
+
+
+async def test_not_in_and_exclude_compare_whole_values(db: Database) -> None:
+    await Holder.acreate(id=1, payload={"a": 1}, extra=1)
+    await Holder.acreate(id=2, payload=None, extra=None)
+    await Holder.acreate(id=3, payload=[1], extra=2)
+    if db.dialect not in {"sqlite", "postgres"}:
+        with pytest.raises(FieldError, match="only __isnull"):
+            await Holder.exclude(payload=1)
+        return
+
+    async def keys(query: Any) -> list[int]:
+        return [row.id for row in await query.order_by("id")]
+
+    assert await keys(Holder.filter(payload__not_in=[{"a": 1}])) == [2, 3]
+    assert await keys(Holder.filter(payload__not_in=[None])) == [1, 3]
+    assert await keys(Holder.filter(extra__not_in=[1])) == [3]
+    assert await keys(Holder.exclude(extra=1)) == [2, 3]
+    assert await keys(Holder.exclude(extra__in=[1, 2])) == [2]
+    with pytest.raises(FieldError, match="cannot hold None"):
+        Holder.filter(extra__not_in=[None])
+    with pytest.raises(FieldError, match="cannot compare with None"):
+        Holder.filter(payload__not_in=None)
 
 
 async def test_dict_columns_keep_holding_any_value(db: Database) -> None:

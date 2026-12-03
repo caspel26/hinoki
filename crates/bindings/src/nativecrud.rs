@@ -1046,6 +1046,7 @@ fn link_owner_scope(
             column: spec.column.clone(),
             op: Op::Eq,
             values: vec![value.clone()],
+            group: Vec::new(),
         });
     }
     if let Some(owner_scope) = owner {
@@ -1053,6 +1054,7 @@ fn link_owner_scope(
             column: owner_scope.column.clone(),
             op: Op::Eq,
             values: vec![Value::Text(owner_scope.value.clone())],
+            group: Vec::new(),
         });
     }
     if let Some(column) = &plan.soft_delete {
@@ -1060,6 +1062,7 @@ fn link_owner_scope(
             column: column.clone(),
             op: Op::IsNull,
             values: Vec::new(),
+            group: Vec::new(),
         });
     }
     scope
@@ -1399,7 +1402,12 @@ fn compile_filter_conditions(
         let op = Op::parse(op_name)?;
         let values: Vec<Value> = typed_values.iter().map(Typed::to_orm_value).collect();
         let (op, values) = prebuild_pattern_value(dialect, op, values);
-        out.push(Filter { column, op, values });
+        out.push(Filter {
+            column,
+            op,
+            values,
+            group: Vec::new(),
+        });
     }
     Some(out)
 }

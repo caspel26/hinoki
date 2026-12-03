@@ -62,10 +62,12 @@ from hinoki.jsonvalue import (
 )
 from hinoki.orm.columntypes import unstorable
 from hinoki.orm.context import current_database
+from hinoki.orm.expressions import refuse_expressions
 from hinoki.orm.naming import resolve_model_names
 from hinoki.orm.queryset import (
     QuerySet,
     _projection_hooks,
+    blocked_write,
     delete_keys,
     write_statement,
     write_transaction,
@@ -1884,6 +1886,7 @@ class Model:
                 changed[track.changed_at] = value
         if not changed:
             return False
+        refuse_expressions(changed.values())
         if scope is None:
             self.load_stored(await cls.aupdate(**{key: stored[key]}, **changed))
             return True
@@ -1924,7 +1927,9 @@ class Model:
 
     async def write_insert(self, returning: bool) -> None:
         cls = type(self).concrete()
-        values = cls.validate_values({c: getattr(self, c) for c in cls.__columns__})
+        values = {c: getattr(self, c) for c in cls.__columns__}
+        refuse_expressions(values.values())
+        values = cls.validate_values(values)
         for column, value in values.items():
             if value is not getattr(self, column):
                 setattr(self, column, value)
@@ -1964,6 +1969,11 @@ class Model:
     @classmethod
     def filter(cls, **conditions: Any) -> QuerySet[Self]:
         return cls.all().filter(**conditions)
+
+    @classmethod
+    def exclude(cls, **conditions: Any) -> QuerySet[Self]:
+        """The rows ``filter(**conditions)`` would not return."""
+        return cls.all().exclude(**conditions)
 
     @classmethod
     def all(cls) -> QuerySet[Self]:
@@ -2306,9 +2316,10 @@ class Model:
         returning: bool = True,
     ) -> list[Self] | int:
         """Sync ``aupdate_where`` for sync handlers."""
-        if not returning:
-            return run_sync(cls.aupdate_where(conditions, values, returning=False))
-        return run_sync(cls.aupdate_where(conditions, values))
+        with blocked_write(values):
+            if not returning:
+                return run_sync(cls.aupdate_where(conditions, values, returning=False))
+            return run_sync(cls.aupdate_where(conditions, values))
 
     @classmethod
     def get(cls, **conditions: Any) -> Self:
@@ -2343,9 +2354,10 @@ class Model:
     @classmethod
     def update(cls, *, returning: bool = True, **values: Any) -> Self | int:
         """Sync ``aupdate`` for sync handlers."""
-        if not returning:
-            return run_sync(cls.aupdate(returning=False, **values))
-        return run_sync(cls.aupdate(returning=True, **values))
+        with blocked_write(values):
+            if not returning:
+                return run_sync(cls.aupdate(returning=False, **values))
+            return run_sync(cls.aupdate(returning=True, **values))
 
     @classmethod
     def delete(cls, **conditions: Any) -> int:

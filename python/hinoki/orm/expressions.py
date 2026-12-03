@@ -1,0 +1,170 @@
+"""Update expressions: ``F("column") + n`` and ``F("column") - n``, computed by
+the database from the stored row, and the checks an update runs on them."""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+from collections.abc import Iterable, Mapping
+from decimal import Decimal
+from typing import TYPE_CHECKING, Any, Literal
+
+from hinoki.errors import FieldError
+
+if TYPE_CHECKING:
+    from hinoki.fieldtypes import FieldType
+    from hinoki.orm.model import Model
+
+type Amount = int | float | Decimal
+
+NUMERIC_KINDS = frozenset({"int", "float", "decimal"})
+_MAX_I64 = (1 << 63) - 1
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class F:
+    """A column of the row being updated, for ``F("n") + 1`` in an update."""
+
+    name: str
+
+    def __add__(self, amount: Amount) -> Delta:
+        if not _is_amount(amount):
+            return NotImplemented  # Python then raises TypeError
+        return Delta(self.name, "+", amount)
+
+    __radd__ = __add__
+
+    def __sub__(self, amount: Amount) -> Delta:
+        if not _is_amount(amount):
+            return NotImplemented
+        return Delta(self.name, "-", amount)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Delta:
+    """``F(column) +/- amount``; only valid as a value of an update."""
+
+    column: str
+    sign: Literal["+", "-"]
+    amount: Amount
+
+
+def _is_amount(value: object) -> bool:
+    return isinstance(value, int | float | Decimal) and not isinstance(value, bool)
+
+
+def has_expressions(values: Iterable[Any]) -> bool:
+    return any(isinstance(value, F | Delta) for value in values)
+
+
+def refuse_expressions(values: Iterable[Any]) -> None:
+    """An instance holds stored values, never an expression."""
+    if has_expressions(values):
+        raise FieldError(
+            "F(...) expressions apply to Model.aupdate, aupdate_where and "
+            "QuerySet.aupdate, not to an instance"
+        )
+
+
+def split_deltas(
+    model: type[Model], values: Mapping[str, Any], dialect: str
+) -> tuple[dict[str, Any], dict[str, Delta]]:
+    """The plain values of an update and its checked expressions, by column."""
+    plain: dict[str, Any] = {}
+    deltas: dict[str, Delta] = {}
+    for target, value in values.items():
+        if isinstance(value, F | Delta):
+            deltas[target] = check_delta(model, target, value, values, dialect)
+        else:
+            plain[target] = value
+    return plain, deltas
+
+
+def check_delta(
+    model: type[Model],
+    target: str,
+    delta: F | Delta,
+    assigned: Mapping[str, Any],
+    dialect: str,
+) -> Delta:
+    """``delta`` as it may be written to ``target``, its amount in the column's
+    own type."""
+    where = f"{model.__name__}.{target}"
+    if isinstance(delta, F):
+        raise FieldError(f"{where}: F(...) needs + or - an amount")
+    check_delta_columns(model, target, delta.column, where)
+    if delta.column != target and delta.column in assigned:
+        # MySQL reads the new value there, PostgreSQL and SQLite the old one.
+        raise FieldError(f"{where} reads {delta.column}, which this update also writes")
+    field_type = model.__field_types__[target]
+    amount = delta_amount(field_type, delta.amount, where)
+    if dialect == "sqlite" and field_type.kind == "decimal":
+        raise FieldError(
+            f"{where}: Decimal arithmetic is not supported on SQLite (stored as "
+            "text); use PostgreSQL or MySQL"
+        )
+    return Delta(delta.column, delta.sign, amount)
+
+
+def check_delta_columns(
+    model: type[Model], target: str, source: str, where: str
+) -> None:
+    model.check_field(source)
+    types = model.__field_types__
+    kinds = {types[column].kind for column in (target, source)}
+    enums = any(types[column].enum_class is not None for column in (target, source))
+    if len(kinds) != 1 or not kinds <= NUMERIC_KINDS or enums:
+        raise FieldError(
+            f"{where}: F(...) arithmetic needs int, float or Decimal columns "
+            "of the same type"
+        )
+    if model.__primary_key__ in (target, source):
+        raise FieldError(f"{where}: F(...) cannot read or write the primary key")
+    foreign = {item.column for item in model.__relations__.values() if item.forward}
+    if target in foreign:
+        raise FieldError(f"{where}: F(...) cannot write a foreign key")
+
+
+def delta_amount(field_type: FieldType, amount: object, where: str) -> Amount:
+    if not isinstance(amount, bool):
+        if field_type.kind == "int" and type(amount) is int and abs(amount) <= _MAX_I64:
+            return amount
+        if field_type.kind == "float" and isinstance(amount, int | float):
+            return float_amount(amount, where)
+        if field_type.kind == "decimal" and isinstance(amount, int | Decimal):
+            return exact_amount(Decimal(amount), field_type.info.decimal_places, where)
+    raise bad_amount(amount, where)
+
+
+def bad_amount(amount: object, where: str) -> FieldError:
+    return FieldError(f"{where}: {amount!r} is not an amount this column can take")
+
+
+def float_amount(amount: int | float, where: str) -> float:
+    try:
+        number = float(amount)
+    except OverflowError:
+        raise bad_amount(amount, where) from None
+    if not math.isfinite(number):
+        raise bad_amount(amount, where)
+    return number
+
+
+def exact_amount(amount: Decimal, places: int | None, where: str) -> Decimal:
+    """A finite amount with no more places than the column keeps: PostgreSQL
+    and MySQL would round the rest away silently."""
+    exponent = amount.as_tuple().exponent
+    if not isinstance(exponent, int) or (places is not None and -exponent > places):
+        raise bad_amount(amount, where)
+    return amount
+
+
+def needs_row_check(model: type[Model], targets: Iterable[str], dialect: str) -> bool:
+    """Whether the written rows must be read and checked before the write may
+    commit: a target has field checks, or SQLite could overflow an integer."""
+    checked = model.__field_validation_fields__
+    return any(
+        target in checked
+        or (dialect == "sqlite" and model.__field_types__[target].kind == "int")
+        for target in targets
+    )
