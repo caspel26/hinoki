@@ -609,6 +609,8 @@ CLAIMS_AUTH_METHODS = (
     "resolve_claims",
     "now",
     "headers",
+    "jwks",
+    "keys_for",
 )
 CLAIMS_AUTH_METHODS_ORIGINAL = static_state(ClaimsJWTAuth, CLAIMS_AUTH_METHODS)
 
