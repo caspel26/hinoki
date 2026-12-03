@@ -680,6 +680,7 @@ dependencies = [
  "pyo3-async-runtimes",
  "quick-xml",
  "regex",
+ "ring",
  "rustls",
  "rustls-pki-types",
  "serde",
