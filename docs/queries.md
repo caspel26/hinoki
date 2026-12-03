@@ -305,8 +305,11 @@ each = await Invoice.exclude(paid=True).exclude(reference="INV-7")  # NOT a AND 
   conditions returns the same query.
 * Reverse relations are refused as in `filter`. Many-to-many keys raise
   `FieldError`: filter the related ids first and use `id__not_in`.
-* `exclude(...)` counts as a condition for `adelete()` and `aupdate()`. Note that
-  `exclude(id__in=[])` excludes nothing, so it matches every row.
+* `exclude(...)` counts as a condition for `adelete()` and `aupdate()`, unless it
+  matches every row: `exclude(id__in=[])`, like `filter(id__not_in=[])`, reads
+  all rows, and a write (`aupdate`, `aupdate_where`, `adelete`, `arestore`,
+  `ahard_delete` and their sync forms) with no other condition raises
+  `FieldError`.
 * A negated condition compiles to `(...) IS NOT TRUE`, which a plain index range
   does not serve, as with `<>`.
 
@@ -446,7 +449,8 @@ condition instead (`Product.filter(id=pid, stock__gte=n)`), which updates no row
   example `asyncio.gather` or `create_task` within `db.atomic()`, or your own
   `run_sync` call from a sync handler) the update raises `DatabaseError` before
   writing: run it in the owning task, or use the sync `update` and
-  `update_where` methods.
+  `update_where` methods. A `def` model hook of a write made from another task
+  is refused the same way, sync methods included.
 * As for any queryset update, no model hooks run and no events are emitted;
   `@db.timestamps()` stamps the row and a tracked status column written with `F`
   stamps its `changed_at`, even when the amount is zero.
