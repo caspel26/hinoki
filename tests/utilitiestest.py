@@ -1,6 +1,9 @@
 """General time helpers and ORM timestamp behavior."""
 
+import dataclasses
 import os
+import sys
+import uuid
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, date, datetime, timedelta, timezone, tzinfo
 from uuid import UUID, uuid4
@@ -10,9 +13,11 @@ import pytest
 from hinoki import Hinoki
 from hinoki.db import Database
 from hinoki.errors import RegistrationError
-from hinoki.orm import Model, field, timestamps, use_database
+from hinoki.orm import Model, field, pk, timestamps, use_database, uuid_pk
+from hinoki.orm.migrations import table_state
+from hinoki.runtime.crudplan import model_field_default
 from hinoki.settings import AppSettings
-from hinoki.utils import _read_utc, utc_now, utc_today
+from hinoki.utils import _read_utc, utc_now, utc_today, uuid7
 
 URL = os.environ.get("HINOKI_TEST_DATABASE_URL")
 needs_database = pytest.mark.skipif(URL is None, reason="no database")
@@ -30,6 +35,39 @@ def test_utc_today_uses_utc_calendar_boundary() -> None:
     value = datetime(2026, 1, 2, 0, 30, tzinfo=timezone(timedelta(hours=2)))
     assert utc_today(lambda: value) == date(2026, 1, 1)
     assert isinstance(utc_today(), date)
+
+
+@pytest.mark.skipif(sys.version_info >= (3, 14), reason="fallback before Python 3.14")
+def test_uuid7_falls_back_to_the_rust_generator() -> None:
+    assert uuid7.__module__ == "hinoki.utils"
+    values = [uuid7() for _ in range(1000)]
+    assert {value.version for value in values} == {7}
+    assert values == sorted(set(values))
+
+    class FallbackKeyed(Model, table="ut_fallback_uuid7"):
+        id: UUID = pk(default_factory=uuid7)
+
+    assert model_field_default(dataclasses.fields(FallbackKeyed)[0]) == ("uuid7", "")
+    assert FallbackKeyed().id.version == 7
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="uuid.uuid7 needs Python 3.14")
+def test_uuid7_is_the_standard_library_function() -> None:
+    if sys.version_info >= (3, 14):
+        assert uuid7 is uuid.uuid7
+
+        class StdlibKeyed(Model, table="ut_stdlib_uuid7"):
+            id: UUID = pk(default_factory=uuid.uuid7)
+
+        class VersionKeyed(Model, table="ut_stdlib_uuid7"):
+            id: UUID = uuid_pk(version=7)
+
+        for model in (StdlibKeyed, VersionKeyed):
+            item = dataclasses.fields(model)[0]
+            assert item.default_factory is uuid.uuid7
+            assert model_field_default(item) == ("uuid7", "")
+        assert table_state(StdlibKeyed) == table_state(VersionKeyed)
+        assert StdlibKeyed().id.version == 7
 
 
 def test_app_now_uses_each_app_settings_without_shared_state() -> None:
