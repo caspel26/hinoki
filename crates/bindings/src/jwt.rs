@@ -1682,4 +1682,216 @@ mod tests {
         ];
         assert_eq!(auth.admit_headers(&two_headers, 1000), Admission::Defer);
     }
+
+    const RFC7515: &str = include_str!("../../../tests/fixtures/jwt/rfc7515.json");
+    const ASYMMETRIC: &str = include_str!("../../../tests/fixtures/jwt/asymmetric.json");
+
+    fn fixture(document: &str, name: &str) -> (Key, String) {
+        let all: Value = serde_json::from_str(document).unwrap();
+        let jwk = all[name]["jwk"].as_object().unwrap();
+        let parsed = jwk::parse_jwk(jwk, &[Alg::Rs256, Alg::Es256]).unwrap();
+        let key = Key {
+            kid: parsed.kid,
+            alg: parsed.alg,
+            bytes: parsed.bytes,
+            public: true,
+        };
+        (key, all[name]["token"].as_str().unwrap().to_owned())
+    }
+
+    fn compiled(key: &Key) -> Vec<CompiledKey> {
+        vec![CompiledKey::from_key(key).unwrap()]
+    }
+
+    /// Both verification paths, which must agree.
+    fn both(token: &str, key: &Key, rules: &Rules<'_>) -> Result<(), Fail> {
+        let fresh = decode(token, std::slice::from_ref(key), rules).map(|_| ());
+        let cached = decode_claims_compiled(token, &compiled(key), rules).map(|_| ());
+        assert_eq!(fresh, cached);
+        fresh
+    }
+
+    fn flipped(token: &str, segment: usize) -> String {
+        let mut parts: Vec<String> = token.split('.').map(str::to_owned).collect();
+        let mut bytes = URL_SAFE_NO_PAD.decode(&parts[segment]).unwrap();
+        // A byte inside a JSON string or the signature: the text stays readable.
+        let at = if segment == 0 {
+            bytes.iter().position(|b| *b == b'S').unwrap()
+        } else {
+            bytes.len() - 3
+        };
+        bytes[at] ^= 1;
+        parts[segment] = URL_SAFE_NO_PAD.encode(bytes);
+        parts.join(".")
+    }
+
+    fn with_header(token: &str, header: &str) -> String {
+        let mut parts: Vec<&str> = token.split('.').collect();
+        let head = URL_SAFE_NO_PAD.encode(header);
+        parts[0] = &head;
+        parts.join(".")
+    }
+
+    #[test]
+    fn the_rfc_7515_vectors_verify_and_any_change_fails() {
+        for name in ["RS256", "ES256"] {
+            let (key, token) = fixture(RFC7515, name);
+            assert_eq!(both(&token, &key, &rules(1_300_000_000)), Ok(()));
+            assert_eq!(
+                both(&token, &key, &rules(1_300_819_380)),
+                Err(Fail::Expired)
+            );
+            for segment in [1, 2] {
+                let changed = flipped(&token, segment);
+                assert_eq!(
+                    both(&changed, &key, &rules(1_300_000_000)),
+                    Err(Fail::Signature),
+                    "{name} segment {segment}"
+                );
+            }
+            let respaced = with_header(&token, &format!(r#"{{"alg":"{name}" }}"#));
+            assert_eq!(
+                both(&respaced, &key, &rules(1_300_000_000)),
+                Err(Fail::Signature)
+            );
+        }
+    }
+
+    #[test]
+    fn a_token_cannot_choose_the_algorithm_of_an_asymmetric_key() {
+        let (rsa, rsa_token) = fixture(RFC7515, "RS256");
+        let (ec, ec_token) = fixture(RFC7515, "ES256");
+        let now = rules(1_300_000_000);
+        assert_eq!(both(&rsa_token, &ec, &now), Err(Fail::Algorithm));
+        assert_eq!(both(&ec_token, &rsa, &now), Err(Fail::Algorithm));
+        for header in [r#"{"alg":"HS256"}"#, r#"{"alg":"none"}"#, "{}"] {
+            let forged = with_header(&rsa_token, header);
+            assert_eq!(both(&forged, &rsa, &now), Err(Fail::Algorithm), "{header}");
+        }
+        // The classic confusion: an HMAC over the public key bytes.
+        let secret = Key {
+            kid: None,
+            alg: Alg::Hs256,
+            bytes: rsa.bytes.clone(),
+            public: false,
+        };
+        let forged = encode(br#"{"exp":1400000000}"#, &secret).unwrap();
+        assert_eq!(both(&forged, &rsa, &now), Err(Fail::Algorithm));
+    }
+
+    #[test]
+    fn asymmetric_keys_never_sign() {
+        for name in ["RS256", "ES256"] {
+            let (key, _) = fixture(RFC7515, name);
+            assert_eq!(encode(br#"{"exp":1}"#, &key), Err(Fail::Key));
+        }
+    }
+
+    #[test]
+    fn asymmetric_keys_are_public_and_canonical() {
+        let (rsa, _) = fixture(RFC7515, "RS256");
+        let (ec, _) = fixture(RFC7515, "ES256");
+        for key in [&rsa, &ec] {
+            let name = key.alg.name();
+            assert!(key_from(None, name, key.bytes.clone(), true).is_ok());
+            assert!(key_from(None, name, key.bytes.clone(), false).is_err());
+            assert!(key_from(None, name, key.bytes[1..].to_vec(), true).is_err());
+        }
+        let mut compressed = ec.bytes.clone();
+        compressed[0] = 2;
+        assert!(key_from(None, "ES256", compressed, true).is_err());
+    }
+
+    #[test]
+    fn a_point_off_the_curve_verifies_nothing() {
+        let (mut ec, token) = fixture(RFC7515, "ES256");
+        ec.bytes[64] ^= 1;
+        assert_eq!(
+            both(&token, &ec, &rules(1_300_000_000)),
+            Err(Fail::Signature)
+        );
+    }
+
+    #[test]
+    fn key_carrying_header_members_are_never_used() {
+        let random = ring::rand::SystemRandom::new();
+        let algorithm = &ring::signature::ECDSA_P256_SHA256_FIXED_SIGNING;
+        let pkcs8 = ring::signature::EcdsaKeyPair::generate_pkcs8(algorithm, &random).unwrap();
+        let pair =
+            ring::signature::EcdsaKeyPair::from_pkcs8(algorithm, pkcs8.as_ref(), &random).unwrap();
+        let own = Key {
+            kid: Some("mine".into()),
+            alg: Alg::Es256,
+            bytes: ring::signature::KeyPair::public_key(&pair)
+                .as_ref()
+                .to_vec(),
+            public: true,
+        };
+        let header = r#"{"alg":"ES256","kid":"mine","jku":"https://evil.example/keys","x5u":"x","jwk":{"kty":"oct","k":"AAAA"}}"#;
+        let signing = format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(header),
+            URL_SAFE_NO_PAD.encode(br#"{"exp":2000}"#)
+        );
+        let signature = pair.sign(&random, signing.as_bytes()).unwrap();
+        let token = format!("{signing}.{}", URL_SAFE_NO_PAD.encode(signature));
+        assert_eq!(both(&token, &own, &rules(1000)), Ok(()));
+        let (other, _) = fixture(RFC7515, "ES256");
+        let named = Key {
+            kid: Some("mine".into()),
+            ..other
+        };
+        assert_eq!(both(&token, &named, &rules(1000)), Err(Fail::Signature));
+    }
+
+    #[test]
+    fn signed_tokens_with_a_kid_are_admitted_natively() {
+        for name in ["RS256", "ES256"] {
+            let (key, token) = fixture(ASYMMETRIC, name);
+            let provider = ClaimsAuth {
+                compiled_keys: compiled(&key),
+                issuer: Some("https://issuer.example".into()),
+                audience: Some("api".into()),
+                leeway: 0,
+                require_exp: true,
+                scope_claim: "scopes".into(),
+                required: vec!["posts:read".into()],
+                extra_claims: Vec::new(),
+                cookie: None,
+            };
+            let header = format!("Bearer {token}");
+            let (subject, _) = provider.caller(header.as_bytes(), 1_000).unwrap();
+            assert_eq!(subject, "ada");
+            assert_eq!(
+                provider.admit(Some(flipped(&header, 2).as_bytes()), 1_000),
+                Admission::Invalid
+            );
+        }
+    }
+
+    #[test]
+    fn an_unverified_token_is_read_with_the_verifier_rules() {
+        let (_, token) = fixture(ASYMMETRIC, "RS256");
+        let read = read_unverified(&token).unwrap();
+        assert_eq!(
+            (read.alg, read.kid.as_deref()),
+            (Alg::Rs256, Some("rsa-test"))
+        );
+        assert_eq!(read.claims["sub"], "ada");
+        let refused = |header: &str| read_unverified(&with_header(&token, header)).unwrap_err();
+        assert_eq!(refused(r#"{"alg":"none"}"#), Fail::Algorithm);
+        assert_eq!(refused(r#"{"alg":"RS512"}"#), Fail::Algorithm);
+        assert_eq!(
+            refused(r#"{"alg":"RS256","crit":["exp"]}"#),
+            Fail::Algorithm
+        );
+        assert_eq!(refused(r#"{"alg":"RS256","zip":"DEF"}"#), Fail::Algorithm);
+        assert_eq!(refused(r#"{"alg":"RS256","kid":1}"#), Fail::Malformed);
+        assert_eq!(refused(r#"{"alg":"RS256","alg":"RS256"}"#), Fail::Malformed);
+        for broken in ["a.b", "a.b.c.d", "!!.e30.AA", &"a".repeat(MAX_TOKEN + 1)] {
+            assert_eq!(read_unverified(broken).unwrap_err(), Fail::Malformed);
+        }
+        let unsigned = format!("{}.!!", token.rsplit_once('.').unwrap().0);
+        assert_eq!(read_unverified(&unsigned).unwrap_err(), Fail::Malformed);
+    }
 }

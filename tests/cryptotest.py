@@ -330,7 +330,7 @@ def test_keys_are_validated_when_configured() -> None:
         {"algorithm": "EdDSA", "key": b"k" * 31},
         {"algorithm": "HS256", "key": SECRET, "public": True},
         {"algorithm": "HS256", "key": SECRET, "kid": ""},
-        {"algorithm": "HS256", "key": SECRET, "kid": "x" * 65},
+        {"algorithm": "HS256", "key": SECRET, "kid": "x" * 256},
     ):
         with pytest.raises(ValueError):  # noqa: PT011
             JWTKey(**{"kid": "k", **kwargs})  # type: ignore[arg-type]

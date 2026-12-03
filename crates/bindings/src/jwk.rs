@@ -386,3 +386,183 @@ pub fn jwk_public(spec: KeySpec) -> PyResult<String> {
     }
     Ok(Value::Object(members).to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALL: [Alg; 3] = [Alg::Rs256, Alg::Es256, Alg::EdDsa];
+    const VECTORS: &str = include_str!("../../../tests/fixtures/jwt/rfc7515.json");
+
+    fn vector(name: &str) -> Map<String, Value> {
+        let all: Value = serde_json::from_str(VECTORS).unwrap();
+        all[name]["jwk"].as_object().unwrap().clone()
+    }
+
+    fn with(name: &str, member: &str, value: Value) -> Map<String, Value> {
+        let mut map = vector(name);
+        map.insert(member.to_owned(), value);
+        map
+    }
+
+    fn skip(map: &Map<String, Value>) -> Skip {
+        parse_jwk(map, &ALL).unwrap_err()
+    }
+
+    fn ed_jwk(kid: Option<&str>) -> Map<String, Value> {
+        let public = SigningKey::from_bytes(&[3; 32]).verifying_key();
+        let mut map = okp(public.as_bytes());
+        if let Some(kid) = kid {
+            map.insert("kid".to_owned(), kid.into());
+        }
+        map
+    }
+
+    #[test]
+    fn each_key_type_is_read_with_its_algorithm() {
+        assert_eq!(parse_jwk(&vector("RS256"), &ALL).unwrap().alg, Alg::Rs256);
+        let point = parse_jwk(&vector("ES256"), &ALL).unwrap();
+        assert_eq!((point.alg, point.bytes.len()), (Alg::Es256, ES256_POINT));
+        assert_eq!(parse_jwk(&ed_jwk(None), &ALL).unwrap().alg, Alg::EdDsa);
+        let ops = with("RS256", "key_ops", serde_json::json!(["verify"]));
+        assert!(parse_jwk(&ops, &ALL).is_ok());
+    }
+
+    #[test]
+    fn unusable_keys_say_why() {
+        for name in PRIVATE_MEMBERS {
+            assert_eq!(skip(&with("RS256", name, "AQAB".into())), Skip::Private);
+        }
+        assert_eq!(skip(&with("RS256", "kty", "oct".into())), Skip::Kty);
+        assert_eq!(skip(&with("ES256", "crv", "P-384".into())), Skip::Kty);
+        assert_eq!(skip(&with("RS256", "use", "enc".into())), Skip::Use);
+        assert_eq!(skip(&with("RS256", "use", Value::Null)), Skip::Use);
+        let ops = with("RS256", "key_ops", serde_json::json!(["sign"]));
+        assert_eq!(skip(&ops), Skip::Use);
+        assert_eq!(skip(&with("RS256", "alg", "HS256".into())), Skip::Algorithm);
+        assert_eq!(skip(&with("RS256", "alg", "ES256".into())), Skip::Algorithm);
+        assert_eq!(skip(&with("RS256", "alg", Value::Null)), Skip::Algorithm);
+        assert_eq!(
+            parse_jwk(&vector("RS256"), &[Alg::Es256]).unwrap_err(),
+            Skip::Algorithm
+        );
+        for kid in [
+            Value::from(""),
+            Value::from("é"),
+            Value::from("a".repeat(256)),
+            Value::from(7),
+        ] {
+            assert_eq!(skip(&with("RS256", "kid", kid)), Skip::Kid);
+        }
+    }
+
+    #[test]
+    fn badly_encoded_or_sized_members_are_refused() {
+        assert_eq!(
+            skip(&with("RS256", "n", "not base64!".into())),
+            Skip::Encoding
+        );
+        assert_eq!(skip(&with("RS256", "n", "AQAB==".into())), Skip::Encoding);
+        assert_eq!(skip(&with("RS256", "e", 65537.into())), Skip::Encoding);
+        assert_eq!(skip(&with("ES256", "x", "AQAB".into())), Skip::Size);
+        assert_eq!(skip(&with("RS256", "n", "AQAB".into())), Skip::Size);
+        assert_eq!(skip(&with("RS256", "e", "AQ".into())), Skip::Size);
+        assert_eq!(skip(&with("RS256", "e", "".into())), Skip::Size);
+        // The identity point: a weak Ed25519 key.
+        let mut weak = [0u8; 32];
+        weak[0] = 1;
+        let mut map = ed_jwk(None);
+        map.insert("x".to_owned(), encoded(&weak));
+        assert_eq!(skip(&map), Skip::Key);
+    }
+
+    #[test]
+    fn leading_zero_octets_of_integers_are_removed() {
+        let n = member(&vector("RS256"), "n").unwrap();
+        let padded = with("RS256", "n", encoded(&[&[0u8][..], &n].concat()));
+        assert_eq!(
+            parse_jwk(&padded, &ALL).unwrap(),
+            parse_jwk(&vector("RS256"), &ALL).unwrap()
+        );
+    }
+
+    #[test]
+    fn rsa_bounds_match_what_the_verifier_accepts() {
+        let odd = |length: usize, first: u8| {
+            let mut n = vec![0xff; length];
+            n[0] = first;
+            n
+        };
+        let e = [1u8, 0, 1];
+        assert!(rsa_material(&odd(256, 0x80), &e).is_some());
+        assert!(rsa_material(&odd(1024, 0xff), &e).is_some());
+        assert!(rsa_material(&odd(128, 0xff), &e).is_none()); // 1024 bits
+        assert!(rsa_material(&odd(256, 0x7f), &e).is_none()); // 2047 bits
+        assert!(rsa_material(&odd(1025, 0x01), &e).is_none()); // 8193 bits
+        let mut even = odd(256, 0x80);
+        even[255] = 0;
+        assert!(rsa_material(&even, &e).is_none());
+        let n = odd(256, 0x80);
+        for refused in [
+            &[1u8][..],
+            &[4],
+            &[1, 0, 0],
+            &[0, 3],
+            &[2, 0, 0, 0, 1],
+            &[1, 0, 0, 0, 0, 1],
+        ] {
+            assert!(rsa_material(&n, refused).is_none(), "{refused:?}");
+        }
+        assert!(rsa_material(&n, &[3]).is_some());
+        assert!(rsa_material(&n, &[1, 0xff, 0xff, 0xff, 0xff]).is_some());
+        for broken in [&[][..], &[0], &[0, 0], &[1, 0, 1]] {
+            assert!(rsa_parts(broken).is_none());
+        }
+    }
+
+    #[test]
+    fn documents_are_checked_as_a_whole() {
+        let document = |keys: Value| {
+            serde_json::json!({ "keys": keys })
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        assert!(parse_jwks(&Map::new(), &ALL, 4).is_err());
+        assert!(parse_jwks(&document(1.into()), &ALL, 4).is_err());
+        let named = |kid| Value::Object(ed_jwk(kid));
+        let two = document(serde_json::json!([named(Some("a")), named(Some("b"))]));
+        assert!(parse_jwks(&two, &ALL, 1).is_err());
+        assert_eq!(parse_jwks(&two, &ALL, 2).unwrap().keys.len(), 2);
+        let same = document(serde_json::json!([named(Some("a")), named(Some("a"))]));
+        assert_eq!(
+            parse_jwks(&same, &ALL, 4).unwrap_err(),
+            "two keys share a kid"
+        );
+        let unnamed = document(serde_json::json!([named(None), named(None)]));
+        assert!(parse_jwks(&unnamed, &ALL, 4).is_err());
+        let mixed = document(serde_json::json!([named(None), named(Some("a")), 5]));
+        let set = parse_jwks(&mixed, &ALL, 4).unwrap();
+        assert_eq!(set.keys.len(), 1);
+        assert_eq!(set.skipped, [Skip::Shape.reason(), Skip::Kid.reason()]);
+    }
+
+    #[test]
+    fn a_public_jwk_reads_back_as_the_same_key() {
+        for name in ["RS256", "ES256"] {
+            let key = parse_jwk(&vector(name), &ALL).unwrap();
+            let spec = (
+                Some("k".to_owned()),
+                name.to_owned(),
+                key.bytes.clone(),
+                true,
+            );
+            let text = jwk_public(spec).unwrap();
+            let again = parse_jwk(&jwt::object(text.as_bytes()).unwrap(), &ALL).unwrap();
+            assert_eq!((again.bytes, again.kid.as_deref()), (key.bytes, Some("k")));
+        }
+        let seed = jwk_public((None, "EdDSA".to_owned(), vec![3; 32], false)).unwrap();
+        let again = parse_jwk(&jwt::object(seed.as_bytes()).unwrap(), &ALL).unwrap();
+        assert_eq!(again, parse_jwk(&ed_jwk(None), &ALL).unwrap());
+    }
+}

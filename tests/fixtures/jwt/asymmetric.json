@@ -1,0 +1,34 @@
+{
+  "comment": "Tokens signed once with the published example keys of RFC 7515 A.2 and A.3; exp is 1 January 2100.",
+  "RS256": {
+    "jwk": {
+      "kty": "RSA",
+      "n": "ofgWCuLjybRlzo0tZWJjNiuSfb4p4fAkd_wWJcyQoTbji9k0l8W26mPddxHmfHQp-Vaw-4qPCJrcS2mJPMEzP1Pt0Bm4d4QlL-yRT-SFd2lZS-pCgNMsD1W_YpRPEwOWvG6b32690r2jZ47soMZo9wGzjb_7OMg0LOL-bSf63kpaSHSXndS5z5rexMdbBYUsLA9e-KXBdQOS-UTo7WTBEMa2R2CapHg665xsmtdVMTBQY4uDZlxvb3qCo5ZwKh9kG4LT6_I5IhlJH7aGhyxXFvUK-DWNmoudF8NAco9_h9iaGNj8q2ethFkMLs91kzk2PAcDTW9gb54h4FRWyuXpoQ",
+      "e": "AQAB",
+      "kid": "rsa-test",
+      "alg": "RS256",
+      "use": "sig"
+    },
+    "token": "eyJhbGciOiJSUzI1NiIsImtpZCI6InJzYS10ZXN0IiwidHlwIjoiSldUIn0.eyJzdWIiOiJhZGEiLCJzY29wZXMiOlsicG9zdHM6cmVhZCJdLCJpc3MiOiJodHRwczovL2lzc3Vlci5leGFtcGxlIiwiYXVkIjoiYXBpIiwiZXhwIjo0MTAyNDQ0ODAwfQ.TadWUZgU6_k1OwQK1TVDm1fBiMU9k3EZS2IdDPHFQsnVUo-fYcI2sW1NgRsl9kPRVRBzbEQx17ySVrS4-UiR_iVT50ZEsxtFlHIJkS2KL_CrMdd_SV5o3-c7JI617afvbFXKAjZ7c-4fJQvXuBV1pySdQVRf-xqAY8nV0khDenLeT2wlXqQ1E5E4nEM_2HbstV7eTpAQ5b9emhBH2BlxUSmGiLhu6eyZbljnin-DOK9x4u3ZYJaeVfmcsTHr_tnaulVJGEybtZfG3YJb60kid8H4sg2wwbyeAusnSl_IoH4GGj1NGAUNRDLwyhlxBon07UGJnKldfbf020xs92M1Bg"
+  },
+  "ES256": {
+    "jwk": {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU",
+      "y": "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0",
+      "kid": "ec-test",
+      "alg": "ES256",
+      "use": "sig"
+    },
+    "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjLXRlc3QiLCJ0eXAiOiJKV1QifQ.eyJzdWIiOiJhZGEiLCJzY29wZXMiOlsicG9zdHM6cmVhZCJdLCJpc3MiOiJodHRwczovL2lzc3Vlci5leGFtcGxlIiwiYXVkIjoiYXBpIiwiZXhwIjo0MTAyNDQ0ODAwfQ.RiCEzeEiMeMsgp1kBZo_JSEa41pfgs3yJLCPV-Rw4DILYPuMojHZB_siVbvrdK525GyRyY9MIyF_qqbMS94dZg"
+  },
+  "RSA1024": {
+    "jwk": {
+      "kty": "RSA",
+      "kid": "small",
+      "n": "1ckoM2PQtUU_lqvoOsZv96mejIwZv1Sr_Mx1dZ49G7jwYuQ4bRUQ8XMYjtWlTjY_d7JQKKCGJvVBzM8snA3MXUa3JvNNPMl-ntiWTJ_fRkrS55xlpSWVoSFT1b0Ej8hA9ck_b1-UJTpc574MMu6qnX9frXiWkHkq3VQUUqhWF38",
+      "e": "AQAB"
+    }
+  }
+}
