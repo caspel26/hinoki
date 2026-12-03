@@ -15,8 +15,10 @@ from typing import Any, ClassVar, cast
 import pytest
 
 from hinoki import API, Access, Caller, Hinoki, Schema, context, core, http
+from hinoki.auth import BearerAuth
 from hinoki.cli.routes import lanes_of
 from hinoki.context import request_id
+from hinoki.crypto import JWTAuth, JWTKey
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import TooManyRequests
 from hinoki.http import Query
@@ -32,6 +34,7 @@ from hinoki.runtime.nativelane import (
     NativeLane,
     Run,
     build_native_body,
+    guard_task_refusal,
     lane_refusal,
     resume,
     timeout_response,
@@ -40,7 +43,7 @@ from hinoki.runtime.nativeproof import is_context_free
 from hinoki.runtime.responses import NO_PAYLOAD, Response
 from hinoki.runtime.servercore import stock_owner
 from tests.kisoservertest import Received, fetch
-from tests.providers import TokenAuth
+from tests.providers import TOKENS, TokenAuth
 
 POSTGRES = os.environ.get("HINOKI_TEST_DATABASE_URL")
 
@@ -1449,3 +1452,215 @@ async def test_native_lane_avoids_eager_body_header_dict_and_empty_query_parse(
     assert source_calls == 0
     for coro in captured_coros:
         coro.close()
+
+
+class TimedTokens(TokenAuth):
+    """Bounds its lookup with ``asyncio.timeout``, which needs the current
+    task, and records what the provider sees of the request."""
+
+    seen: ClassVar[list[tuple[bool, str | None]]] = []
+
+    async def resolve_token(self, token: str) -> Caller[str] | None:
+        async with asyncio.timeout(1):
+            await asyncio.sleep(0)
+        TimedTokens.seen.append((asyncio.current_task() is not None, request_id.get()))
+        return await super().resolve_token(token)
+
+
+class WaitingTokens(TokenAuth):
+    """Bounds its lookup with ``asyncio.wait_for`` and awaits nothing else."""
+
+    async def resolve_token(self, token: str) -> Caller[str] | None:
+        return await asyncio.wait_for(super().resolve_token(token), 1)
+
+
+@http.get("/timed/{id}", access=Access(auth=TimedTokens()))
+async def timed(id: int, who: Caller[str]) -> dict[str, Any]:
+    return {"id": id, "who": who.id}
+
+
+@http.post("/timed", status=201, access=Access(auth=TimedTokens()))
+async def timed_body(data: NewNote, who: Caller[str]) -> dict[str, Any]:
+    return {"title": data.title, "who": who.id}
+
+
+@http.get("/waiting", access=Access(auth=WaitingTokens()))
+async def waiting(who: Caller[str]) -> dict[str, str]:
+    return {"who": who.id}
+
+
+class SlowTimedTokens(TokenAuth):
+    """Outlasts any short request timeout inside its own longer one."""
+
+    async def resolve_token(self, token: str) -> Caller[str] | None:
+        async with asyncio.timeout(5):
+            await asyncio.sleep(1)
+        return await super().resolve_token(token)
+
+
+class SyncTokens(BearerAuth[str]):
+    """A plain ``def`` lookup, which runs on the executor."""
+
+    def resolve_token(self, token: str) -> Caller[str] | None:
+        return TOKENS.get(token)
+
+
+class TimedLimit:
+    """A rate limit policy that bounds its own check."""
+
+    async def check(self, context: RateLimitContext) -> None:
+        async with asyncio.timeout(1):
+            await asyncio.sleep(0)
+        raise TooManyRequests(5)
+
+
+class ModelTokens(JWTAuth[str]):
+    """Loads the caller with a native read only: provable."""
+
+    keys: ClassVar[list[JWTKey]] = [JWTKey("k", "HS256", b"s" * 32)]
+
+    async def resolve_claims(self, claims: dict[str, Any]) -> Caller[str] | None:
+        found = await LaneNote.aget_or_none(id=claims["sub"])
+        return None if found is None else Caller(str(found.id), found.title)
+
+
+@http.get("/timed-any", access=Access(auth=[TimedTokens(), SyncTokens()]))
+async def timed_any(who: Caller[str]) -> dict[str, str]:
+    return {"who": who.id}
+
+
+@http.get("/timed-limit", rate_limit=TimedLimit())
+async def timed_limit() -> dict[str, str]:
+    return {"ran": "yes"}
+
+
+@http.get("/sync-auth", access=Access(auth=SyncTokens()))
+async def sync_auth(who: Caller[str]) -> dict[str, str]:
+    return {"who": who.id}
+
+
+@http.get("/slow-timed", access=Access(auth=SlowTimedTokens()))
+async def slow_timed(who: Caller[str]) -> dict[str, str]:
+    return {"who": who.id}
+
+
+@http.get("/model-auth", access=Access(auth=ModelTokens()))
+async def model_auth(who: Caller[str]) -> dict[str, str]:
+    return {"who": who.id}
+
+
+async def serve_lane(
+    app: Hinoki, sent: Sequence[Sent]
+) -> tuple[list[Received], list[bool], set[str]]:
+    """Serve ``sent`` through the lane and tell, per request, whether the lane
+    took it, and which routes it starts in a task."""
+    worker = KisoWorker(app, "127.0.0.1", 0, native_dispatch=True)
+    port = await worker.start()
+    lane = worker.lane
+    assert lane is not None
+    begin = lane.start
+    started: list[bool] = []
+
+    def recorded(request: Any) -> bool:
+        started.append(begin(request))
+        return started[-1]
+
+    lane.start = recorded  # type: ignore[method-assign]
+    in_task = {lane.pipeline.bindings[a].route.path for a in lane.in_task}
+    try:
+        served = [
+            await fetch(port, method, target, extra, body=body)
+            for method, target, extra, body in map(request_of, sent)
+        ]
+    finally:
+        await worker.stop()
+    return served, started, in_task
+
+
+async def test_a_provider_using_asyncio_timeouts_is_served_in_a_task() -> None:
+    TimedTokens.seen.clear()
+    app = Hinoki(include=[timed, timed_body, waiting])
+    sent: list[Sent] = [
+        ("/timed/7", bearer("editor-token")),
+        ("/timed/7", bearer("nobody")),
+        ("POST", "/timed", JSON + bearer("editor-token"), b'{"title":"t"}'),
+        ("/waiting", bearer("reader-token")),
+    ]
+    served, started, in_task = await serve_lane(app, sent)
+    assert in_task == {"/timed/{id}", "/timed", "/waiting"}
+    assert [r.status for r in served] == [200, 401, 201, 200]
+    assert served[0].json() == {"id": 7, "who": "u-editor"}
+    assert served[2].json() == {"title": "t", "who": "u-editor"}
+    assert served[3].json() == {"who": "u-reader"}
+    assert started == [True] * 4
+    ids = [served[i].header("x-request-id") for i in (0, 1, 2)]
+    assert TimedTokens.seen == [(True, rid) for rid in ids]
+
+
+async def test_composed_providers_and_policies_using_timeouts_start_in_a_task() -> None:
+    TimedTokens.seen.clear()
+    app = Hinoki(include=[timed_any, timed_limit, sync_auth])
+    sent: list[Sent] = [
+        ("/timed-any", bearer("editor-token")),
+        ("/timed-any", bearer("nobody")),
+        "/timed-limit",
+        ("/sync-auth", bearer("reader-token")),
+        ("/sync-auth", bearer("nobody")),
+    ]
+    served, started, in_task = await serve_lane(app, sent)
+    # The sync provider is not judged: it keeps the task-less path.
+    assert in_task == {"/timed-any", "/timed-limit"}
+    assert [r.status for r in served] == [200, 401, 429, 200, 401]
+    assert served[0].json() == {"who": "u-editor"}
+    assert served[3].json() == {"who": "u-reader"}
+    assert started == [True] * 5
+    # The timed member judged both tokens, in a task.
+    assert [seen for seen, _ in TimedTokens.seen] == [True, True]
+
+
+async def test_a_provider_in_a_task_is_bounded_by_the_request_timeout() -> None:
+    app = Hinoki(include=[slow_timed], runtime=RuntimeConfig(request_timeout=0.05))
+    served, started, in_task = await serve_lane(
+        app, [("/slow-timed", bearer("editor-token"))]
+    )
+    assert in_task == {"/slow-timed"}
+    assert started == [True]
+    assert served[0].status == 504
+
+
+def test_only_guards_with_unprovable_application_code_need_a_task() -> None:
+    app = Hinoki(
+        include=[guarded, slow_auth, limited, limited_sync, timed, sync_auth],
+        runtime=RuntimeConfig(),
+    )
+    app.include(model_auth, timed_any, timed_limit)
+    refusals = {
+        b.route.path: guard_task_refusal(b) for b in app.asgi().pipeline.bindings
+    }
+    # Provable or Hinoki's own code: driven without a task.
+    for path in ("/lane/guarded/{id}", "/lane/limited", "/lane/limited-sync"):
+        assert refusals[path] is None, path
+    assert refusals["/sync-auth"] is None
+    assert refusals["/model-auth"] is None
+    assert refusals["/timed/{id}"] == "TimedTokens.resolve_token: it uses AsyncWith"
+    assert refusals["/lane/slow-auth"] == (
+        "SlowTokens.resolve_token: an await is not on a Model class"
+    )
+    assert refusals["/timed-any"] is not None
+    assert refusals["/timed-limit"] == "TimedLimit.check: it uses AsyncWith"
+
+
+def test_a_method_set_on_a_provider_instance_needs_a_task() -> None:
+    tokens = TokenAuth()
+
+    async def resolve_token(token: str) -> Caller[str] | None:
+        return None
+
+    tokens.resolve_token = resolve_token  # type: ignore[method-assign]
+
+    @http.get("/patched", access=Access(auth=tokens))
+    async def patched(who: Caller[str]) -> dict[str, str]:
+        return {"who": who.id}
+
+    binding = Hinoki(include=[patched]).asgi().pipeline.bindings[0]
+    assert guard_task_refusal(binding) == "resolve_token is set on the instance"
