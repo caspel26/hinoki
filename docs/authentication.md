@@ -332,8 +332,9 @@ successful fetch, so up to `ttl`, and up to `ttl + stale_for` if it cannot be
 reached: lower both to revoke faster.
 
 Document entries that cannot be used (another type or algorithm, `use: enc`,
-private material, a short key) are skipped. The whole document is refused when
-two usable keys share a `kid`, when several lack one, or when none is usable.
+private material, a short key) are skipped. Keys that share a `kid` are all skipped (a token
+could not say which it means). The whole document is refused when several keys lack a
+`kid`, or when none is usable.
 
 | Situation | Answer |
 | --- | --- |
