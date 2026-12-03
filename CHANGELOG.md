@@ -4,6 +4,8 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **Breaking.** **Methods that hide `Model` internals are refused**: a class or mixin that defines an attribute the model uses internally (for example `remember`, `concrete` or `write_update`) now raises `RegistrationError` when it is declared. Before, such a method silently replaced the internal one: with `def remember`, a loaded row counted as new.
+> `python/hinoki/orm/model.py`, `docs/models.md`
 - **`uuid7` is `uuid.uuid7` on Python 3.14**: on 3.14 and later `hinoki.utils.uuid7` (and `hinoki.orm.uuid7`) is the standard library function, so `default_factory=uuid.uuid7` declares the same default as `uuid_pk(version=7)` and can run on the native CRUD lane; 3.12 and 3.13 keep the Rust-backed function. The native lane still generates in Rust, so on 3.14 ids made by Python code and by the native lane within one millisecond are not ordered relative to each other.
 > `python/hinoki/utils.py`, `docs/utilities.md`, `docs/models.md`
 - **Porting profiles for FastAPI, Django REST framework and Litestar**: `hinoki.porting.fastapi`, `hinoki.porting.django_rest_framework` and `hinoki.porting.litestar` each offer `PROFILE` and a loose `Schema`, answering errors and invalid input in the shapes those frameworks wrote when run; `hinoki import openapi --profile` accepts them. `ErrorContract(validation_status=...)` documents a validation status other than `422`.
