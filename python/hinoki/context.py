@@ -88,3 +88,7 @@ route_cors: ContextVar[Any] = ContextVar("hinoki_route_cors", default=None)
 # framework hooks written with plain ``def`` (auth providers, ...) do blocking
 # work and sync model calls without stalling the event loop.
 sync_runner: ContextVar[Any] = ContextVar("hinoki_sync_runner", default=None)
+
+# Set in an executor thread, with ``event_loop``: runs a sync callable on other
+# threads than the pool of that thread, which may be blocked waiting for it.
+nested_runner: ContextVar[Any] = ContextVar("hinoki_nested_runner", default=None)

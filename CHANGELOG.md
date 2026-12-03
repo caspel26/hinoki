@@ -4,6 +4,8 @@ All notable user-facing changes to Hinoki are recorded here, newest first. Hinok
 
 ## [Unreleased]
 
+- **`def` `after_commit` handlers have threads of their own**: they queued behind the sync handler threads, so when those were all saving, emitting, or `atomic=True` requests held the connections the handlers needed, nothing ran until `events.handler_timeout` and the events were lost. They now run on separate threads with the same `sync_workers` and `sync_queue` limits, opened on first use; a worker can therefore run more threads than before.
+> `python/hinoki/events.py`, `python/hinoki/runtime/executor.py`, `docs/events.md`
 - **`ValueRecord[Schema]` stores the schema it names**: `ValueRecord[Profile](...)` and subclasses of `ValueRecord[Profile]` store `Profile` without `schema=` (before, they silently stored `str`) and type-check under mypy. **Breaking:** a `schema=` that contradicts the type argument, or a union, string reference or bare `Schema` argument without `schema=`, raises `TypeError` on first use. Text that such a record already stored in a database or Redis cache now reads as `CacheDecodeError` until it expires, and writing a `str` into it raises `TypeError`.
 > `python/hinoki/cache.py`, `docs/cache.md`
 - **Porting profiles for FastAPI, Django REST framework and Litestar**: `hinoki.porting.fastapi`, `hinoki.porting.django_rest_framework` and `hinoki.porting.litestar` each offer `PROFILE` and a loose `Schema`, answering errors and invalid input in the shapes those frameworks wrote when run; `hinoki import openapi --profile` accepts them. `ErrorContract(validation_status=...)` documents a validation status other than `422`.
