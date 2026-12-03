@@ -152,15 +152,53 @@ app = Hinoki(error_formatter=format_error)
 
 * Return `None` to keep Hinoki's default JSON response for that event. If the formatter raises or returns an invalid response, Hinoki logs a generic warning and sends the default response. Returned responses are validated again, including their status, body and headers. A formatted `405` retains the router's `Allow` header unless the formatter supplies one.
 * `ErrorEvent` carries `method`, `path`, `route`, `query` and `allowed_methods`:
-  * `method`: HTTP method (e.g. `"GET"`), or `""` for startup/transport-level early answers without a request context.
+  * `method`: HTTP method (e.g. `"GET"`), or `""` when the answer was made without a request: the [early answers Kiso renders at startup](#early-answers), and `503 not_ready` on ASGI and WSGI. `path` and `query` are then `""` too.
   * `path`: raw requested path (e.g. `"/items/42"`).
   * `route`: registered route template (e.g. `"/items/{item_id}"`), or `None` before routing or when no route matched (unmatched `404` and `405`).
   * `query`: raw query string without a leading `?`. Because query strings may carry user-supplied values, Hinoki never emits `query` automatically in default error responses or logs.
   * `allowed_methods`: tuple of allowed HTTP methods on `405` responses (from the router's `Allow` header), or `()` otherwise.
 * `ErrorEvent.problems` carries the structured validation problems of a `422` (see below) and `()` for every other answer. A `413 payload_too_large` and a `415` also go through the formatter on ASGI and Kiso.
-* On Kiso, when `error_formatter` is set, unmatched `404` and `405` answers are routed through the formatter just like Granian/ASGI so `method`, `path`, `route=None`, `query`, `allowed_methods` and `headers` match across both servers. Other early framework answers (`400`, `401`/`403` for `ClaimsJWTAuth`, `414`, `431`, `503`) are pre-rendered at startup through `error_formatter` with a placeholder `request_id`. Transport-level framing errors before an application context exists (malformed HTTP/1.1 request lines or headers) still close with a bare `400`.
+* The formatter shapes the framework's answers on Kiso, ASGI and WSGI, including those given before an action runs. Kiso gives some of them without entering Python: see [early answers](#early-answers).
 * A formatter registered or configured during `on_startup` is rendered after startup and is active before the worker starts serving. A matched request that fails inside the pipeline carries its method, decoded path, route template and raw query to the formatter, including for a request execution timeout (`504`).
 * Generated `crud(...)` write/validation errors fall back to the Python lane when `error_formatter` is set so every `400`/`403`/`422` uses your formatter; `2xx` native handlers stay on Kiso's native lane. Non-default [JSON wire settings](codecs.md#match-another-stacks-json-bytes) write the default error body in their form and keep generated CRUD on the Python lane for the same reason.
+
+### Early answers and middleware {#early-answers}
+
+On ASGI and WSGI the formatter runs for each request and receives its `method`, `path` and `query` (`503 not_ready` is the exception: all three are `""`). On Kiso:
+
+| Answers | The event on Kiso |
+| --- | --- |
+| unmatched `404` and `405`, the [startup probe](serving.md#optional-startup-probe)'s `405`, and everything after an action is chosen (`413`, `415`, `422`, a malformed query string, `504`, ...) except the refusals below | built for the request, as on ASGI |
+| `400 bad_host`, `disallowed_host` and `bad_upgrade`; `403 cors_origin_denied`; `414`; `431`; `426 upgrade_required`; `503 overloaded` and `503 not_ready`; the startup probe's `406` and `400 invalid_query`; the `401` and `403` of `ClaimsJWTAuth` routes that Kiso authenticates itself | rendered **once**, after startup: `method`, `path` and `query` are `""` and `route` is `None` |
+
+For the second row, keep the formatter a function of the event: a timestamp or a counter in it is frozen at startup. `request_id` is a placeholder that Kiso replaces with each request's ID in the headers and in the body, so do not transform it (no truncation or case change). In the body Kiso escapes the ID for your `Content-Type`: as a JSON string for `application/json` and `+json` types, as HTML entities (`& < > \" '`) for any other; generated IDs are hexadecimal and read the same either way. A [trusted inbound ID](web-security.md#reverse-proxies-and-request-ids) is client text: where your formatter runs per request it receives the ID as sent and must escape it itself (`html.escape` for HTML), and neither escaping makes it safe inside a script or style block; a body may repeat it up to 64 times, and a worker whose formatter repeats it more often does not start.
+
+None of the early answers, and no unmatched `404` or `405`, reaches a [middleware](middleware.md#order-and-what-stays-outside) on any server. A malformed query string on a matched route does: its `400 invalid_query` is raised inside the action's middleware.
+
+Some answers are outside the formatter: a bare `400` for malformed HTTP/1.1 framing, and the [`WSGIAdapter`](serving.md#wsgi)'s own `503` (the application could not start) and `400 bad_content_length`, which are fixed JSON bodies.
+
+```python
+import json
+
+from hinoki import Hinoki
+from hinoki.errors import ErrorEvent
+from hinoki.http import Response
+from hinoki.settings import AppSettings
+
+
+def format_error(event: ErrorEvent) -> Response:
+    # No clock or counter: Kiso may render this once and reuse it.
+    body = {"code": event.code, "path": event.path, "id": event.request_id}
+    return Response(event.status, json.dumps(body), content_type="application/json")
+
+
+app = Hinoki(
+    settings=AppSettings(allowed_hosts=("app.example.com",)),
+    error_formatter=format_error,
+)
+```
+
+A request for another host answers `{"code": "disallowed_host", "path": "", "id": "..."}` on Kiso and the same with the requested path on ASGI and WSGI.
 
 ### Structured validation problems
 
