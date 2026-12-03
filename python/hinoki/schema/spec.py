@@ -21,6 +21,7 @@ from hinoki.schema.decorators import (
     NORMALIZER_PARAMETER_COUNT,
     _ConfigOmitted,
 )
+from hinoki.schema.methodnames import INSTANCE_METHODS, refusal
 from hinoki.schemaconfig import SchemaConfig
 
 if TYPE_CHECKING:
@@ -104,12 +105,9 @@ def validate_reserved_names(cls: type, annotations: dict[str, Any]) -> None:
             inherited_schema_config = True
         if dataclasses.is_dataclass(base):
             inherited_fields.update(item.name for item in dataclasses.fields(base))
-    for method in ("dump", "replace"):
+    for method in INSTANCE_METHODS:
         if method in annotations or method in inherited_fields:
-            raise RegistrationError(
-                f"{cls.__name__}.{method}: field name conflicts with the "
-                f"Schema.{method}() method; rename the Python field"
-            )
+            raise refusal(cls, method)
     if tracking_names & (inherited_fields | inherited_annotations) or (
         "__schema_config__" in inherited_fields or inherited_schema_config
     ):
