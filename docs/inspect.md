@@ -76,6 +76,15 @@ live columns no model uses are listed on standard error without failing
 ([`HNK-DB-003`](rules.md#an-opt-in-rule-the-live-schema)). Without `--live`, `check`
 opens nothing.
 
+When the application passes a [profile](migrating-from-django-ninja.md#the-profile)
+(`Hinoki(profile=...)`), `check` also prints a `Profile NAME:` section that lists
+every effect with its level (`app` or `declaration`), where its value comes from
+(`profile`, `argument` for an explicit `Hinoki(...)` argument that replaced it,
+or `removed` by `Profile.without`) and the value. The JSON report gains a
+`"profile"` object (`{"name", "effects": [{"id", "field", "level", "value",
+"origin"}]}`) only in that case; an application without a profile prints the same
+output as before.
+
 Exit status is `0` when no rule fails, `1` for violations and `2` when the target
 or the checks cannot run. An application with no rules passes with `0 rule(s)` and
 a warning on standard error, since nothing was checked. What each rule checks, and
