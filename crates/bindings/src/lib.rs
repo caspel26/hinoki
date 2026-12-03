@@ -22,6 +22,7 @@ mod driver;
 mod filelocate;
 mod filters;
 mod handoff;
+mod jsonvalue;
 mod jwt;
 mod kiso;
 mod links;
@@ -188,6 +189,8 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.py().get_type::<request::JsonDecodeError>(),
     )?;
     m.add_function(wrap_pyfunction!(request::decode_json, m)?)?;
+    m.add_function(wrap_pyfunction!(jsonvalue::json_value_fault, m)?)?;
+    m.add_function(wrap_pyfunction!(jsonvalue::same_json, m)?)?;
     m.add_class::<schema::Compiled>()?;
     m.add_class::<schema::NativeInit>()?;
     m.add_class::<schema::NativeMethod>()?;

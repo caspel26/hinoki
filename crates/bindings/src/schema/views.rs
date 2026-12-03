@@ -1,3 +1,4 @@
+use crate::jsonvalue::{self, Fault};
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -136,11 +137,16 @@ pub(super) trait View {
     fn collect(&self, collection: Collection, value: Self::Out) -> Result<Self::Out, Self::Error>;
     /// An `Any` field's value: the data as it was given.
     fn anything(&self, data: &Self::Data) -> Result<Self::Out, Self::Error>;
+    /// A `JsonValue` field's value, or why it is not one.
+    fn json_tree(&self, data: &Self::Data) -> Result<JsonTree<Self::Out>, Self::Error>;
     fn pattern_shown(
         &self,
         pattern: &<Self::Rules as Rules>::Pattern,
     ) -> Result<String, Self::Error>;
 }
+
+/// The value of a `JsonValue` field, or the first reason it is not one.
+pub(super) type JsonTree<T> = Result<T, Box<Fault>>;
 
 /// A text the walk has checked as one of the scalar wire forms.
 pub(super) enum Wire {
@@ -469,6 +475,13 @@ impl<'py> View for PyView<'_, 'py> {
 
     fn anything(&self, data: &Self::Data) -> PyResult<Self::Out> {
         Ok(data.clone())
+    }
+
+    fn json_tree(&self, data: &Self::Data) -> PyResult<JsonTree<Self::Out>> {
+        Ok(match jsonvalue::fault(data) {
+            None => Ok(data.clone()),
+            Some(fault) => Err(fault),
+        })
     }
 
     fn pattern_shown(&self, pattern: &Py<PyAny>) -> PyResult<String> {
@@ -926,6 +939,10 @@ impl<'v> View for JsonView<'v> {
 
     fn anything(&self, _data: &&'v Json) -> Result<Validated, Defer> {
         Err(Defer("any"))
+    }
+
+    fn json_tree(&self, _data: &&'v Json) -> Result<JsonTree<Validated>, Defer> {
+        Err(Defer("jsonvalue"))
     }
 
     fn pattern_shown(&self, pattern: &String) -> Result<String, Defer> {

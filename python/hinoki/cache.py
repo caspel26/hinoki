@@ -1300,8 +1300,16 @@ def _encode_hash_field(value: object) -> str:
     return encoded
 
 
+def _encode_record_field(ftype: FieldType, value: object) -> str:
+    """One hash field. A ``JsonValue`` field, null and strings included, is
+    written as the JSON it is."""
+    if ftype.kind == "jsonvalue":
+        return core.encode_json(value).decode()
+    return _encode_hash_field(value)
+
+
 def _is_json_ftype(ftype: FieldType) -> bool:
-    if ftype.kind in {"dict", "map", "list", "schema", "tuple", "set"}:
+    if ftype.kind in {"dict", "map", "list", "schema", "tuple", "set", "jsonvalue"}:
         return True
     return any(
         _is_json_ftype(variant) if isinstance(variant, FieldType) else True
@@ -1335,10 +1343,10 @@ class HashRecord(Schema, config=SchemaConfig(coerce=Coerce.LAX)):
 
     def _to_hash_fields(self) -> dict[str, str]:
         fields: dict[str, str] = {}
-        for name in type(self).specs():
+        for name, spec in type(self).specs().items():
             value = getattr(self, name)
-            if value is not None:
-                fields[name] = _encode_hash_field(value)
+            if value is not None or spec.ftype.kind == "jsonvalue":
+                fields[name] = _encode_record_field(spec.ftype, value)
         return fields
 
     @classmethod
@@ -1415,7 +1423,8 @@ class HashRecord(Schema, config=SchemaConfig(coerce=Coerce.LAX)):
         except ValidationError:
             raise ValueError("invalid hash record update") from None
         encoded = {
-            name: _encode_hash_field(getattr(validated, name)) for name in supplied
+            name: _encode_record_field(specs[name].ftype, getattr(validated, name))
+            for name in supplied
         }
         return await store.aupdate_hash(key, encoded)
 

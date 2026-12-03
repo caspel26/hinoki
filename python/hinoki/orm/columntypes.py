@@ -12,6 +12,8 @@ from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network
 from typing import Any
 from uuid import UUID
 
+from hinoki.jsonvalue import JsonValue
+
 TYPES: dict[Any, str] = {
     UUID: "uuid",
     str: "text",
@@ -26,6 +28,7 @@ TYPES: dict[Any, str] = {
     bytes: "bytea",
     dict: "jsonb",
     list: "jsonb",
+    JsonValue: "jsonb",
     IPv4Address: "text",
     IPv6Address: "text",
     IPv4Network: "text",

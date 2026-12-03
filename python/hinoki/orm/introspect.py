@@ -98,6 +98,7 @@ SIMPLE_TYPES = {
     "timestamp": "timestamptz",
     "json": "jsonb",
     "jsonb": "jsonb",
+    "jsontext": "jsonb",
 }
 
 
@@ -268,6 +269,16 @@ def _foreign_key_problem(
     return problem
 
 
+def _json_notes(table: RawTable, columns: State) -> list[str]:
+    """Remarks on PostgreSQL ``json`` columns, which cannot be compared."""
+    return [
+        f"{column.name} is a PostgreSQL json column: filtering by value and "
+        "ordering fail on it; change it to jsonb to compare values"
+        for column in table.columns
+        if column.name in columns and column.sql_type.lower() == "json"
+    ]
+
+
 def build_live(raw: RawSchema, tables: set[str] | None = None) -> Live:
     """The live state of ``raw`` (only ``tables`` when given), deterministic."""
     selected = {
@@ -292,6 +303,8 @@ def build_live(raw: RawSchema, tables: set[str] | None = None) -> Live:
             selected[name], selected, usable
         )
         state_tables[name] = built
+        if raw.dialect == "postgres":
+            found_notes += _json_notes(selected[name], built["columns"])
         if found_defaults:
             defaults[name] = found_defaults
         if found_unsupported:

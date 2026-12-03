@@ -40,7 +40,7 @@ from hinoki.http.response import Response
 from hinoki.orm import Model, QuerySet
 from hinoki.orm.context import current_database
 from hinoki.orm.keyset import CursorRequest, cursor_order, fetch_request, prepare
-from hinoki.orm.queryset import TEXT_DECIMAL_OPERATORS, decimal_columns
+from hinoki.orm.queryset import TEXT_DECIMAL_OPERATORS, column_kind
 from hinoki.orm.relations import LinkEnd
 from hinoki.pagination import (
     CursorPage,
@@ -825,6 +825,9 @@ class _CrudConfig:
         hints = typing.get_type_hints(self.model)
         for name, spec in schema.specs().items():
             optional = type(None) in typing.get_args(hints.get(name))
+            column = self.model.__field_types__.get(name)
+            if column is not None and column.kind == "jsonvalue":
+                continue  # ``None`` is a JSON value: SQL NULL or JSON null
             if spec.ftype.nullable and not optional:
                 raise RegistrationError(
                     f"{self.model.__name__}: {label} field {name!r} accepts null "
@@ -908,13 +911,13 @@ def check_filter_dialect_support(
     if dialect != "sqlite":
         return
     for column, op, _ in filters.conditions:
-        if op not in TEXT_DECIMAL_OPERATORS and decimal_columns(model, column):
+        if op not in TEXT_DECIMAL_OPERATORS and column_kind(model, column) == "decimal":
             raise ValidationError(
                 [ErrorDetail(column, "unsupported", "not supported on SQLite")]
             )
     for name in filters.order:
         column = name.removeprefix("-")
-        if decimal_columns(model, column):
+        if column_kind(model, column) == "decimal":
             raise ValidationError(
                 [
                     ErrorDetail(

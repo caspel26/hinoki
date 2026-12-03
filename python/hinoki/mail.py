@@ -575,6 +575,7 @@ REFUSALS: Final = {
     "secret": "secret",
     "bytes": "bytes",
     "any": "untyped",
+    "jsonvalue": "untyped",
     "dict": "mapping",
     "tuple": "tuple",
     "union": "union",

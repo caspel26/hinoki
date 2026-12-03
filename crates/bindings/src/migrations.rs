@@ -90,6 +90,9 @@ fn dialect_type_str<'a>(state_type: &'a str, dialect: &str) -> &'a str {
             "double precision" => "real",
             "bytea" => "blob",
             "numeric" => "text",
+            // `jsonb` has numeric affinity: a top-level number would be
+            // stored as an INTEGER or REAL. Text affinity keeps its digits.
+            "jsonb" => "jsontext",
             other => other,
         };
     }
@@ -114,7 +117,7 @@ fn legacy_state_type(lower: &str) -> Option<&'static str> {
         "real" | "double" => Some("double precision"),
         "blob" | "longblob" => Some("bytea"),
         "datetime(6)" => Some("timestamptz"),
-        "json" => Some("jsonb"),
+        "json" | "jsontext" => Some("jsonb"),
         _ => None,
     }
 }

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from hinoki.computed import computed_field
 from hinoki.fields import UNSET, Email, Field, Secret, Slug, Unset, Url
+from hinoki.jsonvalue import JsonValue
 from hinoki.schema import compile as _compile
 
 if TYPE_CHECKING:
@@ -211,6 +212,7 @@ __all__ = [
     "Field",
     "FieldSpec",
     "Invalid",
+    "JsonValue",
     "Schema",
     "SchemaConfig",
     "SchemaExtra",

@@ -405,9 +405,12 @@ fn decode_text(value: &[u8], kind: SqliteColKind) -> Result<Value, DbError> {
         SqliteColKind::Timestamp => crate::value::parse_timestamp(text)
             .map(Value::Timestamp)
             .ok_or_else(|| DbError::new(ErrorKind::Type, "invalid timestamp in database")),
-        SqliteColKind::Json => serde_json::from_str(text)
-            .map(Value::Json)
-            .map_err(|_| DbError::new(ErrorKind::Type, "invalid JSON in database")),
+        SqliteColKind::Json => serde_json::from_str(text).map(Value::Json).map_err(|_| {
+            DbError::new(
+                ErrorKind::Type,
+                "invalid JSON in database, or nested more than 127 containers",
+            )
+        }),
         SqliteColKind::Plain | SqliteColKind::Bool => Ok(Value::Text(text.to_owned())),
     }
 }

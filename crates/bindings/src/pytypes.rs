@@ -24,7 +24,12 @@ static RELATION_NOT_LOADED: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static SORTED_ITEMS: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static OBJECT_NEW: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static COPY_DEEPCOPY: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static DECODED_TEXT: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static FAST_UUID: PyOnceLock<Option<FastUuid>> = PyOnceLock::new();
+
+pub fn decoded_text_class<'py>(py: Python<'py>) -> PyResult<&'py Bound<'py, PyAny>> {
+    DECODED_TEXT.import(py, "hinoki.jsonvalue", "DecodedText")
+}
 
 pub fn uuid_class<'py>(py: Python<'py>) -> PyResult<&'py Bound<'py, PyAny>> {
     UUID.import(py, "uuid", "UUID")

@@ -257,6 +257,8 @@ pub(super) enum Kind<R: Rules> {
     Secret,
     /// `Any` / `object`: every value is accepted as it is.
     Any,
+    /// `JsonValue`: any value a JSON document holds, walked to check it.
+    Json,
     /// A plain union: the variants in declared order, the first that accepts
     /// the value wins.
     AnyOf(Vec<Node<R>>),

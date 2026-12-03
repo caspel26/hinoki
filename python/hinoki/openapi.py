@@ -16,7 +16,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, get_args, get_origin
 
 from hinoki.errors import MAX_RETRY_AFTER, APIError, RegistrationError, TooManyRequests
-from hinoki.fieldtypes import FieldType, is_union
+from hinoki.fieldtypes import NULL_MEMBERS, FieldType, is_union
 from hinoki.filters import (
     MAX_IN_ITEMS,
     MAX_SEARCH_CHARS,
@@ -726,7 +726,7 @@ class OpenAPIBuilder:
 
     def field(self, ftype: FieldType) -> dict[str, Any]:
         described = self.constrained(ftype)
-        if ftype.kind != "any" and ftype.nullable:
+        if ftype.kind not in NULL_MEMBERS and ftype.nullable:
             described = {"anyOf": [described, {"type": "null"}]}
         notes = {k: document_value(v) for k, v in ftype.info.notes().items()}
         return {**described, **notes}

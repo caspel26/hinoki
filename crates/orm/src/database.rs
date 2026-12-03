@@ -189,6 +189,13 @@ pub(crate) fn decode_values(
         .collect()
 }
 
+fn undecodable_json(column: &str) -> DbError {
+    DbError::new(
+        ErrorKind::Type,
+        format!("could not decode the JSON column {column}: invalid, or nested more than 127 containers"),
+    )
+}
+
 fn decode_cell(row: &tokio_postgres::Row, i: usize, ty: &Type) -> Result<Value, DbError> {
     fn get<'a, T: tokio_postgres::types::FromSql<'a>>(
         row: &'a tokio_postgres::Row,
@@ -215,7 +222,10 @@ fn decode_cell(row: &tokio_postgres::Row, i: usize, ty: &Type) -> Result<Value, 
         Type::UUID => cell!(uuid::Uuid, Value::Uuid),
         Type::TIMESTAMPTZ => cell!(PgTimestamp, |v: PgTimestamp| Value::timestamp(v.0)),
         Type::NUMERIC => cell!(PgNumeric, |v: PgNumeric| Value::Text(v.0)),
-        Type::JSON | Type::JSONB => cell!(serde_json::Value, Value::Json),
+        Type::JSON | Type::JSONB => row
+            .try_get::<_, Option<serde_json::Value>>(i)
+            .map_err(|_| undecodable_json(row.columns()[i].name()))?
+            .map_or(Value::Null, Value::Json),
         _ => {
             return Err(DbError::new(
                 ErrorKind::Type,
