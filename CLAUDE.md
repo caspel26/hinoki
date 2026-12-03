@@ -51,6 +51,7 @@ uv run --locked --group docs mkdocs build --strict
 
 - Every added or changed user-facing API, setting, CLI or MCP option, runtime behavior or admin feature updates its guide or reference in `docs/` in the same change, with a minimal example that matches the implementation. Keep navigation, `docs/guides.md` and page status aligned, and run a strict docs build.
 - Public documentation describes Hinoki's own behavior directly. Comparative claims belong only in evidence-backed benchmark reports.
+- Until the first release, `CHANGELOG.md` describes features: a pull request updates the changed feature's entry under `## [Unreleased]` (or adds one in its area) and adds no fix, "Breaking", rename or migration entries.
 
 ## Commits and pull requests
 

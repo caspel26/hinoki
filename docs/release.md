@@ -46,7 +46,10 @@ default one. Measure a build before relying on its duration.
    contracts and `0.1.0` migration files compatible. A breaking pre-1.0 change
    requires a later `0.y.0`, release notes and an upgrade path for migration
    state if version 1 will no longer be read.
-5. In `CHANGELOG.md`, turn `Unreleased` into `[X.Y.Z] - date`.
+5. In `CHANGELOG.md`, turn `Unreleased` into `[X.Y.Z] - date`. For the first
+   release, also reword its Summary sentence and the intro of
+   [Changelog](changelog.md), and drop the rule on fix entries from `CLAUDE.md`,
+   `CONTRIBUTING.md` and the pull request template.
 6. Update [Status](status.md) and the `Pre-alpha, not released` notes in the
    README if they no longer hold.
 7. Merge these changes by pull request.
