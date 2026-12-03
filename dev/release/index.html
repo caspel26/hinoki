@@ -249,7 +249,7 @@
           <h1 id="release-checklist">Release checklist<a class="headerlink" href="#release-checklist" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:36:52 UTC">December 1, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 16:50:34 UTC">December 2, 2026</span></span>
             <span>3 min read</span>
           </p>
           
@@ -337,6 +337,21 @@ is the owner's action:</p>
    documentation (see <a href="../documentation-versions/">Documentation versions</a>).
    The development documentation must be published first.</li>
 </ol>
+<h2 id="signed-release-assets">Signed release assets<a class="headerlink" href="#signed-release-assets" title="Permanent link">&para;</a></h2>
+<p><code>.github/workflows/sign-release.yml</code> attaches a keyless Sigstore bundle,
+<code>&lt;asset&gt;.sigstore.json</code>, to every asset of a release when it is published. For a
+release that already exists, run it by hand:</p>
+<div class="language-sh highlight"><pre><span></span><code>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>sign-release.yml<span class="w"> </span>-f<span class="w"> </span><span class="nv">tag</span><span class="o">=</span>TAG
+</code></pre></div>
+<p>It skips assets that already have a bundle and never replaces one. Verify a
+downloaded asset with <a href="https://docs.sigstore.dev/cosign/system_config/installation/">cosign</a>:</p>
+<div class="language-sh highlight"><pre><span></span><code>cosign<span class="w"> </span>verify-blob<span class="w"> </span>ASSET<span class="w"> </span>--bundle<span class="w"> </span>ASSET.sigstore.json<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--certificate-oidc-issuer<span class="w"> </span>https://token.actions.githubusercontent.com<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--certificate-identity-regexp<span class="w"> </span><span class="s1">'^https://github.com/caspel26/hinoki/\.github/workflows/sign-release\.yml@refs/(heads/main|tags/.+)$'</span>
+</code></pre></div>
+<p>A bundle proves that this repository's workflow signed those bytes when it ran.
+It is not a build provenance: a benchmark archive produced elsewhere and signed
+later is still produced elsewhere.</p>
 <h2 id="after-the-release">After the release<a class="headerlink" href="#after-the-release" title="Permanent link">&para;</a></h2>
 <ol>
 <li>Create the GitHub release from the tag, with the <code>CHANGELOG.md</code> section as
@@ -366,13 +381,13 @@ is the owner's action:</p>
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#what-a-release-contains">What a release contains</a></li><li><a href="#before-the-release">Before the release</a></li><li><a href="#build-and-inspect-the-artifacts">Build and inspect the artifacts</a></li><li><a href="#publish">Publish</a></li><li><a href="#after-the-release">After the release</a></li></ul>
+            <ul><li><a href="#what-a-release-contains">What a release contains</a></li><li><a href="#before-the-release">Before the release</a></li><li><a href="#build-and-inspect-the-artifacts">Build and inspect the artifacts</a></li><li><a href="#publish">Publish</a></li><li><a href="#signed-release-assets">Signed release assets</a></li><li><a href="#after-the-release">After the release</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:36:52 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 16:50:34 UTC">December 2, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/release.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
