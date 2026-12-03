@@ -23,10 +23,10 @@ from hinoki.renderers import is_native_renderer
 from hinoki.runtime.binding import (
     BODY_METHODS,
     EMPTY,
-    KINDS_BY_NAME,
     PATH_PARAM,
     Binding,
     Param,
+    filled_default,
 )
 from hinoki.runtime.crudplan import (
     CrudPlanSelection,
@@ -213,8 +213,10 @@ def native_input_supported(param: Param) -> bool:
     """Whether Rust converts this input as the built-in converter does."""
     if param.source == "path":
         return param.default is EMPTY
-    return param.source == "query" and (
-        param.default is EMPTY or type(param.default) is KINDS_BY_NAME[param.kind]
+    return (
+        param.source == "query"
+        and param.bound is None  # only Python runs the constraints
+        and (param.default is EMPTY or filled_default(param))
     )
 
 

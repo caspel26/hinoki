@@ -57,6 +57,11 @@ from hinoki.schema.meta import (
     reset_inherited_entries,
     text_native,
 )
+from hinoki.schema.methodnames import (
+    build_dataclass,
+    refuse_default_constraints,
+    refuse_private_names,
+)
 from hinoki.schema.normalize import (
     _NORMALIZATION_QUEUE,
     apply_normalization_queue,
@@ -126,6 +131,7 @@ class Schema(metaclass=_SchemaMeta):
         **kwargs: object,
     ) -> None:
         super().__init_subclass__(**kwargs)
+        refuse_private_names(cls, inspect.get_annotations(cls))
         with _SlotsHeld(cls):
             cls._build_schema(config)
 
@@ -150,9 +156,7 @@ class Schema(metaclass=_SchemaMeta):
         validate_reserved_names(cls, annotations)
         register_computed(cls, annotations)
         cls.__schema_config__ = resolved_config
-        for name in annotations:
-            cls.apply_default(name)
-        dataclasses.dataclass(frozen=True, kw_only=True)(cls)
+        build_dataclass(cls, annotations)
         reset_inherited_entries(cls)
         install_native_methods(cls)
         setattr(cls, _TRACKS_SUPPLIED_FIELDS, not custom_init)
@@ -202,11 +206,7 @@ class Schema(metaclass=_SchemaMeta):
         """Turn a ``Field(default_factory=...)`` attribute into a dataclass default."""
         attr = cls.__dict__.get(name)
         if isinstance(attr, FieldInfo):
-            if attr.constraints():
-                raise RegistrationError(
-                    f"{cls.__name__}.{name}: constraints in Field(...) belong in "
-                    "Annotated[type, Field(...)], not in the default"
-                )
+            refuse_default_constraints(cls, name, attr)
             if attr.default_factory is None:
                 delattr(cls, name)
             else:
@@ -410,7 +410,7 @@ class Schema(metaclass=_SchemaMeta):
         found = native_replace(self, changes)
         if found is not None:
             return cast(Self, found)
-        specs = self.specs()
+        specs = type(self).specs()
         unknown = [name for name in changes if name not in specs]
         if unknown:
             raise TypeError(
@@ -489,7 +489,7 @@ class Schema(metaclass=_SchemaMeta):
         if type(exclude_unset) is not bool or type(by_alias) is not bool:
             raise TypeError("exclude_unset and by_alias must be bool")
         known: dict[str, object] = (
-            {**self.specs(), **self.computed_fields()}
+            {**type(self).specs(), **type(self).computed_fields()}
             if include is not None or exclude
             else {}
         )
@@ -527,11 +527,11 @@ def with_assigned_notes(annotation: object, assigned: FieldInfo) -> object:
 
 
 def schema_fields(schema: type[Schema]) -> dict[str, FieldSpec]:
-    """Return ``schema``'s declared fields even if a field shadows ``fields``."""
+    """Return ``schema``'s declared fields even if a class overrides ``fields``."""
     return dict(cast(Any, Schema.specs).__func__(schema))
 
 
 def schema_computed_fields(schema: type[Schema]) -> dict[str, ComputedSpec]:
-    """Return ``schema``'s computed fields even if a field shadows
+    """Return ``schema``'s computed fields even if a class overrides
     ``computed_fields``."""
     return dict(schema.__computed_specs__)

@@ -13,6 +13,7 @@ from hinoki.runtime.binding import (
     to_bool,
     to_uuid,
 )
+from hinoki.runtime.pipeline import Pipeline
 
 
 @http.get("/a/{x}/b/{x}")
@@ -199,36 +200,33 @@ class Limits(Schema):
     n: Annotated[int, Field(ge=1, le=5)] = 1
 
 
-def test_field_on_a_scalar_query_parameter_is_refused() -> None:
-    async def route(n: Annotated[int, Field(ge=1, le=5)] = 1) -> None: ...
-
-    with pytest.raises(
-        RegistrationError, match=r"route.*scalar parameter 'n'.*Query\[Schema\]"
-    ):
-        Hinoki().include(http.get("/b", validate_response=False)(route))
-
-
-def test_field_on_a_scalar_path_parameter_is_refused() -> None:
+def test_field_on_a_path_parameter_is_refused() -> None:
     async def route(slug: Annotated[str, Field(max_length=3)]) -> None: ...
 
-    with pytest.raises(RegistrationError, match="scalar parameter 'slug'"):
+    with pytest.raises(RegistrationError, match=r"route.*on the path parameter 'slug'"):
         Hinoki().include(http.get("/b/{slug}", validate_response=False)(route))
 
 
 @pytest.mark.parametrize(
     "hint",
     [
-        Annotated[int, Field(ge=1)] | None,
-        Annotated[Annotated[int, Field(ge=1)], "doc"],
-        Annotated[int, Field(description="a number")],
+        Annotated[int, Field(ge=17)],
+        Annotated[int, Field(ge=17)] | None,
+        Annotated[Annotated[int, Field(ge=17)], "doc"],
     ],
 )
-def test_field_in_any_http_annotation_shape_is_refused(hint: object) -> None:
-    async def route(n: int = 1) -> None: ...
+def test_field_on_a_query_parameter_is_enforced_in_any_shape(hint: object) -> None:
+    async def route(n: int = 17) -> None: ...
 
     route.__annotations__["n"] = hint
-    with pytest.raises(RegistrationError):
-        Hinoki().include(http.get("/b", validate_response=False)(route))
+    app = Hinoki(include=[http.get("/b", validate_response=False)(route)])
+    binding = Pipeline(app).bindings[0]
+    assert binding.collect(RequestData(query={"n": ["18"]})) == {"n": 18}
+    with pytest.raises(ValidationError) as found:
+        binding.collect(RequestData(query={"n": ["0"]}))
+    assert [(d.path, d.code, d.loc) for d in found.value.details] == [
+        ("n", "ge", ("query", "n"))
+    ]
 
 
 def test_field_inside_query_schema_and_plain_annotations_still_register() -> None:

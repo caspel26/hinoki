@@ -119,6 +119,8 @@ def lane_refusal(binding: Binding, bus: EventBus | None = None) -> str | None:
         reason = "streamed response"
     elif not binding.is_async:
         reason = "not an async def handler"
+    elif binding.constrains_query:
+        reason = "constrained query parameter"
     elif not native_handler_eligible(binding):
         reason = "not natively eligible"
     return (

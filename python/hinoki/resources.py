@@ -851,7 +851,7 @@ class _CrudConfig:
             )
 
     def values(self, data: Schema) -> dict[str, Any]:
-        found = {name: getattr(data, name) for name in data.specs()}
+        found = {name: getattr(data, name) for name in type(data).specs()}
         return {
             name: value
             for name, value in found.items()

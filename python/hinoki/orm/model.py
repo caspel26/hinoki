@@ -1895,6 +1895,16 @@ class Model:
         merged = cls.merged_values(data, values)
         return cls(**merged)
 
+    # The second signature has no ``returning``: unpacking a ``dict[str, str]``
+    # or ``dict[str, object]`` would otherwise be checked against that ``bool``.
+    @overload
+    @classmethod
+    async def acreate(
+        cls, data: Schema | None = None, /, *, returning: bool, **values: Any
+    ) -> Self: ...
+    @overload
+    @classmethod
+    async def acreate(cls, data: Schema | None = None, /, **values: Any) -> Self: ...
     @classmethod
     async def acreate(
         cls, data: Schema | None = None, /, *, returning: bool = True, **values: Any
@@ -1990,6 +2000,8 @@ class Model:
                 return cast("S | None", result)
         return await cls.filter(**conditions).aget_or_none_as(schema)
 
+    # The last signature has no ``returning``, as for ``acreate``. It also takes
+    # whatever the others refuse, so it cannot promise which result comes back.
     @overload
     @classmethod
     async def aupdate(
@@ -2001,6 +2013,9 @@ class Model:
     @overload
     @classmethod
     async def aupdate(cls, *, returning: bool, **values: Any) -> Self | int: ...
+    @overload
+    @classmethod
+    async def aupdate(cls, **values: Any) -> Self | int: ...
     @classmethod
     async def aupdate(cls, *, returning: bool = True, **values: Any) -> Self | int:
         """Update by primary key (``id=...``) and return the updated row.
@@ -2139,6 +2154,14 @@ class Model:
             raise FieldError(f"{cls.__name__}: abulk_delete got an unsaved instance")
         return getattr(item, cls.__primary_key__)
 
+    @overload
+    @classmethod
+    def create(
+        cls, data: Schema | None = None, /, *, returning: bool, **values: Any
+    ) -> Self: ...
+    @overload
+    @classmethod
+    def create(cls, data: Schema | None = None, /, **values: Any) -> Self: ...
     @classmethod
     def create(
         cls, data: Schema | None = None, /, *, returning: bool = True, **values: Any
@@ -2215,6 +2238,9 @@ class Model:
     @overload
     @classmethod
     def update(cls, *, returning: bool, **values: Any) -> Self | int: ...
+    @overload
+    @classmethod
+    def update(cls, **values: Any) -> Self | int: ...
     @classmethod
     def update(cls, *, returning: bool = True, **values: Any) -> Self | int:
         """Sync ``aupdate`` for sync handlers."""
