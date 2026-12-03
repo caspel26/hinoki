@@ -260,6 +260,9 @@ in that order.
 | MySQL | DDL commits implicitly: a failed migration may be partially applied (Hinoki says so). Check the schema and `status` before retrying; keep a backup |
 | MariaDB | separate backend on the MySQL wire protocol; JSON is a text alias decoded by typed fields |
 
+SQLite JSON columns are declared `jsontext`, so SQLite keeps the text as written
+([JSON columns](https://hinoki.caspel.dev/dev/models.md#json-columns)).
+
 MySQL and MariaDB foreign keys are table-level constraints. For databases
 migrated by an older Hinoki, check `SHOW CREATE TABLE`: MySQL ignores inline
 `REFERENCES`, and MariaDB varies by version. Add a missing constraint with a

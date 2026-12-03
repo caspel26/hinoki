@@ -517,7 +517,7 @@
           <h1 id="cache-values">Cache values<a class="headerlink" href="#cache-values" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 18:14:32 UTC">December 2, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:07:03 UTC">December 3, 2026</span></span>
             <span>11 min read</span>
           </p>
           
@@ -746,6 +746,9 @@ for storing typed records as hashes across Memory, Database, and Redis:</p>
   with <code>aset</code>/<code>set</code> (supporting <code>nx=True</code> and <code>xx=True</code>), <code>aget</code>/<code>get</code>,
   <code>aconsume</code>/<code>consume</code>, <code>adelete</code>/<code>delete</code>, <code>aexists</code>/<code>exists</code>, and <code>attl</code>/<code>ttl</code>.</li>
 </ul>
+<p>A <code>JsonValue</code> field keeps the JSON kind of its value (<code>"5"</code> stays a string) and
+stores <code>None</code> as JSON <code>null</code> on create; as for every field, <code>aupdate</code> ignores
+<code>None</code>.</p>
 <h3 id="using-records">Using records<a class="headerlink" href="#using-records" title="Permanent link">&para;</a></h3>
 <p>Handlers call the records directly: <code>CacheModule</code> makes the application's cache
 available to them. A <code>ValueRecord</code> stores what its type argument names:
@@ -864,7 +867,7 @@ query caching, distributed invalidation, or security-sensitive rate limiting.</p
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 18:14:32 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:07:03 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cache.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

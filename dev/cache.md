@@ -232,6 +232,10 @@ class Otp(HashRecord):
   with `aset`/`set` (supporting `nx=True` and `xx=True`), `aget`/`get`,
   `aconsume`/`consume`, `adelete`/`delete`, `aexists`/`exists`, and `attl`/`ttl`.
 
+A `JsonValue` field keeps the JSON kind of its value (`"5"` stays a string) and
+stores `None` as JSON `null` on create; as for every field, `aupdate` ignores
+`None`.
+
 ### Using records
 
 Handlers call the records directly: `CacheModule` makes the application's cache

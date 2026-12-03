@@ -517,8 +517,8 @@
           <h1 id="define-models">Define models<a class="headerlink" href="#define-models" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 16:24:46 UTC">December 2, 2026</span></span>
-            <span>12 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:07:03 UTC">December 3, 2026</span></span>
+            <span>15 min read</span>
           </p>
           
         </header>
@@ -655,7 +655,12 @@ supply the value (<a href="../migrations/#adopt-an-existing-database">adopt an e
 <tr>
 <td><code>dict[...]</code>, <code>list[...]</code></td>
 <td>JSON (JSON text on SQLite, text alias on MariaDB)</td>
-<td>decoded by the annotation</td>
+<td>the stored JSON, decoded (<a href="#json-columns">JSON columns</a>)</td>
+</tr>
+<tr>
+<td><code>hinoki.schema.JsonValue</code></td>
+<td>JSON, as above</td>
+<td>any JSON value (<a href="#json-columns">JSON columns</a>)</td>
 </tr>
 <tr>
 <td><code>bytes</code></td>
@@ -695,6 +700,91 @@ SQL type (a set, tuple, <code>Literal</code>, <code>Path</code>, <code>Secret</c
 union of several types such as <code>int | str</code>) raises <code>RegistrationError</code> when the
 class is defined. <code>Annotated[str, Field(max_length=32)]</code> sizes the column like
 <code>field(max_length=32)</code>. SQLite's <code>contains</code> folds ASCII case only.</p>
+<h3 id="json-columns">JSON columns<a class="headerlink" href="#json-columns" title="Permanent link">&para;</a></h3>
+<p><code>hinoki.schema.JsonValue</code> is any value a JSON document holds: an object, an array, a
+string, a number, a boolean or <code>null</code>.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.db</span><span class="w"> </span><span class="kn">import</span> <span class="n">Database</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Model</span><span class="p">,</span> <span class="n">pk</span><span class="p">,</span> <span class="n">use_database</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm.migrations</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_table_sql</span><span class="p">,</span> <span class="n">table_state</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">JsonValue</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Preference</span><span class="p">(</span><span class="n">Model</span><span class="p">,</span> <span class="n">table</span><span class="o">=</span><span class="s2">"preferences"</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">pk</span><span class="p">()</span>
+    <span class="n">value</span><span class="p">:</span> <span class="n">JsonValue</span>
+    <span class="n">note</span><span class="p">:</span> <span class="n">JsonValue</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">database</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Database</span><span class="o">.</span><span class="n">connect</span><span class="p">(</span><span class="s2">"sqlite://preferences.sqlite3"</span><span class="p">)</span>
+    <span class="n">sql</span> <span class="o">=</span> <span class="n">create_table_sql</span><span class="p">(</span><span class="s2">"preferences"</span><span class="p">,</span> <span class="n">table_state</span><span class="p">(</span><span class="n">Preference</span><span class="p">),</span> <span class="s2">"sqlite"</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">database</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">sql</span><span class="p">)</span>
+    <span class="k">with</span> <span class="n">use_database</span><span class="p">(</span><span class="n">database</span><span class="p">):</span>
+        <span class="k">await</span> <span class="n">Preference</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="s2">"dark"</span><span class="p">)</span>
+        <span class="k">await</span> <span class="n">Preference</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="p">{</span><span class="s2">"a"</span><span class="p">:</span> <span class="kc">True</span><span class="p">}])</span>
+        <span class="k">await</span> <span class="n">Preference</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+        <span class="k">assert</span> <span class="p">(</span><span class="k">await</span> <span class="n">Preference</span><span class="o">.</span><span class="n">aget</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">value</span> <span class="o">==</span> <span class="s2">"dark"</span>
+        <span class="k">assert</span> <span class="p">(</span><span class="k">await</span> <span class="n">Preference</span><span class="o">.</span><span class="n">aget</span><span class="p">(</span><span class="n">value</span><span class="o">=</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="p">{</span><span class="s2">"a"</span><span class="p">:</span> <span class="kc">True</span><span class="p">}]))</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span>
+        <span class="k">assert</span> <span class="p">(</span><span class="k">await</span> <span class="n">Preference</span><span class="o">.</span><span class="n">aget</span><span class="p">(</span><span class="n">value</span><span class="o">=</span><span class="kc">None</span><span class="p">))</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">3</span>  <span class="c1"># JSON null</span>
+        <span class="k">assert</span> <span class="k">await</span> <span class="n">Preference</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">note__isnull</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">acount</span><span class="p">()</span> <span class="o">==</span> <span class="mi">3</span>
+    <span class="n">database</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+
+
+<span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">main</span><span class="p">())</span>
+</code></pre></div>
+<ul>
+<li><strong>What is accepted.</strong> Object keys are strings, numbers are finite, text has no
+  NUL character and a value nests at most 127 containers. Anything else (a
+  tuple, a set, a date, <code>NaN</code>) raises <code>ModelValidationError</code> before any SQL,
+  with the path inside the value and the code <code>type</code>, <code>nul</code>, <code>key_nul</code> or
+  <code>depth</code>. Validators run on the column; constraints and <code>pk()</code> are refused.</li>
+<li><strong><code>None</code>.</strong> A <code>JsonValue</code> column is <code>NOT NULL</code> and stores <code>None</code> as JSON
+  <code>null</code>. A <code>JsonValue | None</code> column stores <code>None</code> as SQL <code>NULL</code>; a JSON <code>null</code>
+  that another program stored there also reads as <code>None</code>, but <code>isnull</code> and
+  <code>=None</code> do not match it.</li>
+<li><strong>Filters.</strong> Equality, <code>__ne</code>, <code>__in</code> and <code>__isnull</code> compare whole values.
+  <code>contains</code> and ranges raise <code>FieldError</code>, and so does <code>order_by</code>;
+  <code>@db.ordered_by</code> on the column raises <code>RegistrationError</code>. PostgreSQL compares
+  <code>jsonb</code> columns, which migrations create, so key order and spacing do not
+  matter and <code>1</code> equals <code>1.0</code>. SQLite
+  compares the stored text: key order, spacing (Hinoki writes none) and the
+  spelling of numbers (<code>1</code> or <code>1.0</code>) must match, so a row another program wrote
+  with spaces reads normally but does not match. MySQL and MariaDB support only
+  <code>__isnull</code>. A <code>FilterSet</code> cannot declare a JSON column.</li>
+<li><strong>PostgreSQL <code>json</code> columns.</strong> The <code>json</code> type of an adopted table has no
+  equality or ordering operator. Rows read and write, but comparing with a value
+  (<code>=</code>, <code>__ne</code>, <code>__in</code>) raises <code>DatabaseError</code> on <code>JsonValue</code>, <code>dict</code> and <code>list</code>
+  columns, and so does ordering by a <code>dict</code> or <code>list</code> column. <code>__isnull</code> works,
+  and so do <code>=None</code> and <code>__ne=None</code> where they test for SQL <code>NULL</code>; on a
+  required <code>JsonValue</code> column they compare with JSON <code>null</code> and raise too.
+  Change the column to <code>jsonb</code> to compare values.</li>
+<li><strong>Raw SQL.</strong> <code>Model.from_row</code> reads a <code>str</code> in a JSON column as JSON text.
+  <code>db.fetch</code> returns a stored string as that string, so <code>from_row</code> misreads one
+  that is itself JSON text (<code>"5"</code> reads as <code>5</code>) and refuses the others; load rows
+  through the query API.</li>
+<li><strong>Adding a column.</strong> A Python default is not a database default. Adding a
+  <code>NOT NULL</code> column is a destructive migration that fails on a table with rows,
+  whatever the default; add it as <code>JsonValue | None</code>, and existing rows read
+  <code>None</code>.</li>
+<li><strong>Numbers.</strong> Fractions have double precision. PostgreSQL writes a very large
+  float such as <code>1e300</code> back without an exponent, so it reads as an <code>int</code>. On
+  SQLite a stored number too large for a double fails to read.</li>
+<li><strong>Deeper stored values.</strong> A value nested more than 127 containers, written by
+  another program, raises <code>DatabaseError</code> when it is read.</li>
+<li><strong>Changes.</strong> <code>asave()</code> tells JSON types apart in every JSON column: replacing
+  <code>1</code> with <code>True</code> or <code>1.0</code> is written.</li>
+</ul>
+<p>A <code>dict[...]</code> or <code>list[...]</code> column does not check what it holds, neither the
+top-level kind nor the items: a row returns the JSON that is stored, and a
+response <code>Schema</code> that declares a <code>dict</code> refuses a stored list. Declare
+<code>JsonValue</code> when a column holds more than one kind of value; changing the
+annotation plans no migration.</p>
+<p>SQLite tables created by Hinoki declare JSON columns as <code>jsontext</code>, which keeps
+the text as written. A column declared <code>jsonb</code> on SQLite has numeric affinity:
+SQLite converts a number stored alone in it, so a large integer loses digits and
+<code>1.0</code> reads as <code>1</code>. Hinoki plans no change to such an existing column.</p>
 <h3 id="decimal-columns"><code>Decimal</code> columns<a class="headerlink" href="#decimal-columns" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -1013,14 +1103,14 @@ partial unique index for live rows needs a custom SQL migration.</p>
           
           
             <ul><li><a href="#declare-columns">Declare columns</a></li><li><a href="#column-types">Column types</a>
-            <ul><li><a href="#decimal-columns">Decimal columns</a></li></ul>
+            <ul><li><a href="#json-columns">JSON columns</a></li><li><a href="#decimal-columns">Decimal columns</a></li></ul>
           </li><li><a href="#table-and-display-names">Table and display names</a></li><li><a href="#model-field-constraints-and-validators">Model field constraints and validators</a></li><li><a href="#share-fields-abstract-models-and-mixins">Share fields: abstract models and mixins</a></li><li><a href="#lifecycle-utilities">Lifecycle utilities</a></li><li><a href="#relate-models-through-a-link-table">Relate models through a link table</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 16:24:46 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:07:03 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/models.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

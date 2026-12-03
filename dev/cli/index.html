@@ -517,7 +517,7 @@
           <h1 id="command-line">Command line<a class="headerlink" href="#command-line" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 00:44:20 UTC">December 2, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:07:03 UTC">December 3, 2026</span></span>
             <span>15 min read</span>
           </p>
           
@@ -827,7 +827,9 @@ indexes, a foreign key to a composite key or to the table itself, and
 <code>ON DELETE SET DEFAULT</code>. Views, partitioned tables, tables without a primary key
 and tables with a composite primary key are skipped and listed at the top of the
 file and on standard error. Integer columns of any width are rendered as <code>int</code>
-(<code>bigint</code>), and <code>json</code> or <code>jsonb</code> as <code>dict[str, Any]</code>. PostgreSQL and SQLite are
+(<code>bigint</code>), and <code>json</code> or <code>jsonb</code> as <code>JsonValue</code>; a PostgreSQL <code>json</code> column
+also gets a comment, because filtering by value and ordering fail on it
+(<a href="../models/#json-columns">JSON columns</a>). PostgreSQL and SQLite are
 supported; MySQL and MariaDB are refused. Exit status is <code>0</code>, <code>1</code> when the
 database cannot be read and <code>2</code> for a missing SQLite file, an unknown table or
 an unsupported backend.</p>
@@ -954,7 +956,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 00:44:20 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:07:03 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cli.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
