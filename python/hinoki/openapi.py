@@ -474,7 +474,9 @@ class OpenAPIBuilder:
         )
         if has_inputs:
             self.components.setdefault(VALIDATION_ERROR, self.validation_component())
-            responses["422"] = {
+            contract = self.app.errors.contract
+            invalid = 422 if contract is None else contract.validation_status
+            responses[str(invalid)] = {
                 "description": "Validation error",
                 "content": {"application/json": {"schema": ref(VALIDATION_ERROR)}},
             }

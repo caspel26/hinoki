@@ -523,18 +523,25 @@ class ErrorContract:
     ``body`` replaces the ``Error`` component, ``code_field`` names the field of
     ``body`` that holds the error code (the declared codes of an action are listed
     there as an ``enum``; ``None`` for a body that carries no code, which lists no
-    ``enum``), and ``validation_body`` replaces the ``422`` body.
+    ``enum``), and ``validation_body`` replaces the validation body, documented
+    under ``validation_status`` (a formatter that answers invalid input with
+    another status than ``422`` declares it here).
     Without a contract the document describes Hinoki's default bodies.
     """
 
     body: type[Schema]
     code_field: str | None = "error"
     validation_body: type[Schema] | None = None
+    validation_status: int = 422
 
     def __post_init__(self) -> None:
         # Local import avoids a circular dependency: hinoki.schema imports this module.
         from hinoki.schema.base import Schema, schema_fields  # noqa: PLC0415
 
+        status = self.validation_status
+        client_errors = range(HTTPStatus.BAD_REQUEST, HTTPStatus.INTERNAL_SERVER_ERROR)
+        if type(status) is not int or status not in client_errors:
+            raise ValueError("ErrorContract.validation_status must be a 4xx status")
         declared = (("body", self.body), ("validation_body", self.validation_body))
         for name, kind in declared:
             if kind is None and name == "validation_body":

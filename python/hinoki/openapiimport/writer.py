@@ -206,11 +206,14 @@ class Outcome:
     lines: list[str]
 
 
-def prepare(spec: Spec, output: Path, package: str) -> tuple[Model, Plan, str]:
+def prepare(
+    spec: Spec, output: Path, package: str, schema_module: str = "hinoki"
+) -> tuple[Model, Plan, str]:
     check_output(output)
     previous = read_manifest(output)
     names = NameBook(recorded_names(previous.get("names", {})))
     model = build(spec, names, package)
+    model.schema_module = schema_module
     plan, hashes = plan_files(output, model, package, previous)
     text = manifest_text(model, package, hashes)
     if read_text(output / MANIFEST) != text:
@@ -247,8 +250,15 @@ def apply(output: Path, plan: Plan) -> None:
         path.write_bytes(text.encode("utf-8", "surrogatepass"))
 
 
-def run(spec: Spec, output: Path, package: str, *, check: bool) -> Outcome:
-    _, plan, _ = prepare(spec, output, package)
+def run(
+    spec: Spec,
+    output: Path,
+    package: str,
+    *,
+    check: bool,
+    schema_module: str = "hinoki",
+) -> Outcome:
+    _, plan, _ = prepare(spec, output, package, schema_module)
     if plan.unparseable:
         return Outcome(1, describe(Plan(unparseable=plan.unparseable), "wrote"))
     verb = "would write" if check else "wrote"

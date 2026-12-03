@@ -48,6 +48,7 @@ from hinoki.parsers import (
     Parser,
     check_parsers,
 )
+from hinoki.profiles import Profile, checked_profile
 from hinoki.project import ProjectManifest, manifest_declaring
 from hinoki.renderers import DEFAULT_RENDERERS, Renderer, check_renderers
 from hinoki.routing import (
@@ -77,6 +78,7 @@ from hinoki.settings import (
     DatabaseSettings,
     DocsSettings,
     EmailSettings,
+    ResponseSettings,
     Settings,
 )
 from hinoki.utils import Clock, _read_utc, utc_now, utc_today
@@ -225,6 +227,7 @@ class Hinoki:
         middleware: Sequence[Middleware] | None = None,
         error_formatter: ErrorFormatter | None = None,
         error_contract: ErrorContract | None = None,
+        profile: Profile | None = None,
     ) -> None:
         include, events, middleware, rules, email_templates, commands = (
             self._manifest_defaults(
@@ -242,6 +245,10 @@ class Hinoki:
         self._startup_url = check_startup_url(startup_url)
         # An explicit argument wins over ``settings``, which wins over the default.
         built_in = settings if isinstance(settings, AppSettings) else None
+        self._configure_profile(profile, built_in, error_formatter, error_contract)
+        if self.profile is not None:
+            error_formatter = error_formatter or self.profile.error_formatter
+            error_contract = error_contract or self.profile.error_contract
         self._timezone = ZoneInfo(built_in.timezone) if built_in else UTC
         docs = built_in.docs if built_in else DocsSettings()
         self.settings = settings
@@ -263,8 +270,8 @@ class Hinoki:
         self._initialize_registries(commands, on_startup, on_shutdown)
         self.errors.set_formatter(error_formatter)
         self.errors.set_wire(self.response_renderer)
-        if built_in is not None:
-            self.errors.set_cookie_format(built_in.response.cookie_format)
+        if built_in is not None or self.profile is not None:
+            self.errors.set_cookie_format(self.response_settings.cookie_format)
         self.errors.set_contract(error_contract)
         self._events = EventBus(events, built_in.events if built_in else None)
         # The declared form: ``Hinoki(include=[...], modules=[...])``.
@@ -361,6 +368,37 @@ class Hinoki:
             return type(self.settings).__env_prefix__
         return ""
 
+    def _configure_profile(
+        self,
+        profile: Profile | None,
+        built_in: AppSettings | None,
+        error_formatter: ErrorFormatter | None,
+        error_contract: ErrorContract | None,
+    ) -> None:
+        """Record the profile and the response settings the app runs with: an
+        explicit argument wins over the profile, which wins over the settings."""
+        self.profile = checked_profile(profile)
+        self.profile_overrides = frozenset(
+            name
+            for name, value in (
+                ("error_formatter", error_formatter),
+                ("error_contract", error_contract),
+            )
+            if value is not None
+        )
+        from_settings = built_in.response if built_in else None
+        self.response_settings = (
+            from_settings or ResponseSettings()
+            if self.profile is None
+            else self.profile.resolved_response(from_settings)
+        )
+
+    def profile_report(self) -> dict[str, Any] | None:
+        """The profile and its effects for ``hinoki check``, or ``None``."""
+        if self.profile is None:
+            return None
+        return self.profile.report(self.profile_overrides)
+
     def _configure_runtime(
         self, built_in: AppSettings | None, runtime: RuntimeConfig | None
     ) -> None:
@@ -420,7 +458,7 @@ class Hinoki:
         )
         # ``settings.response`` JSON options: the default renderer of actions that
         # name none, and the writer of default error bodies.
-        self.response_renderer = built_in.response.json_renderer() if built_in else None
+        self.response_renderer = self.response_settings.json_renderer()
         if renderers is None and self.response_renderer is not None:
             self.default_renderers = (self.response_renderer,)
         self.pagination_defaults = (
@@ -838,6 +876,12 @@ class Hinoki:
         if self._adapter is None:
             adapter = ASGIAdapter(self)  # bad signatures fail here
             self.enforce()
+            if self.profile is not None:
+                log.info(
+                    "profile %s: %d app effects active",
+                    self.profile.name,
+                    self.profile.app_effects(),
+                )
             self._adapter = adapter
         return self._adapter
 
