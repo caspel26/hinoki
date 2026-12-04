@@ -309,6 +309,8 @@ Passing `scope=` to `crud(...)` guarantees:
 
 Hooks run inside the transaction and before the commit, so do not send mail or publish external events from them. They are trusted application code: do not bypass the scoped query with an unscoped write or raw SQL. Hinoki checks the persisted item after create and update for model identity and server-assigned fields, but cannot sandbox arbitrary side effects.
 
+With a [user resolver](user-resolution.md) on the policy (`Access(auth=tokens, user=lookup_user(Account, "subject"))`), `RowScope.by(...)`, `owner=` and `assign=` also work on a `ClaimsJWTAuth` policy, and a hook annotated `Caller[Account]` registers. A caller without a user answers `403 unknown_user` before any query.
+
 ### Generate or hand-write
 
 Each action is generated **or** handwritten, never both. Omit any action via `omit=` (or leave `create=`, `update=`, or `delete=True` out) and declare an explicit method on the class:
@@ -407,7 +409,7 @@ class Posts(API): ...
 
 ### Native lane
 
-A route with `scope=` or an ids field runs on the [native lane](kiso.md#generated-crud) when the scopes are `RowScope.by_claim(...)` or `RowScope.by_caller(...)` on text columns with `ClaimsJWTAuth`, and every relation it exposes is scoped with `all_rows(...)`, `own_rows(...)`, `RowScope.by_caller(...)`, or `RowScope.by_claim(...)` (`identity_key=caller_id` when the resource also sets `owner=`), the target's key is an `int`, `UUID` or `str`, the read field is a non-nullable `set` whose only constraint is `max_length` (at least the relation's `max_items`), with plain items (no item constraints, enums or literals), the create field is required with a `max_length` and the update field is `... | Unset = UNSET`. Rust checks every required `RowScope` before querying (`403` on missing or non-string claim), reads the ids of a page with one `SELECT` on the bridge (a row with more links than `max_items` is a `500`: the stored data broke its bound), and on create and update it parses and bounds the set, assigns server `scope=`/`owner=`, locks the owner row inside the row scope, checks the targets inside the link scope and replaces the links in the same transaction as the row; the answers (`403`, `404`, `422` `unknown_reference`, `max_length`) match the Python lane. A key Rust cannot read (a string longer than the key's `max_length`, for example) is answered by the Python lane. `RowScope.by(...)`, a scope callable, a `link_queryset` override, a model or lifecycle hook, or a `Linked`/`Unlinked` handler keeps the route on the Python lane, which accepts the same schemas and also an optional create field and any other rule the schema states.
+A route with `scope=` or an ids field runs on the [native lane](kiso.md#generated-crud) when the scopes are `RowScope.by_claim(...)` or `RowScope.by_caller(...)` on text columns with `ClaimsJWTAuth`, and every relation it exposes is scoped with `all_rows(...)`, `own_rows(...)`, `RowScope.by_caller(...)`, or `RowScope.by_claim(...)` (`identity_key=caller_id` when the resource also sets `owner=`), the target's key is an `int`, `UUID` or `str`, the read field is a non-nullable `set` whose only constraint is `max_length` (at least the relation's `max_items`), with plain items (no item constraints, enums or literals), the create field is required with a `max_length` and the update field is `... | Unset = UNSET`. Rust checks every required `RowScope` before querying (`403` on missing or non-string claim), reads the ids of a page with one `SELECT` on the bridge (a row with more links than `max_items` is a `500`: the stored data broke its bound), and on create and update it parses and bounds the set, assigns server `scope=`/`owner=`, locks the owner row inside the row scope, checks the targets inside the link scope and replaces the links in the same transaction as the row; the answers (`403`, `404`, `422` `unknown_reference`, `max_length`) match the Python lane. A key Rust cannot read (a string longer than the key's `max_length`, for example) is answered by the Python lane. `RowScope.by(...)`, a scope callable, an `Access(user=...)` resolver (reason `user_resolver`), a `link_queryset` override, a model or lifecycle hook, or a `Linked`/`Unlinked` handler keeps the route on the Python lane, which accepts the same schemas and also an optional create field and any other rule the schema states.
 
 ## Security and validation
 
@@ -427,6 +429,8 @@ posts = crud(
     assign={"publication_id": from_user("publication_id")},
 )
 ```
+
+When the policy declares a [user resolver](user-resolution.md), `Caller.user` is what it returns, so `from_user(...)` and the default `identity_key` read the resolved user even with `ClaimsJWTAuth`.
 
 Client schemas cannot accept server-assigned fields. Generated writes require an access policy even when `owner` is configured.
 

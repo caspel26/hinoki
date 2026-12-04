@@ -1,0 +1,210 @@
+---
+status: implemented
+related:
+  - authentication.md
+  - crud.md
+  - kiso.md
+  - reference/auth.md
+---
+
+# Load your application's user
+
+A token often carries only an external subject (`sub`, a `uid` claim). The rest of
+your application wants its own user object: its tenant, its region, its flags.
+`Access(user=...)` names a function that turns the verified caller into that user.
+It runs once per request, before the handler, and the result is `Caller.user` for
+every consumer: handler parameters, `Request.user`, [rate limit
+policies](endpoints.md#rate-limit-an-action), generated CRUD and its hooks, and
+WebSocket actions. The provider stays an unmodified `ClaimsJWTAuth`, so Rust still
+verifies the token.
+
+## Look the user up by a unique column
+
+`lookup_user(model, column)` is the declarative form. It selects the row of `model`
+whose unique `column` equals `Caller.id`:
+
+```python
+# notes/security.py
+from collections.abc import Sequence
+from typing import ClassVar
+
+from hinoki import Access
+from hinoki.auth import Permission
+from hinoki.crypto import ClaimsJWTAuth, JWTKey
+from hinoki.resources import lookup_user
+
+from .models import Account
+
+
+class NotesPermission(Permission):
+    WRITE = "notes:write"
+
+
+class Tokens(ClaimsJWTAuth):
+    keys: ClassVar[Sequence[JWTKey]] = (
+        JWTKey("2026-11", "HS256", b"0123456789abcdef0123456789abcdef"),
+    )  # read the key from a Secret in a real application
+    issuer = "https://idp.example.com/"
+    audience = "notes"
+
+
+tokens = Tokens()
+# Caller.user is the Account whose unique "subject" column equals Caller.id.
+member = Access(auth=tokens, user=lookup_user(Account, "subject"))
+writer = Access(
+    auth=tokens,
+    permissions=[NotesPermission.WRITE],
+    user=lookup_user(Account, "subject"),
+)
+```
+
+```python
+# notes/accounts.py
+from hinoki import Caller, http
+
+from .models import Account
+from .schemas import AccountOut
+from .security import member
+
+
+@http.get("/me", access=member)
+async def me(caller: Caller[Account]) -> AccountOut:
+    return AccountOut.from_model(caller.user)
+```
+
+`column` must be the primary key or a `field(unique=True)` column of a concrete
+model, of kind `str`, `int` or `uuid`, so one subject maps to at most one row;
+anything else raises `RegistrationError` when the policy is declared. To key on a
+verified claim instead of `Caller.id`, pass `claim="uid"`: a missing claim, or one
+of the wrong type, means no user. The lookup is one `Account.aget_or_none(...)`
+read.
+
+## Write your own resolver
+
+A function works for any lookup the declarative form cannot express. It takes the
+verified `Caller` and returns the user, or `None`:
+
+```python
+from hinoki import Access, Caller
+
+from .models import Account
+from .security import tokens
+
+
+async def load_account(caller: Caller[None]) -> Account | None:
+    return await Account.filter(subject=caller.id, active=True).afirst()
+
+
+member = Access(auth=tokens, user=load_account)
+```
+
+The resolver may be `async def`, a plain `def` (it runs on the bounded sync
+executor, as a provider's hook does) or a hashable callable object. It receives
+the caller after signature, expiry, issuer, audience and permission checks, never
+the raw credentials. Return the user object, not a `Caller`: a `Caller` is a
+programming error and answers `500`. Permissions and claims always come from the
+provider.
+
+## What happens, in order
+
+1. The provider authenticates: no or invalid credential is `401`. The resolver is
+   not called.
+2. The policy checks permissions: a caller without one is `403 forbidden`. The
+   resolver is not called.
+3. The resolver runs. `None` is `403` with code `unknown_user` and the message "No
+   user of this application matches the credential."
+4. The [rate limit policy](endpoints.md#rate-limit-an-action) runs and sees the
+   same `Caller`, so it can limit per account.
+5. Negotiation, body, validation, the transaction and the handler follow.
+
+A resolver that raises `Unauthorized` or `Forbidden` answers with that error, so an
+application can refuse a disabled account with its own message. Any other exception
+is a `500`. A resolver inside `execution.request_timeout` that outlasts it answers
+`504`, like a slow provider. Unlike a `resolve_claims` that returns `None` (a `401`),
+a verified credential without a user is a `403`: the credential is valid and
+another one would not help. An [`AuthRejected`](events.md#authentication-and-rate-limit-events)
+event is emitted with the reason `"unknown_user"`.
+
+Each request resolves once: nothing is cached across requests, so deleting or
+disabling the row refuses the next request. An `atomic=True` action reads the user
+before its transaction opens; a handler that must lock the row reads it again inside
+the transaction (`select_for_update`). A WebSocket handshake resolves once for each
+policy it authorizes. A valid token whose subject has no user is refused before the
+rate limit runs, so such requests are not counted by `rate_limit=`; each one costs
+one indexed lookup.
+
+Hinoki does not create users. A resolver that provisions accounts is your own code
+and it writes, so it is not provable and starts in a task on the native lane.
+
+## Several providers and issuers
+
+One resolver covers every provider of an `AnyOf`, and it receives each member's
+`Caller`. Keep `Caller.id` unambiguous across issuers: put the verified issuer in it
+(`f"{iss}|{sub}"`), or key `lookup_user(..., claim=...)` on an issuer-qualified
+claim, so one subject never selects another issuer's user.
+
+## Generated CRUD
+
+With a resolver, `RowScope.by(...)`, `owner=` and `assign=` work on a `ClaimsJWTAuth`
+policy, and hooks annotated `Caller[Account]` pass the registration check. The user
+type is the resolver's: the model of a `lookup_user`, or the return annotation of a
+function.
+
+```python
+from hinoki import API, Caller, crud
+from hinoki.orm import QuerySet
+from hinoki.resources import RowScope, from_user
+
+invoice_scope = RowScope.by(Invoice, "tenant_id", from_user("tenant_id"))
+
+
+@crud(
+    Invoice,
+    path="/invoices",
+    read=InvoiceOut,
+    create=InvoiceIn,
+    access=member,
+    scope=invoice_scope,
+    owner="created_by",  # identity_key reads .id of Caller.user
+    assign={"region": from_user("region")},
+)
+class Invoices(API):
+    def get_queryset(self, caller: Caller[Account]) -> QuerySet[Invoice]:
+        return Invoice.filter(archived=False)
+```
+
+## Lanes
+
+| Route | With `user=` |
+| --- | --- |
+| Python pipeline (Granian, or Kiso on Python) | The pipeline resolves. |
+| Kiso handler lane, provider authenticated in Python | The pipeline resolves inside the driven coroutine. |
+| Kiso handler lane, `ClaimsJWTAuth` verified by Rust | Rust verifies and answers `401`/`403`; Python then resolves and answers `403 unknown_user`. |
+| Generated CRUD | Stays on the Python lane: `hinoki routes --lanes` shows `python` with the reason `user_resolver`. |
+
+On the handler lane the resolver is judged like a provider hook. `lookup_user` and an
+`async def` that only awaits stock ORM reads are driven without a task; anything
+else (`asyncio.timeout`, an HTTP client) makes the route start in a task, and a
+model that replaces part of the read path of `lookup_user` does too. A plain `def`
+resolver moves the request to the executor.
+
+## Test it
+
+Seed a synthetic account and call through `ASGIClient`:
+
+```python
+from hinoki.testing import ASGIClient
+
+
+async def test_unknown_subject_is_refused(app, token_for) -> None:
+    async with ASGIClient(app) as client:
+        known = await client.get("/me", headers=token_for("sub-alice"))
+        unknown = await client.get("/me", headers=token_for("nobody"))
+    assert known.status == 200
+    assert unknown.status == 403
+    assert unknown.body["error"] == "unknown_user"
+```
+
+See also [Authentication and access](authentication.md), [Generate CRUD
+routes](crud.md#mandatory-row-scope) and the
+[authentication reference](reference/auth.md).
