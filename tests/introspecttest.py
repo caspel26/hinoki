@@ -24,6 +24,7 @@ from hinoki.orm.introspect import (
     RawIndex,
     RawSchema,
     RawTable,
+    _pg_fill,
     build_live,
 )
 from hinoki.orm.migrations import state_of
@@ -156,6 +157,25 @@ async def test_a_missing_sqlite_file_is_not_created(tmp_path: Path) -> None:
     with pytest.raises(MigrationError, match="not found"):
         await introspect(url, None, "public")
     assert not (tmp_path / "absent.sqlite3").exists()
+
+
+async def test_sqlite_partial_and_expression_indexes_are_noted(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "partial.sqlite3"
+    connection = sqlite3.connect(path)
+    connection.executescript(
+        "CREATE TABLE docs (id integer PRIMARY KEY, code text NOT NULL, "
+        "state text NOT NULL);"
+        "CREATE INDEX docs_open ON docs (code) WHERE state = 'open';"
+        "CREATE INDEX docs_lower ON docs (lower(code));"
+        "CREATE INDEX docs_state ON docs (state);"
+    )
+    connection.commit()
+    connection.close()
+    live = await introspect(f"sqlite://{path}", None, "public")
+    assert live.notes["docs"] == ("a partial or expression index was skipped",)
+    assert live.state["tables"]["docs"]["indexes"] == [["state"]]
 
 
 async def test_tables_filter_and_unknown_table(tmp_path: Path) -> None:
@@ -423,3 +443,11 @@ def test_a_foreign_key_to_an_omitted_primary_key_says_the_class_cannot_import() 
     assert "the class cannot be imported until a primary key is added" in source
     assert "owners.class cannot be a field, so this class cannot be imported" in source
     ast.parse(source)
+
+
+def test_postgres_notes_one_partial_index_note_per_table() -> None:
+    raw = RawSchema("postgres")
+    raw.tables["t"] = RawTable("t", [], (), [])
+    special = {"table_name": "t", "special": True}
+    _pg_fill(raw, [], [], [special, special])
+    assert raw.tables["t"].notes == ["a partial or expression index was skipped"]
