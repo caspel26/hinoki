@@ -177,7 +177,11 @@ hinoki check --live --database postgresql://reader@db.internal/legacy
 or the migration ledger. Check the generated file: database defaults and
 unmodelled columns are comments, and an `id` or timestamp the database fills in
 needs an app-side value (`pk(default_factory=uuid4)`, `field(default_factory=utc_now)`,
-`@db.timestamps()`; see [models](models.md)). `check --live` fails when a model
+`@db.timestamps()`; see [models](models.md)). List
+[`HNK-DB-004`](rules.md#an-opt-in-rule-live-defaults) in the rule set and
+`check --live` also reports the columns whose value only the database supplies
+(a default, an identity or a generated column), because Hinoki writes every
+column itself. `check --live` fails when a model
 needs something the database does not have, and only lists the extra columns
 the database keeps for others. A declared index that is missing is reported
 with two remedies: plan and apply a migration that creates it, or remove the
