@@ -521,7 +521,7 @@
           <h1 id="command-line">Command line<a class="headerlink" href="#command-line" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:51:17 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:53:01 UTC">December 4, 2026</span></span>
             <span>19 min read</span>
           </p>
           
@@ -892,6 +892,7 @@ rendered default: supply the value in the application (<a href="../models/">mode
 <span class="s2">  created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,</span>
 <span class="s2">  plan text DEFAULT 'free', region text DEFAULT (lower('EU')))"</span>
 hinoki<span class="w"> </span>db<span class="w"> </span>introspect<span class="w"> </span>--database<span class="w"> </span>sqlite://demo.db
+hinoki<span class="w"> </span>db<span class="w"> </span>introspect<span class="w"> </span>--database<span class="w"> </span><span class="s2">"sqlite:///</span><span class="k">$(</span><span class="nb">pwd</span><span class="k">)</span><span class="s2">/demo.db"</span>
 </code></pre></div>
 <div class="language-python highlight"><pre><span></span><code><span class="nd">@db</span><span class="o">.</span><span class="n">table</span><span class="p">(</span><span class="s2">"orgs"</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">Org</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
@@ -1065,7 +1066,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:51:17 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:53:01 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cli.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
