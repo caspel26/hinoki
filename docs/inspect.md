@@ -109,7 +109,8 @@ the JSON entries are `{"method", "path", "handler", "security_headers",
 
 With `--lanes-against`, a route that moved from the native lane to the Python
 lane is printed under `Lane changes:` (the JSON key `lane_changes` appears only
-when there is a change) and never changes the exit status; see
+when there is a change). A lane change never changes the exit status, but an
+unreadable snapshot, or an application with no native lane, exits `2`; see
 [the lane snapshot](#lane-snapshot).
 
 Exit status is `0` when no rule fails, `1` for violations and `2` when the target
@@ -259,10 +260,11 @@ warning: GET /ping: driven -> rust_inputs, sync_handler: a plain `def` handler r
 
 It exits `1` when a route got worse (left the native lane, stopped being a CRUD
 plan, or started needing a task), `0` otherwise, and `2` when the file is missing,
-is not valid JSON or has another `schema_version`. A route that improved, a new
+is not valid JSON, has another `schema_version` or lacks a field it records. A route that improved, a new
 route and a removed one are `note:` lines and do not fail. `hinoki check
---lanes-against FILE` prints the same lines under `Lane changes:` and keeps its
-exit status. If the snapshot was taken with another `native_dispatch` setting, or
+--lanes-against FILE` prints the same lines under `Lane changes:`; a lane change
+never changes its exit status, while a missing or invalid snapshot, or an
+application with no native lane, exits `2`. If the snapshot was taken with another `native_dispatch` setting, or
 for another database dialect, one note says so and the lanes it cannot compare
 (all of them, or the generated CRUD ones) are skipped. `--output` and `--check`
 exclude each other and ignore `--path` and `--method`.
