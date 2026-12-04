@@ -254,6 +254,10 @@ def needs_cookie_origin(binding: Binding) -> bool:
     )
 
 
+def owner_headers(owner: type) -> tuple[tuple[str, str], ...]:
+    return tuple(getattr(owner, "response_headers", ()))
+
+
 def route_gates(binding: Binding) -> list[tuple[str, str]]:
     """The route-level reasons the native response path is closed."""
     route = binding.route
@@ -269,7 +273,7 @@ def route_gates(binding: Binding) -> list[tuple[str, str]]:
     owner = route.owner
     if owner is not None and not stock_owner(owner):
         gates.append(("class_constructor", owner.__name__))
-    elif owner is not None and getattr(owner, "response_headers", ()):
+    elif owner is not None and owner_headers(owner):
         gates.append(("class_response_headers", owner.__name__))
     return gates
 
