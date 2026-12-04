@@ -208,11 +208,12 @@ creates `hinoki_migrations`. The same schema always prints the same source.
 What it cannot model is written as a comment in the source, never guessed:
 database defaults (`# db default: now()`; define app-side values with
 `pk(default_factory=...)` or `field(default_factory=...)`), columns of a type
-without a Hinoki equivalent (such as `date` or `point`), columns whose name a
-model cannot declare (a Python keyword, a non-ASCII name, `returning` or a
-`Model` attribute such as `delete`; the comment gives the reason, and any index,
-unique group or foreign key that touches the column is left out with its own
-comment), expression and partial indexes, a foreign key to a composite key or to the table itself, and
+without a Hinoki equivalent (such as `date` or `point`), columns the generated source cannot name (a Python keyword, a non-ASCII or
+otherwise non-identifier name, `returning` or a `Model` attribute such as
+`delete`; the comment gives the reason, and any index, unique group or foreign
+key that touches the column is left out with its own comment; a model can still
+declare a non-ASCII name by hand, and a table whose primary key is omitted
+cannot be imported until you add one), expression and partial indexes, a foreign key to a composite key or to the table itself, and
 `ON DELETE SET DEFAULT`. Views, partitioned tables, tables without a primary key
 and tables with a composite primary key are skipped and listed at the top of the
 file and on standard error. Integer columns of any width are rendered as `int`
