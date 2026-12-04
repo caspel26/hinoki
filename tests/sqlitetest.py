@@ -7,12 +7,19 @@ import sys
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import MagicMock
 from uuid import UUID
 
 import pytest
 
 from hinoki import context
-from hinoki.db import Database, DatabaseError, ForeignKeyViolation, UniqueViolation
+from hinoki.db import (
+    Database,
+    DatabaseError,
+    DatabaseModule,
+    ForeignKeyViolation,
+    UniqueViolation,
+)
 from hinoki.errors import (
     DestructiveMigration,
     FieldError,
@@ -605,4 +612,38 @@ async def test_sqlite_close_reports_a_connection_that_is_not_returned(
     async with db.atomic():
         with pytest.raises(DatabaseError, match="checked-out"):
             db.close()
+        with pytest.raises(DatabaseError, match="checked-out"):
+            db.close()
     db.close()
+    assert not (tmp_path / "held.sqlite3-wal").exists()
+    assert not (tmp_path / "held.sqlite3-shm").exists()
+
+
+async def test_database_module_keeps_the_error_of_the_lifespan_body(
+    tmp_path: Path,
+) -> None:
+    module = DatabaseModule(
+        f"sqlite://{tmp_path / 'life.sqlite3'}", max_size=1, wait=0.05
+    )
+    ctx = MagicMock()
+    release = asyncio.Event()
+    held: list[asyncio.Task[None]] = []
+
+    async def hold(database: Database) -> None:
+        async with database.atomic():
+            await release.wait()
+
+    async def body() -> None:
+        async with module.lifespan(ctx):
+            database = ctx.provide.call_args.args[1]
+            held.append(asyncio.create_task(hold(database)))
+            await asyncio.sleep(0.05)
+            raise RuntimeError("application failure")
+
+    try:
+        # The close fails (a lease is out) but must not replace the error.
+        with pytest.raises(RuntimeError, match="application failure"):
+            await body()
+    finally:
+        release.set()
+        await asyncio.gather(*held)
