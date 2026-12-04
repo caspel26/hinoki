@@ -169,6 +169,10 @@ class Live:
     names: dict[str, dict[str, str]] = dataclasses.field(default_factory=dict)
     # table -> column -> how the database generates it (see ``RawColumn``)
     generated: dict[str, dict[str, str]] = dataclasses.field(default_factory=dict)
+    # table -> columns that are part of any foreign key in the database, whether
+    # or not the state carries it (a self reference or an unmodelled target is
+    # skipped there)
+    keyed: dict[str, frozenset[str]] = dataclasses.field(default_factory=dict)
 
 
 # How a database fills a column itself, and then refuses or ignores the value
@@ -308,6 +312,15 @@ def _json_notes(table: RawTable, columns: State) -> list[str]:
     ]
 
 
+def _keyed(tables: dict[str, RawTable], usable: set[str]) -> dict[str, frozenset[str]]:
+    """Per table, the columns that are part of any foreign key."""
+    found = {
+        name: frozenset(c for fk in tables[name].foreign_keys for c in fk.columns)
+        for name in sorted(usable)
+    }
+    return {name: columns for name, columns in found.items() if columns}
+
+
 def build_live(raw: RawSchema, tables: set[str] | None = None) -> Live:
     """The live state of ``raw`` (only ``tables`` when given), deterministic."""
     selected = {
@@ -349,6 +362,7 @@ def build_live(raw: RawSchema, tables: set[str] | None = None) -> Live:
         notes,
         names,
         generated,
+        _keyed(selected, usable),
     )
 
 
