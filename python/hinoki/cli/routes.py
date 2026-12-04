@@ -5,7 +5,9 @@
 
 Lists method, path, handler and access in path order. Nothing is served and no
 database is opened; the application is built the way ``hinoki check`` builds it.
-An action declared ``check_host=False`` is marked ``any host``.
+An action declared ``check_host=False`` is marked ``any host``; one declared
+``security_headers=False`` or ``request_id=False`` is marked ``no security
+headers`` or ``no request id``.
 ``--lanes`` adds, for each route, whether the Rust server can run it natively
 (generated CRUD) and, if not, the reason it uses the Python lane.
 """
@@ -19,7 +21,13 @@ from hinoki import jsontext
 from hinoki.access import Access
 from hinoki.app import Hinoki
 from hinoki.cli.check import USAGE_ERRORS, build_app
-from hinoki.cli.reportui import ANY_HOST, any_host_suffix, lane_suffix, route_row
+from hinoki.cli.reportui import (
+    ANY_HOST,
+    any_host_suffix,
+    lane_suffix,
+    optout_labels,
+    route_row,
+)
 from hinoki.routing import Route
 from hinoki.rules import qualified
 from hinoki.runtime.crudplan import select_crud_plan
@@ -122,6 +130,8 @@ def run_routes(args: argparse.Namespace) -> int:
                         "public_reason": route.public_reason,
                         "status": route.status,
                         "check_host": route.check_host,
+                        "security_headers": route.security_headers,
+                        "request_id": route.request_id,
                         "lane": lanes.get(id(route), UNKNOWN_LANE)[0],
                         "lane_reason": lanes.get(id(route), UNKNOWN_LANE)[1],
                     }
@@ -148,8 +158,10 @@ def print_rows(
     for route in routes:
         lane, reason = lanes.get(id(route), UNKNOWN_LANE)
         access, handler = access_of(route), handler_of(route)
+        optouts = optout_labels(route.security_headers, route.request_id)
         if style.color:
             suffix = "" if route.check_host else any_host_suffix(style)
+            suffix += "".join(f"  {style.paint(label, 'warn')}" for label in optouts)
             suffix += lane_suffix(style, lane, reason) if show_lanes else ""
             row = route_row(
                 style, route.method, route.path, width, access, handler, access_width
@@ -157,6 +169,7 @@ def print_rows(
             print(row + suffix)
             continue
         suffix = "" if route.check_host else f"  {ANY_HOST}"
+        suffix += "".join(f"  {label}" for label in optouts)
         suffix += f"  [{lane}: {reason}]" if show_lanes else ""
         left = f"{route.method:<7} {route.path:<{width}}  {access:<{access_width}}"
         print(f"{left} {handler}{suffix}")
