@@ -14,6 +14,7 @@ import dataclasses
 import keyword
 import re
 import sqlite3
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from hinoki.errors import MigrationError
@@ -42,12 +43,23 @@ class ReadOnlySqlite:
     dialect = "sqlite"
 
     def __init__(self, path: str) -> None:
-        self._connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        uri = (
+            f"file:{path}"
+            if path in {"", ":memory:"}
+            else Path(path).absolute().as_uri()
+        )
+        try:
+            self._connection = sqlite3.connect(f"{uri}?mode=ro", uri=True)
+        except sqlite3.Error as error:
+            raise MigrationError(f"cannot open SQLite database: {error}") from None
         self._connection.row_factory = sqlite3.Row
 
     async def fetch(self, sql: str, *params: Any) -> list[Any]:
-        cursor = self._connection.execute(sql, params)
-        return [dict(row) for row in cursor.fetchall()]
+        try:
+            cursor = self._connection.execute(sql, params)
+            return [dict(row) for row in cursor.fetchall()]
+        except sqlite3.Error as error:
+            raise MigrationError(f"cannot read SQLite schema: {error}") from None
 
     def close(self) -> None:
         self._connection.close()
