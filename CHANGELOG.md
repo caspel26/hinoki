@@ -130,8 +130,8 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 
 #### 🔐 Authentication and security
 
-- **Providers and `Access` policies**: providers (`HeaderAuth`, `APIKeyAuth`, `BearerAuth`, `JWTAuth`, `ClaimsJWTAuth`, `SessionAuth` or your own `BaseAuth`) resolve a `Caller`, and reusable `Access` policies check permissions. `AnyOf(...)`, or a list in `Access(auth=[...])`, tries 1 to 8 providers in order with one `401` challenge. `Public("reason")` makes an action public on purpose, and `hinoki check` lists every public action with its reason.
-> `python/hinoki/auth.py`, `docs/authentication.md`
+- **Providers and `Access` policies**: providers (`HeaderAuth`, `APIKeyAuth`, `BearerAuth`, `JWTAuth`, `ClaimsJWTAuth`, `SessionAuth` or your own `BaseAuth`) resolve a `Caller`, and reusable `Access` policies check permissions. `AnyOf(...)`, or a list in `Access(auth=[...])`, tries 1 to 8 providers in order with one `401` challenge. `Public("reason")` makes an action public on purpose, and `hinoki check` lists every public action with its reason. `Access(user=...)` and `lookup_user(...)` load the application's user once per request for a verified caller, on both lanes, and answer `403` with `unknown_user` when there is none.
+> `python/hinoki/auth.py`, `python/hinoki/resources.py`, `docs/authentication.md`, `docs/user-resolution.md`
 
 - **Cookie credentials**: a provider that reads a cookie requires an `Origin` or `Sec-Fetch-Site` same-origin signal on unsafe methods.
 > `python/hinoki/auth.py`, `docs/authentication.md`
