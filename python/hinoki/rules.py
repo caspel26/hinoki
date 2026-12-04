@@ -813,6 +813,47 @@ class MatchLiveSchema(Rule):
                 )
 
 
+class MatchLiveDefaults(Rule):
+    id = "HNK-DB-004"
+    phase = Phase.STATIC  # needs the database `check --live` reads, never startup
+    fix = (
+        "declare the value on the model (default_factory=...), or pass it on "
+        "every create"
+    )
+    explanation = (
+        "Hinoki writes every column on every insert, so a database default is "
+        "never used and a column the database generates refuses the value. A "
+        "table that relies on either fails on the first create instead of at "
+        "review."
+    )
+
+    def __init__(self, match: str = "*") -> None:
+        self.match = match
+
+    def summary(self) -> str:
+        return f"Models.match_live_defaults(match={self.match!r})"
+
+    def check(self, project: Project) -> Iterator[Diagnostic]:
+        from hinoki.orm.drift import default_findings  # noqa: PLC0415 - only for this rule
+
+        models = project_models(project, self.match)
+        if not models:
+            yield unverifiable_models(self, self.match)
+        elif project.live is None:
+            yield self.diagnostic(
+                "not checked: no live database was read (run hinoki check --live)",
+                self.id,
+                Status.UNVERIFIABLE,
+                "",
+            )
+        else:
+            for found in default_findings(models, project.live):
+                subject = f"{found.model.__module__}.{found.model.__qualname__}"
+                yield self.diagnostic(
+                    found.message, where(found.model), subject=f"{subject}.{found.name}"
+                )
+
+
 class EmailTemplatesMatch(Rule):
     id = "HNK-MAIL-001"
     phase = Phase.STATIC
@@ -938,3 +979,4 @@ class Models:
     require_explicit_table: ClassVar[Callable[..., Rule]] = RequireExplicitTable
     require_foreign_key_index: ClassVar[Callable[..., Rule]] = RequireForeignKeyIndex
     match_live_schema: ClassVar[Callable[..., Rule]] = MatchLiveSchema
+    match_live_defaults: ClassVar[Callable[..., Rule]] = MatchLiveDefaults
