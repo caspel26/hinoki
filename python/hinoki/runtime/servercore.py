@@ -69,6 +69,8 @@ EARLY_ERRORS: dict[str, tuple[int, str, list[tuple[bytes, bytes]] | None]] = {
     # HTTP/1.1 without exactly one Host header (RFC 9112 3.2).
     "bad_host": (HTTPStatus.BAD_REQUEST, "bad_host", None),
     "disallowed_host": (HTTPStatus.BAD_REQUEST, "disallowed_host", None),
+    # An unacceptable RFC 7239 Forwarded header from a trusted proxy.
+    "bad_forwarded": (HTTPStatus.BAD_REQUEST, "bad_forwarded", None),
     "cors_origin_denied": (HTTPStatus.FORBIDDEN, "cors_origin_denied", None),
     # The upgrade headers of a 426 are added by the classifier.
     "bad_upgrade": (HTTPStatus.BAD_REQUEST, "bad_upgrade", None),
@@ -458,6 +460,7 @@ def build_server_core(
         websockets=websockets_of(pipeline),
         ws_connections=runtime.max_websockets,
         trust_forwarded_host=pipeline.proxy_policy.trusts_forwarded_host(),
+        read_forwarded=pipeline.proxy_policy.reads_forwarded(),
         has_error_formatter=(
             app.errors.formatter is not None and not is_wire_only(app.errors.formatter)
         ),

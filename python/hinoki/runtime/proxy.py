@@ -20,13 +20,21 @@ Header = tuple[bytes, bytes]
 ProxyNetworks = tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]
 MAX_FORWARDED_HOPS = 32
 MAX_REQUEST_ID_BYTES = 128
+# Set on the scope a trusted peer's unacceptable ``Forwarded`` header produced.
+BAD_FORWARDED = "hinoki.bad_forwarded"
 log = logging.getLogger("hinoki.runtime")
 
 
 class NativeProxyPolicy(Protocol):
     """Compiled Rust proxy network matcher (``hinoki.core.ProxyPolicy``)."""
 
-    def __init__(self, networks: list[str], forwarded_host: bool = False) -> None: ...
+    def __init__(
+        self,
+        networks: list[str],
+        forwarded_host: bool = False,
+        family: str = "x-forwarded",
+    ) -> None: ...
+    def reads_forwarded(self) -> bool: ...
     def is_empty(self) -> bool: ...
     def trusts(self, peer: str) -> bool: ...
     def forwarded_client(self, raw: bytes, peer: str) -> str | None: ...
@@ -54,11 +62,18 @@ _inbound_request_id = cast("_InboundRequestId", _native.inbound_request_id)
 
 
 def build_proxy_policy(
-    networks: ProxyNetworks | Iterable[str], *, forwarded_host: bool = False
+    networks: ProxyNetworks | Iterable[str],
+    *,
+    forwarded_host: bool = False,
+    family: str = "x-forwarded",
 ) -> NativeProxyPolicy:
     """Compile trusted proxy networks once for reuse across requests.
-    ``forwarded_host`` lets a trusted peer's ``X-Forwarded-Host`` replace ``Host``."""
-    return _ProxyPolicyCls([str(network) for network in networks], forwarded_host)
+    ``forwarded_host`` lets a trusted peer's forwarded host replace ``Host``.
+    ``family`` picks the header family a trusted peer is read from:
+    ``"x-forwarded"`` (``X-Forwarded-*``) or ``"forwarded"`` (RFC 7239)."""
+    return _ProxyPolicyCls(
+        [str(network) for network in networks], forwarded_host, family
+    )
 
 
 @functools.lru_cache(maxsize=32)
@@ -75,6 +90,17 @@ def _as_policy(networks: ProxyNetworks | NativeProxyPolicy) -> NativeProxyPolicy
 def _warn_forwarded(header: str, kind: str | None) -> None:
     if kind is not None:
         log.warning("ignored %s %s from trusted proxy", kind, header)
+
+
+def _warn_client(policy: NativeProxyPolicy, kind: str | None) -> None:
+    """Log an ignored ``X-Forwarded-For``; ``Forwarded`` is refused, not ignored."""
+    if not policy.reads_forwarded():
+        _warn_forwarded("X-Forwarded-For", kind)
+
+
+def forwarded_refused(scope: Scope) -> bool:
+    """Whether a trusted peer sent a ``Forwarded`` header to refuse (``400``)."""
+    return bool(scope.get(BAD_FORWARDED))
 
 
 def _peer_host(scope: Scope) -> str | None:
@@ -113,28 +139,43 @@ def effective_scope(
     ambiguous values leave their corresponding socket value intact.
     """
     policy = _as_policy(networks)
-    if policy.is_empty():
-        return scope, False
     peer = _peer_host(scope)
-    if peer is None:
+    if policy.is_empty() or peer is None:
         return scope, False
     headers: Iterable[tuple[bytes, bytes]] = scope.get("headers", ())
     trusted, proto, client, proto_warn, for_warn = policy.resolve(peer, headers)
     if not trusted:
         return scope, False
-    _warn_forwarded("X-Forwarded-Proto", proto_warn)
-    _warn_forwarded("X-Forwarded-For", for_warn)
     resolved: Scope = dict(scope)
+    if policy.reads_forwarded() and proto_warn is not None:
+        log.warning("refused invalid Forwarded from trusted proxy")
+        resolved[BAD_FORWARDED] = True
+        return resolved, True
+    if not policy.reads_forwarded():
+        _warn_forwarded("X-Forwarded-Proto", proto_warn)
+        _warn_forwarded("X-Forwarded-For", for_warn)
     if proto is not None:
         resolved["scheme"] = proto
     if client is not None:
         resolved["client"] = (client, 0)
-    if policy.trusts_forwarded_host():
-        host, host_warn = policy.resolve_host(peer, headers)
-        _warn_forwarded("X-Forwarded-Host", host_warn)
-        if host is not None:
-            resolved["headers"] = _with_host(headers, host)
+    _apply_host(resolved, policy, peer, headers)
     return resolved, True
+
+
+def _apply_host(
+    resolved: Scope,
+    policy: NativeProxyPolicy,
+    peer: str,
+    headers: Iterable[tuple[bytes, bytes]],
+) -> None:
+    """Replace ``Host`` by the forwarded host a trusting policy accepts."""
+    if not policy.trusts_forwarded_host():
+        return
+    host, host_warn = policy.resolve_host(peer, headers)
+    if not policy.reads_forwarded():
+        _warn_forwarded("X-Forwarded-Host", host_warn)
+    if host is not None:
+        resolved["headers"] = _with_host(headers, host)
 
 
 def effective_client(
@@ -152,7 +193,7 @@ def effective_client(
     trusted, resolved, for_warn = policy.resolve_client(client[0], headers)
     if not trusted:
         return client
-    _warn_forwarded("X-Forwarded-For", for_warn)
+    _warn_client(policy, for_warn)
     return client if resolved is None else (resolved, 0)
 
 
@@ -162,8 +203,9 @@ def trusted_client(
     networks: ProxyNetworks | NativeProxyPolicy,
 ) -> tuple[str, int]:
     """The forwarded client of a trusted peer, or the peer on ambiguity."""
-    _, resolved, for_warn = _as_policy(networks).resolve_client(peer[0], headers)
-    _warn_forwarded("X-Forwarded-For", for_warn)
+    policy = _as_policy(networks)
+    _, resolved, for_warn = policy.resolve_client(peer[0], headers)
+    _warn_client(policy, for_warn)
     return peer if resolved is None else (resolved, 0)
 
 
