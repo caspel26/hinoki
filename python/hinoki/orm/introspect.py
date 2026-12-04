@@ -119,7 +119,8 @@ class RawColumn:
     length: int | None = None
     default: str | None = None
     # Why the database fills the column: "identity always", "identity by
-    # default", "stored", "virtual" or "rowid" (a SQLite integer key).
+    # default", "generated" (stored or virtual: PostgreSQL does not say which)
+    # or "rowid" (a SQLite integer key).
     generated: str | None = None
 
 
@@ -168,6 +169,12 @@ class Live:
     names: dict[str, dict[str, str]] = dataclasses.field(default_factory=dict)
     # table -> column -> how the database generates it (see ``RawColumn``)
     generated: dict[str, dict[str, str]] = dataclasses.field(default_factory=dict)
+
+
+# How a database fills a column itself, and then refuses or ignores the value
+# Hinoki sends. A SQLite rowid alias accepts it, so it is not in this set.
+GENERATED = "generated"
+GENERATED_BY_DATABASE = frozenset({"identity always", GENERATED})
 
 
 def column_type(column: RawColumn) -> str | None:
@@ -378,7 +385,7 @@ async def _read_sqlite(database: Reader, only: set[str] | None) -> RawSchema:
     return raw
 
 
-SQLITE_GENERATED = {2: "virtual", 3: "stored"}
+SQLITE_GENERATED = frozenset({2, 3})  # 2 virtual, 3 stored
 SQLITE_NO_XINFO_NOTE = (
     "generated columns were not read (this SQLite has no pragma_table_xinfo)"
 )
@@ -407,6 +414,12 @@ async def _sqlite_table(database: Reader, name: str) -> RawTable:
     info, has_hidden = await _sqlite_info(database, name)
     if not has_hidden:
         table.notes.append(SQLITE_NO_XINFO_NOTE)
+    # A key index exists only for a WITHOUT ROWID table (or a non-integer key).
+    key_index = bool(
+        await database.fetch(
+            "SELECT 1 FROM pragma_index_list(?) WHERE origin = 'pk'", name
+        )
+    )
     keyed = [row for row in info if row["pk"]]
     for row in info:
         table.columns.append(
@@ -416,7 +429,7 @@ async def _sqlite_table(database: Reader, name: str) -> RawTable:
                 not row["notnull"],
                 None,
                 None if row["dflt_value"] is None else str(row["dflt_value"]),
-                _sqlite_generated(row, keyed),
+                _sqlite_generated(row, keyed, key_index),
             )
         )
     table.primary_key = tuple(
@@ -429,14 +442,16 @@ async def _sqlite_table(database: Reader, name: str) -> RawTable:
     return table
 
 
-def _sqlite_generated(row: Any, keyed: list[Any]) -> str | None:
-    """``stored``/``virtual`` for a generated column, ``rowid`` for the alias of
-    SQLite's row id (the only key of declared type INTEGER, in any case)."""
+def _sqlite_generated(row: Any, keyed: list[Any], key_index: bool) -> str | None:
+    """``generated`` for a generated column, ``rowid`` for the alias of SQLite's
+    row id: the only key, of declared type INTEGER (in any case), in a table that
+    is not WITHOUT ROWID (which is the one with a key index)."""
     if row["hidden"] in SQLITE_GENERATED:
-        return SQLITE_GENERATED[row["hidden"]]
+        return GENERATED
     if (
         len(keyed) == 1
         and row["pk"]
+        and not key_index
         and str(row["type"] or "").strip().lower() == "integer"
     ):
         return "rowid"
@@ -506,9 +521,9 @@ PG_COLUMNS = (
     "FROM information_schema.columns WHERE table_schema = $1 "
     "ORDER BY table_name, ordinal_position"
 )
-# information_schema.columns has is_identity and identity_generation from
-# PostgreSQL 10 and is_generated from 12: selecting a missing column would fail
-# the whole read, so the query asks only for what the server has.
+# Identity columns are read from PostgreSQL 10 and generated columns from 12;
+# the query asks only for what the server supports, so a missing column never
+# fails the whole read.
 PG_IDENTITY_VERSION = 100000
 PG_GENERATED_VERSION = 120000
 PG_IDENTITY_COLUMNS = ", is_identity, identity_generation"
@@ -628,7 +643,7 @@ def _pg_generated(row: Any) -> str | None:
     are absent from a row read on an older server."""
     if row.get("is_identity") == "YES":
         return f"identity {str(row['identity_generation']).lower()}"
-    return "stored" if row.get("is_generated") == "ALWAYS" else None
+    return GENERATED if row.get("is_generated") == "ALWAYS" else None
 
 
 def _pg_constraint(table: RawTable, row: Any) -> None:
