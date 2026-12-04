@@ -317,9 +317,10 @@ async def test_fail_uses_pipeline_headers_suppresses_head_body_and_survives_writ
 ) -> None:
     worker: Any = _worker()
     worker.pipeline = SimpleNamespace(
+        answer_for=lambda _action: None,
         with_headers=lambda response, _scope, _rid: SimpleNamespace(
             status=response.status, headers=[(b"x-test", b"yes")], body=b"error"
-        )
+        ),
     )
     request = _Request(method="HEAD")
     worker._fail(cast(Any, request))
