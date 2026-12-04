@@ -409,6 +409,26 @@ async def test_declared_errors_appear_in_the_tool_description() -> None:
         assert "May fail with: 409 gone_already" in listed[0]["description"]
 
 
+async def test_a_typed_error_describes_its_details_in_the_tool_description() -> None:
+    class Why(Schema):
+        reason: str
+
+    class Typed(Conflict):
+        code = "typed_conflict"
+        details_schema = Why
+
+    @http.get("/typed", access=reader, errors=(Typed,))
+    async def typed() -> None: ...
+
+    app = Hinoki()
+    app.include(typed)
+    app.include(*expose_as_mcp(app, tools=["*.typed"], access=reader))
+    async with ASGIClient(app) as client:
+        listed = (await call(client, rpc("tools/list"))).body["result"]["tools"]
+    text = "409 typed_conflict (details: list of Why with reason)"
+    assert text in listed[0]["description"]
+
+
 async def test_mcp_envelope_uses_configured_wire_json() -> None:
     app = Hinoki(
         settings=AppSettings(
