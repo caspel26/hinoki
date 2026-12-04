@@ -205,10 +205,52 @@ creates `hinoki_migrations`. The same schema always prints the same source.
 | `--schema NAME` | PostgreSQL schema | `public` |
 | `--output FILE` | write the source to this file | standard output |
 
+A database default is always kept as a `# db default: ...` comment. When the
+expression and the column type form one of these exact pairs (compared after
+whitespace and case normalisation, never by prefix), the field also states the
+default in the application, because Hinoki writes every column and never uses
+the database default:
+
+| Column type | Database default | Rendered field |
+| --- | --- | --- |
+| text, `varchar(N)` | `'x'` or `'x'::text`, `::character varying` | `= "x"` |
+| boolean | `true`, `false` (SQLite: `1`, `0` on a column declared boolean) | `= True`, `= False` |
+| integer of any width | an integer literal | `= 5` |
+| `timestamptz` | `now()`, `CURRENT_TIMESTAMP`, `timezone('utc'::text, now())` | `field(default_factory=utc_now)` |
+| `uuid` | `gen_random_uuid()`, `uuid_generate_v4()` | `pk(default_factory=uuid4)` or `field(default_factory=uuid4)` |
+
+`now()` is the transaction time and `utc_now` is the time of the application
+call, which is accepted for creation timestamps. Everything else stays a
+comment only: a JSON literal such as `'{}'::jsonb`, `CURRENT_TIMESTAMP` on a
+text column, a function call, an arithmetic expression, a default on a foreign
+key column. A key the database numbers (`nextval(...)`, identity by default, a
+SQLite integer key) gets a `# TODO: the database generates id` line: supply the
+value in the application ([models](models.md)).
+
+```sh
+sqlite3 demo.db "CREATE TABLE orgs (id integer PRIMARY KEY,
+  name varchar(50) NOT NULL UNIQUE DEFAULT 'acme',
+  active boolean NOT NULL DEFAULT 1,
+  created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  plan text DEFAULT 'free', region text DEFAULT (lower('EU')))"
+hinoki db introspect --database sqlite://demo.db
+```
+
+```python
+@db.table("orgs")
+class Org(Model):
+    # TODO: the database generates id; Hinoki writes every column, so supply it in the application (see docs/models.md)
+    id: int = pk()
+    name: str = field(max_length=50, unique=True, default="acme")  # db default: 'acme'
+    active: bool = True  # db default: 1
+    created_at: datetime = field(default_factory=utc_now)  # db default: CURRENT_TIMESTAMP
+    plan: str | None = "free"  # db default: 'free'
+    region: str | None  # db default: lower('EU')
+```
+
 What it cannot model is written as a comment in the source, never guessed:
-database defaults (`# db default: now()`; define app-side values with
-`pk(default_factory=...)` or `field(default_factory=...)`), columns of a type
-without a Hinoki equivalent (such as `date` or `point`), columns the generated source cannot name (a Python keyword, a non-ASCII or
+columns of a type without a Hinoki equivalent (such as `date` or `point`),
+columns the generated source cannot name (a Python keyword, a non-ASCII or
 otherwise non-identifier name, `returning` or a `Model` attribute such as
 `delete`; the comment gives the reason, and any index, unique group or foreign
 key that touches the column is left out with its own comment; a model can still

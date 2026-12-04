@@ -67,9 +67,11 @@ timestamps. Hinoki fills them in Python, so the model works unchanged:
 the `UUIDModel` base), `created_at: datetime = field(default_factory=utc_now)`
 (`TimestampedModel`), and `@db.timestamps()` refreshes `updated_at` on every ORM
 update ([model options](model-options.md#update-timestamps)). `hinoki db
-introspect` lists the database default as a comment (`# db default: now()`)
-instead of rendering it, so add the factory where you want the application to
-supply the value ([adopt an existing database](migrations.md#adopt-an-existing-database)).
+introspect` renders the recognised database defaults (`now()`, `gen_random_uuid()`,
+literal text, boolean and integer values) as these application defaults and keeps
+every default as a `# db default:` comment; an unrecognised one stays a comment,
+so add the factory where you want the application to supply the value
+([adopt an existing database](migrations.md#adopt-an-existing-database)).
 
 Every column is written on every insert: Hinoki never omits a column to let the
 database fill it in, so a database default is never used and a column the
