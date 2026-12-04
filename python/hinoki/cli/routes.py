@@ -8,19 +8,29 @@ database is opened; the application is built the way ``hinoki check`` builds it.
 An action declared ``check_host=False`` is marked ``any host``; one declared
 ``security_headers=False`` or ``request_id=False`` is marked ``no security
 headers`` or ``no request id``.
-``--lanes`` adds, for each route, whether the Rust server can run it natively
-(generated CRUD) and, if not, the reason it uses the Python lane.
+``--lanes`` adds, for each route, whether the Rust server runs it natively and,
+if not, why it uses the Python lane and what would change that.
+``--output FILE`` writes a lane snapshot and ``--check FILE`` compares the
+application with one (exit 1 when a route left the native lane).
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from hinoki import jsontext
 from hinoki.access import Access
 from hinoki.app import Hinoki
 from hinoki.cli.check import USAGE_ERRORS, build_app
+from hinoki.cli.lanesnapshot import (
+    SnapshotError,
+    decisions_of,
+    lane_changes,
+    read_snapshot,
+    write_snapshot,
+)
 from hinoki.cli.reportui import (
     ANY_HOST,
     any_host_suffix,
@@ -30,9 +40,8 @@ from hinoki.cli.reportui import (
 )
 from hinoki.routing import Route
 from hinoki.rules import qualified
-from hinoki.runtime.crudplan import select_crud_plan
-from hinoki.runtime.nativelane import lane_refusal
-from hinoki.runtime.pipeline import Pipeline
+from hinoki.runtime.laneplan import LaneDecision, explain
+from hinoki.sourcenames import visible
 from hinoki.terminal import Style
 
 
@@ -51,7 +60,18 @@ def add_arguments(
     sub.add_argument(
         "--lanes",
         action="store_true",
-        help="show the Rust server lane of each route (always present in JSON)",
+        help="show the Rust server lane of each route, why and the fix "
+        "(always present in JSON)",
+    )
+    snapshot = sub.add_mutually_exclusive_group()
+    snapshot.add_argument(
+        "--output", type=Path, help="write a lane snapshot to this file"
+    )
+    snapshot.add_argument(
+        "--check",
+        type=Path,
+        help="compare the lanes with this snapshot; exit 1 when a route left "
+        "the native lane",
     )
 
 
@@ -73,32 +93,77 @@ def handler_of(route: Route) -> str:
 
 
 # What a route reports when no lane was computed.
-UNKNOWN_LANE = ("python", "not_generated_crud_action")
+UNKNOWN_LANE = ("python", "unknown")
 
 
 def lanes_of(app: Hinoki) -> dict[int, tuple[str, str]]:
     """Lane and reason per route (by identity), as the Rust server would select
-    them at worker startup (``native_dispatch`` off keeps ``async def`` handlers on
-    Python); no database is opened."""
-    pipeline = Pipeline(app)
-    lanes: dict[int, tuple[str, str]] = {}
-    for binding in pipeline.bindings:
-        try:
-            selection, reason = select_crud_plan(binding, pipeline)
-        except Exception:
-            selection, reason = None, "native_plan_build_failed"
-        if selection is None and lane_refusal(binding, pipeline.events) is None:
-            lanes[id(binding.route)] = ("native", "native_dispatch")
-            continue
-        lane = "native" if selection else "python"
-        if binding.route.middleware:
-            reason = "middleware"
-        elif binding.route.deprecated:
-            reason = "deprecated"
-        elif binding.constrains_query:
-            reason = "constrained_query_parameter"
-        lanes[id(binding.route)] = (lane, reason)
-    return lanes
+    them at worker startup (``server.native_dispatch`` off drives no handler); no
+    database is opened. ``reason`` is the code of the first blocker."""
+    return {
+        key: (decision.lane, decision.reason)
+        for key, decision in decisions_of(app).items()
+    }
+
+
+def blocker_dicts(decision: LaneDecision | None) -> list[dict[str, str | None]]:
+    """The blockers of a decision with their plain words and fix, for JSON."""
+    return [
+        {
+            "code": blocker.code,
+            "detail": blocker.detail,
+            "location": blocker.location,
+            "text": explain(blocker)[0],
+            "fix": explain(blocker)[1],
+        }
+        for blocker in (decision.blockers if decision else ())
+    ]
+
+
+def explanation_lines(decision: LaneDecision | None) -> list[str]:
+    """The ``why`` and ``fix`` lines under a route that is not plainly native."""
+    lines = []
+    for blocker in decision.blockers if decision else ():
+        text, fix = explain(blocker)
+        detail = f" ({visible(blocker.detail)})" if blocker.detail else ""
+        detail = detail if "(" not in text else ""
+        at = f"{visible(blocker.location)}: " if blocker.location else ""
+        lines.append(f"    why: {at}{text}{detail}")
+        lines.append(f"    fix: {fix or 'none, the Python lane is where it runs'}")
+    return lines
+
+
+def lane_of(decisions: dict[int, LaneDecision], route: Route) -> tuple[str, str]:
+    found = decisions.get(id(route))
+    return UNKNOWN_LANE if found is None else (found.lane, found.reason)
+
+
+def mode_of(decisions: dict[int, LaneDecision], route: Route) -> str:
+    found = decisions.get(id(route))
+    return "pipeline" if found is None else found.mode
+
+
+def explain_route(
+    decisions: dict[int, LaneDecision], route: Route, show_lanes: bool
+) -> None:
+    if show_lanes:
+        for line in explanation_lines(decisions.get(id(route))):
+            print(line)
+
+
+def run_snapshot(app: Hinoki, args: argparse.Namespace) -> int:
+    """``--output`` writes the lane snapshot, ``--check`` compares with one."""
+    try:
+        if args.output is not None:
+            write_snapshot(app, args.output)
+            return 0
+        changes = lane_changes(app, read_snapshot(args.check))
+    except SnapshotError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    for change in changes:
+        print(change.text(), file=sys.stderr)
+    return 1 if any(change.severity == "warning" for change in changes) else 0
 
 
 def selected(routes: list[Route], path: str, method: str) -> list[Route]:
@@ -116,8 +181,15 @@ def run_routes(args: argparse.Namespace) -> int:
     except (*USAGE_ERRORS, SystemExit) as exc:
         print(f"error: cannot load {args.target}: {exc}", file=sys.stderr)
         return 2
+    if args.output is not None or args.check is not None:
+        return run_snapshot(app, args)
+    return list_routes(app, args)
+
+
+def list_routes(app: Hinoki, args: argparse.Namespace) -> int:
+    """The routes report: JSON, or one text line per route."""
     routes = selected(list(app.routes), args.path, args.method.upper())
-    lanes = lanes_of(app) if args.lanes or args.format == "json" else {}
+    decisions = decisions_of(app) if args.lanes or args.format == "json" else {}
     if args.format == "json":
         print(
             jsontext.dumps(
@@ -135,8 +207,10 @@ def run_routes(args: argparse.Namespace) -> int:
                         "check_host": route.check_host,
                         "security_headers": route.security_headers,
                         "request_id": route.request_id,
-                        "lane": lanes.get(id(route), UNKNOWN_LANE)[0],
-                        "lane_reason": lanes.get(id(route), UNKNOWN_LANE)[1],
+                        "lane": lane_of(decisions, route)[0],
+                        "lane_reason": lane_of(decisions, route)[1],
+                        "lane_mode": mode_of(decisions, route),
+                        "lane_blockers": blocker_dicts(decisions.get(id(route))),
                     }
                     for route in routes
                 ],
@@ -147,19 +221,19 @@ def run_routes(args: argparse.Namespace) -> int:
     if not routes:
         print("no routes match", file=sys.stderr)
         return 1
-    print_rows(routes, lanes, args.lanes)
+    print_rows(routes, decisions, args.lanes)
     return 0
 
 
 def print_rows(
-    routes: list[Route], lanes: dict[int, tuple[str, str]], show_lanes: bool
+    routes: list[Route], decisions: dict[int, LaneDecision], show_lanes: bool
 ) -> None:
     """The text report: one aligned line per route, then its markers."""
     style = Style.detect(sys.stdout)
     width = max(len(route.path) for route in routes)
     access_width = max(24, *(len(access_of(route)) for route in routes))
     for route in routes:
-        lane, reason = lanes.get(id(route), UNKNOWN_LANE)
+        lane, reason = lane_of(decisions, route)
         access, handler = access_of(route), handler_of(route)
         optouts = optout_labels(route.security_headers, route.request_id)
         if style.color:
@@ -170,9 +244,11 @@ def print_rows(
                 style, route.method, route.path, width, access, handler, access_width
             )
             print(row + suffix)
+            explain_route(decisions, route, show_lanes)
             continue
         suffix = "" if route.check_host else f"  {ANY_HOST}"
         suffix += "".join(f"  {label}" for label in optouts)
         suffix += f"  [{lane}: {reason}]" if show_lanes else ""
         left = f"{route.method:<7} {route.path:<{width}}  {access:<{access_width}}"
         print(f"{left} {handler}{suffix}")
+        explain_route(decisions, route, show_lanes)

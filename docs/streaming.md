@@ -194,7 +194,7 @@ keeps the class and the source. A middleware that returns a different
 
 An action that streams is always served by Python and never takes
 [the native lane](kiso.md#what-is-native-and-what-still-runs-in-python):
-`hinoki routes --lanes` shows `lane_reason` `streamed response`.
+`hinoki routes --lanes` shows `lane_reason` `streamed_response`.
 
 ## What runs where
 

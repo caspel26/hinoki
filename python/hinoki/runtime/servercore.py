@@ -254,53 +254,84 @@ def needs_cookie_origin(binding: Binding) -> bool:
     )
 
 
+def owner_headers(owner: type) -> tuple[tuple[str, str], ...]:
+    return tuple(getattr(owner, "response_headers", ()))
+
+
+def route_gates(binding: Binding) -> list[tuple[str, str]]:
+    """The route-level reasons the native response path is closed."""
+    route = binding.route
+    gates = []
+    if route.middleware:
+        gates.append(("middleware", ""))
+    if route.deprecated:  # the Python pipeline adds its header and its reminder
+        gates.append(("deprecated", ""))
+    if binding.streams:
+        gates.append(("streamed_response", ""))
+    if needs_cookie_origin(binding):
+        gates.append(("cookie_origin_check", ""))
+    owner = route.owner
+    if owner is not None and not stock_owner(owner):
+        gates.append(("class_constructor", owner.__name__))
+    elif owner is not None and owner_headers(owner):
+        gates.append(("class_response_headers", owner.__name__))
+    return gates
+
+
+def shape_gates(binding: Binding) -> list[tuple[str, str]]:
+    """The body, parser and renderer reasons the native response path is closed."""
+    route = binding.route
+    gates = []
+    if route.method in BODY_METHODS:
+        if binding.body_param is None or binding.query_param is not None:
+            gates.append(("body_shape", ""))
+        custom = [type(p).__name__ for p in route.parsers if not is_native_parser(p)]
+        if custom:
+            gates.append(("custom_parser", ", ".join(custom)))
+    elif route.method not in {"GET", "DELETE"} or binding.needs_body:
+        gates.append(("body_shape", ""))  # pragma: no cover - refused at registration
+    custom = [type(r).__name__ for r in route.renderers if not is_native_renderer(r)]
+    if custom:
+        gates.append(("custom_renderer", ", ".join(custom)))
+    return gates
+
+
+def input_gates(binding: Binding) -> list[tuple[str, str]]:
+    """The handler-input reasons the native response path is closed."""
+    gates = []
+    for param in binding.params:
+        supported = (
+            (param.source in {"path", "query"} and native_input_supported(param))
+            or param is binding.body_param
+            or param is binding.query_param
+            or (param.source == "principal" and param.name == binding.principal_name)
+            or param.source == "resource"
+        )
+        if supported:
+            continue
+        constrained = param.source == "query" and param.bound is not None
+        code = "constrained_query_parameter" if constrained else "unsupported_input"
+        gates.append((code, param.name))
+    bound_path_names = {p.name for p in binding.params if p.source == "path"}
+    if bound_path_names != set(PATH_PARAM.findall(binding.route.path)):
+        gates.append(("path_params_mismatch", ""))
+    if binding.needs_session:
+        gates.append(("needs_session", ""))
+    if binding.takes_request:
+        gates.append(("takes_request", ""))
+    return gates
+
+
+def native_handler_blockers(binding: Binding) -> list[tuple[str, str]]:
+    """Every ``(code, detail)`` reason the route cannot take the automatic native
+    response path; empty when it can."""
+    return route_gates(binding) + shape_gates(binding) + input_gates(binding)
+
+
 def native_handler_eligible(binding: Binding) -> bool:
     """Select the automatic native response path for a simple GET or DELETE, or
     for a body method with one ``Schema`` body and only built-in parsers."""
-    route = binding.route
-    if (
-        route.deprecated  # the Python pipeline adds its header and its reminder
-        or binding.streams
-        or route.middleware
-        or needs_cookie_origin(binding)
-        or (
-            route.owner is not None
-            and not (
-                stock_owner(route.owner)
-                and not getattr(route.owner, "response_headers", ())
-            )
-        )
-    ):
-        return False
-    if route.method in BODY_METHODS:
-        if (
-            binding.body_param is None
-            or binding.query_param is not None
-            or not all(is_native_parser(p) for p in route.parsers)
-        ):
-            return False
-    elif route.method not in {"GET", "DELETE"} or binding.needs_body:
-        return False  # pragma: no cover - registration refuses bodies on GET and DELETE
-    renderer_ok = all(is_native_renderer(r) for r in route.renderers)
-    path_names = PATH_PARAM.findall(route.path)
-    supported_inputs = all(
-        (param.source in {"path", "query"} and native_input_supported(param))
-        or param is binding.body_param
-        or param is binding.query_param
-        or (param.source == "principal" and param.name == binding.principal_name)
-        or param.source == "resource"
-        for param in binding.params
-    )
-    bound_path_names = {
-        param.name for param in binding.params if param.source == "path"
-    }
-    return bool(
-        bound_path_names == set(path_names)
-        and supported_inputs
-        and not binding.needs_session
-        and not binding.takes_request
-        and renderer_ok
-    )
+    return not native_handler_blockers(binding)
 
 
 def cors_of(

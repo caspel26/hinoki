@@ -386,9 +386,15 @@ def test_routes_command_lists_filters_and_reports_load_errors(
     monkeypatch.setattr(
         routescli, "build_app", lambda _target: SimpleNamespace(routes=routes)
     )
-    monkeypatch.setattr(routescli, "lanes_of", lambda _app: {})
+    monkeypatch.setattr(routescli, "decisions_of", lambda _app: {})
     args = argparse.Namespace(
-        target="app:app", path="/a", method="get", format="json", lanes=False
+        target="app:app",
+        path="/a",
+        method="get",
+        format="json",
+        lanes=False,
+        output=None,
+        check=None,
     )
     assert routescli.run_routes(args) == 0
     body = json.loads(capsys.readouterr().out)
