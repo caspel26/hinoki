@@ -28,6 +28,17 @@ IMPORTS = {
     "Decimal": "from decimal import Decimal",
     "JsonValue": "from hinoki.schema import JsonValue",
 }
+# Names the generated module imports from the framework.
+FRAMEWORK_NAMES = ("db", "Model", "OnDelete", "field", "foreign_key", "pk")
+SHADOWS = "shadows a name the generated source uses"
+
+
+def reserved_names() -> frozenset[str]:
+    """Names the generated module reads as globals (annotation types, imported
+    helpers, framework imports). A field of that name would shadow them for the
+    lines that follow it in a class body."""
+    types = {*PY_TYPES.values(), "str", "int"}  # varchar and the key type
+    return frozenset({*types, *IMPORTS, *FRAMEWORK_NAMES})
 
 
 # Database defaults the model can say in the application, found only by the
@@ -39,6 +50,7 @@ SQL_STRING = re.compile(
     r"'((?:[^']|'')*)'(?:::(?:text|character\s+varying(?:\(\d+\))?|varchar(?:\(\d+\))?))?",
     re.IGNORECASE | re.DOTALL,
 )
+NEXTVAL = re.compile(r"\s*nextval\s*\(", re.IGNORECASE)  # a call, not a quoted text
 SQL_INTEGER = re.compile(
     r"([+-]?\d{1,18})|'([+-]?\d{1,18})'::(?:integer|bigint|smallint|int)",
     re.IGNORECASE,
@@ -105,9 +117,15 @@ def render_models(live: Live, source: str = "") -> str:
     names: dict[str, str] = {}
     blocks: list[str] = []
     used: set[str] = set()
-    for table in emission_order(tables):
-        names[table] = class_name(table, set(names.values()))
-        block, found = _render_table(table, tables[table], names, live)
+    order = emission_order(tables)
+    classes: dict[str, str] = {}
+    for table in order:
+        classes[table] = class_name(table, set(classes.values()))
+    reserved = reserved_names() | set(classes.values())
+    unusable = {t: _unusable(t, tables[t]["columns"], live, reserved) for t in order}
+    for table in order:
+        names[table] = classes[table]
+        block, found = _render_table(table, tables[table], names, live, unusable)
         blocks.append(block)
         used |= found
     header = _header(used, bool(tables), source, live)
@@ -133,7 +151,7 @@ def _header(used: set[str], any_table: bool, source: str, live: Live) -> str:
         sorted(
             [
                 "from hinoki import db",
-                "from hinoki.orm import Model, OnDelete, field, foreign_key, pk",
+                "from hinoki.orm import " + ", ".join(FRAMEWORK_NAMES[1:]),
                 *own,
             ]
         )
@@ -144,12 +162,26 @@ def _header(used: set[str], any_table: bool, source: str, live: Live) -> str:
     return "\n\n".join(blocks) + "\n\n\n"
 
 
+def _unusable(
+    table: str, columns: dict[str, Any], live: Live, reserved: frozenset[str] | set[str]
+) -> dict[str, str]:
+    """Columns the source cannot declare, with the reason: names the model
+    rejects or the source cannot carry, names it reads as globals, and columns
+    the database fills."""
+    shadowing = {name: SHADOWS for name in columns if name in reserved}
+    return {**shadowing, **live.names.get(table, {}), **_generated(table, live)}
+
+
 def _render_table(
-    table: str, state: dict[str, Any], names: dict[str, str], live: Live
+    table: str,
+    state: dict[str, Any],
+    names: dict[str, str],
+    live: Live,
+    all_unusable: dict[str, dict[str, str]],
 ) -> tuple[str, set[str]]:
     used: set[str] = set()
     columns: dict[str, Any] = state["columns"]
-    unusable = {**live.names.get(table, {}), **_generated(table, live)}
+    unusable = all_unusable[table]
     body: list[str] = []
     body.extend(f"    # TODO: {comment(note)}" for note in live.notes.get(table, ()))
     body.extend(_omitted(table, columns, unusable, live))
@@ -160,12 +192,13 @@ def _render_table(
         if name in unusable:
             continue
         default = live.defaults.get(table, {}).get(name)
-        line, found = _render_column(name, column, names, table, default)
+        mapped = _mapped_default(column, default, name in live.keyed.get(table, ()))
+        line, found = _render_column(name, column, names, table, mapped)
         used |= found
         kept += 1
-        body.extend(_database_numbered(table, name, live))
+        body.extend(_database_numbered(table, name, live, mapped))
         body.append(line + (f"  # db default: {comment(default)}" if default else ""))
-        body.extend(_dangling(table, column, live))
+        body.extend(_dangling(table, column, all_unusable))
     if not kept:
         body.append("    pass")
     cls = names[table]
@@ -173,12 +206,28 @@ def _render_table(
     return text, used
 
 
-def _database_numbered(table: str, name: str, live: Live) -> list[str]:
+def _mapped_default(
+    column: dict[str, Any], default: str | None, in_foreign_key: bool
+) -> tuple[str, str | None] | None:
+    """The application default for a column, ``None`` when there is none or the
+    column is part of any foreign key, rendered or not (its default stays a comment)."""
+    if not default or in_foreign_key:
+        return None
+    return app_default(column["type"], default)
+
+
+def _database_numbered(
+    table: str, name: str, live: Live, mapped: tuple[str, str | None] | None
+) -> list[str]:
     """A TODO for a key the database numbers (sequence, identity by default or
-    SQLite rowid): Hinoki writes every column, so the application supplies it."""
+    SQLite rowid): Hinoki writes every column, so the application supplies it.
+    Not when the column already carries an application default."""
     how = live.generated.get(table, {}).get(name)
-    sequence = "nextval(" in live.defaults.get(table, {}).get(name, "").lower()
-    if how not in {"identity by default", "rowid"} and not sequence:
+    default = live.defaults.get(table, {}).get(name, "")
+    sequence = NEXTVAL.match(default) is not None
+    if mapped is not None or (
+        how not in {"identity by default", "rowid"} and not sequence
+    ):
         return []
     return [
         f"    # TODO: the database generates {comment(name)}; Hinoki writes every "
@@ -195,13 +244,14 @@ def _generated(table: str, live: Live) -> dict[str, str]:
     }
 
 
-def _dangling(table: str, column: dict[str, Any], live: Live) -> list[str]:
+def _dangling(
+    table: str, column: dict[str, Any], all_unusable: dict[str, dict[str, str]]
+) -> list[str]:
     """A TODO when the foreign key targets a column that is omitted."""
     ref = column["references"]
     if ref is None or ref["table"] == table:
         return []
-    target = ref["table"]
-    if ref["column"] not in {**live.names.get(target, {}), **_generated(target, live)}:
+    if ref["column"] not in all_unusable.get(ref["table"], {}):
         return []
     return [
         f"    # TODO: {comment(ref['table'])}.{comment(ref['column'])} cannot be a "
@@ -273,7 +323,7 @@ def _render_column(
     column: dict[str, Any],
     names: dict[str, str],
     table: str,
-    default: str | None = None,
+    mapped: tuple[str, str | None] | None = None,
 ) -> tuple[str, set[str]]:
     py = python_type(column["type"])
     used = {w for w in re.findall(r"[A-Za-z]+", py) if w in IMPORTS}
@@ -295,7 +345,6 @@ def _render_column(
             f"  # TODO: references {comment(ref['table'])}."
             f"{comment(ref['column'])}, not rendered"
         )
-    mapped = app_default(column["type"], default) if default else None
     if mapped is not None and mapped[1]:
         used.add(mapped[1])
     if column["unique"] and not column["primary_key"]:
