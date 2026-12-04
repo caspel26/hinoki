@@ -18,7 +18,14 @@ import itertools
 import logging
 import secrets
 from collections import ChainMap
-from collections.abc import Awaitable, Callable, Iterator, Mapping, MutableMapping
+from collections.abc import (
+    Awaitable,
+    Callable,
+    Iterator,
+    Mapping,
+    MutableMapping,
+    Sequence,
+)
 from http import HTTPStatus
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast
@@ -84,13 +91,16 @@ from hinoki.runtime.origins import (
     host_trusting_feature,
 )
 from hinoki.runtime.proxy import (
+    NativeProxyPolicy,
     build_proxy_policy,
     effective_client,
     effective_scope,
+    forwarded_refused,
     inbound_request_id_checked,
 )
 from hinoki.runtime.requests import (
     Scope,
+    admit_native,
     authorize,
     build_request,
     decode_params,
@@ -107,7 +117,12 @@ from hinoki.runtime.responses import (
     error_response_now,
     format_http_error,
 )
-from hinoki.runtime.security import headers_for, https_redirect
+from hinoki.runtime.security import (
+    KEPT_POLICY_HEADERS,
+    RouteAnswer,
+    headers_for,
+    https_redirect,
+)
 from hinoki.runtime.streaming import (
     Streams,
     declared_length,
@@ -120,7 +135,7 @@ from hinoki.runtime.websockets import needs_session as websocket_needs_session
 from hinoki.runtime.websockets import run as run_session
 from hinoki.schema import Schema, encode
 from hinoki.sessions import Session, SessionSettings, SessionStore
-from hinoki.settings import AppSettings, SecuritySettings
+from hinoki.settings import ANY, AppSettings, SecuritySettings
 from hinoki.websocket import Transport, WebSocketRoute
 
 if TYPE_CHECKING:
@@ -269,6 +284,56 @@ def native_input_exception(error: NativeInputError) -> Exception:
     return mapped
 
 
+def _proxy_policy(
+    settings: AppSettings | None, trusted: tuple[Any, ...]
+) -> NativeProxyPolicy:
+    """The trusted-proxy policy of the server settings, warning when a family
+    is chosen that no peer may use."""
+    server = settings.server if settings else None
+    policy = build_proxy_policy(
+        trusted,
+        forwarded_host=bool(server and server.trust_forwarded_host),
+        family=server.forwarded_headers if server else "x-forwarded",
+    )
+    if policy.reads_forwarded() and not trusted:
+        log.warning(
+            'server.forwarded_headers = "forwarded" has no effect without '
+            "server.trusted_proxies: no peer may supply a Forwarded header"
+        )
+    if settings and policy.trusts_forwarded_host() and ANY in settings.allowed_hosts:
+        log.warning(
+            "server.trust_forwarded_host with allowed_hosts = '*' accepts any host "
+            "a trusted proxy forwards; list the hosts in allowed_hosts"
+        )
+    return policy
+
+
+def bare_policy_of(
+    policy: dict[bool, list[tuple[bytes, bytes]]],
+) -> dict[bool, list[tuple[bytes, bytes]]]:
+    """What stays when a route opts out of ``security_headers``: the
+    content-type sniffing guard and HSTS. Only X-Frame-Options and
+    Referrer-Policy go."""
+    return {
+        secure: [h for h in headers if h[0] in KEPT_POLICY_HEADERS]
+        for secure, headers in policy.items()
+    }
+
+
+def route_answers_of(
+    bindings: Sequence[Binding],
+) -> tuple[list[RouteAnswer | None], bool]:
+    """One per action: its header opt-outs, ``None`` when it has none; and
+    whether any action has some."""
+    answers = [
+        None
+        if b.route.security_headers and b.route.request_id
+        else RouteAnswer(b.route.security_headers, b.route.request_id)
+        for b in bindings
+    ]
+    return answers, any(a is not None for a in answers)
+
+
 class Pipeline:
     """One pipeline per worker process; it owns that worker's runtime state."""
 
@@ -289,13 +354,7 @@ class Pipeline:
             if self.startup_url is not None
             else None
         )
-        self._check_startup_url()
-        for path in self.docs:
-            if app.lookup("GET", path) is not None:
-                raise RegistrationError(
-                    f"{path} is served by the documentation viewer and also "
-                    "matches a route; move one of them"
-                )
+        self._check_reserved_paths()
         self.ctx = ModuleContext(app.settings)
         self.events = app.events
         self.logging = (
@@ -330,10 +389,7 @@ class Pipeline:
             ipaddress.ip_network(value, strict=False)
             for value in (settings.server.trusted_proxies if settings else ())
         )
-        self.proxy_policy = build_proxy_policy(
-            self.trusted_proxies,
-            forwarded_host=bool(settings and settings.server.trust_forwarded_host),
-        )
+        self.proxy_policy = _proxy_policy(settings, self.trusted_proxies)
         # Set only while a proxy may name the host, so requests ask nothing else.
         self.host_proxies = (
             self.proxy_policy if self.proxy_policy.trusts_forwarded_host() else None
@@ -353,6 +409,9 @@ class Pipeline:
             secure: headers_for(self.security, "https" if secure else "")
             for secure in (True, False)
         }
+        self.bare_policy = bare_policy_of(self.policy)
+        # Without any opt-out the answer context is never set or read.
+        self.route_answers, self.has_answers = route_answers_of(self.bindings)
         self.executor = SyncExecutor(app.runtime.sync_workers, app.runtime.sync_queue)
         self._base_context: tuple[int, contextvars.Context] | None = None
         self._cached_services: (
@@ -415,6 +474,16 @@ class Pipeline:
         if any(route.path == app.openapi_url for route in app.routes):
             raise RegistrationError(f"{app.openapi_url} is already used by a route")
         return app.openapi()
+
+    def _check_reserved_paths(self) -> None:
+        """Check startup and documentation paths for route collisions."""
+        self._check_startup_url()
+        for path in self.docs:
+            if self.app.lookup("GET", path) is not None:
+                raise RegistrationError(
+                    f"{path} is served by the documentation viewer and also "
+                    "matches a route; move one of them"
+                )
 
     def _check_startup_url(self) -> None:
         """Keep the fixed probe out of application and documentation routes."""
@@ -767,6 +836,7 @@ class Pipeline:
         headers_token = context.route_headers.set(())
         rate_token = context.rate_limit_headers.set(())
         cors_token = context.route_cors.set(None)
+        answer_token = context.route_answer.set(None) if self.has_answers else None
         runner_token = context.sync_runner.set(self.executor.run)
         db_token = database_var.set(db)
         events_token = events_var.set(self.events)
@@ -790,6 +860,8 @@ class Pipeline:
             # nested inside another request (such as /mcp sub-dispatch).
             if nested:
                 context.route_cors.reset(cors_token)
+                if answer_token is not None:
+                    context.route_answer.reset(answer_token)
                 context.rate_limit_headers.reset(rate_token)
                 context.route_headers.reset(headers_token)
             context.request_meta.reset(meta_token)
@@ -916,6 +988,8 @@ class Pipeline:
         context.route_headers.set(())
         context.rate_limit_headers.set(())
         context.route_cors.set(None)
+        if self.has_answers:
+            context.route_answer.set(None)
         context.sync_runner.set(self.executor.run)
         database_var.set(db)
         events_var.set(self.events)
@@ -1012,22 +1086,32 @@ class Pipeline:
         return f"{self.request_id_prefix}{next(self.request_ids):016x}"
 
     def shaped_headers(
-        self, response: Response, https: bool
+        self, response: Response, https: bool, keeps_policy: bool = True
     ) -> tuple[tuple[tuple[bytes, bytes], ...], bool]:
         """The final headers but the request id, and whether the answer set its
         own ``allow_origin``. Fixed by the answer's own headers, the policy and
         the route's headers, so each distinct shape is computed once; a shape
         beyond the bound (headers that carry per-request values) is not kept."""
         route_headers = context.route_headers.get()
+        # ``keeps_policy`` is part of the key: a shape kept for one route must
+        # not answer a route that opted out of the policy, nor the reverse.
         try:
-            key: object = (https, route_headers, tuple(response.headers))
+            if self.has_answers:
+                key: object = (
+                    https,
+                    keeps_policy,
+                    route_headers,
+                    tuple(response.headers),
+                )
+            else:
+                key = (https, route_headers, tuple(response.headers))
             shape = self.header_shapes.get(key)
         except TypeError:  # an unhashable header entry
             key, shape = None, None
         if shape is None:
             headers, has_allow_origin = core.response_headers(
                 response.headers,
-                self.policy[https],
+                self.policy[https] if keeps_policy else self.bare_policy[https],
                 route_headers,
                 self.request_id_name,
                 b"",
@@ -1038,12 +1122,22 @@ class Pipeline:
                 self.header_shapes[key] = shape
         return shape
 
+    def answer_for(self, action: int | None) -> RouteAnswer | None:
+        """The header opt-outs of an action, ``None`` when it has none."""
+        return None if action is None else self.route_answers[action]
+
     def with_headers(self, response: Response, scope: Scope, rid: str) -> Response:
         """Replace the answer's headers with the final ones."""
+        answer = context.route_answer.get() if self.has_answers else None
         shaped, has_allow_origin = self.shaped_headers(
-            response, scope.get("scheme", "") == "https"
+            response,
+            scope.get("scheme", "") == "https",
+            answer is None or answer.security_headers,
         )
-        headers = [*shaped, (self.request_id_name, rid.encode("ascii"))]
+        if answer is None or answer.request_id:
+            headers = [*shaped, (self.request_id_name, rid.encode("ascii"))]
+        else:
+            headers = list(shaped)
         extra = context.rate_limit_headers.get()
         if extra:
             headers.extend((name.encode(), value.encode()) for name, value in extra)
@@ -1127,6 +1221,8 @@ class Pipeline:
         headers, header_total = core.request_headers(scope.get("headers", []))
         if not (vetted and route is not None):
             self._check_request_sizes(scope, header_total)
+            if forwarded_refused(scope):
+                raise HTTPError(HTTPStatus.BAD_REQUEST, "bad_forwarded")
             early = await self._early_response(scope, headers)
             if early is not None:
                 return early
@@ -1326,6 +1422,8 @@ class Pipeline:
         binding = self.bindings[action]
         context.route_headers.set(binding.owner_headers)
         context.route_cors.set(self.route_cors[action])
+        if self.has_answers:
+            context.route_answer.set(self.route_answers[action])
         self.reminders.called(binding.route)
         return binding, path_params
 
@@ -1866,8 +1964,12 @@ class Pipeline:
             raise native_input_exception(input_error)
         principal = None
         if access is not None and native.principal is not None:
-            subject, scopes, claims = native.principal
-            principal = Caller(subject, None, frozenset(scopes), claims=claims)
+            principal = await admit_native(
+                access,
+                native.principal,
+                binding.route.path,
+                binding.route.method,
+            )
         elif access is not None:
             query = parse_query(native.query) if native.query else {}
             principal = await authorize(

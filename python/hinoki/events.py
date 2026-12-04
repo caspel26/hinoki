@@ -266,11 +266,13 @@ class AuthRejected:
     """A route's access policy refused a request (HTTP 401 or 403).
 
     ``reason`` is ``"missing"`` (no credentials), ``"invalid"`` (credentials the
-    provider rejected) or ``"forbidden"`` (a caller without a required
-    permission). ``route`` is the path template (``/notes/{note_id}``), never the
-    requested path; ``method`` is the HTTP method, or ``WEBSOCKET``. The payload
-    holds no credential, caller, address or query string. Delivered through
-    ``EventBus.notify``, so it needs ``after_commit`` handlers."""
+    provider rejected), ``"forbidden"`` (a caller without a required
+    permission) or ``"unknown_user"`` (a verified caller for whom the policy's
+    ``user=`` resolver found no user, HTTP 403). ``route`` is the path template
+    (``/notes/{note_id}``), never the requested path; ``method`` is the HTTP
+    method, or ``WEBSOCKET``. The payload holds no credential, caller, address
+    or query string. Delivered through ``EventBus.notify``, so it needs
+    ``after_commit`` handlers."""
 
     has_transaction: ClassVar[bool] = False
 

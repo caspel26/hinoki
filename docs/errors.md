@@ -45,6 +45,7 @@ Every `APIError` subclass answers by itself with its `status`, `code` and `messa
 | `errors.BadRequest` | 400 | a malformed or refused request |
 | `errors.Unauthorized` | 401 | the caller is not authenticated |
 | `errors.Forbidden` | 403 | the caller may not do this |
+| `errors.UnknownUser` | 403 | a verified credential whose caller has no user in the application (`Access(user=...)`); code `unknown_user`, a `Forbidden` subclass |
 | `errors.NotFound` | 404 | the resource does not exist |
 | `errors.Conflict` | 409 | the request contradicts the current state (a duplicate, already done) |
 | `errors.TooManyRequests` | 429 | a route's [rate limit policy](endpoints.md#rate-limit-an-action) refused the request; `retry_after` seconds are sent as `Retry-After` |
@@ -169,9 +170,11 @@ On ASGI and WSGI the formatter runs for each request and receives its `method`, 
 | Answers | The event on Kiso |
 | --- | --- |
 | unmatched `404` and `405`, the [startup probe](serving.md#optional-startup-probe)'s `405`, and everything after an action is chosen (`413`, `415`, `422`, a malformed query string, `504`, ...) except the refusals below | built for the request, as on ASGI |
-| `400 bad_host`, `disallowed_host` and `bad_upgrade`; `403 cors_origin_denied`; `414`; `431`; `426 upgrade_required`; `503 overloaded` and `503 not_ready`; the startup probe's `406` and `400 invalid_query`; the `401` and `403` of `ClaimsJWTAuth` routes that Kiso authenticates itself | rendered **once**, after startup: `method`, `path` and `query` are `""` and `route` is `None` |
+| `400 bad_host`, `disallowed_host`, `bad_forwarded` and `bad_upgrade`; `403 cors_origin_denied`; `414`; `431`; `426 upgrade_required`; `503 overloaded` and `503 not_ready`; the startup probe's `406` and `400 invalid_query`; the `401` and `403` of `ClaimsJWTAuth` routes that Kiso authenticates itself | rendered **once**, after startup: `method`, `path` and `query` are `""` and `route` is `None` |
 
 For the second row, keep the formatter a function of the event: a timestamp or a counter in it is frozen at startup. `request_id` is a placeholder that Kiso replaces with each request's ID in the headers and in the body, so do not transform it (no truncation or case change). In the body Kiso escapes the ID for your `Content-Type`: as a JSON string for `application/json` and `+json` types, as HTML entities (`& < > \" '`) for any other; generated IDs are hexadecimal and read the same either way. A [trusted inbound ID](web-security.md#reverse-proxies-and-request-ids) is client text: where your formatter runs per request it receives the ID as sent and must escape it itself (`html.escape` for HTML), and neither escaping makes it safe inside a script or style block; a body may repeat it up to 64 times, and a worker whose formatter repeats it more often does not start.
+
+The body of an unmatched `404` and of a `405` is the formatter's to shape on every server, and `Allow` lists the methods registered for the path (`HEAD` is added when `GET` is), unless the formatter returns its own. With a formatter that reads the event, Kiso sends each unmatched `404` and `405` through Python so the event has the real path and method, instead of answering natively from a pre-rendered body; a worker that is scanned for paths then pays that cost. These answers are given before an action is chosen, so they keep the application's security headers and request ID whatever a route's [header opt-outs](web-security.md#route-header-opt-out) say.
 
 None of the early answers, and no unmatched `404` or `405`, reaches a [middleware](middleware.md#order-and-what-stays-outside) on any server. A malformed query string on a matched route does: its `400 invalid_query` is raised inside the action's middleware.
 
@@ -266,7 +269,7 @@ When `security.redirect_https` is enabled, a plain HTTP request receives `308` w
 
 `ModelValidationError` is raised before an ORM insert or update when a Model field constraint or custom validator refuses a value. In an HTTP request it uses the same `422 validation_error` response shape as Schema validation, including field paths, codes and messages. The admin displays the field messages in its form. Keep Schema validation at the request boundary; Model checks also cover non-HTTP writes. See [Model field constraints and validators](models.md#model-field-constraints-and-validators).
 
-Every HTTP request receives a request ID in the configured `server.request_id_header` header (`x-request-id` by default). Hinoki generates the ID unless `server.trust_request_id=True` and the request comes from a configured trusted proxy with a valid inbound ID. Built-in error bodies also include `request_id`. Use the ID to connect a client report with the server log entry. Unhandled exceptions are logged with the ID and returned as `500 internal_error` without exposing exception text. The `debug` setting adds the exception type, message and traceback to that answer for development.
+Every HTTP request receives a request ID in the configured `server.request_id_header` header (`x-request-id` by default). Hinoki generates the ID unless `server.trust_request_id=True` and the request comes from a configured trusted proxy with a valid inbound ID. Built-in error bodies also include `request_id`. A `GET` action may [leave the header out](web-security.md#route-header-opt-out) (the ID stays in the body and the log). Use the ID to connect a client report with the server log entry. Unhandled exceptions are logged with the ID and returned as `500 internal_error` without exposing exception text. The `debug` setting adds the exception type, message and traceback to that answer for development.
 
 ## Check the contract
 

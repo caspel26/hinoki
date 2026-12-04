@@ -848,6 +848,13 @@ impl PreparedRequest {
         }
     }
 
+    /// The request id for the answer's header, `None` on a route that opted out.
+    fn id_to_send(&self) -> Option<&[u8]> {
+        self.policy
+            .send_request_id
+            .then(|| self.request_id.as_bytes())
+    }
+
     /// A head without `content-length`, for a body whose size the connection or
     /// the producer decides.
     fn head_of(&self, own: Vec<Header>, route_headers: &[(String, String)]) -> Vec<Header> {
@@ -856,7 +863,7 @@ impl PreparedRequest {
             own,
             &self.policy.native_policy,
             route_headers,
-            (&self.policy.request_id_name, self.request_id.as_bytes()),
+            (&self.policy.request_id_name, self.id_to_send()),
             cors,
         )
     }
@@ -891,7 +898,7 @@ impl PreparedRequest {
         let Some(headers) = kiso::headers::final_json_header_map(
             policy,
             id_name,
-            self.request_id.as_bytes(),
+            self.id_to_send(),
             status,
             body.len(),
         ) else {
@@ -941,7 +948,7 @@ impl PreparedRequest {
             own,
             &self.policy.native_policy,
             route_headers,
-            (&self.policy.request_id_name, self.request_id.as_bytes()),
+            (&self.policy.request_id_name, self.id_to_send()),
             cors,
             status,
             body_len,

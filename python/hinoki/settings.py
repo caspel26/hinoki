@@ -1210,6 +1210,9 @@ class ServerSettings(Settings):
     multi-worker ``hinoki serve`` on a non-zero port) lets each worker bind its
     own ``SO_REUSEPORT`` socket instead of sharing one listening descriptor;
     ``False`` forces the shared descriptor everywhere.
+    ``forwarded_headers`` picks the one header family a peer in ``trusted_proxies``
+    is read from: ``"x-forwarded"`` (default) or the RFC 7239 ``"forwarded"``,
+    whose unacceptable value answers ``400 bad_forwarded``.
     ``max_connections``, ``header_read_timeout``,
     ``body_read_timeout``, ``write_timeout``, ``native_dispatch`` and
     ``access_log_format``, ``access_log_skip`` and ``access_log_slow_ms`` belong to
@@ -1237,6 +1240,7 @@ class ServerSettings(Settings):
     reuse_port: bool | None = None
     trusted_proxies: tuple[str, ...] = ()
     trust_forwarded_host: bool = False
+    forwarded_headers: Literal["x-forwarded", "forwarded"] = "x-forwarded"
     request_id_header: str = "x-request-id"
     trust_request_id: bool = False
     server: Literal["granian", "kiso"] = "kiso"

@@ -69,11 +69,13 @@ class WSGIAdapter:
         """A WSGI environ files ``X_Forwarded_Host`` and ``X-Forwarded-Host``
         under one key, so a client header could replace the proxy's value."""
         server = getattr(getattr(self.app, "settings", None), "server", None)
-        if getattr(server, "trust_forwarded_host", False):
+        if getattr(server, "trust_forwarded_host", False) and (
+            getattr(server, "forwarded_headers", "x-forwarded") == "x-forwarded"
+        ):
             raise WSGIStartupError(
                 "server.trust_forwarded_host is not supported by WSGIAdapter: WSGI "
-                "cannot tell X_Forwarded_Host from X-Forwarded-Host; unset it, or "
-                "serve with ASGI or Kiso"
+                "cannot tell X_Forwarded_Host from X-Forwarded-Host; unset it, set "
+                'server.forwarded_headers = "forwarded", or serve with ASGI or Kiso'
             )
 
     def _refuse_streams(self) -> None:

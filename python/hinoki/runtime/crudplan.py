@@ -368,6 +368,10 @@ def select_crud_plan(
         ),
         (not maps_validation(resource, action), "crud_validation_errors"),
         (
+            binding.route.access is None or binding.route.access.user is None,
+            "user_resolver",
+        ),
+        (
             public_route_is_plain(binding, owner, resource, action),
             "custom_route_or_access_policy",
         ),
@@ -647,11 +651,15 @@ def claims_access_is_plain(declared: Any, method: str | None = None) -> bool:
 
 def access_is_plain(route: Any, resource: _CrudConfig, action: str) -> bool:
     """The route's access is the resource's own and is either absent or a
-    claims-only provider Rust can verify without running application code."""
+    claims-only provider Rust can verify without running application code. A
+    policy with a ``user=`` resolver is never plain: Rust cannot run it, so it
+    would admit a caller the resolver refuses."""
     declared = resource.access_for(action)
     if route.access is not declared:
         return False
-    return declared is None or claims_access_is_plain(declared, route.method)
+    return declared is None or (
+        declared.user is None and claims_access_is_plain(declared, route.method)
+    )
 
 
 def auth_snapshot(access: Any) -> tuple[object, ...]:

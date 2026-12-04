@@ -60,6 +60,7 @@ FRAMEWORK_CODES = frozenset(
         "timeout",
         "not_ready",
         "disallowed_host",
+        "bad_forwarded",
         "cors_origin_denied",
     }
 )
