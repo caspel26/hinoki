@@ -629,7 +629,7 @@ class ErrorContract:
 
     def __post_init__(self) -> None:
         # Local import avoids a circular dependency: hinoki.schema imports this module.
-        from hinoki.schema.base import Schema, schema_fields  # noqa: PLC0415
+        from hinoki.schema.base import Schema  # noqa: PLC0415
 
         status = self.validation_status
         client_errors = range(HTTPStatus.BAD_REQUEST, HTTPStatus.INTERNAL_SERVER_ERROR)
@@ -641,6 +641,14 @@ class ErrorContract:
                 continue
             if not (isinstance(kind, type) and issubclass(kind, Schema)):
                 raise TypeError(f"ErrorContract.{name} must be a Schema subclass")
+        self.check_fields()
+
+    def check_fields(self) -> None:
+        """``code_field`` and ``details_field`` name fields of ``body``, and the
+        latter a list field (or an untyped one), which is how details are sent."""
+        # Local import avoids a circular dependency: hinoki.schema imports this module.
+        from hinoki.schema.base import schema_fields  # noqa: PLC0415
+
         fields = {s.wire_name: s for s in schema_fields(self.body).values()}
         for name in ("code_field", "details_field"):
             value = getattr(self, name)
