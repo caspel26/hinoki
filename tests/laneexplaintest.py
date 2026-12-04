@@ -1,5 +1,8 @@
 """The lane decision: why a route is on the Python lane, with a fix for each."""
 
+import functools
+import importlib
+import inspect
 import json
 import re
 from pathlib import Path
@@ -12,7 +15,8 @@ from hinoki.__main__ import main
 from hinoki.db import DatabaseModule
 from hinoki.http.request import Request
 from hinoki.orm import Model, field
-from hinoki.runtime import nativelane, nativeproof, servercore
+from hinoki.runtime import crudplan, nativelane, nativeproof, servercore
+from hinoki.runtime.kiso import KisoWorker
 from hinoki.runtime.laneplan import LANE_HINTS, decide_lanes, explain
 from hinoki.runtime.nativelane import lane_blockers, lane_refusal, task_refusal
 from hinoki.runtime.nativeproof import ProofError, proof_findings, prove
@@ -71,7 +75,38 @@ async def foreign() -> dict[str, int]:
     return {"n": first + second}
 
 
-APP_HANDLERS: list[Any] = [ok, locked, plain, with_request, bounded, old, foreign]
+async def observe_impl(handler: Any, **kwargs: object) -> dict[str, object]:
+    del handler
+    return dict(kwargs)
+
+
+def observed(handler: Any) -> Any:
+    """An async partial that keeps the route signature, as the Kiso tests use."""
+    wrapper: Any = functools.partial(observe_impl, handler)
+    wrapper.__signature__ = inspect.signature(handler)
+    wrapper.__annotations__ = handler.__annotations__
+    wrapper.__wrapped__ = handler
+    wrapper.__name__ = handler.__name__
+    wrapper.__qualname__ = handler.__qualname__
+    return wrapper
+
+
+@http.get("/partial", validate_response=False)
+@observed
+async def partial_route(view: str = "a") -> object:
+    raise AssertionError("replaced by the wrapper")
+
+
+APP_HANDLERS: list[Any] = [
+    ok,
+    locked,
+    plain,
+    with_request,
+    bounded,
+    old,
+    foreign,
+    partial_route,
+]
 
 
 def pipeline_of(*handlers: Any) -> Pipeline:
@@ -106,6 +141,7 @@ def test_a_driven_handler_has_no_blocker() -> None:
         ("/bounded", "constrained_query_parameter", "drop `Field(...)`"),
         ("/old", "deprecated", None),
         ("/foreign", "proof_await_not_model", "keep the Python lane"),
+        ("/partial", "proof_not_plain_async", "use a plain `async def`"),
     ],
 )
 def test_each_reason_names_its_code_and_a_fix(
@@ -149,14 +185,95 @@ def test_findings_are_deduplicated_bounded_and_start_with_the_proof_error() -> N
     assert len(proof_findings(foreign, limit=1)) == 1
 
 
+async def many_foreign() -> int:
+    return (
+        await Remote.fetch()
+        + await Remote.fetch()
+        + await Remote.fetch()
+        + await Remote.fetch()
+        + await Remote.fetch()
+        + await Remote.fetch()
+        + await Remote.fetch()
+    )
+
+
 def test_findings_never_exceed_the_limit() -> None:
-    body = "\n".join(f"    v{n} = await Remote.fetch()" for n in range(9))
-    namespace: dict[str, Any] = {"Remote": Remote}
-    exec(f"async def many():\n{body}\n    return 1", namespace)  # noqa: S102
-    assert len(proof_findings(namespace["many"])) <= 5
+    assert len(proof_findings(many_foreign, limit=50)) == 7
+    assert len(proof_findings(many_foreign)) == 5
 
 
-def test_the_decision_agrees_with_what_the_server_selects() -> None:
+def partial_app() -> Hinoki:
+    return Hinoki(include=[partial_route, ok])
+
+
+def crud_app() -> Hinoki:
+    from tests.crudplantest import plan_items_app  # noqa: PLC0415
+
+    return plan_items_app()
+
+
+def project_app(name: str) -> Any:
+    def build() -> Hinoki:
+        module = importlib.import_module(f"tests.projects.{name}")
+        return module.create_app()  # type: ignore[no-any-return]
+
+    return build
+
+
+def mixed_app() -> Hinoki:
+    return Hinoki(
+        include=[*APP_HANDLERS, timed_any, sync_auth],
+        modules=[DatabaseModule("sqlite:///lane-unused.db")],
+    )
+
+
+def server_lanes(app: Hinoki, native_dispatch: bool) -> list[tuple[str, str]]:
+    """The (lane, mode) of each route as ``KisoWorker`` selects it at startup,
+    without a socket: the constructor classifies and picks the CRUD plans,
+    ``_select_lane`` picks the driven routes, ``in_task`` the ones in a task."""
+    worker = KisoWorker(app, "127.0.0.1", 0, native_dispatch=native_dispatch)
+    lane = worker._select_lane()
+    driven = lane.actions if lane is not None else frozenset()
+    in_task = lane.in_task if lane is not None else frozenset()
+    selections = worker.pipeline.crud_plan_selections
+    found = []
+    for action, binding in enumerate(worker.pipeline.bindings):
+        if selections[action] is not None:
+            found.append(("native", "crud"))
+        elif action in in_task:
+            found.append(("native", "driven_in_task"))
+        elif action in driven:
+            found.append(("native", "driven"))
+        else:
+            eligible = servercore.native_handler_eligible(binding)
+            found.append(("python", "rust_inputs" if eligible else "pipeline"))
+    return found
+
+
+@pytest.mark.parametrize("native_dispatch", [True, False])
+@pytest.mark.parametrize(
+    "build",
+    [
+        mixed_app,
+        partial_app,
+        crud_app,
+        project_app("probeapp"),
+        project_app("publicapp"),
+        project_app("rulesapp"),
+        project_app("profileapp"),
+    ],
+)
+async def test_the_decision_agrees_with_what_the_server_selects(
+    build: Any, native_dispatch: bool
+) -> None:
+    app = build()
+    decided = decide_lanes(Pipeline(app), native_dispatch=native_dispatch)
+    selected = server_lanes(build(), native_dispatch)
+    assert [(d.lane, d.mode) for d in decided] == selected
+    assert decided
+
+
+def test_the_blockers_agree_with_the_refusal_of_the_server() -> None:
     pipeline = pipeline_of(*APP_HANDLERS)
     for binding in pipeline.bindings:
         blockers = lane_blockers(binding, pipeline.events)
@@ -164,6 +281,30 @@ def test_the_decision_agrees_with_what_the_server_selects() -> None:
         assert servercore.native_handler_eligible(binding) == (
             not servercore.native_handler_blockers(binding)
         )
+
+
+def test_the_words_of_a_proof_error_are_stable() -> None:
+    async def plain_async() -> None:
+        return None
+
+    @functools.wraps(plain_async)
+    async def wrapped() -> None:
+        return None
+
+    words = {}
+    for name, func in {
+        "partial": partial_route,
+        "sync": plain.__wrapped__ if hasattr(plain, "__wrapped__") else plain,
+        "wrapped": wrapped,
+    }.items():
+        with pytest.raises(ProofError) as raised:
+            prove(func)
+        words[name] = (raised.value.code, str(raised.value))
+    assert words == {
+        "partial": ("proof_not_plain_async", "not a plain async function"),
+        "sync": ("proof_not_plain_async", "not a plain async function"),
+        "wrapped": ("proof_wrapped", "wrapped by another decorator"),
+    }
 
 
 def test_native_dispatch_off_drives_no_handler() -> None:
@@ -211,7 +352,21 @@ def test_every_code_the_lane_can_give_has_words() -> None:
     gates = re.findall(r'append\(\("([a-z_]+)"', Path(servercore.__file__).read_text())
     proofs = re.findall(r'"(proof_[a-z_]+)"', Path(nativeproof.__file__).read_text())
     codes = re.findall(r'"([a-z_]+_handler)"', Path(nativelane.__file__).read_text())
-    emitted = {*gates, *proofs, *codes, "sync_handler", "unsupported_input"}
+    plans = re.findall(
+        r'^ {8,12}(?:\(.*, )?"([a-z][a-z_]+)"(?:\),?|,)$',
+        Path(crudplan.__file__).read_text(),
+        re.MULTILINE,
+    )
+    formatter = re.findall(
+        r'return "([a-z_]+)" if is_wire_only\(.*\) else "([a-z_]+)"',
+        Path(crudplan.__file__).read_text(),
+    )
+    assert formatter == [("response_options", "error_formatter")]
+    emitted = {*gates, *proofs, *codes, *plans, *formatter[0]}
+    emitted |= {"sync_handler", "unsupported_input"}
+    emitted.discard(
+        "not_generated_crud_action"
+    )  # never the reason of a generated route
     assert emitted <= LANE_HINTS.keys()
     assert all(text for text, _fix in LANE_HINTS.values())
 
@@ -250,3 +405,18 @@ def test_routes_text_shows_why_and_fix_only_for_a_route_that_is_not_native(
 
 
 app = Hinoki(include=APP_HANDLERS, modules=[DatabaseModule("sqlite:///lane-unused.db")])
+
+
+def test_a_partial_handler_does_not_crash_the_lane_commands(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = "tests.laneexplaintest:partial_app"
+    assert main(["routes", target, "--lanes"]) == 0
+    assert "proof_not_plain_async" in capsys.readouterr().out
+    assert main(["routes", target, "--format", "json"]) == 0
+    items = {i["path"]: i for i in json.loads(capsys.readouterr().out)}
+    assert items["/partial"]["lane_reason"] == "proof_not_plain_async"
+    snapshot = tmp_path / "lanes.json"
+    assert main(["routes", target, "--output", str(snapshot)]) == 0
+    assert main(["check", target, "--lanes-against", str(snapshot)]) in {0, 1}
+    assert "Traceback" not in capsys.readouterr().err
