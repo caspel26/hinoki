@@ -84,6 +84,7 @@ __all__ = [
     "from_user",
     "lookup_user",
     "own_rows",
+    "owned_by",
 ]
 
 ITEM = "/{item_id}"
@@ -395,6 +396,38 @@ class RowScope[M: Model, U]:
     def for_caller(self, caller: Caller[U] | None) -> QuerySet[M]:
         """Return ``model.all()`` filtered by this scope for ``caller``."""
         return self.apply(self.model.all(), caller)
+
+
+def owned_by[M: Model](
+    model: type[M],
+    column: str,
+    *,
+    claim: str | None = None,
+    key: UserAttr | Callable[[Any], Any] | None = None,
+) -> RowScope[M, Any]:
+    """The rows of ``model`` whose ``column`` holds the calling principal.
+
+    A preset that picks the :class:`RowScope` constructor and adds no
+    enforcement of its own. By default the owner is ``Caller.id``
+    (:meth:`RowScope.by_caller`); ``claim="uid"`` uses a verified claim
+    (:meth:`RowScope.by_claim`); ``key=from_user("id")`` uses an attribute of
+    ``Caller.user`` (:meth:`RowScope.by`), for an owner column that references
+    the application's user. Pass it to ``crud(scope=...)``, to ``links=`` or to
+    a handwritten action through ``for_caller``."""
+    if claim is not None and key is not None:
+        raise RegistrationError("owned_by takes claim= or key=, not both")
+    if key is not None:
+        return RowScope.by(model, column, key)
+    if claim is not None:
+        return RowScope.by_claim(model, column, claim)
+    kind = getattr(model, "__field_types__", {}).get(column)
+    if kind is not None and kind.kind != "str":
+        raise RegistrationError(
+            f"owned_by({model.__name__}, {column!r}): a Caller.id is text, but the "
+            f"column is {kind.kind}; for a column that references your user model "
+            'pass key=from_user("id") with Access(user=lookup_user(...))'
+        )
+    return RowScope.by_caller(model, column)
 
 
 HOOK_CALLER_INDEX: dict[str, int] = {

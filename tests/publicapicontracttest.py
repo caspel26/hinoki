@@ -60,6 +60,7 @@ RESOURCES_EXPORTS = {
     "from_user",
     "lookup_user",
     "own_rows",
+    "owned_by",
 }
 REGISTRATION_PATHS = (
     "hinoki.admin.users.models",
