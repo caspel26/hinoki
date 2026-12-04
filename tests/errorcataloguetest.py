@@ -99,7 +99,7 @@ async def send_invoice(invoice_id: UUID) -> dict[str, str]:
 
 @http.post("/bad-details", errors=(InvoiceLocked,))
 async def bad_details() -> dict[str, str]:
-    raise InvoiceLocked(details={"invoice_id": "secret internals"})  # type: ignore[arg-type]
+    raise InvoiceLocked(details={"invoice_id": "secret internals"})
 
 
 async def test_a_typed_error_answers_with_dumped_details_and_a_bad_one_is_a_500() -> (
