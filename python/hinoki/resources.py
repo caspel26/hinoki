@@ -200,12 +200,41 @@ class UserLookup[M: Model]:
     async def __call__(self, caller: Caller[Any]) -> M | None:
         raw = caller.id if self.claim is None else caller.claims.get(self.claim)
         kind = self.model.__field_types__[self.column].kind
-        if kind == "int" and isinstance(raw, str) and raw.isascii() and raw.isdecimal():
-            raw = int(raw)
+        if kind == "int":
+            raw = _canonical_int(raw)
+        elif kind == "uuid" and isinstance(raw, str):
+            raw = _canonical_uuid(raw)
         value = _coerce_scope_value(kind, raw)
         if value is None:
             return None
         return await self.model.aget_or_none(**{self.column: value})
+
+
+_INT64_DIGITS = 19  # len(str(2**63 - 1))
+
+
+def _canonical_int(raw: Any) -> Any:
+    """``raw`` as an integer when it is one, or spells one in its single
+    canonical form (no sign, no leading zeros, ASCII digits), and fits a signed
+    64-bit column; ``None`` when it does not. Other values pass through."""
+    if isinstance(raw, str):
+        if not (raw.isascii() and raw.isdecimal()) or len(raw) > _INT64_DIGITS:
+            return None
+        number = int(raw)
+        return number if str(number) == raw and number < 2**63 else None
+    if type(raw) is int and not -(2**63) <= raw < 2**63:
+        return None
+    return raw
+
+
+def _canonical_uuid(raw: str) -> UUID | None:
+    """The UUID ``raw`` spells in its canonical hyphenated form (any case), so
+    one row has one subject string."""
+    try:
+        parsed = UUID(raw)
+    except ValueError:
+        return None
+    return parsed if str(parsed) == raw.lower() else None
 
 
 def lookup_user[M: Model](

@@ -123,11 +123,7 @@ async def resolve_user(
         else:
             user = await call_hook(resolver, caller)
     except (Unauthorized, Forbidden) as refusal:
-        await rejected(
-            "invalid" if isinstance(refusal, Unauthorized) else "forbidden",
-            route,
-            method,
-        )
+        await rejected(_refusal_reason(access, refusal), route, method)
         raise
     if user is None:
         await rejected("unknown_user", route, method)
@@ -138,6 +134,18 @@ async def resolve_user(
             "permissions and claims come from the provider"
         )
     return caller._with_user(user)
+
+
+def _refusal_reason(access: Access, refusal: Unauthorized | Forbidden) -> str:
+    """The ``AuthRejected`` reason of a resolver's refusal; a 401 also carries
+    the provider's challenge, as one the provider itself raises does."""
+    if isinstance(refusal, UnknownUser):
+        return "unknown_user"
+    if isinstance(refusal, Forbidden):
+        return "forbidden"
+    if access.auth.challenge:
+        refusal.headers.setdefault("www-authenticate", access.auth.challenge)
+    return "invalid"
 
 
 async def admit_native(

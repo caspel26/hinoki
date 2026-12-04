@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from enum import StrEnum
 from types import FunctionType, MappingProxyType, MethodType
 from typing import Any, ClassVar, Literal, cast
@@ -33,6 +33,7 @@ __all__ = [
 ]
 
 _EMPTY_FROZENSET: frozenset[str] = frozenset()
+_BASE_FIELDS = ("id", "permissions", "claims")
 _EMPTY_CLAIMS: Mapping[str, Any] = MappingProxyType({})
 
 
@@ -86,11 +87,14 @@ class Caller[T]:
     def _with_user[U](self, user: U) -> Caller[U]:
         """The same caller carrying ``user``. Everything else is already final,
         so it is shared, not copied: this is how ``Access(user=...)`` admits."""
-        admitted: Caller[U] = object.__new__(Caller)
-        object.__setattr__(admitted, "id", self.id)
+        cls: type[Caller[Any]] = type(self)
+        admitted: Caller[U] = object.__new__(cls)
         object.__setattr__(admitted, "user", user)
-        object.__setattr__(admitted, "permissions", self.permissions)
-        object.__setattr__(admitted, "claims", self.claims)
+        # A subclass keeps its type and any fields it adds.
+        names = _BASE_FIELDS if cls is Caller else [f.name for f in fields(cls)]
+        for name in names:
+            if name != "user":
+                object.__setattr__(admitted, name, getattr(self, name))
         return admitted
 
 
