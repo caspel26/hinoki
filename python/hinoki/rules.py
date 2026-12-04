@@ -21,6 +21,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from hinoki.errors import APIError
 from hinoki.handlerhints import hints_of
 from hinoki.imports import imports_of, package_modules, within
 from hinoki.mail import EmailModule, TemplateBase, TemplateError
@@ -578,6 +579,47 @@ class RequirePagination(Rule):
                 )
 
 
+class RequireConsistentErrors(Rule):
+    id = "HNK-API-004"
+    fix = (
+        "give the error classes that share a code the same status and the same "
+        "details_schema, or give each its own code"
+    )
+    explanation = (
+        "A client sees one error code. Two declared errors with the same code but "
+        "another status or another details schema make that code mean two things."
+    )
+
+    def summary(self) -> str:
+        return "Actions.require_consistent_errors()"
+
+    def check(self, project: Project) -> Iterator[Diagnostic]:
+        seen: dict[str, tuple[type[APIError], Route]] = {}
+        reported: set[type[APIError]] = set()
+        for route in project.app.routes:
+            for error in route.errors:
+                first, first_route = seen.setdefault(error.code, (error, route))
+                if error in reported or (
+                    int(first.status) == int(error.status)
+                    and first.details_schema is error.details_schema
+                ):
+                    continue
+                reported.add(error)
+                yield self.diagnostic(
+                    f"error code {error.code!r} is declared by {first.__qualname__} "
+                    f"({int(first.status)}, details {detail_name(first)}) on "
+                    f"{first_route.method} {first_route.path} and by "
+                    f"{error.__qualname__} ({int(error.status)}, details "
+                    f"{detail_name(error)}) on {route.method} {route.path}",
+                    where(error),
+                    subject=error.code,
+                )
+
+
+def detail_name(error: type[APIError]) -> str:
+    return "none" if error.details_schema is None else error.details_schema.__name__
+
+
 class RequirePermissions(Rule):
     id = "HNK-ACC-002"
     fix = "name at least one permission in the Access policy of the action"
@@ -972,6 +1014,7 @@ class Actions:
     require_return_type: ClassVar[Callable[..., Rule]] = RequireReturnType
     require_pagination: ClassVar[Callable[..., Rule]] = RequirePagination
     require_permissions: ClassVar[Callable[..., Rule]] = RequirePermissions
+    require_consistent_errors: ClassVar[Callable[..., Rule]] = RequireConsistentErrors
 
 
 class Transactions:

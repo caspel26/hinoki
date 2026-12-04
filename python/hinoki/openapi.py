@@ -13,7 +13,7 @@ import re
 from collections.abc import Callable
 from decimal import Decimal
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, get_args, get_origin
+from typing import TYPE_CHECKING, Any, cast, get_args, get_origin
 
 from hinoki.errors import MAX_RETRY_AFTER, APIError, RegistrationError, TooManyRequests
 from hinoki.fieldtypes import NULL_MEMBERS, FieldType, is_union
@@ -169,17 +169,23 @@ def ref(name: str) -> dict[str, str]:
     return {"$ref": f"#/components/schemas/{name}"}
 
 
-def error_body(code_field: str | None, codes: list[str]) -> dict[str, Any]:
-    """The schema of one declared error status: the shared ``Error`` body, with
-    the possible codes listed under ``code_field`` (none when it is ``None``)."""
-    if code_field is None:
+def error_body(
+    code_field: str | None,
+    codes: list[str],
+    details_field: str | None = None,
+    details: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The schema of one declared error variant: the shared ``Error`` body, with
+    the possible codes listed under ``code_field`` (none when it is ``None``) and,
+    for a typed error, ``details`` (the schema of the field ``details_field``)."""
+    properties: dict[str, Any] = {}
+    if code_field is not None:
+        properties[code_field] = {"enum": codes}
+    if details_field is not None and details is not None:
+        properties[details_field] = details
+    if not properties:
         return ref(ERROR)
-    return {
-        "allOf": [
-            ref(ERROR),
-            {"type": "object", "properties": {code_field: {"enum": codes}}},
-        ]
-    }
+    return {"allOf": [ref(ERROR), {"type": "object", "properties": properties}]}
 
 
 class OpenAPIBuilder:
@@ -374,16 +380,16 @@ class OpenAPIBuilder:
             return
         contract = self.app.errors.contract
         code_field = contract.code_field if contract else "error"
+        details_field = contract.details_field if contract else "details"
         self.components.setdefault(ERROR, self.error_component())
         by_status: dict[str, list[type[APIError]]] = {}
         for error in errors:
             by_status.setdefault(str(int(error.status)), []).append(error)
         for status, group in by_status.items():
-            codes = sorted({e.code for e in group})
             messages = " / ".join(dict.fromkeys(e.message for e in group))
             known = responses.get(status)
             description = f"{known['description']}; {messages}" if known else messages
-            schema = error_body(code_field, codes)
+            schema = self.error_variants(group, code_field, details_field)
             if known is not None and is_validation_response(known):
                 # Never replace the documented validation answer: both can happen.
                 schema = {"oneOf": [ref(VALIDATION_ERROR), schema]}
@@ -392,6 +398,36 @@ class OpenAPIBuilder:
                 **retry_after_header(group),
                 "content": {"application/json": {"schema": schema}},
             }
+
+    def error_variants(
+        self,
+        group: list[type[APIError]],
+        code_field: str | None,
+        details_field: str | None,
+    ) -> dict[str, Any]:
+        """The body of the errors sharing one status: one schema when none has a
+        ``details_schema`` (or the contract does not say where details go), else a
+        ``oneOf`` with one variant per typed error and one for the untyped codes."""
+        typed = {
+            (e.code, e.details_schema): e
+            for e in group
+            if e.details_schema is not None and details_field is not None
+        }
+        untyped = sorted({e.code for e in group} - {code for code, _ in typed})
+        if not typed:
+            return error_body(code_field, untyped)
+        variants = [
+            error_body(
+                code_field,
+                [code],
+                details_field,
+                {"type": "array", "items": self.component(cast(Any, kind))},
+            )
+            for code, kind in sorted(typed, key=lambda key: key[0])
+        ]
+        if untyped:
+            variants.append(error_body(code_field, untyped))
+        return variants[0] if len(variants) == 1 else {"oneOf": variants}
 
     def error_component(self) -> dict[str, Any]:
         """The ``Error`` component: the app's ``ErrorContract`` body if it

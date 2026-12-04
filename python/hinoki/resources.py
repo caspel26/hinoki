@@ -2083,6 +2083,11 @@ def answer_problem(answer: object) -> str | None:
 
 def check_answer_class(kind: str, cls: type[APIError]) -> None:
     label = f"crud(...) errors={kind}= {cls.__name__}"
+    if kind == "validation" and cls.details_schema is not None:
+        raise RegistrationError(
+            f"{label} has a details_schema, but the problems are its details; "
+            "give a class without one or a function"
+        )
     try:
         sample = cls(details=[]) if kind == "validation" else cls()
     except Exception as exc:
