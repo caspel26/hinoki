@@ -521,7 +521,7 @@
           <h1 id="inspect-an-application">Inspect an application<a class="headerlink" href="#inspect-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 11:45:06 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:54:47 UTC">December 4, 2026</span></span>
             <span>12 min read</span>
           </p>
           
@@ -557,6 +557,11 @@ admin secret) it also shows the message, on one line and truncated. Other
 exception messages are not included. Exit status is <code>0</code> when no
 diagnostic failed, <code>1</code> for invalid manifest or app diagnostics, and <code>2</code> when a
 requested target cannot be loaded. Warnings and skipped checks remain visible.</p>
+<p><code>application.lanes</code> summarizes the HTTP routes by Kiso execution lane. For
+example, <code>hinoki doctor --format json</code> reports an <code>ok</code> check with the number
+of routes on the native and Python lanes, including separate counts for native
+CRUD, driven handlers, and driven handlers that start in a task. Run
+<code>hinoki routes --lanes</code> to see the decision for each route.</p>
 <p>Database connectivity and applied migration state are intentionally separate:
 use <a href="../migrations/"><code>hinoki migrations status</code></a> for the live ledger and
 <a href="../migrations/#check-migration-drift"><code>hinoki migrations plan --check</code></a> for
@@ -874,7 +879,7 @@ values with no printable default (secrets, unset values). See
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 11:45:06 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:54:47 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/inspect.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

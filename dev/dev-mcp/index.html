@@ -521,8 +521,8 @@
           <h1 id="give-an-agent-the-development-mcp">Give an agent the development MCP<a class="headerlink" href="#give-an-agent-the-development-mcp" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 21:32:41 UTC">November 28, 2026</span></span>
-            <span>3 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:54:47 UTC">December 4, 2026</span></span>
+            <span>4 min read</span>
           </p>
           
         </header>
@@ -627,6 +627,12 @@
 </tbody>
 </table>
 <p><code>recent_requests</code> reads the file Kiso writes when <code>server.recent_requests</code> is set; it keeps about the last 1 to 2 MiB, and without it the result is empty with a note. The <code>query</code> field is the raw query string and is not redacted: keep tokens out of query strings and treat the file as sensitive.</p>
+<p>The action objects from <code>inspect_project</code> and <code>explain_action</code> include
+<code>lane</code>, <code>lane_mode</code>, <code>lane_reason</code>, and <code>lane_blockers</code>. These fields match
+<code>hinoki routes --format json</code> for Kiso. For example, an
+<code>explain_action</code> result for a synchronous handler can report
+<code>"lane": "python"</code>, with the reason and any available fix in
+<code>lane_blockers</code>.</p>
 <h2 id="run-requests-against-the-app">Run requests against the app<a class="headerlink" href="#run-requests-against-the-app" title="Permanent link">&para;</a></h2>
 <p><code>--scenarios read</code> or <code>--scenarios write</code> adds <code>run_scenario</code>. Its input needs <code>path</code> (a plain URL path starting with <code>/</code>); <code>method</code> (default <code>GET</code>), <code>query</code> (without <code>?</code>), string <code>headers</code> and <code>json</code> are optional. The result holds the HTTP <code>status</code>, response <code>headers</code>, the body text (at most 20,000 bytes, with <code>truncated</code>) and the parsed JSON when there is some.</p>
 <table>
@@ -691,7 +697,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 21:32:41 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:54:47 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/dev-mcp.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
