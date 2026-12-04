@@ -114,7 +114,7 @@ def card_declined(error: CardDeclined) -> errors.APIError:
 * `app.errors.handle(Kind)` is the same call without the `app` checks.
 * The decorator needs the module-level `app` ([Register routes](routes.md#the-application-module)); `app.error_handler(Kind)(handler)` registers a function defined elsewhere.
 
-Built in, with nothing to write: `ObjectNotFound` is answered with `404 not_found`, and a database `UniqueViolation` with `409 unique_conflict` (`errors.UniqueConflict`) without exposing the constraint name. Register your own handler to replace either, or register `@app.error_handler(ForeignKeyViolation)` (imported from `hinoki.db`) to translate foreign-key constraint failures (such as `409`) instead of returning `500 internal_error`.
+Built in, with nothing to write: `ObjectNotFound` is answered with `404 not_found`, and a database `UniqueViolation` with `409 unique_conflict` (`errors.UniqueConflict`) without exposing the constraint name. Register your own handler to replace either, or register `@app.error_handler(ForeignKeyViolation)` (imported from `hinoki.db`) to translate foreign-key constraint failures (such as `409`) instead of returning `500 internal_error`. To change these answers for one generated CRUD resource only, give `crud(...)` an [`errors=CrudErrors(...)`](crud.md#choose-the-error-answers); the resource's mapping wins over `app.error_handler(...)` on its own routes.
 
 ## Customize the error response shape
 
@@ -222,11 +222,13 @@ from hinoki.http import Response
 
 
 def format_error(event: ErrorEvent) -> Response | None:
-    if event.status != 422:
+    if not event.problems:
         return None
     body = {"detail": errors.pydantic_entries(event.problems)}
-    return Response(422, json.dumps(body), content_type="application/json")
+    return Response(event.status, json.dumps(body), content_type="application/json")
 ```
+
+Branch on `event.problems`, which is filled for every validation answer, not on the status: a generated CRUD resource that remaps validation with [`errors=CrudErrors(validation=...)`](crud.md#choose-the-error-answers) answers another status and still fills `problems`, with `event.exc` the original `ValidationError`.
 
 A body `{"count": "x"}` for `count: int` becomes `{"type": "int_parsing", "loc": ["body", "payload", "count"], "msg": "Input should be a valid integer, unable to parse string as an integer"}`. The mapping covers `required`, type mismatches, `ge`/`le`/`gt`/`lt`, `min_length`/`max_length`, `one_of`, `pattern`, `extra_forbidden` and `datetime`. Anything else, and a union failure, becomes a generic `value_error` with Hinoki's own message. Messages are pydantic's English templates; the detailed text of the UUID parser is not reproduced, and a length bound on a mapping reads as a list's.
 

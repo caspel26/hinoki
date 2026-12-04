@@ -9,6 +9,14 @@ ownership, schema requirements and omitting generated actions.
     options:
       show_if_no_docstring: true
 
+::: hinoki.resources.CrudErrors
+    options:
+      show_if_no_docstring: true
+
+::: hinoki.resources.CrudFailure
+    options:
+      show_if_no_docstring: true
+
 ::: hinoki.resources.CrudDeclaration
     options:
       show_if_no_docstring: true
