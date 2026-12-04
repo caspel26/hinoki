@@ -5649,7 +5649,11 @@ async def summary() -> InvoiceSummary:
 | --- | --- | --- |
 | `access=` | Default for every action | Replaces it; `access=None` makes the action public |
 | `atomic=` | Applies to `POST`, `PUT`, `PATCH`, `DELETE` | `atomic=True`/`False` decides for this action, any method |
-| `errors=` | Added to every action | Merged with the group's |
+| `errors=` | Added to every action | Merged with the group's, without repeats |
+| `tags=` | Placed before the action's own | Added to |
+| `cors=`, `include_in_schema=` | Default for every action | `cors=None`, `include_in_schema=True` override it |
+
+An `API` class takes the same keywords ([class defaults](https://hinoki.caspel.dev/dev/class-endpoints.md#class-defaults-and-overrides)).
 
 A public action must also be listed in `except_` of `Actions.require_access` in `notes/rules.py`, for example `except_=["notes.api.health", "notes.apps.billing.api.summary"]`, or the application refuses to start (`HNK-ACC-001`). The rule exists so that public endpoints are a written decision. `Actions.require_permissions` (`HNK-ACC-002`) only checks actions that have a policy, so it needs no entry.
 
@@ -5715,7 +5719,7 @@ The handlers are plain functions, so a unit test can also `await get_invoice(inv
 
 Source: https://hinoki.caspel.dev/dev/class-endpoints.md
 
-A class-based API is a subclass of `API` whose methods carry the same `@http.*` decorators as functions. A class adds a path prefix, inheritance and, with `@crud(...)`, generated routes with hooks. For ordinary endpoints prefer [functions and a `RouteGroup`](https://hinoki.caspel.dev/dev/function-endpoints.md), which also states access, transactions and errors once.
+A class-based API is a subclass of `API` whose methods carry the same `@http.*` decorators as functions. A class adds a path prefix, inheritance and, with `@crud(...)`, generated routes with hooks. Like a `RouteGroup`, it can state access, transactions, errors, tags and CORS once for its actions ([class defaults](https://hinoki.caspel.dev/dev/class-endpoints.md#class-defaults-and-overrides)). For ordinary endpoints prefer [functions and a `RouteGroup`](https://hinoki.caspel.dev/dev/function-endpoints.md).
 
 ## When to use it
 
@@ -5725,7 +5729,7 @@ A class-based API is a subclass of `API` whose methods carry the same `@http.*` 
 | Actions that several resources inherit or override | A base `API` with a `counts` action, reused under two prefixes |
 | A resource you ship for other projects to include | The admin |
 
-A class that only puts three functions under a prefix gains nothing over a `RouteGroup`, and each of its actions must repeat `access=`, `atomic=` and `errors=`.
+A class that only puts three functions under a prefix gains nothing over a `RouteGroup`.
 
 ## A plain class
 
@@ -5885,11 +5889,81 @@ Hinoki creates the class with no arguments for every request and calls the metho
 
 A class that keeps the stock constructor and sets no `response_headers` is eligible for the [native handler lane](https://hinoki.caspel.dev/dev/kiso.md#the-native-handler-lane) like a function. `hinoki routes --lanes` shows the choice per route.
 
+## Class defaults and overrides {#class-defaults-and-overrides}
+
+A class takes the same defaults as a [`RouteGroup`](https://hinoki.caspel.dev/dev/function-endpoints.md#group-defaults-and-overrides), as keywords next to `path=`:
+
+```python
+# notes/apps/billing/invoices.py
+from hinoki import API, Public, Schema, errors, http
+
+from notes.security import billing_staff
+
+
+class InvoiceOut(Schema):
+    id: int
+
+
+class Rates(Schema):
+    usd: float
+
+
+class AlreadyPaid(errors.Conflict):
+    code = "invoice_already_paid"
+    message = "The invoice is already paid."
+
+
+class Invoices(
+    API,
+    path="/invoices",
+    access=billing_staff,
+    atomic=True,
+    errors=(errors.NotFound,),
+    tags=("invoices",),
+):
+    @http.get("/{item_id}")  # billing_staff, not atomic (GET)
+    async def detail(self, item_id: int) -> InvoiceOut: ...
+
+    @http.post(
+        "/{item_id}/pay", errors=(AlreadyPaid,)
+    )  # atomic, NotFound + AlreadyPaid
+    async def pay(self, item_id: int) -> InvoiceOut: ...
+
+    @http.post("/{item_id}/preview", atomic=False)  # opts out of the default
+    async def preview(self, item_id: int) -> InvoiceOut: ...
+
+    @http.get("/rates", access=Public("exchange rates are public data"))
+    async def rates(self) -> Rates: ...
+```
+
+| Keyword | Meaning on the class | On the action |
+| --- | --- | --- |
+| `access=` | Policy for every action that states none | `access=other` replaces it; `Public("reason")` or `access=None` makes the action public |
+| `atomic=True` | `POST`, `PUT`, `PATCH` and `DELETE` run in a transaction | `atomic=False` opts out; `atomic=True` works on any method |
+| `errors=`, `tags=` | Placed before the action's own, without repeats | Added to; there is no removal |
+| `cors=` | Default `http.Cors` | `cors=None` keeps the application's policy |
+| `include_in_schema=False` | Leaves every action out of the OpenAPI document | `include_in_schema=True` puts one back |
+
+Rules:
+
+- **Nothing set, nothing changed.** A class that passes none of these keywords mounts its routes exactly as written. The defaults are resolved when the class's routes are built, so `Invoices.routes()`, `app.routes`, OpenAPI, the MCP, the rules and `hinoki routes` all see the effective values. `Invoices.__action_defaults__` shows what the class states; it is a reserved name, so a class attribute called `defaults` of your own is untouched.
+- **Inheritance.** A subclass inherits the defaults of its base, and a keyword it passes replaces that one default (`errors=` and `tags=` replace the base's list; write `errors=(*Base.__action_defaults__.errors, Extra)` to extend it). A base without `path=` shares defaults between classes. Inherited actions take the defaults of the class that is mounted, like `path=`.
+- **Several bases.** With `class Both(Tagged, Secured)` the defaults of every `API` base apply, not only the first in the MRO. If two bases state the same option with different values, creating the class raises `RegistrationError` naming the option. A base reached by two paths counts once.
+- **`operationId`.** A class keyword never changes it. An action mounted by one class keeps the id derived from where its handler is defined (`Base_pay` for an action inherited from `Base`); only when more than one class mounts the same handler, each class gets its own (`One_pay`, `Two_pay`).
+- **`None` means inherit.** On the decorators, `atomic=None` and `include_in_schema=None` are the same as leaving the option out: the class or group default applies. `access=None` and `cors=None` are real values (public, and the application's CORS policy).
+- **No silent public.** `access=Public(...)` on a class raises `RegistrationError`, and so does `access=None` on a subclass whose base states an access default: public is written on each action with `Public("reason")`.
+- **WebSocket actions** take only the `access` default.
+- **`@crud` classes.** The defaults reach handwritten actions only. Generated actions keep what `crud(...)` states (`access=`, `tags=`, `cors=`, `include_in_schema=`), and a class `access=` counts as the explicit access that a handwritten action on a protected `@crud` class needs.
+- **Rules read the effective value.** `HNK-TXN-001` and `HNK-ACC-001` pass an action that inherits `atomic=True` or an access policy, and still report `atomic=False` or `access=None` written on an action (the `HNK-TXN-001` message says `declares atomic=False, overriding its class/group default` when it overrides one) (use `Public("reason")` for a public one).
+- **Not covered:** `operation_id`, `status`, `rate_limit`, `middleware`, `deprecated`, `parsers`, `renderers`, `check_host`, security headers and request ids stay per action.
+
+`hinoki routes --format json` shows `atomic`, `tags` and `inherited` for each route.
+
 ## Best practices
 
 1. **Use a class for `@crud`, inheritance or a shipped resource**, functions otherwise.
 2. **One base, `API`.** A `@crud` class accepts no other base. Share configuration with a value (`staff_crud = functools.partial(crud, access=billing_staff)`) instead of a mixin.
-3. **State `access=`, `atomic=` and `errors=` on every handwritten action.** The class carries a path only; on a protected `@crud` class, omitting `access=` on a handwritten action raises `RegistrationError` (pass `access=None` to make it public on purpose).
+3. **State `access=`, `atomic=` and `errors=` once, on the class.** An action overrides a default only where it differs. On a protected `@crud` class, a handwritten action without its own `access=` raises `RegistrationError` unless the class states `access=` (pass `access=None` on the action to make it public on purpose).
 4. **Scope writes in the statement** (`aupdate_where` with the conditions), not check-then-write.
 5. **Hooks build queries.** `get_queryset` does no I/O; load relations explicitly in `to_schema` or `written_queryset`.
 6. **Let `crud` generate or omit, not compete.** To write any generated action yourself, pass it in `omit=` (for example `omit=("list",)` or `omit=("update",)`), or leave `create=` / `update=` / `delete=True` out.
@@ -5919,6 +5993,8 @@ def test_invoice_routes() -> None:
 | `RegistrationError` on a `@staticmethod` or `@classmethod` route | Routes are instance methods | Drop the decorator and keep `self` |
 | `RegistrationError: Invoices: a crud(...) class has exactly one base, API` | A mixin or another base | Share a `functools.partial(crud, ...)` or `Access` values |
 | `RegistrationError` naming `create` (or `list`, …) | A method named like an action `crud` generates | Rename it, or stop generating that action (`omit=`, no `create=`) |
+| `RegistrationError: … access=None would make the actions that inherit the default policy public` | A subclass passes `access=None` over a base access default | Put `Public("reason")` on each public action |
+| `RegistrationError: … Public(...) is only for actions` | `access=Public(...)` on a class | Move it to the action |
 | `RegistrationError: … is declared by two classes (/a and /b)` | Two different classes (often two `crud(...)` values for one model in one module) give an action the same qualified name | Rename one class, or pass `crud(..., name="ArchiveCrud")` |
 | `RegistrationError` naming a handwritten action and `access=` | A handwritten action on a protected `@crud` class omitted `access=` | Add `access=...` to its decorator, or `access=None` to make it public on purpose |
 | A route vanished in a subclass | The method was redefined without a decorator | Re-declare it with its decorator |
@@ -6099,14 +6175,14 @@ Use `@http.get`, `@http.post`, `@http.put`, `@http.patch`, `@http.delete` or `@h
 | --- | --- |
 | `status` | Success status (default `200`) |
 | `access` | `Access` policy; `None` is public |
-| `atomic` | `True` runs the action in a transaction ([transactions](https://hinoki.caspel.dev/dev/transactions.md)); there is no `transaction` option |
+| `atomic` | `True` runs the action in a transaction ([transactions](https://hinoki.caspel.dev/dev/transactions.md)); there is no `transaction` option. Left out, the action takes the default of its class or `RouteGroup` (`False` otherwise); `atomic=None` is the same as leaving it out ("inherit") |
 | `pagination` | Page-number policy ([pagination](https://hinoki.caspel.dev/dev/pagination.md)) |
 | `parsers`, `renderers` | Body formats in and out ([codecs](https://hinoki.caspel.dev/dev/codecs.md)) |
 | `errors` | `APIError` classes the action may raise ([errors](https://hinoki.caspel.dev/dev/errors.md)) |
 | `rate_limit` | A rate-limit policy ([below](https://hinoki.caspel.dev/dev/endpoints.md#rate-limit-an-action)) |
 | `cors` | `http.Cors(...)`: this action's own CORS policy, replacing the application's ([CORS](https://hinoki.caspel.dev/dev/web-security.md#cors-per-route)) |
 | `check_host` | `GET` only: `False` answers a `Host` outside `allowed_hosts` on this literal path, for probes ([`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host)) |
-| `include_in_schema`, `tags`, `deprecated`, `operation_id` | What the [OpenAPI document](https://hinoki.caspel.dev/dev/openapi.md#per-action-controls) says about the action; `include_in_schema=False` leaves it out without changing how it is served or protected, and `deprecated` (`True` or a `date`) also adds a `Deprecation` header and a warning log ([deprecate an action](https://hinoki.caspel.dev/dev/openapi.md#deprecate-an-action)) |
+| `include_in_schema`, `tags`, `deprecated`, `operation_id` | What the [OpenAPI document](https://hinoki.caspel.dev/dev/openapi.md#per-action-controls) says about the action; `include_in_schema=False` leaves it out without changing how it is served or protected (left out, the action takes its class or group default; `include_in_schema=None` is the same as leaving it out, "inherit"), and `deprecated` (`True` or a `date`) also adds a `Deprecation` header and a warning log ([deprecate an action](https://hinoki.caspel.dev/dev/openapi.md#deprecate-an-action)) |
 | `validate_response` | `False` skips the [response check](https://hinoki.caspel.dev/dev/endpoints.md#the-response-is-checked-against-the-annotation) |
 
 Each option is checked when the route is declared or registered.
@@ -9802,8 +9878,9 @@ Blog's `owned_post` helper in
 shows one way).
 
 To protect a whole group, set the policy once on a `RouteGroup`
-(`RouteGroup("/invoices", access=billing_staff)`); an action may override it, and
-`access=None` makes one action public on purpose.
+(`RouteGroup("/invoices", access=billing_staff)`) or on an `API` class
+(`class Invoices(API, path="/invoices", access=billing_staff)`); an action may
+override it, and `access=None` makes one action public on purpose.
 
 ### Load your own user for a verified caller
 
@@ -11104,7 +11181,7 @@ hinoki check
 | `HNK-API-001` | `rules.Actions.forbid_model_responses(match="*", except_=())` | startup | no action returns a `Model` (or a list or page of them): responses are `Schema` classes |
 | `HNK-API-002` | `rules.Actions.require_return_type(match="*", except_=())` | startup | every action annotates a concrete return type (not missing, `Any` or `object`; `None` is fine for a `204`) |
 | `HNK-API-003` | `rules.Actions.require_pagination(match="*", except_=())` | startup | a `GET` action never returns a plain `list[...]` (alone or in a union): it returns a `Page` |
-| `HNK-TXN-001` | `rules.Transactions.require_atomic(methods=("POST", "PUT", "PATCH", "DELETE"), match="*", except_=())` | startup | state-changing actions declare `atomic=True`, on the action or its `RouteGroup` |
+| `HNK-TXN-001` | `rules.Transactions.require_atomic(methods=("POST", "PUT", "PATCH", "DELETE"), match="*", except_=())` | startup | state-changing actions are atomic: they declare `atomic=True`, or take it from their `RouteGroup` or `API` class (the effective value is checked) |
 | `HNK-SCH-001` | `rules.Schemas.forbid_exposure(*fields)` | startup | the named fields never appear in a response `Schema`: nested, in a subclass, in a union variant, as a field, an alias or a computed field; an action returning a `dict` is reported as unverifiable |
 | `HNK-SCH-002` | `rules.Schemas.require_string_limits()` | startup | every text field a client sends (nested, in containers, `dict` values and union variants included) has `max_length` or `one_of`; `Enum` and `Literal` fields pass |
 | `HNK-DB-001` | `rules.Models.require_explicit_table(match="*")` | startup | matching models pin their table with `@db.table(...)` or `table=`, so renaming the class cannot rename the table |
@@ -14229,7 +14306,11 @@ the handler natively (`native`) or through the Python pipeline (`python`), with
 the reason. The access log's `lane` field means something narrower: a request
 for a `native` route here still logs `python` unless Rust runs a generated CRUD
 plan for it. JSON always has `method`, `path`, `handler`, `access`,
-`public_reason`, `status`, `check_host`, `lane` and `lane_reason`.
+`public_reason`, `status`, `atomic`, `tags`, `inherited`, `check_host`, `lane` and
+`lane_reason`. `inherited` lists the options the action took from the default of
+its [class](https://hinoki.caspel.dev/dev/class-endpoints.md#class-defaults-and-overrides) or
+[group](https://hinoki.caspel.dev/dev/function-endpoints.md#group-defaults-and-overrides) (for example
+`["access", "atomic", "errors"]`); the text listing is unchanged.
 
 ## List event handlers with `events` {#events}
 
