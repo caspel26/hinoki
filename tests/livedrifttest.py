@@ -9,6 +9,7 @@ import sqlite3
 import sys
 import textwrap
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from uuid import UUID
 
@@ -17,7 +18,8 @@ import pytest
 from hinoki import Hinoki, db
 from hinoki.__main__ import main
 from hinoki.db import Database
-from hinoki.orm import Model, field, pk
+from hinoki.errors import FieldError
+from hinoki.orm import Model, field, pk, use_database
 from hinoki.orm.drift import unused_columns
 from hinoki.orm.introspect import (
     Live,
@@ -638,3 +640,44 @@ def test_a_datetime_field_over_a_text_column_is_drift_on_postgres() -> None:
     assert [d.message for d in found] == [
         "drift_stamped.stamped_at type is text, models say timestamptz"
     ]
+
+
+class LegacyPrice(Model, table="legacy_decimal_prices"):
+    id: int = pk()
+    amount: Decimal
+
+
+@pytest.mark.parametrize("declared_type", ["text", "varchar(80)", "decimal(20, 2)"])
+def test_sqlite_decimal_drift_checks_text_affinity(declared_type: str) -> None:
+    raw = live_table(
+        RawColumn("id", "integer", False),
+        RawColumn("amount", declared_type, False),
+        name=LegacyPrice.__table__,
+    )
+    raw.dialect = "sqlite"
+    found, _ = drift([LegacyPrice], build_live(raw))
+    if declared_type.startswith("decimal"):
+        assert [d.subject for d in found] == [f"{__name__}.LegacyPrice.amount"]
+        assert "TEXT affinity" in found[0].message
+    else:
+        assert found == []
+
+
+async def test_sqlite_decimal_reads_integer_without_rounding(tmp_path: Path) -> None:
+    database = await Database.connect(f"sqlite:///{tmp_path / 'amounts.sqlite3'}")
+    try:
+        await database.execute(
+            "CREATE TABLE legacy_decimal_prices "
+            "(id INTEGER PRIMARY KEY, amount DECIMAL NOT NULL)"
+        )
+        await database.execute(
+            "INSERT INTO legacy_decimal_prices VALUES (1, 9007199254740993), (2, 0.1)"
+        )
+        with use_database(database):
+            assert (await LegacyPrice.filter(id=1).aget()).amount == Decimal(
+                "9007199254740993"
+            )
+            with pytest.raises(FieldError, match=r"LegacyPrice\.amount"):
+                await LegacyPrice.filter(id=2).aget()
+    finally:
+        database.close()

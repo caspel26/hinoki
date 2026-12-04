@@ -222,10 +222,10 @@ def _constraint_passes(rule: str, value: Any, bound: int | float) -> bool:
     return bool(value < bound)
 
 
-def _read_decimal(text: Any) -> Decimal:
-    if not isinstance(text, str):
-        raise TypeError("a Decimal column holds text")
-    value = Decimal(text)
+def _read_decimal(stored: Any) -> Decimal:
+    if not isinstance(stored, str) and type(stored) is not int:
+        raise TypeError("a Decimal column requires text or an exact integer")
+    value = Decimal(stored)
     if not value.is_finite():
         raise ValueError("not finite")
     return value

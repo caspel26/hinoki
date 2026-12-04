@@ -28,6 +28,11 @@ class Difference:
     name: str  # the column or index, empty for the table itself
     message: str
 
+    @property
+    def subject(self) -> str:
+        model = f"{self.model.__module__}.{self.model.__qualname__}"
+        return f"{model}.{self.name}" if self.name else model
+
 
 _REMEDY = (
     "plan and apply a migration that creates it (hinoki migrations plan), or "
@@ -49,6 +54,10 @@ def _same_type(model_type: str, live_type: str, dialect: str) -> bool:
     column is accepted for a ``timestamptz`` field: SQLite has no timestamp type,
     so a legacy ``text`` column is how such a value is stored, and the models read
     it as UTC (see ``Model`` datetime fields)."""
+    if dialect == "sqlite" and model_type == "numeric":
+        return family(live_type) == "text"
+    if dialect == "sqlite" and model_type == "jsonb" and family(live_type) == "text":
+        return True
     if family(model_type) == family(live_type):
         return True
     return dialect == "sqlite" and model_type == "timestamptz" and live_type == "text"
@@ -66,6 +75,8 @@ def column_differences(
         found.append(
             f"type is {live_column['type']}, models say {model_column['type']}"
         )
+        if dialect == "sqlite" and model_column["type"] == "numeric":
+            found[-1] += " (Decimal requires SQLite TEXT affinity for exact storage)"
     if model_column["nullable"] != live_column["nullable"]:
         found.append(
             "is nullable in the database"

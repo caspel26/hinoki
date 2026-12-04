@@ -857,11 +857,10 @@ class MatchLiveSchema(Rule):
             )
         else:
             for found in differences(models, project.live):
-                subject = f"{found.model.__module__}.{found.model.__qualname__}"
                 yield self.diagnostic(
                     found.message,
                     where(found.model),
-                    subject=f"{subject}.{found.name}" if found.name else subject,
+                    subject=found.subject,
                 )
 
 
