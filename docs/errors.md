@@ -91,6 +91,51 @@ async def read_idp(idp_id: int) -> IdpOut:
 
 `status` must be 400 to 599 and `code` must not be empty. `base=` picks another parent class and `commit=True` makes the error [keep the transaction's writes](transactions.md#keep-writes-and-still-answer-an-error).
 
+### Typed error details
+
+`details` is public data: a JSON array under the `details` key of the answer. To say what one item contains, set `details_schema` on the class to a `Schema`. Raise the error with one instance of that schema, or a list of them; Hinoki dumps each one (aliases applied), so only declared fields reach the wire:
+
+```python
+from typing import Annotated
+from uuid import UUID
+
+from hinoki import Schema, errors, http
+from hinoki.fields import Field
+
+
+class LockInfo(Schema):
+    invoice_id: UUID
+    locked_by: Annotated[str, Field(max_length=64)]
+
+
+class InvoiceLocked(errors.Conflict):
+    code = "invoice_locked"
+    message = "The invoice is locked by another update."
+    details_schema = LockInfo
+
+
+@http.post("/invoices/{invoice_id}/send", errors=(errors.NotFound, InvoiceLocked))
+async def send_invoice(invoice_id: UUID) -> InvoiceOut:
+    raise InvoiceLocked(
+        details=LockInfo(invoice_id=invoice_id, locked_by="billing-job")
+    )
+```
+
+The answer (default formatter), as run:
+
+```json
+{"error": "invoice_locked", "request_id": "ad9ebf77b5e8d2480000000000000000", "message": "The invoice is locked by another update.", "details": [{"invoice_id": "8e0c1c2e-0000-4000-8000-000000000001", "locked_by": "billing-job"}]}
+```
+
+`errors.define("InvoiceLocked", code=..., status=409, message=..., details=LockInfo)` is the one-call form. The class form is canonical: `define` returns `type[APIError]`, so mypy cannot check the `details=` argument of a `define` result, and the runtime check below does.
+
+* `details` stays optional: `InvoiceLocked()` answers without a `details` key.
+* Only an instance of exactly `details_schema` is accepted (a subclass could carry fields the document does not list). A dict, an instance of another schema or a non-sequence raises `TypeError` when the error is created, which the client sees as `500 internal_error` without text.
+* `details_schema` that is not a `Schema` subclass raises `TypeError` when the class is created (or when `define` is called). A class without `details_schema` takes `details` as given, as before.
+* A generated CRUD resource cannot map validation to a class that has a `details_schema`: the problems are its details, so `crud(...)` refuses it with a `RegistrationError`.
+
+The OpenAPI document lists the typed details only for the actions that declare the error (see [below](#describe-the-error-body-in-openapi)). With [`rules.Actions.require_consistent_errors()`](rules.md#an-opt-in-rule-consistent-error-codes) (`HNK-API-004`) `hinoki check` reports two declared errors that share a code but not a status or a `details_schema`.
+
 ## Exceptions you cannot change
 
 A library or the database raises its own exception, which is not an HTTP error, and the client would receive `500 internal_error`. Answer it with a function on the app. The function receives the exception and returns the `APIError` to send; an instance can set its own `status`:
@@ -158,6 +203,15 @@ app = Hinoki(error_formatter=format_error)
   * `route`: registered route template (e.g. `"/items/{item_id}"`), or `None` before routing or when no route matched (unmatched `404` and `405`).
   * `query`: raw query string without a leading `?`. Because query strings may carry user-supplied values, Hinoki never emits `query` automatically in default error responses or logs.
   * `allowed_methods`: tuple of allowed HTTP methods on `405` responses (from the router's `Allow` header), or `()` otherwise.
+* `ErrorEvent.error` is the `APIError` being answered, and `ErrorEvent.exc` the original exception. It is set for an `APIError` a handler raised, one an `app.error_handler` returned (`exc` is then the exception it translated), the built-in translations (`NotFound`, `Conflict` and the like, from `ObjectNotFound`, a unique or foreign-key violation, `ProtectedError`), the `401 Unauthorized` and `403 Forbidden` of an `Access` policy (on Kiso these are the [early answers](#early-answers) rendered once at startup, so the event has the error but no method, path or query) and a generated CRUD mapping. It is `None` for the framework's own bodies: `422 validation_error`, an unmatched `404`, `405`, `413`, `415`, `400` request errors and `500 internal_error`. A formatter can reshape by catalogue entry:
+
+  ```python
+  def format_error(event: ErrorEvent) -> Response | None:
+      if event.error is None:
+          return None  # framework answers keep the default body
+      body = {"error_id": event.code, "info": event.details or []}
+      return Response(event.status, json.dumps(body), content_type="application/json")
+  ```
 * `ErrorEvent.problems` carries the structured validation problems of a `422` (see below) and `()` for every other answer. A `413 payload_too_large` and a `415` also go through the formatter on ASGI and Kiso.
 * The formatter shapes the framework's answers on Kiso, ASGI and WSGI, including those given before an action runs. Kiso gives some of them without entering Python: see [early answers](#early-answers).
 * A formatter registered or configured during `on_startup` is rendered after startup and is active before the worker starts serving. A matched request that fails inside the pipeline carries its method, decoded path, route template and raw query to the formatter, including for a request execution timeout (`504`).
@@ -258,6 +312,18 @@ app = Hinoki(
 ```
 
 `body` becomes the `Error` component, the codes an action declares in `errors=(...)` are listed as an `enum` under `code_field`, and `validation_body` (optional) replaces the `422` body. The contract changes only the document; the formatter produces the actual answers.
+
+An error with a [`details_schema`](#typed-error-details) is documented as its own variant of the status: the shared `Error` body, the code as a one-value `enum` and `details` as an array of the schema, on the actions that declare it. The default `Error` component itself does not change, and a status whose declared errors have no `details_schema` is documented exactly as before. As run, the `409` of the example above is:
+
+```json
+{"allOf": [
+  {"$ref": "#/components/schemas/Error"},
+  {"type": "object", "properties": {
+    "error": {"enum": ["invoice_locked"]},
+    "details": {"type": "array", "items": {"$ref": "#/components/schemas/LockInfo"}}}}]}
+```
+
+When one status has typed and untyped errors, the response is a `oneOf` of one such variant per typed error and one variant listing the untyped codes. A `oneOf` in place of the former `allOf` is not reported as breaking by `hinoki openapi --breaking-against`. Two limits: a generated CRUD resource that maps validation to a class adds the validation problems as `details` of the shared `Error` component, so do not give a typed error different details in the same document; and with an `ErrorContract` the typed details are documented only when it names the field that holds them, `ErrorContract(body=..., code_field="error_id", details_field="where")` (it must be a field of `body`; without it the contract's body is used as is, because the formatter owns the shape).
 
 `code_field=None` is for a body that carries no code, such as `{"detail": "text"}`: an action's declared errors then refer to the `Error` component and list no `enum`. [The `django-ninja` profile](migrating-from-django-ninja.md#the-profile) sets it.
 

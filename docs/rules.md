@@ -55,7 +55,7 @@ Check it at any time:
 hinoki check
 ```
 
-## The fourteen rules
+## The fifteen rules
 
 | ID | Rule | Phase | Checks |
 | --- | --- | --- | --- |
@@ -64,6 +64,7 @@ hinoki check
 | `HNK-API-001` | `rules.Actions.forbid_model_responses(match="*", except_=())` | startup | no action returns a `Model` (or a list or page of them): responses are `Schema` classes |
 | `HNK-API-002` | `rules.Actions.require_return_type(match="*", except_=())` | startup | every action annotates a concrete return type (not missing, `Any` or `object`; `None` is fine for a `204`) |
 | `HNK-API-003` | `rules.Actions.require_pagination(match="*", except_=())` | startup | a `GET` action never returns a plain `list[...]` (alone or in a union): it returns a `Page` |
+| `HNK-API-004` | `rules.Actions.require_consistent_errors()` | startup | every error code declared in `errors=(...)` across all actions has one status and one `details_schema`; the diagnostic names both classes and routes (opt-in, see [below](#an-opt-in-rule-consistent-error-codes)) |
 | `HNK-TXN-001` | `rules.Transactions.require_atomic(methods=("POST", "PUT", "PATCH", "DELETE"), match="*", except_=())` | startup | state-changing actions are atomic: they declare `atomic=True`, or take it from their `RouteGroup` or `API` class (the effective value is checked) |
 | `HNK-SCH-001` | `rules.Schemas.forbid_exposure(*fields)` | startup | the named fields never appear in a response `Schema`: nested, in a subclass, in a union variant, as a field, an alias or a computed field; an action returning a `dict` is reported as unverifiable |
 | `HNK-SCH-002` | `rules.Schemas.require_string_limits()` | startup | every text field a client sends (nested, in containers, `dict` values and union variants included) has `max_length` or `one_of`; `Enum` and `Literal` fields pass |
@@ -78,6 +79,16 @@ Every built-in rule has severity `error`. `HNK-API-002` matters most for actions
 with `validate_response=False`: any other action with an unusable return
 annotation already stops the app. `HNK-TXN-001` does not check the admin's own
 routes, which open their own short transactions.
+
+## An opt-in rule: consistent error codes
+
+`Actions.require_consistent_errors()` (`HNK-API-004`, phase `startup`) runs only when you put it in your `RuleSet`. A client sees one error code, so two declared errors with the same `code` must have the same status and the same [`details_schema`](errors.md#typed-error-details). Classes that agree (a subclass that only changes `commit`, a re-declaration) pass; a mismatch is one diagnostic naming both classes and the routes that declare them:
+
+```python
+from hinoki.rules import Actions, RuleSet
+
+rules = RuleSet(Actions.require_consistent_errors())
+```
 
 ## An opt-in rule: email templates
 
