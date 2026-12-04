@@ -76,7 +76,11 @@ async def me(caller: Caller[Account]) -> AccountOut:
 model, of kind `str`, `int` or `uuid`, so one subject maps to at most one row;
 anything else raises `RegistrationError` when the policy is declared. To key on a
 verified claim instead of `Caller.id`, pass `claim="uid"`: a missing claim, or one
-of the wrong type, means no user. The lookup is one `Account.aget_or_none(...)`
+of the wrong type, means no user. An integer column matches only the canonical
+decimal spelling of a signed 64-bit value (`"7"`, not `"007"`, `"+7"` or a number
+past 19 digits) and a `uuid` column only the hyphenated form (`"urn:uuid:..."`,
+braces and bare hex do not match), so one row answers to one subject string;
+any other spelling is `403 unknown_user`. The lookup is one `Account.aget_or_none(...)`
 read.
 
 ## Write your own resolver
