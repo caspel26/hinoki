@@ -211,6 +211,20 @@ def test_the_command_prints_models_and_writes_files(
     assert main(["db", "introspect", "--database", f"sqlite://{tmp_path}/no.db"]) == 2
 
 
+@pytest.mark.parametrize("name", ["missing/models.py", "."])
+def test_an_unwritable_output_path_is_an_error_not_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    url = make_database(tmp_path)
+    target = tmp_path / name
+    argv = ["db", "introspect", "--database", url, "--output", str(target)]
+    assert main(argv) == 2
+    captured = capsys.readouterr()
+    assert f"error: cannot write {target}: " in captured.err
+    assert "wrote" not in captured.err
+    assert not (tmp_path / "missing").exists()
+
+
 def fake_schema() -> RawSchema:
     schema = RawSchema("postgres")
     schema.tables["accounts"] = RawTable(
@@ -902,29 +916,29 @@ async def test_application_defaults_store_what_the_database_would_fill(
     tmp_path: Path,
 ) -> None:
     url = make_database(tmp_path, BEHAVIOUR_DDL)
-    path = url.removeprefix("sqlite://")
-    live = await introspect(url, None, "public")
-    (found,) = generated_models(load_source(render_models(live), tmp_path))
-    settings: Any = found  # built from generated source, so untyped
-    raw_db = sqlite3.connect(path)
+    # Raw sqlite3 is used only before Hinoki opens the file: Database.close() returns
+    # before the native connections finish closing, and a second SQLite engine that
+    # maps the same -shm file meanwhile can die with SIGBUS.
+    raw_db = sqlite3.connect(url.removeprefix("sqlite://"))
     raw_db.execute("INSERT INTO settings (id) VALUES (1)")  # the database fills
     raw_db.commit()
     raw_db.close()
+    live = await introspect(url, None, "public")
+    (found,) = generated_models(load_source(render_models(live), tmp_path))
+    settings: Any = found  # built from generated source, so untyped
 
+    # created_at as text: the plain read would decode CURRENT_TIMESTAMP's format
+    read_row = (
+        "SELECT id, code, kind, note, active, hidden, rank, offset_by, "
+        "CAST(created_at AS text) AS created_at FROM settings WHERE id = ?"
+    )
     database = await Database.connect(url)
     try:
         with use_database(database):
             stored = await settings(id=2).insert()  # the model fills
+        by_database, by_model = [(await database.fetch(read_row, n))[0] for n in (1, 2)]
     finally:
         database.close()
-
-    raw_db = sqlite3.connect(path)
-    raw_db.row_factory = sqlite3.Row
-    by_database, by_model = (
-        dict(raw_db.execute("SELECT * FROM settings WHERE id = ?", (n,)).fetchone())
-        for n in (1, 2)
-    )
-    raw_db.close()
     compared = {"id", "created_at"}
     assert {k: v for k, v in by_model.items() if k not in compared} == {
         k: v for k, v in by_database.items() if k not in compared

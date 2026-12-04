@@ -388,3 +388,55 @@ def test_a_column_named_metadata_does_not_block_an_adoption(
         "(reserved for acreate/aupdate options); it is left to the database"
     ) in err
     assert len(migration_files(tmp_path / "adoptmetadata" / "migrations")) == 1
+
+
+STAMPED_MODELS = """
+from datetime import datetime
+
+from hinoki.orm import Model, field
+
+
+class AdoptEvent(Model, table="adopt_events"):
+    id: int = field(primary_key=True)
+    created_at: datetime
+"""
+
+
+@pytest.mark.parametrize(
+    ("declared", "code"), [("text", 0), ("varchar(32)", 1)], ids=["text", "varchar"]
+)
+def test_adopt_takes_a_text_column_for_a_datetime_field_on_sqlite(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    declared: str,
+    code: int,
+) -> None:
+    global COUNTER  # noqa: PLW0603 - a package name no earlier test imported
+    COUNTER += 1
+    package = f"adoptapp{COUNTER}"
+    url = f"sqlite://{tmp_path / 'legacy.sqlite3'}"
+    run_sql(
+        url,
+        [
+            "CREATE TABLE adopt_events (id integer PRIMARY KEY, "
+            f"created_at {declared} NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+        ],
+    )
+    write_package(tmp_path, package, STAMPED_MODELS)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setenv("HINOKI_DATABASE_URL", url)
+    try:
+        assert main(["migrations", "adopt", package]) == code
+        err = capsys.readouterr().err
+        if code == 0:
+            (baseline,) = migration_files(tmp_path / package / "migrations")
+            stored = json.loads(baseline.with_suffix(".state.json").read_text())
+            columns = stored["tables"]["adopt_events"]["columns"]
+            assert columns["created_at"]["type"] == "timestamptz"
+        else:
+            assert "adopt_events.created_at type is varchar(32)" in err
+    finally:
+        for name in [m for m in sys.modules if m.startswith(package)]:
+            del sys.modules[name]

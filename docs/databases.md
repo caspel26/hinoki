@@ -224,6 +224,46 @@ your usual tools before the first `hinoki migrations apply`.
 
 SQLite uses bundled SQLite 3.35 or newer. UUID and timestamp columns use text
 storage; JSON uses JSON text. `contains` matching is ASCII case-insensitive.
+
+Hinoki always writes a timestamp as UTC RFC 3339 text with a `Z` offset
+(`2026-01-02T03:04:05.000000Z`). It reads timestamp text in three forms: that
+one, any other RFC 3339 text with an offset (converted to UTC), and text
+without an offset in the shape `YYYY-MM-DD HH:MM:SS[.fraction]` or
+`YYYY-MM-DDTHH:MM:SS[.fraction]`, which is read as UTC. The no-offset shape is
+what `DEFAULT CURRENT_TIMESTAMP` stores, so a table filled by another
+application reads without a rewrite; Hinoki still writes the `Z` form to the
+rows it saves.
+
+The model's field type decides whether a column is read as a timestamp:
+
+- A `datetime` field reads the three forms above, whether the column is
+  declared `TIMESTAMP`, `DATETIME` or plain `TEXT` (a legacy table often
+  declares `created_at text NOT NULL DEFAULT CURRENT_TIMESTAMP`). The model, a
+  `select_related` or prefetched relation and the generated CRUD endpoints
+  accept exactly the same text. The same conversion applies on every database
+  when a `datetime` field finds text, which on PostgreSQL and MySQL happens only
+  over a text column that does not match the model.
+- A `str` field over a `text` column is returned as the stored text, unchanged.
+- A `str` field over a column declared `TIMESTAMP` or `DATETIME` gets the
+  declared type's value, a `datetime`, and a `str` response schema over it
+  fails with a `500`: map such a column as `datetime`.
+
+Any other text (a date without a time, a time without seconds, free text) is
+refused: the request fails with a `500` and the log never contains the value.
+For a column declared `TIMESTAMP` or `DATETIME` the log names the column and
+the shape of the value (digits as `d`, letters as `a`; in a `select_related`
+join the column is named by the alias the query gave it, such as
+`rel_author__1`). For a `datetime` field over a `text` column the log names the
+model and the field (`Event.created_at: database value is not a valid
+datetime`). Neither message names the table.
+
+`hinoki check --live` and `hinoki migrations adopt` accept a live `text` column
+for a `datetime` field on SQLite only (the type is not reported as a
+difference, and adopt writes the baseline); a `varchar(n)` or any other
+column type still differs, and so does a `text` column on PostgreSQL or MySQL.
+`check --live` reads only the schema, so it does not sample rows and cannot warn
+about stored text that will not read.
+
 In-memory databases are not supported, because each pooled connection would
 have an independent database. SQLite allows one writer at a time. Its internal
 lock wait is the larger of five seconds and the pool's configured `wait`; the

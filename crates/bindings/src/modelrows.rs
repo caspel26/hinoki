@@ -19,6 +19,9 @@ pub(crate) struct ModelRows {
     columns: Vec<String>,
     column_keys: Arc<[Py<PyString>]>,
     json: Vec<bool>,
+    /// Datetime fields: stored text is read as a timestamp (see
+    /// `hinoki_orm::read_stored_timestamp`), as for a column declared as one.
+    timestamps: Vec<bool>,
     snapshot_key: Py<PyString>,
     /// `select_related` relations whose columns follow the model's own, and
     /// the instance `__dict__` key their instances are stored under.
@@ -55,6 +58,7 @@ impl PyModelRows {
         cls: &Bound<'_, PyAny>,
         columns: Vec<String>,
         json_columns: Vec<String>,
+        timestamp_columns: Vec<String>,
         snapshot_key: String,
     ) -> PyResult<Self> {
         let py = cls.py();
@@ -63,6 +67,10 @@ impl PyModelRows {
             .map(|c| PyString::intern(py, c).unbind())
             .collect();
         let json = columns.iter().map(|c| json_columns.contains(c)).collect();
+        let timestamps = columns
+            .iter()
+            .map(|c| timestamp_columns.contains(c))
+            .collect();
         Ok(Self {
             inner: Arc::new(ModelRows {
                 cls: cls.clone().unbind(),
@@ -70,6 +78,7 @@ impl PyModelRows {
                 columns,
                 column_keys,
                 json,
+                timestamps,
                 snapshot_key: PyString::intern(py, &snapshot_key).unbind(),
                 joins: Arc::from([]),
                 store_key: None,
@@ -113,6 +122,7 @@ impl PyModelRows {
                 columns: base.columns.clone(),
                 column_keys: Arc::clone(&base.column_keys),
                 json: base.json.clone(),
+                timestamps: base.timestamps.clone(),
                 snapshot_key: base.snapshot_key.clone_ref(py),
                 joins: Arc::from(joins),
                 store_key: Some(PyString::intern(py, &store_key).unbind()),
@@ -137,6 +147,7 @@ impl PyModelRows {
                 columns: base.columns.clone(),
                 column_keys: Arc::clone(&base.column_keys),
                 json: base.json.clone(),
+                timestamps: base.timestamps.clone(),
                 snapshot_key: base.snapshot_key.clone_ref(py),
                 joins: Arc::clone(&base.joins),
                 store_key: base.store_key.as_ref().map(|key| key.clone_ref(py)),
@@ -158,8 +169,9 @@ fn mismatch(py: Python<'_>, plan: &ModelRows) -> PyErr {
     db_error(py, &DbError::new(ErrorKind::Type, message))
 }
 
-fn field_error(py: Python<'_>, plan: &ModelRows, column: &str) -> PyErr {
-    let message = format!("{}.{column}: database value is not valid JSON", plan.name);
+/// A `FieldError` naming the model and column, never the stored value.
+fn field_error(py: Python<'_>, plan: &ModelRows, column: &str, problem: &str) -> PyErr {
+    let message = format!("{}.{column}: database value is {problem}", plan.name);
     match py
         .import("hinoki.errors")
         .and_then(|m| m.getattr("FieldError"))
@@ -185,9 +197,40 @@ fn json_cell<'py>(
     };
     match decoded {
         Ok(found) => Ok(found),
-        Err(err) if err.is_instance_of::<JsonDecodeError>(py) => Err(field_error(py, plan, column)),
+        Err(err) if err.is_instance_of::<JsonDecodeError>(py) => {
+            Err(field_error(py, plan, column, "not valid JSON"))
+        }
         Err(err) => Err(err),
     }
+}
+
+/// The Python datetime of a datetime field: stored text is read as a UTC
+/// timestamp, any other cell is converted as usual.
+fn timestamp_cell<'py>(
+    py: Python<'py>,
+    plan: &ModelRows,
+    column: &str,
+    value: &Value,
+) -> PyResult<Bound<'py, PyAny>> {
+    let Value::Text(text) = value else {
+        return Ok(from_value(py, value)?.into_bound(py));
+    };
+    hinoki_orm::read_stored_timestamp(text)
+        .and_then(|parsed| crate::pytypes::new_timestamp(py, &parsed).ok())
+        .ok_or_else(|| field_error(py, plan, column, "not a valid datetime"))
+}
+
+/// `Model.from_row` for a datetime field that holds text: the same reading as
+/// the native row plan. `ValueError` (never echoing the text) when it is not
+/// a timestamp or Python cannot represent it.
+#[pyfunction]
+pub(crate) fn read_stored_timestamp<'py>(
+    py: Python<'py>,
+    text: &str,
+) -> PyResult<Bound<'py, PyAny>> {
+    hinoki_orm::read_stored_timestamp(text)
+        .and_then(|parsed| crate::pytypes::new_timestamp(py, &parsed).ok())
+        .ok_or_else(|| PyValueError::new_err("not a stored timestamp"))
 }
 
 fn is_scalar(value: &Bound<'_, PyAny>) -> bool {
@@ -214,24 +257,23 @@ fn build_one<'py>(
         .getattr(intern!(py, "__dict__"))?
         .cast_into::<PyDict>()?;
     let snapshot = PyDict::new(py);
-    let columns = row
-        .iter()
-        .zip(names)
-        .zip(&plan.columns)
-        .zip(&plan.json)
-        .zip(plan.column_keys.iter());
-    for (((((name, value), wanted), column), is_json), column_key) in columns {
+    let columns = row.iter().zip(names).zip(&plan.columns).enumerate();
+    for (index, (((name, value), wanted), column)) in columns {
         if name != wanted {
             return Err(mismatch(py, plan));
         }
-        let cell = if *is_json {
+        let is_json = plan.json[index];
+        let column_key = &plan.column_keys[index];
+        let cell = if is_json {
             json_cell(py, plan, column, value)?
+        } else if plan.timestamps[index] {
+            timestamp_cell(py, plan, column, value)?
         } else {
             from_value(py, value)?.into_bound(py)
         };
         // Only decoded JSON can hold a list or dict; every other cell is an
         // immutable scalar, UUID, datetime or bytes.
-        let shared = !(*is_json || matches!(value, Value::Json(_))) || is_scalar(&cell);
+        let shared = !(is_json || matches!(value, Value::Json(_))) || is_scalar(&cell);
         let key = column_key.bind(py);
         stored.set_item(key, &cell)?;
         if shared {
@@ -396,7 +438,7 @@ mod tests {
                 c"linked_count",
             ).unwrap();
             let cls = module.getattr("Target").unwrap();
-            let plan = PyModelRows::new(&cls, vec!["id".into()], vec![], "snapshot".into())
+            let plan = PyModelRows::new(&cls, vec!["id".into()], vec![], vec![], "snapshot".into())
                 .unwrap()
                 .linked(py, "link__0".into(), 3)
                 .unwrap();
@@ -435,7 +477,7 @@ mod tests {
             )
             .unwrap();
             let cls = module.getattr("Target").unwrap();
-            let plan = PyModelRows::new(&cls, vec!["id".into()], vec![], "snapshot".into())
+            let plan = PyModelRows::new(&cls, vec!["id".into()], vec![], vec![], "snapshot".into())
                 .unwrap()
                 .linked(py, "link__0".into(), 2)
                 .unwrap();
@@ -521,6 +563,7 @@ mod tests {
                 &author_cls,
                 vec!["id".into(), "name".into()],
                 vec![],
+                vec![],
                 "_snap".into(),
             )
             .unwrap();
@@ -528,6 +571,7 @@ mod tests {
                 &post_cls,
                 vec!["id".into(), "meta".into()],
                 vec!["meta".into()],
+                vec![],
                 "_snap".into(),
             )
             .unwrap();
@@ -599,6 +643,76 @@ mod tests {
                 .cast_into::<PyDict>()
                 .unwrap();
             assert!(second_rel.get_item("author").unwrap().unwrap().is_none());
+        });
+    }
+
+    #[test]
+    fn datetime_fields_read_stored_text_as_utc_and_hide_a_bad_value() {
+        Python::initialize();
+        Python::attach(|py| {
+            let module = PyModule::from_code(
+                py,
+                c"class Event:\n    pass\n",
+                c"timestamp_test.py",
+                c"timestamp_test",
+            )
+            .unwrap();
+            // `field_error` imports the framework's error class; stand one in.
+            let errors = PyModule::from_code(
+                py,
+                c"class FieldError(ValueError):\n    pass\n",
+                c"errors.py",
+                c"hinoki.errors",
+            )
+            .unwrap();
+            let modules = py.import("sys").unwrap().getattr("modules").unwrap();
+            modules
+                .set_item("hinoki", PyModule::new(py, "hinoki").unwrap())
+                .unwrap();
+            modules.set_item("hinoki.errors", errors).unwrap();
+            let cls = module.getattr("Event").unwrap();
+            let plan = PyModelRows::new(
+                &cls,
+                vec!["id".into(), "at".into(), "label".into()],
+                vec![],
+                vec!["at".into()],
+                "_snap".into(),
+            )
+            .unwrap();
+            let text = |at: &str| {
+                vec![vec![
+                    ("id".into(), Value::Int(1)),
+                    ("at".into(), Value::Text(at.into())),
+                    ("label".into(), Value::Text(at.into())),
+                ]]
+            };
+            let built = models_to_py(py, &text("2025-03-01 10:00:00"), &plan.inner)
+                .unwrap()
+                .into_bound(py)
+                .cast_into::<PyList>()
+                .unwrap();
+            let event = built.get_item(0).unwrap();
+            let at = event.getattr("at").unwrap();
+            assert_eq!(
+                at.call_method0("isoformat")
+                    .unwrap()
+                    .extract::<String>()
+                    .unwrap(),
+                "2025-03-01T10:00:00+00:00"
+            );
+            // A text column that is not a datetime field stays text.
+            assert_eq!(
+                event.getattr("label").unwrap().extract::<String>().unwrap(),
+                "2025-03-01 10:00:00"
+            );
+            let bad = models_to_py(py, &text("secret garbage"), &plan.inner)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                bad.contains("Event.at: database value is not a valid datetime"),
+                "{bad}"
+            );
+            assert!(!bad.contains("secret"));
         });
     }
 }

@@ -214,6 +214,7 @@ class _ModelRows:
         cls: type,
         columns: list[str],
         json_columns: list[str],
+        timestamp_columns: list[str],
         snapshot_key: str,
     ) -> None: ...
     def joined(
@@ -222,6 +223,8 @@ class _ModelRows:
         store_key: str,
     ) -> _ModelRows: ...
     def linked(self, alias: str, max_items: int) -> _ModelRows: ...
+
+def read_stored_timestamp(text: str) -> datetime: ...
 
 class _NativeWait:
     def __await__(self) -> Any: ...

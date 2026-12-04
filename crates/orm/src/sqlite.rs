@@ -299,7 +299,7 @@ impl SqliteLease {
                     for (index, column) in columns.enumerate() {
                         let name = row.as_ref().column_name(index)?.to_owned();
                         let declared = column.decl_type();
-                        let value = decode(row.get_ref(index)?, declared)
+                        let value = decode(row.get_ref(index)?, declared, &name)
                             .map_err(SqliteCallError::Hinoki)?;
                         decoded.push((name, value));
                     }
@@ -330,7 +330,7 @@ impl SqliteLease {
                 while let Some(row) = cursor.next()? {
                     let mut decoded = Vec::with_capacity(col_count);
                     for (index, &kind) in col_kinds.iter().enumerate() {
-                        let value = decode_with_kind(row.get_ref(index)?, kind)
+                        let value = decode_with_kind(row.get_ref(index)?, kind, &columns[index])
                             .map_err(SqliteCallError::Hinoki)?;
                         decoded.push(value);
                     }
@@ -501,7 +501,11 @@ impl SqliteColKind {
     }
 }
 
-fn decode_with_kind(value: ValueRef<'_>, kind: SqliteColKind) -> Result<Value, DbError> {
+fn decode_with_kind(
+    value: ValueRef<'_>,
+    kind: SqliteColKind,
+    column: &str,
+) -> Result<Value, DbError> {
     match value {
         ValueRef::Null => Ok(Value::Null),
         ValueRef::Integer(value) if matches!(kind, SqliteColKind::Bool) => {
@@ -510,20 +514,20 @@ fn decode_with_kind(value: ValueRef<'_>, kind: SqliteColKind) -> Result<Value, D
         ValueRef::Integer(value) => Ok(Value::Int(value)),
         ValueRef::Real(value) => Ok(Value::Float(value)),
         ValueRef::Blob(value) => Ok(Value::Bytes(value.to_vec())),
-        ValueRef::Text(value) => decode_text(value, kind),
+        ValueRef::Text(value) => decode_text(value, kind, column),
     }
 }
 
-fn decode_text(value: &[u8], kind: SqliteColKind) -> Result<Value, DbError> {
+fn decode_text(value: &[u8], kind: SqliteColKind, column: &str) -> Result<Value, DbError> {
     let text = std::str::from_utf8(value)
         .map_err(|_| DbError::new(ErrorKind::Type, "invalid UTF-8 in database text"))?;
     match kind {
         SqliteColKind::Uuid => uuid::Uuid::parse_str(text)
             .map(Value::Uuid)
             .map_err(|_| DbError::new(ErrorKind::Type, "invalid UUID in database")),
-        SqliteColKind::Timestamp => crate::value::parse_timestamp(text)
+        SqliteColKind::Timestamp => crate::value::read_stored_timestamp(text)
             .map(Value::Timestamp)
-            .ok_or_else(|| DbError::new(ErrorKind::Type, "invalid timestamp in database")),
+            .ok_or_else(|| invalid_timestamp(text, column)),
         SqliteColKind::Json => serde_json::from_str(text).map(Value::Json).map_err(|_| {
             DbError::new(
                 ErrorKind::Type,
@@ -534,8 +538,33 @@ fn decode_text(value: &[u8], kind: SqliteColKind) -> Result<Value, DbError> {
     }
 }
 
-fn decode(value: ValueRef<'_>, declared: Option<&str>) -> Result<Value, DbError> {
-    decode_with_kind(value, SqliteColKind::from_decl(declared))
+/// The error for stored timestamp text that is neither RFC 3339 nor one of the
+/// offset-less UTC shapes. It names the column and the value's shape (digits
+/// as `d`, letters as `a`, other printable ASCII kept, anything else as `?`,
+/// at most 40 characters), never the value itself.
+fn invalid_timestamp(text: &str, column: &str) -> DbError {
+    let shape: String = text
+        .chars()
+        .take(40)
+        .map(|c| match c {
+            '0'..='9' => 'd',
+            'a'..='z' | 'A'..='Z' => 'a',
+            ' '..='~' => c,
+            _ => '?',
+        })
+        .collect();
+    let more = if text.chars().count() > 40 { "..." } else { "" };
+    DbError::new(
+        ErrorKind::Type,
+        format!(
+            "invalid timestamp in database: column {column:?} holds text shaped {shape:?}{more}, \
+             expected RFC 3339 or YYYY-MM-DD[ T]HH:MM:SS[.fraction] (read as UTC)"
+        ),
+    )
+}
+
+fn decode(value: ValueRef<'_>, declared: Option<&str>, column: &str) -> Result<Value, DbError> {
+    decode_with_kind(value, SqliteColKind::from_decl(declared), column)
 }
 
 pub(crate) fn connect_path(url: &str) -> Result<PathBuf, DbError> {

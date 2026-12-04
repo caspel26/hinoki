@@ -43,6 +43,7 @@ from hinoki.errors import (
     MAX_RETRY_AFTER,
     Conflict,
     ErrorDetail,
+    FieldError,
     InvalidBody,
     RegistrationError,
     TooManyRequests,
@@ -752,6 +753,35 @@ class Pipeline:
                 )
             return await error_response(exc, rid, self.app.errors, self.debug)
 
+    async def _read_stored_rows(self, selection: Any, rows: Any) -> list[Any]:
+        """The read schema of each stored row. A failure is a server fault: the
+        log names the model, the schema, the fields and codes, never a value."""
+        try:
+            models = await selection.model.all()._hydrate(rows)
+            return [
+                selection.resource.read(
+                    **{
+                        name: getattr(model, name)
+                        for name in selection.resource.read.specs()
+                    }
+                )
+                for model in models
+            ]
+        except ValidationError as error:
+            problems = ", ".join(f"{d.path} ({d.code})" for d in error.details)
+            raise RuntimeError(
+                f"a stored {selection.model.__name__} row does not satisfy "
+                f"{selection.resource.read.__name__}: {problems}"
+            ) from None
+        except FieldError as error:
+            # Names the model and column, never the stored value.
+            raise RuntimeError(f"a stored row could not be hydrated: {error}") from None
+        except (TypeError, ValueError) as error:
+            # Their messages can echo the stored value: name the type only.
+            raise RuntimeError(
+                f"a stored row could not be hydrated ({type(error).__name__})"
+            ) from None
+
     async def _hydrate_native_rows(
         self, action: int, fallback: core.NativeRows
     ) -> object:
@@ -761,19 +791,7 @@ class Pipeline:
         if selection.action not in {"list", "retrieve"}:
             raise RuntimeError("native rows fallback supports read actions only")
         rows, page_info = fallback
-        try:
-            models = await selection.model.all()._hydrate(rows)
-            items = [
-                selection.resource.read(
-                    **{
-                        name: getattr(model, name)
-                        for name in selection.resource.read.specs()
-                    }
-                )
-                for model in models
-            ]
-        except (ValidationError, TypeError, ValueError):
-            raise RuntimeError("a stored row could not be hydrated") from None
+        items = await self._read_stored_rows(selection, rows)
         if selection.action == "list":
             if page_info is None:
                 raise RuntimeError("native list fallback is missing page metadata")
