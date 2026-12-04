@@ -124,8 +124,8 @@ async fn timestamp_text_without_an_offset_reads_as_utc_and_garbage_names_the_col
         .unwrap_err()
         .to_string();
     assert!(err.contains("column \"seen\""), "{err}");
-    assert!(err.contains("not a date ?dd"), "{err}");
+    assert!(err.contains("aaa a aaaa ?dd"), "{err}");
     assert!(err.contains("..."), "{err}");
-    assert!(!err.contains("9999"), "{err}");
+    assert!(!err.contains("9999") && !err.contains("date"), "{err}");
     let _ = std::fs::remove_file(path);
 }
