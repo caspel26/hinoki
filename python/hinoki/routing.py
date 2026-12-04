@@ -88,6 +88,9 @@ class Route:
     inherited: tuple[str, ...] = ()
     # Stated options whose value differs from the class or group default.
     overrode: tuple[str, ...] = ()
+    # A generated action whose ``crud(errors=...)`` answers every validation
+    # failure itself: the default 422 is not documented for it.
+    validation_mapped: bool = False
 
     @property
     def is_async(self) -> bool:
@@ -122,6 +125,7 @@ class Options:
     check_host: bool = True
     security_headers: bool = True
     request_id: bool = True
+    validation_mapped: bool = False
 
     @property
     def explicit(self) -> frozenset[str]:
@@ -335,6 +339,7 @@ class RouteDeclaration:
             security_headers=options.security_headers,
             request_id=options.request_id,
             explicit=options.explicit,
+            validation_mapped=options.validation_mapped,
         )
         if self.defaults is not None:
             route = apply_defaults(route, self.defaults)

@@ -41,7 +41,6 @@ BAD_REQUEST = 400
 UNAUTHORIZED = 401
 NOT_FOUND = 404
 NOT_ALLOWED = 405
-UNPROCESSABLE = 422
 NON_FIELD = "non_field_errors"
 DATE_FORMAT = "Use one of these formats instead: "
 TYPE_MESSAGES = {
@@ -147,7 +146,7 @@ def error_formatter(event: ErrorEvent) -> Response | None:
     unmatched = event.status == NOT_FOUND and event.route is None
     if unmatched or event.code in {"internal_error", "timeout"}:
         return None
-    if event.status == UNPROCESSABLE and event.problems:
+    if event.problems:
         return json_response(event, BAD_REQUEST, grouped(event.problems))
     return json_response(event, event.status, {"detail": detail_text(event)})
 

@@ -79,6 +79,7 @@ from hinoki.runtime.binding import (
     RequestData,
     parse_query,
 )
+from hinoki.runtime.crudfailures import crud_error_plan
 from hinoki.runtime.deprecation import Reminders
 from hinoki.runtime.executor import ExecutorSaturated, SyncExecutor
 from hinoki.runtime.inline import RequestDeadline, run_inline
@@ -353,13 +354,7 @@ class Pipeline:
             if self.startup_url is not None
             else None
         )
-        self._check_startup_url()
-        for path in self.docs:
-            if app.lookup("GET", path) is not None:
-                raise RegistrationError(
-                    f"{path} is served by the documentation viewer and also "
-                    "matches a route; move one of them"
-                )
+        self._check_reserved_paths()
         self.ctx = ModuleContext(app.settings)
         self.events = app.events
         self.logging = (
@@ -379,6 +374,13 @@ class Pipeline:
             for b in self.bindings
         ]
         self.has_route_cors = any(policy is not None for policy in self.route_cors)
+        # Plans of generated CRUD actions whose resource maps its errors, by
+        # ``id(binding)``; bindings live as long as the pipeline.
+        self.crud_errors = {
+            id(binding): plan
+            for binding in self.bindings
+            if (plan := crud_error_plan(binding.route)) is not None
+        }
         self.reminders = Reminders([b.route for b in self.bindings])
         settings = app.settings if isinstance(app.settings, AppSettings) else None
         self.security = settings.security if settings else SecuritySettings()
@@ -472,6 +474,16 @@ class Pipeline:
         if any(route.path == app.openapi_url for route in app.routes):
             raise RegistrationError(f"{app.openapi_url} is already used by a route")
         return app.openapi()
+
+    def _check_reserved_paths(self) -> None:
+        """Check startup and documentation paths for route collisions."""
+        self._check_startup_url()
+        for path in self.docs:
+            if self.app.lookup("GET", path) is not None:
+                raise RegistrationError(
+                    f"{path} is served by the documentation viewer and also "
+                    "matches a route; move one of them"
+                )
 
     def _check_startup_url(self) -> None:
         """Keep the fixed probe out of application and documentation routes."""
@@ -691,7 +703,10 @@ class Pipeline:
             async with asyncio.timeout(self.app.runtime.request_timeout) as limit:
                 try:
                     exception = self._default_error(
-                        self._native_failure_exception(action, failure)
+                        self._crud_error(
+                            self.bindings[action],
+                            self._native_failure_exception(action, failure),
+                        )
                     )
                 except Exception as exc:
                     exception = exc
@@ -722,7 +737,12 @@ class Pipeline:
                         binding.route.status, body, "application/json", False
                     )
                 except Exception as exc:
-                    return await error_response(exc, rid, self.app.errors, self.debug)
+                    return await error_response(
+                        self._crud_error(self.bindings[action], exc),
+                        rid,
+                        self.app.errors,
+                        self.debug,
+                    )
         except TimeoutError as exc:
             if limit.expired():
                 return format_http_error(
@@ -913,7 +933,10 @@ class Pipeline:
             )
         try:
             exception = self._default_error(
-                self._native_failure_exception(action, failure)
+                self._crud_error(
+                    self.bindings[action],
+                    self._native_failure_exception(action, failure),
+                )
             )
         except Exception as exc:
             exception = exc
@@ -1163,6 +1186,11 @@ class Pipeline:
                 self._default_error(exc), rid, self.app.errors, self.debug
             )
 
+    def _crud_error(self, binding: Binding, error: Exception) -> Exception:
+        """The mapped answer of a generated CRUD action's resource, else ``error``."""
+        plan = self.crud_errors.get(id(binding))
+        return error if plan is None else plan.translate(error)
+
     def _default_error(self, error: Exception) -> Exception:
         if (
             isinstance(error, core.UniqueViolation)
@@ -1408,6 +1436,36 @@ class Pipeline:
         headers: dict[str, str],
     ) -> Response:
         """Authorize, negotiate, read only required bodies, and invoke."""
+        principal, query, session, renderer = await self._admit(scope, binding, headers)
+        raw_body = (
+            await self._body(source, headers.get("content-length", ""))
+            if binding.route.method in BODY_METHODS
+            else b""
+        )
+        try:
+            request: Request | None = None
+            if binding.needs_request:
+                request, data = build_request(
+                    scope, binding, path_params, headers, raw_body, principal, query
+                )
+            else:
+                data = plain_data(scope, path_params, principal, query)
+            return await self._invoke(
+                binding, request, renderer, binding.collect(data), session
+            )
+        except Exception as exc:
+            # Only binding and the action: the checks in ``_admit`` are never
+            # remapped by a generated CRUD resource's error mapping.
+            mapped = self._crud_error(binding, exc)
+            if mapped is exc:
+                raise
+            raise mapped from exc
+
+    async def _admit(
+        self, scope: Scope, binding: Binding, headers: dict[str, str]
+    ) -> tuple[Caller[Any] | None, Any, Session | None, Renderer]:
+        """The session, CSRF, authorization, rate limit and content negotiation
+        of a request: its principal, parsed query, session and renderer."""
         access = binding.route.access
         query = principal = None
         session: Session | None = None
@@ -1440,21 +1498,7 @@ class Pipeline:
             raise HTTPError(
                 HTTPStatus.NOT_ACCEPTABLE, "not_acceptable", available=wanted
             )
-        raw_body = (
-            await self._body(source, headers.get("content-length", ""))
-            if binding.route.method in BODY_METHODS
-            else b""
-        )
-        request: Request | None = None
-        if binding.needs_request:
-            request, data = build_request(
-                scope, binding, path_params, headers, raw_body, principal, query
-            )
-        else:
-            data = plain_data(scope, path_params, principal, query)
-        return await self._invoke(
-            binding, request, renderer, binding.collect(data), session
-        )
+        return principal, query, session, renderer
 
     async def _request_session(self, headers: dict[str, str]) -> Session:
         """Load the route's single session from its cookie before auth."""

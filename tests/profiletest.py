@@ -24,7 +24,7 @@ from hinoki import Access, Caller, Hinoki, Schema, db, errors, http
 from hinoki.__main__ import main
 from hinoki.auth import BearerAuth
 from hinoki.db import Database, DatabaseModule
-from hinoki.errors import ErrorEvent, RegistrationError, ValidationError
+from hinoki.errors import ErrorDetail, ErrorEvent, RegistrationError, ValidationError
 from hinoki.fields import Field
 from hinoki.filters import Eq, FilterSet
 from hinoki.http import Response
@@ -37,6 +37,7 @@ from hinoki.pagination import (
     PageParams,
 )
 from hinoki.porting import django_ninja as ninja
+from hinoki.porting import django_rest_framework as drf
 from hinoki.profiles import Profile
 from hinoki.routing import Includable
 from hinoki.rules import qualified
@@ -383,6 +384,39 @@ def test_a_framework_error_keeps_its_headers() -> None:
     assert reply.status == 429
     assert reply.body == b'{"detail": "Slow down"}'
     assert (b"retry-after", b"7") in reply.headers
+
+
+@pytest.mark.parametrize("status", [400, 422])
+def test_validation_problems_are_formatted_whatever_the_status(status: int) -> None:
+    """A generated resource may remap validation to another 4xx status: the
+    entries follow the problems, not the status."""
+    problem = ErrorDetail("qty", "ge", "Must be at least 1", loc=("body", "qty"))
+    event = ErrorEvent(
+        status=status, code="invalid", message="bad", route="/x", problems=(problem,)
+    )
+    reply = ninja.error_formatter(event)
+    assert reply is not None
+    assert reply.status == status
+    entries = json.loads(reply.body)["detail"]
+    assert [entry["loc"] for entry in entries] == [["body", "qty"]]
+    bare = ErrorEvent(status=422, code="invalid", message="bad", route="/x")
+    reply = ninja.error_formatter(bare)
+    assert reply is not None
+    assert reply.body == b'{"detail": "bad"}'
+
+
+@pytest.mark.parametrize("status", [400, 422])
+def test_drf_groups_validation_problems_whatever_the_status(status: int) -> None:
+    problem = ErrorDetail("qty", "ge", "Must be at least 1", loc=("body", "qty"))
+    event = ErrorEvent(
+        status=status, code="invalid", message="bad", route="/x", problems=(problem,)
+    )
+    reply = drf.error_formatter(event)
+    assert reply is not None
+    assert reply.status == 400
+    body = json.loads(reply.body)
+    assert "detail" not in body
+    assert body["non_field_errors"] == ["Must be at least 1"]
 
 
 @pytest.mark.parametrize("status", [401, 403, 429, 500, 502, 503, 504])

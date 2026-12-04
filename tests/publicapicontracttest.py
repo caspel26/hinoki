@@ -52,6 +52,8 @@ TOP_LEVEL_EXPORTS = {
 RESOURCES_EXPORTS = {
     "Crud",
     "CrudAccess",
+    "CrudErrors",
+    "CrudFailure",
     "CrudDeclaration",
     "RowScope",
     "UserLookup",

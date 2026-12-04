@@ -25,6 +25,7 @@ from typing import Any, TypeVar
 
 from hinoki import core
 from hinoki.app import Hinoki
+from hinoki.resources import GENERATED
 from hinoki.runtime.origins import IN_PROCESS
 from hinoki.utils import _read_utc
 
@@ -33,6 +34,8 @@ FormInput = Mapping[str, str] | Sequence[tuple[str, str]]
 FileInput = Sequence[tuple[str, str, bytes, str]]
 
 ERROR_STATUS = 400
+# Defaults a generated CRUD route answers from the registry without declaring them.
+GENERATED_CODES = frozenset({"unique_conflict", "not_found"})
 MAX_BYTES = 10 * 1024 * 1024  # what ``client.get()`` and friends collect, by default
 STREAM_PIECES = 8  # pieces a stream may run ahead of the test that reads it
 STREAM_CLOSE_TIMEOUT = 5.0
@@ -307,6 +310,8 @@ class ASGIClient:
         route = found[0]
         code = reply.body.get("error")
         declared = {e.code for e in route.errors}
+        if getattr(route.handler, GENERATED, False):
+            declared |= GENERATED_CODES
         if code not in declared | FRAMEWORK_CODES:
             raise AssertionError(
                 f"{method} {path} answered {reply.status} {code!r}, which "
