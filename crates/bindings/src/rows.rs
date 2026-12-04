@@ -1401,6 +1401,12 @@ fn write_value(output: &mut Vec<u8>, value: &Value, field: &Field) -> Option<()>
         }
         (Kind::Bytes, Value::Bytes(value)) => write_bytes_base64(output, value),
         (Kind::Decimal, Value::Text(value)) => write_decimal(output, value),
+        (Kind::Decimal, Value::Int(value)) => {
+            output.push(b'"');
+            write_i64(output, *value);
+            output.push(b'"');
+            Some(())
+        }
         (Kind::Date, Value::Text(value)) => {
             crate::schema::parse_date(value)?;
             output.push(b'"');
@@ -2012,7 +2018,7 @@ mod tests {
     }
 
     #[test]
-    fn decimal_and_date_columns_write_valid_text_only() {
+    fn decimal_and_date_columns_write_valid_wire_values() {
         let plan = RowPlan::new(
             vec!["price".into(), "due".into()],
             vec![
@@ -2032,6 +2038,14 @@ mod tests {
             encode_item_with(&row("012.50", "2026-02-28"), &plan, &ids).unwrap(),
             br#"{"price":"12.50","due":"2026-02-28"}"#
         );
+        let mut stored = row("0", "2026-02-28");
+        stored[0].1 = Value::Int(9_007_199_254_740_993);
+        assert_eq!(
+            encode_item_with(&stored, &plan, &ids).unwrap(),
+            br#"{"price":"9007199254740993","due":"2026-02-28"}"#
+        );
+        stored[0].1 = Value::Float(0.1);
+        assert!(encode_item_with(&stored, &plan, &ids).is_none());
         assert!(encode_item_with(&row("1.50", "2026-02-30"), &plan, &ids).is_none());
         assert!(encode_item_with(&row("1E-7", "2026-02-28"), &plan, &ids).is_none());
     }
