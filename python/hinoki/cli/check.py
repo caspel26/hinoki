@@ -20,7 +20,7 @@ from hinoki.cli.new import add_arguments as add_new_arguments
 from hinoki.cli.reportui import check_summary, check_text
 from hinoki.errors import RegistrationError
 from hinoki.mail import TemplateError
-from hinoki.orm.drift import unused_columns
+from hinoki.orm.drift import unusable_columns, unused_columns
 from hinoki.orm.links import check_resolved
 from hinoki.project import find_manifest_or_none, load_manifest
 from hinoki.rules import (
@@ -240,6 +240,8 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
     )
     for extra in unused_live_columns(project):
         print(f"note: live column {extra} is not used by the models", file=sys.stderr)
+    for extra in unusable_live_columns(project):
+        print(f"note: live column {extra}; it is left to the database", file=sys.stderr)
     if not rules.rules:
         print(NO_RULES_WARNING, file=sys.stderr)
     return 1 if failing(found) else 0
@@ -264,6 +266,13 @@ def unused_live_columns(project: Project) -> list[str]:
     if project.live is None:
         return []
     return unused_columns(project_models(project), project.live)
+
+
+def unusable_live_columns(project: Project) -> list[str]:
+    """The live columns no model can declare (empty without ``--live``)."""
+    if project.live is None:
+        return []
+    return unusable_columns(project_models(project), project.live)
 
 
 def add_arguments(

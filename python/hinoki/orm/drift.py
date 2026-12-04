@@ -51,12 +51,27 @@ def column_differences(model_column: State, live_column: State) -> list[str]:
     return found
 
 
-def table_differences(model: State, live: State) -> list[tuple[str, str]]:
-    """``(column or index, message)`` for what the live table lacks."""
+def table_differences(
+    model: State, live: State, unreadable: dict[str, str] | None = None
+) -> list[tuple[str, str]]:
+    """``(column or index, message)`` for what the live table lacks.
+
+    ``unreadable`` maps the live columns whose type has no state type to their
+    SQL type: such a column exists, so it is never reported as missing.
+    """
     differences: list[tuple[str, str]] = []
     for name, column in model["columns"].items():
         if name not in live["columns"]:
-            differences.append((name, "is missing in the database"))
+            sql_type = (unreadable or {}).get(name)
+            differences.append(
+                (name, "is missing in the database")
+                if sql_type is None
+                else (
+                    name,
+                    f"exists with database type {sql_type}, which check --live "
+                    f"cannot compare (models say {column['type']})",
+                )
+            )
             continue
         differences.extend(
             (name, text) for text in column_differences(column, live["columns"][name])
@@ -88,7 +103,9 @@ def differences(models: list[Any], live: Live) -> list[Difference]:
             continue
         found.extend(
             Difference(model, name, f"{table}.{name} {message}")
-            for name, message in table_differences(wanted[table], present)
+            for name, message in table_differences(
+                wanted[table], present, live.unsupported.get(table)
+            )
         )
     return found
 
@@ -105,5 +122,17 @@ def unused_columns(models: list[Any], live: Live) -> list[str]:
                 f"{table}.{name}"
                 for name in present["columns"]
                 if name not in wanted[table]["columns"]
+                and name not in live.names.get(table, {})
             )
     return sorted(extras)
+
+
+def unusable_columns(models: list[Any], live: Live) -> list[str]:
+    """``table.column cannot be a model field (why)`` for each live column whose
+    name no model can declare, sorted. They are left to the database, never a
+    violation."""
+    return sorted(
+        f"{table}.{name} cannot be a model field ({why})"
+        for table in {model.__table__ for model in models}
+        for name, why in live.names.get(table, {}).items()
+    )

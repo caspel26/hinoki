@@ -11,19 +11,19 @@ fake introspection result.
 from __future__ import annotations
 
 import dataclasses
+import keyword
 import re
 import sqlite3
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from hinoki.errors import MigrationError
 from hinoki.orm.migrations import State
+from hinoki.orm.model import field_name_problem
 from hinoki.orm.naming import MIGRATION_LEDGER
 from hinoki.sourcenames import usable_identifier
 
 if TYPE_CHECKING:
     from hinoki.db import Database
-
-RESERVED_FIELDS = frozenset({"metadata", "objects", "model_fields"})
 
 
 class Reader(Protocol):
@@ -53,9 +53,17 @@ class ReadOnlySqlite:
         self._connection.close()
 
 
-def usable_field_name(name: str) -> bool:
-    """Whether ``name`` can be a model field."""
-    return usable_identifier(name, RESERVED_FIELDS)
+def source_name_problem(name: str) -> str | None:
+    """Why generated model source cannot declare ``name`` as a field.
+
+    The model rule (``field_name_problem``) plus the emission rule: the source
+    only carries plain ASCII names that are not Python keywords.
+    """
+    if not usable_identifier(name):
+        return (
+            "a Python keyword" if keyword.iskeyword(name) else "not a plain ASCII name"
+        )
+    return field_name_problem(name)
 
 
 ON_DELETE = {
@@ -151,6 +159,9 @@ class Live:
     unsupported: dict[str, dict[str, str]]  # table -> column -> SQL type, omitted
     skipped: tuple[str, ...]  # "table: why", never part of the state
     notes: dict[str, tuple[str, ...]]  # table -> remarks (partial indexes, ...)
+    # table -> column -> why its name cannot be a model field; the column stays
+    # in ``state`` (and in the drift comparison) all the same
+    names: dict[str, dict[str, str]] = dataclasses.field(default_factory=dict)
 
 
 def column_type(column: RawColumn) -> str | None:
@@ -186,23 +197,25 @@ def _usable(table: RawTable) -> str | None:
 
 def _columns_of(
     table: RawTable,
-) -> tuple[State, dict[str, str], dict[str, str]]:
+) -> tuple[State, dict[str, str], dict[str, str], dict[str, str]]:
     columns: State = {}
     unsupported: dict[str, str] = {}
+    names: dict[str, str] = {}
     defaults = {c.name: c.default for c in table.columns if c.default is not None}
     for raw in table.columns:
+        problem = source_name_problem(raw.name)
+        if problem:
+            names[raw.name] = problem
         state_type = column_type(raw)
         if state_type is None:
             unsupported[raw.name] = raw.sql_type
-        elif not usable_field_name(raw.name):
-            unsupported[raw.name] = f"{raw.sql_type}, not a usable field name"
         else:
             columns[raw.name] = _column_state(raw, state_type)
     key = table.primary_key[0]
     if key in columns:
         columns[key]["primary_key"] = True
         columns[key]["nullable"] = False
-    return columns, unsupported, defaults
+    return columns, unsupported, defaults, names
 
 
 def _indexes_of(
@@ -224,8 +237,8 @@ def _indexes_of(
 
 def _table_state(
     table: RawTable, tables: dict[str, RawTable], usable: set[str]
-) -> tuple[State, dict[str, str], dict[str, str], list[str]]:
-    columns, unsupported, defaults = _columns_of(table)
+) -> tuple[State, dict[str, str], dict[str, str], dict[str, str], list[str]]:
+    columns, unsupported, defaults, names = _columns_of(table)
     unique, indexes, notes = _indexes_of(table, columns)
     notes = [*table.notes, *notes]
     for fk in table.foreign_keys:
@@ -240,7 +253,7 @@ def _table_state(
                 "on_delete": fk.on_delete,
             }
     state: State = {"columns": columns, "unique": unique, "indexes": indexes}
-    return state, defaults, unsupported, notes
+    return state, defaults, unsupported, names, notes
 
 
 def _label(fk: RawForeignKey) -> str:
@@ -297,18 +310,16 @@ def build_live(raw: RawSchema, tables: set[str] | None = None) -> Live:
     state_tables: State = {}
     defaults: dict[str, dict[str, str]] = {}
     unsupported: dict[str, dict[str, str]] = {}
+    names: dict[str, dict[str, str]] = {}
     notes: dict[str, tuple[str, ...]] = {}
     for name in sorted(usable):
-        built, found_defaults, found_unsupported, found_notes = _table_state(
-            selected[name], selected, usable
-        )
+        built, *found, found_notes = _table_state(selected[name], selected, usable)
         state_tables[name] = built
         if raw.dialect == "postgres":
             found_notes += _json_notes(selected[name], built["columns"])
-        if found_defaults:
-            defaults[name] = found_defaults
-        if found_unsupported:
-            unsupported[name] = found_unsupported
+        for bucket, facts in zip((defaults, unsupported, names), found, strict=True):
+            if facts:
+                bucket[name] = facts
         if found_notes:
             notes[name] = tuple(found_notes)
     return Live(
@@ -317,6 +328,7 @@ def build_live(raw: RawSchema, tables: set[str] | None = None) -> Live:
         unsupported,
         tuple(sorted(skipped)),
         notes,
+        names,
     )
 
 
