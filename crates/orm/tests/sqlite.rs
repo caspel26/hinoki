@@ -90,3 +90,42 @@ async fn a_large_pool_wait_does_not_overflow_sqlite_busy_timeout() {
     db.close();
     let _ = std::fs::remove_file(path);
 }
+
+#[tokio::test]
+async fn timestamp_text_without_an_offset_reads_as_utc_and_garbage_names_the_column() {
+    let (db, path) = database();
+    db.execute(
+        "CREATE TABLE legacy (id integer PRIMARY KEY, created_at text, seen timestamp)",
+        &[],
+    )
+    .await
+    .unwrap();
+    // The first column is plain text, so it is never decoded as a timestamp.
+    db.execute(
+        "INSERT INTO legacy (id, created_at, seen) VALUES \
+         (1, 'x', '2025-03-01 10:00:00'), (2, 'x', '2025-03-01T10:00:00.123456'), \
+         (3, 'x', '2025-03-01T10:00:00+02:00'), (4, 'x', NULL), (5, 'x', ?1)",
+        &[Value::Text(format!("not a date \u{e9}{}", "9".repeat(80)))],
+    )
+    .await
+    .unwrap();
+    let rows = db
+        .fetch("SELECT seen FROM legacy WHERE id <= 4 ORDER BY id", &[])
+        .await
+        .unwrap();
+    let seen: Vec<_> = rows.iter().map(|row| row[0].1.clone()).collect();
+    assert!(matches!(seen[0], Value::Timestamp(t) if t.unix_timestamp() == 1_740_823_200));
+    assert!(matches!(seen[1], Value::Timestamp(t) if t.microsecond() == 123_456));
+    assert!(matches!(seen[2], Value::Timestamp(t) if t.unix_timestamp() == 1_740_816_000));
+    assert!(matches!(seen[3], Value::Null));
+    let err = db
+        .fetch("SELECT seen FROM legacy WHERE id = 5", &[])
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("column \"seen\""), "{err}");
+    assert!(err.contains("not a date ?dd"), "{err}");
+    assert!(err.contains("..."), "{err}");
+    assert!(!err.contains("9999"), "{err}");
+    let _ = std::fs::remove_file(path);
+}
