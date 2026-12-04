@@ -2,15 +2,24 @@
 
 import asyncio
 import contextvars
+import subprocess
+import sys
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import MagicMock
 from uuid import UUID
 
 import pytest
 
 from hinoki import context
-from hinoki.db import Database, DatabaseError, ForeignKeyViolation, UniqueViolation
+from hinoki.db import (
+    Database,
+    DatabaseError,
+    DatabaseModule,
+    ForeignKeyViolation,
+    UniqueViolation,
+)
 from hinoki.errors import (
     DestructiveMigration,
     FieldError,
@@ -553,3 +562,88 @@ async def test_sqlite_prefetch_refuses_a_one_to_one_with_two_rows(
 
     with pytest.raises(MultipleObjectsReturned, match="at most one Passport"):
         await Author.all().prefetch_related("passport")
+
+
+_REOPEN_AFTER_CLOSE = """
+import asyncio, sqlite3, sys
+from hinoki.db import Database
+
+async def main(directory):
+    for index in range(200):
+        path = f"{directory}/reopen{index}.sqlite3"
+        seed = sqlite3.connect(path)
+        seed.execute("create table t(id integer primary key)")
+        seed.commit()
+        seed.close()
+        db = await Database.connect("sqlite://" + path)
+        await db.execute("insert into t default values")
+        db.close()
+        reader = sqlite3.connect(path)
+        assert reader.execute("select count(*) from t").fetchone() == (1,)
+        reader.close()
+    print("survived")
+
+asyncio.run(main(sys.argv[1]))
+"""
+
+
+def test_sqlite_close_releases_the_files_before_it_returns(tmp_path: Path) -> None:
+    # A second SQLite client that maps the -shm file while a worker thread is
+    # still closing the last connection kills the process with SIGBUS, so the
+    # scenario runs in a subprocess: a crash fails this test, not pytest.
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", _REOPEN_AFTER_CLOSE, str(tmp_path)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert "Bus error" not in done.stderr
+    assert done.stdout.strip() == "survived"
+
+
+async def test_sqlite_close_reports_a_connection_that_is_not_returned(
+    tmp_path: Path,
+) -> None:
+    db = await Database.connect(
+        f"sqlite://{tmp_path / 'held.sqlite3'}", max_size=1, wait=0.05
+    )
+    async with db.atomic():
+        with pytest.raises(DatabaseError, match="checked-out"):
+            db.close()
+        with pytest.raises(DatabaseError, match="checked-out"):
+            db.close()
+    db.close()
+    assert not (tmp_path / "held.sqlite3-wal").exists()
+    assert not (tmp_path / "held.sqlite3-shm").exists()
+
+
+async def test_database_module_keeps_the_error_of_the_lifespan_body(
+    tmp_path: Path,
+) -> None:
+    module = DatabaseModule(
+        f"sqlite://{tmp_path / 'life.sqlite3'}", max_size=1, wait=0.05
+    )
+    ctx = MagicMock()
+    release = asyncio.Event()
+    held: list[asyncio.Task[None]] = []
+
+    async def hold(database: Database) -> None:
+        async with database.atomic():
+            await release.wait()
+
+    async def body() -> None:
+        async with module.lifespan(ctx):
+            database = ctx.provide.call_args.args[1]
+            held.append(asyncio.create_task(hold(database)))
+            await asyncio.sleep(0.05)
+            raise RuntimeError("application failure")
+
+    try:
+        # The close fails (a lease is out) but must not replace the error.
+        with pytest.raises(RuntimeError, match="application failure"):
+            await body()
+    finally:
+        release.set()
+        await asyncio.gather(*held)
