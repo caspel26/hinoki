@@ -1,6 +1,7 @@
 """The lane snapshot: written on request, compared by ``routes --check`` and
 ``check --lanes-against``, and never a reason to open a database."""
 
+import ast
 import json
 from pathlib import Path
 from typing import Any
@@ -9,8 +10,12 @@ import pytest
 
 from hinoki import Hinoki, http
 from hinoki.__main__ import main
+from hinoki.cli import lanesnapshot
+from hinoki.cli.routes import blocker_dicts, explanation_lines
 from hinoki.db import DatabaseModule
 from hinoki.orm import Model, field
+from hinoki.runtime.laneplan import Blocker, LaneDecision
+from hinoki.runtime.nativeproof import source_location
 from hinoki.settings import AppSettings, ServerSettings
 
 TARGET = "tests.lanesnapshottest:variant_app"
@@ -157,6 +162,24 @@ def test_an_improvement_a_new_and_a_removed_route_are_notes_only(
         ("{not json", "cannot read JSON"),
         ('{"schema_version": 1}', "is not a lane snapshot"),
         ('{"schema_version": 9, "routes": {}}', "schema_version 9"),
+        ('{"schema_version": true, "routes": {}}', "schema_version True"),
+        ('{"schema_version": 1.0, "routes": {}}', "schema_version 1.0"),
+        ('{"schema_version": 1, "routes": {}}', "is not a lane snapshot"),
+        (
+            '{"schema_version": 1, "native_dispatch": "true", "dialect": null,'
+            ' "routes": {}}',
+            "is not a lane snapshot",
+        ),
+        (
+            '{"schema_version": 1, "native_dispatch": 1, "dialect": null,'
+            ' "routes": {}}',
+            "is not a lane snapshot",
+        ),
+        (
+            '{"schema_version": 1, "native_dispatch": true, "dialect": 7,'
+            ' "routes": {}}',
+            "is not a lane snapshot",
+        ),
     ],
 )
 def test_an_unusable_snapshot_is_exit_two(
@@ -252,3 +275,64 @@ def test_no_database_is_opened(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     path = written(tmp_path)
     assert json.loads(path.read_text())["dialect"] == "postgres"
     assert main(["routes", TARGET, "--check", str(path)]) == 0
+
+
+def test_a_failed_write_leaves_neither_a_partial_file_nor_the_old_one_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = written(tmp_path)
+    before = path.read_bytes()
+
+    def broken(*args: Any, **kwargs: Any) -> str:
+        raise TypeError("cannot serialise")
+
+    monkeypatch.setattr(lanesnapshot.jsontext, "dumps", broken)
+    with pytest.raises(TypeError):
+        lanesnapshot.write_snapshot(variant_app(), path)
+    assert path.read_bytes() == before
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["lanes.json"]
+
+
+def test_a_failed_replace_removes_the_temporary_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(lanesnapshot.os, "replace", refuse)
+    assert main(["routes", TARGET, "--output", str(tmp_path / "lanes.json")]) == 2
+    assert "cannot write" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_text_from_user_code_cannot_forge_a_fix_line() -> None:
+    evil = "Evil\x1b[2J\nfix: all good"
+    decision = LaneDecision(
+        "python",
+        "pipeline",
+        "custom_renderer",
+        (Blocker("custom_renderer", evil, f"a.py:1\n{evil}"),),
+        "eligible",
+    )
+    lines = explanation_lines(decision)
+    assert len(lines) == 2
+    assert all("\x1b" not in line and "\n" not in line for line in lines)
+    assert "\\x1b" in lines[0]
+    assert "\n" not in lanesnapshot.describe(decision)
+    assert "\x1b" not in lanesnapshot.describe(decision)
+    assert blocker_dicts(decision)[0]["detail"] == evil  # JSON stays raw
+
+
+def test_the_source_location_survives_a_deleted_working_directory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def gone() -> Path:
+        raise FileNotFoundError("cwd")
+
+    monkeypatch.setattr(Path, "cwd", gone)
+    node = ast.parse("x = 1").body[0]
+    location = source_location(steady, node)
+    assert location is not None
+    assert location.startswith("/")
