@@ -168,7 +168,7 @@ def source_location(func: types.FunctionType, node: ast.AST | None) -> str | Non
         return None
     if line is None or path is None:
         return None
-    with contextlib.suppress(ValueError):  # outside the working directory
+    with contextlib.suppress(ValueError, FileNotFoundError):  # outside or no cwd
         path = str(Path(path).relative_to(Path.cwd()))
     return f"{path}:{func.__code__.co_firstlineno + line - 1}"
 
@@ -455,8 +455,12 @@ def proof_findings(
     """Every reason ``func`` is not provably native, up to ``limit``, in the
     order the proof meets them: the first is what :func:`prove` raises."""
     sink = Findings(limit)
-    with contextlib.suppress(FindingsFull):
+    try:
         _prove(func, bus, 0, frozenset(), set(), sink)
+    except FindingsFull:
+        pass
+    except ProofError as error:  # a callable that is not a plain function
+        sink.items.append(Finding(error.code, str(error), None))
     return sink.items
 
 
