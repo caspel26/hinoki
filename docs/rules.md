@@ -126,15 +126,15 @@ It reads the declaration from the model's dataclass fields (`default` or `defaul
 
 | Live column | Model field | Finding |
 | --- | --- | --- |
-| generated: identity `ALWAYS`, `GENERATED ALWAYS AS (...) STORED` or `VIRTUAL` | any | refuses the value Hinoki writes on every insert; the table cannot be written through the model |
+| generated: identity `ALWAYS`, `GENERATED ALWAYS AS (...)` stored or virtual | any | refuses the value Hinoki writes on every insert; the table cannot be written through the model |
 | has a database default, or is identity `BY DEFAULT` | no `default` or `default_factory` | the database default is never used: declare `default_factory=...` or pass the column on every create |
 | has a database default and is nullable | `default=None` | Hinoki writes `NULL` where the database default applied |
 | `NOT NULL`, no database default, not generated | no default, and the column is a `uuid` or `bigint` primary key, `__updated_at__`, or a `@track_status` `changed_at` | every create must pass it: declare `pk(default_factory=...)` or `field(default_factory=utc_now)` |
 | `bigint` primary key with a sequence (`nextval(...)`) or identity `BY DEFAULT` default | an application default | the database sequence is never advanced by Hinoki inserts; other writers to the table can collide |
 
-An application default next to a database default on any other column is silent: the application wins on every insert, which is the declared intent. A text primary key is usually a natural key (a country code) and is not reported, and an ordinary required column is a normal caller-supplied field. A SQLite `INTEGER PRIMARY KEY` is a row id alias that accepts the value Hinoki sends, so it is never a finding. The database default in a message is escaped when it holds control characters.
+An application default next to a database default on any other column is silent: the application wins on every insert, which is the declared intent. A text primary key is usually a natural key (a country code) and is not reported, and an ordinary required column is a normal caller-supplied field. On SQLite the single `INTEGER PRIMARY KEY` of an ordinary table is a row id alias that accepts the value Hinoki sends, so it is never a finding; in a `WITHOUT ROWID` table it is a plain column. A default of `NULL` (`DEFAULT NULL`, or PostgreSQL's `NULL::character varying`) is no default. The database default in a message is escaped when it holds control characters.
 
-Support: identity columns are read on PostgreSQL 10 or later and `GENERATED ... STORED` columns on 12 or later; on an older server those columns are not selected (the read does not fail) and the rule sees no generated columns. SQLite generated columns need `pragma_table_xinfo` (SQLite 3.26 or later); before that they are not read and the table carries a note.
+Support: the PostgreSQL read asks only for what the server supports (identity columns from PostgreSQL 10, generated columns from 12), so on an older server the rule sees no such columns and the read does not fail. PostgreSQL does not say whether a generated column is stored or virtual; Hinoki treats both alike. SQLite generated columns need `pragma_table_xinfo` (SQLite 3.26 or later); before that they are not read and the table carries a note.
 
 ```python
 from hinoki import rules
@@ -147,7 +147,7 @@ hinoki check --rules myproject.rules:rules --live --database postgresql://reader
 ```
 
 ```text
-legacy.Order.created_at has database default now(), which Hinoki never uses (it writes every column): declare default_factory=... on the field, or pass created_at on every create
+orders.created_at has database default now(), which Hinoki never uses (it writes every column): declare default_factory=... on the field, or pass created_at on every create
 ```
 
 A waiver names the rule and `module.Class.column`:

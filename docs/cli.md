@@ -248,8 +248,8 @@ a waiver in `hinoki-rules.toml` accepts a known drift, and a rule set that lists
 (`Models.match_live_defaults()`), which `--live` never enables: list it to find
 a column the database fills in with a default, an identity or a generated value,
 which Hinoki never uses because it writes every column. Identity columns are
-read on PostgreSQL 10 or later and stored generated columns on 12 or later,
-SQLite generated columns on 3.26 or later. See
+read from PostgreSQL 10 and generated columns from 12 (the query asks only for
+what the server supports), SQLite generated columns from 3.26. See
 [Adopt an existing database](migrations.md#adopt-an-existing-database).
 
 ## `mcp` {#mcp}
