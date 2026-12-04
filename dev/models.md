@@ -248,6 +248,11 @@ ordered = await Price.filter(amount__gte=Decimal("5")).order_by("amount")
   `bool`, `NaN`, an infinity or `contains` raises `FieldError`.
 * `decimal(65,30)` bounds MySQL and MariaDB to 35 digits before the point;
   PostgreSQL `numeric` is unbounded.
+* SQLite reads legacy `INTEGER` values exactly as `Decimal`. For example,
+  `9007199254740993` reads as `Decimal("9007199254740993")`. A stored `REAL`
+  raises `FieldError` on model reads because binary floating-point storage can
+  lose decimal precision. `hinoki check --live` flags a legacy `DECIMAL` column
+  for a `Decimal` field. Use a `TEXT` column for exact decimal storage.
 * A table that already stores a `Decimal` as text on PostgreSQL or MySQL needs a
   reviewed migration that changes the column type.
 * A generated CRUD list whose `@db.ordered_by` names a `Decimal` column takes the

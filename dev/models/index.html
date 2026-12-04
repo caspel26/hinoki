@@ -521,7 +521,7 @@
           <h1 id="define-models">Define models<a class="headerlink" href="#define-models" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 14:28:04 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:49:29 UTC">December 4, 2026</span></span>
             <span>17 min read</span>
           </p>
           
@@ -852,6 +852,11 @@ SQLite converts a number stored alone in it, so a large integer loses digits and
   <code>bool</code>, <code>NaN</code>, an infinity or <code>contains</code> raises <code>FieldError</code>.</li>
 <li><code>decimal(65,30)</code> bounds MySQL and MariaDB to 35 digits before the point;
   PostgreSQL <code>numeric</code> is unbounded.</li>
+<li>SQLite reads legacy <code>INTEGER</code> values exactly as <code>Decimal</code>. For example,
+  <code>9007199254740993</code> reads as <code>Decimal("9007199254740993")</code>. A stored <code>REAL</code>
+  raises <code>FieldError</code> on model reads because binary floating-point storage can
+  lose decimal precision. <code>hinoki check --live</code> flags a legacy <code>DECIMAL</code> column
+  for a <code>Decimal</code> field. Use a <code>TEXT</code> column for exact decimal storage.</li>
 <li>A table that already stores a <code>Decimal</code> as text on PostgreSQL or MySQL needs a
   reviewed migration that changes the column type.</li>
 <li>A generated CRUD list whose <code>@db.ordered_by</code> names a <code>Decimal</code> column takes the
@@ -1131,7 +1136,7 @@ partial unique index for live rows needs a custom SQL migration.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 14:28:04 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:49:29 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/models.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
