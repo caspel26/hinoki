@@ -224,6 +224,21 @@ your usual tools before the first `hinoki migrations apply`.
 
 SQLite uses bundled SQLite 3.35 or newer. UUID and timestamp columns use text
 storage; JSON uses JSON text. `contains` matching is ASCII case-insensitive.
+
+Hinoki always writes a timestamp as UTC RFC 3339 text with a `Z` offset
+(`2026-01-02T03:04:05.000000Z`). It reads a column whose declared type contains
+`TIMESTAMP` or `DATETIME` (a column declared `TEXT` is returned as text) from
+that form, from any other RFC 3339 text with an offset (converted to UTC), and
+from text without an offset in the shape `YYYY-MM-DD HH:MM:SS[.fraction]` or
+`YYYY-MM-DDTHH:MM:SS[.fraction]`, which is read as UTC. That last shape is what
+`DEFAULT CURRENT_TIMESTAMP` and most other writers store, so a table filled by
+another application reads without a rewrite; Hinoki still writes the `Z` form
+to the rows it saves. Any other text (a date without a time, a time without
+seconds, free text) is refused: the request fails with a `500` and the log
+names the column and the shape of the value (digits as `d`, letters as `a`),
+never the value. The table is not named. `hinoki check --live` reads only the
+schema, so it does not sample rows and cannot warn about stored text that will
+not read.
 In-memory databases are not supported, because each pooled connection would
 have an independent database. SQLite allows one writer at a time. Its internal
 lock wait is the larger of five seconds and the pool's configured `wait`; the
