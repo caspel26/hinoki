@@ -44,6 +44,13 @@ Each result is JSON in `structuredContent` and in a text block, with a `tool_ver
 
 `recent_requests` reads the file Kiso writes when `server.recent_requests` is set; it keeps about the last 1 to 2 MiB, and without it the result is empty with a note. The `query` field is the raw query string and is not redacted: keep tokens out of query strings and treat the file as sensitive.
 
+The action objects from `inspect_project` and `explain_action` include
+`lane`, `lane_mode`, `lane_reason`, and `lane_blockers`. These fields match
+`hinoki routes --format json` for Kiso. For example, an
+`explain_action` result for a synchronous handler can report
+`"lane": "python"`, with the reason and any available fix in
+`lane_blockers`.
+
 ## Run requests against the app
 
 `--scenarios read` or `--scenarios write` adds `run_scenario`. Its input needs `path` (a plain URL path starting with `/`); `method` (default `GET`), `query` (without `?`), string `headers` and `json` are optional. The result holds the HTTP `status`, response `headers`, the body text (at most 20,000 bytes, with `truncated`) and the parsed JSON when there is some.
