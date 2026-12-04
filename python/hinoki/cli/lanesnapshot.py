@@ -24,6 +24,7 @@ from hinoki import jsontext
 from hinoki.app import Hinoki
 from hinoki.routing import Route
 from hinoki.rules import qualified
+from hinoki.sourcenames import visible
 from hinoki.runtime.crudplan import database_module_of, dialect_of
 from hinoki.runtime.laneplan import LaneDecision, decide_lanes, explain
 from hinoki.runtime.pipeline import Pipeline
@@ -134,8 +135,10 @@ def describe(decision: LaneDecision) -> str:
         return f"CRUD plan refused: {decision.crud_reason}"
     blocker = decision.blockers[0]
     text, fix = explain(blocker)
-    where = f" ({blocker.detail})" if blocker.detail and "(" not in text else ""
-    at = f" at {blocker.location}" if blocker.location else ""
+    where = (
+        f" ({visible(blocker.detail)})" if blocker.detail and "(" not in text else ""
+    )
+    at = f" at {visible(blocker.location)}" if blocker.location else ""
     return f"{blocker.code}: {text}{where}{at}" + (f"; fix: {fix}" if fix else "")
 
 

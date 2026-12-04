@@ -41,6 +41,7 @@ from hinoki.cli.reportui import (
 from hinoki.routing import Route
 from hinoki.rules import qualified
 from hinoki.runtime.laneplan import LaneDecision, explain
+from hinoki.sourcenames import visible
 from hinoki.terminal import Style
 
 
@@ -124,8 +125,9 @@ def explanation_lines(decision: LaneDecision | None) -> list[str]:
     lines = []
     for blocker in decision.blockers if decision else ():
         text, fix = explain(blocker)
-        detail = f" ({blocker.detail})" if blocker.detail and "(" not in text else ""
-        at = f"{blocker.location}: " if blocker.location else ""
+        detail = f" ({visible(blocker.detail)})" if blocker.detail else ""
+        detail = detail if "(" not in text else ""
+        at = f"{visible(blocker.location)}: " if blocker.location else ""
         lines.append(f"    why: {at}{text}{detail}")
         lines.append(f"    fix: {fix or 'none, the Python lane is where it runs'}")
     return lines
