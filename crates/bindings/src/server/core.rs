@@ -322,6 +322,48 @@ pub(super) struct RequestPolicy {
     pub(super) compiled_policy: Option<Arc<[kiso::headers::CompiledHeader]>>,
     pub(super) request_id_name: Arc<[u8]>,
     pub(super) compiled_id_name: Option<kiso::headers::HeaderName>,
+    /// `false` for a route that opted out of the request-id header.
+    pub(super) send_request_id: bool,
+}
+
+impl RequestPolicy {
+    fn new(
+        native_policy: Arc<[Header]>,
+        id: (&Arc<[u8]>, &Option<kiso::headers::HeaderName>),
+        send_request_id: bool,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            compiled_policy: kiso::headers::compile_headers(&native_policy).map(Arc::from),
+            native_policy,
+            request_id_name: Arc::clone(id.0),
+            compiled_id_name: id.1.clone(),
+            send_request_id,
+        })
+    }
+}
+
+/// The header policies of the routes that opted out, by action number: the
+/// opt-outs `(action, security_headers, request_id)` over the `bare` policies
+/// (what stays when `security_headers` is off) and the application's `full` ones.
+fn route_policies(
+    answers: &[(u32, bool, bool)],
+    full: &[Arc<[Header]>; 2],
+    bare: &[Arc<[Header]>; 2],
+    id: (&Arc<[u8]>, &Option<kiso::headers::HeaderName>),
+) -> Vec<Option<[Arc<RequestPolicy>; 2]>> {
+    let len = answers
+        .iter()
+        .map(|(action, ..)| *action as usize + 1)
+        .max();
+    let mut by_action = vec![None; len.unwrap_or(0)];
+    for &(action, security_headers, request_id) in answers {
+        let source = if security_headers { full } else { bare };
+        by_action[action as usize] = Some([
+            RequestPolicy::new(Arc::clone(&source[0]), id, request_id),
+            RequestPolicy::new(Arc::clone(&source[1]), id, request_id),
+        ]);
+    }
+    by_action
 }
 
 /// The classifier a connection layer drives: ready check, limits, request id,
@@ -347,6 +389,9 @@ pub struct Core {
     pub(super) ready: AtomicBool,
     pub(super) policies: [Arc<[Header]>; 2],
     pub(super) request_policies: [Arc<RequestPolicy>; 2],
+    /// The policies of the routes that opted out of `security_headers` or
+    /// `request_id`, indexed by action number; `None` for every other action.
+    pub(super) route_policies: Vec<Option<[Arc<RequestPolicy>; 2]>>,
     pub(super) cors: Option<Cors>,
     /// Policies of routes that declare their own CORS, by action number; each
     /// replaces `cors` for that route.
@@ -529,7 +574,8 @@ impl ServerCore {
         hosts=None, redirect_https=false, static_pages=Vec::new(), route_auth=Vec::new(),
         route_cors=Vec::new(), websockets=Vec::new(), ws_connections=1000,
         has_error_formatter=false, trust_forwarded_host=false, host_exempt=Vec::new(),
-        read_forwarded=false
+        read_forwarded=false,
+        route_answers=Vec::new(), bare_policies=(Vec::new(), Vec::new())
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -559,6 +605,8 @@ impl ServerCore {
         trust_forwarded_host: bool,
         host_exempt: Vec<String>,
         read_forwarded: bool,
+        route_answers: Vec<(u32, bool, bool)>,
+        bare_policies: (Vec<Header>, Vec<Header>),
     ) -> PyResult<Self> {
         if redirect_https && hosts.is_none() {
             return Err(PyValueError::new_err(
@@ -594,28 +642,19 @@ impl ServerCore {
                 "early body has {n} request ids, at most {MAX_SENTINELS} are supported"
             ))
         })?;
-        let compiled_policies = [
-            kiso::headers::compile_headers(&policies.0).map(Arc::from),
-            kiso::headers::compile_headers(&policies.1).map(Arc::from),
-        ];
         let compiled_id_name = kiso::headers::HeaderName::from_bytes(&request_id_name).ok();
         let id_name: Arc<[u8]> = request_id_name.into();
         let http_policy: Arc<[Header]> = policies.0.into();
         let https_policy: Arc<[Header]> = policies.1.into();
+        let full = [http_policy, https_policy];
+        let bare: [Arc<[Header]>; 2] = [bare_policies.0.into(), bare_policies.1.into()];
+        let id = (&id_name, &compiled_id_name);
         let request_policies = [
-            Arc::new(RequestPolicy {
-                native_policy: Arc::clone(&http_policy),
-                compiled_policy: compiled_policies[0].clone(),
-                request_id_name: Arc::clone(&id_name),
-                compiled_id_name: compiled_id_name.clone(),
-            }),
-            Arc::new(RequestPolicy {
-                native_policy: Arc::clone(&https_policy),
-                compiled_policy: compiled_policies[1].clone(),
-                request_id_name: Arc::clone(&id_name),
-                compiled_id_name,
-            }),
+            RequestPolicy::new(Arc::clone(&full[0]), id, true),
+            RequestPolicy::new(Arc::clone(&full[1]), id, true),
         ];
+        let route_policies = route_policies(&route_answers, &full, &bare, id);
+        let [http_policy, https_policy] = full;
         let (max_query_bytes, max_header_bytes, max_body_bytes, max_in_flight) = limits;
         let (ws_router, ws_plans) = build_websockets(&websockets)?;
         Ok(Self {
@@ -639,6 +678,7 @@ impl ServerCore {
                 ready: AtomicBool::new(false),
                 policies: [http_policy, https_policy],
                 request_policies,
+                route_policies,
                 cors: cors.map(cors_from),
                 route_cors: route_cors
                     .into_iter()

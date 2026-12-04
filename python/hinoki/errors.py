@@ -289,6 +289,13 @@ class Forbidden(APIError):
     message = "You are not allowed to do this."
 
 
+class UnknownUser(Forbidden):
+    """A verified credential whose caller has no user in this application."""
+
+    code = "unknown_user"
+    message = "No user of this application matches the credential."
+
+
 class NotFound(APIError):
     status = HTTPStatus.NOT_FOUND
     code = "not_found"

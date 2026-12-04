@@ -1030,6 +1030,10 @@ class ServerCore:
         trust_forwarded_host: bool = False,
         host_exempt: list[str] = ...,
         read_forwarded: bool = False,
+        route_answers: list[tuple[int, bool, bool]] = ...,
+        bare_policies: tuple[
+            list[tuple[bytes, bytes]], list[tuple[bytes, bytes]]
+        ] = ...,
     ) -> None: ...
     def trusts(self, address: str) -> bool: ...
     def set_ready(self, ready: bool) -> None: ...

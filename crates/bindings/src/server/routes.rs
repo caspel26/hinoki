@@ -18,7 +18,8 @@ use pyo3::types::{PyBytes, PyDict, PyList};
 use tokio::sync::oneshot;
 
 use super::core::{
-    prepare_native_inputs, prepare_python_path_params, Core, NativeInput, RouteSpec, StaticPage,
+    prepare_native_inputs, prepare_python_path_params, Core, NativeInput, RequestPolicy, RouteSpec,
+    StaticPage,
 };
 use super::prepared::{PreparedPathParams, PreparedRequest};
 use super::reply::{Reply, Sent};
@@ -756,7 +757,7 @@ impl Core {
             page.headers.clone(),
             &self.policies[usize::from(asked.https)],
             &[],
-            (&self.id_name, asked.request_id.as_bytes()),
+            (&self.id_name, Some(asked.request_id.as_bytes())),
             &cors,
             200,
             page.body.len(),
@@ -809,7 +810,7 @@ impl Core {
             own,
             &self.policies[usize::from(asked.https)],
             &[],
-            (&self.id_name, asked.request_id.as_bytes()),
+            (&self.id_name, Some(asked.request_id.as_bytes())),
             &cors,
             200,
             probe.body.len(),
@@ -819,6 +820,16 @@ impl Core {
             headers: response_headers,
             body,
         }))
+    }
+
+    /// The header policy for an answer: the action's own when it opted out of
+    /// the security headers or the request id.
+    pub(super) fn request_policy(&self, action: Option<u32>, https: bool) -> &Arc<RequestPolicy> {
+        let scheme = usize::from(https);
+        action
+            .and_then(|number| self.route_policies.get(number as usize))
+            .and_then(Option::as_ref)
+            .map_or(&self.request_policies[scheme], |pair| &pair[scheme])
     }
 
     /// Take an in-flight slot and queue the request, or answer 503 natively.
@@ -839,8 +850,7 @@ impl Core {
         let native_crud = route_plan
             .and_then(|route| route.crud_plan.as_ref())
             .is_some_and(|slot| slot.is_armed());
-        let https_idx = usize::from(asked.https);
-        let policy = Arc::clone(&self.request_policies[https_idx]);
+        let policy = Arc::clone(self.request_policy(action, asked.https));
         let native_cors = self.cors_headers(&asked);
         let route_headers = if native_crud {
             route_plan.map_or_else(Vec::new, |route| route.headers.clone())
@@ -1068,11 +1078,15 @@ impl Core {
             self.ignored_ids.fetch_add(1, Ordering::Relaxed);
         }
         let cors = self.cors_headers(asked);
+        let policy = self.request_policy(asked.action, asked.https);
         let headers = final_headers(
             own,
-            &self.policies[usize::from(asked.https)],
+            &policy.native_policy,
             &[],
-            (&self.id_name, asked.request_id.as_bytes()),
+            (
+                &policy.request_id_name,
+                policy.send_request_id.then(|| asked.request_id.as_bytes()),
+            ),
             &cors,
             status,
             body.len(),

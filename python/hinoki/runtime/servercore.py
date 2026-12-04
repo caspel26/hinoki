@@ -398,6 +398,15 @@ def log_crud_refusal(
         )
 
 
+def route_answers_of(pipeline: Pipeline) -> list[tuple[int, bool, bool]]:
+    """``(action, security_headers, request_id)`` of each route that opts out."""
+    return [
+        (action, answer.security_headers, answer.request_id)
+        for action, answer in enumerate(pipeline.route_answers)
+        if answer is not None
+    ]
+
+
 def build_server_core(
     pipeline: Pipeline, *, render_formatter: bool = True
 ) -> core.ServerCore:
@@ -453,6 +462,8 @@ def build_server_core(
         ),
         hosts=hosts_of(pipeline),
         host_exempt=sorted(pipeline.host_exempt),
+        route_answers=route_answers_of(pipeline),
+        bare_policies=(pipeline.bare_policy[False], pipeline.bare_policy[True]),
         redirect_https=pipeline.security.redirect_https,
         static_pages=static_pages_of(pipeline),
         route_auth=route_auth_of(pipeline),
