@@ -2030,7 +2030,7 @@ def test_routes_command_reports_the_lane_of_each_route(
     }
     assert found[("GET", "/plan-items")] == ("native", "eligible")
     assert found[("DELETE", "/plan-items/{item_id}")] == ("native", "eligible")
-    assert found[("GET", "/ordinary")] == ("python", "not_generated_crud_action")
+    assert found[("GET", "/ordinary")] == ("python", "sync_handler")
 
     assert main(["routes", target]) == 0
     assert "[" not in capsys.readouterr().out.split("/ordinary")[0].splitlines()[-1]
