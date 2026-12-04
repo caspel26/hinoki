@@ -120,7 +120,10 @@ def test_an_unreadable_type_wins_over_a_reserved_name() -> None:
         ("objects", None, None),
         ("model_fields", None, None),
         ("delete", "collides with Model.delete", "collides with Model.delete"),
-        ("__x", "reserved (dunder)", "not a plain ASCII name"),
+        ("__x", "reserved (dunder)", "not a plain identifier"),
+        ("_private", None, "not a plain identifier"),
+        ("9a", None, "not a plain identifier"),
+        ("id ", None, "not a plain identifier"),
         (
             "returning",
             "reserved for acreate/aupdate options",
@@ -138,3 +141,79 @@ def test_the_model_rule_and_the_source_rule_split(
     else:
         with pytest.raises(RegistrationError):
             Model.check_names((name,))
+
+
+def test_field_name_problem_does_not_replace_the_dataclass_transform() -> None:
+    assert hasattr(Model, "__dataclass_transform__")
+    assert not hasattr(field_name_problem, "__dataclass_transform__")
+
+
+def test_a_non_ascii_column_a_model_declares_is_neither_noted_nor_a_violation() -> None:
+    @db.table("drift_cafe")
+    class Cafe(Model):
+        id: UUID = pk()
+        café: str  # noqa: PLC2401 - the point of the test
+
+    schema = RawSchema("postgres")
+    schema.tables["drift_cafe"] = RawTable(
+        "drift_cafe",
+        [RawColumn("id", "uuid", False), RawColumn("café", "text", False)],
+        ("id",),
+    )
+    live = build_live(schema)
+    assert live.names == {"drift_cafe": {"café": "not a plain ASCII name"}}
+    found, extras = drift([Cafe], live)
+    assert [d.message for d in found if "drift_cafe" in d.message] == []
+    assert extras == []
+    assert unusable_columns([Cafe], live) == []
+
+
+def test_a_non_ascii_column_no_model_uses_is_unused_not_unusable() -> None:
+    schema = RawSchema("postgres")
+    schema.tables["drift_notes"] = RawTable(
+        "drift_notes",
+        [
+            RawColumn("id", "uuid", False),
+            RawColumn("metadata", "jsonb", True),
+            RawColumn("café", "text", True),
+        ],
+        ("id",),
+    )
+    live = build_live(schema)
+    assert unusable_columns([NoteWithMetadata], live) == []
+    assert unused_columns([NoteWithMetadata], live) == ["drift_notes.café"]
+
+
+def test_control_characters_in_database_names_are_escaped() -> None:
+    hostile = "x\x1b[31mRED"
+    schema = RawSchema("postgres")
+    schema.tables["drift_notes"] = RawTable(
+        "drift_notes",
+        [
+            RawColumn("id", "uuid", False),
+            RawColumn("metadata", "jsonb", True),
+            RawColumn("returning", "text", True),
+            RawColumn(hostile, "text", True),
+        ],
+        ("id",),
+    )
+    live = build_live(schema)
+    notes = [
+        *unused_columns([NoteWithMetadata], live),
+        *unusable_columns([NoteWithMetadata], live),
+    ]
+    assert notes == [
+        "drift_notes.x\\x1b[31mRED",
+        "drift_notes.returning cannot be a model field "
+        "(reserved for acreate/aupdate options)",
+    ]
+    assert all("\x1b" not in note for note in notes)
+    due = RawSchema("postgres")
+    due.tables["drift_due"] = RawTable(
+        "drift_due",
+        [RawColumn("id", "uuid", False), RawColumn("due", "da\x1b[31mte", True)],
+        ("id",),
+    )
+    message = drift([NoteWithDate], build_live(due))[0][0].message
+    assert "\x1b" not in message
+    assert "da\\x1b[31mte" in message

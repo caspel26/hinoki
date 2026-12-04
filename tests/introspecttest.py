@@ -405,3 +405,21 @@ async def test_postgres_round_trip(postgres: str, tmp_path: Path) -> None:
     assert "v: view" in live.skipped
     models = generated_models(load_source(render_models(live), tmp_path))
     assert state_of(models) == live.state
+
+
+def test_a_foreign_key_to_an_omitted_primary_key_says_the_class_cannot_import() -> None:
+    schema = RawSchema("postgres")
+    schema.tables["owners"] = RawTable(
+        "owners", [RawColumn("class", "uuid", False)], ("class",)
+    )
+    schema.tables["pets"] = RawTable(
+        "pets",
+        [RawColumn("id", "uuid", False), RawColumn("owner", "uuid", False)],
+        ("id",),
+        [],
+        [RawForeignKey(("owner",), "owners", ("class",), "cascade")],
+    )
+    source = render_models(build_live(schema))
+    assert "the class cannot be imported until a primary key is added" in source
+    assert "owners.class cannot be a field, so this class cannot be imported" in source
+    ast.parse(source)
