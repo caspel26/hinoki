@@ -20,7 +20,7 @@ uv run hinoki migrations apply
 | | `hinoki shell` | Python shell with the app, its settings and models, top-level `await`. | [Shell](https://hinoki.caspel.dev/dev/shell.md) |
 | Inspect | `hinoki check` | Run the architecture rules. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#check) |
 | | `hinoki doctor` | Environment, manifest and app diagnostics. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#doctor) |
-| | `hinoki routes` | Every route with its access policy and server lane. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#routes) |
+| | `hinoki routes` | Every route with its access policy and server lane, why and how to change it; writes or checks a lane snapshot. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#routes) |
 | | `hinoki events` | Every event handler in execution order, the event limits and the apps' `events` targets. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#events) |
 | | `hinoki mail check` | Read and check every registered email template against its context. | [Email templates](https://hinoki.caspel.dev/dev/email-templates.md#checked-at-startup) |
 | | `hinoki mail preview NAME` | Render one registered email template from a sample or a JSON context, without sending. | [Email templates](https://hinoki.caspel.dev/dev/email-templates.md#preview) |

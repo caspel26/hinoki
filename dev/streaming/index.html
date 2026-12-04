@@ -521,7 +521,7 @@
           <h1 id="stream-a-response">Stream a response<a class="headerlink" href="#stream-a-response" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 11:27:39 UTC">December 4, 2026</span></span>
             <span>9 min read</span>
           </p>
           
@@ -733,7 +733,7 @@ keeps the class and the source. A middleware that returns a different
 <code>Response</code> instead of the stream does not serve it: Hinoki closes its source.</p>
 <p>An action that streams is always served by Python and never takes
 <a href="../kiso/#what-is-native-and-what-still-runs-in-python">the native lane</a>:
-<code>hinoki routes --lanes</code> shows <code>lane_reason</code> <code>streamed response</code>.</p>
+<code>hinoki routes --lanes</code> shows <code>lane_reason</code> <code>streamed_response</code>.</p>
 <h2 id="what-runs-where">What runs where<a class="headerlink" href="#what-runs-where" title="Permanent link">&para;</a></h2>
 <p>Rust does what is a computation or a timer on its own; Python does what has to
 call the application's code or live in the event loop.</p>
@@ -847,7 +847,7 @@ stops with <code>BodyTooLarge</code> after <code>max_bytes</code> (10 MiB by def
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 11:27:39 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/streaming.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

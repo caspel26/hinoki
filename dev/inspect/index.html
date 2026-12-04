@@ -521,8 +521,8 @@
           <h1 id="inspect-an-application">Inspect an application<a class="headerlink" href="#inspect-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 10:03:05 UTC">December 4, 2026</span></span>
-            <span>8 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 11:45:06 UTC">December 4, 2026</span></span>
+            <span>12 min read</span>
           </p>
           
         </header>
@@ -614,6 +614,11 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
 <td>database for <code>--live</code>; else <code>HINOKI_DATABASE_URL</code>, the application's database setting, then local SQLite</td>
 <td>see <a href="../migrations/#which-database">which database</a></td>
 </tr>
+<tr>
+<td><code>--lanes-against SNAPSHOT</code></td>
+<td>warn about a route that left the native lane since this <a href="#lane-snapshot">lane snapshot</a></td>
+<td>off</td>
+</tr>
 </tbody>
 </table>
 <p><code>check --live</code> is the one option that opens a database: it only reads the tables
@@ -647,6 +652,11 @@ before.</p>
 (probes.main.health): no security headers, no request id</code>, under <code>Header opt-outs:</code>;
 the JSON entries are <code>{"method", "path", "handler", "security_headers",
 "request_id"}</code>.</p>
+<p>With <code>--lanes-against</code>, a route that moved from the native lane to the Python
+lane is printed under <code>Lane changes:</code> (the JSON key <code>lane_changes</code> appears only
+when there is a change). A lane change never changes the exit status, but an
+unreadable snapshot, or an application with no native lane, exits <code>2</code>; see
+<a href="#lane-snapshot">the lane snapshot</a>.</p>
 <p>Exit status is <code>0</code> when no rule fails, <code>1</code> for violations and <code>2</code> when the target
 or the checks cannot run. An application with no rules passes with <code>0 rule(s)</code> and
 a warning on standard error, since nothing was checked. What each rule checks, and
@@ -688,14 +698,91 @@ GET     /items          public                   probes.main.items
 <code>no security headers</code> or <code>no request id</code>.</p>
 <p><code>--lanes</code> adds, per route, whether <a href="../kiso/#the-native-handler-lane">Kiso</a> runs
 the handler natively (<code>native</code>) or through the Python pipeline (<code>python</code>), with
-the reason. The access log's <code>lane</code> field means something narrower: a request
+the reason code. Under a route that is on the Python lane, <code>why</code> says what keeps
+it there and <code>fix</code> what would change that, or that nothing does. From a project
+with five handwritten routes:</p>
+<div class="language-text highlight"><pre><span></span><code>GET     /locked/{note_id}  public                   laneapp.locked  [python: proof_queryset_step]
+    why: laneapp.py:23: the handler uses a query step the lane does not run (for_update is not a native query step)
+    fix: use a listed step; `for_update` runs on the Python lane only
+GET     /notes/{note_id}   public                   laneapp.read  [native: native_dispatch]
+GET     /ping              public                   laneapp.ping  [native: native_dispatch]
+GET     /plain             public                   laneapp.plain  [python: sync_handler]
+    why: a plain `def` handler runs on the executor
+    fix: make it `async def` and await only ORM calls on a `Model`
+GET     /req               public                   laneapp.with_request  [python: takes_request]
+    why: the handler takes the `Request`
+    fix: read what you need through typed parameters and drop `Request`
+</code></pre></div>
+<p>A handler that is on the lane but whose guard (an authentication provider or rate
+limit policy with an <code>async def</code> hook that cannot be proven) starts each request in
+an asyncio task shows <code>why</code> and <code>fix</code> too, with the code <code>guard_needs_task</code>. A
+generated CRUD route that the native plan refuses shows the plan's reason first
+(for example <code>unordered</code> or <code>crud_validation_errors</code>). With <code>server.native_dispatch</code>
+set to <code>false</code> no handler is driven by the lane and every handler route shows
+<code>native_dispatch_off</code>. The report is a prediction made without a database or a
+running server: it describes what <code>hinoki serve</code> selects at worker startup, not a
+plan Rust later disarms.</p>
+<p>The access log's <code>lane</code> field means something narrower: a request
 for a <code>native</code> route here still logs <code>python</code> unless Rust runs a generated CRUD
 plan for it. JSON always has <code>method</code>, <code>path</code>, <code>handler</code>, <code>access</code>,
 <code>public_reason</code>, <code>status</code>, <code>atomic</code>, <code>tags</code>, <code>inherited</code>, <code>check_host</code>,
-<code>security_headers</code>, <code>request_id</code>, <code>lane</code> and <code>lane_reason</code>. <code>inherited</code> lists the options the action took from the default of
+<code>security_headers</code>, <code>request_id</code>, <code>lane</code>, <code>lane_reason</code>, <code>lane_mode</code> and
+<code>lane_blockers</code>. <code>lane_reason</code> is the code of the first blocker (<code>native_dispatch</code>
+for a handler the lane drives, <code>eligible</code> for a generated CRUD plan), and
+<code>lane_mode</code> is one of <code>crud</code> (Rust runs the SQL), <code>driven</code> (the handler runs
+without an asyncio task), <code>driven_in_task</code> (on the lane, started in a task),
+<code>rust_inputs</code> (Rust binds the inputs, the handler runs in a task) and <code>pipeline</code>
+(the full Python pipeline). Each <code>lane_blockers</code> entry has <code>code</code>, <code>detail</code>,
+<code>location</code> (<code>path:line</code> for a handler the lane could not prove, relative to the
+working directory), <code>text</code> and <code>fix</code>; the proof lists at most five. <code>inherited</code> lists the options the action took from the default of
 its <a href="../class-endpoints/#class-defaults-and-overrides">class</a> or
 <a href="../function-endpoints/#group-defaults-and-overrides">group</a> (for example
 <code>["access", "atomic", "errors"]</code>); the text listing is unchanged.</p>
+<h3 id="lane-snapshot">Lane snapshot<a class="headerlink" href="#lane-snapshot" title="Permanent link">&para;</a></h3>
+<p>A route can move from the native lane to the Python lane with an unremarkable
+edit (a <code>Field(...)</code> on a query parameter, a plain <code>def</code>): the answers stay the
+same and only latency changes. A lane snapshot is a file you choose to keep that
+makes it visible. Nothing is written or read unless you give a path.</p>
+<div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>routes<span class="w"> </span>--output<span class="w"> </span>lanes.json
+uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>routes<span class="w"> </span>--check<span class="w"> </span>lanes.json
+uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>check<span class="w"> </span>--lanes-against<span class="w"> </span>lanes.json
+</code></pre></div>
+<p><code>--output FILE</code> writes the snapshot (sorted keys, so the same application gives
+the same bytes) and prints nothing. It records the server, the
+<code>native_dispatch</code> setting, the database dialect and, per <code>METHOD path</code>, the
+<code>lane</code>, <code>lane_mode</code> and handler, never explanation text:</p>
+<div class="language-json highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"dialect"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"native_dispatch"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"routes"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"GET /ping"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"handler"</span><span class="p">:</span><span class="w"> </span><span class="s2">"laneapp.ping"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"lane"</span><span class="p">:</span><span class="w"> </span><span class="s2">"native"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"mode"</span><span class="p">:</span><span class="w"> </span><span class="s2">"driven"</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"schema_version"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"server"</span><span class="p">:</span><span class="w"> </span><span class="s2">"kiso"</span>
+<span class="p">}</span>
+</code></pre></div>
+<p><code>--check FILE</code> compares the application with it. After <code>ping</code> became a plain
+<code>def</code>:</p>
+<div class="language-text highlight"><pre><span></span><code>warning: GET /ping: driven -&gt; rust_inputs, sync_handler: a plain `def` handler runs on the executor; fix: make it `async def` and await only ORM calls on a `Model`
+</code></pre></div>
+<p>It exits <code>1</code> when a route got worse (left the native lane, stopped being a CRUD
+plan, or started needing a task), <code>0</code> otherwise, and <code>2</code> when the file is missing,
+is not valid JSON, has another <code>schema_version</code> or lacks a field it records. A route that improved, a new
+route and a removed one are <code>note:</code> lines and do not fail. <code>hinoki check
+--lanes-against FILE</code> prints the same lines under <code>Lane changes:</code>; a lane change
+never changes its exit status, while a missing or invalid snapshot, or an
+application with no native lane, exits <code>2</code>. If the snapshot was taken with another <code>native_dispatch</code> setting, or
+for another database dialect, one note says so and the lanes it cannot compare
+(all of them, or the generated CRUD ones) are skipped. <code>--output</code> and <code>--check</code>
+exclude each other and ignore <code>--path</code> and <code>--method</code>.</p>
+<p>Lanes belong to the Rust server, so an application set to <code>server.server =
+"granian"</code> or <code>interface = "wsgi"</code> is refused with exit <code>2</code> instead of recording
+a lane it does not have. The file is yours to commit or to ignore; Hinoki
+never creates one.</p>
 <h2 id="events">List event handlers with <code>events</code><a class="headerlink" href="#events" title="Permanent link">&para;</a></h2>
 <div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>events
 uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>events<span class="w"> </span>notes.main:app<span class="w"> </span>--format<span class="w"> </span>json
@@ -779,13 +866,15 @@ values with no printable default (secrets, unset values). See
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#doctor">Diagnose a project with doctor</a></li><li><a href="#check">Check the rules with check</a></li><li><a href="#routes">List routes with routes</a></li><li><a href="#events">List event handlers with events</a></li><li><a href="#openapi">Export the OpenAPI document with openapi</a></li><li><a href="#llms">Render llms.txt with llms</a></li><li><a href="#settings">Show settings with settings</a></li><li><a href="#version">Report versions with version</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
+            <ul><li><a href="#doctor">Diagnose a project with doctor</a></li><li><a href="#check">Check the rules with check</a></li><li><a href="#routes">List routes with routes</a>
+            <ul><li><a href="#lane-snapshot">Lane snapshot</a></li></ul>
+          </li><li><a href="#events">List event handlers with events</a></li><li><a href="#openapi">Export the OpenAPI document with openapi</a></li><li><a href="#llms">Render llms.txt with llms</a></li><li><a href="#settings">Show settings with settings</a></li><li><a href="#version">Report versions with version</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 10:03:05 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 11:45:06 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/inspect.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

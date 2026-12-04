@@ -61,6 +61,7 @@ uv run hinoki check --phase static
 | `--allow-effects` | also run checks declared effectful (files, network, database) | off |
 | `--live` | also compare the models with the live database for rule `HNK-DB-003` (opens a read-only connection; enables the rule when the rule set does not list it) | off |
 | `--database URL` | database for `--live`; else `HINOKI_DATABASE_URL`, the application's database setting, then local SQLite | see [which database](https://hinoki.caspel.dev/dev/migrations.md#which-database) |
+| `--lanes-against SNAPSHOT` | warn about a route that left the native lane since this [lane snapshot](https://hinoki.caspel.dev/dev/inspect.md#lane-snapshot) | off |
 
 `check --live` is the one option that opens a database: it only reads the tables
 the models name, a missing SQLite file is an error and never created, and the
@@ -99,6 +100,12 @@ An action with the header opt-outs is listed the same way, for example `GET /hea
 (probes.main.health): no security headers, no request id`, under `Header opt-outs:`;
 the JSON entries are `{"method", "path", "handler", "security_headers",
 "request_id"}`.
+
+With `--lanes-against`, a route that moved from the native lane to the Python
+lane is printed under `Lane changes:` (the JSON key `lane_changes` appears only
+when there is a change). A lane change never changes the exit status, but an
+unreadable snapshot, or an application with no native lane, exits `2`; see
+[the lane snapshot](https://hinoki.caspel.dev/dev/inspect.md#lane-snapshot).
 
 Exit status is `0` when no rule fails, `1` for violations and `2` when the target
 or the checks cannot run. An application with no rules passes with `0 rule(s)` and
@@ -159,14 +166,107 @@ An action declared `security_headers=False` or `request_id=False` also ends with
 
 `--lanes` adds, per route, whether [Kiso](https://hinoki.caspel.dev/dev/kiso.md#the-native-handler-lane) runs
 the handler natively (`native`) or through the Python pipeline (`python`), with
-the reason. The access log's `lane` field means something narrower: a request
+the reason code. Under a route that is on the Python lane, `why` says what keeps
+it there and `fix` what would change that, or that nothing does. From a project
+with five handwritten routes:
+
+```text
+GET     /locked/{note_id}  public                   laneapp.locked  [python: proof_queryset_step]
+    why: laneapp.py:23: the handler uses a query step the lane does not run (for_update is not a native query step)
+    fix: use a listed step; `for_update` runs on the Python lane only
+GET     /notes/{note_id}   public                   laneapp.read  [native: native_dispatch]
+GET     /ping              public                   laneapp.ping  [native: native_dispatch]
+GET     /plain             public                   laneapp.plain  [python: sync_handler]
+    why: a plain `def` handler runs on the executor
+    fix: make it `async def` and await only ORM calls on a `Model`
+GET     /req               public                   laneapp.with_request  [python: takes_request]
+    why: the handler takes the `Request`
+    fix: read what you need through typed parameters and drop `Request`
+```
+
+A handler that is on the lane but whose guard (an authentication provider or rate
+limit policy with an `async def` hook that cannot be proven) starts each request in
+an asyncio task shows `why` and `fix` too, with the code `guard_needs_task`. A
+generated CRUD route that the native plan refuses shows the plan's reason first
+(for example `unordered` or `crud_validation_errors`). With `server.native_dispatch`
+set to `false` no handler is driven by the lane and every handler route shows
+`native_dispatch_off`. The report is a prediction made without a database or a
+running server: it describes what `hinoki serve` selects at worker startup, not a
+plan Rust later disarms.
+
+The access log's `lane` field means something narrower: a request
 for a `native` route here still logs `python` unless Rust runs a generated CRUD
 plan for it. JSON always has `method`, `path`, `handler`, `access`,
 `public_reason`, `status`, `atomic`, `tags`, `inherited`, `check_host`,
-`security_headers`, `request_id`, `lane` and `lane_reason`. `inherited` lists the options the action took from the default of
+`security_headers`, `request_id`, `lane`, `lane_reason`, `lane_mode` and
+`lane_blockers`. `lane_reason` is the code of the first blocker (`native_dispatch`
+for a handler the lane drives, `eligible` for a generated CRUD plan), and
+`lane_mode` is one of `crud` (Rust runs the SQL), `driven` (the handler runs
+without an asyncio task), `driven_in_task` (on the lane, started in a task),
+`rust_inputs` (Rust binds the inputs, the handler runs in a task) and `pipeline`
+(the full Python pipeline). Each `lane_blockers` entry has `code`, `detail`,
+`location` (`path:line` for a handler the lane could not prove, relative to the
+working directory), `text` and `fix`; the proof lists at most five. `inherited` lists the options the action took from the default of
 its [class](https://hinoki.caspel.dev/dev/class-endpoints.md#class-defaults-and-overrides) or
 [group](https://hinoki.caspel.dev/dev/function-endpoints.md#group-defaults-and-overrides) (for example
 `["access", "atomic", "errors"]`); the text listing is unchanged.
+
+### Lane snapshot {#lane-snapshot}
+
+A route can move from the native lane to the Python lane with an unremarkable
+edit (a `Field(...)` on a query parameter, a plain `def`): the answers stay the
+same and only latency changes. A lane snapshot is a file you choose to keep that
+makes it visible. Nothing is written or read unless you give a path.
+
+```sh
+uv run hinoki routes --output lanes.json
+uv run hinoki routes --check lanes.json
+uv run hinoki check --lanes-against lanes.json
+```
+
+`--output FILE` writes the snapshot (sorted keys, so the same application gives
+the same bytes) and prints nothing. It records the server, the
+`native_dispatch` setting, the database dialect and, per `METHOD path`, the
+`lane`, `lane_mode` and handler, never explanation text:
+
+```json
+{
+  "dialect": null,
+  "native_dispatch": true,
+  "routes": {
+    "GET /ping": {
+      "handler": "laneapp.ping",
+      "lane": "native",
+      "mode": "driven"
+    }
+  },
+  "schema_version": 1,
+  "server": "kiso"
+}
+```
+
+`--check FILE` compares the application with it. After `ping` became a plain
+`def`:
+
+```text
+warning: GET /ping: driven -> rust_inputs, sync_handler: a plain `def` handler runs on the executor; fix: make it `async def` and await only ORM calls on a `Model`
+```
+
+It exits `1` when a route got worse (left the native lane, stopped being a CRUD
+plan, or started needing a task), `0` otherwise, and `2` when the file is missing,
+is not valid JSON, has another `schema_version` or lacks a field it records. A route that improved, a new
+route and a removed one are `note:` lines and do not fail. `hinoki check
+--lanes-against FILE` prints the same lines under `Lane changes:`; a lane change
+never changes its exit status, while a missing or invalid snapshot, or an
+application with no native lane, exits `2`. If the snapshot was taken with another `native_dispatch` setting, or
+for another database dialect, one note says so and the lanes it cannot compare
+(all of them, or the generated CRUD ones) are skipped. `--output` and `--check`
+exclude each other and ignore `--path` and `--method`.
+
+Lanes belong to the Rust server, so an application set to `server.server =
+"granian"` or `interface = "wsgi"` is refused with exit `2` instead of recording
+a lane it does not have. The file is yours to commit or to ignore; Hinoki
+never creates one.
 
 ## List event handlers with `events` {#events}
 
