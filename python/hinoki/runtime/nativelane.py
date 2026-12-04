@@ -29,7 +29,7 @@ import threading
 import types
 from collections.abc import Awaitable, Callable, Generator
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import unquote
 
 from hinoki import context, core
@@ -48,6 +48,7 @@ from hinoki.runtime.nativeproof import (
     is_hinoki_own,
     native_refusal,
     own_code_refusal,
+    proof_findings,
 )
 from hinoki.runtime.pipeline import NativeBody, enforce_response, shape_result
 from hinoki.runtime.requests import admit_native, authorize
@@ -60,6 +61,7 @@ from hinoki.runtime.responses import (
 )
 from hinoki.runtime.rowplan import static_state, static_state_matches
 from hinoki.runtime.servercore import (
+    native_handler_blockers,
     native_handler_eligible,
     needs_cookie_origin,
     route_guarded,
@@ -145,17 +147,67 @@ def lane_refusal(binding: Binding, bus: EventBus | None = None) -> str | None:
     )
 
 
+GUARD_EVENT_REASONS = {
+    "auth_rejected_handler": "an AuthRejected handler is registered",
+    "rate_limited_handler": "a RateLimited handler is registered",
+}
+
+
+def guard_event_codes(binding: Binding, bus: EventBus | None) -> list[str]:
+    """The guard refusals of the route that have an application event handler."""
+    route = binding.route
+    if bus is None:
+        return []
+    codes = []
+    if route.access is not None and bus.registered(AuthRejected, None):
+        codes.append("auth_rejected_handler")
+    if route.rate_limit is not None and bus.registered(RateLimited, None):
+        codes.append("rate_limited_handler")
+    return codes
+
+
 def guard_event_refusal(binding: Binding, bus: EventBus | None) -> str | None:
     """A guard refusal is told to its event handlers from an asyncio task,
     which the lane does not have: such a route stays on the Python path."""
-    route = binding.route
-    if bus is None:
-        return None
-    if route.access is not None and bus.registered(AuthRejected, None):
-        return "an AuthRejected handler is registered"
-    if route.rate_limit is not None and bus.registered(RateLimited, None):
-        return "a RateLimited handler is registered"
-    return None
+    codes = guard_event_codes(binding, bus)
+    return GUARD_EVENT_REASONS[codes[0]] if codes else None
+
+
+class Blocker(NamedTuple):
+    """One reason a route is not on the native lane: a stable ``code``, the
+    ``detail`` that names the offender, and ``path:line`` for a proof finding."""
+
+    code: str
+    detail: str
+    location: str | None
+
+
+def lane_blockers(binding: Binding, bus: EventBus | None = None) -> list[Blocker]:
+    """Every reason :func:`lane_refusal` could give, not only the first; empty
+    exactly when it returns ``None``. Proof findings are bounded."""
+    found = [
+        Blocker(code, name, None) for code, name in native_handler_blockers(binding)
+    ]
+    if not binding.is_async:
+        found.append(Blocker("sync_handler", "", None))
+    if binding.constrains_query and not any(
+        blocker.code == "constrained_query_parameter" for blocker in found
+    ):
+        names = ", ".join(p.name for p in binding.params if p.bound is not None)
+        found.append(Blocker("constrained_query_parameter", names, None))
+    found += [Blocker(code, "", None) for code in guard_event_codes(binding, bus)]
+    if binding.is_async:
+        found += [
+            Blocker(finding.code, finding.message, finding.location)
+            for finding in proof_findings(binding.route.handler, bus)
+        ]
+    return found
+
+
+def task_refusal(binding: Binding, bus: EventBus | None = None) -> str | None:
+    """Why a route on the lane starts each request in an asyncio task: only a
+    route whose guards read the request itself has guards to judge."""
+    return guard_task_refusal(binding, bus) if needs_request_data(binding) else None
 
 
 def guard_task_refusal(binding: Binding, bus: EventBus | None = None) -> str | None:
@@ -459,7 +511,7 @@ class NativeLane:
         selected = set()
         for action in self.with_data:
             binding = pipeline.bindings[action]
-            reason = guard_task_refusal(binding, pipeline.events)
+            reason = task_refusal(binding, pipeline.events)
             if reason is not None:
                 selected.add(action)
                 route = binding.route

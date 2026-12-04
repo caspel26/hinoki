@@ -28,12 +28,14 @@ the lane, but makes it start in an asyncio task.
 """
 
 import ast
+import contextlib
 import contextvars
 import inspect
 import textwrap
 import types
 from collections.abc import Callable
-from typing import Any, cast
+from pathlib import Path
+from typing import Any, NamedTuple, cast
 
 from hinoki.events import Created, Deleted, EventBus, Updated
 from hinoki.orm.model import Model
@@ -119,7 +121,56 @@ UNSUPPORTED = (
 
 
 class ProofError(Exception):
-    """The reason a handler is not provably native."""
+    """The reason a handler is not provably native. ``code`` is a stable name
+    for it (``proof_*``); the message is prose and may name the offender."""
+
+    def __init__(self, message: str, code: str = "proof_failed") -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class Finding(NamedTuple):
+    """One reason a handler is not provable, where it was found (``path:line``,
+    relative to the working directory when inside it) when the source says."""
+
+    code: str
+    message: str
+    location: str | None
+
+
+class Findings:
+    """The bounded, de-duplicated findings of one proof walk."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self.items: list[Finding] = []
+
+    def add(
+        self, func: types.FunctionType, node: ast.AST | None, error: ProofError
+    ) -> None:
+        finding = Finding(error.code, str(error), source_location(func, node))
+        if not any(found[::2] == finding[::2] for found in self.items):
+            self.items.append(finding)
+        if len(self.items) >= self.limit:
+            raise FindingsFull
+
+
+class FindingsFull(Exception):
+    """The walk found as many reasons as were asked for."""
+
+
+def source_location(func: types.FunctionType, node: ast.AST | None) -> str | None:
+    """``path:line`` of ``node`` inside ``func``'s source, if that is known."""
+    line = getattr(node, "lineno", None)
+    try:
+        path = inspect.getsourcefile(func)
+    except TypeError:
+        return None
+    if line is None or path is None:
+        return None
+    with contextlib.suppress(ValueError):  # outside the working directory
+        path = str(Path(path).relative_to(Path.cwd()))
+    return f"{path}:{func.__code__.co_firstlineno + line - 1}"
 
 
 def function_tree(func: Callable[..., Any]) -> tuple[types.FunctionType, ast.AST]:
@@ -127,17 +178,17 @@ def function_tree(func: Callable[..., Any]) -> tuple[types.FunctionType, ast.AST
     if not isinstance(func, types.FunctionType) or not inspect.iscoroutinefunction(
         func
     ):
-        raise ProofError("not a plain async function")
+        raise ProofError("not a plain async function", "proof_not_plain_async")
     if inspect.unwrap(func) is not func:
-        raise ProofError("wrapped by another decorator")
+        raise ProofError("wrapped by another decorator", "proof_wrapped")
     try:
         source = textwrap.dedent(inspect.getsource(func))
         tree = ast.parse(source)
     except (OSError, TypeError, SyntaxError):
-        raise ProofError("its source is not available") from None
+        raise ProofError("its source is not available", "proof_no_source") from None
     definition = tree.body[0] if tree.body else None
     if not isinstance(definition, ast.AsyncFunctionDef):
-        raise ProofError("its source is not one async function")
+        raise ProofError("its source is not one async function", "proof_no_source")
     return func, definition
 
 
@@ -146,25 +197,36 @@ def resolve(func: types.FunctionType, node: ast.expr) -> object:
     if isinstance(node, ast.Attribute):
         owner = resolve(func, node.value)
         if not isinstance(owner, types.ModuleType):
-            raise ProofError(f"{node.attr} is read from something that is not a module")
+            raise ProofError(
+                f"{node.attr} is read from something that is not a module",
+                "proof_await_not_model",
+            )
         try:
             return getattr(owner, node.attr)
         except AttributeError:
-            raise ProofError(f"{node.attr} is not defined yet") from None
+            raise ProofError(
+                f"{node.attr} is not defined yet", "proof_await_not_model"
+            ) from None
     if not isinstance(node, ast.Name):
-        raise ProofError("an await starts from something other than a name")
+        raise ProofError(
+            "an await starts from something other than a name", "proof_await_not_model"
+        )
     code = func.__code__
     if node.id in code.co_varnames or node.id in code.co_cellvars:
-        raise ProofError(f"{node.id} is a local name")
+        raise ProofError(f"{node.id} is a local name", "proof_local_name")
     if node.id in code.co_freevars:
         cells = dict(zip(code.co_freevars, func.__closure__ or (), strict=False))
         try:
             return cells[node.id].cell_contents
         except (KeyError, ValueError):
-            raise ProofError(f"{node.id} is not bound yet") from None
+            raise ProofError(
+                f"{node.id} is not bound yet", "proof_await_not_model"
+            ) from None
     found = func.__globals__.get(node.id, MISSING)
     if found is MISSING:
-        raise ProofError(f"{node.id} is not a module-level name")
+        raise ProofError(
+            f"{node.id} is not a module-level name", "proof_await_not_model"
+        )
     return found
 
 
@@ -190,37 +252,49 @@ def check_write(model: type[Model], bus: EventBus | None, kind: type | None) -> 
     for the event the write emits (``kind``) is application code too."""
     for name in WRITE_PATH:
         if not is_stock(model, name):
-            raise ProofError(f"{model.__name__}.{name} is overridden")
+            raise ProofError(
+                f"{model.__name__}.{name} is overridden", "proof_model_override"
+            )
     if model.write_hooks():
-        raise ProofError(f"{model.__name__} has write hooks")
+        raise ProofError(f"{model.__name__} has write hooks", "proof_write_hooks")
     if bus is not None and kind is not None and bus.registered(kind, model):
-        raise ProofError(f"{model.__name__} has {kind.__name__} event handlers")
+        raise ProofError(
+            f"{model.__name__} has {kind.__name__} event handlers", "proof_model_events"
+        )
 
 
 def check_chain(model: type[Model], links: list[str], bus: EventBus | None) -> None:
     first, rest = links[0], links[1:]
     if not is_stock(model, first):
-        raise ProofError(f"{model.__name__}.{first} is overridden")
+        raise ProofError(
+            f"{model.__name__}.{first} is overridden", "proof_model_override"
+        )
     if first in MODEL_TERMINALS | MODEL_WRITES:
         if rest:
-            raise ProofError(f"{first} is followed by more calls")
+            raise ProofError(
+                f"{first} is followed by more calls", "proof_queryset_step"
+            )
         if first in MODEL_WRITES:
             check_write(model, bus, MODEL_WRITE_EVENTS.get(first))
         return
     if first not in MODEL_STARTS:
-        raise ProofError(f"{model.__name__}.{first} is not a native query")
+        raise ProofError(
+            f"{model.__name__}.{first} is not a native query", "proof_queryset_step"
+        )
     check_steps(model, rest, bus)
 
 
 def check_steps(model: type[Model], steps: list[str], bus: EventBus | None) -> None:
     for name in steps[:-1]:
         if name not in QUERYSET_BUILDERS:
-            raise ProofError(f"{name} is not a native query step")
+            raise ProofError(
+                f"{name} is not a native query step", "proof_queryset_step"
+            )
     if not steps:
         return
     last = steps[-1]
     if last not in QUERYSET_BUILDERS | QUERYSET_TERMINALS | QUERYSET_WRITES:
-        raise ProofError(f"{last} is not a native query step")
+        raise ProofError(f"{last} is not a native query step", "proof_queryset_step")
     if last in QUERYSET_WRITES:
         check_write(model, bus, QUERYSET_WRITE_EVENTS.get(last))
 
@@ -240,9 +314,9 @@ def resolve_helper(
     if found is MISSING or not isinstance(found, types.FunctionType):
         return None
     if found.__globals__ is not func.__globals__:
-        raise ProofError(f"{name} is not defined in this module")
+        raise ProofError(f"{name} is not defined in this module", "proof_helper")
     if found.__code__.co_freevars:
-        raise ProofError(f"{name} captures closure variables")
+        raise ProofError(f"{name} captures closure variables", "proof_helper")
     return found
 
 
@@ -252,15 +326,16 @@ def check_helper(
     depth: int,
     seen: frozenset[types.FunctionType],
     proved: set[types.FunctionType],
+    sink: Findings | None,
 ) -> None:
     """Prove a module-local async helper under the same rules, with bounded
     depth and cycle detection."""
     if helper in seen:
-        raise ProofError(f"{helper.__name__} is recursive")
+        raise ProofError(f"{helper.__name__} is recursive", "proof_helper")
     if depth >= MAX_HELPER_DEPTH:
-        raise ProofError("helper call depth exceeded")
+        raise ProofError("helper call depth exceeded", "proof_helper")
     if helper not in proved:
-        _prove(helper, bus, depth + 1, seen, proved)
+        _prove(helper, bus, depth + 1, seen, proved, sink)
         proved.add(helper)
 
 
@@ -271,17 +346,20 @@ def check_await(
     depth: int,
     seen: frozenset[types.FunctionType],
     proved: set[types.FunctionType],
+    sink: Findings | None,
 ) -> None:
     root, links = chain_of(node.value)
     if not links:
         helper = resolve_helper(func, node.value)
         if helper is None:
-            raise ProofError("an await is not a call on a model")
-        check_helper(helper, bus, depth, seen, proved)
+            raise ProofError(
+                "an await is not a call on a model", "proof_await_not_model"
+            )
+        check_helper(helper, bus, depth, seen, proved, sink)
         return
     target = resolve(func, root)
     if not (isinstance(target, type) and issubclass(target, Model)):
-        raise ProofError("an await is not on a Model class")
+        raise ProofError("an await is not on a Model class", "proof_await_not_model")
     check_chain(target, links, bus)
 
 
@@ -317,28 +395,51 @@ def comprehension_is_async(node: ast.AST) -> bool:
     return isinstance(node, ast.comprehension) and bool(node.is_async)
 
 
+def check_node(
+    func: types.FunctionType,
+    node: ast.AST,
+    bus: EventBus | None,
+    depth: int,
+    seen: frozenset[types.FunctionType],
+    proved: set[types.FunctionType],
+    sink: Findings | None,
+) -> None:
+    """Raise :class:`ProofError` if this one syntax node is not provable."""
+    if isinstance(node, UNSUPPORTED) or comprehension_is_async(node):
+        raise ProofError(f"it uses {type(node).__name__}", "proof_async_construct")
+    if uses_task_api(node) or imports_task_api(node) or names_task_api(func, node):
+        raise ProofError("it uses asyncio directly", "proof_asyncio")
+    if isinstance(node, ast.Await):
+        check_await(func, node, bus, depth, seen, proved, sink)
+
+
 def _prove(
     func: Callable[..., Any],
     bus: EventBus | None,
     depth: int,
     seen: frozenset[types.FunctionType],
     proved: set[types.FunctionType],
+    sink: Findings | None = None,
 ) -> None:
-    function, definition = function_tree(func)
+    """Walk ``func``: with no ``sink`` the first reason is raised, with one every
+    reason (up to its limit) is recorded and the walk goes on."""
+    try:
+        function, definition = function_tree(func)
+    except ProofError as error:
+        if sink is None or not isinstance(func, types.FunctionType):
+            raise
+        sink.add(func, None, error)
+        return
     active = seen | {function}
     for node in ast.walk(definition):
         if node is definition:
             continue
-        if isinstance(node, UNSUPPORTED) or comprehension_is_async(node):
-            raise ProofError(f"it uses {type(node).__name__}")
-        if (
-            uses_task_api(node)
-            or imports_task_api(node)
-            or names_task_api(function, node)
-        ):
-            raise ProofError("it uses asyncio directly")
-        if isinstance(node, ast.Await):
-            check_await(function, node, bus, depth, active, proved)
+        try:
+            check_node(function, node, bus, depth, active, proved, sink)
+        except ProofError as error:
+            if sink is None:
+                raise
+            sink.add(function, node, error)
 
 
 def prove(func: Callable[..., Any], bus: EventBus | None = None) -> None:
@@ -346,6 +447,17 @@ def prove(func: Callable[..., Any], bus: EventBus | None = None) -> None:
     native. With the application's ``bus``, a write whose model event has a
     handler is not."""
     _prove(func, bus, 0, frozenset(), set())
+
+
+def proof_findings(
+    func: Callable[..., Any], bus: EventBus | None = None, limit: int = 5
+) -> list[Finding]:
+    """Every reason ``func`` is not provably native, up to ``limit``, in the
+    order the proof meets them: the first is what :func:`prove` raises."""
+    sink = Findings(limit)
+    with contextlib.suppress(FindingsFull):
+        _prove(func, bus, 0, frozenset(), set(), sink)
+    return sink.items
 
 
 def native_refusal(func: Callable[..., Any], bus: EventBus | None = None) -> str | None:
