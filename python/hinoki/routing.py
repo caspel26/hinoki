@@ -80,6 +80,10 @@ class Route:
     access_explicit: bool = False
     public_reason: str | None = None
     check_host: bool = True
+    # Option names the action stated itself (a class or group default never
+    # replaces them) and those that came from the class or group default.
+    explicit: frozenset[str] = frozenset()
+    inherited: tuple[str, ...] = ()
 
     @property
     def is_async(self) -> bool:
@@ -95,8 +99,8 @@ class Options:
     """Keyword options shared by every HTTP method decorator."""
 
     status: int = 200
-    access: Access | None = None
-    atomic: bool = False
+    access: Access | Unset | None = UNSET
+    atomic: bool | Unset = UNSET
     pagination: Pagination | None = None
     parsers: Sequence[Parser] | None = None
     renderers: Sequence[Renderer] | None = None
@@ -104,14 +108,103 @@ class Options:
     validate_response: bool = True
     rate_limit: RateLimitPolicy | None = None
     middleware: Sequence[Middleware] = ()
-    cors: Cors | None = None
-    include_in_schema: bool = True
+    cors: Cors | Unset | None = UNSET
+    include_in_schema: bool | Unset = UNSET
     tags: Sequence[str] = ()
     deprecated: bool | date = False
     operation_id: str | None = None
     access_explicit: bool = False
     public_reason: str | None = None
     check_host: bool = True
+
+    @property
+    def explicit(self) -> frozenset[str]:
+        """The options that were stated, not left to a class or group default."""
+        named = {
+            "access": self.access,
+            "atomic": self.atomic,
+            "cors": self.cors,
+            "include_in_schema": self.include_in_schema,
+        }
+        return frozenset(k for k, v in named.items() if not isinstance(v, Unset))
+
+
+@dataclass(frozen=True, slots=True)
+class ActionDefaults:
+    """Defaults a class or group gives its actions; a field stays unset (or empty)
+    unless the class or group stated it, so no keyword means no change."""
+
+    access: Access | None = None
+    atomic: bool | Unset = UNSET
+    errors: tuple[type[APIError], ...] = ()
+    tags: tuple[str, ...] = ()
+    cors: Cors | Unset | None = UNSET
+    include_in_schema: bool | Unset = UNSET
+
+    def updated(
+        self,
+        label: str,
+        *,
+        access: Access | Public | Unset | None = UNSET,
+        atomic: bool | Unset = UNSET,
+        errors: Sequence[type[APIError]] | Unset = UNSET,
+        tags: Sequence[str] | Unset = UNSET,
+        cors: Cors | Unset | None = UNSET,
+        include_in_schema: bool | Unset = UNSET,
+    ) -> ActionDefaults:
+        """These defaults with the given options replaced (``label`` names the
+        class or group in refusals)."""
+        changes: dict[str, object] = {}
+        if isinstance(access, Public):
+            raise RegistrationError(
+                f"{label}: Public(...) is only for actions, not for a class or group"
+            )
+        if access is None and self.access is not None:
+            raise RegistrationError(
+                f"{label}: access=None would make the actions that inherit "
+                "the default policy public; declare Public('reason') on each "
+                "action that is meant to be public"
+            )
+        if access is not None and not isinstance(access, Unset):
+            changes["access"] = access
+        if not isinstance(atomic, Unset):
+            changes["atomic"] = check_flag("atomic", atomic)
+        if not isinstance(errors, Unset):
+            changes["errors"] = check_errors(errors)
+        if not isinstance(tags, Unset):
+            changes["tags"] = check_tags(tags)
+        if not isinstance(cors, Unset):
+            changes["cors"] = check_cors(cors)
+        if not isinstance(include_in_schema, Unset):
+            changes["include_in_schema"] = check_flag(
+                "include_in_schema", include_in_schema
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
+
+def apply_defaults(route: Route, defaults: ActionDefaults) -> Route:
+    """The route with the defaults of its class or group filled in for every
+    option the action did not state; the same route when there are none."""
+    if defaults == ActionDefaults():
+        return route
+    changes: dict[str, object] = {}
+    stated = route.explicit
+    if defaults.access is not None and "access" not in stated:
+        changes["access"] = defaults.access
+    if not isinstance(defaults.atomic, Unset) and "atomic" not in stated:
+        changes["atomic"] = defaults.atomic and route.method in WRITE_METHODS
+    if not isinstance(defaults.cors, Unset) and "cors" not in stated:
+        changes["cors"] = defaults.cors
+    if not isinstance(defaults.include_in_schema, Unset) and (
+        "include_in_schema" not in stated
+    ):
+        changes["include_in_schema"] = defaults.include_in_schema
+    if defaults.errors:
+        changes["errors"] = check_errors((*defaults.errors, *route.errors))
+    if defaults.tags:
+        changes["tags"] = check_tags((*defaults.tags, *route.tags))
+    taken = tuple(k for k, v in changes.items() if getattr(route, k) != v)
+    return replace(route, **changes, inherited=(*route.inherited, *taken))  # type: ignore[arg-type]
 
 
 def _resolve_access(
@@ -133,7 +226,13 @@ class RouteDeclaration:
     it decorates, returning that function unchanged.
     """
 
-    def __init__(self, method: str, path: str, options: Options) -> None:
+    def __init__(
+        self,
+        method: str,
+        path: str,
+        options: Options,
+        defaults: ActionDefaults | None = None,
+    ) -> None:
         # "" is allowed: it takes the path of the API class or RouteGroup it is in
         if path and not path.startswith("/"):
             raise ValueError(f"route path must start with '/': {path!r}")
@@ -144,6 +243,7 @@ class RouteDeclaration:
         self.method = method
         self.path = path
         self.options = options
+        self.defaults = defaults
 
     def __call__(self, fn: Callable[P, R]) -> Callable[P, R]:
         if hasattr(fn, ROUTE_ATTR):
@@ -154,8 +254,8 @@ class RouteDeclaration:
             self.path,
             fn,
             options.status,
-            options.access,
-            options.atomic,
+            None if isinstance(options.access, Unset) else options.access,
+            False if isinstance(options.atomic, Unset) else options.atomic,
             pagination=options.pagination,
             parsers=(
                 DEFAULT_PARSERS
@@ -171,9 +271,11 @@ class RouteDeclaration:
             validate_response=options.validate_response,
             rate_limit=options.rate_limit,
             middleware=_check_middleware(options.middleware),
-            cors=check_cors(options.cors),
-            include_in_schema=check_flag(
-                "include_in_schema", options.include_in_schema
+            cors=None if isinstance(options.cors, Unset) else check_cors(options.cors),
+            include_in_schema=(
+                True
+                if isinstance(options.include_in_schema, Unset)
+                else check_flag("include_in_schema", options.include_in_schema)
             ),
             tags=check_tags(options.tags),
             deprecated=check_deprecated(options.deprecated),
@@ -181,7 +283,10 @@ class RouteDeclaration:
             access_explicit=options.access_explicit,
             public_reason=options.public_reason,
             check_host=options.check_host,
+            explicit=options.explicit,
         )
+        if self.defaults is not None:
+            route = apply_defaults(route, self.defaults)
         setattr(fn, ROUTE_ATTR, route)
         return fn
 
@@ -269,7 +374,7 @@ def get(
     *,
     status: int = 200,
     access: Access | Public | Unset | None = UNSET,
-    atomic: bool = False,
+    atomic: bool | None = None,
     pagination: Pagination | None = None,
     parsers: Sequence[Parser] | None = None,
     renderers: Sequence[Renderer] | None = None,
@@ -277,8 +382,8 @@ def get(
     validate_response: bool = True,
     rate_limit: RateLimitPolicy | None = None,
     middleware: Sequence[Middleware] = (),
-    cors: Cors | None = None,
-    include_in_schema: bool = True,
+    cors: Cors | Unset | None = UNSET,
+    include_in_schema: bool | None = None,
     tags: Sequence[str] = (),
     deprecated: bool | date = False,
     operation_id: str | None = None,
@@ -292,8 +397,8 @@ def get(
     resolved_access, access_explicit, public_reason = _resolve_access(access)
     options = Options(
         status,
-        resolved_access,
-        atomic,
+        resolved_access if access_explicit else UNSET,
+        UNSET if atomic is None else atomic,
         pagination,
         parsers,
         renderers,
@@ -302,7 +407,7 @@ def get(
         rate_limit,
         middleware,
         cors,
-        include_in_schema,
+        UNSET if include_in_schema is None else include_in_schema,
         tags,
         deprecated,
         operation_id,
@@ -318,7 +423,7 @@ def post(
     *,
     status: int = 200,
     access: Access | Public | Unset | None = UNSET,
-    atomic: bool = False,
+    atomic: bool | None = None,
     pagination: Pagination | None = None,
     parsers: Sequence[Parser] | None = None,
     renderers: Sequence[Renderer] | None = None,
@@ -326,8 +431,8 @@ def post(
     validate_response: bool = True,
     rate_limit: RateLimitPolicy | None = None,
     middleware: Sequence[Middleware] = (),
-    cors: Cors | None = None,
-    include_in_schema: bool = True,
+    cors: Cors | Unset | None = UNSET,
+    include_in_schema: bool | None = None,
     tags: Sequence[str] = (),
     deprecated: bool | date = False,
     operation_id: str | None = None,
@@ -338,8 +443,8 @@ def post(
     resolved_access, access_explicit, public_reason = _resolve_access(access)
     options = Options(
         status,
-        resolved_access,
-        atomic,
+        resolved_access if access_explicit else UNSET,
+        UNSET if atomic is None else atomic,
         pagination,
         parsers,
         renderers,
@@ -348,7 +453,7 @@ def post(
         rate_limit,
         middleware,
         cors,
-        include_in_schema,
+        UNSET if include_in_schema is None else include_in_schema,
         tags,
         deprecated,
         operation_id,
@@ -363,7 +468,7 @@ def put(
     *,
     status: int = 200,
     access: Access | Public | Unset | None = UNSET,
-    atomic: bool = False,
+    atomic: bool | None = None,
     pagination: Pagination | None = None,
     parsers: Sequence[Parser] | None = None,
     renderers: Sequence[Renderer] | None = None,
@@ -371,8 +476,8 @@ def put(
     validate_response: bool = True,
     rate_limit: RateLimitPolicy | None = None,
     middleware: Sequence[Middleware] = (),
-    cors: Cors | None = None,
-    include_in_schema: bool = True,
+    cors: Cors | Unset | None = UNSET,
+    include_in_schema: bool | None = None,
     tags: Sequence[str] = (),
     deprecated: bool | date = False,
     operation_id: str | None = None,
@@ -383,8 +488,8 @@ def put(
     resolved_access, access_explicit, public_reason = _resolve_access(access)
     options = Options(
         status,
-        resolved_access,
-        atomic,
+        resolved_access if access_explicit else UNSET,
+        UNSET if atomic is None else atomic,
         pagination,
         parsers,
         renderers,
@@ -393,7 +498,7 @@ def put(
         rate_limit,
         middleware,
         cors,
-        include_in_schema,
+        UNSET if include_in_schema is None else include_in_schema,
         tags,
         deprecated,
         operation_id,
@@ -408,7 +513,7 @@ def patch(
     *,
     status: int = 200,
     access: Access | Public | Unset | None = UNSET,
-    atomic: bool = False,
+    atomic: bool | None = None,
     pagination: Pagination | None = None,
     parsers: Sequence[Parser] | None = None,
     renderers: Sequence[Renderer] | None = None,
@@ -416,8 +521,8 @@ def patch(
     validate_response: bool = True,
     rate_limit: RateLimitPolicy | None = None,
     middleware: Sequence[Middleware] = (),
-    cors: Cors | None = None,
-    include_in_schema: bool = True,
+    cors: Cors | Unset | None = UNSET,
+    include_in_schema: bool | None = None,
     tags: Sequence[str] = (),
     deprecated: bool | date = False,
     operation_id: str | None = None,
@@ -428,8 +533,8 @@ def patch(
     resolved_access, access_explicit, public_reason = _resolve_access(access)
     options = Options(
         status,
-        resolved_access,
-        atomic,
+        resolved_access if access_explicit else UNSET,
+        UNSET if atomic is None else atomic,
         pagination,
         parsers,
         renderers,
@@ -438,7 +543,7 @@ def patch(
         rate_limit,
         middleware,
         cors,
-        include_in_schema,
+        UNSET if include_in_schema is None else include_in_schema,
         tags,
         deprecated,
         operation_id,
@@ -453,7 +558,7 @@ def delete(
     *,
     status: int = 200,
     access: Access | Public | Unset | None = UNSET,
-    atomic: bool = False,
+    atomic: bool | None = None,
     pagination: Pagination | None = None,
     parsers: Sequence[Parser] | None = None,
     renderers: Sequence[Renderer] | None = None,
@@ -461,8 +566,8 @@ def delete(
     validate_response: bool = True,
     rate_limit: RateLimitPolicy | None = None,
     middleware: Sequence[Middleware] = (),
-    cors: Cors | None = None,
-    include_in_schema: bool = True,
+    cors: Cors | Unset | None = UNSET,
+    include_in_schema: bool | None = None,
     tags: Sequence[str] = (),
     deprecated: bool | date = False,
     operation_id: str | None = None,
@@ -473,8 +578,8 @@ def delete(
     resolved_access, access_explicit, public_reason = _resolve_access(access)
     options = Options(
         status,
-        resolved_access,
-        atomic,
+        resolved_access if access_explicit else UNSET,
+        UNSET if atomic is None else atomic,
         pagination,
         parsers,
         renderers,
@@ -483,7 +588,7 @@ def delete(
         rate_limit,
         middleware,
         cors,
-        include_in_schema,
+        UNSET if include_in_schema is None else include_in_schema,
         tags,
         deprecated,
         operation_id,
@@ -498,7 +603,7 @@ def query(
     *,
     status: int = 200,
     access: Access | Public | Unset | None = UNSET,
-    atomic: bool = False,
+    atomic: bool | None = None,
     pagination: Pagination | None = None,
     parsers: Sequence[Parser] | None = None,
     renderers: Sequence[Renderer] | None = None,
@@ -506,8 +611,8 @@ def query(
     validate_response: bool = True,
     rate_limit: RateLimitPolicy | None = None,
     middleware: Sequence[Middleware] = (),
-    cors: Cors | None = None,
-    include_in_schema: bool = True,
+    cors: Cors | Unset | None = UNSET,
+    include_in_schema: bool | None = None,
     tags: Sequence[str] = (),
     deprecated: bool | date = False,
     operation_id: str | None = None,
@@ -521,8 +626,8 @@ def query(
     resolved_access, access_explicit, public_reason = _resolve_access(access)
     options = Options(
         status,
-        resolved_access,
-        atomic,
+        resolved_access if access_explicit else UNSET,
+        UNSET if atomic is None else atomic,
         pagination,
         parsers,
         renderers,
@@ -531,7 +636,7 @@ def query(
         rate_limit,
         middleware,
         cors,
-        include_in_schema,
+        UNSET if include_in_schema is None else include_in_schema,
         tags,
         deprecated,
         operation_id,
@@ -626,18 +731,22 @@ class RouteGroup:
     ) -> None:
         if prefix and (not prefix.startswith("/") or prefix.endswith("/")):
             raise ValueError("a prefix starts with '/' and does not end with one")
-        if isinstance(access, Public):
-            raise RegistrationError(
-                f"RouteGroup({prefix or '/'!r}): Public(...) is only for actions, "
-                "not RouteGroup"
-            )
         self.prefix = prefix
+        self.defaults = ActionDefaults().updated(
+            f"RouteGroup({prefix or '/'!r})",
+            access=access,
+            atomic=atomic,
+            errors=errors,
+            tags=tags,
+            cors=cors,
+            include_in_schema=include_in_schema,
+        )
         self.access = access
         self.atomic = atomic
-        self.errors = tuple(errors)
+        self.errors = self.defaults.errors
         self.cors = check_cors(cors)
-        self.include_in_schema = check_flag("include_in_schema", include_in_schema)
-        self.tags = check_tags(tags)
+        self.include_in_schema = include_in_schema
+        self.tags = self.defaults.tags
         self._handlers: list[Callable[..., object]] = []
         self._websockets: list[Callable[..., Any]] = []
         self._included = False
@@ -672,27 +781,21 @@ class RouteGroup:
         full = (self.prefix or "/") if path == "/" else self.prefix + path
         access = options.pop("access", UNSET)
         atomic = options.pop("atomic", None)
-        cors = options.pop("cors", UNSET)
-        own_errors = tuple(options.pop("errors", ()))
         resolved, _, public_reason = _resolve_access(access)
         chosen = Options(
             status=options.pop("status", 200),
-            access=self.access if isinstance(access, Unset) else resolved,
-            atomic=(
-                atomic
-                if atomic is not None
-                else self.atomic and method in WRITE_METHODS
-            ),
+            access=UNSET if isinstance(access, Unset) else resolved,
+            atomic=UNSET if atomic is None else atomic,
             pagination=options.pop("pagination", None),
             parsers=options.pop("parsers", None),
             renderers=options.pop("renderers", None),
-            errors=(*self.errors, *own_errors),
+            errors=tuple(options.pop("errors", ())),
             validate_response=options.pop("validate_response", True),
             rate_limit=options.pop("rate_limit", None),
             middleware=options.pop("middleware", ()),
-            cors=self.cors if isinstance(cors, Unset) else cors,
-            include_in_schema=options.pop("include_in_schema", self.include_in_schema),
-            tags=(*self.tags, *options.pop("tags", ())),
+            cors=options.pop("cors", UNSET),
+            include_in_schema=options.pop("include_in_schema", UNSET),
+            tags=tuple(options.pop("tags", ())),
             deprecated=options.pop("deprecated", False),
             operation_id=options.pop("operation_id", None),
             access_explicit=not isinstance(access, Unset),
@@ -701,7 +804,7 @@ class RouteGroup:
         )
         if options:
             raise TypeError(f"unknown action options {sorted(options)}")
-        return RouteDeclaration(method, full, chosen)
+        return RouteDeclaration(method, full, chosen, self.defaults)
 
     def get(
         self, path: str, **options: Unpack[GroupActionOptions]

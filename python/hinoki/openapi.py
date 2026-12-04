@@ -412,9 +412,14 @@ class OpenAPIBuilder:
     def operation_id(self, binding: Binding) -> str:
         if binding.route.operation_id:
             return binding.route.operation_id
-        base = re.sub(r"\W+", "_", binding.route.name.replace("<locals>.", "")).strip(
-            "_"
-        )
+        route = binding.route
+        name = route.name
+        if route.owner is not None:
+            # an action inherited by two classes is named for each class
+            attr = name.rpartition(".")[2]
+            if any(f"{k.__qualname__}.{attr}" == name for k in route.owner.__mro__[1:]):
+                name = f"{route.owner.__qualname__}.{attr}"
+        base = re.sub(r"\W+", "_", name.replace("<locals>.", "")).strip("_")
         candidate, number = base, 2
         while candidate in self.operation_ids:
             candidate, number = f"{base}_{number}", number + 1
