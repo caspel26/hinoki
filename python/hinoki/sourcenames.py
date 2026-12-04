@@ -125,6 +125,12 @@ def _escape(char: str) -> str:
     return f"\\u{code:04x}" if code < _BMP else f"\\U{code:08x}"
 
 
+def visible(text: str) -> str:
+    """``text`` with every unprintable character (a terminal escape, a line
+    break) written as a backslash escape, for a message about a database name."""
+    return "".join(char if char.isprintable() else _escape(char) for char in text)
+
+
 def literal(value: str | int | float | bool | None) -> str:
     """Source for a plain scalar. A string is written character by character as
     a double-quoted literal: ``json.dumps`` would write a non-BMP character as

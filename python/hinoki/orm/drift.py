@@ -13,6 +13,8 @@ from typing import Any
 
 from hinoki.orm.introspect import Live
 from hinoki.orm.migrations import State, family, state_of
+from hinoki.orm.model import field_name_problem
+from hinoki.sourcenames import visible
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -68,8 +70,8 @@ def table_differences(
                 if sql_type is None
                 else (
                     name,
-                    f"exists with database type {sql_type}, which check --live "
-                    f"cannot compare (models say {column['type']})",
+                    f"exists with database type {visible(sql_type)}, which "
+                    f"check --live cannot compare (models say {column['type']})",
                 )
             )
             continue
@@ -119,20 +121,23 @@ def unused_columns(models: list[Any], live: Live) -> list[str]:
         present = live.state["tables"].get(table)
         if present is not None:
             extras.extend(
-                f"{table}.{name}"
+                visible(f"{table}.{name}")
                 for name in present["columns"]
-                if name not in wanted[table]["columns"]
-                and name not in live.names.get(table, {})
+                if name not in wanted[table]["columns"] and not field_name_problem(name)
             )
     return sorted(extras)
 
 
 def unusable_columns(models: list[Any], live: Live) -> list[str]:
     """``table.column cannot be a model field (why)`` for each live column whose
-    name no model can declare, sorted. They are left to the database, never a
-    violation."""
-    return sorted(
-        f"{table}.{name} cannot be a model field ({why})"
-        for table in {model.__table__ for model in models}
-        for name, why in live.names.get(table, {}).items()
-    )
+    name no model can declare (the model rule, not the stricter source rule),
+    sorted. They are left to the database, never a violation."""
+    wanted: State = state_of(models)["tables"]
+    notes: list[str] = []
+    for table in {model.__table__ for model in models}:
+        declared = wanted[table]["columns"]
+        for name in live.names.get(table, {}):
+            why = field_name_problem(name)
+            if why and name not in declared:
+                notes.append(visible(f"{table}.{name} cannot be a model field ({why})"))
+    return sorted(notes)

@@ -116,11 +116,25 @@ def _render_table(
         kept += 1
         default = live.defaults.get(table, {}).get(name)
         body.append(line + (f"  # db default: {comment(default)}" if default else ""))
+        body.extend(_dangling(table, column, live))
     if not kept:
         body.append("    pass")
     cls = names[table]
     text = "\n".join([*decorators, f"class {cls}(Model):", *body])
     return text, used
+
+
+def _dangling(table: str, column: dict[str, Any], live: Live) -> list[str]:
+    """A TODO when the foreign key targets a column that is omitted."""
+    ref = column["references"]
+    if ref is None or ref["table"] == table:
+        return []
+    if ref["column"] not in live.names.get(ref["table"], {}):
+        return []
+    return [
+        f"    # TODO: {comment(ref['table'])}.{comment(ref['column'])} cannot be a "
+        "field, so this class cannot be imported until that is fixed"
+    ]
 
 
 def _groups(
@@ -156,6 +170,8 @@ def _omitted(
             f"    # TODO: {comment(column)} ({comment(', '.join(why))}) "
             "cannot be a field; omitted"
         )
+        if columns.get(column, {}).get("primary_key"):
+            line += "; the class cannot be imported until a primary key is added"
         ref = columns.get(column, {}).get("references")
         if ref is not None:
             line += f" (so is its foreign key to {comment(ref['table'])})"

@@ -60,9 +60,9 @@ def source_name_problem(name: str) -> str | None:
     only carries plain ASCII names that are not Python keywords.
     """
     if not usable_identifier(name):
-        return (
-            "a Python keyword" if keyword.iskeyword(name) else "not a plain ASCII name"
-        )
+        if keyword.iskeyword(name):
+            return "a Python keyword"
+        return "not a plain identifier" if name.isascii() else "not a plain ASCII name"
     return field_name_problem(name)
 
 

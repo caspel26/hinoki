@@ -931,7 +931,6 @@ def _refuse_internal_overrides(cls: type[Model]) -> None:
         )
 
 
-@dataclass_transform(kw_only_default=True, field_specifiers=(field, pk, foreign_key))
 def field_name_problem(name: str) -> str | None:
     """Why ``name`` cannot be a column of a model, or ``None`` when it can.
 
@@ -949,6 +948,7 @@ def field_name_problem(name: str) -> str | None:
     return None
 
 
+@dataclass_transform(kw_only_default=True, field_specifiers=(field, pk, foreign_key))
 class Model:
     _all_query_cache: ClassVar[
         tuple[tuple[str, ...], str | None, QuerySet[Any]] | None
