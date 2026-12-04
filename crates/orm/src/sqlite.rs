@@ -1,11 +1,15 @@
 //! SQLite connection pool, value codec and statement execution.
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
-use std::time::Duration;
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread::{self, Thread};
+use std::time::{Duration, Instant};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_rusqlite::rusqlite::types::{Value as SqliteValue, ValueRef};
@@ -33,8 +37,19 @@ struct Inner {
     available: Mutex<Vec<Connection>>,
     permits: Arc<Semaphore>,
     closed: AtomicBool,
+    /// Outcome of the drain: serialises concurrent `close` calls and records
+    /// whether the pool has been released completely.
+    drain: Mutex<Drain>,
     max_size: usize,
     wait: Duration,
+}
+
+#[derive(Default)]
+struct Drain {
+    done: bool,
+    /// An idle connection that failed to close; the connection is gone, so
+    /// every later `close` reports it again.
+    failure: Option<String>,
 }
 
 #[derive(Clone)]
@@ -86,6 +101,7 @@ impl SqlitePool {
             available: Mutex::new(connections),
             permits: Arc::new(Semaphore::new(max_size)),
             closed: AtomicBool::new(false),
+            drain: Mutex::new(Drain::default()),
             max_size,
             wait,
         })))
@@ -151,12 +167,61 @@ impl SqlitePool {
         Ok((primary, leases.collect()))
     }
 
-    pub(crate) fn close(&self) {
-        self.0.closed.store(true, Ordering::Release);
-        if let Ok(mut available) = self.0.available.lock() {
-            available.clear();
+    /// Closes every connection this pool opened and returns after SQLite has
+    /// released their files (WAL checkpoint, `-wal` and `-shm` removal).
+    ///
+    /// Idle connections are closed here. A connection that is checked out
+    /// closes when its lease drops; this waits for those leases, and for the
+    /// connection workers to answer, for at most the pool `wait` in total and
+    /// reports a timeout instead of hanging. A concurrent call waits for the
+    /// running one and repeats the drain if it failed; a call after a
+    /// successful close is a no-op. The call blocks the calling thread: on an
+    /// event loop thread it stalls the loop for as long as it waits, so a
+    /// coroutine of that loop that still holds a lease keeps it from being
+    /// returned and `close` only ends by timing out.
+    pub(crate) fn close(&self) -> Result<(), DbError> {
+        let mut drain = self
+            .0
+            .drain
+            .lock()
+            .map_err(|_| DbError::new(ErrorKind::Other, "database pool is unavailable"))?;
+        if drain.done {
+            return Ok(());
         }
+        self.0.closed.store(true, Ordering::Release);
+        let deadline = Instant::now() + self.0.wait;
+        let idle = self
+            .0
+            .available
+            .lock()
+            .map(|mut available| std::mem::take(&mut *available))
+            .unwrap_or_default();
+        for connection in idle {
+            if let Err(error) = close_connection(connection, deadline) {
+                drain.failure.get_or_insert(error.to_string());
+            }
+        }
+        let returned = self.wait_for_leases(deadline);
         self.0.permits.close();
+        if let Some(message) = &drain.failure {
+            return Err(DbError::new(ErrorKind::Other, message.clone()));
+        }
+        returned?;
+        drain.done = true;
+        Ok(())
+    }
+
+    fn wait_for_leases(&self, deadline: Instant) -> Result<(), DbError> {
+        while self.0.permits.available_permits() < self.0.max_size {
+            if Instant::now() >= deadline {
+                return Err(DbError::new(
+                    ErrorKind::Pool,
+                    "timed out waiting for checked-out database connections to be returned",
+                ));
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        Ok(())
     }
 
     pub(crate) fn status(&self) -> (usize, usize) {
@@ -165,6 +230,47 @@ impl SqlitePool {
             self.0.permits.available_permits().min(self.0.max_size),
         )
     }
+}
+
+struct ThreadWaker(Thread);
+
+impl Wake for ThreadWaker {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+/// Drives `future` to completion on the calling thread, giving up at
+/// `deadline`. The close future only waits for a worker thread's reply, so no
+/// runtime is needed. It is polled outside tokio's cooperative budget: the
+/// reply is a tokio oneshot, which would otherwise report `Pending` forever
+/// when the caller is a task that has used up its budget.
+fn block_on<F: Future>(future: F, deadline: Instant) -> Option<F::Output> {
+    let waker = Waker::from(Arc::new(ThreadWaker(thread::current())));
+    let mut context = Context::from_waker(&waker);
+    let mut future = pin!(tokio::task::coop::unconstrained(future));
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
+            return Some(output);
+        }
+        let left = deadline.checked_duration_since(Instant::now())?;
+        thread::park_timeout(left);
+    }
+}
+
+fn close_connection(connection: Connection, deadline: Instant) -> Result<(), DbError> {
+    let closed = block_on(connection.close(), deadline).ok_or_else(|| {
+        DbError::new(
+            ErrorKind::Pool,
+            "timed out waiting for a SQLite connection to close",
+        )
+    })?;
+    closed.map_err(|error| {
+        DbError::new(
+            ErrorKind::Other,
+            format!("could not close a SQLite connection: {error}"),
+        )
+    })
 }
 
 fn sqlite_busy_timeout(wait: Duration) -> Duration {
@@ -297,8 +403,12 @@ impl SqliteLease {
         Ok(())
     }
 
+    /// Closes the connection, waiting at most the pool `wait` for its worker,
+    /// so the files are released before the permit is.
     pub(crate) fn discard(&mut self) {
-        self.connection.take();
+        if let Some(connection) = self.connection.take() {
+            let _ = close_connection(connection, Instant::now() + self.inner.wait);
+        }
     }
 }
 
@@ -318,13 +428,22 @@ impl Drop for SqliteLease {
         let Some(connection) = self.connection.take() else {
             return;
         };
-        if !self.in_transaction
-            && !self.foreign_keys_disabled
-            && !self.inner.closed.load(Ordering::Acquire)
-        {
+        let mut discard = Some(connection);
+        if !self.in_transaction && !self.foreign_keys_disabled {
             if let Ok(mut available) = self.inner.available.lock() {
-                available.push(connection);
+                // Read under the lock: `close` sets the flag before it drains
+                // the idle list, so a connection pushed here is drained.
+                if !self.inner.closed.load(Ordering::Acquire) {
+                    available.extend(discard.take());
+                }
             }
+        }
+        // A discarded connection is closed before the permit is released, so
+        // `SqlitePool::close` can wait for the files to be released. The wait
+        // is bounded: a worker still running an abandoned statement answers
+        // only when that statement ends.
+        if let Some(connection) = discard {
+            let _ = close_connection(connection, Instant::now() + self.inner.wait);
         }
     }
 }
