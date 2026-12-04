@@ -62,6 +62,14 @@ introspect` lists the database default as a comment (`# db default: now()`)
 instead of rendering it, so add the factory where you want the application to
 supply the value ([adopt an existing database](https://hinoki.caspel.dev/dev/migrations.md#adopt-an-existing-database)).
 
+Every column is written on every insert: Hinoki never omits a column to let the
+database fill it in, so a database default is never used and a column the
+database generates (`GENERATED ALWAYS AS IDENTITY`, `GENERATED ALWAYS AS (...)
+STORED`) refuses the value. A model field with no default over a column that has
+one makes every create pass the value. Opt in to
+[`HNK-DB-004`](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-live-defaults) to have `hinoki check
+--live` list these columns.
+
 `field()` takes `unique`, `index`, `max_length`, `default`, `default_factory`,
 `constraints` and `validators`. The annotation gives the type and nullability.
 
