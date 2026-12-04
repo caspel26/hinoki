@@ -213,7 +213,9 @@ class Invoices(
     @http.get("/{item_id}")  # billing_staff, not atomic (GET)
     async def detail(self, item_id: int) -> InvoiceOut: ...
 
-    @http.post("/{item_id}/pay", errors=(AlreadyPaid,))  # atomic, NotFound + AlreadyPaid
+    @http.post(
+        "/{item_id}/pay", errors=(AlreadyPaid,)
+    )  # atomic, NotFound + AlreadyPaid
     async def pay(self, item_id: int) -> InvoiceOut: ...
 
     @http.post("/{item_id}/preview", atomic=False)  # opts out of the default
@@ -233,12 +235,15 @@ class Invoices(
 
 Rules:
 
-- **Nothing set, nothing changed.** A class that passes none of these keywords mounts its routes exactly as written. The defaults are resolved when the class's routes are built, so `Invoices.routes()`, `app.routes`, OpenAPI, the MCP, the rules and `hinoki routes` all see the effective values. `Invoices.defaults` shows what the class states.
-- **Inheritance.** A subclass inherits the defaults of its base, and a keyword it passes replaces that one default (`errors=` and `tags=` replace the base's list; write `errors=(*Base.defaults.errors, Extra)` to extend it). A base without `path=` shares defaults between classes. Inherited actions take the defaults of the class that is mounted, like `path=`; their `operationId` is named for that class too.
+- **Nothing set, nothing changed.** A class that passes none of these keywords mounts its routes exactly as written. The defaults are resolved when the class's routes are built, so `Invoices.routes()`, `app.routes`, OpenAPI, the MCP, the rules and `hinoki routes` all see the effective values. `Invoices.__action_defaults__` shows what the class states; it is a reserved name, so a class attribute called `defaults` of your own is untouched.
+- **Inheritance.** A subclass inherits the defaults of its base, and a keyword it passes replaces that one default (`errors=` and `tags=` replace the base's list; write `errors=(*Base.__action_defaults__.errors, Extra)` to extend it). A base without `path=` shares defaults between classes. Inherited actions take the defaults of the class that is mounted, like `path=`.
+- **Several bases.** With `class Both(Tagged, Secured)` the defaults of every `API` base apply, not only the first in the MRO. If two bases state the same option with different values, creating the class raises `RegistrationError` naming the option. A base reached by two paths counts once.
+- **`operationId`.** A class keyword never changes it. An action mounted by one class keeps the id derived from where its handler is defined (`Base_pay` for an action inherited from `Base`); only when more than one class mounts the same handler, each class gets its own (`One_pay`, `Two_pay`).
+- **`None` means inherit.** On the decorators, `atomic=None` and `include_in_schema=None` are the same as leaving the option out: the class or group default applies. `access=None` and `cors=None` are real values (public, and the application's CORS policy).
 - **No silent public.** `access=Public(...)` on a class raises `RegistrationError`, and so does `access=None` on a subclass whose base states an access default: public is written on each action with `Public("reason")`.
 - **WebSocket actions** take only the `access` default.
 - **`@crud` classes.** The defaults reach handwritten actions only. Generated actions keep what `crud(...)` states (`access=`, `tags=`, `cors=`, `include_in_schema=`), and a class `access=` counts as the explicit access that a handwritten action on a protected `@crud` class needs.
-- **Rules read the effective value.** `HNK-TXN-001` and `HNK-ACC-001` pass an action that inherits `atomic=True` or an access policy, and still report `atomic=False` or `access=None` written on an action (use `Public("reason")` for a public one).
+- **Rules read the effective value.** `HNK-TXN-001` and `HNK-ACC-001` pass an action that inherits `atomic=True` or an access policy, and still report `atomic=False` or `access=None` written on an action (the `HNK-TXN-001` message says `declares atomic=False, overriding its class/group default` when it overrides one) (use `Public("reason")` for a public one).
 - **Not covered:** `operation_id`, `status`, `rate_limit`, `middleware`, `deprecated`, `parsers`, `renderers`, `check_host`, security headers and request ids stay per action.
 
 `hinoki routes --format json` shows `atomic`, `tags` and `inherited` for each route.
