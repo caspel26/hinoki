@@ -24,6 +24,7 @@ from hinoki.ratelimit import MemoryLimits, RateLimit
 from hinoki.runtime import RuntimeConfig
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.settings import AppSettings, SecuritySettings, ServerSettings
+from tests.harness import Client
 from tests.hostexempttest import (
     SERVERS,
     STARTERS,
@@ -173,6 +174,20 @@ def answer_app(**settings: Any) -> Hinoki:
             hold,
         ],
         runtime=RuntimeConfig(sync_workers=1, sync_queue=0),
+    )
+
+
+@http.get("/slow", security_headers=False, request_id=False)
+async def slow() -> dict[str, str]:
+    await asyncio.sleep(5)
+    return {}
+
+
+def limits_app() -> Hinoki:
+    # A short deadline and a small body bound, to reach the 504 and the 413.
+    return Hinoki(
+        include=[slow, health, other, python_lane, ordinary_python],
+        runtime=RuntimeConfig(request_timeout=0.3, max_body_bytes=16),
     )
 
 
@@ -542,3 +557,66 @@ def test_check_says_nothing_without_an_opt_out(
     assert "header_optouts" not in json.loads(capsys.readouterr().out)
     main(["check", app])
     assert "Header opt-outs" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("kind", SERVERS)
+async def test_a_deadline_on_an_opted_out_action_follows_the_opt_out(
+    kind: str,
+) -> None:
+    async with STARTERS[kind](limits_app()) as send:
+        reply = await call(send, "/slow")
+        assert (reply.status, reply.error) == (504, "timeout")
+        assert has_none(reply, FRAME, REFERRER, ID)
+        assert reply.headers[NOSNIFF] == "nosniff"
+
+
+async def test_kiso_answers_a_head_on_the_python_lane_by_the_opt_out() -> None:
+    async with kiso_server(answer_app()) as send:
+        head = await call(send, "/python", "HEAD")
+        assert (head.status, head.body) == (200, b"")
+        assert has_none(head, FRAME, REFERRER, ID)
+        assert head.headers[NOSNIFF] == "nosniff"
+        ordinary = await call(send, "/ordinary", "HEAD")
+        assert has_all(ordinary, FRAME, REFERRER, NOSNIFF, ID)
+
+
+async def test_a_get_with_an_oversized_body_is_answered_by_the_opt_out() -> None:
+    # No GET handler reads the body, so no 413 is raised for it: the opted-out
+    # action answers 200 without the headers it dropped.
+    body = "x" * 64
+    request = f"GET /health HTTP/1.1\r\nhost: t\r\ncontent-length: 64\r\n\r\n{body}"
+    worker = KisoWorker(limits_app(), "127.0.0.1", 0)
+    port = await worker.start()
+    try:
+        reply = await exchange(port, request)
+    finally:
+        await worker.stop()
+    assert reply.status == 200
+    assert has_none(reply, FRAME, REFERRER, ID)
+    client = Client(limits_app().asgi())
+    assert await client.lifespan_event("startup") == "lifespan.startup.complete"
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.request", "body": body.encode(), "more_body": False}
+
+    sent: list[dict[str, Any]] = []
+
+    async def collect(message: Any) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": "/health",
+        "raw_path": b"/health",
+        "query_string": b"",
+        "headers": [(b"host", b"t"), (b"content-length", b"64")],
+        "client": ("127.0.0.1", 5000),
+    }
+    await client.adapter(scope, receive, collect)
+    names = {k.decode() for k, _ in sent[0]["headers"]}
+    assert sent[0]["status"] == 200
+    assert not names & {FRAME, REFERRER, ID}
+    await client.lifespan_event("shutdown")
