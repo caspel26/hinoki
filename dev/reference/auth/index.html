@@ -297,7 +297,7 @@
           <h1 id="auth-and-crypto">Auth and crypto<a class="headerlink" href="#auth-and-crypto" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 20:47:40 UTC">December 3, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:03:31 UTC">December 4, 2026</span></span>
             <span>11 min read</span>
           </p>
           
@@ -336,6 +336,71 @@
 service account) and <code>permissions</code> is what the caller may do::</p>
 <div class="language-text highlight"><pre><span></span><code>Caller(id="u1", user=user, permissions=frozenset({"posts:write"}))
 </code></pre></div>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.auth.Access" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.auth.Access</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.auth.Access" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">Access</span><span class="p">(</span>
+    <span class="n">auth</span><span class="p">:</span> <span class="n">BaseAuth</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span>
+    <span class="n">permissions</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">user</span><span class="p">:</span> <span class="n">UserResolver</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Which provider authenticates an action and which permissions it requires.</p>
+<p><code>Access(auth=tokens, permissions=["posts:write"])</code>.</p>
+<p><code>user=</code> names a resolver, called once per request with the verified
+<code>Caller</code> after the permission check. It returns the application's user
+object (or <code>None</code> when there is none: the request is refused with
+<code>403 unknown_user</code>), and the <code>Caller</code> every consumer receives carries it
+as <code>Caller.user</code>. The resolver may be <code>async def</code>, a plain <code>def</code> or a
+hashable callable object such as <code>lookup_user(Account, "subject")</code>.</p>
+<p>Declaring an <code>Access</code> does not protect anything by itself: only actions
+that name it are protected. Enforcement belongs to the request pipeline.</p>
 
 
 
@@ -1884,7 +1949,7 @@ closed stops its pool when it is garbage-collected.</p>
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#hinoki.auth.Caller">Caller</a></li><li><a href="#hinoki.auth.Permission">Permission</a></li><li><a href="#hinoki.auth.Credentials">Credentials</a>
+            <ul><li><a href="#hinoki.auth.Caller">Caller</a></li><li><a href="#hinoki.auth.Access">Access</a></li><li><a href="#hinoki.auth.Permission">Permission</a></li><li><a href="#hinoki.auth.Credentials">Credentials</a>
             <ul><li><a href="#hinoki.auth.Credentials.cookies">cookies</a></li></ul>
           </li><li><a href="#hinoki.auth.BaseAuth">BaseAuth</a>
             <ul><li><a href="#hinoki.auth.BaseAuth.uses_session">uses_session</a></li><li><a href="#hinoki.auth.BaseAuth.uses_cookie">uses_cookie</a></li><li><a href="#hinoki.auth.BaseAuth.openapi_scheme">openapi_scheme</a></li><li><a href="#hinoki.auth.BaseAuth.openapi_schemes">openapi_schemes</a></li><li><a href="#hinoki.auth.BaseAuth.authenticate">authenticate</a></li></ul>
@@ -1912,7 +1977,7 @@ closed stops its pool when it is garbage-collected.</p>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 20:47:40 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:03:31 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/auth.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

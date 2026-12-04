@@ -297,7 +297,7 @@
           <h1 id="generated-crud-api">Generated CRUD API<a class="headerlink" href="#generated-crud-api" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 16:28:45 UTC">November 26, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:03:31 UTC">December 4, 2026</span></span>
             <span>10 min read</span>
           </p>
           
@@ -2036,6 +2036,84 @@ lane.</p>
     </div>
 
 </div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="hinoki.resources.lookup_user" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.resources.lookup_user</span>
+
+
+<a href="#hinoki.resources.lookup_user" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">lookup_user</span><span class="p">(</span>
+    <span class="n">model</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">M</span><span class="p">],</span> <span class="n">column</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">claim</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">UserLookup</span><span class="p">[</span><span class="n">M</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>A resolver for <code>Access(user=...)</code>: the row of <code>model</code> whose unique
+<code>column</code> equals <code>Caller.id</code>, or the verified claim <code>claim</code>. A caller
+with no such row has no user (<code>403 unknown_user</code>).</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.resources.UserLookup" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.resources.UserLookup</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.resources.UserLookup" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">UserLookup</span><span class="p">(</span>
+    <span class="n">model</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">M</span><span class="p">],</span> <span class="n">column</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">claim</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>The resolver <code>lookup_user(...)</code> returns: the row of <code>model</code> whose
+unique <code>column</code> equals <code>Caller.id</code> (or the verified claim <code>claim</code>).</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
         
       </article>
 
@@ -2065,13 +2143,13 @@ lane.</p>
             <ul><li><a href="#hinoki.filters.Bounds.from_">from_</a></li><li><a href="#hinoki.filters.Bounds.to">to</a></li></ul>
           </li><li><a href="#row-scoping">Row scoping</a></li><li><a href="#hinoki.resources.RowScope">RowScope</a>
             <ul><li><a href="#hinoki.resources.RowScope.model">model</a></li><li><a href="#hinoki.resources.RowScope.column">column</a></li><li><a href="#hinoki.resources.RowScope.by">by</a></li><li><a href="#hinoki.resources.RowScope.by_claim">by_claim</a></li><li><a href="#hinoki.resources.RowScope.by_caller">by_caller</a></li><li><a href="#hinoki.resources.RowScope.value_for">value_for</a></li><li><a href="#hinoki.resources.RowScope.apply">apply</a></li><li><a href="#hinoki.resources.RowScope.for_caller">for_caller</a></li></ul>
-          </li><li><a href="#hinoki.resources.all_rows">all_rows</a></li><li><a href="#hinoki.resources.own_rows">own_rows</a></li><li><a href="#hinoki.resources.from_user">from_user</a></li></ul>
+          </li><li><a href="#hinoki.resources.all_rows">all_rows</a></li><li><a href="#hinoki.resources.own_rows">own_rows</a></li><li><a href="#hinoki.resources.from_user">from_user</a></li><li><a href="#hinoki.resources.lookup_user">lookup_user</a></li><li><a href="#hinoki.resources.UserLookup">UserLookup</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 16:28:45 UTC">November 26, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:03:31 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/crud.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

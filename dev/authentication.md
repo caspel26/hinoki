@@ -100,6 +100,13 @@ To protect a whole group, set the policy once on a `RouteGroup`
 (`RouteGroup("/invoices", access=billing_staff)`); an action may override it, and
 `access=None` makes one action public on purpose.
 
+### Load your own user for a verified caller
+
+When the credential carries only a subject, `Access(user=lookup_user(Account,
+"subject"))` (or a function) loads the application's user once per request and
+sets `Caller.user` to it, without replacing the provider. See [Load your
+application's user](https://hinoki.caspel.dev/dev/user-resolution.md).
+
 ### Declare a public action with a reason
 
 `access=Public("reason")` does the same and records why, so the decision is
@@ -132,6 +139,7 @@ the application MCP endpoint refuse it with `RegistrationError`.
 | No credential | `401` with a `WWW-Authenticate` challenge |
 | A credential the hook rejects (returns `None`), or a value that is not `Bearer <token>` | `401` with the challenge |
 | A valid caller without a required permission | `403` |
+| A valid caller with no application user (`Access(user=...)`) | `403` with code `unknown_user` |
 | A policy without permissions (`reader` above) | any authenticated caller passes |
 
 A policy without permissions is legitimate ("any signed-in user"), and it is easy
@@ -466,7 +474,10 @@ async def test_a_token_of_the_identity_provider(
 non-empty string) becomes `Caller.id`, the claim named by `scope_claim` (default
 `scopes`, a list of strings) becomes the permissions, and `Caller.user` is `None`.
 No database lookup happens, so a token cannot be revoked before it expires: keep
-lifetimes short.
+lifetimes short. To get your own user object, add `user=lookup_user(...)` to the
+`Access`: Rust still verifies the token and answers `401` and `403`, and Python then
+loads the user and answers `403 unknown_user` for a subject without one (see
+[Load your application's user](https://hinoki.caspel.dev/dev/user-resolution.md)).
 
 ```python
 # notes/tokens.py
@@ -589,8 +600,9 @@ user_access = Access(auth=[HeaderToken(), AccessToken(), CookieSession()])
 - `JWTAuth` leeway must be 0–120 seconds; another value fails when the provider is built.
 - A provider whose JWKS cannot be read and has no usable keys answers `503` `auth_unavailable`; see [keys from a JWKS endpoint](https://hinoki.caspel.dev/dev/authentication.md#keys-from-a-jwks-endpoint).
 - Providers hold no per-request state: one instance serves every request and worker thread.
+- A resolver in `Access(user=...)` runs after the permission check and returns the user object (never a `Caller`); `None` answers `403 unknown_user`, and an exception is a server error.
 - Hinoki does not create users, sessions or permission rules: those remain your application's data and policy.
-- A refusal by an access policy emits an `AuthRejected` [event](https://hinoki.caspel.dev/dev/events.md#authentication-and-rate-limit-events) (`missing`, `invalid` or `forbidden`, the route template and the method; never credentials or the requested path) when the application has a handler for it. The handler cannot change the answer. On Kiso, a route that Rust would authenticate is authenticated by Python while such a handler is registered, so the event can fire.
+- A refusal by an access policy emits an `AuthRejected` [event](https://hinoki.caspel.dev/dev/events.md#authentication-and-rate-limit-events) (`missing`, `invalid`, `forbidden` or `unknown_user`, the route template and the method; never credentials or the requested path) when the application has a handler for it. The handler cannot change the answer. On Kiso, a route that Rust would authenticate is authenticated by Python while such a handler is registered, so the event can fire.
 
 ## See also
 

@@ -298,7 +298,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:52:48 UTC">November 28, 2026</span></span>
-            <span>37 min read</span>
+            <span>38 min read</span>
           </p>
           
         </header>
@@ -4236,6 +4236,8 @@ from the name unless given. The whole file is sent with its size as
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">Access</span><span class="p">(</span>
     <span class="n">auth</span><span class="p">:</span> <span class="n">BaseAuth</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span>
     <span class="n">permissions</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">user</span><span class="p">:</span> <span class="n">UserResolver</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -4245,6 +4247,12 @@ from the name unless given. The whole file is sent with its size as
 
         <p>Which provider authenticates an action and which permissions it requires.</p>
 <p><code>Access(auth=tokens, permissions=["posts:write"])</code>.</p>
+<p><code>user=</code> names a resolver, called once per request with the verified
+<code>Caller</code> after the permission check. It returns the application's user
+object (or <code>None</code> when there is none: the request is refused with
+<code>403 unknown_user</code>), and the <code>Caller</code> every consumer receives carries it
+as <code>Caller.user</code>. The resolver may be <code>async def</code>, a plain <code>def</code> or a
+hashable callable object such as <code>lookup_user(Account, "subject")</code>.</p>
 <p>Declaring an <code>Access</code> does not protect anything by itself: only actions
 that name it are protected. Enforcement belongs to the request pipeline.</p>
 
@@ -4305,6 +4313,29 @@ that name it are protected. Enforcement belongs to the request pipeline.</p>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">permissions</span><span class="p">:</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span>
     <span class="n">default_factory</span><span class="o">=</span><span class="nb">frozenset</span>
 <span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.access.Access.user" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">user</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.access.Access.user" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">user</span><span class="p">:</span> <span class="n">UserResolver</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -6648,7 +6679,7 @@ first request, so routes given the same instance and the same <code>scope</code>
           </li><li><a href="#hinoki.http.File">File</a>
             <ul><li><a href="#hinoki.http.File.path">path</a></li><li><a href="#hinoki.http.File.root">root</a></li><li><a href="#hinoki.http.File.same_body">same_body</a></li></ul>
           </li><li><a href="#hinoki.access.Access">Access</a>
-            <ul><li><a href="#hinoki.access.Access.auth">auth</a></li><li><a href="#hinoki.access.Access.permissions">permissions</a></li></ul>
+            <ul><li><a href="#hinoki.access.Access.auth">auth</a></li><li><a href="#hinoki.access.Access.permissions">permissions</a></li><li><a href="#hinoki.access.Access.user">user</a></li></ul>
           </li><li><a href="#hinoki.errors.APIError">APIError</a></li><li><a href="#hinoki.errors.BadRequest">BadRequest</a></li><li><a href="#hinoki.errors.Unauthorized">Unauthorized</a></li><li><a href="#hinoki.errors.Forbidden">Forbidden</a></li><li><a href="#hinoki.errors.NotFound">NotFound</a></li><li><a href="#hinoki.errors.Conflict">Conflict</a></li><li><a href="#hinoki.errors.TooManyRequests">TooManyRequests</a></li><li><a href="#hinoki.errors.UniqueConflict">UniqueConflict</a></li><li><a href="#hinoki.errors.ObjectNotFound">ObjectNotFound</a></li><li><a href="#hinoki.errors.ErrorRegistry">ErrorRegistry</a>
             <ul><li><a href="#hinoki.errors.ErrorRegistry.formatter">formatter</a></li><li><a href="#hinoki.errors.ErrorRegistry.set_wire">set_wire</a></li><li><a href="#hinoki.errors.ErrorRegistry.is_builtin">is_builtin</a></li><li><a href="#hinoki.errors.ErrorRegistry.translate_builtin">translate_builtin</a></li><li><a href="#hinoki.errors.ErrorRegistry.translate">translate</a></li></ul>
           </li><li><a href="#middleware">Middleware</a></li><li><a href="#hinoki.http.Middleware">Middleware</a></li><li><a href="#hinoki.http.MiddlewareRequest">MiddlewareRequest</a>

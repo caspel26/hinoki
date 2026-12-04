@@ -369,6 +369,10 @@
               
             
               
+                <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../sessions/"><span>Application sessions</span></a></li>
               
             
@@ -517,7 +521,7 @@
           <h1 id="errors">Errors<a class="headerlink" href="#errors" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:16 UTC">December 3, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:03:31 UTC">December 4, 2026</span></span>
             <span>13 min read</span>
           </p>
           
@@ -573,6 +577,11 @@
 <td><code>errors.Forbidden</code></td>
 <td>403</td>
 <td>the caller may not do this</td>
+</tr>
+<tr>
+<td><code>errors.UnknownUser</code></td>
+<td>403</td>
+<td>a verified credential whose caller has no user in the application (<code>Access(user=...)</code>); code <code>unknown_user</code>, a <code>Forbidden</code> subclass</td>
 </tr>
 <tr>
 <td><code>errors.NotFound</code></td>
@@ -830,7 +839,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:16 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:03:31 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/errors.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

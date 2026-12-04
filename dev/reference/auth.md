@@ -4,6 +4,8 @@
 
 - `hinoki.auth.Caller(id: 'str', user: 'T', permissions: 'Iterable[str]' = (), claims: 'Mapping[str, Any]' = mappingproxy({})) -> 'None'`: Who is making the request, as decided by authentication. [reference](https://hinoki.caspel.dev/dev/reference/auth/#hinoki.auth.Caller)
 
+- `hinoki.auth.Access(auth: 'BaseAuth[Any] | list[Any] | tuple[Any, ...]', permissions: 'Iterable[str]' = (), *, user: 'UserResolver | None' = None) -> 'None'`: Which provider authenticates an action and which permissions it requires. [reference](https://hinoki.caspel.dev/dev/reference/auth/#hinoki.auth.Access)
+
 - `hinoki.auth.Permission(new_class_name, /, names, *, module=None, qualname=None, type=None, start=1, boundary=None)`: Base for an application's typed permission names. [reference](https://hinoki.caspel.dev/dev/reference/auth/#hinoki.auth.Permission)
 
 - `hinoki.auth.Credentials(headers: 'Mapping[str, str]', query: 'dict[str, list[str]]', session: 'object | None' = None) -> None`: The parts of a request a provider may inspect. [reference](https://hinoki.caspel.dev/dev/reference/auth/#hinoki.auth.Credentials)

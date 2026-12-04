@@ -369,6 +369,10 @@
               
             
               
+                <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../sessions/"><span>Application sessions</span></a></li>
               
             
@@ -517,7 +521,7 @@
           <h1 id="events">Events<a class="headerlink" href="#events" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 00:06:16 UTC">December 3, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:18:12 UTC">December 4, 2026</span></span>
             <span>13 min read</span>
           </p>
           
@@ -681,7 +685,7 @@ declared in hinoki.toml: activity -&gt; tracker.apps.activity.events:handlers
 <tr>
 <td><code>AuthRejected</code></td>
 <td><code>reason</code>, <code>route</code>, <code>method</code></td>
-<td>A route's <code>Access</code> policy refused the request: <code>reason</code> is <code>"missing"</code> (no credentials, <code>401</code>), <code>"invalid"</code> (credentials the provider rejected, <code>401</code>) or <code>"forbidden"</code> (a caller without a required permission, <code>403</code>). Also for a WebSocket handshake (<code>method</code> is <code>WEBSOCKET</code>).</td>
+<td>A route's <code>Access</code> policy refused the request: <code>reason</code> is <code>"missing"</code> (no credentials, <code>401</code>), <code>"invalid"</code> (credentials the provider rejected, <code>401</code>), <code>"forbidden"</code> (a caller without a required permission, <code>403</code>) or <code>"unknown_user"</code> (a verified caller for whom the policy's <code>user=</code> <a href="../user-resolution/">resolver</a> found no user, <code>403</code>). Also for a WebSocket handshake (<code>method</code> is <code>WEBSOCKET</code>).</td>
 </tr>
 <tr>
 <td><code>RateLimited</code></td>
@@ -831,7 +835,7 @@ hinoki_event_handler_duration_seconds_count{event="NoteSaved",phase="after_commi
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 00:06:16 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:18:12 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/events.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

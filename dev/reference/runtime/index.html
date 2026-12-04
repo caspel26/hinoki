@@ -1586,11 +1586,13 @@ when something was removed; needs <code>after_commit</code> handlers.</p>
 
         <p>A route's access policy refused a request (HTTP 401 or 403).</p>
 <p><code>reason</code> is <code>"missing"</code> (no credentials), <code>"invalid"</code> (credentials the
-provider rejected) or <code>"forbidden"</code> (a caller without a required
-permission). <code>route</code> is the path template (<code>/notes/{note_id}</code>), never the
-requested path; <code>method</code> is the HTTP method, or <code>WEBSOCKET</code>. The payload
-holds no credential, caller, address or query string. Delivered through
-<code>EventBus.notify</code>, so it needs <code>after_commit</code> handlers.</p>
+provider rejected), <code>"forbidden"</code> (a caller without a required
+permission) or <code>"unknown_user"</code> (a verified caller for whom the policy's
+<code>user=</code> resolver found no user, HTTP 403). <code>route</code> is the path template
+(<code>/notes/{note_id}</code>), never the requested path; <code>method</code> is the HTTP
+method, or <code>WEBSOCKET</code>. The payload holds no credential, caller, address
+or query string. Delivered through <code>EventBus.notify</code>, so it needs
+<code>after_commit</code> handlers.</p>
 
 
 

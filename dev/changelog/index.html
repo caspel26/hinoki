@@ -369,6 +369,10 @@
               
             
               
+                <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../sessions/"><span>Application sessions</span></a></li>
               
             
@@ -758,9 +762,9 @@
 <h4>🔐 Authentication and security</h4>
 <ul>
 <li>
-<p><strong>Providers and <code>Access</code> policies</strong>: providers (<code>HeaderAuth</code>, <code>APIKeyAuth</code>, <code>BearerAuth</code>, <code>JWTAuth</code>, <code>ClaimsJWTAuth</code>, <code>SessionAuth</code> or your own <code>BaseAuth</code>) resolve a <code>Caller</code>, and reusable <code>Access</code> policies check permissions. <code>AnyOf(...)</code>, or a list in <code>Access(auth=[...])</code>, tries 1 to 8 providers in order with one <code>401</code> challenge. <code>Public("reason")</code> makes an action public on purpose, and <code>hinoki check</code> lists every public action with its reason.</p>
+<p><strong>Providers and <code>Access</code> policies</strong>: providers (<code>HeaderAuth</code>, <code>APIKeyAuth</code>, <code>BearerAuth</code>, <code>JWTAuth</code>, <code>ClaimsJWTAuth</code>, <code>SessionAuth</code> or your own <code>BaseAuth</code>) resolve a <code>Caller</code>, and reusable <code>Access</code> policies check permissions. <code>AnyOf(...)</code>, or a list in <code>Access(auth=[...])</code>, tries 1 to 8 providers in order with one <code>401</code> challenge. <code>Public("reason")</code> makes an action public on purpose, and <code>hinoki check</code> lists every public action with its reason. <code>Access(user=...)</code> and <code>lookup_user(...)</code> load the application's user once per request for a verified caller, on both lanes, and answer <code>403</code> with <code>unknown_user</code> when there is none.</p>
 <blockquote>
-<p><code>python/hinoki/auth.py</code>, <code>docs/authentication.md</code></p>
+<p><code>python/hinoki/auth.py</code>, <code>python/hinoki/resources.py</code>, <code>docs/authentication.md</code>, <code>docs/user-resolution.md</code></p>
 </blockquote>
 </li>
 <li>

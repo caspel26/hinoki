@@ -41,6 +41,7 @@ Every `APIError` subclass answers by itself with its `status`, `code` and `messa
 | `errors.BadRequest` | 400 | a malformed or refused request |
 | `errors.Unauthorized` | 401 | the caller is not authenticated |
 | `errors.Forbidden` | 403 | the caller may not do this |
+| `errors.UnknownUser` | 403 | a verified credential whose caller has no user in the application (`Access(user=...)`); code `unknown_user`, a `Forbidden` subclass |
 | `errors.NotFound` | 404 | the resource does not exist |
 | `errors.Conflict` | 409 | the request contradicts the current state (a duplicate, already done) |
 | `errors.TooManyRequests` | 429 | a route's [rate limit policy](https://hinoki.caspel.dev/dev/endpoints.md#rate-limit-an-action) refused the request; `retry_after` seconds are sent as `Retry-After` |

@@ -369,6 +369,10 @@
               
             
               
+                <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../sessions/"><span>Application sessions</span></a></li>
               
             
@@ -517,8 +521,8 @@
           <h1 id="protect-endpoints-with-authentication-and-access">Protect endpoints with authentication and access<a class="headerlink" href="#protect-endpoints-with-authentication-and-access" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 23:22:42 UTC">December 3, 2026</span></span>
-            <span>21 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:03:31 UTC">December 4, 2026</span></span>
+            <span>22 min read</span>
           </p>
           
         </header>
@@ -628,6 +632,11 @@ shows one way).</p>
 <p>To protect a whole group, set the policy once on a <code>RouteGroup</code>
 (<code>RouteGroup("/invoices", access=billing_staff)</code>); an action may override it, and
 <code>access=None</code> makes one action public on purpose.</p>
+<h3 id="load-your-own-user-for-a-verified-caller">Load your own user for a verified caller<a class="headerlink" href="#load-your-own-user-for-a-verified-caller" title="Permanent link">&para;</a></h3>
+<p>When the credential carries only a subject, <code>Access(user=lookup_user(Account,
+"subject"))</code> (or a function) loads the application's user once per request and
+sets <code>Caller.user</code> to it, without replacing the provider. See <a href="../user-resolution/">Load your
+application's user</a>.</p>
 <h3 id="declare-a-public-action-with-a-reason">Declare a public action with a reason<a class="headerlink" href="#declare-a-public-action-with-a-reason" title="Permanent link">&para;</a></h3>
 <p><code>access=Public("reason")</code> does the same and records why, so the decision is
 visible in review and in <code>hinoki check</code> instead of in a central <code>except_</code> list:</p>
@@ -668,6 +677,10 @@ the application MCP endpoint refuse it with <code>RegistrationError</code>.</p>
 <tr>
 <td>A valid caller without a required permission</td>
 <td><code>403</code></td>
+</tr>
+<tr>
+<td>A valid caller with no application user (<code>Access(user=...)</code>)</td>
+<td><code>403</code> with code <code>unknown_user</code></td>
 </tr>
 <tr>
 <td>A policy without permissions (<code>reader</code> above)</td>
@@ -1028,7 +1041,10 @@ with an <code>EdDSA</code> key whose public JWK the fake publishes. Replacing th
 non-empty string) becomes <code>Caller.id</code>, the claim named by <code>scope_claim</code> (default
 <code>scopes</code>, a list of strings) becomes the permissions, and <code>Caller.user</code> is <code>None</code>.
 No database lookup happens, so a token cannot be revoked before it expires: keep
-lifetimes short.</p>
+lifetimes short. To get your own user object, add <code>user=lookup_user(...)</code> to the
+<code>Access</code>: Rust still verifies the token and answers <code>401</code> and <code>403</code>, and Python then
+loads the user and answers <code>403 unknown_user</code> for a subject without one (see
+<a href="../user-resolution/">Load your application's user</a>).</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/tokens.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClassVar</span>
@@ -1133,8 +1149,9 @@ that lacks the permission it is <code>403</code>.</p>
 <li><code>JWTAuth</code> leeway must be 0–120 seconds; another value fails when the provider is built.</li>
 <li>A provider whose JWKS cannot be read and has no usable keys answers <code>503</code> <code>auth_unavailable</code>; see <a href="#keys-from-a-jwks-endpoint">keys from a JWKS endpoint</a>.</li>
 <li>Providers hold no per-request state: one instance serves every request and worker thread.</li>
+<li>A resolver in <code>Access(user=...)</code> runs after the permission check and returns the user object (never a <code>Caller</code>); <code>None</code> answers <code>403 unknown_user</code>, and an exception is a server error.</li>
 <li>Hinoki does not create users, sessions or permission rules: those remain your application's data and policy.</li>
-<li>A refusal by an access policy emits an <code>AuthRejected</code> <a href="../events/#authentication-and-rate-limit-events">event</a> (<code>missing</code>, <code>invalid</code> or <code>forbidden</code>, the route template and the method; never credentials or the requested path) when the application has a handler for it. The handler cannot change the answer. On Kiso, a route that Rust would authenticate is authenticated by Python while such a handler is registered, so the event can fire.</li>
+<li>A refusal by an access policy emits an <code>AuthRejected</code> <a href="../events/#authentication-and-rate-limit-events">event</a> (<code>missing</code>, <code>invalid</code>, <code>forbidden</code> or <code>unknown_user</code>, the route template and the method; never credentials or the requested path) when the application has a handler for it. The handler cannot change the answer. On Kiso, a route that Rust would authenticate is authenticated by Python while such a handler is registered, so the event can fire.</li>
 </ul>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
@@ -1145,14 +1162,14 @@ that lacks the permission it is <code>403</code>.</p>
         
         <aside class="related" aria-label="Related pages">
           <p class="related__label">Related</p>
-          <ul><li><a href="../rules/">Rules</a></li><li><a href="../web-security/">Hosts, CORS and HTTPS</a></li><li><a href="../reference/auth/">Auth and crypto</a></li></ul>
+          <ul><li><a href="../user-resolution/">Load your application's user</a></li><li><a href="../rules/">Rules</a></li><li><a href="../web-security/">Hosts, CORS and HTTPS</a></li><li><a href="../reference/auth/">Auth and crypto</a></li></ul>
         </aside>
         
       </article>
 
       <nav class="pager" aria-label="Previous and next page">
         <a class="pager__link pager__link--prev" href="../parity/"><small>Previous</small><span>Compare two servers</span></a>
-        <a class="pager__link pager__link--next" href="../sessions/"><small>Next</small><span>Application sessions</span></a>
+        <a class="pager__link pager__link--next" href="../user-resolution/"><small>Next</small><span>Load your application's user</span></a>
       </nav>
     </main>
 
@@ -1165,7 +1182,7 @@ that lacks the permission it is <code>403</code>.</p>
           
           
             <ul><li><a href="#name-your-permissions">Name your permissions</a></li><li><a href="#define-a-provider">Define a provider</a></li><li><a href="#attach-a-policy">Attach a policy</a>
-            <ul><li><a href="#declare-a-public-action-with-a-reason">Declare a public action with a reason</a></li></ul>
+            <ul><li><a href="#load-your-own-user-for-a-verified-caller">Load your own user for a verified caller</a></li><li><a href="#declare-a-public-action-with-a-reason">Declare a public action with a reason</a></li></ul>
           </li><li><a href="#what-clients-receive">What clients receive</a></li><li><a href="#hash-passwords">Hash passwords</a></li><li><a href="#verify-json-web-tokens">Verify JSON Web Tokens</a>
             <ul><li><a href="#asymmetric-keys-rs256-and-es256">Asymmetric keys: RS256 and ES256</a></li><li><a href="#keys-from-a-jwks-endpoint">Keys from a JWKS endpoint</a></li><li><a href="#choose-keys-for-each-token">Choose keys for each token</a></li><li><a href="#test-a-provider-that-fetches-keys">Test a provider that fetches keys</a></li></ul>
           </li><li><a href="#claims-only-tokens-on-the-native-lane">Claims-only tokens on the native lane</a>
@@ -1178,7 +1195,7 @@ that lacks the permission it is <code>403</code>.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 23:22:42 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:03:31 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/authentication.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

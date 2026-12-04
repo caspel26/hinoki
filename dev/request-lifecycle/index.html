@@ -249,7 +249,7 @@
           <h1 id="request-lifecycle">Request lifecycle<a class="headerlink" href="#request-lifecycle" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 21, 2026 20:05:56 UTC">November 21, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:03:31 UTC">December 4, 2026</span></span>
             <span>3 min read</span>
           </p>
           
@@ -259,7 +259,7 @@
 <ol>
 <li><strong>Accept.</strong> Kiso accepts the connection, answers what needs no application code and hands the rest to the request pipeline (<a href="../kiso/">Kiso</a>). With <code>--server granian</code>, Granian calls the ASGI application, which reaches the same pipeline.</li>
 <li><strong>Route.</strong> Hinoki matches the method and path.</li>
-<li><strong>Authenticate and authorize.</strong> For an action with an access policy, the provider resolves a <code>Caller</code> and the policy checks permissions. A <code>rate_limit=</code> policy runs next. The body has not been read yet, so an unauthenticated or rate-limited client cannot make the server buffer it.</li>
+<li><strong>Authenticate and authorize.</strong> For an action with an access policy, the provider resolves a <code>Caller</code> and the policy checks permissions, then its <code>user=</code> resolver, if any, loads the application user (<a href="../user-resolution/">details</a>). A <code>rate_limit=</code> policy runs next. The body has not been read yet, so an unauthenticated or rate-limited client cannot make the server buffer it.</li>
 <li><strong>Bind.</strong> Hinoki negotiates the response type from <code>Accept</code> (<code>406</code> when nothing fits), reads the body of <code>POST</code>, <code>PUT</code>, <code>PATCH</code> and <code>QUERY</code> requests, then binds and validates path, query, header and body values.</li>
 <li><strong>Open the transaction</strong> for an <code>atomic=True</code> action.</li>
 <li><strong>Run the handler</strong>, then check its value against the return annotation (a mismatch is <code>500 internal_error</code>, inside the transaction, unless the action sets <code>validate_response=False</code>) and render it. A returned <code>Response</code> is neither checked nor rendered.</li>
@@ -346,7 +346,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 21, 2026 20:05:56 UTC">November 21, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:03:31 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/request-lifecycle.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
