@@ -8,7 +8,7 @@ related:
 
 # Class-based APIs
 
-A class-based API is a subclass of `API` whose methods carry the same `@http.*` decorators as functions. A class adds a path prefix, inheritance and, with `@crud(...)`, generated routes with hooks. For ordinary endpoints prefer [functions and a `RouteGroup`](function-endpoints.md), which also states access, transactions and errors once.
+A class-based API is a subclass of `API` whose methods carry the same `@http.*` decorators as functions. A class adds a path prefix, inheritance and, with `@crud(...)`, generated routes with hooks. Like a `RouteGroup`, it can state access, transactions, errors, tags and CORS once for its actions ([class defaults](#class-defaults-and-overrides)). For ordinary endpoints prefer [functions and a `RouteGroup`](function-endpoints.md).
 
 ## When to use it
 
@@ -18,7 +18,7 @@ A class-based API is a subclass of `API` whose methods carry the same `@http.*` 
 | Actions that several resources inherit or override | A base `API` with a `counts` action, reused under two prefixes |
 | A resource you ship for other projects to include | The admin |
 
-A class that only puts three functions under a prefix gains nothing over a `RouteGroup`, and each of its actions must repeat `access=`, `atomic=` and `errors=`.
+A class that only puts three functions under a prefix gains nothing over a `RouteGroup`.
 
 ## A plain class
 
@@ -178,11 +178,81 @@ Hinoki creates the class with no arguments for every request and calls the metho
 
 A class that keeps the stock constructor and sets no `response_headers` is eligible for the [native handler lane](kiso.md#the-native-handler-lane) like a function. `hinoki routes --lanes` shows the choice per route.
 
+## Class defaults and overrides {#class-defaults-and-overrides}
+
+A class takes the same defaults as a [`RouteGroup`](function-endpoints.md#group-defaults-and-overrides), as keywords next to `path=`:
+
+```python
+# notes/apps/billing/invoices.py
+from hinoki import API, Public, Schema, errors, http
+
+from notes.security import billing_staff
+
+
+class InvoiceOut(Schema):
+    id: int
+
+
+class Rates(Schema):
+    usd: float
+
+
+class AlreadyPaid(errors.Conflict):
+    code = "invoice_already_paid"
+    message = "The invoice is already paid."
+
+
+class Invoices(
+    API,
+    path="/invoices",
+    access=billing_staff,
+    atomic=True,
+    errors=(errors.NotFound,),
+    tags=("invoices",),
+):
+    @http.get("/{item_id}")  # billing_staff, not atomic (GET)
+    async def detail(self, item_id: int) -> InvoiceOut: ...
+
+    @http.post(
+        "/{item_id}/pay", errors=(AlreadyPaid,)
+    )  # atomic, NotFound + AlreadyPaid
+    async def pay(self, item_id: int) -> InvoiceOut: ...
+
+    @http.post("/{item_id}/preview", atomic=False)  # opts out of the default
+    async def preview(self, item_id: int) -> InvoiceOut: ...
+
+    @http.get("/rates", access=Public("exchange rates are public data"))
+    async def rates(self) -> Rates: ...
+```
+
+| Keyword | Meaning on the class | On the action |
+| --- | --- | --- |
+| `access=` | Policy for every action that states none | `access=other` replaces it; `Public("reason")` or `access=None` makes the action public |
+| `atomic=True` | `POST`, `PUT`, `PATCH` and `DELETE` run in a transaction | `atomic=False` opts out; `atomic=True` works on any method |
+| `errors=`, `tags=` | Placed before the action's own, without repeats | Added to; there is no removal |
+| `cors=` | Default `http.Cors` | `cors=None` keeps the application's policy |
+| `include_in_schema=False` | Leaves every action out of the OpenAPI document | `include_in_schema=True` puts one back |
+
+Rules:
+
+- **Nothing set, nothing changed.** A class that passes none of these keywords mounts its routes exactly as written. The defaults are resolved when the class's routes are built, so `Invoices.routes()`, `app.routes`, OpenAPI, the MCP, the rules and `hinoki routes` all see the effective values. `Invoices.__action_defaults__` shows what the class states; it is a reserved name, so a class attribute called `defaults` of your own is untouched.
+- **Inheritance.** A subclass inherits the defaults of its base, and a keyword it passes replaces that one default (`errors=` and `tags=` replace the base's list; write `errors=(*Base.__action_defaults__.errors, Extra)` to extend it). A base without `path=` shares defaults between classes. Inherited actions take the defaults of the class that is mounted, like `path=`.
+- **Several bases.** With `class Both(Tagged, Secured)` the defaults of every `API` base apply, not only the first in the MRO. If two bases state the same option with different values, creating the class raises `RegistrationError` naming the option. A base reached by two paths counts once.
+- **`operationId`.** A class keyword never changes it. An action mounted by one class keeps the id derived from where its handler is defined (`Base_pay` for an action inherited from `Base`); only when more than one class mounts the same handler, each class gets its own (`One_pay`, `Two_pay`).
+- **`None` means inherit.** On the decorators, `atomic=None` and `include_in_schema=None` are the same as leaving the option out: the class or group default applies. `access=None` and `cors=None` are real values (public, and the application's CORS policy).
+- **No silent public.** `access=Public(...)` on a class raises `RegistrationError`, and so does `access=None` on a subclass whose base states an access default: public is written on each action with `Public("reason")`.
+- **WebSocket actions** take only the `access` default.
+- **`@crud` classes.** The defaults reach handwritten actions only. Generated actions keep what `crud(...)` states (`access=`, `tags=`, `cors=`, `include_in_schema=`), and a class `access=` counts as the explicit access that a handwritten action on a protected `@crud` class needs.
+- **Rules read the effective value.** `HNK-TXN-001` and `HNK-ACC-001` pass an action that inherits `atomic=True` or an access policy, and still report `atomic=False` or `access=None` written on an action (the `HNK-TXN-001` message says `declares atomic=False, overriding its class/group default` when it overrides one) (use `Public("reason")` for a public one).
+- **Not covered:** `operation_id`, `status`, `rate_limit`, `middleware`, `deprecated`, `parsers`, `renderers`, `check_host`, security headers and request ids stay per action.
+
+`hinoki routes --format json` shows `atomic`, `tags` and `inherited` for each route.
+
 ## Best practices
 
 1. **Use a class for `@crud`, inheritance or a shipped resource**, functions otherwise.
 2. **One base, `API`.** A `@crud` class accepts no other base. Share configuration with a value (`staff_crud = functools.partial(crud, access=billing_staff)`) instead of a mixin.
-3. **State `access=`, `atomic=` and `errors=` on every handwritten action.** The class carries a path only; on a protected `@crud` class, omitting `access=` on a handwritten action raises `RegistrationError` (pass `access=None` to make it public on purpose).
+3. **State `access=`, `atomic=` and `errors=` once, on the class.** An action overrides a default only where it differs. On a protected `@crud` class, a handwritten action without its own `access=` raises `RegistrationError` unless the class states `access=` (pass `access=None` on the action to make it public on purpose).
 4. **Scope writes in the statement** (`aupdate_where` with the conditions), not check-then-write.
 5. **Hooks build queries.** `get_queryset` does no I/O; load relations explicitly in `to_schema` or `written_queryset`.
 6. **Let `crud` generate or omit, not compete.** To write any generated action yourself, pass it in `omit=` (for example `omit=("list",)` or `omit=("update",)`), or leave `create=` / `update=` / `delete=True` out.
@@ -212,6 +282,8 @@ def test_invoice_routes() -> None:
 | `RegistrationError` on a `@staticmethod` or `@classmethod` route | Routes are instance methods | Drop the decorator and keep `self` |
 | `RegistrationError: Invoices: a crud(...) class has exactly one base, API` | A mixin or another base | Share a `functools.partial(crud, ...)` or `Access` values |
 | `RegistrationError` naming `create` (or `list`, …) | A method named like an action `crud` generates | Rename it, or stop generating that action (`omit=`, no `create=`) |
+| `RegistrationError: … access=None would make the actions that inherit the default policy public` | A subclass passes `access=None` over a base access default | Put `Public("reason")` on each public action |
+| `RegistrationError: … Public(...) is only for actions` | `access=Public(...)` on a class | Move it to the action |
 | `RegistrationError: … is declared by two classes (/a and /b)` | Two different classes (often two `crud(...)` values for one model in one module) give an action the same qualified name | Rename one class, or pass `crud(..., name="ArchiveCrud")` |
 | `RegistrationError` naming a handwritten action and `access=` | A handwritten action on a protected `@crud` class omitted `access=` | Add `access=...` to its decorator, or `access=None` to make it public on purpose |
 | A route vanished in a subclass | The method was redefined without a decorator | Re-declare it with its decorator |

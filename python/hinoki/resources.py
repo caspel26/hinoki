@@ -58,6 +58,7 @@ from hinoki.pagination import (
     Pagination,
 )
 from hinoki.routing import (
+    ActionDefaults,
     Options,
     Route,
     RouteDeclaration,
@@ -1580,8 +1581,8 @@ def _missing_handwritten_access(
 
 def check_handwritten_access(cls: type[CrudBase], config: _CrudConfig) -> None:
     """Require explicit ``access=`` on handwritten actions of a protected @crud."""
-    if not config.is_protected():
-        return
+    if not config.is_protected() or cls.__action_defaults__.access is not None:
+        return  # a class access=... default covers the handwritten actions
     for name in cls.member_names():
         message = _missing_handwritten_access(
             cls, name, inspect.getattr_static(cls, name)
@@ -1632,6 +1633,14 @@ class CrudBase(API):
             # must not keep them running against the new one.
             setattr(cls, name, generated.get(name))
         check_handwritten_access(cls, config)
+
+    @classmethod
+    def mount(cls, route: Route) -> Route:
+        """Generated actions keep the ``crud(...)`` options; class defaults reach
+        only the handwritten ones."""
+        if getattr(route.handler, GENERATED, False):
+            return cls.place(route)
+        return super().mount(route)
 
     @classmethod
     def routes(cls) -> list[Route]:
@@ -2070,12 +2079,14 @@ class CrudDeclaration:
 
     def build(self, name: str, namespace: dict[str, Any]) -> type[CrudBase]:
         bases = tuple(base for base in self.bases if base is not API)
+        # the rebuilt class states again the defaults the original class stated
+        kept = namespace.pop("__action_defaults__", ActionDefaults()).stated()
         return cast(
             type[CrudBase],
             types.new_class(
                 name,
                 (*bases, CrudBase),
-                {"path": self.path, "resource": self.config},
+                {"path": self.path, "resource": self.config, **kept},
                 lambda body: body.update(namespace),
             ),
         )
