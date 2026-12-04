@@ -249,7 +249,7 @@
           <h1 id="request-lifecycle">Request lifecycle<a class="headerlink" href="#request-lifecycle" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:03:31 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:53:28 UTC">December 4, 2026</span></span>
             <span>3 min read</span>
           </p>
           
@@ -307,7 +307,7 @@
 <h2 id="streamed-responses">Streamed responses<a class="headerlink" href="#streamed-responses" title="Permanent link">&para;</a></h2>
 <p>For an action that returns <code>Stream</code>, <code>EventStream</code> or <code>File</code>, everything up to the moment the handler returns the object (access, rate limit, binding, validation, the handler, middleware and <code>request_timeout</code>) works as for any action, and an error there is the usual JSON answer. Before the handler runs, the worker takes one of its <code>execution.max_streams</code> places, or answers <code>503</code> with <code>Retry-After: 1</code>. The head is then sent, and the body is produced and sent piece by piece: the pieces are not checked against an annotation, a failure can only cut the connection, and the place is given back when the body ends. See <a href="../streaming/">stream a response</a>.</p>
 <h2 id="request-ids">Request IDs<a class="headerlink" href="#request-ids" title="Permanent link">&para;</a></h2>
-<p>Each response carries a request ID in <code>server.request_id_header</code> (<code>x-request-id</code>), and built-in error JSON repeats it as <code>request_id</code>. Hinoki generates it; with <code>server.trust_request_id=True</code> it accepts a validated inbound ID, only from a trusted proxy.</p>
+<p>Each response carries a request ID in <code>server.request_id_header</code> (<code>x-request-id</code>), unless its <code>GET</code> action <a href="../web-security/#route-header-opt-out">opted out</a> of the header (the ID is still logged), and built-in error JSON repeats it as <code>request_id</code>. Hinoki generates it; with <code>server.trust_request_id=True</code> it accepts a validated inbound ID, only from a trusted proxy.</p>
 <h2 id="startup-and-shutdown">Startup and shutdown<a class="headerlink" href="#startup-and-shutdown" title="Permanent link">&para;</a></h2>
 <p><code>lifecycle.startup_timeout</code> (30 s) and <code>lifecycle.shutdown_timeout</code> (10 s) bound the worker lifespan. A startup failure is reported through the ASGI lifespan protocol; shutdown cleans up resources within its deadline. <a href="../modules/#startup-and-shutdown-hooks">Startup and shutdown hooks</a> run inside those limits.</p>
 <h2 id="where-rust-runs">Where Rust runs<a class="headerlink" href="#where-rust-runs" title="Permanent link">&para;</a></h2>
@@ -346,7 +346,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:03:31 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:53:28 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/request-lifecycle.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

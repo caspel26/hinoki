@@ -78,7 +78,9 @@ or `removed` by `Profile.without`) and the value. The JSON report gains a
 output as before.
 
 Actions declared [`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host) are listed after
-the public ones. From the application in that section (here with the module path
+the public ones, and then those declared
+[`security_headers=False` or `request_id=False`](https://hinoki.caspel.dev/dev/web-security.md#route-header-opt-out)
+(the JSON key `header_optouts` appears only when there is one). From the application in that section (here with the module path
 `probes.main:create_app`):
 
 ```text
@@ -90,6 +92,11 @@ Host-exempt actions:
 The JSON report gains `"host_exempt": [{"method", "path", "handler"}]` only when
 there is such an action; an application without one prints the same output as
 before.
+
+An action with the header opt-outs is listed the same way, for example `GET /health
+(probes.main.health): no security headers, no request id`, under `Header opt-outs:`;
+the JSON entries are `{"method", "path", "handler", "security_headers",
+"request_id"}`.
 
 Exit status is `0` when no rule fails, `1` for violations and `2` when the target
 or the checks cannot run. An application with no rules passes with `0 rule(s)` and
@@ -145,13 +152,16 @@ GET     /internal/live  public                   probes.main.live  any host
 GET     /items          public                   probes.main.items
 ```
 
+An action declared `security_headers=False` or `request_id=False` also ends with
+`no security headers` or `no request id`.
+
 `--lanes` adds, per route, whether [Kiso](https://hinoki.caspel.dev/dev/kiso.md#the-native-handler-lane) runs
 the handler natively (`native`) or through the Python pipeline (`python`), with
 the reason. The access log's `lane` field means something narrower: a request
 for a `native` route here still logs `python` unless Rust runs a generated CRUD
 plan for it. JSON always has `method`, `path`, `handler`, `access`,
-`public_reason`, `status`, `atomic`, `tags`, `inherited`, `check_host`, `lane` and
-`lane_reason`. `inherited` lists the options the action took from the default of
+`public_reason`, `status`, `atomic`, `tags`, `inherited`, `check_host`,
+`security_headers`, `request_id`, `lane` and `lane_reason`. `inherited` lists the options the action took from the default of
 its [class](https://hinoki.caspel.dev/dev/class-endpoints.md#class-defaults-and-overrides) or
 [group](https://hinoki.caspel.dev/dev/function-endpoints.md#group-defaults-and-overrides) (for example
 `["access", "atomic", "errors"]`); the text listing is unchanged.

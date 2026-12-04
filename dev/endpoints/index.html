@@ -521,7 +521,7 @@
           <h1 id="requests-and-responses">Requests and responses<a class="headerlink" href="#requests-and-responses" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:52:36 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:53:28 UTC">December 4, 2026</span></span>
             <span>20 min read</span>
           </p>
           
@@ -585,6 +585,10 @@
 <tr>
 <td><code>check_host</code></td>
 <td><code>GET</code> only: <code>False</code> answers a <code>Host</code> outside <code>allowed_hosts</code> on this literal path, for probes (<a href="../web-security/#check_host"><code>check_host=False</code></a>)</td>
+</tr>
+<tr>
+<td><code>security_headers</code>, <code>request_id</code></td>
+<td><code>GET</code> only: <code>False</code> answers without <code>X-Frame-Options</code> and <code>Referrer-Policy</code>, or without the request-id header, for probes (<a href="../web-security/#route-header-opt-out">opt out per route</a>)</td>
 </tr>
 <tr>
 <td><code>include_in_schema</code>, <code>tags</code>, <code>deprecated</code>, <code>operation_id</code></td>
@@ -886,7 +890,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:52:36 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:53:28 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/endpoints.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

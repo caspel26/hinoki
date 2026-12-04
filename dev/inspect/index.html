@@ -521,7 +521,7 @@
           <h1 id="inspect-an-application">Inspect an application<a class="headerlink" href="#inspect-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:34:24 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:53:28 UTC">December 4, 2026</span></span>
             <span>8 min read</span>
           </p>
           
@@ -630,7 +630,9 @@ or <code>removed</code> by <code>Profile.without</code>) and the value. The JSON
 "origin"}]}</code>) only in that case; an application without a profile prints the same
 output as before.</p>
 <p>Actions declared <a href="../web-security/#check_host"><code>check_host=False</code></a> are listed after
-the public ones. From the application in that section (here with the module path
+the public ones, and then those declared
+<a href="../web-security/#route-header-opt-out"><code>security_headers=False</code> or <code>request_id=False</code></a>
+(the JSON key <code>header_optouts</code> appears only when there is one). From the application in that section (here with the module path
 <code>probes.main:create_app</code>):</p>
 <div class="language-text highlight"><pre><span></span><code>Host-exempt actions:
   GET /health (probes.main.health)
@@ -639,6 +641,10 @@ the public ones. From the application in that section (here with the module path
 <p>The JSON report gains <code>"host_exempt": [{"method", "path", "handler"}]</code> only when
 there is such an action; an application without one prints the same output as
 before.</p>
+<p>An action with the header opt-outs is listed the same way, for example <code>GET /health
+(probes.main.health): no security headers, no request id</code>, under <code>Header opt-outs:</code>;
+the JSON entries are <code>{"method", "path", "handler", "security_headers",
+"request_id"}</code>.</p>
 <p>Exit status is <code>0</code> when no rule fails, <code>1</code> for violations and <code>2</code> when the target
 or the checks cannot run. An application with no rules passes with <code>0 rule(s)</code> and
 a warning on standard error, since nothing was checked. What each rule checks, and
@@ -676,13 +682,15 @@ GET     /tasks/{item_id}  MemberTokens[tracker:use] tracker.apps.tasks.api.Tasks
 GET     /internal/live  public                   probes.main.live  any host
 GET     /items          public                   probes.main.items
 </code></pre></div>
+<p>An action declared <code>security_headers=False</code> or <code>request_id=False</code> also ends with
+<code>no security headers</code> or <code>no request id</code>.</p>
 <p><code>--lanes</code> adds, per route, whether <a href="../kiso/#the-native-handler-lane">Kiso</a> runs
 the handler natively (<code>native</code>) or through the Python pipeline (<code>python</code>), with
 the reason. The access log's <code>lane</code> field means something narrower: a request
 for a <code>native</code> route here still logs <code>python</code> unless Rust runs a generated CRUD
 plan for it. JSON always has <code>method</code>, <code>path</code>, <code>handler</code>, <code>access</code>,
-<code>public_reason</code>, <code>status</code>, <code>atomic</code>, <code>tags</code>, <code>inherited</code>, <code>check_host</code>, <code>lane</code> and
-<code>lane_reason</code>. <code>inherited</code> lists the options the action took from the default of
+<code>public_reason</code>, <code>status</code>, <code>atomic</code>, <code>tags</code>, <code>inherited</code>, <code>check_host</code>,
+<code>security_headers</code>, <code>request_id</code>, <code>lane</code> and <code>lane_reason</code>. <code>inherited</code> lists the options the action took from the default of
 its <a href="../class-endpoints/#class-defaults-and-overrides">class</a> or
 <a href="../function-endpoints/#group-defaults-and-overrides">group</a> (for example
 <code>["access", "atomic", "errors"]</code>); the text listing is unchanged.</p>
@@ -775,7 +783,7 @@ values with no printable default (secrets, unset values). See
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:34:24 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:53:28 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/inspect.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -521,8 +521,8 @@
           <h1 id="restrict-hosts-origins-and-https">Restrict hosts, origins and HTTPS<a class="headerlink" href="#restrict-hosts-origins-and-https" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:15 UTC">December 3, 2026</span></span>
-            <span>14 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 03:10:29 UTC">December 4, 2026</span></span>
+            <span>17 min read</span>
           </p>
           
         </header>
@@ -671,7 +671,7 @@ until you set them.</p>
 <li><strong>Everything else applies.</strong> <code>access</code>, rate limits, middleware, CORS and security headers, the request ID and <a href="../errors/#customize-the-error-response-shape"><code>error_formatter</code></a> work as on any action. A trusted <a href="#forwarded-host">forwarded host</a> is judged like <code>Host</code>.</li>
 <li><strong><code>Request.host</code> is unchecked.</strong> On such an action it is whatever the client sent: do not build links, redirects or cache keys from it. Return nothing you would not give to a page that reaches the server through DNS rebinding.</li>
 </ul>
-<p><code>Hinoki.include</code> refuses the option (so <code>hinoki check</code>, <code>hinoki routes</code> and importing the application report it) on a path with a <code>{parameter}</code>, a <code>%</code> or non-ASCII text; on an action that reads the session, through a <code>Session</code> parameter or its <code>access</code>; and on a path that a <a href="../websockets/">WebSocket route</a> also matches, such as <code>/{room}</code> next to <code>/health</code>. Only <code>http.get</code>, <code>RouteGroup.get</code> and <code>@http.get</code> on an <code>API</code> method take it: generated CRUD, the admin, the documentation pages and the <a href="../serving/#optional-startup-probe">startup probe</a> always check the host. <a href="../inspect/#check"><code>hinoki check</code></a> and <a href="../inspect/#routes"><code>hinoki routes</code></a> list the exempt actions.</p>
+<p><code>Hinoki.include</code> refuses the option (so <code>hinoki check</code>, <code>hinoki routes</code> and importing the application report it) on a path with a <code>{parameter}</code>, a <code>%</code> or non-ASCII text; on an action that reads the session, through a <code>Session</code> parameter or its <code>access</code>; and on a path that a <a href="../websockets/">WebSocket route</a> also matches, such as <code>/{room}</code> next to <code>/health</code>. Only <code>http.get</code>, <code>RouteGroup.get</code> and <code>@http.get</code> on an <code>API</code> method take it: generated CRUD, the admin, the documentation pages and the <a href="../serving/#optional-startup-probe">startup probe</a> always check the host. <a href="../inspect/#check"><code>hinoki check</code></a> and <a href="../inspect/#routes"><code>hinoki routes</code></a> list the exempt actions. A probe can also <a href="#route-header-opt-out">leave out some answer headers</a>.</p>
 <h3 id="cors"><code>cors</code><a class="headerlink" href="#cors" title="Permanent link">&para;</a></h3>
 <p>CORS is off while <code>cors.origins</code> is empty: no header is added and <code>OPTIONS</code> requests receive <code>405</code>. With origins configured:</p>
 <ul>
@@ -707,7 +707,7 @@ until you set them.</p>
 </ul>
 <p>Kiso decides these natively; the ASGI and WSGI adapters apply the same rules in Python.</p>
 <h2 id="browser-security-headers-and-https">Security headers and HTTPS<a class="headerlink" href="#browser-security-headers-and-https" title="Permanent link">&para;</a></h2>
-<p>Every HTTP response gets <code>X-Content-Type-Options: nosniff</code>, the configured <code>X-Frame-Options</code> and <code>Referrer-Policy</code>, including errors, OpenAPI/docs and admin responses. Defaults are <code>SAMEORIGIN</code> and <code>same-origin</code>, preserving the admin's existing referrer privacy default. These fields are owned by the app security policy: configured values replace same-named headers returned by a route.</p>
+<p>Every HTTP response gets <code>X-Content-Type-Options: nosniff</code>, the configured <code>X-Frame-Options</code> and <code>Referrer-Policy</code>, including errors, OpenAPI/docs and admin responses. Defaults are <code>SAMEORIGIN</code> and <code>same-origin</code>, preserving the admin's existing referrer privacy default. These fields are owned by the app security policy: configured values replace same-named headers returned by a route. A <code>GET</code> action can <a href="#route-header-opt-out">leave some of them out</a>.</p>
 <p>The choices are enums rather than arbitrary strings, and environment/TOML values must match the listed wire values exactly. <code>FrameOptions</code> provides <code>deny</code> and <code>sameorigin</code>. <code>ReferrerPolicy</code> provides <code>no-referrer</code>, <code>no-referrer-when-downgrade</code>, <code>same-origin</code>, <code>origin</code>, <code>strict-origin</code>, <code>origin-when-cross-origin</code>, <code>strict-origin-when-cross-origin</code> and <code>unsafe-url</code>. <code>unsafe-url</code> can disclose the full referring URL to another origin; use it only when that is intended.</p>
 <div class="language-toml highlight"><pre><span></span><code><span class="c1"># settings.toml</span>
 <span class="k">[security]</span>
@@ -718,6 +718,54 @@ until you set them.</p>
 <span class="n">referrer_policy</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"strict-origin"</span>
 </code></pre></div>
 <p>For configuration loaded from the environment, set <code>NOTES_ALLOWED_HOSTS=api.example.com</code> and <code>NOTES_SECURITY__REDIRECT_HTTPS=true</code>. A wildcard host policy cannot be combined with the redirect: Hinoki requires an explicit host allowlist before constructing an absolute <code>Location</code>, which avoids redirecting an attacker supplied <code>Host</code> value (a <a href="#check_host"><code>check_host=False</code></a> action reached with an unlisted host is not redirected). The redirect is <code>308</code>, preserves the method and raw path/query, and runs before route lookup, authentication and body reading. A configured CORS preflight is answered before redirecting so browser preflight requests remain usable.</p>
+<h4 id="route-header-opt-out">Probes: <code>security_headers=False</code> and <code>request_id=False</code><a class="headerlink" href="#route-header-opt-out" title="Permanent link">&para;</a></h4>
+<p>A probe that a load balancer reads byte for byte, or that must stay as small as possible, can ask a <code>GET</code> action to leave some of these headers out. Both options take <code>True</code> (the default) or <code>False</code>, and go together with <a href="#check_host"><code>check_host=False</code></a> on the same action:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># probes/main.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">Public</span><span class="p">,</span> <span class="n">http</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
+    <span class="s2">"/health"</span><span class="p">,</span>
+    <span class="n">access</span><span class="o">=</span><span class="n">Public</span><span class="p">(</span><span class="s2">"probed by the load balancer"</span><span class="p">),</span>
+    <span class="n">check_host</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">security_headers</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">request_id</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">health</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"status"</span><span class="p">:</span> <span class="s2">"ok"</span><span class="p">}</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">create_app</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Hinoki</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">Hinoki</span><span class="p">(</span><span class="n">include</span><span class="o">=</span><span class="p">[</span><span class="n">health</span><span class="p">])</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th><code>False</code> leaves out of this action's answers</th>
+<th>Stays</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>security_headers</code></td>
+<td><code>X-Frame-Options</code> and <code>Referrer-Policy</code></td>
+<td><code>X-Content-Type-Options: nosniff</code> and, on an HTTPS request when <code>hsts_seconds</code> is set, <code>Strict-Transport-Security</code></td>
+</tr>
+<tr>
+<td><code>request_id</code></td>
+<td>the <code>server.request_id_header</code> header</td>
+<td>the ID itself: it is still generated (or trusted inbound), logged, in <code>ErrorEvent.request_id</code>, the middleware request and the <code>request_id</code> field of the built-in error bodies</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Which answers.</strong> Every answer given once the action is chosen, on Kiso, ASGI and WSGI: the handler's answer (a <code>HEAD</code> borrows the <code>GET</code> action), streams and files (WSGI cannot serve those), and the errors after routing (<code>401</code>, <code>406</code>, <code>422</code>, <code>429</code>, a handler's <code>APIError</code>, <code>500</code>, <code>504</code> for a handler that exceeds <code>request_timeout</code> and, on Kiso, <code>503 overloaded</code>). A <code>GET</code> handler never reads the request body, so a <code>GET</code> that carries a body above <code>max_body_bytes</code> raises no <code>413</code>: it is answered by the action like any other request (checked on Kiso and ASGI; WSGI answered the same in a probe). Answers given before an action is chosen keep the application's headers: an unmatched <code>404</code>, a <code>405</code> for another method on the path, <code>400 disallowed_host</code> and <code>bad_host</code>, a preflight, the HTTPS redirect, <code>414</code>, <code>431</code> and <code>503 not_ready</code>; so do the startup probe, the OpenAPI document and the documentation pages. The error body and <code>Allow</code> of a <code>404</code> or <code>405</code> are the <a href="../errors/#customize-the-error-response-shape">error formatter</a>'s to shape; these options do not reach them.</li>
+<li><strong>GET only.</strong> <code>http.get</code>, <code>RouteGroup.get</code> and <code>@http.get</code> on an <code>API</code> method take them; the other decorators raise <code>TypeError</code> and <code>RouteGroup.post(..., request_id=False)</code> and the like raise <code>ValueError</code>. There is no group or class default, and generated CRUD and the admin never opt out.</li>
+<li><strong>The framework still owns the names.</strong> A handler cannot hand the policy names or the request-id header back: <code>X-Frame-Options</code>, <code>Referrer-Policy</code>, <code>X-Content-Type-Options</code> and <code>Strict-Transport-Security</code> that it sets are dropped, so a route cannot send <code>Strict-Transport-Security: max-age=0</code> and clear a host's pin. The request-id header is never the handler's: a handler that sets <code>x-request-id</code> fails with <code>500</code>, and a custom <code>server.request_id_header</code> name it sets is dropped.</li>
+<li><strong>Security trade-off.</strong> Without <code>X-Frame-Options</code> the answer can be framed, and without <code>Referrer-Policy</code> the browser's default applies to links on it; both matter only for a route that a browser renders. Use the option on machine-read routes, never on one that returns HTML. <code>nosniff</code> and HSTS stay because they protect the host and the content type, not one probe. Without the request-id header a client report cannot be matched to a log line from the answer alone (the log and the error body still carry the ID), and the <a href="../parity/">parity tool</a>'s <code>x-request-id = "present"</code> property fails for such a route. Neither option touches the host check, CORS, access policies, rate limits or the error formatter.</li>
+</ul>
+<p><a href="../inspect/#check"><code>hinoki check</code></a> and <a href="../inspect/#routes"><code>hinoki routes</code></a> list the actions that opt out.</p>
 <p>HSTS defaults off. Hinoki emits it only when the request's effective scheme is HTTPS. Behind TLS termination, configure the exact proxy addresses in <code>server.trusted_proxies</code>; an untrusted <code>X-Forwarded-Proto</code> does not enable HSTS or suppress the redirect. <code>hsts_preload</code> also requires <code>hsts_include_subdomains</code> and a <code>max-age</code> of at least one year. Use HSTS only after confirming that HTTPS is available for every covered host: browsers retain the policy after the response.</p>
 <h2 id="reverse-proxies-and-request-ids">Reverse proxies and request IDs<a class="headerlink" href="#reverse-proxies-and-request-ids" title="Permanent link">&para;</a></h2>
 <p>Forwarded metadata is ignored unless the immediate socket peer matches <code>server.trusted_proxies</code>. Configure only the addresses or CIDRs of proxies that remove client-supplied forwarding headers and write their own values. For example:</p>
@@ -785,7 +833,9 @@ until you set them.</p>
             <ul><li><a href="#debug">debug</a></li><li><a href="#allowed_hosts">allowed_hosts</a>
             <ul><li><a href="#check_host">Probes and health checks: check_host=False</a></li></ul>
           </li><li><a href="#cors">cors</a></li><li><a href="#cors-per-route">Per-route CORS</a></li></ul>
-          </li><li><a href="#browser-security-headers-and-https">Security headers and HTTPS</a></li><li><a href="#reverse-proxies-and-request-ids">Reverse proxies and request IDs</a>
+          </li><li><a href="#browser-security-headers-and-https">Security headers and HTTPS</a>
+            <ul><li><a href="#route-header-opt-out">Probes: security_headers=False and request_id=False</a></li></ul>
+          </li><li><a href="#reverse-proxies-and-request-ids">Reverse proxies and request IDs</a>
             <ul><li><a href="#forwarded-host">Forwarded host</a></li></ul>
           </li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
@@ -793,7 +843,7 @@ until you set them.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:15 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 03:10:29 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/web-security.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

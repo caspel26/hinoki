@@ -522,7 +522,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 01:02:17 UTC">December 3, 2026</span></span>
-            <span>21 min read</span>
+            <span>22 min read</span>
           </p>
           
         </header>
@@ -798,9 +798,9 @@
 </blockquote>
 </li>
 <li>
-<p><strong>Hosts, proxies and HTTPS</strong>: <code>allowed_hosts</code> restricts the answered hosts. With the default <code>*</code>, an application with an admin or a WebSocket route refuses to start unless <code>debug</code> is on, and then answers loopback hosts only. <code>server.trusted_proxies</code> and <code>server.trust_forwarded_host</code> read forwarded headers from trusted peers only, and the <code>security</code> group adds browser headers, HSTS and an opt-in <code>308</code> HTTPS redirect. Paths with a NUL byte or a dot segment and repeated <code>Host</code> headers are refused. A <code>GET</code> action declared <code>check_host=False</code> answers any single <code>Host</code> on its exact literal path (for load-balancer and orchestrator probes), without an HTTPS redirect for a host outside the list, while other methods, CORS preflights and upgrades on that path still answer <code>400</code>; <code>hinoki check</code> and <code>hinoki routes</code> list such actions.</p>
+<p><strong>Hosts, proxies and HTTPS</strong>: <code>allowed_hosts</code> restricts the answered hosts. With the default <code>*</code>, an application with an admin or a WebSocket route refuses to start unless <code>debug</code> is on, and then answers loopback hosts only. <code>server.trusted_proxies</code> and <code>server.trust_forwarded_host</code> read forwarded headers from trusted peers only, and the <code>security</code> group adds browser headers, HSTS and an opt-in <code>308</code> HTTPS redirect. Paths with a NUL byte or a dot segment and repeated <code>Host</code> headers are refused. A <code>GET</code> action declared <code>check_host=False</code> answers any single <code>Host</code> on its exact literal path (for load-balancer and orchestrator probes), without an HTTPS redirect for a host outside the list, while other methods, CORS preflights and upgrades on that path still answer <code>400</code>; <code>hinoki check</code> and <code>hinoki routes</code> list such actions. A <code>GET</code> action declared <code>security_headers=False</code> answers without <code>X-Frame-Options</code> and <code>Referrer-Policy</code> (<code>X-Content-Type-Options</code> and HSTS stay) and one declared <code>request_id=False</code> answers without the request-id header, on Kiso, ASGI and WSGI once the action is chosen; <code>hinoki check</code> and <code>hinoki routes</code> list them.</p>
 <blockquote>
-<p><code>python/hinoki/runtime/proxy.py</code>, <code>python/hinoki/routing.py</code>, <code>python/hinoki/runtime/pipeline.py</code>, <code>crates/bindings/src/server/routes.rs</code>, <code>docs/web-security.md</code></p>
+<p><code>python/hinoki/runtime/proxy.py</code>, <code>python/hinoki/routing.py</code>, <code>python/hinoki/runtime/pipeline.py</code>, <code>crates/bindings/src/server/routes.rs</code>, <code>crates/bindings/src/server/core.rs</code>, <code>crates/kiso/src/headers.rs</code>, <code>docs/web-security.md</code></p>
 </blockquote>
 </li>
 </ul>

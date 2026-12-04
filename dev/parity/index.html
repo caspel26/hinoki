@@ -521,7 +521,7 @@
           <h1 id="compare-two-servers-with-hinoki-parity">Compare two servers with <code>hinoki parity</code><a class="headerlink" href="#compare-two-servers-with-hinoki-parity" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 14:14:30 UTC">December 2, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:53:28 UTC">December 4, 2026</span></span>
             <span>11 min read</span>
           </p>
           
@@ -544,7 +544,7 @@ hinoki<span class="w"> </span>parity<span class="w"> </span>init<span class="w">
 <span class="k">[headers]</span>
 <span class="n">ignore</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"date"</span><span class="p">,</span><span class="w"> </span><span class="s2">"server"</span><span class="p">,</span><span class="w"> </span><span class="s2">"x-request-id"</span><span class="p">,</span><span class="w"> </span><span class="s2">"content-length"</span><span class="p">,</span><span class="w"> </span><span class="s2">"connection"</span><span class="p">,</span><span class="w"> </span><span class="s2">"keep-alive"</span><span class="p">,</span><span class="w"> </span><span class="s2">"transfer-encoding"</span><span class="p">]</span>
 <span class="c1"># compare = ["content-type", "location", "allow"]    # allowlist mode instead of ignore</span>
-<span class="n">properties</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s2">"x-request-id"</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"present"</span><span class="w"> </span><span class="p">}</span><span class="w">          </span><span class="c1"># checked on each side, never compared</span>
+<span class="n">properties</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s2">"x-request-id"</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"present"</span><span class="w"> </span><span class="p">}</span><span class="w">          </span><span class="c1"># checked on each side, never compared; fails on a GET action with request_id=False</span>
 
 <span class="k">[[case]]</span>
 <span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"me-nominal"</span>
@@ -866,7 +866,7 @@ hinoki<span class="w"> </span>parity<span class="w"> </span>init<span class="w">
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 14:14:30 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:53:28 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/parity.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
