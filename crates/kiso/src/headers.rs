@@ -66,18 +66,20 @@ pub fn compile_headers(raw: &[Header]) -> Option<Vec<CompiledHeader>> {
 pub fn final_json_header_map(
     policy: &[CompiledHeader],
     request_id_name: &HeaderName,
-    request_id: &[u8],
+    request_id: Option<&[u8]>,
     status: u16,
     body_len: usize,
 ) -> Option<HeaderMap> {
-    let id_value = HeaderValue::from_bytes(request_id).ok()?;
+    let id_value = request_id.map(HeaderValue::from_bytes).transpose().ok()?;
     let extra = usize::from(!is_bodyless(status));
     let mut map = HeaderMap::with_capacity(policy.len() + 2 + extra);
     map.append(CONTENT_TYPE, APPLICATION_JSON.clone());
     for (name, value) in policy {
         map.append(name.clone(), value.clone());
     }
-    map.append(request_id_name.clone(), id_value);
+    if let Some(id_value) = id_value {
+        map.append(request_id_name.clone(), id_value);
+    }
     if !is_bodyless(status) {
         let mut digits = [0u8; 20];
         let len_value = HeaderValue::from_bytes(format_usize(body_len, &mut digits)).ok()?;
@@ -87,13 +89,13 @@ pub fn final_json_header_map(
 }
 
 /// The answer's own headers without policy headers and the request id, then the
-/// policy headers, the route headers nothing above already set, the request id,
-/// `extra` (CORS), and `content-length` unless the status is bodyless.
+/// policy headers, the route headers nothing above already set, the request id
+/// (left out when it is `None`, for a route that opted out of it), `extra` (CORS), and `content-length` unless the status is bodyless.
 pub fn final_headers(
     own: Vec<Header>,
     policy: &[Header],
     route: &[(String, String)],
-    id: (&[u8], &[u8]),
+    id: (&[u8], Option<&[u8]>),
     extra: &[Header],
     status: u16,
     body_len: usize,
@@ -125,7 +127,7 @@ pub fn head_headers(
     own: Vec<Header>,
     policy: &[Header],
     route: &[(String, String)],
-    (request_id_name, request_id): (&[u8], &[u8]),
+    (request_id_name, request_id): (&[u8], Option<&[u8]>),
     extra: &[Header],
 ) -> Vec<Header> {
     let mut out: Vec<Header> = Vec::with_capacity(own.len() + policy.len() + route.len() + 2);
@@ -153,7 +155,9 @@ pub fn head_headers(
         }
         out.push((name.to_vec(), value.as_bytes().to_vec()));
     }
-    out.push((request_id_name.to_vec(), request_id.to_vec()));
+    if let Some(request_id) = request_id {
+        out.push((request_id_name.to_vec(), request_id.to_vec()));
+    }
     out.extend(extra.iter().cloned());
     out
 }
@@ -178,7 +182,7 @@ mod tests {
                 ("x-route".into(), "1".into()),
                 ("content-type".into(), "x".into()),
             ],
-            (b"x-request-id", b"abc"),
+            (b"x-request-id", Some(b"abc")),
             &[h("vary", "origin")],
             200,
             7,
@@ -202,7 +206,7 @@ mod tests {
             vec![h("X-Request-Id", "old")],
             &[],
             &[],
-            (b"x-request-id", b"new"),
+            (b"x-request-id", Some(b"new")),
             &[],
             204,
             0,
@@ -215,7 +219,7 @@ mod tests {
         own: &[Header],
         policy: &[Header],
         route: &[(String, String)],
-        (request_id_name, request_id): (&[u8], &[u8]),
+        (request_id_name, request_id): (&[u8], Option<&[u8]>),
         extra: &[Header],
     ) -> Vec<Header> {
         let mut present: Vec<Vec<u8>> = Vec::new();
@@ -241,7 +245,9 @@ mod tests {
             }
             out.push((name.as_bytes().to_vec(), value.as_bytes().to_vec()));
         }
-        out.push((request_id_name.to_vec(), request_id.to_vec()));
+        if let Some(request_id) = request_id {
+            out.push((request_id_name.to_vec(), request_id.to_vec()));
+        }
         out.extend(extra.iter().cloned());
         out
     }
@@ -284,7 +290,7 @@ mod tests {
             for own in &own_sets {
                 for policy in &policy_sets {
                     for route in [&routes[..], &[]] {
-                        let id = (rid_name, &b"new"[..]);
+                        let id = (rid_name, Some(&b"new"[..]));
                         let want = reference(own, policy, route, id, &extra);
                         let got = head_headers(own.clone(), policy, route, id, &extra);
                         assert_eq!(got, want, "own={own:?} policy={policy:?} rid={rid_name:?}");
@@ -310,7 +316,7 @@ mod tests {
                 ("x-new", "n"),
                 ("X-New", "m"),
             ]),
-            (b"x-request-id", b"i"),
+            (b"x-request-id", Some(b"i")),
             &[],
         );
         assert_eq!(
@@ -333,14 +339,43 @@ mod tests {
         ])
         .unwrap();
         let id_name = HeaderName::from_static("x-request-id");
-        let map = final_json_header_map(&policy, &id_name, b"req-42", 200, 123).unwrap();
+        let map = final_json_header_map(&policy, &id_name, Some(b"req-42"), 200, 123).unwrap();
         assert_eq!(map.get("content-type").unwrap(), "application/json");
         assert_eq!(map.get("x-frame-options").unwrap(), "DENY");
         assert_eq!(map.get("x-request-id").unwrap(), "req-42");
         assert_eq!(map.get("content-length").unwrap(), "123");
 
-        let no_body = final_json_header_map(&policy, &id_name, b"", 204, 0).unwrap();
+        let no_body = final_json_header_map(&policy, &id_name, Some(b""), 204, 0).unwrap();
         assert!(no_body.get("content-length").is_none());
         assert_eq!(no_body.get("x-request-id").unwrap(), "");
+    }
+
+    #[test]
+    fn no_request_id_strips_the_own_one_and_pushes_none() {
+        let out = head_headers(
+            vec![h("X-Request-Id", "old"), h("x-a", "1")],
+            &[h("x-content-type-options", "nosniff")],
+            &route_of(&[("x-request-id", "r")]),
+            (b"x-request-id", None),
+            &[h("vary", "origin")],
+        );
+        assert_eq!(
+            out,
+            vec![
+                h("x-a", "1"),
+                h("x-content-type-options", "nosniff"),
+                h("vary", "origin"),
+            ]
+        );
+    }
+
+    #[test]
+    fn final_json_header_map_without_a_request_id_has_none() {
+        let policy = compile_headers(&[h("x-content-type-options", "nosniff")]).unwrap();
+        let id_name = HeaderName::from_static("x-request-id");
+        let map = final_json_header_map(&policy, &id_name, None, 200, 3).unwrap();
+        assert!(map.get("x-request-id").is_none());
+        assert_eq!(map.get("x-content-type-options").unwrap(), "nosniff");
+        assert_eq!(map.get("content-length").unwrap(), "3");
     }
 }

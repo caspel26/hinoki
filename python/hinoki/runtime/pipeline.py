@@ -18,7 +18,14 @@ import itertools
 import logging
 import secrets
 from collections import ChainMap
-from collections.abc import Awaitable, Callable, Iterator, Mapping, MutableMapping
+from collections.abc import (
+    Awaitable,
+    Callable,
+    Iterator,
+    Mapping,
+    MutableMapping,
+    Sequence,
+)
 from http import HTTPStatus
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast
@@ -106,7 +113,12 @@ from hinoki.runtime.responses import (
     error_response_now,
     format_http_error,
 )
-from hinoki.runtime.security import headers_for, https_redirect
+from hinoki.runtime.security import (
+    KEPT_POLICY_HEADERS,
+    RouteAnswer,
+    headers_for,
+    https_redirect,
+)
 from hinoki.runtime.streaming import (
     Streams,
     declared_length,
@@ -268,6 +280,28 @@ def native_input_exception(error: NativeInputError) -> Exception:
     return mapped
 
 
+def bare_policy_of(
+    policy: dict[bool, list[tuple[bytes, bytes]]],
+) -> dict[bool, list[tuple[bytes, bytes]]]:
+    """What stays when a route opts out of ``security_headers``: the
+    content-type sniffing guard and HSTS. Only X-Frame-Options and
+    Referrer-Policy go."""
+    return {
+        secure: [h for h in headers if h[0] in KEPT_POLICY_HEADERS]
+        for secure, headers in policy.items()
+    }
+
+
+def route_answers_of(bindings: Sequence[Binding]) -> list[RouteAnswer | None]:
+    """One per action: its header opt-outs, ``None`` when it has none."""
+    return [
+        None
+        if b.route.security_headers and b.route.request_id
+        else RouteAnswer(b.route.security_headers, b.route.request_id)
+        for b in bindings
+    ]
+
+
 class Pipeline:
     """One pipeline per worker process; it owns that worker's runtime state."""
 
@@ -345,6 +379,8 @@ class Pipeline:
             secure: headers_for(self.security, "https" if secure else "")
             for secure in (True, False)
         }
+        self.bare_policy = bare_policy_of(self.policy)
+        self.route_answers = route_answers_of(self.bindings)
         self.executor = SyncExecutor(app.runtime.sync_workers, app.runtime.sync_queue)
         self._base_context: tuple[int, contextvars.Context] | None = None
         self._cached_services: (
@@ -751,6 +787,7 @@ class Pipeline:
         headers_token = context.route_headers.set(())
         rate_token = context.rate_limit_headers.set(())
         cors_token = context.route_cors.set(None)
+        answer_token = context.route_answer.set(None)
         runner_token = context.sync_runner.set(self.executor.run)
         db_token = database_var.set(db)
         events_token = events_var.set(self.events)
@@ -774,6 +811,7 @@ class Pipeline:
             # nested inside another request (such as /mcp sub-dispatch).
             if nested:
                 context.route_cors.reset(cors_token)
+                context.route_answer.reset(answer_token)
                 context.rate_limit_headers.reset(rate_token)
                 context.route_headers.reset(headers_token)
             context.request_meta.reset(meta_token)
@@ -897,6 +935,7 @@ class Pipeline:
         context.route_headers.set(())
         context.rate_limit_headers.set(())
         context.route_cors.set(None)
+        context.route_answer.set(None)
         context.sync_runner.set(self.executor.run)
         database_var.set(db)
         events_var.set(self.events)
@@ -993,22 +1032,24 @@ class Pipeline:
         return f"{self.request_id_prefix}{next(self.request_ids):016x}"
 
     def shaped_headers(
-        self, response: Response, https: bool
+        self, response: Response, https: bool, keeps_policy: bool = True
     ) -> tuple[tuple[tuple[bytes, bytes], ...], bool]:
         """The final headers but the request id, and whether the answer set its
         own ``allow_origin``. Fixed by the answer's own headers, the policy and
         the route's headers, so each distinct shape is computed once; a shape
         beyond the bound (headers that carry per-request values) is not kept."""
         route_headers = context.route_headers.get()
+        # ``keeps_policy`` is part of the key: a shape kept for one route must
+        # not answer a route that opted out of the policy, nor the reverse.
         try:
-            key: object = (https, route_headers, tuple(response.headers))
+            key: object = (https, keeps_policy, route_headers, tuple(response.headers))
             shape = self.header_shapes.get(key)
         except TypeError:  # an unhashable header entry
             key, shape = None, None
         if shape is None:
             headers, has_allow_origin = core.response_headers(
                 response.headers,
-                self.policy[https],
+                self.policy[https] if keeps_policy else self.bare_policy[https],
                 route_headers,
                 self.request_id_name,
                 b"",
@@ -1019,12 +1060,22 @@ class Pipeline:
                 self.header_shapes[key] = shape
         return shape
 
+    def answer_for(self, action: int | None) -> RouteAnswer | None:
+        """The header opt-outs of an action, ``None`` when it has none."""
+        return None if action is None else self.route_answers[action]
+
     def with_headers(self, response: Response, scope: Scope, rid: str) -> Response:
         """Replace the answer's headers with the final ones."""
+        answer = context.route_answer.get()
         shaped, has_allow_origin = self.shaped_headers(
-            response, scope.get("scheme", "") == "https"
+            response,
+            scope.get("scheme", "") == "https",
+            answer is None or answer.security_headers,
         )
-        headers = [*shaped, (self.request_id_name, rid.encode("ascii"))]
+        if answer is None or answer.request_id:
+            headers = [*shaped, (self.request_id_name, rid.encode("ascii"))]
+        else:
+            headers = list(shaped)
         extra = context.rate_limit_headers.get()
         if extra:
             headers.extend((name.encode(), value.encode()) for name, value in extra)
@@ -1302,6 +1353,7 @@ class Pipeline:
         binding = self.bindings[action]
         context.route_headers.set(binding.owner_headers)
         context.route_cors.set(self.route_cors[action])
+        context.route_answer.set(self.route_answers[action])
         self.reminders.called(binding.route)
         return binding, path_params
 
