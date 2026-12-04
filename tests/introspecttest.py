@@ -20,6 +20,7 @@ from hinoki.cli.db import introspect
 from hinoki.db import Database
 from hinoki.errors import MigrationError
 from hinoki.orm import Model
+from hinoki.orm.drift import default_findings, differences, unused_columns
 from hinoki.orm.introspect import (
     SQLITE_NO_XINFO_NOTE,
     RawColumn,
@@ -35,7 +36,7 @@ from hinoki.orm.introspect import (
     read_schema,
 )
 from hinoki.orm.migrations import state_of
-from hinoki.orm.modelsource import render_models
+from hinoki.orm.modelsource import app_default, render_models
 
 SQLITE_DDL = """
 CREATE TABLE orgs (
@@ -577,3 +578,160 @@ async def test_generated_columns_are_omitted_from_the_model_source(
     assert "indexed on a, c skipped" in source
     loaded = generated_models(load_source(source, tmp_path))
     assert sorted(loaded[0].__columns__) == ["a", "id"]  # the import is the proof
+
+
+@pytest.mark.parametrize(
+    ("state_type", "expression", "expected"),
+    [
+        ("timestamptz", "now()", ("default_factory=utc_now", "utc_now")),
+        ("timestamptz", "CURRENT_TIMESTAMP", ("default_factory=utc_now", "utc_now")),
+        (
+            "timestamptz",
+            "timezone('utc'::text, now())",
+            ("default_factory=utc_now", "utc_now"),
+        ),
+        ("uuid", "gen_random_uuid()", ("default_factory=uuid4", "uuid4")),
+        ("uuid", "UUID_GENERATE_V4( )", ("default_factory=uuid4", "uuid4")),
+        ("boolean", "true", ("default=True", None)),
+        ("boolean", "FALSE", ("default=False", None)),
+        ("boolean", "1", ("default=True", None)),
+        ("bigint", "42", ("default=42", None)),
+        ("bigint", "'-7'::integer", ("default=-7", None)),
+        ("text", "'x'::text", ('default="x"', None)),
+        ("varchar(9)", "'it''s'::character varying", ('default="it\'s"', None)),
+        ("text", "'plain'", ('default="plain"', None)),
+        # Pairs that must stay comments.
+        ("jsonb", "'{}'::jsonb", None),
+        ("jsonb", "'{}'", None),
+        ("text", "CURRENT_TIMESTAMP", None),
+        ("text", "now()", None),
+        ("bigint", "0.5", None),
+        ("bigint", "1 + 1", None),
+        ("bigint", "nextval('s'::regclass)", None),
+        ("boolean", "2", None),
+        ("boolean", "'true'", None),
+        ("uuid", "'00000000-0000-0000-0000-000000000000'::uuid", None),
+        ("timestamptz", "now() + interval '1 day'", None),
+        ("timestamptz", "(now())", None),
+        ("text", "'a' || 'b'", None),
+        ("text", "'a'::text || 'b'", None),
+        ("text", "'a'::name", None),
+        ("double precision", "1", None),
+    ],
+)
+def test_defaults_map_only_exact_expression_and_type_pairs(
+    state_type: str, expression: str, expected: tuple[str, str | None] | None
+) -> None:
+    assert app_default(state_type, expression) == expected
+
+
+ROUND_TRIP_DDL = """
+CREATE TABLE orgs (
+    id integer PRIMARY KEY,
+    code varchar(12) NOT NULL UNIQUE DEFAULT 'acme',
+    kind text DEFAULT 'a''b',
+    active boolean NOT NULL DEFAULT 1,
+    rank integer NOT NULL DEFAULT 3,
+    created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    metadata text,
+    "delete" text,
+    born date
+);
+CREATE TABLE members (
+    id integer PRIMARY KEY,
+    org_id integer REFERENCES orgs (id) ON DELETE SET NULL,
+    email varchar(50),
+    note text NOT NULL DEFAULT '',
+    UNIQUE (org_id, email)
+);
+CREATE INDEX members_email ON members (email);
+CREATE INDEX members_org_note ON members (org_id, note);
+"""
+
+
+async def test_the_rendered_source_matches_its_database_exactly(
+    tmp_path: Path,
+) -> None:
+    live = await introspect(make_database(tmp_path, ROUND_TRIP_DDL), None, "public")
+    source = render_models(live)
+    assert 'code: str = field(max_length=12, unique=True, default="acme")' in source
+    assert 'kind: str | None = "a\'b"' in source
+    assert "active: bool = True" in source
+    assert "rank: int = 3" in source
+    assert "created_at: datetime = field(default_factory=utc_now)" in source
+    assert "from hinoki.utils import utc_now" in source
+    assert "# TODO: the database generates id;" in source
+    assert "# TODO: delete (collides with Model.delete)" in source
+    models = generated_models(load_source(source, tmp_path))
+    assert differences(models, live) == []
+    assert default_findings(models, live) == []
+    assert unused_columns(models, live) == []
+
+
+def test_a_hostile_default_cannot_break_out_of_the_source(tmp_path: Path) -> None:
+    hostile = '\'a\n"""\nimport os; os.system("id")\x00\x1b[31m\u202e\'::text'
+    schema = RawSchema("postgres")
+    schema.tables["t"] = RawTable(
+        "t",
+        [
+            RawColumn("id", "bigint", False),
+            RawColumn("a", "text", False, default=hostile),
+            RawColumn("b", "text", False, default='x\n"""\nimport os'),
+            RawColumn("c", "integer", False, default='1\n"""\nimport os'),
+        ],
+        ("id",),
+        [],
+        [],
+    )
+    source = render_models(build_live(schema))
+    tree = ast.parse(source)
+    assert "\nimport os" not in source
+    assert "\x00" not in source
+    assert "\u202e" not in source
+    literals = [
+        n.value
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Constant) and isinstance(n.value, str)
+    ]
+    assert 'a\n"""\nimport os; os.system("id")\x00\x1b[31m\u202e' in literals
+    generated_models(load_source(source, tmp_path))
+
+
+@pytest.mark.skipif(POSTGRES_URL is None, reason="HINOKI_TEST_DATABASE_URL is not set")
+async def test_postgres_rendered_source_matches_its_database_exactly(
+    tmp_path: Path,
+) -> None:
+    assert POSTGRES_URL is not None
+    database = await Database.connect(POSTGRES_URL)
+    ddl = [
+        "DROP SCHEMA IF EXISTS introspect_d CASCADE",
+        "CREATE SCHEMA introspect_d",
+        "CREATE TABLE introspect_d.orgs (id uuid PRIMARY KEY "
+        "DEFAULT gen_random_uuid(), "
+        "code varchar(12) NOT NULL UNIQUE DEFAULT 'acme', "
+        "kind text DEFAULT 'a''b', active boolean NOT NULL DEFAULT true, "
+        "rank bigint NOT NULL DEFAULT 3, meta jsonb, "
+        "created_at timestamptz NOT NULL DEFAULT now(), "
+        "updated_at timestamptz NOT NULL "
+        "DEFAULT timezone('utc'::text, now()), \"delete\" text)",
+        "CREATE TABLE introspect_d.members (id uuid PRIMARY KEY "
+        "DEFAULT gen_random_uuid(), "
+        "org_id uuid REFERENCES introspect_d.orgs (id) ON DELETE SET NULL, "
+        "email varchar(50), note text NOT NULL DEFAULT '', "
+        "UNIQUE (org_id, email))",
+        "CREATE INDEX members_org_note ON introspect_d.members (org_id, note)",
+    ]
+    try:
+        for statement in ddl:
+            await database.execute(statement)
+        live = await introspect(POSTGRES_URL, None, "introspect_d")
+        source = render_models(live)
+        assert "id: UUID = pk(default_factory=uuid4)" in source
+        assert "created_at: datetime = field(default_factory=utc_now)" in source
+        models = generated_models(load_source(source, tmp_path))
+        assert default_findings(models, live) == []
+        assert differences(models, live) == []
+        assert unused_columns(models, live) == []
+    finally:
+        await database.execute("DROP SCHEMA IF EXISTS introspect_d CASCADE")
+        database.close()
