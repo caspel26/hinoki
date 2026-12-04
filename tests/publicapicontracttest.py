@@ -54,9 +54,11 @@ RESOURCES_EXPORTS = {
     "CrudAccess",
     "CrudDeclaration",
     "RowScope",
+    "UserLookup",
     "all_rows",
     "crud",
     "from_user",
+    "lookup_user",
     "own_rows",
 }
 REGISTRATION_PATHS = (
