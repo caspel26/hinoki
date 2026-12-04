@@ -301,12 +301,11 @@ class OpenAPIBuilder:
         operation["responses"] = self.responses(binding)
         if route.access is not None:
             self.secure(operation, route.access)
-        self.declare_errors(operation["responses"], route.errors)
-        if route.validation_mapped and self.app.errors.contract is None:
-            # A mapped validation answer carries the problems as ``details``.
-            error = self.components.get(ERROR)
-            if error is not None:
-                error["properties"]["details"] = details_schema()
+        self.declare_errors(
+            operation["responses"],
+            route.errors,
+            problems=route.validation_mapped and self.app.errors.contract is None,
+        )
         if isinstance(route.rate_limit, RateLimit):
             self.document_rate_limit(operation["responses"], route.rate_limit)
         return operation
@@ -372,10 +371,15 @@ class OpenAPIBuilder:
         return {"type": "array", "items": binary} if many else binary
 
     def declare_errors(
-        self, responses: dict[str, Any], errors: tuple[type[APIError], ...]
+        self,
+        responses: dict[str, Any],
+        errors: tuple[type[APIError], ...],
+        problems: bool = False,
     ) -> None:
         """One response per declared status: the shared ``Error`` body with the
-        possible ``error`` codes listed. Errors sharing a status are merged."""
+        possible ``error`` codes listed. Errors sharing a status are merged.
+        ``problems``: a mapped validation class answers with the validation
+        problems as ``details``, documented on the untyped variant."""
         if not errors:
             return
         contract = self.app.errors.contract
@@ -389,7 +393,9 @@ class OpenAPIBuilder:
             messages = " / ".join(dict.fromkeys(e.message for e in group))
             known = responses.get(status)
             description = f"{known['description']}; {messages}" if known else messages
-            schema = self.error_variants(group, code_field, details_field)
+            schema = self.error_variants(
+                group, code_field, details_field, problems=problems
+            )
             if known is not None and is_validation_response(known):
                 # Never replace the documented validation answer: both can happen.
                 schema = {"oneOf": [ref(VALIDATION_ERROR), schema]}
@@ -404,10 +410,15 @@ class OpenAPIBuilder:
         group: list[type[APIError]],
         code_field: str | None,
         details_field: str | None,
+        problems: bool = False,
     ) -> dict[str, Any]:
         """The body of the errors sharing one status: one schema when none has a
-        ``details_schema`` (or the contract does not say where details go), else a
-        ``oneOf`` with one variant per typed error and one for the untyped codes."""
+        ``details_schema`` (or the contract does not say where details go), else an
+        ``anyOf`` with one variant per typed error and one for the untyped codes
+        (``anyOf``: a body without details can match several variants).
+        ``problems`` adds the validation problems as ``details`` of the untyped
+        variant, where a mapped validation class (never typed) is."""
+        problem_schema = details_schema() if problems else None
         typed = {
             (e.code, e.details_schema): e
             for e in group
@@ -415,7 +426,7 @@ class OpenAPIBuilder:
         }
         untyped = sorted({e.code for e in group} - {code for code, _ in typed})
         if not typed:
-            return error_body(code_field, untyped)
+            return error_body(code_field, untyped, details_field, problem_schema)
         variants = [
             error_body(
                 code_field,
@@ -426,8 +437,10 @@ class OpenAPIBuilder:
             for code, kind in sorted(typed, key=lambda key: key[0])
         ]
         if untyped:
-            variants.append(error_body(code_field, untyped))
-        return variants[0] if len(variants) == 1 else {"oneOf": variants}
+            variants.append(
+                error_body(code_field, untyped, details_field, problem_schema)
+            )
+        return variants[0] if len(variants) == 1 else {"anyOf": variants}
 
     def error_component(self) -> dict[str, Any]:
         """The ``Error`` component: the app's ``ErrorContract`` body if it
