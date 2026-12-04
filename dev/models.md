@@ -75,8 +75,14 @@ supply the value ([adopt an existing database](https://hinoki.caspel.dev/dev/mig
   that starts with it, as `Invoice` does ([model options](https://hinoki.caspel.dev/dev/model-options.md)).
 * **Composite uniqueness** is `@db.unique("a", "b")`; there is no nested
   `class Meta`.
-* **Reserved names.** A column cannot take the name of a `Model` attribute, and
-  a class or mixin cannot define a method the model uses internally, such as
+* **Reserved names.** A column cannot take the name of a `Model` attribute
+  (anything `dir(Model)` lists, such as `delete`, which an existing table may
+  well have), a name that starts with `__`, or `returning`, the keyword option
+  of `acreate` and `aupdate`. `metadata` and `objects` are not reserved. The
+  source `hinoki db introspect` prints goes further and writes only plain ASCII
+  names that are not Python keywords; a column it cannot name is left out with
+  a comment. A class or mixin also cannot define a method the model uses
+  internally, such as
   `remember`, `concrete` or `write_update`. Both raise `RegistrationError` when
   the class is defined; rename yours:
 

@@ -200,8 +200,12 @@ creates `hinoki_migrations`. The same schema always prints the same source.
 What it cannot model is written as a comment in the source, never guessed:
 database defaults (`# db default: now()`; define app-side values with
 `pk(default_factory=...)` or `field(default_factory=...)`), columns of a type
-without a Hinoki equivalent (such as `date` or `point`), expression and partial
-indexes, a foreign key to a composite key or to the table itself, and
+without a Hinoki equivalent (such as `date` or `point`), columns the generated source cannot name (a Python keyword, a non-ASCII or
+otherwise non-identifier name, `returning` or a `Model` attribute such as
+`delete`; the comment gives the reason, and any index, unique group or foreign
+key that touches the column is left out with its own comment; a model can still
+declare a non-ASCII name by hand, and a table whose primary key is omitted
+cannot be imported until you add one), expression and partial indexes, a foreign key to a composite key or to the table itself, and
 `ON DELETE SET DEFAULT`. Views, partitioned tables, tables without a primary key
 and tables with a composite primary key are skipped and listed at the top of the
 file and on standard error. Integer columns of any width are rendered as `int`
@@ -215,8 +219,12 @@ an unsupported backend.
 `hinoki check --live [--database URL]` compares the project's models with the
 live database and reports rule `HNK-DB-003`, one violation for each missing
 table or column and each type, nullability, key, foreign key or index that
-differs. Live columns the models do not use are printed on standard error and do
-not fail the check. The rule is [`HNK-DB-003`](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-the-live-schema):
+differs. A column that exists but whose type `check --live` cannot read (such as
+`date`) is reported with that type, never as missing. Live columns the models do
+not use are printed on standard error and do not fail the check; so are the
+columns no model can declare because of their name (`note: live column
+notes.delete cannot be a model field (collides with Model.delete); it is left to
+the database`). The rule is [`HNK-DB-003`](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-the-live-schema):
 a waiver in `hinoki-rules.toml` accepts a known drift, and a rule set that lists
 `Models.match_live_schema()` reports it as unverifiable without `--live`. Plain
 `hinoki check` still opens no database. See

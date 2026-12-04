@@ -521,8 +521,8 @@
           <h1 id="check-architecture-with-rules">Check architecture with rules<a class="headerlink" href="#check-architecture-with-rules" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:34:24 UTC">December 4, 2026</span></span>
-            <span>13 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 09:14:51 UTC">December 4, 2026</span></span>
+            <span>14 min read</span>
           </p>
           
         </header>
@@ -668,7 +668,7 @@ routes, which open their own short transactions.</p>
 <div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>check<span class="w"> </span>--rules<span class="w"> </span>myproject.rules:rules<span class="w"> </span>--allow-effects
 </code></pre></div>
 <h2 id="an-opt-in-rule-the-live-schema">An opt-in rule: the live schema<a class="headerlink" href="#an-opt-in-rule-the-live-schema" title="Permanent link">&para;</a></h2>
-<p><code>rules.Models.match_live_schema(match="*")</code> (<code>HNK-DB-003</code>, phase <code>static</code>) compares the models whose module matches <code>match</code> with the database. It is the one rule that needs a connection, so it never runs at application startup, and <code>hinoki check</code> alone cannot decide it: with the rule in your <code>RuleSet</code> and no <code>--live</code>, it reports one <code>unverifiable</code> diagnostic (which fails like any other, and has no subject to waive) and opens no database. <code>hinoki check --live [--database URL]</code> reads the tables the project's models name, read-only, and reports one violation for each missing table or column and each type, nullability, key, foreign key or index that differs. <code>--live</code> enables the rule itself when your <code>RuleSet</code> does not list it. A live column the models do not use is printed on standard error, never as a diagnostic: an adopted table legitimately has them.</p>
+<p><code>rules.Models.match_live_schema(match="*")</code> (<code>HNK-DB-003</code>, phase <code>static</code>) compares the models whose module matches <code>match</code> with the database. It is the one rule that needs a connection, so it never runs at application startup, and <code>hinoki check</code> alone cannot decide it: with the rule in your <code>RuleSet</code> and no <code>--live</code>, it reports one <code>unverifiable</code> diagnostic (which fails like any other, and has no subject to waive) and opens no database. <code>hinoki check --live [--database URL]</code> reads the tables the project's models name, read-only, and reports one violation for each missing table or column and each type, nullability, key, foreign key or index that differs. <code>--live</code> enables the rule itself when your <code>RuleSet</code> does not list it. A model column whose live type <code>check --live</code> cannot compare (such as <code>date</code>) is a violation that names the database type, not a missing column. A live column the models do not use is printed on standard error, never as a diagnostic: an adopted table legitimately has them. So is a live column whose name no model can declare (see the reserved names in <a href="../models/">models</a>); it is left to the database.</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">rules</span>
 
 <span class="n">rules</span><span class="o">.</span><span class="n">RuleSet</span><span class="p">(</span><span class="n">rules</span><span class="o">.</span><span class="n">Models</span><span class="o">.</span><span class="n">match_live_schema</span><span class="p">(</span><span class="n">match</span><span class="o">=</span><span class="s2">"notes.*"</span><span class="p">))</span>
@@ -1012,7 +1012,7 @@ same ID twice.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:34:24 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 09:14:51 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/rules.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

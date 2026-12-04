@@ -521,8 +521,8 @@
           <h1 id="define-models">Define models<a class="headerlink" href="#define-models" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:48:47 UTC">December 3, 2026</span></span>
-            <span>15 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 09:14:51 UTC">December 4, 2026</span></span>
+            <span>16 min read</span>
           </p>
           
         </header>
@@ -624,8 +624,14 @@ supply the value (<a href="../migrations/#adopt-an-existing-database">adopt an e
 <li><strong>Composite uniqueness</strong> is <code>@db.unique("a", "b")</code>; there is no nested
   <code>class Meta</code>.</li>
 <li>
-<p><strong>Reserved names.</strong> A column cannot take the name of a <code>Model</code> attribute, and
-  a class or mixin cannot define a method the model uses internally, such as
+<p><strong>Reserved names.</strong> A column cannot take the name of a <code>Model</code> attribute
+  (anything <code>dir(Model)</code> lists, such as <code>delete</code>, which an existing table may
+  well have), a name that starts with <code>__</code>, or <code>returning</code>, the keyword option
+  of <code>acreate</code> and <code>aupdate</code>. <code>metadata</code> and <code>objects</code> are not reserved. The
+  source <code>hinoki db introspect</code> prints goes further and writes only plain ASCII
+  names that are not Python keywords; a column it cannot name is left out with
+  a comment. A class or mixin also cannot define a method the model uses
+  internally, such as
   <code>remember</code>, <code>concrete</code> or <code>write_update</code>. Both raise <code>RegistrationError</code> when
   the class is defined; rename yours:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Session</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
@@ -1114,7 +1120,7 @@ partial unique index for live rows needs a custom SQL migration.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:48:47 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 09:14:51 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/models.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
