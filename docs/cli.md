@@ -215,17 +215,23 @@ the database default:
 | --- | --- | --- |
 | text, `varchar(N)` | `'x'` or `'x'::text`, `::character varying` | `= "x"` |
 | boolean | `true`, `false` (SQLite: `1`, `0` on a column declared boolean) | `= True`, `= False` |
-| integer of any width | an integer literal | `= 5` |
+| integer of any width | an integer literal of up to 18 digits (also `'5'::integer`) | `= 5` |
 | `timestamptz` | `now()`, `CURRENT_TIMESTAMP`, `timezone('utc'::text, now())` | `field(default_factory=utc_now)` |
 | `uuid` | `gen_random_uuid()`, `uuid_generate_v4()` | `pk(default_factory=uuid4)` or `field(default_factory=uuid4)` |
 
 `now()` is the transaction time and `utc_now` is the time of the application
-call, which is accepted for creation timestamps. Everything else stays a
+call, which is accepted for creation timestamps. `timezone('utc'::text, now())`
+is not an exact equivalent: on `timestamptz` the database value follows the
+session `TimeZone`, while `utc_now` is always UTC. Everything else stays a
 comment only: a JSON literal such as `'{}'::jsonb`, `CURRENT_TIMESTAMP` on a
-text column, a function call, an arithmetic expression, a default on a foreign
-key column. A key the database numbers (`nextval(...)`, identity by default, a
-SQLite integer key) gets a `# TODO: the database generates id` line: supply the
-value in the application ([models](models.md)).
+text column, a function call, an arithmetic expression, an integer of 19 digits
+or more, a PostgreSQL `character(N)` default (the server reports it as
+`'ab'::bpchar`, which is not mapped, while a SQLite `char(N)` default is), and
+a default on any column that is part of a foreign key, whether or not the
+foreign key is rendered as one. A key the database numbers (a `nextval(...)`
+call, identity by default, a SQLite integer key) gets a
+`# TODO: the database generates id` line, unless the key already carries a
+rendered default: supply the value in the application ([models](models.md)).
 
 ```sh
 sqlite3 demo.db "CREATE TABLE orgs (id integer PRIMARY KEY,
@@ -252,7 +258,9 @@ What it cannot model is written as a comment in the source, never guessed:
 columns of a type without a Hinoki equivalent (such as `date` or `point`),
 columns the generated source cannot name (a Python keyword, a non-ASCII or
 otherwise non-identifier name, `returning` or a `Model` attribute such as
-`delete`; the comment gives the reason, and any index, unique group or foreign
+`delete`, or a name the generated module reads itself, such as `str`, `field`,
+`datetime` or a generated class name, which would shadow it for the lines that
+follow; the comment gives the reason, and any index, unique group or foreign
 key that touches the column is left out with its own comment; a model can still
 declare a non-ASCII name by hand, and a table whose primary key is omitted
 cannot be imported until you add one), expression and partial indexes, a foreign key to a composite key or to the table itself, and

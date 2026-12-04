@@ -99,8 +99,10 @@ one makes every create pass the value. Opt in to
   well have), a name that starts with `__`, or `returning`, the keyword option
   of `acreate` and `aupdate`. `metadata` and `objects` are not reserved. The
   source `hinoki db introspect` prints goes further and writes only plain ASCII
-  names that are not Python keywords; a column it cannot name is left out with
-  a comment. A class or mixin also cannot define a method the model uses
+  names that are not Python keywords and not names the generated module itself
+  reads (`str`, `bool`, `field`, `pk`, `datetime`, `UUID`, `utc_now`, a
+  generated class name and so on); a column it cannot name is left out with
+  a comment. A model written by hand can still use such a name. A class or mixin also cannot define a method the model uses
   internally, such as
   `remember`, `concrete` or `write_update`. Both raise `RegistrationError` when
   the class is defined; rename yours:
