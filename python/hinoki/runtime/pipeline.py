@@ -97,6 +97,7 @@ from hinoki.runtime.proxy import (
 )
 from hinoki.runtime.requests import (
     Scope,
+    admit_native,
     authorize,
     build_request,
     decode_params,
@@ -1894,8 +1895,12 @@ class Pipeline:
             raise native_input_exception(input_error)
         principal = None
         if access is not None and native.principal is not None:
-            subject, scopes, claims = native.principal
-            principal = Caller(subject, None, frozenset(scopes), claims=claims)
+            principal = await admit_native(
+                access,
+                native.principal,
+                binding.route.path,
+                binding.route.method,
+            )
         elif access is not None:
             query = parse_query(native.query) if native.query else {}
             principal = await authorize(

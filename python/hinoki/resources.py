@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import collections.abc
 import contextlib
 import dataclasses
 import enum
 import functools
 import inspect
+import operator
 import os
 import sys
 import types
@@ -40,6 +42,7 @@ from hinoki.http.response import Response
 from hinoki.orm import Model, QuerySet
 from hinoki.orm.context import current_database
 from hinoki.orm.keyset import CursorRequest, cursor_order, fetch_request, prepare
+from hinoki.orm.model import MARK, FieldMeta
 from hinoki.orm.queryset import TEXT_DECIMAL_OPERATORS, column_kind
 from hinoki.orm.relations import LinkEnd
 from hinoki.pagination import (
@@ -55,6 +58,7 @@ from hinoki.pagination import (
     Pagination,
 )
 from hinoki.routing import (
+    ActionDefaults,
     Options,
     Route,
     RouteDeclaration,
@@ -74,10 +78,13 @@ __all__ = [
     "CrudAccess",
     "CrudDeclaration",
     "RowScope",
+    "UserLookup",
     "all_rows",
     "crud",
     "from_user",
+    "lookup_user",
     "own_rows",
+    "owned_by",
 ]
 
 ITEM = "/{item_id}"
@@ -145,6 +152,134 @@ def from_user(attr: str) -> UserAttr:
     """Extract ``attr`` (or a dotted attribute path) from ``Caller.user`` for
     ``crud(..., assign={...})`` or ``identity_key=...``."""
     return UserAttr(attr)
+
+
+def _is_single_key(model: type[Model], column: str) -> bool:
+    """The column alone identifies one row: the primary key or a unique column."""
+    if column == model.__primary_key__:
+        return True
+    return any(
+        item.name == column and item.metadata.get(MARK, FieldMeta()).unique
+        for item in dataclasses.fields(cast("Any", model))
+    )
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class UserLookup[M: Model]:
+    """The resolver ``lookup_user(...)`` returns: the row of ``model`` whose
+    unique ``column`` equals ``Caller.id`` (or the verified claim ``claim``)."""
+
+    model: type[M]
+    column: str
+    claim: str | None = None
+
+    def __post_init__(self) -> None:
+        model = self.model
+        if not (isinstance(model, type) and issubclass(model, Model)):
+            raise RegistrationError("lookup_user model must be a Model subclass")
+        if model.__abstract__:
+            raise RegistrationError(
+                f"{model.__name__} is abstract; lookup_user requires a concrete Model"
+            )
+        field_type = model.__field_types__.get(self.column)
+        if field_type is None:
+            raise RegistrationError(
+                f"{model.__name__} has no column {self.column!r} for lookup_user"
+            )
+        if field_type.kind not in {"str", "int", "uuid"}:
+            raise RegistrationError(
+                f"lookup_user({model.__name__}, {self.column!r}) needs a text, "
+                "integer or uuid column"
+            )
+        if not _is_single_key(model, self.column):
+            raise RegistrationError(
+                f"lookup_user({model.__name__}, {self.column!r}) needs the primary "
+                "key or a unique column, so one subject maps to at most one row"
+            )
+        if self.claim is not None and not (self.claim and isinstance(self.claim, str)):
+            raise RegistrationError("lookup_user claim must be a non-empty string")
+
+    async def __call__(self, caller: Caller[Any]) -> M | None:
+        raw = caller.id if self.claim is None else caller.claims.get(self.claim)
+        kind = self.model.__field_types__[self.column].kind
+        if kind == "int":
+            raw = _canonical_int(raw)
+        elif kind == "uuid" and isinstance(raw, str):
+            raw = _canonical_uuid(raw)
+        value = _coerce_scope_value(kind, raw)
+        if value is None:
+            return None
+        return await self.model.aget_or_none(**{self.column: value})
+
+
+_INT64_DIGITS = 19  # len(str(2**63 - 1))
+
+
+def _canonical_int(raw: Any) -> Any:
+    """``raw`` as an integer when it is one, or spells one in its single
+    canonical form (no sign, no leading zeros, ASCII digits), and fits a signed
+    64-bit column; ``None`` when it does not. Other values pass through."""
+    if isinstance(raw, str):
+        if not (raw.isascii() and raw.isdecimal()) or len(raw) > _INT64_DIGITS:
+            return None
+        number = int(raw)
+        return number if str(number) == raw and number < 2**63 else None
+    if type(raw) is int and not -(2**63) <= raw < 2**63:
+        return None
+    return raw
+
+
+def _canonical_uuid(raw: str) -> UUID | None:
+    """The UUID ``raw`` spells in its canonical hyphenated form (any case), so
+    one row has one subject string."""
+    try:
+        parsed = UUID(raw)
+    except ValueError:
+        return None
+    return parsed if str(parsed) == raw.lower() else None
+
+
+def lookup_user[M: Model](
+    model: type[M], column: str, *, claim: str | None = None
+) -> UserLookup[M]:
+    """A resolver for ``Access(user=...)``: the row of ``model`` whose unique
+    ``column`` equals ``Caller.id``, or the verified claim ``claim``. A caller
+    with no such row has no user (``403 unknown_user``)."""
+    return UserLookup(model, column, claim)
+
+
+def _resolved_type(annotation: Any) -> Any:
+    """What a resolver's return annotation promises: the user type, without
+    ``None`` and without the ``Awaitable`` of a plain ``def`` returning one."""
+    if typing.get_origin(annotation) in (
+        collections.abc.Awaitable,
+        collections.abc.Coroutine,
+    ):
+        annotation = typing.get_args(annotation)[-1]
+    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        rest = [arg for arg in typing.get_args(annotation) if arg is not type(None)]
+        return functools.reduce(operator.or_, rest) if rest else Any
+    return annotation
+
+
+def access_user_type(policy: Access) -> Any:
+    """The user type ``Caller.user`` has under ``policy``: the resolver's when
+    it declares one, else the provider's ``T``."""
+    resolver = policy.user
+    if resolver is None:
+        return _auth_user_type(policy.auth)
+    if isinstance(resolver, UserLookup):
+        return resolver.model
+    function = (
+        resolver
+        if isinstance(resolver, types.FunctionType | types.MethodType)
+        else type(resolver).__call__
+    )
+    try:
+        annotation = typing.get_type_hints(function).get("return", Any)
+    except (NameError, TypeError):
+        return Any
+    return _resolved_type(annotation)
 
 
 def _coerce_scope_value(kind: str, raw: Any) -> Any:
@@ -263,6 +398,38 @@ class RowScope[M: Model, U]:
         return self.apply(self.model.all(), caller)
 
 
+def owned_by[M: Model](
+    model: type[M],
+    column: str,
+    *,
+    claim: str | None = None,
+    key: UserAttr | Callable[[Any], Any] | None = None,
+) -> RowScope[M, Any]:
+    """The rows of ``model`` whose ``column`` holds the calling principal.
+
+    A preset that picks the :class:`RowScope` constructor and adds no
+    enforcement of its own. By default the owner is ``Caller.id``
+    (:meth:`RowScope.by_caller`); ``claim="uid"`` uses a verified claim
+    (:meth:`RowScope.by_claim`); ``key=from_user("id")`` uses an attribute of
+    ``Caller.user`` (:meth:`RowScope.by`), for an owner column that references
+    the application's user. Pass it to ``crud(scope=...)``, to ``links=`` or to
+    a handwritten action through ``for_caller``."""
+    if claim is not None and key is not None:
+        raise RegistrationError("owned_by takes claim= or key=, not both")
+    if key is not None:
+        return RowScope.by(model, column, key)
+    if claim is not None:
+        return RowScope.by_claim(model, column, claim)
+    kind = getattr(model, "__field_types__", {}).get(column)
+    if kind is not None and kind.kind != "str":
+        raise RegistrationError(
+            f"owned_by({model.__name__}, {column!r}): a Caller.id is text, but the "
+            f"column is {kind.kind}; for a column that references your user model "
+            'pass key=from_user("id") with Access(user=lookup_user(...))'
+        )
+    return RowScope.by_caller(model, column)
+
+
 HOOK_CALLER_INDEX: dict[str, int] = {
     "get_queryset": 0,
     "filter_queryset": 2,
@@ -358,7 +525,7 @@ def _check_hook_actions(
         policy = config.access_for(action)
         if policy is None:
             continue
-        auth_type = _auth_user_type(policy.auth)
+        auth_type = access_user_type(policy)
         if not _user_type_compatible(auth_type, user_type):
             raise RegistrationError(
                 f"{cls_name}.{hook_name} expects Caller[{_type_name(user_type)}], "
@@ -1414,8 +1581,8 @@ def _missing_handwritten_access(
 
 def check_handwritten_access(cls: type[CrudBase], config: _CrudConfig) -> None:
     """Require explicit ``access=`` on handwritten actions of a protected @crud."""
-    if not config.is_protected():
-        return
+    if not config.is_protected() or cls.__action_defaults__.access is not None:
+        return  # a class access=... default covers the handwritten actions
     for name in cls.member_names():
         message = _missing_handwritten_access(
             cls, name, inspect.getattr_static(cls, name)
@@ -1466,6 +1633,14 @@ class CrudBase(API):
             # must not keep them running against the new one.
             setattr(cls, name, generated.get(name))
         check_handwritten_access(cls, config)
+
+    @classmethod
+    def mount(cls, route: Route) -> Route:
+        """Generated actions keep the ``crud(...)`` options; class defaults reach
+        only the handwritten ones."""
+        if getattr(route.handler, GENERATED, False):
+            return cls.place(route)
+        return super().mount(route)
 
     @classmethod
     def routes(cls) -> list[Route]:
@@ -1904,12 +2079,14 @@ class CrudDeclaration:
 
     def build(self, name: str, namespace: dict[str, Any]) -> type[CrudBase]:
         bases = tuple(base for base in self.bases if base is not API)
+        # the rebuilt class states again the defaults the original class stated
+        kept = namespace.pop("__action_defaults__", ActionDefaults()).stated()
         return cast(
             type[CrudBase],
             types.new_class(
                 name,
                 (*bases, CrudBase),
-                {"path": self.path, "resource": self.config},
+                {"path": self.path, "resource": self.config, **kept},
                 lambda body: body.update(namespace),
             ),
         )

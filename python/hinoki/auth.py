@@ -9,10 +9,10 @@ rules checked after authentication (401 -> no/invalid credentials,
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Awaitable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass, field, fields
 from enum import StrEnum
-from types import MappingProxyType
+from types import FunctionType, MappingProxyType, MethodType
 from typing import Any, ClassVar, Literal, cast
 
 from hinoki import core
@@ -33,6 +33,7 @@ __all__ = [
 ]
 
 _EMPTY_FROZENSET: frozenset[str] = frozenset()
+_BASE_FIELDS = ("id", "permissions", "claims")
 _EMPTY_CLAIMS: Mapping[str, Any] = MappingProxyType({})
 
 
@@ -82,6 +83,19 @@ class Caller[T]:
         object.__setattr__(self, "permissions", resolved_permissions)
         resolved_claims = MappingProxyType(dict(claims)) if claims else _EMPTY_CLAIMS
         object.__setattr__(self, "claims", resolved_claims)
+
+    def _with_user[U](self, user: U) -> Caller[U]:
+        """The same caller carrying ``user``. Everything else is already final,
+        so it is shared, not copied: this is how ``Access(user=...)`` admits."""
+        cls: type[Caller[Any]] = type(self)
+        admitted: Caller[U] = object.__new__(cls)
+        object.__setattr__(admitted, "user", user)
+        # A subclass keeps its type and any fields it adds.
+        names = _BASE_FIELDS if cls is Caller else [f.name for f in fields(cls)]
+        for name in names:
+            if name != "user":
+                object.__setattr__(admitted, name, getattr(self, name))
+        return admitted
 
 
 class _LazyHeaders(Mapping[str, str]):
@@ -455,11 +469,43 @@ class Public:
             )
 
 
+type UserResolver = Callable[[Caller[Any]], Awaitable[object | None] | object | None]
+
+
+def _checked_resolver(user: UserResolver | None) -> UserResolver | None:
+    if user is None:
+        return None
+    if not callable(user):
+        raise TypeError("Access(user=...) needs a callable that returns the user")
+    try:
+        hash(user)
+    except TypeError:
+        raise TypeError(
+            "Access(user=...) needs a hashable callable: an Access is hashable"
+        ) from None
+    return user
+
+
+def _resolver_is_async(user: UserResolver | None) -> bool:
+    if user is None:
+        return False
+    if isinstance(user, FunctionType | MethodType):
+        return is_coroutine_hook(user)
+    return is_coroutine_hook(user) or is_coroutine_hook(type(user).__call__)
+
+
 @dataclass(frozen=True, slots=True)
 class Access:
     """Which provider authenticates an action and which permissions it requires.
 
     ``Access(auth=tokens, permissions=["posts:write"])``.
+
+    ``user=`` names a resolver, called once per request with the verified
+    ``Caller`` after the permission check. It returns the application's user
+    object (or ``None`` when there is none: the request is refused with
+    ``403 unknown_user``), and the ``Caller`` every consumer receives carries it
+    as ``Caller.user``. The resolver may be ``async def``, a plain ``def`` or a
+    hashable callable object such as ``lookup_user(Account, "subject")``.
 
     Declaring an ``Access`` does not protect anything by itself: only actions
     that name it are protected. Enforcement belongs to the request pipeline.
@@ -467,13 +513,17 @@ class Access:
 
     auth: BaseAuth[Any]
     permissions: frozenset[str] = field(default_factory=frozenset)
+    user: UserResolver | None = None
     _auth_fn: object = field(init=False, repr=False, compare=False)
     _auth_is_async: bool = field(init=False, repr=False, compare=False)
+    _user_is_async: bool = field(init=False, repr=False, compare=False)
 
     def __init__(
         self,
         auth: BaseAuth[Any] | list[Any] | tuple[Any, ...],
         permissions: Iterable[str] = (),
+        *,
+        user: UserResolver | None = None,
     ) -> None:
         if isinstance(auth, list | tuple):
             auth = AnyOf(*auth)  # alternatives: the first that authenticates wins
@@ -482,6 +532,8 @@ class Access:
         object.__setattr__(self, "auth", auth)
         object.__setattr__(self, "_auth_fn", type(auth).authenticate)
         object.__setattr__(self, "_auth_is_async", is_coroutine_hook(auth.authenticate))
+        object.__setattr__(self, "user", _checked_resolver(user))
+        object.__setattr__(self, "_user_is_async", _resolver_is_async(user))
         if isinstance(permissions, str | bytes):
             raise TypeError("permissions is a list of names, not one string")
         if not permissions:

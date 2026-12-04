@@ -4,6 +4,8 @@
 
 ::: hinoki.auth.Caller
 
+::: hinoki.auth.Access
+
 ::: hinoki.auth.Permission
 
 ::: hinoki.auth.Credentials

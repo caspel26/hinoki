@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Mapping, MutableMapping
+from collections.abc import Awaitable, Mapping, MutableMapping, Sequence
 from http import HTTPStatus
 from typing import Any, cast
 
@@ -11,7 +11,7 @@ from hinoki.access import Access
 from hinoki.auth import Caller, Credentials
 from hinoki.blocking import call_hook
 from hinoki.context import request_id
-from hinoki.errors import Forbidden, InvalidBody, Unauthorized
+from hinoki.errors import Forbidden, InvalidBody, Unauthorized, UnknownUser
 from hinoki.events import AuthRejected, listener
 from hinoki.http.request import Headers, Request
 from hinoki.parsers import (
@@ -105,7 +105,61 @@ async def authorize(
     if not access.permissions <= principal.permissions:
         await rejected("forbidden", route, method)
         raise Forbidden()
-    return principal
+    return await resolve_user(access, principal, route, method)
+
+
+async def resolve_user(
+    access: Access, caller: Caller[Any], route: str, method: str
+) -> Caller[Any]:
+    """Load the application's user for a verified ``caller`` when ``access``
+    declares a resolver, once per call. A refusal the resolver raises is told to
+    ``AuthRejected`` handlers; no user at all is ``UnknownUser`` (403)."""
+    resolver = access.user
+    if resolver is None:
+        return caller
+    try:
+        if access._user_is_async:
+            user = await cast("Awaitable[object | None]", resolver(caller))
+        else:
+            user = await call_hook(resolver, caller)
+    except (Unauthorized, Forbidden) as refusal:
+        await rejected(_refusal_reason(access, refusal), route, method)
+        raise
+    if user is None:
+        await rejected("unknown_user", route, method)
+        raise UnknownUser()
+    if isinstance(user, Caller):
+        raise TypeError(
+            "Access(user=...) must return the user object, not a Caller: "
+            "permissions and claims come from the provider"
+        )
+    return caller._with_user(user)
+
+
+def _refusal_reason(access: Access, refusal: Unauthorized | Forbidden) -> str:
+    """The ``AuthRejected`` reason of a resolver's refusal; a 401 also carries
+    the provider's challenge, as one the provider itself raises does."""
+    if isinstance(refusal, UnknownUser):
+        return "unknown_user"
+    if isinstance(refusal, Forbidden):
+        return "forbidden"
+    if access.auth.challenge:
+        refusal.headers.setdefault("www-authenticate", access.auth.challenge)
+    return "invalid"
+
+
+async def admit_native(
+    access: Access,
+    principal: tuple[str, Sequence[str], Mapping[str, Any]],
+    route: str,
+    method: str,
+) -> Caller[Any]:
+    """The caller of a token Rust verified (and whose permissions Rust already
+    checked), resolved like one ``authorize`` authenticated."""
+    subject, scopes, claims = principal
+    return await resolve_user(
+        access, Caller(subject, None, frozenset(scopes), claims=claims), route, method
+    )
 
 
 async def rejected(reason: str, route: str, method: str) -> None:
