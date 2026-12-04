@@ -521,8 +521,8 @@
           <h1 id="migrations">Migrations<a class="headerlink" href="#migrations" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:07:03 UTC">December 3, 2026</span></span>
-            <span>10 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 09:54:09 UTC">December 4, 2026</span></span>
+            <span>11 min read</span>
           </p>
           
         </header>
@@ -680,7 +680,19 @@ unmodelled columns are comments, and an <code>id</code> or timestamp the databas
 needs an app-side value (<code>pk(default_factory=uuid4)</code>, <code>field(default_factory=utc_now)</code>,
 <code>@db.timestamps()</code>; see <a href="../models/">models</a>). <code>check --live</code> fails when a model
 needs something the database does not have, and only lists the extra columns
-the database keeps for others.</p>
+the database keeps for others. A declared index that is missing is reported
+with two remedies: plan and apply a migration that creates it, or remove the
+declaration. A live unique index or the primary key already satisfies a plain
+one-column index. <code>adopt</code> refuses while a declared index is missing, so remove
+the declaration, adopt, restore it, then run <code>migrations plan</code> and
+<code>migrations apply</code>.</p>
+<p>One limit follows from that rule. When the model declares <code>@db.indexed("code")</code>
+and the database only has <code>UNIQUE (code)</code> (or the column is the primary key),
+<code>adopt</code> accepts it and the baseline records an index that the database does not
+have as a separate object. If you later remove the declaration, <code>plan</code> writes
+<code>DROP INDEX &lt;name&gt;</code> for it, and that statement fails on apply because the index
+does not exist: delete the statement from the migration by hand, or do not
+declare an index the unique key already provides.</p>
 <p><code>hinoki migrations plan</code> plans <code>create table</code> for every model that no migration
 records, so an adopted app needs a baseline. <code>hinoki migrations adopt</code> writes
 it: a first migration whose state is the app's models and whose SQL is empty.</p>
@@ -856,7 +868,7 @@ app keeps its ledger keys, so existing history is not replayed.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:07:03 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 09:54:09 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/migrations.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

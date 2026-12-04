@@ -521,7 +521,7 @@
           <h1 id="command-line">Command line<a class="headerlink" href="#command-line" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 09:25:16 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 09:54:09 UTC">December 4, 2026</span></span>
             <span>16 min read</span>
           </p>
           
@@ -849,7 +849,15 @@ differs. A column that exists but whose type <code>check --live</code> cannot re
 not use are printed on standard error and do not fail the check; so are the
 columns no model can declare because of their name (<code>note: live column
 notes.delete cannot be a model field (collides with Model.delete); it is left to
-the database</code>). The rule is <a href="../rules/#an-opt-in-rule-the-live-schema"><code>HNK-DB-003</code></a>:
+the database</code>). A model index (<code>@db.indexed</code>, <code>field(index=True)</code>) is satisfied
+by a live index on the same columns in the same order. A live one-column unique
+index or the primary key also satisfies a one-column model index on that same
+column, and nothing else: it does not cover a multi-column index or another
+column. A missing one is reported with both remedies: plan and apply a migration
+that creates it, or remove the declaration. On PostgreSQL an index with
+<code>INCLUDE</code> columns is read with the included columns as part of its columns. Partial and expression indexes are not compared, and
+the index messages of a table that has one say so. Extra live indexes are never
+reported. The rule is <a href="../rules/#an-opt-in-rule-the-live-schema"><code>HNK-DB-003</code></a>:
 a waiver in <code>hinoki-rules.toml</code> accepts a known drift, and a rule set that lists
 <code>Models.match_live_schema()</code> reports it as unverifiable without <code>--live</code>. Plain
 <code>hinoki check</code> still opens no database. See
@@ -968,7 +976,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 09:25:16 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 09:54:09 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cli.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

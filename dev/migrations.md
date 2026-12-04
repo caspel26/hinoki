@@ -171,7 +171,20 @@ unmodelled columns are comments, and an `id` or timestamp the database fills in
 needs an app-side value (`pk(default_factory=uuid4)`, `field(default_factory=utc_now)`,
 `@db.timestamps()`; see [models](https://hinoki.caspel.dev/dev/models.md)). `check --live` fails when a model
 needs something the database does not have, and only lists the extra columns
-the database keeps for others.
+the database keeps for others. A declared index that is missing is reported
+with two remedies: plan and apply a migration that creates it, or remove the
+declaration. A live unique index or the primary key already satisfies a plain
+one-column index. `adopt` refuses while a declared index is missing, so remove
+the declaration, adopt, restore it, then run `migrations plan` and
+`migrations apply`.
+
+One limit follows from that rule. When the model declares `@db.indexed("code")`
+and the database only has `UNIQUE (code)` (or the column is the primary key),
+`adopt` accepts it and the baseline records an index that the database does not
+have as a separate object. If you later remove the declaration, `plan` writes
+`DROP INDEX <name>` for it, and that statement fails on apply because the index
+does not exist: delete the statement from the migration by hand, or do not
+declare an index the unique key already provides.
 
 `hinoki migrations plan` plans `create table` for every model that no migration
 records, so an adopted app needs a baseline. `hinoki migrations adopt` writes

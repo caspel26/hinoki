@@ -4013,7 +4013,20 @@ unmodelled columns are comments, and an `id` or timestamp the database fills in
 needs an app-side value (`pk(default_factory=uuid4)`, `field(default_factory=utc_now)`,
 `@db.timestamps()`; see [models](https://hinoki.caspel.dev/dev/models.md)). `check --live` fails when a model
 needs something the database does not have, and only lists the extra columns
-the database keeps for others.
+the database keeps for others. A declared index that is missing is reported
+with two remedies: plan and apply a migration that creates it, or remove the
+declaration. A live unique index or the primary key already satisfies a plain
+one-column index. `adopt` refuses while a declared index is missing, so remove
+the declaration, adopt, restore it, then run `migrations plan` and
+`migrations apply`.
+
+One limit follows from that rule. When the model declares `@db.indexed("code")`
+and the database only has `UNIQUE (code)` (or the column is the primary key),
+`adopt` accepts it and the baseline records an index that the database does not
+have as a separate object. If you later remove the declaration, `plan` writes
+`DROP INDEX <name>` for it, and that statement fails on apply because the index
+does not exist: delete the statement from the migration by hand, or do not
+declare an index the unique key already provides.
 
 `hinoki migrations plan` plans `create table` for every model that no migration
 records, so an adopted app needs a baseline. `hinoki migrations adopt` writes
@@ -11450,6 +11463,10 @@ hinoki check --rules myproject.rules:rules --allow-effects
 
 `rules.Models.match_live_schema(match="*")` (`HNK-DB-003`, phase `static`) compares the models whose module matches `match` with the database. It is the one rule that needs a connection, so it never runs at application startup, and `hinoki check` alone cannot decide it: with the rule in your `RuleSet` and no `--live`, it reports one `unverifiable` diagnostic (which fails like any other, and has no subject to waive) and opens no database. `hinoki check --live [--database URL]` reads the tables the project's models name, read-only, and reports one violation for each missing table or column and each type, nullability, key, foreign key or index that differs. `--live` enables the rule itself when your `RuleSet` does not list it. A model column whose live type `check --live` cannot compare (such as `date`) is a violation that names the database type, not a missing column. A live column the models do not use is printed on standard error, never as a diagnostic: an adopted table legitimately has them. So is a live column whose name no model can declare (see the reserved names in [models](https://hinoki.caspel.dev/dev/models.md)); it is left to the database.
 
+A missing model index or unique group is reported as declared on the model but missing in the database, with both remedies: plan and apply a migration that creates it, or remove the declaration. The message names only the declarations that can produce the finding: `@db.indexed` or `field(index=True)` for a one-column index, `@db.indexed` for a multi-column index, `@db.unique` for a unique group, `field(unique=True)` for a unique column. A live one-column unique index or the primary key satisfies a plain one-column index on the same column; it never satisfies a multi-column model index that contains the column, nor an index on another column. A multi-column index must match the model's columns in the same order (a live unique group on the same columns in the same order also counts), and a prefix of a longer live index does not count. Partial and expression indexes are not compared: when a table has one, its index messages end with a note saying so. On PostgreSQL an index with `INCLUDE` columns is read as one index over the key and the included columns together (`CREATE INDEX ON t (code) INCLUDE (title)` reads as `(code, title)`), so it does not satisfy `@db.indexed("code")`. The waiver subject is still `module.Class.columns`.
+
+`hinoki migrations adopt` refuses while an index the models declare is missing, so adopt in four steps: remove the declaration, run `adopt`, restore the declaration, then run `hinoki migrations plan` (which writes the migration) and `hinoki migrations apply` (which creates the index). The adopt refusal message says the same. A limit: a model index that a live unique key or the primary key already satisfies is accepted by `adopt` and recorded in the baseline, although the database has no such separate index; removing the declaration later plans a `DROP INDEX` that fails on apply (see [migrations](https://hinoki.caspel.dev/dev/migrations.md#adopt-an-existing-database)).
+
 ```python
 from hinoki import rules
 
@@ -14120,7 +14137,15 @@ differs. A column that exists but whose type `check --live` cannot read (such as
 not use are printed on standard error and do not fail the check; so are the
 columns no model can declare because of their name (`note: live column
 notes.delete cannot be a model field (collides with Model.delete); it is left to
-the database`). The rule is [`HNK-DB-003`](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-the-live-schema):
+the database`). A model index (`@db.indexed`, `field(index=True)`) is satisfied
+by a live index on the same columns in the same order. A live one-column unique
+index or the primary key also satisfies a one-column model index on that same
+column, and nothing else: it does not cover a multi-column index or another
+column. A missing one is reported with both remedies: plan and apply a migration
+that creates it, or remove the declaration. On PostgreSQL an index with
+`INCLUDE` columns is read with the included columns as part of its columns. Partial and expression indexes are not compared, and
+the index messages of a table that has one say so. Extra live indexes are never
+reported. The rule is [`HNK-DB-003`](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-the-live-schema):
 a waiver in `hinoki-rules.toml` accepts a known drift, and a rule set that lists
 `Models.match_live_schema()` reports it as unverifiable without `--live`. Plain
 `hinoki check` still opens no database. See
