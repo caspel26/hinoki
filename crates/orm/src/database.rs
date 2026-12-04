@@ -930,12 +930,17 @@ impl Database {
         self.begin().await
     }
 
-    pub fn close(&self) {
+    /// Closes the pool. On SQLite this returns after every connection has
+    /// been closed (files released), waiting at most the pool `wait` in total
+    /// for checked-out connections and their threads; the other backends only
+    /// stop new checkouts. Blocks the calling thread.
+    pub fn close(&self) -> Result<(), DbError> {
         match &self.backend {
             DatabaseBackend::Postgres { pool, .. } => pool.close(),
-            DatabaseBackend::Sqlite(pool) => pool.close(),
+            DatabaseBackend::Sqlite(pool) => return pool.close(),
             DatabaseBackend::Mysql { pool, .. } => pool.close(),
         }
+        Ok(())
     }
 
     pub fn dialect(&self) -> &'static str {
@@ -1523,8 +1528,8 @@ mod tests {
         let sqlite_large = Database::connect(&url, 4, wait).unwrap();
         assert!(!sqlite_small.supports_concurrent_reads());
         assert!(!sqlite_large.supports_concurrent_reads());
-        sqlite_small.close();
-        sqlite_large.close();
+        sqlite_small.close().unwrap();
+        sqlite_large.close().unwrap();
         cleanup_sqlite(&path);
 
         let pg_one =
@@ -1575,7 +1580,7 @@ mod tests {
         assert_eq!(tx_total, 3);
         assert_eq!(tx_rows.len(), 1);
         tx.rollback().await.unwrap();
-        db.close();
+        db.close().unwrap();
         cleanup_sqlite(&path);
     }
 }
