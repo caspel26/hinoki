@@ -250,6 +250,7 @@ sqlite3 demo.db "CREATE TABLE orgs (id integer PRIMARY KEY,
   created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   plan text DEFAULT 'free', region text DEFAULT (lower('EU')))"
 hinoki db introspect --database sqlite://demo.db
+hinoki db introspect --database "sqlite:///$(pwd)/demo.db"
 ```
 
 ```python
