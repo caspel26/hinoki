@@ -6182,6 +6182,7 @@ Use `@http.get`, `@http.post`, `@http.put`, `@http.patch`, `@http.delete` or `@h
 | `rate_limit` | A rate-limit policy ([below](https://hinoki.caspel.dev/dev/endpoints.md#rate-limit-an-action)) |
 | `cors` | `http.Cors(...)`: this action's own CORS policy, replacing the application's ([CORS](https://hinoki.caspel.dev/dev/web-security.md#cors-per-route)) |
 | `check_host` | `GET` only: `False` answers a `Host` outside `allowed_hosts` on this literal path, for probes ([`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host)) |
+| `security_headers`, `request_id` | `GET` only: `False` answers without `X-Frame-Options` and `Referrer-Policy`, or without the request-id header, for probes ([opt out per route](https://hinoki.caspel.dev/dev/web-security.md#route-header-opt-out)) |
 | `include_in_schema`, `tags`, `deprecated`, `operation_id` | What the [OpenAPI document](https://hinoki.caspel.dev/dev/openapi.md#per-action-controls) says about the action; `include_in_schema=False` leaves it out without changing how it is served or protected (left out, the action takes its class or group default; `include_in_schema=None` is the same as leaving it out, "inherit"), and `deprecated` (`True` or a `date`) also adds a `Deprecation` header and a warning log ([deprecate an action](https://hinoki.caspel.dev/dev/openapi.md#deprecate-an-action)) |
 | `validate_response` | `False` skips the [response check](https://hinoki.caspel.dev/dev/endpoints.md#the-response-is-checked-against-the-annotation) |
 
@@ -7278,6 +7279,8 @@ On ASGI and WSGI the formatter runs for each request and receives its `method`, 
 
 For the second row, keep the formatter a function of the event: a timestamp or a counter in it is frozen at startup. `request_id` is a placeholder that Kiso replaces with each request's ID in the headers and in the body, so do not transform it (no truncation or case change). In the body Kiso escapes the ID for your `Content-Type`: as a JSON string for `application/json` and `+json` types, as HTML entities (`& < > \" '`) for any other; generated IDs are hexadecimal and read the same either way. A [trusted inbound ID](https://hinoki.caspel.dev/dev/web-security.md#reverse-proxies-and-request-ids) is client text: where your formatter runs per request it receives the ID as sent and must escape it itself (`html.escape` for HTML), and neither escaping makes it safe inside a script or style block; a body may repeat it up to 64 times, and a worker whose formatter repeats it more often does not start.
 
+The body of an unmatched `404` and of a `405` is the formatter's to shape on every server, and `Allow` lists the methods registered for the path (`HEAD` is added when `GET` is), unless the formatter returns its own. With a formatter that reads the event, Kiso sends each unmatched `404` and `405` through Python so the event has the real path and method, instead of answering natively from a pre-rendered body; a worker that is scanned for paths then pays that cost. These answers are given before an action is chosen, so they keep the application's security headers and request ID whatever a route's [header opt-outs](https://hinoki.caspel.dev/dev/web-security.md#route-header-opt-out) say.
+
 None of the early answers, and no unmatched `404` or `405`, reaches a [middleware](https://hinoki.caspel.dev/dev/middleware.md#order-and-what-stays-outside) on any server. A malformed query string on a matched route does: its `400 invalid_query` is raised inside the action's middleware.
 
 Some answers are outside the formatter: a bare `400` for malformed HTTP/1.1 framing, and the [`WSGIAdapter`](https://hinoki.caspel.dev/dev/serving.md#wsgi)'s own `503` (the application could not start) and `400 bad_content_length`, which are fixed JSON bodies.
@@ -7369,7 +7372,7 @@ When `security.redirect_https` is enabled, a plain HTTP request receives `308` w
 
 `ModelValidationError` is raised before an ORM insert or update when a Model field constraint or custom validator refuses a value. In an HTTP request it uses the same `422 validation_error` response shape as Schema validation, including field paths, codes and messages. The admin displays the field messages in its form. Keep Schema validation at the request boundary; Model checks also cover non-HTTP writes. See [Model field constraints and validators](https://hinoki.caspel.dev/dev/models.md#model-field-constraints-and-validators).
 
-Every HTTP request receives a request ID in the configured `server.request_id_header` header (`x-request-id` by default). Hinoki generates the ID unless `server.trust_request_id=True` and the request comes from a configured trusted proxy with a valid inbound ID. Built-in error bodies also include `request_id`. Use the ID to connect a client report with the server log entry. Unhandled exceptions are logged with the ID and returned as `500 internal_error` without exposing exception text. The `debug` setting adds the exception type, message and traceback to that answer for development.
+Every HTTP request receives a request ID in the configured `server.request_id_header` header (`x-request-id` by default). Hinoki generates the ID unless `server.trust_request_id=True` and the request comes from a configured trusted proxy with a valid inbound ID. Built-in error bodies also include `request_id`. A `GET` action may [leave the header out](https://hinoki.caspel.dev/dev/web-security.md#route-header-opt-out) (the ID stays in the body and the log). Use the ID to connect a client report with the server log entry. Unhandled exceptions are logged with the ID and returned as `500 internal_error` without exposing exception text. The `debug` setting adds the exception type, message and traceback to that answer for development.
 
 ## Check the contract
 
@@ -9665,7 +9668,7 @@ timeout = 15                                  # seconds, 1-120
 [headers]
 ignore = ["date", "server", "x-request-id", "content-length", "connection", "keep-alive", "transfer-encoding"]
 # compare = ["content-type", "location", "allow"]    # allowlist mode instead of ignore
-properties = { "x-request-id" = "present" }          # checked on each side, never compared
+properties = { "x-request-id" = "present" }          # checked on each side, never compared; fails on a GET action with request_id=False
 
 [[case]]
 id = "me-nominal"
@@ -11068,7 +11071,7 @@ def create_app() -> Hinoki:
 - **Everything else applies.** `access`, rate limits, middleware, CORS and security headers, the request ID and [`error_formatter`](https://hinoki.caspel.dev/dev/errors.md#customize-the-error-response-shape) work as on any action. A trusted [forwarded host](https://hinoki.caspel.dev/dev/web-security.md#forwarded-host) is judged like `Host`.
 - **`Request.host` is unchecked.** On such an action it is whatever the client sent: do not build links, redirects or cache keys from it. Return nothing you would not give to a page that reaches the server through DNS rebinding.
 
-`Hinoki.include` refuses the option (so `hinoki check`, `hinoki routes` and importing the application report it) on a path with a `{parameter}`, a `%` or non-ASCII text; on an action that reads the session, through a `Session` parameter or its `access`; and on a path that a [WebSocket route](https://hinoki.caspel.dev/dev/websockets.md) also matches, such as `/{room}` next to `/health`. Only `http.get`, `RouteGroup.get` and `@http.get` on an `API` method take it: generated CRUD, the admin, the documentation pages and the [startup probe](https://hinoki.caspel.dev/dev/serving.md#optional-startup-probe) always check the host. [`hinoki check`](https://hinoki.caspel.dev/dev/inspect.md#check) and [`hinoki routes`](https://hinoki.caspel.dev/dev/inspect.md#routes) list the exempt actions.
+`Hinoki.include` refuses the option (so `hinoki check`, `hinoki routes` and importing the application report it) on a path with a `{parameter}`, a `%` or non-ASCII text; on an action that reads the session, through a `Session` parameter or its `access`; and on a path that a [WebSocket route](https://hinoki.caspel.dev/dev/websockets.md) also matches, such as `/{room}` next to `/health`. Only `http.get`, `RouteGroup.get` and `@http.get` on an `API` method take it: generated CRUD, the admin, the documentation pages and the [startup probe](https://hinoki.caspel.dev/dev/serving.md#optional-startup-probe) always check the host. [`hinoki check`](https://hinoki.caspel.dev/dev/inspect.md#check) and [`hinoki routes`](https://hinoki.caspel.dev/dev/inspect.md#routes) list the exempt actions. A probe can also [leave out some answer headers](https://hinoki.caspel.dev/dev/web-security.md#route-header-opt-out).
 
 ### `cors` {#cors}
 
@@ -11113,7 +11116,7 @@ Kiso decides these natively; the ASGI and WSGI adapters apply the same rules in 
 
 ## Security headers and HTTPS {#browser-security-headers-and-https}
 
-Every HTTP response gets `X-Content-Type-Options: nosniff`, the configured `X-Frame-Options` and `Referrer-Policy`, including errors, OpenAPI/docs and admin responses. Defaults are `SAMEORIGIN` and `same-origin`, preserving the admin's existing referrer privacy default. These fields are owned by the app security policy: configured values replace same-named headers returned by a route.
+Every HTTP response gets `X-Content-Type-Options: nosniff`, the configured `X-Frame-Options` and `Referrer-Policy`, including errors, OpenAPI/docs and admin responses. Defaults are `SAMEORIGIN` and `same-origin`, preserving the admin's existing referrer privacy default. These fields are owned by the app security policy: configured values replace same-named headers returned by a route. A `GET` action can [leave some of them out](https://hinoki.caspel.dev/dev/web-security.md#route-header-opt-out).
 
 The choices are enums rather than arbitrary strings, and environment/TOML values must match the listed wire values exactly. `FrameOptions` provides `deny` and `sameorigin`. `ReferrerPolicy` provides `no-referrer`, `no-referrer-when-downgrade`, `same-origin`, `origin`, `strict-origin`, `origin-when-cross-origin`, `strict-origin-when-cross-origin` and `unsafe-url`. `unsafe-url` can disclose the full referring URL to another origin; use it only when that is intended.
 
@@ -11128,6 +11131,42 @@ referrer_policy = "strict-origin"
 ```
 
 For configuration loaded from the environment, set `NOTES_ALLOWED_HOSTS=api.example.com` and `NOTES_SECURITY__REDIRECT_HTTPS=true`. A wildcard host policy cannot be combined with the redirect: Hinoki requires an explicit host allowlist before constructing an absolute `Location`, which avoids redirecting an attacker supplied `Host` value (a [`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host) action reached with an unlisted host is not redirected). The redirect is `308`, preserves the method and raw path/query, and runs before route lookup, authentication and body reading. A configured CORS preflight is answered before redirecting so browser preflight requests remain usable.
+
+#### Probes: `security_headers=False` and `request_id=False` {#route-header-opt-out}
+
+A probe that a load balancer reads byte for byte, or that must stay as small as possible, can ask a `GET` action to leave some of these headers out. Both options take `True` (the default) or `False`, and go together with [`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host) on the same action:
+
+```python
+# probes/main.py
+from hinoki import Hinoki, Public, http
+
+
+@http.get(
+    "/health",
+    access=Public("probed by the load balancer"),
+    check_host=False,
+    security_headers=False,
+    request_id=False,
+)
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+def create_app() -> Hinoki:
+    return Hinoki(include=[health])
+```
+
+| Option | `False` leaves out of this action's answers | Stays |
+| --- | --- | --- |
+| `security_headers` | `X-Frame-Options` and `Referrer-Policy` | `X-Content-Type-Options: nosniff` and, on an HTTPS request when `hsts_seconds` is set, `Strict-Transport-Security` |
+| `request_id` | the `server.request_id_header` header | the ID itself: it is still generated (or trusted inbound), logged, in `ErrorEvent.request_id`, the middleware request and the `request_id` field of the built-in error bodies |
+
+- **Which answers.** Every answer given once the action is chosen, on Kiso, ASGI and WSGI: the handler's answer (a `HEAD` borrows the `GET` action), streams and files (WSGI cannot serve those), and the errors after routing (`401`, `406`, `422`, `429`, a handler's `APIError`, `500`, `504` for a handler that exceeds `request_timeout` and, on Kiso, `503 overloaded`). A `GET` handler never reads the request body, so a `GET` that carries a body above `max_body_bytes` raises no `413`: it is answered by the action like any other request (checked on Kiso and ASGI; WSGI answered the same in a probe). Answers given before an action is chosen keep the application's headers: an unmatched `404`, a `405` for another method on the path, `400 disallowed_host` and `bad_host`, a preflight, the HTTPS redirect, `414`, `431` and `503 not_ready`; so do the startup probe, the OpenAPI document and the documentation pages. The error body and `Allow` of a `404` or `405` are the [error formatter](https://hinoki.caspel.dev/dev/errors.md#customize-the-error-response-shape)'s to shape; these options do not reach them.
+- **GET only.** `http.get`, `RouteGroup.get` and `@http.get` on an `API` method take them; the other decorators raise `TypeError` and `RouteGroup.post(..., request_id=False)` and the like raise `ValueError`. There is no group or class default, and generated CRUD and the admin never opt out.
+- **The framework still owns the names.** A handler cannot hand the policy names or the request-id header back: `X-Frame-Options`, `Referrer-Policy`, `X-Content-Type-Options` and `Strict-Transport-Security` that it sets are dropped, so a route cannot send `Strict-Transport-Security: max-age=0` and clear a host's pin. The request-id header is never the handler's: a handler that sets `x-request-id` fails with `500`, and a custom `server.request_id_header` name it sets is dropped.
+- **Security trade-off.** Without `X-Frame-Options` the answer can be framed, and without `Referrer-Policy` the browser's default applies to links on it; both matter only for a route that a browser renders. Use the option on machine-read routes, never on one that returns HTML. `nosniff` and HSTS stay because they protect the host and the content type, not one probe. Without the request-id header a client report cannot be matched to a log line from the answer alone (the log and the error body still carry the ID), and the [parity tool](https://hinoki.caspel.dev/dev/parity.md)'s `x-request-id = "present"` property fails for such a route. Neither option touches the host check, CORS, access policies, rate limits or the error formatter.
+
+[`hinoki check`](https://hinoki.caspel.dev/dev/inspect.md#check) and [`hinoki routes`](https://hinoki.caspel.dev/dev/inspect.md#routes) list the actions that opt out.
 
 HSTS defaults off. Hinoki emits it only when the request's effective scheme is HTTPS. Behind TLS termination, configure the exact proxy addresses in `server.trusted_proxies`; an untrusted `X-Forwarded-Proto` does not enable HSTS or suppress the redirect. `hsts_preload` also requires `hsts_include_subdomains` and a `max-age` of at least one year. Use HSTS only after confirming that HTTPS is available for every covered host: browsers retain the policy after the response.
 
@@ -13268,7 +13307,7 @@ and WebSocket fuzzers in CI; locally they can be run with
 
 ## What is native and what still runs in Python
 
-The listener, HTTP/1.1 parsing, connection and header limits, body framing and its limits and timeouts, route matching, the request ID, and the answers that need no application code run on the native runtime without taking the Python interpreter lock. Without host, CORS or HTTPS-redirect policies, a request the native layer can answer by itself is answered there: unknown paths and methods (`404`, `405` with `Allow`), oversized request lines or headers, `503` while the worker is not ready or the in-flight limit is reached, and malformed requests. When one of those policies is active, the Rust classifier checks it first and then answers unmatched requests itself, with the same CORS headers as the Python pipeline. The response carries the same security headers, request ID, CORS and HSTS policy as one produced by the application.
+The listener, HTTP/1.1 parsing, connection and header limits, body framing and its limits and timeouts, route matching, the request ID, and the answers that need no application code run on the native runtime without taking the Python interpreter lock. Without host, CORS or HTTPS-redirect policies, a request the native layer can answer by itself is answered there: unknown paths and methods (`404`, `405` with `Allow`), oversized request lines or headers, `503` while the worker is not ready or the in-flight limit is reached, and malformed requests. When one of those policies is active, the Rust classifier checks it first and then answers unmatched requests itself, with the same CORS headers as the Python pipeline. The response carries the same security headers, request ID, CORS and HSTS policy as one produced by the application, unless the route chosen for it [opts out](https://hinoki.caspel.dev/dev/web-security.md#route-header-opt-out) of the security headers or the request ID (an unmatched `404` and a `405` never do). With an [`error_formatter`](https://hinoki.caspel.dev/dev/errors.md#early-answers) that reads the event, unmatched `404` and `405` answers go through Python, not the native layer.
 
 The lifespan, handwritten handlers and their database calls still use Python. The OpenAPI document and the documentation pages and assets are built once at startup by the same Python code and answered by the Rust classifier for `GET` and `HEAD` (other methods continue to route lookup), with the same status, headers, request ID, CORS and security headers; they cross into Python only when a request target is not plain ASCII. Host allow-list checks, CORS preflight answers and HTTPS redirects run in the Rust classifier before docs and route lookup, with the same response order and headers as the Python pipeline. For matched routes that continue through the Python pipeline, Kiso also percent-decodes the captured path values and passes them to Python; an invalid UTF-8 escape is carried as an error marker and reported at the same point where the pipeline previously decoded it. Python still applies `str`, `int`, UUID, bool and custom converters, and owns authentication, hooks, body/query binding, handlers, error translation and response assembly.
 
@@ -14298,7 +14337,9 @@ or `removed` by `Profile.without`) and the value. The JSON report gains a
 output as before.
 
 Actions declared [`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host) are listed after
-the public ones. From the application in that section (here with the module path
+the public ones, and then those declared
+[`security_headers=False` or `request_id=False`](https://hinoki.caspel.dev/dev/web-security.md#route-header-opt-out)
+(the JSON key `header_optouts` appears only when there is one). From the application in that section (here with the module path
 `probes.main:create_app`):
 
 ```text
@@ -14310,6 +14351,11 @@ Host-exempt actions:
 The JSON report gains `"host_exempt": [{"method", "path", "handler"}]` only when
 there is such an action; an application without one prints the same output as
 before.
+
+An action with the header opt-outs is listed the same way, for example `GET /health
+(probes.main.health): no security headers, no request id`, under `Header opt-outs:`;
+the JSON entries are `{"method", "path", "handler", "security_headers",
+"request_id"}`.
 
 Exit status is `0` when no rule fails, `1` for violations and `2` when the target
 or the checks cannot run. An application with no rules passes with `0 rule(s)` and
@@ -14365,13 +14411,16 @@ GET     /internal/live  public                   probes.main.live  any host
 GET     /items          public                   probes.main.items
 ```
 
+An action declared `security_headers=False` or `request_id=False` also ends with
+`no security headers` or `no request id`.
+
 `--lanes` adds, per route, whether [Kiso](https://hinoki.caspel.dev/dev/kiso.md#the-native-handler-lane) runs
 the handler natively (`native`) or through the Python pipeline (`python`), with
 the reason. The access log's `lane` field means something narrower: a request
 for a `native` route here still logs `python` unless Rust runs a generated CRUD
 plan for it. JSON always has `method`, `path`, `handler`, `access`,
-`public_reason`, `status`, `atomic`, `tags`, `inherited`, `check_host`, `lane` and
-`lane_reason`. `inherited` lists the options the action took from the default of
+`public_reason`, `status`, `atomic`, `tags`, `inherited`, `check_host`,
+`security_headers`, `request_id`, `lane` and `lane_reason`. `inherited` lists the options the action took from the default of
 its [class](https://hinoki.caspel.dev/dev/class-endpoints.md#class-defaults-and-overrides) or
 [group](https://hinoki.caspel.dev/dev/function-endpoints.md#group-defaults-and-overrides) (for example
 `["access", "atomic", "errors"]`); the text listing is unchanged.
@@ -16091,7 +16140,7 @@ For an action that returns `Stream`, `EventStream` or `File`, everything up to t
 
 ## Request IDs
 
-Each response carries a request ID in `server.request_id_header` (`x-request-id`), and built-in error JSON repeats it as `request_id`. Hinoki generates it; with `server.trust_request_id=True` it accepts a validated inbound ID, only from a trusted proxy.
+Each response carries a request ID in `server.request_id_header` (`x-request-id`), unless its `GET` action [opted out](https://hinoki.caspel.dev/dev/web-security.md#route-header-opt-out) of the header (the ID is still logged), and built-in error JSON repeats it as `request_id`. Hinoki generates it; with `server.trust_request_id=True` it accepts a validated inbound ID, only from a trusted proxy.
 
 ## Startup and shutdown
 
