@@ -1616,6 +1616,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Export Prometheus metrics](https://hinoki.caspel.dev/dev/metrics.md): request counters and histograms on a dedicated listener, on Kiso only.
 - [Middleware](https://hinoki.caspel.dev/dev/middleware.md): typed `Middleware` around an action or the whole app, identical on Kiso and Granian.
 - [Pagination](https://hinoki.caspel.dev/dev/pagination.md): page-number pagination with `PageNumberPagination` and keyset cursors with `CursorPagination`.
+- [Choose the error answers of a CRUD resource](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers): `errors=CrudErrors(...)` sets the status and code of the duplicate, validation, not-found and foreign-key answers.
 - [Filter, order and search a CRUD list](https://hinoki.caspel.dev/dev/crud.md#filter-order-and-search-the-list): `FilterSet` with `Eq`, `In`, `Range`, `Search` and an ordering allow-list.
 - [Parsers and renderers](https://hinoki.caspel.dev/dev/codecs.md): other body formats in and out.
 - [OpenAPI document](https://hinoki.caspel.dev/dev/openapi.md): the OpenAPI 3.2 document (3.1 on request) generated from routes, signatures and `Schema` declarations.
@@ -7072,7 +7073,101 @@ With `ClaimsJWTAuth` there is no user object, so use `identity_key=caller_id` (f
 
 At declaration Hinoki rejects abstract models, unknown schema fields, unsafe nullable fields, missing required create values, update schemas that can overwrite omitted fields, primary-key updates, unknown assigned columns and incompatible derived schemas. `only=` and `exclude=` schemas remain subject to the same checks.
 
-A stored row that the `read=` schema refuses (for example a `max_length` that the data exceeds) is a server fault: the action answers `500`, the response does not repeat the stored values, and the server log names the model, the read schema, the field and the code. Client input that fails a create or update schema answers `422`. A create that breaks a unique constraint answers `409 unique_conflict` unless an error handler you register says otherwise.
+A stored row that the `read=` schema refuses (for example a `max_length` that the data exceeds) is a server fault: the action answers `500`, the response does not repeat the stored values, and the server log names the model, the read schema, the field and the code. Client input that fails a create or update schema answers `422`. A create that breaks a unique constraint answers `409 unique_conflict` unless the resource's own [`errors=`](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers) or an error handler you register says otherwise; the resource wins on its own routes, then `app.error_handler(...)`, then the default.
+
+## Choose the error answers
+
+A generated resource answers constraint failures with the application-wide defaults: `409 unique_conflict` for a duplicate, `422 validation_error` for input that fails a schema or the model, `404 not_found` for a missing or out-of-scope row, and `500` for a foreign-key failure. `errors=CrudErrors(...)` gives one resource its own status and code for each kind, without leaving `crud(create=, update=)`, so the generated contract and the checks stay:
+
+```python
+# notes/apps/billing/errors.py
+from hinoki import errors
+
+ReferenceTaken = errors.define(
+    "ReferenceTaken",
+    code="invoice_reference_taken",
+    status=409,
+    message="This invoice reference is already in use.",
+)
+InvalidInvoice = errors.define(
+    "InvalidInvoice",
+    code="invalid_invoice",
+    status=400,
+    message="The invoice is invalid.",
+)
+UnknownInvoice = errors.define(
+    "UnknownInvoice", code="invoice_not_found", status=404, message="No such invoice."
+)
+UnknownCustomer = errors.define(
+    "UnknownCustomer",
+    code="unknown_customer",
+    status=400,
+    message="The customer does not exist.",
+)
+```
+
+```python
+# notes/apps/billing/routes.py
+from hinoki import Includable, crud
+from hinoki.resources import CrudErrors
+
+from notes.security import billing_staff
+
+from .errors import InvalidInvoice, ReferenceTaken, UnknownCustomer, UnknownInvoice
+from .models import Invoice
+from .schemas import InvoiceIn, InvoiceOut, InvoicePatch
+
+routes: list[Includable] = [
+    crud(
+        Invoice,
+        path="/invoices",
+        read=InvoiceOut,
+        create=InvoiceIn,
+        update=InvoicePatch,
+        delete=True,
+        access=billing_staff,
+        errors=CrudErrors(
+            duplicate=ReferenceTaken,
+            validation=InvalidInvoice,
+            not_found=UnknownInvoice,
+            reference=UnknownCustomer,
+        ),
+    ),
+]
+```
+
+A field left out keeps today's answer. `errors=` takes `CrudErrors`, never a tuple of classes (the route decorators' `errors=(...)` only documents answers). Each field takes an `APIError` subclass, a class or an `errors.define(...)` result, which is built with no arguments so its `status`, `code` and `message` are the answer, or a synchronous function `(CrudFailure) -> APIError | None` whose `None` keeps the default answer:
+
+| Field | Matches | On | Default |
+| --- | --- | --- | --- |
+| `duplicate` | a `UniqueViolation`, the primary key included | `create`, `update` | `409 unique_conflict` |
+| `validation` | every `ValidationError` of the action: body and path binding, the model's own constraints and `unknown_reference`/`too_many_links` | `create`, `update` | `422 validation_error` |
+| `not_found` | this model's `NotFound`, for a missing row and a row outside `scope=` or `get_queryset` alike | `retrieve`, `update`, `delete` | `404 not_found` |
+| `reference` | a `ForeignKeyViolation`, and a `ProtectedError` on delete | `create`, `update`, `delete` | the application's handler, else `500` |
+
+```python
+from hinoki import errors
+from hinoki.resources import CrudErrors, CrudFailure
+
+
+def duplicate(failure: CrudFailure) -> errors.APIError | None:
+    # constraint is the database's name on PostgreSQL and None on SQLite and MySQL
+    if failure.constraint == "invoice_reference_key":
+        return ReferenceTaken()
+    return None  # keep 409 unique_conflict
+
+
+invoice_errors = CrudErrors(duplicate=duplicate, declares=(ReferenceTaken,))
+```
+
+`CrudFailure` carries `kind`, `action`, `model`, `constraint` and the original `error`. Never put the constraint name in the answer. Branch on `kind` and `constraint` only: the text of `error` can differ between the native and the Python lane. `declares=` lists the classes a function may return, so the [OpenAPI document](https://hinoki.caspel.dev/dev/openapi.md), MCP and `ASGIClient(strict_errors=True)` know them; a class given directly is declared on the actions of its kind.
+
+* **Statuses are 4xx only**, and an answer never commits: a class with another status, with `commit=True`, that needs arguments to be built, or that answers `422` for a kind other than `validation` is refused with `RegistrationError` when `crud(...)` is called, as is a coroutine function, a value that is neither a class nor a function, a kind without a generated action it can happen on, and a `declares=` that holds a `422` class unless `validation` is a class (it would replace the documented validation answer, which a function can still leave in place). A function that raises, returns something that is not an `APIError`, or returns a non-4xx or committing answer falls back to the default answer and logs one warning (the model, the action, the kind and the exception type, never its message).
+* **Validation keeps its problems.** A class mapped to `validation` is built with the problems as `details`, so the answer is `{"error": <code>, "message": <message>, "details": [{"path", "code", "message"}], "request_id": ...}`; the client's value is never echoed. The OpenAPI document of such an action lists the class instead of `422`; a function leaves `422` documented and adds `declares=`. A path id that is not an id on `retrieve` and `delete` is not a validation of those actions and stays `422`; `update` maps it with the body.
+* **Not mapped:** `InvalidBody` (`400 invalid_json`, `415`), the list's filter `422`, a `403` for access, scope or owner, a server fault such as a stored row the read schema refuses, handwritten actions of a `@crud` class, and another model's `NotFound` raised inside a hook. An error raised by an `Access` provider, rate limit or session check runs before the action and is never remapped.
+* **After rollback.** The mapping runs after the action's transaction has rolled back. A hook that writes a second row and then fails leaves nothing behind. A `store` hook that hits another table's unique key also answers `duplicate`: constraint names are not portable, so only a function on PostgreSQL can tell the tables apart.
+* **Formatters.** An [`error_formatter`](https://hinoki.caspel.dev/dev/errors.md#customize-the-error-response-shape) receives the mapped `status`, `code` and `message`, `event.exc` is the original exception and `event.problems` holds the validation problems. Branch on `event.problems`, not on `event.status == 422`.
+* **Lanes.** Mapping `duplicate`, `not_found` or `reference` leaves the action on the [native lane](https://hinoki.caspel.dev/dev/kiso.md#generated-crud): a failure that comes back from Rust is translated in Python. Mapping `validation` moves `create` and `update` to the Python lane (reason `crud_validation_errors`, shown by `hinoki routes --lanes`), because Rust renders its `422` from a fixed template; `list`, `retrieve` and `delete` stay native.
 
 ## Model hooks and Kiso
 
@@ -7102,6 +7197,7 @@ Generated routes appear in the OpenAPI document with their schemas, access polic
 * `item_name="id"` renames the `{item_id}` path parameter on `retrieve`, `update` and `delete`.
 * `operation_ids={"list": "list_items", ...}` sets explicit OpenAPI `operationId` values per action.
 * On `FilterSet`, set `extra = "ignore"` to ignore undeclared query keys instead of returning `422`, and use `Annotated[..., FilterParam(alias=..., from_name=..., to_name=...)]` to expose query parameter names that differ from the model column.
+* `errors=CrudErrors(...)` chooses the status and code of the duplicate, validation, not-found and foreign-key answers of one resource; see [Choose the error answers](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers).
 * Combine `Pagination(..., envelope=...)` (for list payloads), `to_schema` (for item shaping) and [`Hinoki(..., error_formatter=...)`](https://hinoki.caspel.dev/dev/errors.md#customize-the-error-response-shape) (for generated `400`/`404`/`409`/`422` answers) to adapt generated CRUD wire formats without replacing the generated routes. Note that plain `PageNumberPagination` uses the native CRUD lane (`wire_list_rows`), whereas setting `envelope=`, `cap_page_size=True`, or `LimitOffsetPagination` opts the list route into the Python lane (`python_list_rows`).
 * `stable_order=False` stops the generated list from appending the primary key to its order: an unordered query reaches the database unordered, while `@db.ordered_by`, `get_queryset` and client `order` still apply. Pages are then not stable under concurrent writes. `CursorPagination` needs an order and refuses it with `RegistrationError`. The list also stays off the native CRUD lane (reason `unordered`).
 
@@ -7220,7 +7316,7 @@ def card_declined(error: CardDeclined) -> errors.APIError:
 * `app.errors.handle(Kind)` is the same call without the `app` checks.
 * The decorator needs the module-level `app` ([Register routes](https://hinoki.caspel.dev/dev/routes.md#the-application-module)); `app.error_handler(Kind)(handler)` registers a function defined elsewhere.
 
-Built in, with nothing to write: `ObjectNotFound` is answered with `404 not_found`, and a database `UniqueViolation` with `409 unique_conflict` (`errors.UniqueConflict`) without exposing the constraint name. Register your own handler to replace either, or register `@app.error_handler(ForeignKeyViolation)` (imported from `hinoki.db`) to translate foreign-key constraint failures (such as `409`) instead of returning `500 internal_error`.
+Built in, with nothing to write: `ObjectNotFound` is answered with `404 not_found`, and a database `UniqueViolation` with `409 unique_conflict` (`errors.UniqueConflict`) without exposing the constraint name. Register your own handler to replace either, or register `@app.error_handler(ForeignKeyViolation)` (imported from `hinoki.db`) to translate foreign-key constraint failures (such as `409`) instead of returning `500 internal_error`. To change these answers for one generated CRUD resource only, give `crud(...)` an [`errors=CrudErrors(...)`](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers); the resource's mapping wins over `app.error_handler(...)` on its own routes.
 
 ## Customize the error response shape
 
@@ -7330,11 +7426,13 @@ from hinoki.http import Response
 
 
 def format_error(event: ErrorEvent) -> Response | None:
-    if event.status != 422:
+    if not event.problems:
         return None
     body = {"detail": errors.pydantic_entries(event.problems)}
-    return Response(422, json.dumps(body), content_type="application/json")
+    return Response(event.status, json.dumps(body), content_type="application/json")
 ```
+
+Branch on `event.problems`, which is filled for every validation answer, not on the status: a generated CRUD resource that remaps validation with [`errors=CrudErrors(validation=...)`](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers) answers another status and still fills `problems`, with `event.exc` the original `ValidationError`.
 
 A body `{"count": "x"}` for `count: int` becomes `{"type": "int_parsing", "loc": ["body", "payload", "count"], "msg": "Input should be a valid integer, unable to parse string as an integer"}`. The mapping covers `required`, type mismatches, `ge`/`le`/`gt`/`lt`, `min_length`/`max_length`, `one_of`, `pattern`, `extra_forbidden` and `datetime`. Anything else, and a union failure, becomes a generic `value_error` with Hinoki's own message. Messages are pydantic's English templates; the detailed text of the UUID parser is not reproduced, and a length bound on a mapping reads as a list's.
 
@@ -13393,7 +13491,7 @@ not, why ([Inspect an application](https://hinoki.caspel.dev/dev/inspect.md#rout
 
 ## Generated CRUD
 
-Generated CRUD plans can also execute eligible `create` (`POST`), `update` (`PATCH`) and `delete` actions (public or guarded by `ClaimsJWTAuth`) in Rust. These routes use the native path only when their model and schemas are supported and they have no assignment rule or custom CRUD hook (an `owner` is allowed only with `identity_key = caller_id`, and a `scope` with `RowScope.by_caller` or `RowScope.by_claim` on a text non-key column outside the update schema, on any supported database), and their access policy, if any, uses an unmodified [`ClaimsJWTAuth`](https://hinoki.caspel.dev/dev/authentication.md#claims-only-tokens-on-the-native-lane). A missing, empty or non-string required claim on a scoped route answers `403 Forbidden` before opening a transaction or querying. Rust reads and validates the bounded request body, runs the database transaction, fetches the written row where the response requires it, and encodes the response before commit. Writes continue to completion if the client disconnects. A unique-constraint violation returns `409 Conflict` by default; a registered application error handler takes precedence. Routes that are ineligible or become stale use the ordinary Python CRUD pipeline. A model with a handler for `Created`, `Updated` or `Deleted` ([model events](https://hinoki.caspel.dev/dev/events.md#model-events)) is ineligible for the matching action only, reason `model_event_handlers`. Plans are selected automatically at worker startup and checked once per second; a changed plan is disarmed until the worker restarts. This path adds no public setting.
+Generated CRUD plans can also execute eligible `create` (`POST`), `update` (`PATCH`) and `delete` actions (public or guarded by `ClaimsJWTAuth`) in Rust. These routes use the native path only when their model and schemas are supported and they have no assignment rule or custom CRUD hook (an `owner` is allowed only with `identity_key = caller_id`, and a `scope` with `RowScope.by_caller` or `RowScope.by_claim` on a text non-key column outside the update schema, on any supported database), and their access policy, if any, uses an unmodified [`ClaimsJWTAuth`](https://hinoki.caspel.dev/dev/authentication.md#claims-only-tokens-on-the-native-lane). A missing, empty or non-string required claim on a scoped route answers `403 Forbidden` before opening a transaction or querying. Rust reads and validates the bounded request body, runs the database transaction, fetches the written row where the response requires it, and encodes the response before commit. Writes continue to completion if the client disconnects. A unique-constraint violation returns `409 Conflict` by default; a registered application error handler takes precedence. Routes that are ineligible or become stale use the ordinary Python CRUD pipeline. A model with a handler for `Created`, `Updated` or `Deleted` ([model events](https://hinoki.caspel.dev/dev/events.md#model-events)) is ineligible for the matching action only, reason `model_event_handlers`. A resource that maps `validation` in [`crud(errors=CrudErrors(...))`](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers) is ineligible for `create` and `update`, reason `crud_validation_errors`, because Rust renders its `422` from a fixed template; mapping `duplicate`, `not_found` or `reference` keeps the native lane, and the failure Rust hands back is translated in Python. Plans are selected automatically at worker startup and checked once per second; a changed plan is disarmed until the worker restarts. This path adds no public setting.
 
 These model features are supported on the native CRUD lane:
 
