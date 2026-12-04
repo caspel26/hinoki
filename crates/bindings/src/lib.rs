@@ -192,6 +192,7 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sink::sse_frame, m)?)?;
     m.add_function(wrap_pyfunction!(query::compile_query, m)?)?;
     m.add_function(wrap_pyfunction!(links::coerce_link_keys, m)?)?;
+    m.add_function(wrap_pyfunction!(modelrows::read_stored_timestamp, m)?)?;
     m.add_class::<links::PyLinkSpec>()?;
     m.add_function(wrap_pyfunction!(request::parse_query_string, m)?)?;
     m.add_function(wrap_pyfunction!(xml::parse_xml_body, m)?)?;
