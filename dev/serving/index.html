@@ -521,7 +521,7 @@
           <h1 id="serve-an-application">Serve an application<a class="headerlink" href="#serve-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:16 UTC">December 3, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 03:28:23 UTC">December 4, 2026</span></span>
             <span>14 min read</span>
           </p>
           
@@ -721,7 +721,7 @@ debug is off: ...</code> at startup, on every server.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>host</code>, <code>port</code>, <code>workers</code>, <code>runtime_threads</code>, <code>backlog</code>, <code>access_log</code>, <code>trusted_proxies</code>, <code>trust_forwarded_host</code>, <code>request_id_header</code>, <code>trust_request_id</code>, <code>tls_cert_file</code>, <code>tls_key_file</code>, <code>http2</code></td>
+<td><code>host</code>, <code>port</code>, <code>workers</code>, <code>runtime_threads</code>, <code>backlog</code>, <code>access_log</code>, <code>trusted_proxies</code>, <code>trust_forwarded_host</code>, <code>forwarded_headers</code>, <code>request_id_header</code>, <code>trust_request_id</code>, <code>tls_cert_file</code>, <code>tls_key_file</code>, <code>http2</code></td>
 <td>applied</td>
 <td>applied</td>
 </tr>
@@ -860,7 +860,7 @@ sockets, TLS, the access log, the limits and the end of the response.</p>
 <li><code>hinoki dev</code> reloads with <code>watchfiles</code>, also part of the <code>server</code> extra, on either server; without it <code>dev</code> exits with that message and <code>serve</code> still works.</li>
 <li><code>--workers</code> outside the supported range is refused on Kiso; <code>0</code> means "use <code>server.workers</code>".</li>
 <li><code>--interface wsgi</code> with <code>server.native_dispatch</code> or <code>server.trusted_proxies</code> set on Kiso exits with status <code>2</code> and names the setting.</li>
-<li><code>WSGIAdapter</code> raises <code>WSGIStartupError</code> when <code>server.trust_forwarded_host</code> is set, on every WSGI server (see <a href="../web-security/#forwarded-host">forwarded host</a>).</li>
+<li><code>WSGIAdapter</code> raises <code>WSGIStartupError</code> when <code>server.trust_forwarded_host</code> is set with the default <code>x-forwarded</code> family, on every WSGI server; with <code>server.forwarded_headers = "forwarded"</code> it starts (see <a href="../web-security/#forwarded-host">forwarded host</a> and <a href="../web-security/#the-forwarded-header">the <code>Forwarded</code> header</a>).</li>
 <li><code>--interface wsgi</code> with a <code>Hinoki</code> application or a non-callable exits with an error that points to <code>WSGIAdapter</code>. A factory exits with status <code>2</code>: <code>error: wsgi:create_app is a factory; for --interface wsgi name a WSGI callable, such as WSGIAdapter(app) from hinoki.wsgi</code>. Build the application at import time instead, as in <code>wsgi_app = WSGIAdapter(create_app())</code>.</li>
 <li>A Kiso-only setting under <code>--server granian</code> exits with status <code>2</code> and names the setting.</li>
 </ul>
@@ -900,7 +900,7 @@ sockets, TLS, the access log, the limits and the end of the response.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:16 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 03:28:23 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/serving.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -521,7 +521,7 @@
           <h1 id="configure-an-application-with-settings">Configure an application with settings<a class="headerlink" href="#configure-an-application-with-settings" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:15 UTC">December 3, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 03:28:23 UTC">December 4, 2026</span></span>
             <span>15 min read</span>
           </p>
           
@@ -916,6 +916,12 @@ generated <code>main.py</code> passes <code>openapi_url</code> and <code>docs_ur
 <td><code>trust_forwarded_host</code></td>
 <td><code>false</code></td>
 <td>Let a peer in <code>trusted_proxies</code> replace <code>Host</code> with a single valid <code>X-Forwarded-Host</code> (needs <code>trusted_proxies</code>; see <a href="../web-security/#forwarded-host">forwarded host</a>)</td>
+</tr>
+<tr>
+<td><code>server</code></td>
+<td><code>forwarded_headers</code></td>
+<td><code>x-forwarded</code></td>
+<td>The header family a peer in <code>trusted_proxies</code> is read from: <code>x-forwarded</code> (<code>X-Forwarded-Proto</code>, <code>-For</code>, <code>-Host</code>) or <code>forwarded</code> (RFC 7239 <code>proto=</code>, <code>for=</code>, <code>host=</code>); one family only. An unacceptable <code>Forwarded</code> header from a trusted peer answers <code>400 bad_forwarded</code> (see <a href="../web-security/#the-forwarded-header">the <code>Forwarded</code> header</a>)</td>
 </tr>
 <tr>
 <td><code>server</code></td>
@@ -1356,7 +1362,7 @@ uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:15 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 03:28:23 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/settings.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

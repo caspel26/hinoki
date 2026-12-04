@@ -103,7 +103,7 @@ debug is off: ...` at startup, on every server.
 
 | Setting | Kiso | Granian |
 | --- | --- | --- |
-| `host`, `port`, `workers`, `runtime_threads`, `backlog`, `access_log`, `trusted_proxies`, `trust_forwarded_host`, `request_id_header`, `trust_request_id`, `tls_cert_file`, `tls_key_file`, `http2` | applied | applied |
+| `host`, `port`, `workers`, `runtime_threads`, `backlog`, `access_log`, `trusted_proxies`, `trust_forwarded_host`, `forwarded_headers`, `request_id_header`, `trust_request_id`, `tls_cert_file`, `tls_key_file`, `http2` | applied | applied |
 | `max_connections`, `header_read_timeout`, `body_read_timeout`, `write_timeout`, `native_dispatch`, `reuse_port`, `access_log_format`, `access_log_skip`, `access_log_slow_ms`, `recent_requests`, `server_timing` | applied when set | refused when set |
 
 If the native extension of a build has no Kiso, `--server kiso` fails with an error that says so.
@@ -266,7 +266,7 @@ Before the first deployment:
 - `hinoki dev` reloads with `watchfiles`, also part of the `server` extra, on either server; without it `dev` exits with that message and `serve` still works.
 - `--workers` outside the supported range is refused on Kiso; `0` means "use `server.workers`".
 - `--interface wsgi` with `server.native_dispatch` or `server.trusted_proxies` set on Kiso exits with status `2` and names the setting.
-- `WSGIAdapter` raises `WSGIStartupError` when `server.trust_forwarded_host` is set, on every WSGI server (see [forwarded host](https://hinoki.caspel.dev/dev/web-security.md#forwarded-host)).
+- `WSGIAdapter` raises `WSGIStartupError` when `server.trust_forwarded_host` is set with the default `x-forwarded` family, on every WSGI server; with `server.forwarded_headers = "forwarded"` it starts (see [forwarded host](https://hinoki.caspel.dev/dev/web-security.md#forwarded-host) and [the `Forwarded` header](https://hinoki.caspel.dev/dev/web-security.md#the-forwarded-header)).
 - `--interface wsgi` with a `Hinoki` application or a non-callable exits with an error that points to `WSGIAdapter`. A factory exits with status `2`: `error: wsgi:create_app is a factory; for --interface wsgi name a WSGI callable, such as WSGIAdapter(app) from hinoki.wsgi`. Build the application at import time instead, as in `wsgi_app = WSGIAdapter(create_app())`.
 - A Kiso-only setting under `--server granian` exits with status `2` and names the setting.
 

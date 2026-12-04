@@ -298,7 +298,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 25, 2026 23:11:47 UTC">November 25, 2026</span></span>
-            <span>14 min read</span>
+            <span>15 min read</span>
           </p>
           
         </header>
@@ -1982,6 +1982,9 @@ code and read the settings again, <code>"stop"</code> stops the server.
 multi-worker <code>hinoki serve</code> on a non-zero port) lets each worker bind its
 own <code>SO_REUSEPORT</code> socket instead of sharing one listening descriptor;
 <code>False</code> forces the shared descriptor everywhere.
+<code>forwarded_headers</code> picks the one header family a peer in <code>trusted_proxies</code>
+is read from: <code>"x-forwarded"</code> (default) or the RFC 7239 <code>"forwarded"</code>,
+whose unacceptable value answers <code>400 bad_forwarded</code>.
 <code>max_connections</code>, <code>header_read_timeout</code>,
 <code>body_read_timeout</code>, <code>write_timeout</code>, <code>native_dispatch</code> and
 <code>access_log_format</code>, <code>access_log_skip</code> and <code>access_log_slow_ms</code> belong to
