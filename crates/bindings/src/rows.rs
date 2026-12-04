@@ -1401,6 +1401,12 @@ fn write_value(output: &mut Vec<u8>, value: &Value, field: &Field) -> Option<()>
         }
         (Kind::Bytes, Value::Bytes(value)) => write_bytes_base64(output, value),
         (Kind::Decimal, Value::Text(value)) => write_decimal(output, value),
+        (Kind::Decimal, Value::Int(value)) => {
+            output.push(b'"');
+            write_i64(output, *value);
+            output.push(b'"');
+            Some(())
+        }
         (Kind::Date, Value::Text(value)) => {
             crate::schema::parse_date(value)?;
             output.push(b'"');
