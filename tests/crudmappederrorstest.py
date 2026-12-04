@@ -554,8 +554,10 @@ async def test_a_formatter_sees_the_mapped_answer_problems_and_cause(
     first = events[0]
     assert (first.status, first.code) == (400, "invalid_invoice")
     assert first.problems
+    assert isinstance(first.error, InvalidInvoice)
     assert isinstance(first.exc, ValidationError)
     assert (events[-1].status, events[-1].code) == (409, "invoice_reference_taken")
+    assert isinstance(events[-1].error, ReferenceTaken)
     assert isinstance(events[-1].exc, core.UniqueViolation)
     assert taken.status == 409
 
@@ -584,6 +586,15 @@ async def test_a_raised_from_chain_does_not_change_the_event_cause(
     assert reply.status == 404
     assert isinstance(events[0].exc, UnknownInvoice)
     assert events[0].problems == ()
+
+
+class InvalidInfo(Schema):
+    field: str
+
+
+TypedInvalid = errors.define(
+    "TypedInvalid", code="typed_invalid", status=400, message="x", details=InvalidInfo
+)
 
 
 async def test_declaration_negatives() -> None:
@@ -615,6 +626,7 @@ async def test_declaration_negatives() -> None:
     refused("commit", errors=CrudErrors(duplicate=Committed))
     refused("without arguments", errors=CrudErrors(duplicate=NeedsArgument))
     refused("422", errors=CrudErrors(duplicate=Unprocessable))
+    refused("details_schema", errors=CrudErrors(validation=TypedInvalid))
     refused("takes a tuple", errors=CrudErrors(declares=[ReferenceTaken]))  # type: ignore[arg-type]
     refused("takes a tuple", errors=CrudErrors(declares=(ValueError,)))  # type: ignore[arg-type]
     refused("422 class", errors=CrudErrors(declares=(Unprocessable,)))
