@@ -254,10 +254,11 @@ The header is a list: every `Forwarded` header line is read, in order, as one li
 
 The syntax is strict, as RFC 7239 defines it, and read from the raw header lines on every lane:
 
-- a value is a token or a quoted string; no blanks around `;` or `=`; parameter names are case-insensitive and one may appear once per element; `by` and unknown parameters are checked for syntax and ignored;
+- a value is a token or a quoted string; no blanks around `;` or `=`; parameter names are case-insensitive; `for`, `by`, `proto` and `host` may appear once per element, while an unknown parameter is checked for syntax, ignored and may repeat; an element carries at most 16 parameters;
 - a value that contains `:`, `[` or `]` must be quoted: `for="192.0.2.60:8080"`, `for="[2001:db8::1]:4711"` and `host="app.example.com:8443"` are valid, while the unquoted `for=192.0.2.60:8080` is **not** and is refused;
 - `proto` is `http` or `https` (any case); `host` is validated like a `Host` header; the port of `for=` is dropped;
 - a quoted string cannot span two header lines; a control byte, a non-ASCII byte, an empty header or more than 32 elements is invalid.
+- an IPv4-mapped IPv6 hop (`for="[::ffff:10.0.0.5]"`, or `::ffff:10.0.0.5` in an `X-Forwarded-For` chain) is read as its IPv4 address when walking the chain, so it is a trusted hop of `10.0.0.0/8`. The socket peer is not changed by this: it is still matched as written (see [behind a reverse proxy](kiso.md#behind-a-reverse-proxy)).
 
 From a trusted peer, a `Forwarded` header that is not acceptable is answered `400 bad_forwarded`, on Kiso and on ASGI (a WebSocket handshake is refused), including when `trust_forwarded_host` is off. It is never attributed to the proxy, so a malformed header cannot turn into the proxy's address in allow-lists or in an address-keyed rate limit. A request from any other peer keeps its socket values: its `Forwarded` header is ignored, never an error. Note that a client's own malformed `Forwarded` that a proxy passes through ahead of its own element is refused too; the proxy should overwrite the header, or only append to a valid one.
 
