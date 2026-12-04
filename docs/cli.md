@@ -249,7 +249,9 @@ class Org(Model):
     id: int = pk()
     name: str = field(max_length=50, unique=True, default="acme")  # db default: 'acme'
     active: bool = True  # db default: 1
-    created_at: datetime = field(default_factory=utc_now)  # db default: CURRENT_TIMESTAMP
+    created_at: datetime = field(
+        default_factory=utc_now
+    )  # db default: CURRENT_TIMESTAMP
     plan: str | None = "free"  # db default: 'free'
     region: str | None  # db default: lower('EU')
 ```
