@@ -46,3 +46,7 @@ list](../crud.md#filter-order-and-search-the-list). Declare each field as
 ::: hinoki.resources.own_rows
 
 ::: hinoki.resources.from_user
+
+::: hinoki.resources.lookup_user
+
+::: hinoki.resources.UserLookup
