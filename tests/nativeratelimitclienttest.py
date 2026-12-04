@@ -87,3 +87,32 @@ async def test_the_rate_limit_client_is_the_same_on_both_lanes(
     assert native.status == python.status == 200
     assert lanes == [True, False]
     assert NATIVE.clients == PYTHON.clients == [expected]
+
+
+@pytest.mark.parametrize(
+    ("forwarded", "status", "expected"),
+    [
+        (f"for={CLIENT};proto=https", 200, [CLIENT]),
+        ('for="[::ffff:127.0.0.1]", for=' + CLIENT, 200, [CLIENT]),
+        ("for=nope", 400, []),  # refused before the policy is asked
+    ],
+)
+async def test_the_rate_limit_client_follows_the_forwarded_family(
+    forwarded: str, status: int, expected: list[str]
+) -> None:
+    settings = AppSettings(
+        server=ServerSettings(trusted_proxies=TRUSTED, forwarded_headers="forwarded")
+    )
+    app = Hinoki(include=[where, where_python], settings=settings)
+    worker = KisoWorker(app, "127.0.0.1", 0)
+    port = await worker.start()
+    try:
+        record_lanes(worker)
+        native = await fetch(port, "GET", "/where", f"forwarded: {forwarded}\r\n")
+        python = await fetch(
+            port, "GET", "/where-python", f"forwarded: {forwarded}\r\n"
+        )
+    finally:
+        await worker.stop()
+    assert native.status == python.status == status
+    assert NATIVE.clients == PYTHON.clients == expected

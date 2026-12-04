@@ -3,7 +3,9 @@
 //! `X-Forwarded-Host` when the application opts in). The same rules as
 //! `hinoki.runtime.proxy`: a peer is trusted when its address lies in a
 //! configured network of the same IP version (an IPv4-mapped IPv6 peer is an
-//! IPv6 address and matches IPv6 networks only).
+//! IPv6 address and matches IPv6 networks only). A forwarded hop is the
+//! exception: `Networks::contains_hop` reads an IPv4-mapped hop as its IPv4
+//! address.
 
 use std::net::IpAddr;
 
@@ -99,6 +101,14 @@ impl Networks {
         self.networks.iter().any(|network| network.contains(peer))
     }
 
+    /// Whether a forwarded hop (`Forwarded` `for=`, an `X-Forwarded-For` entry)
+    /// belongs to a configured network. An IPv4-mapped IPv6 hop counts as its
+    /// IPv4 address, so `[::ffff:10.0.0.5]` is a hop of `10.0.0.0/8`; the socket
+    /// peer is still matched as written by `contains`.
+    pub fn contains_hop(&self, hop: IpAddr) -> bool {
+        self.contains(hop) || self.contains(hop.to_canonical())
+    }
+
     /// Whether a string IP address parses and belongs to a configured network.
     pub fn contains_str(&self, peer: &str) -> bool {
         peer.parse::<IpAddr>()
@@ -119,16 +129,16 @@ impl Networks {
             if chain.len() == MAX_FORWARDED_HOPS {
                 return None;
             }
-            chain.push(part.trim().parse::<IpAddr>().ok()?);
+            chain.push(part.trim().parse::<IpAddr>().ok()?.to_canonical());
         }
-        let mut current = peer;
+        let (mut current, mut trusted) = (peer, self.contains(peer));
         for address in chain.into_iter().rev() {
-            if !self.contains(current) {
+            if !trusted {
                 break;
             }
-            current = address;
+            (current, trusted) = (address, self.contains_hop(address));
         }
-        (!self.contains(current)).then_some(current)
+        (!trusted).then_some(current)
     }
 
     /// Validate `X-Forwarded-For` header values from a trusted peer.
@@ -276,6 +286,22 @@ mod tests {
         assert!(!nets(&["10.0.0.0/8"]).contains(ip("::ffff:10.0.0.1")));
         assert!(nets(&["::ffff:10.0.0.0/104"]).contains(ip("::ffff:10.0.0.1")));
         assert!(nets(&["::/0"]).contains(ip("::ffff:10.0.0.1")));
+    }
+
+    #[test]
+    fn an_ipv4_mapped_hop_matches_ipv4_networks() {
+        let proxies = nets(&["10.0.0.0/8"]);
+        assert!(proxies.contains_hop(ip("::ffff:10.0.0.5")));
+        assert!(proxies.contains_hop(ip("10.0.0.5")));
+        assert!(!proxies.contains_hop(ip("::ffff:11.0.0.5")));
+        assert!(nets(&["::ffff:10.0.0.0/104"]).contains_hop(ip("::ffff:10.0.0.5")));
+    }
+
+    #[test]
+    fn a_mapped_chain_hop_is_walked_as_ipv4() {
+        let proxies = nets(&["10.0.0.0/8"]);
+        let got = proxies.forwarded_client(b"192.0.2.60, ::ffff:10.0.0.9", ip("10.0.0.5"));
+        assert_eq!(got, Some(ip("192.0.2.60")));
     }
 
     #[test]
