@@ -16,6 +16,7 @@ explanation never produces a difference. A route is keyed by ``METHOD path``.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -24,11 +25,11 @@ from hinoki import jsontext
 from hinoki.app import Hinoki
 from hinoki.routing import Route
 from hinoki.rules import qualified
-from hinoki.sourcenames import visible
 from hinoki.runtime.crudplan import database_module_of, dialect_of
 from hinoki.runtime.laneplan import LaneDecision, decide_lanes, explain
 from hinoki.runtime.pipeline import Pipeline
 from hinoki.serve import settings_of
+from hinoki.sourcenames import visible
 
 SCHEMA_VERSION = 1
 
@@ -102,9 +103,13 @@ def write_snapshot(app: Hinoki, path: Path) -> None:
     rendered = jsontext.dumps(
         snapshot_of(app, decisions_of(app)), indent=2, sort_keys=True
     )
+    data = (rendered + "\n").encode("utf-8")
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
-        path.write_bytes((rendered + "\n").encode("utf-8"))
+        temporary.write_bytes(data)
+        os.replace(temporary, path)
     except OSError as exc:
+        temporary.unlink(missing_ok=True)
         raise SnapshotError(f"cannot write {path}: {exc}") from None
 
 
@@ -118,11 +123,16 @@ def read_snapshot(path: Path) -> dict[str, Any]:
         raise SnapshotError(f"cannot read JSON from {path}: {exc}") from None
     if not isinstance(loaded, dict) or not isinstance(loaded.get("routes"), dict):
         raise SnapshotError(f"{path} is not a lane snapshot")
-    if loaded.get("schema_version") != SCHEMA_VERSION:
+    version = loaded.get("schema_version")
+    if type(version) is not int or version != SCHEMA_VERSION:
         raise SnapshotError(
-            f"{path} has schema_version {loaded.get('schema_version')}, "
-            f"this Hinoki reads {SCHEMA_VERSION}"
+            f"{path} has schema_version {version!r}, this Hinoki reads {SCHEMA_VERSION}"
         )
+    dialect = loaded.get("dialect")
+    if type(loaded.get("native_dispatch")) is not bool or not (
+        dialect is None or isinstance(dialect, str)
+    ):
+        raise SnapshotError(f"{path} is not a lane snapshot")
     for entry in loaded["routes"].values():
         if not isinstance(entry, dict) or entry.get("mode") not in RANK:
             raise SnapshotError(f"{path} is not a lane snapshot")
