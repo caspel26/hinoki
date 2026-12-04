@@ -126,14 +126,19 @@ def _header(used: set[str], any_table: bool, source: str, live: Live) -> str:
         "",
     ]
     lines.extend(f"# skipped: {comment(entry)}" for entry in live.skipped)
-    imports = sorted(IMPORTS[name] for name in used if name in IMPORTS)
+    wanted = sorted(IMPORTS[name] for name in used if name in IMPORTS)
+    imports = [line for line in wanted if not line.startswith("from hinoki")]
+    own = [line for line in wanted if line.startswith("from hinoki")]
     framework = (
-        [
-            "from hinoki import db",
-            "from hinoki.orm import Model, OnDelete, field, foreign_key, pk",
-        ]
+        sorted(
+            [
+                "from hinoki import db",
+                "from hinoki.orm import Model, OnDelete, field, foreign_key, pk",
+                *own,
+            ]
+        )
         if any_table
-        else []
+        else own
     )
     blocks = ["\n".join(group) for group in (lines, imports, framework) if group]
     return "\n\n".join(blocks) + "\n\n\n"
