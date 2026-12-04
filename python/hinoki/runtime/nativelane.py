@@ -8,7 +8,12 @@ its guards first, and a body method reads and checks its body, inside the same
 coroutine; the body read is a native wait too. The coroutine runs without a
 task: the first step on the loop thread, each database wait on the native
 runtime, every later step back on the loop thread (so a task the handler
-spawns sees the loop). The request timeout is the driver's deadline.
+spawns sees the loop). The request timeout is the driver's deadline. A guard
+whose application code ``nativeproof`` cannot prove (a provider or policy that
+may enter ``asyncio.timeout`` or ask for the current task, which raises before
+the coroutine yields anything that could be handed over) is not driven: its
+route starts in an asyncio task with the whole timeout, and the other routes
+keep the task-less path.
 
 A request the lane cannot serve (an input error, a route outside it) takes the
 asyncio path. A coroutine that awaits something only asyncio can run (a
@@ -28,13 +33,17 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
 from hinoki import context, core
-from hinoki.auth import Caller, _LazyHeaders
+from hinoki.auth import MAX_AUTH_NESTING, Caller, _composed, _LazyHeaders
 from hinoki.db import NATIVE_OWNER, current, current_owner
 from hinoki.events import AuthRejected, RateLimited
 from hinoki.http.response import Response as HandlerResponse
 from hinoki.orm.projection import _ProjectedItem, _ProjectedList, _ProjectedPage
 from hinoki.runtime.binding import BODY_METHODS, Binding, parse_query
-from hinoki.runtime.nativeproof import is_context_free, native_refusal
+from hinoki.runtime.nativeproof import (
+    is_context_free,
+    native_refusal,
+    own_code_refusal,
+)
 from hinoki.runtime.pipeline import NativeBody, enforce_response, shape_result
 from hinoki.runtime.requests import authorize
 from hinoki.runtime.responses import (
@@ -141,6 +150,29 @@ def guard_event_refusal(binding: Binding, bus: EventBus | None) -> str | None:
     if route.rate_limit is not None and bus.registered(RateLimited, None):
         return "a RateLimited handler is registered"
     return None
+
+
+def guard_task_refusal(binding: Binding, bus: EventBus | None = None) -> str | None:
+    """Why a guard of the route may need an asyncio task, or ``None`` when its
+    application code is provable and the route can be driven without one."""
+    route = binding.route
+    reason = None
+    if route.access is not None:
+        reason = provider_refusal(route.access.auth, bus)
+    if reason is None and route.rate_limit is not None:
+        reason = own_code_refusal(route.rate_limit, bus)
+    return reason
+
+
+def provider_refusal(auth: object, bus: EventBus | None, depth: int = 0) -> str | None:
+    """``own_code_refusal`` for a provider and every provider it is made of."""
+    if depth > MAX_AUTH_NESTING:
+        return "providers are nested too deep"
+    reason = own_code_refusal(auth, bus)
+    parts = iter(_composed(auth))
+    while reason is None and (part := next(parts, None)) is not None:
+        reason = provider_refusal(part, bus, depth + 1)
+    return reason
 
 
 def _set_run_meta(run: Run, *, in_ctx: bool = False) -> None:
@@ -337,6 +369,9 @@ class NativeLane:
             # Authentication must see the forwarded host: take the path that
             # carries it.
             self.auth_direct = {}
+        self.in_task = self._select_in_task(pipeline)
+        for action in self.in_task:
+            self.auth_direct.pop(action, None)
         self.source = source
         self.tasks = tasks
         self.fail = fail
@@ -347,6 +382,20 @@ class NativeLane:
         self.thread = threading.get_ident()
         timeout = pipeline.app.runtime.request_timeout
         self.deadline = None if timeout is None else max(1, int(timeout * 1000))
+
+    def _select_in_task(self, pipeline: Pipeline) -> frozenset[int]:
+        """The routes whose guards may need the current task: they start in one."""
+        selected = set()
+        for action in self.with_data:
+            binding = pipeline.bindings[action]
+            reason = guard_task_refusal(binding, pipeline.events)
+            if reason is not None:
+                selected.add(action)
+                route = binding.route
+                log.debug(
+                    "%s %s: starts in a task (%s)", route.method, route.path, reason
+                )
+        return frozenset(selected)
 
     def build_direct_dispatch(
         self, fallback: Callable[[core.PreparedRequest], None]
@@ -450,7 +499,7 @@ class NativeLane:
             log.error("native handler of %s ended with %r", rid, error)
             self.fail(request)
 
-    def start(self, request: core.PreparedRequest) -> bool:
+    def start(self, request: core.PreparedRequest) -> bool:  # noqa: PLR0911 - one exit per start
         """Drive the request's handler; ``False`` leaves it to the asyncio path."""
         action = request.action
         if (
@@ -478,6 +527,9 @@ class NativeLane:
         coro = self.pipeline.drive_native(
             binding, request.native_args, self._request_data(request, action, binding)
         )
+        if self.in_task and action in self.in_task:
+            self._start_in_task(run, coro)
+            return True
         self.runs.add(run)
         try:
             run.handle = core.run_native(
@@ -492,6 +544,14 @@ class NativeLane:
             self.runs.discard(run)
             raise
         return True
+
+    def _start_in_task(self, run: Run, coro: Awaitable[Response]) -> None:
+        """Run the coroutine in an asyncio task from its first step, with the
+        whole timeout, as a handover at that step would."""
+        _set_run_meta(run)
+        remaining = None if self.deadline is None else self.deadline / 1000.0
+        work = self.pipeline.native_continue(run.rid, coro, remaining)
+        self._track(self._answer(run, work), run.ctx)
 
     def _start_direct(self, request: core.PreparedRequest, binding: Binding) -> None:
         """Invoke a plain unguarded JSON handler directly and poll its first step

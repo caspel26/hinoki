@@ -20,6 +20,11 @@ nested ``async def`` or ``yield`` means no proof, and so does a direct use of
 outside a task). The proof assumes the ORM and the model classes are not
 replaced after startup, and it does not look into functions the handler calls:
 their own use of the current task is outside its reach.
+
+The guards of a route (its authentication provider and rate limit policy) are
+judged by the same rules, hook by hook (``own_code_refusal``): a guard with an
+unprovable ``async def`` hook of the application does not keep the route off
+the lane, but makes it start in an asyncio task.
 """
 
 import ast
@@ -28,7 +33,7 @@ import inspect
 import textwrap
 import types
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from hinoki.events import Created, Deleted, EventBus, Updated
 from hinoki.orm.model import Model
@@ -349,6 +354,111 @@ def native_refusal(func: Callable[..., Any], bus: EventBus | None = None) -> str
         prove(func, bus)
     except ProofError as reason:
         return str(reason)
+    return None
+
+
+# The methods Hinoki calls on a guard: the pipeline on a provider
+# (``authenticate``) and on a rate limit policy (``check``, ``acheck``,
+# ``adecide``), and Hinoki's provider classes on themselves.
+GUARD_HOOKS = (
+    "authenticate",
+    "resolve",
+    "resolve_token",
+    "resolve_claims",
+    "keys_for",
+    "check",
+    "acheck",
+    "adecide",
+    "_read_request",
+    "_authenticate_cookie",
+    "_resolved_claims",
+    "_find_keys",
+)
+# The hooks Hinoki awaits whatever they are: a plain ``def`` one returns an
+# awaitable that runs without the executor's move to a task. ``JWTAuth`` also
+# awaits ``resolve_token`` directly for a token read from a cookie.
+AWAITED_HOOKS = frozenset(
+    {"acheck", "adecide", "_read_request", "_authenticate_cookie"}
+    | {"_resolved_claims", "_find_keys"}
+)
+
+
+def is_async(func: object) -> bool:
+    return inspect.iscoroutinefunction(func) or inspect.isasyncgenfunction(func)
+
+
+def is_awaited(target: object, name: str) -> bool:
+    if name == "resolve_token":
+        return inspect.getattr_static(target, "cookie", None) is not None
+    return name in AWAITED_HOOKS
+
+
+def is_hinoki_module(name: object) -> bool:
+    return isinstance(name, str) and name.split(".")[0] == "hinoki"
+
+
+def hook_of(target: object, name: str) -> tuple[object, type | None]:
+    """What ``target.name`` is and the class that defines it, without running
+    a descriptor; the class is ``None`` for a value the instance holds (in its
+    ``__dict__`` or a slot)."""
+    held = getattr(target, "__dict__", {})
+    if name in held:
+        return held[name], None
+    for klass in type(target).__mro__:
+        if name in klass.__dict__:
+            value = klass.__dict__[name]
+            if isinstance(value, types.MemberDescriptorType):
+                return getattr(target, name, MISSING), None
+            return value, klass
+    return MISSING, None
+
+
+def is_hinoki_own(func: object, klass: type | None) -> bool:
+    """A method a Hinoki class defines with Hinoki's code. The function's
+    globals tell where it was written: a wrapper copies the ``__module__`` of
+    what it wraps, not its globals."""
+    return (
+        klass is not None
+        and is_hinoki_module(klass.__module__)
+        and isinstance(func, types.FunctionType)
+        and not hasattr(func, "__wrapped__")
+        and is_hinoki_module(func.__globals__.get("__name__"))
+    )
+
+
+def hook_refusal(
+    target: object, name: str, bus: EventBus | None, judged: set[int]
+) -> str | None:
+    """Why the hook ``name`` of a guard may need an asyncio task: an ``async
+    def``, or any callable Hinoki awaits directly, that is not Hinoki's own
+    and that the proof refuses."""
+    value, klass = hook_of(target, name)
+    func = getattr(value, "__func__", value)
+    judge = is_async(func) or (callable(func) and is_awaited(target, name))
+    if not judge or id(func) in judged or is_hinoki_own(func, klass):
+        return None
+    judged.add(id(func))
+    reason = native_refusal(cast("Callable[..., Any]", func), bus)
+    if reason is not None and klass is None:
+        reason = f"{name} is set on the instance: {reason}"
+    elif reason is not None:
+        reason = f"{type(target).__name__}.{name}: {reason}"
+    return reason
+
+
+def own_code_refusal(target: object, bus: EventBus | None = None) -> str | None:
+    """Why the application code of a guard (an authentication provider or a
+    rate limit policy) may need an asyncio task, or ``None`` when every hook
+    Hinoki calls on it (``GUARD_HOOKS``, read through the instance) is
+    Hinoki's own, synchronous or provable. Other methods are reached only from
+    a hook, whose ``await self.helper()`` the proof already refuses. A plain
+    ``def`` hook runs on the executor, and that wait already moves the request
+    to a task, except where Hinoki awaits it directly (``is_awaited``)."""
+    judged: set[int] = set()
+    for name in GUARD_HOOKS:
+        reason = hook_refusal(target, name, bus, judged)
+        if reason is not None:
+            return reason
     return None
 
 
