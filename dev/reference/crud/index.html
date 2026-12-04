@@ -297,8 +297,8 @@
           <h1 id="generated-crud-api">Generated CRUD API<a class="headerlink" href="#generated-crud-api" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:11:54 UTC">December 4, 2026</span></span>
-            <span>11 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 04:24:15 UTC">December 4, 2026</span></span>
+            <span>12 min read</span>
           </p>
           
         </header>
@@ -347,6 +347,7 @@ ownership, schema requirements and omitting generated actions.</p>
     <span class="n">item_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"item_id"</span><span class="p">,</span>
     <span class="n">operation_ids</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">stable_order</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="n">errors</span><span class="p">:</span> <span class="n">CrudErrors</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CrudDeclaration</span>
 </code></pre></div>
 
@@ -374,7 +375,9 @@ Left-out actions are still served and protected by their access.
 a <code>QuerySet</code> of the target. Every ids field needs an entry.
 <code>stable_order=False</code> stops the list from appending the primary key to its
 order, so an unordered query reaches the database unordered (<code>CursorPagination</code>
-needs an order and refuses it); pages are then not stable under writes.</p>
+needs an order and refuses it); pages are then not stable under writes.
+<code>errors=CrudErrors(...)</code> gives this resource its own answers to duplicate,
+validation, not-found and foreign-key failures.</p>
 
 
     </div>
@@ -606,6 +609,368 @@ needs an order and refuses it); pages are then not stable under writes.</p>
     </div>
 
 </div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.resources.CrudErrors" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.resources.CrudErrors</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.resources.CrudErrors" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">CrudErrors</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">duplicate</span><span class="p">:</span> <span class="n">ErrorChoice</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">validation</span><span class="p">:</span> <span class="n">ErrorChoice</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">not_found</span><span class="p">:</span> <span class="n">ErrorChoice</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">reference</span><span class="p">:</span> <span class="n">ErrorChoice</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">declares</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">type</span><span class="p">[</span><span class="n">APIError</span><span class="p">],</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>The answers one <code>crud(...)</code> resource gives to constraint failures.</p>
+<p>A field left out keeps today's answer. Each takes an <code>APIError</code> subclass
+(built with no arguments: its status, code and message are the answer) or a
+synchronous function <code>(CrudFailure) -&gt; APIError | None</code>, where <code>None</code> keeps
+the default answer.</p>
+<ul>
+<li><code>duplicate</code>: a <code>UniqueViolation</code> on create or update (default
+  <code>409 unique_conflict</code>).</li>
+<li><code>validation</code>: any <code>ValidationError</code> of create or update, including body and
+  path binding and the model and link errors (default <code>422 validation_error</code>).
+  A class is built with the problems as <code>details</code>.</li>
+<li><code>not_found</code>: this model's <code>NotFound</code> on retrieve, update or delete
+  (default <code>404 not_found</code>).</li>
+<li><code>reference</code>: a <code>ForeignKeyViolation</code> on create or update, or a
+  <code>ForeignKeyViolation</code> or <code>ProtectedError</code> on delete.</li>
+</ul>
+<p><code>declares</code> lists the classes the functions may return, so the OpenAPI
+document, MCP and <code>strict_errors</code> know them. Answers are 4xx only and never
+commit. A resource's mapping wins over <code>app.error_handler(...)</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.resources.CrudErrors.duplicate" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">duplicate</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.resources.CrudErrors.duplicate" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">duplicate</span><span class="p">:</span> <span class="n">ErrorChoice</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.resources.CrudErrors.validation" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">validation</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.resources.CrudErrors.validation" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">validation</span><span class="p">:</span> <span class="n">ErrorChoice</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.resources.CrudErrors.not_found" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">not_found</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.resources.CrudErrors.not_found" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">not_found</span><span class="p">:</span> <span class="n">ErrorChoice</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.resources.CrudErrors.reference" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">reference</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.resources.CrudErrors.reference" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">reference</span><span class="p">:</span> <span class="n">ErrorChoice</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.resources.CrudErrors.declares" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">declares</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.resources.CrudErrors.declares" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">declares</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">type</span><span class="p">[</span><span class="n">APIError</span><span class="p">],</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.resources.CrudFailure" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.resources.CrudFailure</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.resources.CrudFailure" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">CrudFailure</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">kind</span><span class="p">:</span> <span class="n">CrudErrorKind</span><span class="p">,</span>
+    <span class="n">action</span><span class="p">:</span> <span class="n">CrudAction</span><span class="p">,</span>
+    <span class="n">model</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">Model</span><span class="p">],</span>
+    <span class="n">constraint</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">error</span><span class="p">:</span> <span class="ne">Exception</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>A failure of a generated CRUD action, handed to a <code>CrudErrors</code> function.</p>
+<p><code>constraint</code> is the database's constraint name on PostgreSQL and <code>None</code> on
+SQLite and MySQL. It is for the function to branch on, never for the answer.
+<code>error</code> is the original exception.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.resources.CrudFailure.kind" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">kind</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.resources.CrudFailure.kind" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">kind</span><span class="p">:</span> <span class="n">CrudErrorKind</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.resources.CrudFailure.action" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">action</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.resources.CrudFailure.action" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">action</span><span class="p">:</span> <span class="n">CrudAction</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.resources.CrudFailure.model" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">model</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.resources.CrudFailure.model" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">model</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">Model</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.resources.CrudFailure.constraint" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">constraint</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.resources.CrudFailure.constraint" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">constraint</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.resources.CrudFailure.error" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">error</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.resources.CrudFailure.error" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">error</span><span class="p">:</span> <span class="ne">Exception</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
 
 
 
@@ -2166,6 +2531,10 @@ unique <code>column</code> equals <code>Caller.id</code> (or the verified claim 
           
             <ul><li><a href="#hinoki.resources.crud">crud</a></li><li><a href="#hinoki.resources.CrudAccess">CrudAccess</a>
             <ul><li><a href="#hinoki.resources.CrudAccess.default">default</a></li><li><a href="#hinoki.resources.CrudAccess.list">list</a></li><li><a href="#hinoki.resources.CrudAccess.retrieve">retrieve</a></li><li><a href="#hinoki.resources.CrudAccess.create">create</a></li><li><a href="#hinoki.resources.CrudAccess.update">update</a></li><li><a href="#hinoki.resources.CrudAccess.delete">delete</a></li><li><a href="#hinoki.resources.CrudAccess.resolve">resolve</a></li><li><a href="#hinoki.resources.CrudAccess.resolve_reasons">resolve_reasons</a></li></ul>
+          </li><li><a href="#hinoki.resources.CrudErrors">CrudErrors</a>
+            <ul><li><a href="#hinoki.resources.CrudErrors.duplicate">duplicate</a></li><li><a href="#hinoki.resources.CrudErrors.validation">validation</a></li><li><a href="#hinoki.resources.CrudErrors.not_found">not_found</a></li><li><a href="#hinoki.resources.CrudErrors.reference">reference</a></li><li><a href="#hinoki.resources.CrudErrors.declares">declares</a></li></ul>
+          </li><li><a href="#hinoki.resources.CrudFailure">CrudFailure</a>
+            <ul><li><a href="#hinoki.resources.CrudFailure.kind">kind</a></li><li><a href="#hinoki.resources.CrudFailure.action">action</a></li><li><a href="#hinoki.resources.CrudFailure.model">model</a></li><li><a href="#hinoki.resources.CrudFailure.constraint">constraint</a></li><li><a href="#hinoki.resources.CrudFailure.error">error</a></li></ul>
           </li><li><a href="#hinoki.resources.CrudDeclaration">CrudDeclaration</a>
             <ul><li><a href="#hinoki.resources.CrudDeclaration.config">config</a></li><li><a href="#hinoki.resources.CrudDeclaration.path">path</a></li><li><a href="#hinoki.resources.CrudDeclaration.module">module</a></li><li><a href="#hinoki.resources.CrudDeclaration.name">name</a></li><li><a href="#hinoki.resources.CrudDeclaration.named">named</a></li><li><a href="#hinoki.resources.CrudDeclaration.generated">generated</a></li><li><a href="#hinoki.resources.CrudDeclaration.built">built</a></li><li><a href="#hinoki.resources.CrudDeclaration.bases">bases</a></li><li><a href="#hinoki.resources.CrudDeclaration.api">api</a></li><li><a href="#hinoki.resources.CrudDeclaration.build">build</a></li></ul>
           </li><li><a href="#hinoki.resources.Crud">Crud</a></li><li><a href="#filters">Filters</a></li><li><a href="#hinoki.filters.FilterSet">FilterSet</a>
@@ -2182,7 +2551,7 @@ unique <code>column</code> equals <code>Caller.id</code> (or the verified claim 
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:11:54 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 04:24:15 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/crud.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

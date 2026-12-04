@@ -7,6 +7,10 @@ ownership, schema requirements and omitting generated actions.
 
 - `hinoki.resources.CrudAccess(...)`: Per-action access for ``crud(access=...)``. [reference](https://hinoki.caspel.dev/dev/reference/crud/#hinoki.resources.CrudAccess)
 
+- `hinoki.resources.CrudErrors(...)`: The answers one ``crud(...)`` resource gives to constraint failures. [reference](https://hinoki.caspel.dev/dev/reference/crud/#hinoki.resources.CrudErrors)
+
+- `hinoki.resources.CrudFailure(*, kind: 'CrudErrorKind', action: 'CrudAction', model: 'type[Model]', constraint: 'str | None', error: 'Exception') -> None`: A failure of a generated CRUD action, handed to a ``CrudErrors`` function. [reference](https://hinoki.caspel.dev/dev/reference/crud/#hinoki.resources.CrudFailure)
+
 - `hinoki.resources.CrudDeclaration(config: '_CrudConfig', path: 'str', module: 'str' = 'hinoki.resources', name: 'str' = '') -> 'None'`: What ``crud(...)`` returns: include it for plain CRUD, or apply it to a class that adds hooks and handwritten actions. [reference](https://hinoki.caspel.dev/dev/reference/crud/#hinoki.resources.CrudDeclaration)
 
 - `hinoki.resources.Crud(*values)`: The generated CRUD action names (each is also its plain string). [reference](https://hinoki.caspel.dev/dev/reference/crud/#hinoki.resources.Crud)

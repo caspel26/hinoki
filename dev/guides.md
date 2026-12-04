@@ -34,6 +34,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Export Prometheus metrics](https://hinoki.caspel.dev/dev/metrics.md): request counters and histograms on a dedicated listener, on Kiso only.
 - [Middleware](https://hinoki.caspel.dev/dev/middleware.md): typed `Middleware` around an action or the whole app, identical on Kiso and Granian.
 - [Pagination](https://hinoki.caspel.dev/dev/pagination.md): page-number pagination with `PageNumberPagination` and keyset cursors with `CursorPagination`.
+- [Choose the error answers of a CRUD resource](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers): `errors=CrudErrors(...)` sets the status and code of the duplicate, validation, not-found and foreign-key answers.
 - [Filter, order and search a CRUD list](https://hinoki.caspel.dev/dev/crud.md#filter-order-and-search-the-list): `FilterSet` with `Eq`, `In`, `Range`, `Search` and an ordering allow-list.
 - [Parsers and renderers](https://hinoki.caspel.dev/dev/codecs.md): other body formats in and out.
 - [OpenAPI document](https://hinoki.caspel.dev/dev/openapi.md): the OpenAPI 3.2 document (3.1 on request) generated from routes, signatures and `Schema` declarations.

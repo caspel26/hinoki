@@ -521,8 +521,8 @@
           <h1 id="generate-crud-routes">Generate CRUD routes<a class="headerlink" href="#generate-crud-routes" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:23:48 UTC">December 4, 2026</span></span>
-            <span>26 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 04:38:35 UTC">December 4, 2026</span></span>
+            <span>30 min read</span>
           </p>
           
         </header>
@@ -1054,7 +1054,121 @@ A custom <code>to_schema</code> hook may supply fields that are not model column
 <p>Client schemas cannot accept server-assigned fields. Generated writes require an access policy even when <code>owner</code> is configured.</p>
 <p>With <code>ClaimsJWTAuth</code> there is no user object, so use <code>identity_key=caller_id</code> (from <code>hinoki.resources</code>): the owner value is then the caller's <code>Caller.id</code> (the token <code>sub</code>). A foreign update or delete answers <code>403</code> and a missing row <code>404</code>. This is the only owner declaration that can run natively; see <a href="../authentication/#claims-only-tokens-on-the-native-lane">authentication</a>.</p>
 <p>At declaration Hinoki rejects abstract models, unknown schema fields, unsafe nullable fields, missing required create values, update schemas that can overwrite omitted fields, primary-key updates, unknown assigned columns and incompatible derived schemas. <code>only=</code> and <code>exclude=</code> schemas remain subject to the same checks.</p>
-<p>A stored row that the <code>read=</code> schema refuses (for example a <code>max_length</code> that the data exceeds) is a server fault: the action answers <code>500</code>, the response does not repeat the stored values, and the server log names the model, the read schema, the field and the code. Client input that fails a create or update schema answers <code>422</code>. A create that breaks a unique constraint answers <code>409 unique_conflict</code> unless an error handler you register says otherwise.</p>
+<p>A stored row that the <code>read=</code> schema refuses (for example a <code>max_length</code> that the data exceeds) is a server fault: the action answers <code>500</code>, the response does not repeat the stored values, and the server log names the model, the read schema, the field and the code. Client input that fails a create or update schema answers <code>422</code>. A create that breaks a unique constraint answers <code>409 unique_conflict</code> unless the resource's own <a href="#choose-the-error-answers"><code>errors=</code></a> or an error handler you register says otherwise; the resource wins on its own routes, then <code>app.error_handler(...)</code>, then the default.</p>
+<h2 id="choose-the-error-answers">Choose the error answers<a class="headerlink" href="#choose-the-error-answers" title="Permanent link">&para;</a></h2>
+<p>A generated resource answers constraint failures with the application-wide defaults: <code>409 unique_conflict</code> for a duplicate, <code>422 validation_error</code> for input that fails a schema or the model, <code>404 not_found</code> for a missing or out-of-scope row, and <code>500</code> for a foreign-key failure. <code>errors=CrudErrors(...)</code> gives one resource its own status and code for each kind, without leaving <code>crud(create=, update=)</code>, so the generated contract and the checks stay:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/errors.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span>
+
+<span class="n">ReferenceTaken</span> <span class="o">=</span> <span class="n">errors</span><span class="o">.</span><span class="n">define</span><span class="p">(</span>
+    <span class="s2">"ReferenceTaken"</span><span class="p">,</span>
+    <span class="n">code</span><span class="o">=</span><span class="s2">"invoice_reference_taken"</span><span class="p">,</span>
+    <span class="n">status</span><span class="o">=</span><span class="mi">409</span><span class="p">,</span>
+    <span class="n">message</span><span class="o">=</span><span class="s2">"This invoice reference is already in use."</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">InvalidInvoice</span> <span class="o">=</span> <span class="n">errors</span><span class="o">.</span><span class="n">define</span><span class="p">(</span>
+    <span class="s2">"InvalidInvoice"</span><span class="p">,</span>
+    <span class="n">code</span><span class="o">=</span><span class="s2">"invalid_invoice"</span><span class="p">,</span>
+    <span class="n">status</span><span class="o">=</span><span class="mi">400</span><span class="p">,</span>
+    <span class="n">message</span><span class="o">=</span><span class="s2">"The invoice is invalid."</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">UnknownInvoice</span> <span class="o">=</span> <span class="n">errors</span><span class="o">.</span><span class="n">define</span><span class="p">(</span>
+    <span class="s2">"UnknownInvoice"</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="s2">"invoice_not_found"</span><span class="p">,</span> <span class="n">status</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">message</span><span class="o">=</span><span class="s2">"No such invoice."</span>
+<span class="p">)</span>
+<span class="n">UnknownCustomer</span> <span class="o">=</span> <span class="n">errors</span><span class="o">.</span><span class="n">define</span><span class="p">(</span>
+    <span class="s2">"UnknownCustomer"</span><span class="p">,</span>
+    <span class="n">code</span><span class="o">=</span><span class="s2">"unknown_customer"</span><span class="p">,</span>
+    <span class="n">status</span><span class="o">=</span><span class="mi">400</span><span class="p">,</span>
+    <span class="n">message</span><span class="o">=</span><span class="s2">"The customer does not exist."</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/routes.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Includable</span><span class="p">,</span> <span class="n">crud</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.resources</span><span class="w"> </span><span class="kn">import</span> <span class="n">CrudErrors</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.security</span><span class="w"> </span><span class="kn">import</span> <span class="n">billing_staff</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">.errors</span><span class="w"> </span><span class="kn">import</span> <span class="n">InvalidInvoice</span><span class="p">,</span> <span class="n">ReferenceTaken</span><span class="p">,</span> <span class="n">UnknownCustomer</span><span class="p">,</span> <span class="n">UnknownInvoice</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Invoice</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.schemas</span><span class="w"> </span><span class="kn">import</span> <span class="n">InvoiceIn</span><span class="p">,</span> <span class="n">InvoiceOut</span><span class="p">,</span> <span class="n">InvoicePatch</span>
+
+<span class="n">routes</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Includable</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n">crud</span><span class="p">(</span>
+        <span class="n">Invoice</span><span class="p">,</span>
+        <span class="n">path</span><span class="o">=</span><span class="s2">"/invoices"</span><span class="p">,</span>
+        <span class="n">read</span><span class="o">=</span><span class="n">InvoiceOut</span><span class="p">,</span>
+        <span class="n">create</span><span class="o">=</span><span class="n">InvoiceIn</span><span class="p">,</span>
+        <span class="n">update</span><span class="o">=</span><span class="n">InvoicePatch</span><span class="p">,</span>
+        <span class="n">delete</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="n">access</span><span class="o">=</span><span class="n">billing_staff</span><span class="p">,</span>
+        <span class="n">errors</span><span class="o">=</span><span class="n">CrudErrors</span><span class="p">(</span>
+            <span class="n">duplicate</span><span class="o">=</span><span class="n">ReferenceTaken</span><span class="p">,</span>
+            <span class="n">validation</span><span class="o">=</span><span class="n">InvalidInvoice</span><span class="p">,</span>
+            <span class="n">not_found</span><span class="o">=</span><span class="n">UnknownInvoice</span><span class="p">,</span>
+            <span class="n">reference</span><span class="o">=</span><span class="n">UnknownCustomer</span><span class="p">,</span>
+        <span class="p">),</span>
+    <span class="p">),</span>
+<span class="p">]</span>
+</code></pre></div>
+<p>A field left out keeps today's answer. <code>errors=</code> takes <code>CrudErrors</code>, never a tuple of classes (the route decorators' <code>errors=(...)</code> only documents answers). Each field takes an <code>APIError</code> subclass, a class or an <code>errors.define(...)</code> result, which is built with no arguments so its <code>status</code>, <code>code</code> and <code>message</code> are the answer, or a synchronous function <code>(CrudFailure) -&gt; APIError | None</code> whose <code>None</code> keeps the default answer:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Matches</th>
+<th>On</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>duplicate</code></td>
+<td>a <code>UniqueViolation</code>, the primary key included</td>
+<td><code>create</code>, <code>update</code></td>
+<td><code>409 unique_conflict</code></td>
+</tr>
+<tr>
+<td><code>validation</code></td>
+<td>every <code>ValidationError</code> of the action: body and path binding, the model's own constraints and <code>unknown_reference</code>/<code>too_many_links</code></td>
+<td><code>create</code>, <code>update</code></td>
+<td><code>422 validation_error</code></td>
+</tr>
+<tr>
+<td><code>not_found</code></td>
+<td>this model's <code>NotFound</code>, for a missing row and a row outside <code>scope=</code> or <code>get_queryset</code> alike</td>
+<td><code>retrieve</code>, <code>update</code>, <code>delete</code></td>
+<td><code>404 not_found</code></td>
+</tr>
+<tr>
+<td><code>reference</code></td>
+<td>a <code>ForeignKeyViolation</code>, and a <code>ProtectedError</code> on delete</td>
+<td><code>create</code>, <code>update</code>, <code>delete</code></td>
+<td>the application's handler, else <code>500</code></td>
+</tr>
+</tbody>
+</table>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.resources</span><span class="w"> </span><span class="kn">import</span> <span class="n">CrudErrors</span><span class="p">,</span> <span class="n">CrudFailure</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">duplicate</span><span class="p">(</span><span class="n">failure</span><span class="p">:</span> <span class="n">CrudFailure</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">errors</span><span class="o">.</span><span class="n">APIError</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="c1"># constraint is the database's name on PostgreSQL and None on SQLite and MySQL</span>
+    <span class="k">if</span> <span class="n">failure</span><span class="o">.</span><span class="n">constraint</span> <span class="o">==</span> <span class="s2">"invoice_reference_key"</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">ReferenceTaken</span><span class="p">()</span>
+    <span class="k">return</span> <span class="kc">None</span>  <span class="c1"># keep 409 unique_conflict</span>
+
+
+<span class="n">invoice_errors</span> <span class="o">=</span> <span class="n">CrudErrors</span><span class="p">(</span><span class="n">duplicate</span><span class="o">=</span><span class="n">duplicate</span><span class="p">,</span> <span class="n">declares</span><span class="o">=</span><span class="p">(</span><span class="n">ReferenceTaken</span><span class="p">,))</span>
+</code></pre></div>
+<p><code>CrudFailure</code> carries <code>kind</code>, <code>action</code>, <code>model</code>, <code>constraint</code> and the original <code>error</code>. Never put the constraint name in the answer. Branch on <code>kind</code> and <code>constraint</code> only: the text of <code>error</code> can differ between the native and the Python lane. <code>declares=</code> lists the classes a function may return, so the <a href="../openapi/">OpenAPI document</a>, MCP and <code>ASGIClient(strict_errors=True)</code> know them; a class given directly is declared on the actions of its kind.</p>
+<ul>
+<li><strong>Statuses are 4xx only</strong>, and an answer never commits: a class with another status, with <code>commit=True</code>, that needs arguments to be built, or that answers <code>422</code> for a kind other than <code>validation</code> is refused with <code>RegistrationError</code> when <code>crud(...)</code> is called, as is a coroutine function, a value that is neither a class nor a function, a kind without a generated action it can happen on, and a <code>declares=</code> that holds a <code>422</code> class unless <code>validation</code> is a class (it would replace the documented validation answer, which a function can still leave in place). A function that raises, returns something that is not an <code>APIError</code>, or returns a non-4xx or committing answer falls back to the default answer and logs one warning (the model, the action, the kind and the exception type, never its message).</li>
+<li><strong>Validation keeps its problems.</strong> A class mapped to <code>validation</code> is built with the problems as <code>details</code>, so the answer is <code>{"error": &lt;code&gt;, "message": &lt;message&gt;, "details": [{"path", "code", "message"}], "request_id": ...}</code>; the client's value is never echoed. The OpenAPI document of such an action lists the class instead of <code>422</code>; a function leaves <code>422</code> documented and adds <code>declares=</code>. A path id that is not an id on <code>retrieve</code> and <code>delete</code> is not a validation of those actions and stays <code>422</code>; <code>update</code> maps it with the body.</li>
+<li><strong>Not mapped:</strong> <code>InvalidBody</code> (<code>400 invalid_json</code>, <code>415</code>), the list's filter <code>422</code>, a <code>403</code> for access, scope or owner, a server fault such as a stored row the read schema refuses, handwritten actions of a <code>@crud</code> class, and another model's <code>NotFound</code> raised inside a hook. An error raised by an <code>Access</code> provider, rate limit or session check runs before the action and is never remapped.</li>
+<li><strong>After rollback.</strong> The mapping runs after the action's transaction has rolled back. A hook that writes a second row and then fails leaves nothing behind. A <code>store</code> hook that hits another table's unique key also answers <code>duplicate</code>: constraint names are not portable, so only a function on PostgreSQL can tell the tables apart.</li>
+<li><strong>Formatters.</strong> An <a href="../errors/#customize-the-error-response-shape"><code>error_formatter</code></a> receives the mapped <code>status</code>, <code>code</code> and <code>message</code>, <code>event.exc</code> is the original exception and <code>event.problems</code> holds the validation problems. Branch on <code>event.problems</code>, not on <code>event.status == 422</code>.</li>
+<li><strong>Lanes.</strong> Mapping <code>duplicate</code>, <code>not_found</code> or <code>reference</code> leaves the action on the <a href="../kiso/#generated-crud">native lane</a>: a failure that comes back from Rust is translated in Python. Mapping <code>validation</code> moves <code>create</code> and <code>update</code> to the Python lane (reason <code>crud_validation_errors</code>, shown by <code>hinoki routes --lanes</code>), because Rust renders its <code>422</code> from a fixed template; <code>list</code>, <code>retrieve</code> and <code>delete</code> stay native.</li>
+</ul>
 <h2 id="model-hooks-and-kiso">Model hooks and Kiso<a class="headerlink" href="#model-hooks-and-kiso" title="Permanent link">&para;</a></h2>
 <p>Generated create and PATCH update write through the model, so its <a href="../model-hooks/">lifecycle hooks</a> run: create calls <code>acreate</code>, and update saves the item with the scoped query's conditions in its UPDATE, so a row that left the caller's scope since it was read is refused (<code>403</code>/<code>404</code>). A model that defines any of <code>before_save</code>, <code>before_create</code>, <code>after_create</code> or <code>after_save</code> is not eligible for the native create and update routes; they use the Python lane, while its list, retrieve and delete routes stay native. Deleting does not run hooks. A handler registered for the model's <code>Created</code>, <code>Updated</code> or <code>Deleted</code> <a href="../events/#model-events">event</a> likewise moves only the matching action (<code>create</code>, <code>update</code>, <code>delete</code>) to the Python lane, where the event is emitted; update then saves the instance with the scoped UPDATE, as it does for hooks.</p>
 <p>On Kiso, eligible generated routes execute in Rust when their schemas and model are supported and the resource has no access policy (other than an unmodified <code>ClaimsJWTAuth</code>), owner or assignment rule (other than <code>identity_key=caller_id</code>) or custom hook. Ineligible and stale plans use the Python lane. See <a href="../kiso/#generated-crud">Kiso: generated CRUD</a>; no switch is required.</p>
@@ -1074,6 +1188,7 @@ PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.bill
 <li><code>item_name="id"</code> renames the <code>{item_id}</code> path parameter on <code>retrieve</code>, <code>update</code> and <code>delete</code>.</li>
 <li><code>operation_ids={"list": "list_items", ...}</code> sets explicit OpenAPI <code>operationId</code> values per action.</li>
 <li>On <code>FilterSet</code>, set <code>extra = "ignore"</code> to ignore undeclared query keys instead of returning <code>422</code>, and use <code>Annotated[..., FilterParam(alias=..., from_name=..., to_name=...)]</code> to expose query parameter names that differ from the model column.</li>
+<li><code>errors=CrudErrors(...)</code> chooses the status and code of the duplicate, validation, not-found and foreign-key answers of one resource; see <a href="#choose-the-error-answers">Choose the error answers</a>.</li>
 <li>Combine <code>Pagination(..., envelope=...)</code> (for list payloads), <code>to_schema</code> (for item shaping) and <a href="../errors/#customize-the-error-response-shape"><code>Hinoki(..., error_formatter=...)</code></a> (for generated <code>400</code>/<code>404</code>/<code>409</code>/<code>422</code> answers) to adapt generated CRUD wire formats without replacing the generated routes. Note that plain <code>PageNumberPagination</code> uses the native CRUD lane (<code>wire_list_rows</code>), whereas setting <code>envelope=</code>, <code>cap_page_size=True</code>, or <code>LimitOffsetPagination</code> opts the list route into the Python lane (<code>python_list_rows</code>).</li>
 <li><code>stable_order=False</code> stops the generated list from appending the primary key to its order: an unordered query reaches the database unordered, while <code>@db.ordered_by</code>, <code>get_queryset</code> and client <code>order</code> still apply. Pages are then not stable under concurrent writes. <code>CursorPagination</code> needs an order and refuses it with <code>RegistrationError</code>. The list also stays off the native CRUD lane (reason <code>unordered</code>).</li>
 </ul>
@@ -1107,13 +1222,13 @@ PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.bill
             <ul><li><a href="#rows-owned-by-the-caller">Rows owned by the caller</a></li><li><a href="#generate-or-hand-write">Generate or hand-write</a></li></ul>
           </li><li><a href="#reuse">Reuse</a></li><li><a href="#many-to-many-fields">Many-to-many fields</a>
             <ul><li><a href="#native-lane">Native lane</a></li></ul>
-          </li><li><a href="#security-and-validation">Security and validation</a></li><li><a href="#model-hooks-and-kiso">Model hooks and Kiso</a></li><li><a href="#inspect-the-generated-routes">Inspect the generated routes</a></li><li><a href="#customizing-generated-paths-schemas-filters-and-responses">Customizing generated paths, schemas, filters and responses</a></li></ul>
+          </li><li><a href="#security-and-validation">Security and validation</a></li><li><a href="#choose-the-error-answers">Choose the error answers</a></li><li><a href="#model-hooks-and-kiso">Model hooks and Kiso</a></li><li><a href="#inspect-the-generated-routes">Inspect the generated routes</a></li><li><a href="#customizing-generated-paths-schemas-filters-and-responses">Customizing generated paths, schemas, filters and responses</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:23:48 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 04:38:35 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/crud.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
