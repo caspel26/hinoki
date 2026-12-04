@@ -111,7 +111,7 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 - **Transactions**: `atomic=True` on an action and `db.atomic` as a block or decorator, sync and async; a transaction rolls back before an HTTP error is sent, and `current_database().after_commit(...)` runs work after the commit.
 > `python/hinoki/db.py`, `docs/transactions.md`
 
-- **Migrations**: file-based migrations per app, planned, reviewed and applied with `hinoki migrations plan|status|apply|sql`, never at startup. `hinoki migrations adopt APP` records an existing PostgreSQL or SQLite database as a baseline, `hinoki db introspect` prints models for its tables, and `hinoki check --live` reports drift between models and the live schema through rule `HNK-DB-003`; all three only read the database.
+- **Migrations**: file-based migrations per app, planned, reviewed and applied with `hinoki migrations plan|status|apply|sql`, never at startup. `hinoki migrations adopt APP` records an existing PostgreSQL or SQLite database as a baseline, `hinoki db introspect` prints models for its tables, and `hinoki check --live` reports drift between models and the live schema through rule `HNK-DB-003` and, when the rule set lists the opt-in `HNK-DB-004`, the columns whose default or generated value Hinoki never uses; all three only read the database.
 > `python/hinoki/orm/migrations.py`, `python/hinoki/cli/adopt.py`, `docs/migrations.md`, `docs/cli.md`
 
 #### 🏗️ CRUD

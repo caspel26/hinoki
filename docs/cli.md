@@ -243,7 +243,13 @@ the index messages of a table that has one say so. Extra live indexes are never
 reported. The rule is [`HNK-DB-003`](rules.md#an-opt-in-rule-the-live-schema):
 a waiver in `hinoki-rules.toml` accepts a known drift, and a rule set that lists
 `Models.match_live_schema()` reports it as unverifiable without `--live`. Plain
-`hinoki check` still opens no database. See
+`hinoki check` still opens no database. The same read serves the opt-in rule
+[`HNK-DB-004`](rules.md#an-opt-in-rule-live-defaults)
+(`Models.match_live_defaults()`), which `--live` never enables: list it to find
+a column the database fills in with a default, an identity or a generated value,
+which Hinoki never uses because it writes every column. Identity columns are
+read from PostgreSQL 10 and generated columns from 12 (the query asks only for
+what the server supports), SQLite generated columns from 3.26. See
 [Adopt an existing database](migrations.md#adopt-an-existing-database).
 
 ## `mcp` {#mcp}
