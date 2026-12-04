@@ -47,6 +47,12 @@ exception messages are not included. Exit status is `0` when no
 diagnostic failed, `1` for invalid manifest or app diagnostics, and `2` when a
 requested target cannot be loaded. Warnings and skipped checks remain visible.
 
+`application.lanes` summarizes the HTTP routes by Kiso execution lane. For
+example, `hinoki doctor --format json` reports an `ok` check with the number
+of routes on the native and Python lanes, including separate counts for native
+CRUD, driven handlers, and driven handlers that start in a task. Run
+`hinoki routes --lanes` to see the decision for each route.
+
 Database connectivity and applied migration state are intentionally separate:
 use [`hinoki migrations status`](migrations.md) for the live ledger and
 [`hinoki migrations plan --check`](migrations.md#check-migration-drift) for

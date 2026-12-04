@@ -6,13 +6,16 @@ import argparse
 import importlib.metadata
 import platform
 import sys
+from collections import Counter
 from dataclasses import asdict, dataclass
 from typing import Literal
 
 import hinoki
 import hinoki.core as native_core
 from hinoki import jsontext
+from hinoki.app import Hinoki
 from hinoki.cli.check import build_app
+from hinoki.cli.lanesnapshot import decisions_of
 from hinoki.cli.reportui import doctor_text
 from hinoki.errors import RegistrationError
 from hinoki.project import (
@@ -26,6 +29,13 @@ from hinoki.settings import Settings
 from hinoki.terminal import Style
 
 Status = Literal["ok", "warning", "failed", "skipped"]
+APPLICATION_CHECKS = (
+    "application.load",
+    "application.routes",
+    "application.settings",
+    "application.openapi",
+    "application.lanes",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,6 +140,29 @@ def _load_failure(exc: BaseException, limit: int = 300) -> tuple[str, str]:
     return f"target could not be loaded ({name}: {shown})", BUILD_HINT
 
 
+def _lane_check(app: Hinoki) -> Check:
+    try:
+        counts = Counter(decision.mode for decision in decisions_of(app).values())
+    except Exception as exc:  # inspection can invoke application schema hooks
+        return Check(
+            "application.lanes",
+            "skipped",
+            f"lane inspection failed ({type(exc).__name__})",
+        )
+    native = counts["crud"] + counts["driven"] + counts["driven_in_task"]
+    return Check(
+        "application.lanes",
+        "ok",
+        f"{len(app.routes)} route(s): {native} native ({counts['crud']} CRUD, "
+        f"{counts['driven']} driven, {counts['driven_in_task']} start in a task), "
+        f"{len(app.routes) - native} Python; see hinoki routes --lanes",
+    )
+
+
+def _skipped_app_checks(reason: str, identifiers: tuple[str, ...]) -> list[Check]:
+    return [Check(identifier, "skipped", reason) for identifier in identifiers]
+
+
 def _target_check(
     target: str, manifest: ProjectManifest | None
 ) -> tuple[list[Check], int]:
@@ -142,9 +175,9 @@ def _target_check(
         return (
             [
                 Check("application.load", "failed", summary, fix),
-                Check("application.routes", "skipped", "application did not load"),
-                Check("application.settings", "skipped", "application did not load"),
-                Check("application.openapi", "skipped", "application did not load"),
+                *_skipped_app_checks(
+                    "application did not load", APPLICATION_CHECKS[1:]
+                ),
             ],
             2,
         )
@@ -179,8 +212,12 @@ def _target_check(
                 "`hinoki openapi TARGET` for details.",
             )
         )
+        checks.append(
+            Check("application.lanes", "skipped", "OpenAPI generation failed")
+        )
         return checks, 1
     checks.append(Check("application.openapi", "ok", "document generated in memory"))
+    checks.append(_lane_check(app))
     return checks, 0
 
 
@@ -194,24 +231,12 @@ def collect(target: str | None) -> tuple[list[Check], int]:
         selected = manifest.application
     if manifest_check.status == "failed" and target is None:
         checks.extend(
-            Check(identifier, "skipped", "manifest validation failed")
-            for identifier in (
-                "application.load",
-                "application.routes",
-                "application.settings",
-                "application.openapi",
-            )
+            _skipped_app_checks("manifest validation failed", APPLICATION_CHECKS)
         )
         return checks, 1
     if selected is None:
         checks.extend(
-            Check(identifier, "skipped", "no application target selected")
-            for identifier in (
-                "application.load",
-                "application.routes",
-                "application.settings",
-                "application.openapi",
-            )
+            _skipped_app_checks("no application target selected", APPLICATION_CHECKS)
         )
         checks.append(
             Check(

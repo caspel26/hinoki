@@ -17,6 +17,7 @@ from hinoki import API, Access, Hinoki, http
 from hinoki.ai import mcp
 from hinoki.ai.mcp import DevProject, Server, serve
 from hinoki.ai.proposals import ProposalError, propose
+from hinoki.cli.routes import list_routes
 from hinoki.http import Request
 from hinoki.modules import Module, ModuleContext
 from hinoki.orm import Model, field
@@ -709,3 +710,19 @@ def test_recent_requests_explains_a_missing_file(
     )
     data = call(Server(project), "recent_requests")["result"]["structuredContent"]
     assert data["requests"] == [] and "recent_requests" in data["note"]
+
+
+def test_mcp_action_lanes_match_routes_json(
+    server: Server, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = argparse.Namespace(path="", method="", lanes=True, format="json")
+    assert list_routes(server.project.app, args) == 0
+    cli_routes = json.loads(capsys.readouterr().out)
+    actions = call(server, "inspect_project")["result"]["structuredContent"]["actions"]
+    for action in actions:
+        expected = next(row for row in cli_routes if row["handler"] == action["id"])
+        detail = call(server, "explain_action", action=action["id"])
+        described = detail["result"]["structuredContent"]
+        for key in ("lane", "lane_mode", "lane_reason", "lane_blockers"):
+            assert action[key] == described[key] == expected[key]
+    assert any(action["lane_blockers"] for action in actions)

@@ -138,9 +138,17 @@ def lane_of(decisions: dict[int, LaneDecision], route: Route) -> tuple[str, str]
     return UNKNOWN_LANE if found is None else (found.lane, found.reason)
 
 
-def mode_of(decisions: dict[int, LaneDecision], route: Route) -> str:
-    found = decisions.get(id(route))
-    return "pipeline" if found is None else found.mode
+def lane_fields(decision: LaneDecision | None) -> dict[str, object]:
+    """The structured lane fields shared by the CLI and development MCP."""
+    lane, reason = (
+        UNKNOWN_LANE if decision is None else (decision.lane, decision.reason)
+    )
+    return {
+        "lane": lane,
+        "lane_reason": reason,
+        "lane_mode": "pipeline" if decision is None else decision.mode,
+        "lane_blockers": blocker_dicts(decision),
+    }
 
 
 def explain_route(
@@ -207,10 +215,7 @@ def list_routes(app: Hinoki, args: argparse.Namespace) -> int:
                         "check_host": route.check_host,
                         "security_headers": route.security_headers,
                         "request_id": route.request_id,
-                        "lane": lane_of(decisions, route)[0],
-                        "lane_reason": lane_of(decisions, route)[1],
-                        "lane_mode": mode_of(decisions, route),
-                        "lane_blockers": blocker_dicts(decisions.get(id(route))),
+                        **lane_fields(decisions.get(id(route))),
                     }
                     for route in routes
                 ],
