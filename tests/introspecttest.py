@@ -904,7 +904,8 @@ async def test_application_defaults_store_what_the_database_would_fill(
     url = make_database(tmp_path, BEHAVIOUR_DDL)
     path = url.removeprefix("sqlite://")
     live = await introspect(url, None, "public")
-    (settings,) = generated_models(load_source(render_models(live), tmp_path))
+    (found,) = generated_models(load_source(render_models(live), tmp_path))
+    settings: Any = found  # built from generated source, so untyped
     raw_db = sqlite3.connect(path)
     raw_db.execute("INSERT INTO settings (id) VALUES (1)")  # the database fills
     raw_db.commit()
@@ -935,7 +936,8 @@ async def test_application_defaults_store_what_the_database_would_fill(
     assert by_model["note"] == ""
     # CURRENT_TIMESTAMP is UTC; the model stores a recent UTC datetime
     now = datetime.now(UTC)
-    assert isinstance(stored.created_at, datetime)
-    assert abs((now - stored.created_at.astimezone(UTC)).total_seconds()) < 60
+    created = stored.created_at
+    assert isinstance(created, datetime)
+    assert abs((now - created.astimezone(UTC)).total_seconds()) < 60
     filled = datetime.fromisoformat(by_database["created_at"]).replace(tzinfo=UTC)
     assert abs((now - filled).total_seconds()) < 60
