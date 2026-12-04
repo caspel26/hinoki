@@ -278,8 +278,14 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-`Database.close()` is a plain call, not awaited. The script does not create
-tables: run `hinoki migrations apply` against the same database first.
+`Database.close()` is a plain call, not awaited. On SQLite it returns after
+every connection has been closed, so the WAL is checkpointed and the `-wal` and
+`-shm` files are released and another SQLite client can open the file right
+away. A connection still checked out closes when it is returned; `close()`
+waits for it for at most the `wait` given to `Database.connect` and raises
+`DatabaseError` instead of hanging when it is not returned in time.
+
+The script does not create tables: run `hinoki migrations apply` against the same database first.
 
 ## Replace the database module
 
