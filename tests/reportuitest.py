@@ -11,6 +11,7 @@ from hinoki.cli import doctor as doctorcli
 from hinoki.cli import routes as routescli
 from hinoki.cli.doctor import Check
 from hinoki.rules import Diagnostic, Phase, Severity, Status
+from hinoki.runtime import laneplan
 from hinoki.terminal import Style
 
 FANCY = Style(color=True, unicode=True)
@@ -112,7 +113,13 @@ def test_routes_colour_methods_and_keep_plain_output(
 
     monkeypatch.setattr(routescli, "build_app", lambda _target: app)
     args = argparse.Namespace(
-        target="x:app", path="", method="", format="text", lanes=True
+        target="x:app",
+        path="",
+        method="",
+        format="text",
+        lanes=True,
+        output=None,
+        check=None,
     )
     assert routescli.run_routes(args) == 0
     piped = capsys.readouterr().out
@@ -152,7 +159,7 @@ def test_a_failing_native_plan_build_is_reported_as_the_lane_reason(
     def fail(*_args: object) -> None:
         raise RuntimeError("plan build failed")
 
-    monkeypatch.setattr(routescli, "select_crud_plan", fail)
+    monkeypatch.setattr(laneplan, "select_crud_plan", fail)
     app = Hinoki()
     app.include(things)
     lanes = routescli.lanes_of(app)

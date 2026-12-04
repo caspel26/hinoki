@@ -12,10 +12,12 @@ import dataclasses
 import datetime
 import json
 import sys
+from pathlib import Path
 from typing import Any
 
 from hinoki import jsontext
 from hinoki.app import Hinoki
+from hinoki.cli.lanesnapshot import SnapshotError, lane_changes, read_snapshot
 from hinoki.cli.new import add_arguments as add_new_arguments
 from hinoki.cli.reportui import check_summary, check_text, optout_labels
 from hinoki.errors import RegistrationError
@@ -153,7 +155,7 @@ def host_exempt_text(exempt: list[dict[str, str]]) -> list[str]:
 
 # The actions a report lists on their own: ``check_host=False`` ones, then
 # those with ``security_headers=False`` or ``request_id=False``.
-RouteNotes = tuple[list[dict[str, str]], list[dict[str, Any]]]
+RouteNotes = tuple[list[dict[str, str]], list[dict[str, Any]], list[dict[str, str]]]
 
 
 def header_optout_actions(app: Hinoki) -> list[dict[str, Any]]:
@@ -203,6 +205,18 @@ def profile_value(value: object) -> str:
     return value if isinstance(value, str) else json.dumps(value)
 
 
+def lane_changes_text(changes: list[dict[str, str]]) -> list[str]:
+    if not changes:
+        return []
+    return [
+        "Lane changes:",
+        *(
+            f"  {item['severity']}: {item['route']}: {item['message']}"
+            for item in changes
+        ),
+    ]
+
+
 def render(
     diagnostics: list[Diagnostic],
     rule_count: int,
@@ -214,7 +228,7 @@ def render(
 ) -> str:
     totals = summary(diagnostics)
     public = public or []
-    host_exempt, header_optouts = routes or ([], [])
+    host_exempt, header_optouts, lanes = routes or ([], [], [])
     if fmt == "json":
         report: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
@@ -223,18 +237,20 @@ def render(
             "diagnostics": [d.as_dict() for d in diagnostics],
             "public": public,
         }
-        if profile is not None:
-            report["profile"] = profile
-        if host_exempt:
-            report["host_exempt"] = host_exempt
-        if header_optouts:
-            report["header_optouts"] = header_optouts
+        optional = {
+            "profile": profile,
+            "host_exempt": host_exempt,
+            "header_optouts": header_optouts,
+            "lane_changes": lanes,
+        }
+        report.update({key: found for key, found in optional.items() if found})
         return jsontext.dumps(report, indent=2)
     extra = [
         *public_text(public),
         *host_exempt_text(host_exempt),
         *header_optout_text(header_optouts),
         *profile_text(profile),
+        *lane_changes_text(lanes),
     ]
     if style is not None and style.color:
         colored = check_text(style, diagnostics, rule_count, totals)
@@ -260,7 +276,13 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
         waivers = read_waivers(args.waivers or app.waiver_file)
         found = rules.run(project, phase, allow_effects=args.allow_effects)
         found = apply_waivers(found, waivers, today or utc_today())
-    except (*USAGE_ERRORS, WaiverError, SystemExit) as exc:  # factories may exit
+        lanes = lane_report(app, args)
+    except (
+        *USAGE_ERRORS,
+        WaiverError,
+        SnapshotError,
+        SystemExit,
+    ) as exc:  # factories may exit
         print(f"error: {exc}", file=sys.stderr)
         return 2
     print(
@@ -271,7 +293,7 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
             Style.detect(sys.stdout),
             public_actions(app),
             app.profile_report(),
-            (host_exempt_actions(app), header_optout_actions(app)),
+            (host_exempt_actions(app), header_optout_actions(app), lanes),
         )
     )
     for extra in unused_live_columns(project):
@@ -281,6 +303,14 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
     if not rules.rules:
         print(NO_RULES_WARNING, file=sys.stderr)
     return 1 if failing(found) else 0
+
+
+def lane_report(app: Hinoki, args: argparse.Namespace) -> list[dict[str, str]]:
+    """``--lanes-against FILE``: how the lanes differ from that snapshot (warnings
+    never change the exit code); nothing is read without the option."""
+    if args.lanes_against is None:
+        return []
+    return [c.as_dict() for c in lane_changes(app, read_snapshot(args.lanes_against))]
 
 
 def with_live(
@@ -336,6 +366,13 @@ def add_arguments(
         help="also compare the models with the live database (opens a connection)",
     )
     check.add_argument("--database", help="database URL for --live")
+    check.add_argument(
+        "--lanes-against",
+        type=Path,
+        metavar="SNAPSHOT",
+        help="warn about a route that left the native lane since this snapshot "
+        "(written by hinoki routes --output)",
+    )
 
     new = commands.add_parser("new", help="create a project an AI agent can work in")
     add_new_arguments(new)
