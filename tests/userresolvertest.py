@@ -10,8 +10,9 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -70,6 +71,11 @@ class Account(Model, table="ur_accounts"):
 class Loose(Model, table="ur_loose"):
     id: str = field(primary_key=True, max_length=32)
     name: str = field(max_length=32)
+
+
+class Ticket(Model, table="ur_tickets"):
+    id: int = field(primary_key=True)
+    title: str = field(max_length=32, default="")
 
 
 class Invoice(Model, table="ur_invoices"):
@@ -148,7 +154,7 @@ async def url(tmp_path: Path) -> str:
     target = f"sqlite://{tmp_path / 'users.sqlite3'}"
     database = await Database.connect(target, max_size=1, wait=1)
     try:
-        for model in (Account, Loose, Invoice):
+        for model in (Account, Loose, Invoice, Ticket):
             await database.execute(
                 create_table_sql(model.__table__, table_state(model), "sqlite")
             )
@@ -158,6 +164,7 @@ async def url(tmp_path: Path) -> str:
             await Account.acreate(
                 id="acc-eve", subject="sub-eve", tenant_id="acme", active=False
             )
+            await Ticket.acreate(id=7, title="seven")
             await Invoice.acreate(tenant_id="acme", owner_id="acc-alice", title="A1")
             await Invoice.acreate(tenant_id="globex", owner_id="acc-bob", title="B1")
     finally:
@@ -313,6 +320,101 @@ async def test_the_primary_key_is_a_valid_lookup_column(url: str) -> None:
     async with ASGIClient(app) as client:
         reply = await client.get("/me", headers=auth(sub="acc-bob"))
     assert reply.body == {"subject": "sub-bob"}
+
+
+@pytest.mark.parametrize("subject", ["9" * 23, "9" * 5000, "9223372036854775808"])
+async def test_an_integer_subject_out_of_range_is_an_unknown_user(
+    url: str, subject: str
+) -> None:
+    member = Access(Tokens(), user=lookup_user(Ticket, "id"))
+
+    @http.get("/me", access=member)
+    async def me(caller: Caller[Ticket]) -> dict[str, str]:
+        return {"title": caller.user.title}
+
+    app = Hinoki(include=[me], modules=[DatabaseModule(url)])
+    async with ASGIClient(app) as client:
+        reply = await client.get("/me", headers=auth(sub=subject))
+        found = await client.get("/me", headers=auth(sub="7"))
+    assert (reply.status, reply.body["error"]) == (403, "unknown_user")
+    assert found.body == {"title": "seven"}
+
+
+async def test_one_row_answers_to_one_subject_spelling(url: str) -> None:
+    lookup_int = lookup_user(Ticket, "id")
+    lookup_uuid = lookup_user(Invoice, "id")
+    database = await Database.connect(url, max_size=1, wait=1)
+    try:
+        with use_database(database):
+            invoice = await Invoice.aget(owner_id="acc-alice")
+            canonical = str(invoice.id)
+            for spelling in ("007", "0007", "+7", "\u0667", "7 "):
+                assert await lookup_int(Caller(spelling, None)) is None
+            by_text = await lookup_int(Caller("7", None))
+            by_number = await lookup_int(Caller(cast("Any", 7), None))
+            assert by_text is not None and by_text.title == "seven"
+            assert by_number is not None and by_number.title == "seven"
+            assert await lookup_int(Caller(cast("Any", 2**70), None)) is None
+            for spelling in (
+                canonical.replace("-", ""),
+                "{" + canonical + "}",
+                "urn:uuid:" + canonical,
+            ):
+                assert await lookup_uuid(Caller(spelling, None)) is None
+            for spelling in (canonical.upper(), canonical):
+                found = await lookup_uuid(Caller(spelling, None))
+                assert found is not None and found.id == invoice.id
+    finally:
+        database.close()
+
+
+async def test_a_resolver_401_carries_the_challenge_and_unknown_user_is_heard(
+    url: str,
+) -> None:
+    async def expired(caller: Caller[Any]) -> object:
+        raise errors.Unauthorized()
+
+    async def gone(caller: Caller[Any]) -> object:
+        raise UnknownUser()
+
+    heard: list[str] = []
+    handlers = Handlers("audit")
+
+    @handlers.after_commit(AuthRejected)
+    async def rejected(event: AuthRejected) -> None:
+        heard.append(event.reason)
+
+    for resolver in (expired, gone):
+        member = Access(Tokens(), user=resolver)
+
+        @http.get("/me", access=member)
+        async def me(caller: Caller[Any]) -> dict[str, str]:
+            return {}
+
+        app = Hinoki(include=[me], modules=[DatabaseModule(url)], events=[handlers])
+        async with ASGIClient(app) as client:
+            reply = await client.get("/me", headers=auth())
+        if resolver is expired:
+            assert reply.status == 401
+            assert reply.headers["www-authenticate"] == "Bearer"
+        else:
+            assert reply.status == 403
+    assert heard == ["invalid", "unknown_user"]
+
+
+def test_a_caller_subclass_keeps_its_type_and_fields_when_admitted() -> None:
+    @dataclass(frozen=True, init=False)
+    class Staff(Caller[Any]):
+        badge: str = ""
+
+        def __init__(self, id: str, badge: str) -> None:
+            super().__init__(id, None, permissions=["p"])
+            object.__setattr__(self, "badge", badge)
+
+    admitted = Staff("s1", "b-9")._with_user("who")
+    assert type(admitted) is Staff
+    assert (admitted.id, admitted.badge, admitted.user) == ("s1", "b-9", "who")
+    assert admitted.permissions == frozenset({"p"})
 
 
 async def refused_as(resolver: Callable[..., Any], url: str) -> Any:
@@ -640,6 +742,31 @@ async def test_rust_admitted_callers_are_resolved_like_python_ones(url: str) -> 
     assert [item[0] for item in native] == [200, 200, 403, 403]
     assert b"unknown_user" in native[2][2] and b"unknown_user" in native[3][2]
     assert native_calls == python_calls == 4  # exactly one lookup per request
+
+
+@pytest.mark.parametrize("native", [True, False])
+async def test_a_resolver_401_carries_the_challenge_on_both_lanes(
+    url: str, native: bool
+) -> None:
+    async def expired(caller: Caller[Any]) -> object:
+        raise errors.Unauthorized()
+
+    member = Access(Tokens(), ["notes:read"], user=expired)
+
+    @http.get("/direct", access=member)
+    async def direct(caller: Caller[Any]) -> dict[str, str]:
+        return {}
+
+    app = Hinoki(include=[direct], modules=[DatabaseModule(url)])
+    worker = KisoWorker(app, "127.0.0.1", 0, native_dispatch=native)
+    port = await worker.start()
+    record_lanes(worker)
+    try:
+        reply = await fetch(port, "GET", "/direct", raw())
+    finally:
+        await worker.stop()
+    assert reply.status == 401
+    assert ("www-authenticate", "Bearer") in reply.headers
 
 
 async def test_an_auth_rejected_listener_keeps_the_same_answers(url: str) -> None:
