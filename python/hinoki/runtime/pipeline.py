@@ -121,7 +121,7 @@ from hinoki.runtime.websockets import needs_session as websocket_needs_session
 from hinoki.runtime.websockets import run as run_session
 from hinoki.schema import Schema, encode
 from hinoki.sessions import Session, SessionSettings, SessionStore
-from hinoki.settings import AppSettings, SecuritySettings
+from hinoki.settings import ANY, AppSettings, SecuritySettings
 from hinoki.websocket import Transport, WebSocketRoute
 
 if TYPE_CHECKING:
@@ -285,6 +285,11 @@ def _proxy_policy(
         log.warning(
             'server.forwarded_headers = "forwarded" has no effect without '
             "server.trusted_proxies: no peer may supply a Forwarded header"
+        )
+    if settings and policy.trusts_forwarded_host() and ANY in settings.allowed_hosts:
+        log.warning(
+            "server.trust_forwarded_host with allowed_hosts = '*' accepts any host "
+            "a trusted proxy forwards; list the hosts in allowed_hosts"
         )
     return policy
 
