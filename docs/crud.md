@@ -360,16 +360,18 @@ What a client sees, for a caller Alice and another owner Bob:
 * **many-to-many links** to a target that `owned_by(Tag, "owner_id")` hides answer `422` with the code `unknown_reference`, as for an id that does not exist.
 * **hooks** can narrow the query but never widen it: the scope is re-applied after `get_queryset`, `filter_queryset` and `written_queryset`. A `store` that sets another owner answers `500` and the transaction is rolled back; a `change` that moves the row to another owner leaves the scope, answers `404` and is rolled back.
 
-Every active action needs an `Access`; a `Public(...)` or missing policy on any of them is a `RegistrationError`, and so are `owner=` or `assign=` on the same column. A missing or non-text claim, an empty `Caller.id`, or a `key(user)` that returns `None` answers `403` before any query. With a resolver, a caller without a user answers `403 unknown_user`.
+Every active action needs an `Access`; a `Public(...)` or missing policy on any of them is a `RegistrationError`, and so are `owner=` or `assign=` on the same column. A missing, empty or non-text claim named by `claim=`, or a `key(user)` that returns `None`, answers `403` before any query. A token with an empty `sub` is refused while authenticating, with `401`, before the scope is reached. With a resolver, a caller without a user answers `403 unknown_user`.
 
 Updates are generated from `update=` and limited to the caller's rows; the owner column is never writable. Transferring a row to another owner is not a generated action. Write it as a handwritten action with an explicit rule.
 
 **Lanes.** `owned_by(Model, column)` and the `claim=` form on a text column stay on the native lane under an unmodified `ClaimsJWTAuth` policy without hooks, with the other conditions in [the native lane](#native-lane). A `max_length` on the owner column sends `create` to the Python lane. `key=`, any `Access(user=...)` (reason `user_resolver`), `int` or `uuid` owner columns and hooks run on the Python lane; `hinoki routes --lanes` names the reason. Both lanes answer with the same status and body. On the Python lane a subject longer than the column's `max_length` is refused with `422` and stores nothing.
 
-Two things the scope does not check:
+Things the scope does not check:
 
 * **Several issuers.** `owned_by(...)` with the default source matches the raw `Caller.id`. Under `AnyOf` with two issuers, the same `sub` from the second issuer matches the first issuer's rows. Use `claim=` with an issuer-qualified claim, a provider that puts the issuer into `Caller.id`, or a resolver with `key=` (see [several providers and issuers](user-resolution.md#several-providers-and-issuers)).
 * **Foreign keys in input.** A create or update schema that exposes a plain foreign key such as `folder_id` lets a caller reference another owner's row. Leave the key out of the input, or check it in `store` and `change` with `folder_owner.for_caller(caller)`.
+* **Collation.** MySQL and MariaDB compare text case- and accent-insensitively by default, so `owner_id = ?` can match a subject that differs in case or accents. This holds for every `RowScope`, not only `owned_by`. Give the scope column a binary collation such as `utf8mb4_bin`.
+* **Client-chosen unique values.** When a client chooses the primary key or another unique column, a `create` that collides with another owner's row answers `409 unique_conflict`. That tells the client the value exists (an existence oracle) and lets it squat a value. Keep primary keys server-generated and make uniqueness per owner, for example a composite unique constraint on `(owner_id, slug)`.
 
 ### Generate or hand-write
 
