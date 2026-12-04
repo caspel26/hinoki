@@ -17,6 +17,7 @@ pub mod conn;
 pub mod cors;
 pub mod early;
 pub mod encode;
+pub mod forwarded;
 pub mod framing;
 pub mod headers;
 pub mod hosts;

@@ -3,12 +3,26 @@
 from __future__ import annotations
 
 import inspect
+from collections.abc import Sequence
 from dataclasses import replace
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
-from hinoki.errors import RegistrationError
-from hinoki.routing import ROUTE_ATTR, Route, route_of
+from hinoki.access import Access
+from hinoki.auth import Public
+from hinoki.errors import APIError, RegistrationError
+from hinoki.fields import UNSET, Unset
+from hinoki.routing import (
+    ROUTE_ATTR,
+    ActionDefaults,
+    Route,
+    apply_defaults,
+    merge_defaults,
+    route_of,
+)
 from hinoki.websocket import WS_ATTR, WebSocketRoute, websocket_of
+
+if TYPE_CHECKING:
+    from hinoki.http.cors import Cors
 
 __all__ = ["API"]
 
@@ -18,12 +32,42 @@ class API:
 
     ``class Posts(API, path='/posts')``. Instances hold no per-request state;
     methods declared with ``@http.get``/``@http.post``/... become actions.
+
+    ``access``, ``atomic``, ``errors``, ``tags``, ``cors`` and ``include_in_schema``
+    are defaults for the actions of the class, with the meaning they have on a
+    ``RouteGroup``: ``class Posts(API, path='/posts', access=staff, atomic=True)``.
+    A subclass inherits them and a keyword it passes replaces that one default.
     """
 
     prefix: ClassVar[str] = ""
+    __action_defaults__: ClassVar[ActionDefaults] = ActionDefaults()
 
-    def __init_subclass__(cls, path: str | None = None, **kwargs: object) -> None:
+    def __init_subclass__(
+        cls,
+        path: str | None = None,
+        *,
+        access: Access | Public | Unset | None = UNSET,
+        atomic: bool | Unset = UNSET,
+        errors: Sequence[type[APIError]] | Unset = UNSET,
+        tags: Sequence[str] | Unset = UNSET,
+        cors: Cors | Unset | None = UNSET,
+        include_in_schema: bool | Unset = UNSET,
+        **kwargs: object,
+    ) -> None:
         super().__init_subclass__(**kwargs)
+        inherited = merge_defaults(
+            cls.__name__,
+            (b.__action_defaults__ for b in cls.__bases__ if issubclass(b, API)),
+        )
+        cls.__action_defaults__ = inherited.updated(
+            cls.__name__,
+            access=access,
+            atomic=atomic,
+            errors=errors,
+            tags=tags,
+            cors=cors,
+            include_in_schema=include_in_schema,
+        )
         if path is None:
             return  # inherit the parent's prefix
         if path and (not path.startswith("/") or path.endswith("/")):
@@ -59,7 +103,13 @@ class API:
             declared = websocket_of(member)
             if declared is not None:
                 path = cls.mounted_path(declared.path)
-                found.append(replace(declared, path=path, owner=cls))
+                placed = replace(declared, path=path, owner=cls)
+                if (
+                    not placed.access_explicit
+                    and cls.__action_defaults__.access is not None
+                ):
+                    placed = replace(placed, access=cls.__action_defaults__.access)
+                found.append(placed)
         return found
 
     @classmethod
@@ -86,6 +136,12 @@ class API:
 
     @classmethod
     def mount(cls, route: Route) -> Route:
+        """The route as this class serves it: prefixed, owned and with the class
+        defaults filled in for what the action did not state."""
+        return apply_defaults(cls.place(route), cls.__action_defaults__)
+
+    @classmethod
+    def place(cls, route: Route) -> Route:
         return replace(route, path=cls.mounted_path(route.path), owner=cls)
 
     @classmethod

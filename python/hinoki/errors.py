@@ -289,6 +289,13 @@ class Forbidden(APIError):
     message = "You are not allowed to do this."
 
 
+class UnknownUser(Forbidden):
+    """A verified credential whose caller has no user in this application."""
+
+    code = "unknown_user"
+    message = "No user of this application matches the credential."
+
+
 class NotFound(APIError):
     status = HTTPStatus.NOT_FOUND
     code = "not_found"
@@ -344,9 +351,12 @@ class ErrorEvent:
       values and is never emitted automatically in default error responses or logs.
     - ``allowed_methods``: allowed HTTP methods on ``405`` responses (from the
       router's ``Allow`` header), or ``()`` otherwise.
-    - ``problems``: the structured validation problems of a ``422`` (the same
-      entries as ``details``, with ``expected``, ``got``, ``ctx`` and ``loc``), or
-      ``()`` for every other answer.
+    - ``problems``: the structured validation problems of a validation answer (the
+      same entries as ``details``, with ``expected``, ``got``, ``ctx`` and ``loc``),
+      or ``()`` for every other answer. A generated CRUD resource that remaps
+      validation (``crud(errors=CrudErrors(validation=...))``) answers another
+      status; ``problems`` is still filled and ``exc`` is the original
+      ``ValidationError``, so a formatter should branch on ``problems``, not on 422.
     """
 
     status: int

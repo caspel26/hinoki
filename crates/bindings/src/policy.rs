@@ -8,6 +8,7 @@
 use std::net::IpAddr;
 
 use kiso::cors::{Cors, PreflightError};
+use kiso::forwarded::forwarded_view;
 use kiso::headers::Header;
 use kiso::hosts::{self, Hosts};
 use kiso::proxy::{parse_forwarded_host, parse_forwarded_proto, Forwarded, Networks};
@@ -52,18 +53,51 @@ fn forwarded_warning<T>(outcome: &Forwarded<T>) -> Option<&'static str> {
 pub struct PyProxyPolicy {
     networks: Networks,
     forwarded_host: bool,
+    /// Read the RFC 7239 `Forwarded` header instead of the `X-Forwarded-*` family.
+    rfc7239: bool,
+}
+
+/// The raw values of every header called `name` (lowercase), in order.
+fn header_values<'py>(
+    headers: &Bound<'py, PyAny>,
+    name: &[u8],
+) -> PyResult<Vec<Bound<'py, PyBytes>>> {
+    let mut kept = Vec::new();
+    for item in headers.try_iter()? {
+        let (key, value) = byte_pair(&item?)?;
+        if key.as_bytes().eq_ignore_ascii_case(name) {
+            kept.push(value);
+        }
+    }
+    Ok(kept)
 }
 
 #[pymethods]
 impl PyProxyPolicy {
     #[new]
-    #[pyo3(signature = (networks, forwarded_host=false))]
-    fn new(networks: Vec<String>, forwarded_host: bool) -> PyResult<Self> {
+    #[pyo3(signature = (networks, forwarded_host=false, family="x-forwarded"))]
+    fn new(networks: Vec<String>, forwarded_host: bool, family: &str) -> PyResult<Self> {
         let parsed = Networks::parse(&networks).map_err(PyValueError::new_err)?;
+        let rfc7239 = match family {
+            "x-forwarded" => false,
+            "forwarded" => true,
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown forwarded header family {other:?}"
+                )))
+            }
+        };
         Ok(Self {
             networks: parsed,
             forwarded_host,
+            rfc7239,
         })
+    }
+
+    /// Whether the policy reads the RFC 7239 `Forwarded` header. For it an
+    /// `"invalid"` warning means the request must be refused, not attributed.
+    fn reads_forwarded(&self) -> bool {
+        self.rfc7239
     }
 
     /// Whether `X-Forwarded-Host` from a trusted peer replaces `Host`.
@@ -83,13 +117,10 @@ impl PyProxyPolicy {
         if !self.forwarded_host || self.trusted_peer_ip(peer).is_none() {
             return Ok((None, None));
         }
-        let mut kept = Vec::new();
-        for item in headers.try_iter()? {
-            let (name, value) = byte_pair(&item?)?;
-            if name.as_bytes().eq_ignore_ascii_case(b"x-forwarded-host") {
-                kept.push(value);
-            }
+        if self.rfc7239 {
+            return self.forwarded_header_host(headers);
         }
+        let kept = header_values(headers, b"x-forwarded-host")?;
         let refs: Vec<&[u8]> = kept.iter().map(|v| v.as_bytes()).collect();
         let outcome = parse_forwarded_host(&refs);
         let warn = forwarded_warning(&outcome);
@@ -123,17 +154,11 @@ impl PyProxyPolicy {
         let Some(peer_ip) = self.trusted_peer_ip(peer) else {
             return Ok((false, None, None, None, None));
         };
-        let mut proto_kept = Vec::new();
-        let mut for_kept = Vec::new();
-        for item in headers.try_iter()? {
-            let (name, value) = byte_pair(&item?)?;
-            let key = name.as_bytes();
-            if key.eq_ignore_ascii_case(b"x-forwarded-proto") {
-                proto_kept.push(value);
-            } else if key.eq_ignore_ascii_case(b"x-forwarded-for") {
-                for_kept.push(value);
-            }
+        if self.rfc7239 {
+            return self.resolve_forwarded(headers);
         }
+        let proto_kept = header_values(headers, b"x-forwarded-proto")?;
+        let for_kept = header_values(headers, b"x-forwarded-for")?;
         let proto_refs: Vec<&[u8]> = proto_kept.iter().map(|v| v.as_bytes()).collect();
         let for_refs: Vec<&[u8]> = for_kept.iter().map(|v| v.as_bytes()).collect();
         let proto_out = parse_forwarded_proto(&proto_refs);
@@ -161,13 +186,11 @@ impl PyProxyPolicy {
         let Some(peer_ip) = self.trusted_peer_ip(peer) else {
             return Ok((false, None, None));
         };
-        let mut for_kept = Vec::new();
-        for item in headers.try_iter()? {
-            let (name, value) = byte_pair(&item?)?;
-            if name.as_bytes().eq_ignore_ascii_case(b"x-forwarded-for") {
-                for_kept.push(value);
-            }
+        if self.rfc7239 {
+            let (_, _, client, _, warn) = self.resolve_forwarded(headers)?;
+            return Ok((true, client, warn));
         }
+        let for_kept = header_values(headers, b"x-forwarded-for")?;
         let for_refs: Vec<&[u8]> = for_kept.iter().map(|v| v.as_bytes()).collect();
         let for_out = self.networks.forwarded_address(&for_refs, peer_ip);
         let for_warn = forwarded_warning(&for_out);
@@ -180,6 +203,36 @@ impl PyProxyPolicy {
 }
 
 impl PyProxyPolicy {
+    /// `Forwarded` as `resolve` reports it; an unacceptable header warns
+    /// `"invalid"` for both the scheme and the client.
+    fn resolve_forwarded(&self, headers: &Bound<'_, PyAny>) -> PyResult<ProxyResolution> {
+        let kept = header_values(headers, b"forwarded")?;
+        let refs: Vec<&[u8]> = kept.iter().map(|v| v.as_bytes()).collect();
+        Ok(match forwarded_view(&refs, &self.networks) {
+            Ok(view) => (
+                true,
+                view.https.map(|https| if https { "https" } else { "http" }),
+                view.client.map(|addr| addr.to_string()),
+                None,
+                None,
+            ),
+            Err(_) => (true, None, None, Some("invalid"), Some("invalid")),
+        })
+    }
+
+    /// The `host=` of `Forwarded`, `(host, warn)` like `resolve_host`.
+    fn forwarded_header_host(
+        &self,
+        headers: &Bound<'_, PyAny>,
+    ) -> PyResult<(Option<String>, Option<&'static str>)> {
+        let kept = header_values(headers, b"forwarded")?;
+        let refs: Vec<&[u8]> = kept.iter().map(|v| v.as_bytes()).collect();
+        Ok(match forwarded_view(&refs, &self.networks) {
+            Ok(view) => (view.host.and_then(|h| String::from_utf8(h).ok()), None),
+            Err(_) => (None, Some("invalid")),
+        })
+    }
+
     fn trusted_peer_ip(&self, peer: Option<&str>) -> Option<IpAddr> {
         if self.networks.is_empty() {
             return None;
