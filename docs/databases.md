@@ -278,12 +278,28 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-`Database.close()` is a plain call, not awaited. On SQLite it returns after
-every connection has been closed, so the WAL is checkpointed and the `-wal` and
-`-shm` files are released and another SQLite client can open the file right
-away. A connection still checked out closes when it is returned; `close()`
-waits for it for at most the `wait` given to `Database.connect` and raises
-`DatabaseError` instead of hanging when it is not returned in time.
+`Database.close()` is a plain call, not awaited. On SQLite it closes every
+connection and returns once SQLite has released the files: the WAL is
+checkpointed, and the `-wal` and `-shm` files are removed when this was the last
+connection to the database file across all processes (another process that
+still has the file open keeps them). A connection that is checked out, or held
+by a transaction, closes when it is returned or the transaction ends. `close()`
+waits for them, and for the connection threads to answer, for at most the `wait`
+given to `Database.connect` in total. If that time runs out it raises
+`DatabaseError` (a checked-out connection was not returned, or a connection
+could not be closed); calling `close()` again repeats the wait and raises again
+until the connections are back, and returns normally once the close has
+succeeded. Concurrent calls wait for each other and report the same outcome.
+
+`close()` blocks the calling thread. Call it after the work that uses the
+database has finished: called from a coroutine while another coroutine on the
+same event loop still holds a connection, it stalls the loop until `wait` runs
+out and then raises. A connection thread that is still running a statement
+abandoned by a cancelled request answers only when that statement ends; the
+wait is bounded, but the files stay open until then.
+`DatabaseModule` closes the database when the worker's lifespan ends; if the
+application failed with an error, that error is kept and a failure to close is
+only logged.
 
 The script does not create tables: run `hinoki migrations apply` against the same database first.
 
