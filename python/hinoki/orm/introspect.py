@@ -533,7 +533,7 @@ def _pg_fill(
         if table is None:
             continue
         if row["special"]:
-            table.notes.append(PARTIAL_INDEX_NOTE)
+            table.notes = list(dict.fromkeys([*table.notes, PARTIAL_INDEX_NOTE]))
         else:
             table.indexes.append(
                 RawIndex(_pg_names(row["columns"]), bool(row["is_unique"]))

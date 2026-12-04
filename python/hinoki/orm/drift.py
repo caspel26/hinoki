@@ -30,12 +30,20 @@ _REMEDY = (
     "plan and apply a migration that creates it (hinoki migrations plan), or "
     "remove the declaration ({}) if the database should not have it"
 )
+# `migrations adopt` records no migration for the app yet, so `migrations plan`
+# would create the whole table: it gets its own tail.
+ADOPT_REMEDY = (
+    "remove the declaration ({}) so adopt can run, then restore it and run "
+    "hinoki migrations plan and apply, or create it in the database first"
+)
 PARTIAL_NOTE = (
     " (the table has partial or expression indexes that check --live does not compare)"
 )
 
 
-def column_differences(model_column: State, live_column: State) -> list[str]:
+def column_differences(
+    model_column: State, live_column: State, remedy: str = _REMEDY
+) -> list[str]:
     """What the live column lacks or does differently, in words."""
     found: list[str] = []
     if family(model_column["type"]) != family(live_column["type"]):
@@ -55,7 +63,7 @@ def column_differences(model_column: State, live_column: State) -> list[str]:
     ):
         found.append(
             "has no unique constraint in the database: "
-            + _REMEDY.format("field(unique=True)")
+            + remedy.format("field(unique=True)")
         )
     if model_column["references"] != live_column["references"]:
         found.append(
@@ -66,14 +74,14 @@ def column_differences(model_column: State, live_column: State) -> list[str]:
 
 
 def _column_findings(
-    model: State, live: State, unreadable: dict[str, str]
+    model: State, live: State, unreadable: dict[str, str], remedy: str
 ) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
     for name, column in model["columns"].items():
         if name in live["columns"]:
             found.extend(
                 (name, text)
-                for text in column_differences(column, live["columns"][name])
+                for text in column_differences(column, live["columns"][name], remedy)
             )
         elif name in unreadable:
             found.append(
@@ -88,7 +96,16 @@ def _column_findings(
     return found
 
 
-def _group_findings(model: State, live: State, note: str) -> list[tuple[str, str]]:
+def _declared_by(key: str, group: list[str]) -> str:
+    """The declarations that can produce this model index or unique group."""
+    if key == "unique":
+        return "@db.unique"
+    return "@db.indexed or field(index=True)" if len(group) == 1 else "@db.indexed"
+
+
+def _group_findings(
+    model: State, live: State, note: str, remedy: str
+) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
     # A single-column unique index and the primary key are stored as column
     # flags: they also serve a plain one-column index.
@@ -97,10 +114,7 @@ def _group_findings(model: State, live: State, note: str) -> list[tuple[str, str
         for name, column in live["columns"].items()
         if column["unique"] or column["primary_key"]
     }
-    for key, label, remedy in (
-        ("unique", "unique group", "@db.unique or field(unique=True)"),
-        ("indexes", "index", "@db.indexed or field(index=True)"),
-    ):
+    for key, label in (("unique", "unique group"), ("indexes", "index")):
         have = {tuple(group) for group in live[key]}
         if key == "indexes":
             have |= {tuple(group) for group in live["unique"]} | single
@@ -108,7 +122,8 @@ def _group_findings(model: State, live: State, note: str) -> list[tuple[str, str
             (
                 ", ".join(group),
                 f"{label} ({', '.join(group)}) is declared on the model but "
-                f"missing in the database: {_REMEDY.format(remedy)}{note}",
+                "missing in the database: "
+                f"{remedy.format(_declared_by(key, group))}{note}",
             )
             for group in model[key]
             if tuple(group) not in have
@@ -121,20 +136,24 @@ def table_differences(
     live: State,
     unreadable: dict[str, str] | None = None,
     partial: bool = False,
+    remedy: str = _REMEDY,
 ) -> list[tuple[str, str]]:
     """``(column or index, message)`` for what the live table lacks.
 
-    ``unreadable`` maps the live columns whose type has no state type to their
-    SQL type: such a column exists, so it is never reported as missing.
-    ``partial`` says the table has partial or expression indexes that were
-    skipped: the index messages then say so.
+        ``unreadable`` maps the live columns whose type has no state type to their
+        SQL type: such a column exists, so it is never reported as missing.
+        ``partial`` says the table has partial or expression indexes that were
+        skipped: the index messages then say so. ``remedy`` is the message tail, with
+    one ``{}`` for the declaration to remove.
     """
-    found = _column_findings(model, live, unreadable or {})
-    found.extend(_group_findings(model, live, PARTIAL_NOTE if partial else ""))
+    found = _column_findings(model, live, unreadable or {}, remedy)
+    found.extend(_group_findings(model, live, PARTIAL_NOTE if partial else "", remedy))
     return found
 
 
-def differences(models: list[Any], live: Live) -> list[Difference]:
+def differences(
+    models: list[Any], live: Live, remedy: str = _REMEDY
+) -> list[Difference]:
     """Every difference the ``models`` need, table by table."""
     wanted: State = state_of(models)["tables"]
     found: list[Difference] = []
@@ -153,6 +172,7 @@ def differences(models: list[Any], live: Live) -> list[Difference]:
                 present,
                 live.unsupported.get(table),
                 PARTIAL_INDEX_NOTE in live.notes.get(table, ()),
+                remedy,
             )
         )
     return found
