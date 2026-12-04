@@ -212,6 +212,15 @@ LANE_HINTS: dict[str, tuple[str, str | None]] = {
         "from a fixed template",
         None,
     ),
+    "error_formatter": (
+        "the application sets its own error formatter, which only Python runs",
+        "remove `error_formatter`, or keep the Python lane for generated routes",
+    ),
+    "response_options": (
+        "JSON response settings change the answer, which Rust writes in the default "
+        "form only",
+        "leave the JSON response settings at their defaults",
+    ),
     "unordered": (
         "the resource has no stable order, so Rust cannot page it",
         "declare an ordering with a unique tie-breaker",
