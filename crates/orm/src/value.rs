@@ -114,6 +114,13 @@ pub fn parse_timestamp(text: &str) -> Option<OffsetDateTime> {
         .map(|value| value.to_offset(UtcOffset::UTC))
 }
 
+/// Read stored timestamp text: RFC 3339 (any offset) first, then the offset-less
+/// UTC shapes of [`parse_offsetless_utc`]. The one reading every lane uses for
+/// timestamp text, so a column read as text and one read by declared type agree.
+pub fn read_stored_timestamp(text: &str) -> Option<OffsetDateTime> {
+    parse_timestamp(text).or_else(|| parse_offsetless_utc(text))
+}
+
 /// Parse SQLite text with no offset as UTC: `YYYY-MM-DD HH:MM:SS[.fraction]`
 /// (what `CURRENT_TIMESTAMP` writes) or the same with a `T`. Text that carries
 /// an offset or `Z` is not accepted here; use [`parse_timestamp`] first.

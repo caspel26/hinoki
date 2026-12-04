@@ -406,8 +406,7 @@ fn decode_text(value: &[u8], kind: SqliteColKind, column: &str) -> Result<Value,
         SqliteColKind::Uuid => uuid::Uuid::parse_str(text)
             .map(Value::Uuid)
             .map_err(|_| DbError::new(ErrorKind::Type, "invalid UUID in database")),
-        SqliteColKind::Timestamp => crate::value::parse_timestamp(text)
-            .or_else(|| crate::value::parse_offsetless_utc(text))
+        SqliteColKind::Timestamp => crate::value::read_stored_timestamp(text)
             .map(Value::Timestamp)
             .ok_or_else(|| invalid_timestamp(text, column)),
         SqliteColKind::Json => serde_json::from_str(text).map(Value::Json).map_err(|_| {

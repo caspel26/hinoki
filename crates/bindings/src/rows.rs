@@ -1393,6 +1393,12 @@ fn write_value(output: &mut Vec<u8>, value: &Value, field: &Field) -> Option<()>
             output.push(b'"');
             Some(())
         }
+        // Timestamp text under a text-declared column (SQLite) or drift: the same
+        // reading as a declared timestamp column, so both lanes accept one set.
+        (Kind::Timestamp, Value::Text(text)) => {
+            let value = hinoki_orm::read_stored_timestamp(text)?;
+            write_value(output, &Value::Timestamp(value), field)
+        }
         (Kind::Bytes, Value::Bytes(value)) => write_bytes_base64(output, value),
         (Kind::Decimal, Value::Text(value)) => write_decimal(output, value),
         (Kind::Date, Value::Text(value)) => {
@@ -2693,6 +2699,33 @@ mod tests {
         let encoded = encode_item_with(&row, &plan, &RowIds::default()).unwrap();
         let expected = serde_json::to_vec(&serde_json::json!({ "raw": "" })).unwrap();
         assert_eq!(encoded, expected);
+    }
+
+    #[test]
+    fn timestamp_fields_read_stored_text_as_utc_and_refuse_anything_else() {
+        let field = super::Field {
+            column_index: 0,
+            quoted_key: super::encode_quoted_key("at"),
+            kind: super::Kind::Timestamp,
+            nullable: false,
+            slot: 0,
+            name: "at".into(),
+        };
+        let write = |text: &str| {
+            let mut out = Vec::new();
+            super::write_value(&mut out, &Value::Text(text.into()), &field)
+                .map(|()| String::from_utf8(out).unwrap())
+        };
+        assert_eq!(
+            write("2025-03-01 10:00:00.25").as_deref(),
+            Some("\"2025-03-01T10:00:00.250000+00:00\"")
+        );
+        assert_eq!(
+            write("2025-03-01T12:00:00+02:00").as_deref(),
+            Some("\"2025-03-01T10:00:00+00:00\"")
+        );
+        assert_eq!(write("not a timestamp"), None);
+        assert_eq!(write("2025-03-01"), None);
     }
 
     #[test]
