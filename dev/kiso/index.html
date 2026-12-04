@@ -517,8 +517,8 @@
           <h1 id="kiso-hinokis-rust-server">Kiso, Hinoki's Rust server<a class="headerlink" href="#kiso-hinokis-rust-server" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 10:29:44 UTC">December 3, 2026</span></span>
-            <span>28 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 23:26:07 UTC">December 3, 2026</span></span>
+            <span>30 min read</span>
           </p>
           
         </header>
@@ -576,7 +576,26 @@ and WebSocket fuzzers in CI; locally they can be run with
 <li><strong>Class APIs.</strong> A handler of a class API takes the lane when the class keeps the stock constructor (no <code>__init__</code> or <code>__new__</code> of its own in the class or its bases) and adds no <code>response_headers</code>. The instance is built per request, as on the asyncio path; a class that builds itself with application code stays on asyncio. The constructor is read once at startup.</li>
 <li><strong>Transactions.</strong> An <code>atomic=True</code> route runs its handler inside a transaction opened, committed or rolled back on the native runtime, and an error is translated only after the rollback, as on the asyncio path.</li>
 <li><strong>Invalid requests.</strong> A request Rust already finds invalid (a bad path encoding, an invalid path or query parameter, an unacceptable <code>Accept</code>) stays on the asyncio path.</li>
-<li><strong>Moving to asyncio.</strong> A provider or policy that awaits something only asyncio can run (a custom provider calling an HTTP service, a custom rate limit policy whose store awaits on asyncio) moves the request to an asyncio task at that point, once, with what is left of the timeout. A transaction already open goes with it, so later savepoints still nest and the rollback is unchanged. The same happens if a write hook is added to a model after startup and awaits asyncio.</li>
+<li>
+<p><strong>Guards that need a task.</strong> The <code>async def</code> hooks Hinoki calls on a custom provider (<code>authenticate</code>, <code>resolve</code>, <code>resolve_token</code>, <code>resolve_claims</code>, <code>keys_for</code> and the private methods <code>JWTAuth</code> awaits on itself, in an <code>AnyOf</code> too) and on a custom rate limit policy (<code>check</code>, <code>acheck</code> and <code>adecide</code>) are read at startup by the rules above, whether the class defines them or the instance holds them (<code>SessionAuth(resolve)</code>, a policy that sets <code>self.check</code>). When one of them uses anything else (<code>async with asyncio.timeout(...)</code>, <code>asyncio.wait_for</code>, a <code>TaskGroup</code>, an HTTP client, another coroutine), the route still takes the lane but starts each request in an asyncio task, with the whole timeout, so code that needs the current task works and a context variable such as <code>request_id</code> holds the request's value. Hinoki's own providers and the built-in <code>RateLimit</code> are not affected, a plain <code>def</code> hook runs on the executor as everywhere else (except <code>acheck</code>, <code>adecide</code>, the private ones and the <code>resolve_token</code> of a <code>JWTAuth</code> with a <code>cookie</code>, which Hinoki awaits directly: a plain <code>def</code> there returns an awaitable and counts as unproven), and a provider whose hooks only compute or await ORM reads stays without a task:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Tokens</span><span class="p">(</span><span class="n">JWTAuth</span><span class="p">[</span><span class="n">User</span><span class="p">]):</span>
+    <span class="n">keys</span> <span class="o">=</span> <span class="p">[</span><span class="n">JWTKey</span><span class="p">(</span><span class="s2">"2026-11"</span><span class="p">,</span> <span class="s2">"HS256"</span><span class="p">,</span> <span class="n">settings</span><span class="o">.</span><span class="n">jwt_secret</span><span class="p">)]</span>
+
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">resolve_claims</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">claims</span><span class="p">):</span>
+        <span class="c1"># Only an ORM read: driven without a task.</span>
+        <span class="n">user</span> <span class="o">=</span> <span class="k">await</span> <span class="n">User</span><span class="o">.</span><span class="n">aget_or_none</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">claims</span><span class="p">[</span><span class="s2">"sub"</span><span class="p">])</span>
+        <span class="k">return</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">user</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">Caller</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">id</span><span class="p">),</span> <span class="n">user</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Remote</span><span class="p">(</span><span class="n">BearerAuth</span><span class="p">[</span><span class="nb">str</span><span class="p">]):</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">resolve_token</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">token</span><span class="p">):</span>
+        <span class="c1"># Needs the current task: the request starts in one.</span>
+        <span class="k">async</span> <span class="k">with</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">timeout</span><span class="p">(</span><span class="mi">2</span><span class="p">):</span>
+            <span class="k">return</span> <span class="k">await</span> <span class="n">lookup</span><span class="p">(</span><span class="n">token</span><span class="p">)</span>
+</code></pre></div>
+<p>The check reads the hooks themselves, not the functions, methods or objects they call (a custom session store, a <code>JWKSSource</code> subclass); a hook that awaits one of them, <code>await self.lookup(token)</code> or <code>await super().resolve_token(token)</code>, is not provable, so its route starts in a task. A method Hinoki does not call (an <code>async def revoke</code>) is not read: only a hook reaches it, through such an await. A Hinoki method wrapped by application code (<code>resolve = with_timeout(BearerAuth.resolve)</code>) is application code. <code>hinoki.runtime</code> logs, at debug level, each route that starts in a task and why.
+* <strong>Moving to asyncio.</strong> A driven guard or handler that awaits something only asyncio can run (a database backend without native waits, a write hook added to a model after startup) moves the request to an asyncio task at that point, once, with what is left of the timeout. A transaction already open goes with it, so later savepoints still nest and the rollback is unchanged.</p>
+</li>
 </ul>
 <p><code>hinoki routes --lanes</code> shows the choice, and <code>hinoki.runtime</code> logs the reason for every route at debug level.</p>
 <p>The behaviour is the same on both paths: status, headers, body, error translation, the request ID and the <code>request_timeout</code> (a <code>504</code>). An error from a driven handler, and a failure of a generated CRUD action, is translated in place when no error handler you registered can match it; an exception one of your handlers matches is translated in an asyncio task, because the handler may await. Each request has its own context, so <code>request_id</code> and the database are the ones of that request. The handler's steps after its first run on the event-loop thread, so a task it starts still finds the loop. If a driven handler awaits something only asyncio can run (a database backend without native waits), it is moved to an asyncio task at that point and continues with what is left of the request timeout. At shutdown, running handlers are cancelled like request tasks.</p>
@@ -722,7 +741,7 @@ reloaded 4 workers (generation 2)
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 10:29:44 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 23:26:07 UTC">December 3, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/kiso.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
