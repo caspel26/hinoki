@@ -1,11 +1,15 @@
 //! SQLite connection pool, value codec and statement execution.
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
-use std::time::Duration;
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread::{self, Thread};
+use std::time::{Duration, Instant};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_rusqlite::rusqlite::types::{Value as SqliteValue, ValueRef};
@@ -151,12 +155,47 @@ impl SqlitePool {
         Ok((primary, leases.collect()))
     }
 
-    pub(crate) fn close(&self) {
-        self.0.closed.store(true, Ordering::Release);
-        if let Ok(mut available) = self.0.available.lock() {
-            available.clear();
+    /// Closes every connection this pool opened and returns after SQLite has
+    /// released their files (WAL checkpoint, `-wal` and `-shm` removal).
+    ///
+    /// Idle connections are closed here. A connection that is checked out
+    /// closes when its lease drops; this waits for those leases for at most
+    /// the pool `wait` and reports a timeout instead of hanging. A second call
+    /// is a no-op. The call blocks the calling thread, which is safe on an
+    /// event loop thread: the connection workers are plain threads.
+    pub(crate) fn close(&self) -> Result<(), DbError> {
+        if self.0.closed.swap(true, Ordering::AcqRel) {
+            return Ok(());
         }
+        let idle = self
+            .0
+            .available
+            .lock()
+            .map(|mut available| std::mem::take(&mut *available))
+            .unwrap_or_default();
+        let mut failure = None;
+        for connection in idle {
+            if let Err(error) = close_connection(connection) {
+                failure.get_or_insert(error);
+            }
+        }
+        let returned = self.wait_for_leases();
         self.0.permits.close();
+        failure.map_or(returned, Err)
+    }
+
+    fn wait_for_leases(&self) -> Result<(), DbError> {
+        let deadline = Instant::now() + self.0.wait;
+        while self.0.permits.available_permits() < self.0.max_size {
+            if Instant::now() >= deadline {
+                return Err(DbError::new(
+                    ErrorKind::Pool,
+                    "timed out waiting for checked-out database connections to be returned",
+                ));
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        Ok(())
     }
 
     pub(crate) fn status(&self) -> (usize, usize) {
@@ -165,6 +204,37 @@ impl SqlitePool {
             self.0.permits.available_permits().min(self.0.max_size),
         )
     }
+}
+
+struct ThreadWaker(Thread);
+
+impl Wake for ThreadWaker {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+/// Drives `future` to completion on the calling thread. The close future
+/// only waits for a worker thread's reply, so no runtime is needed.
+fn block_on<F: Future>(future: F) -> F::Output {
+    let waker = Waker::from(Arc::new(ThreadWaker(thread::current())));
+    let mut context = Context::from_waker(&waker);
+    let mut future = pin!(future);
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
+            return output;
+        }
+        thread::park();
+    }
+}
+
+fn close_connection(connection: Connection) -> Result<(), DbError> {
+    block_on(connection.close()).map_err(|error| {
+        DbError::new(
+            ErrorKind::Other,
+            format!("could not close a SQLite connection: {error}"),
+        )
+    })
 }
 
 fn sqlite_busy_timeout(wait: Duration) -> Duration {
@@ -318,13 +388,20 @@ impl Drop for SqliteLease {
         let Some(connection) = self.connection.take() else {
             return;
         };
-        if !self.in_transaction
-            && !self.foreign_keys_disabled
-            && !self.inner.closed.load(Ordering::Acquire)
-        {
+        let mut discard = Some(connection);
+        if !self.in_transaction && !self.foreign_keys_disabled {
             if let Ok(mut available) = self.inner.available.lock() {
-                available.push(connection);
+                // Read under the lock: `close` sets the flag before it drains
+                // the idle list, so a connection pushed here is drained.
+                if !self.inner.closed.load(Ordering::Acquire) {
+                    available.extend(discard.take());
+                }
             }
+        }
+        // A discarded connection is closed before the permit is released, so
+        // `SqlitePool::close` can wait for the files to be released.
+        if let Some(connection) = discard {
+            let _ = close_connection(connection);
         }
     }
 }
