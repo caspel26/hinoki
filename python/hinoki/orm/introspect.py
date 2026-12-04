@@ -74,6 +74,7 @@ ON_DELETE = {
 }
 PG_ON_DELETE = {"a": "no_action", "r": "restrict", "c": "cascade", "n": "set_null"}
 SEPARATOR = "\x1f"
+PARTIAL_INDEX_NOTE = "a partial or expression index was skipped"
 _VARCHAR = re.compile(
     r"^(?:varchar|character varying|nvarchar|char|character)"
     r"\s*\(\s*(\d+)\s*\)$"
@@ -387,31 +388,38 @@ async def _sqlite_table(database: Reader, name: str) -> RawTable:
         if row["pk"]:
             keyed.append((int(row["pk"]), str(row["name"])))
     table.primary_key = tuple(column for _, column in sorted(keyed))
-    table.indexes = await _sqlite_indexes(database, name)
+    table.indexes, table.notes = await _sqlite_indexes(database, name)
     table.foreign_keys = await _sqlite_foreign_keys(database, name)
     return table
 
 
-async def _sqlite_indexes(database: Reader, name: str) -> list[RawIndex]:
+async def _sqlite_indexes(
+    database: Reader, name: str
+) -> tuple[list[RawIndex], list[str]]:
     found: list[RawIndex] = []
+    notes: list[str] = []
     for index in await database.fetch(
         'SELECT name, "unique", origin, partial FROM pragma_index_list(?) '
         "ORDER BY name",
         name,
     ):
-        if index["origin"] == "pk" or index["partial"]:
+        if index["origin"] == "pk":
+            continue
+        if index["partial"]:
+            notes.append(PARTIAL_INDEX_NOTE)
             continue
         columns = await database.fetch(
             "SELECT name FROM pragma_index_info(?) ORDER BY seqno", index["name"]
         )
         if any(column["name"] is None for column in columns):
-            continue  # an expression index
+            notes.append(PARTIAL_INDEX_NOTE)  # an expression index
+            continue
         found.append(
             RawIndex(
                 tuple(str(column["name"]) for column in columns), bool(index["unique"])
             )
         )
-    return found
+    return found, list(dict.fromkeys(notes))
 
 
 async def _sqlite_foreign_keys(database: Reader, name: str) -> list[RawForeignKey]:
@@ -525,7 +533,7 @@ def _pg_fill(
         if table is None:
             continue
         if row["special"]:
-            table.notes.append("a partial or expression index was skipped")
+            table.notes.append(PARTIAL_INDEX_NOTE)
         else:
             table.indexes.append(
                 RawIndex(_pg_names(row["columns"]), bool(row["is_unique"]))

@@ -11,7 +11,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
-from hinoki.orm.introspect import Live
+from hinoki.orm.introspect import PARTIAL_INDEX_NOTE, Live
 from hinoki.orm.migrations import State, family, state_of
 from hinoki.orm.model import field_name_problem
 from hinoki.sourcenames import visible
@@ -24,6 +24,15 @@ class Difference:
     model: Any
     name: str  # the column or index, empty for the table itself
     message: str
+
+
+_REMEDY = (
+    "plan and apply a migration that creates it (hinoki migrations plan), or "
+    "remove the declaration ({}) if the database should not have it"
+)
+PARTIAL_NOTE = (
+    " (the table has partial or expression indexes that check --live does not compare)"
+)
 
 
 def column_differences(model_column: State, live_column: State) -> list[str]:
@@ -44,7 +53,10 @@ def column_differences(model_column: State, live_column: State) -> list[str]:
     if model_column["unique"] and not (
         live_column["unique"] or live_column["primary_key"]
     ):
-        found.append("has no unique constraint in the database")
+        found.append(
+            "has no unique constraint in the database: "
+            + _REMEDY.format("field(unique=True)")
+        )
     if model_column["references"] != live_column["references"]:
         found.append(
             f"foreign key is {live_column['references']}, "
@@ -53,42 +65,73 @@ def column_differences(model_column: State, live_column: State) -> list[str]:
     return found
 
 
+def _column_findings(
+    model: State, live: State, unreadable: dict[str, str]
+) -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    for name, column in model["columns"].items():
+        if name in live["columns"]:
+            found.extend(
+                (name, text)
+                for text in column_differences(column, live["columns"][name])
+            )
+        elif name in unreadable:
+            found.append(
+                (
+                    name,
+                    f"exists with database type {visible(unreadable[name])}, which "
+                    f"check --live cannot compare (models say {column['type']})",
+                )
+            )
+        else:
+            found.append((name, "is missing in the database"))
+    return found
+
+
+def _group_findings(model: State, live: State, note: str) -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    # A single-column unique index and the primary key are stored as column
+    # flags: they also serve a plain one-column index.
+    single = {
+        (name,)
+        for name, column in live["columns"].items()
+        if column["unique"] or column["primary_key"]
+    }
+    for key, label, remedy in (
+        ("unique", "unique group", "@db.unique or field(unique=True)"),
+        ("indexes", "index", "@db.indexed or field(index=True)"),
+    ):
+        have = {tuple(group) for group in live[key]}
+        if key == "indexes":
+            have |= {tuple(group) for group in live["unique"]} | single
+        found.extend(
+            (
+                ", ".join(group),
+                f"{label} ({', '.join(group)}) is declared on the model but "
+                f"missing in the database: {_REMEDY.format(remedy)}{note}",
+            )
+            for group in model[key]
+            if tuple(group) not in have
+        )
+    return found
+
+
 def table_differences(
-    model: State, live: State, unreadable: dict[str, str] | None = None
+    model: State,
+    live: State,
+    unreadable: dict[str, str] | None = None,
+    partial: bool = False,
 ) -> list[tuple[str, str]]:
     """``(column or index, message)`` for what the live table lacks.
 
     ``unreadable`` maps the live columns whose type has no state type to their
     SQL type: such a column exists, so it is never reported as missing.
+    ``partial`` says the table has partial or expression indexes that were
+    skipped: the index messages then say so.
     """
-    differences: list[tuple[str, str]] = []
-    for name, column in model["columns"].items():
-        if name not in live["columns"]:
-            sql_type = (unreadable or {}).get(name)
-            differences.append(
-                (name, "is missing in the database")
-                if sql_type is None
-                else (
-                    name,
-                    f"exists with database type {visible(sql_type)}, which "
-                    f"check --live cannot compare (models say {column['type']})",
-                )
-            )
-            continue
-        differences.extend(
-            (name, text) for text in column_differences(column, live["columns"][name])
-        )
-    for key, label in (("unique", "unique group"), ("indexes", "index")):
-        have = {tuple(group) for group in live[key]}
-        # An index a unique group or key already provides is not missing.
-        if key == "indexes":
-            have |= {tuple(group) for group in live["unique"]}
-        differences.extend(
-            (", ".join(group), f"{label} ({', '.join(group)}) is missing")
-            for group in model[key]
-            if tuple(group) not in have
-        )
-    return differences
+    found = _column_findings(model, live, unreadable or {})
+    found.extend(_group_findings(model, live, PARTIAL_NOTE if partial else ""))
+    return found
 
 
 def differences(models: list[Any], live: Live) -> list[Difference]:
@@ -106,7 +149,10 @@ def differences(models: list[Any], live: Live) -> list[Difference]:
         found.extend(
             Difference(model, name, f"{table}.{name} {message}")
             for name, message in table_differences(
-                wanted[table], present, live.unsupported.get(table)
+                wanted[table],
+                present,
+                live.unsupported.get(table),
+                PARTIAL_INDEX_NOTE in live.notes.get(table, ()),
             )
         )
     return found
