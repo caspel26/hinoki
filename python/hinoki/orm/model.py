@@ -223,7 +223,7 @@ def _constraint_passes(rule: str, value: Any, bound: int | float) -> bool:
 
 
 def _read_decimal(stored: Any) -> Decimal:
-    if type(stored) not in (str, int):
+    if not isinstance(stored, str) and type(stored) is not int:
         raise TypeError("a Decimal column requires text or an exact integer")
     value = Decimal(stored)
     if not value.is_finite():
