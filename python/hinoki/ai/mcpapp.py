@@ -31,12 +31,13 @@ from hinoki.ai.mcp import (
 from hinoki.app import Hinoki
 from hinoki.auth import Public
 from hinoki.core import decode_json, encode_json
-from hinoki.errors import RegistrationError
+from hinoki.errors import APIError, RegistrationError
 from hinoki.http.request import Request
 from hinoki.http.response import Response
 from hinoki.openapi import operation_key
 from hinoki.routing import Route
 from hinoki.rules import qualified
+from hinoki.schema.base import schema_fields
 
 SAFE = frozenset({"GET", "HEAD", "QUERY"})
 FORWARDED = (
@@ -88,8 +89,19 @@ def declared_errors(route: Route) -> str:
     """A sentence listing the errors the action declares, for the tool description."""
     if not route.errors:
         return ""
-    shown = ", ".join(f"{int(e.status)} {e.code}" for e in route.errors)
+    shown = ", ".join(
+        f"{int(e.status)} {e.code}{details_note(e)}" for e in route.errors
+    )
     return f"\n\nMay fail with: {shown}."
+
+
+def details_note(error: type[APIError]) -> str:
+    """For a typed error, what its ``details`` list holds."""
+    kind = error.details_schema
+    if kind is None:
+        return ""
+    names = ", ".join(spec.wire_name for spec in schema_fields(kind).values())
+    return f" (details: list of {kind.__name__} with {names})"
 
 
 def text_of(value: Any, name: str) -> str:

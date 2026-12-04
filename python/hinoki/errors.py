@@ -10,12 +10,12 @@ import inspect
 import re
 import sys
 import types
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hinoki.core import UniqueViolation
+from hinoki.core import UniqueViolation, encode_json
 from hinoki.settings import CookieFormat
 
 if TYPE_CHECKING:
@@ -236,7 +236,10 @@ class APIError(Exception):
     Subclasses set ``status``, ``code`` and ``message``; an instance may
     override them, which is how a handler answers with a status of its own:
     ``APIError("Card declined", status=402, code="card_declined")``.
-    ``details`` is public data, never internal state.
+    ``details`` is public data, never internal state. A subclass that sets
+    ``details_schema`` to a ``Schema`` types it: ``details`` then takes instances
+    of that schema (one, or a list of them) and the OpenAPI document describes
+    them.
 
     ``commit=True`` (or a ``commit = True`` class attribute) makes the
     outermost ``atomic`` scope the error leaves commit its writes instead of
@@ -248,6 +251,11 @@ class APIError(Exception):
     code: str = "internal_error"
     message: str = "Internal server error."
     commit: bool = False
+    details_schema: ClassVar[type[Schema] | None] = None
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        checked_details_schema(cls.details_schema)
 
     def __init__(
         self,
@@ -255,7 +263,7 @@ class APIError(Exception):
         *,
         code: str | None = None,
         status: int | None = None,
-        details: list[dict[str, Any]] | None = None,
+        details: Schema | Sequence[Schema] | list[dict[str, Any]] | None = None,
         headers: dict[str, str] | None = None,
         commit: bool | None = None,
     ) -> None:
@@ -267,8 +275,66 @@ class APIError(Exception):
         self.message = message or type(self).message
         self.status = status or type(self).status
         self.code = code or type(self).code
-        self.details = details
+        self.details: list[dict[str, Any]] | None = normalized_details(
+            type(self).details_schema, details
+        )
         self.headers = headers or {}
+
+
+def checked_details_schema(schema: object) -> None:
+    """``TypeError`` unless ``schema`` is ``None`` or a ``Schema`` subclass."""
+    if schema is None:
+        return
+    # Local import avoids a circular dependency: hinoki.schema imports this module.
+    from hinoki.schema.base import Schema  # noqa: PLC0415
+
+    if not (isinstance(schema, type) and issubclass(schema, Schema)):
+        raise TypeError(f"details_schema must be a Schema subclass, not {schema!r}")
+
+
+def _items(details: Any) -> list[Any] | tuple[Any, ...]:
+    return details if isinstance(details, list | tuple) else [details]
+
+
+def is_schema_instance(value: object) -> bool:
+    # Local import avoids a circular dependency: hinoki.schema imports this module.
+    from hinoki.schema.base import Schema  # noqa: PLC0415
+
+    return isinstance(value, Schema)
+
+
+def normalized_details(
+    schema: type[Schema] | None, details: Any
+) -> list[dict[str, Any]] | None:
+    """The ``details`` an ``APIError`` carries. Without a ``details_schema`` they
+    are taken as given. With one, ``None``, an instance or a list or tuple of
+    instances of exactly that schema are accepted and dumped; anything else is a
+    ``TypeError`` (a subclass could add fields the OpenAPI document omits). A
+    dump that fails, or whose result the JSON encoder refuses (an object in a
+    ``dict[str, Any]`` field), is a ``TypeError`` too: the action answers 500,
+    never a client 422."""
+    if details is None:
+        return None
+    if schema is None:
+        if any(is_schema_instance(item) for item in _items(details)):
+            raise TypeError(
+                "details holds a Schema instance, but this error class has no "
+                "details_schema: set one, or pass plain dicts"
+            )
+        return cast("list[dict[str, Any]]", details)
+    items = _items(details)
+    if any(type(item) is not schema for item in items):
+        raise TypeError(
+            f"details must be {schema.__name__} instances, or a list of them"
+        )
+    try:
+        dumped = [item.dump() for item in items]
+        encode_json(dumped)
+    except Exception as exc:  # a ValidationError here must not become a 422
+        raise TypeError(
+            f"details of {schema.__name__} cannot be written as JSON: {exc}"
+        ) from exc
+    return dumped
 
 
 class BadRequest(APIError):
@@ -357,6 +423,14 @@ class ErrorEvent:
       validation (``crud(errors=CrudErrors(validation=...))``) answers another
       status; ``problems`` is still filled and ``exc`` is the original
       ``ValidationError``, so a formatter should branch on ``problems``, not on 422.
+    - ``error``: the ``APIError`` being answered, or ``None``. It is set whenever an
+      ``APIError`` is answered: one a handler raised, one an ``app.error_handler``
+      returned, a built-in translation (``NotFound``, ``Conflict``...), the
+      ``Unauthorized`` and ``Forbidden`` that access policies raise (also the ones
+      answered before the handler runs) and a generated CRUD mapping. It is
+      ``None`` for the framework's own bodies (validation, unmatched routes,
+      ``405``, body limits, ``internal_error``). ``exc`` stays the original
+      exception, which differs from ``error`` after a translation.
     """
 
     status: int
@@ -372,6 +446,7 @@ class ErrorEvent:
     query: str = ""
     allowed_methods: tuple[str, ...] = ()
     problems: tuple[ErrorDetail, ...] = ()
+    error: APIError | None = None
 
 
 ErrorFormatter = Callable[[ErrorEvent], "Response | None"]
@@ -499,12 +574,15 @@ def define(
     message: str,
     base: type[APIError] = APIError,
     commit: bool = False,
+    details: type[Schema] | None = None,
 ) -> type[APIError]:
     """A catalogue entry in one call: ``NotFound = errors.define("IdpNotFound",
     code="011_001", status=404, message="...")``. The result is an ordinary
     ``APIError`` subclass, so it works in ``raise``, in ``errors=(...)`` and in
     the OpenAPI document. The class form stays canonical; this is shorthand for
-    it, and the class is attributed to the module that calls ``define``."""
+    it, and the class is attributed to the module that calls ``define``.
+    ``details=`` is the ``Schema`` of one item of the error's ``details``."""
+    checked_details_schema(details)
     if not (isinstance(base, type) and issubclass(base, APIError)):
         raise TypeError("base must be an APIError subclass")
     if not isinstance(commit, bool):
@@ -520,6 +598,7 @@ def define(
         "code": code,
         "message": message,
         "commit": commit,
+        **({} if details is None else {"details_schema": details}),
         "__module__": sys._getframe(1).f_globals.get("__name__", __name__),
     }
     return types.new_class(name, (base,), exec_body=lambda ns: ns.update(attributes))
@@ -535,7 +614,10 @@ class ErrorContract:
     there as an ``enum``; ``None`` for a body that carries no code, which lists no
     ``enum``), and ``validation_body`` replaces the validation body, documented
     under ``validation_status`` (a formatter that answers invalid input with
-    another status than ``422`` declares it here).
+    another status than ``422`` declares it here). ``details_field`` names the
+    field of ``body`` (a list field, or an untyped one) that holds an error's
+    ``details``: the typed details of an action's errors are documented there;
+    without it they are not, because the formatter owns the shape.
     Without a contract the document describes Hinoki's default bodies.
     """
 
@@ -543,10 +625,11 @@ class ErrorContract:
     code_field: str | None = "error"
     validation_body: type[Schema] | None = None
     validation_status: int = 422
+    details_field: str | None = None
 
     def __post_init__(self) -> None:
         # Local import avoids a circular dependency: hinoki.schema imports this module.
-        from hinoki.schema.base import Schema, schema_fields  # noqa: PLC0415
+        from hinoki.schema.base import Schema  # noqa: PLC0415
 
         status = self.validation_status
         client_errors = range(HTTPStatus.BAD_REQUEST, HTTPStatus.INTERNAL_SERVER_ERROR)
@@ -558,12 +641,28 @@ class ErrorContract:
                 continue
             if not (isinstance(kind, type) and issubclass(kind, Schema)):
                 raise TypeError(f"ErrorContract.{name} must be a Schema subclass")
-        if self.code_field is not None and self.code_field not in {
-            s.wire_name for s in schema_fields(self.body).values()
-        }:
-            raise ValueError(
-                f"code_field {self.code_field!r} is not a field of {self.body.__name__}"
-            )
+        self.check_fields()
+
+    def check_fields(self) -> None:
+        """``code_field`` and ``details_field`` name fields of ``body``, and the
+        latter a list field (or an untyped one), which is how details are sent."""
+        # Local import avoids a circular dependency: hinoki.schema imports this module.
+        from hinoki.schema.base import schema_fields  # noqa: PLC0415
+
+        fields = {s.wire_name: s for s in schema_fields(self.body).values()}
+        for name in ("code_field", "details_field"):
+            value = getattr(self, name)
+            if value is not None and value not in fields:
+                raise ValueError(
+                    f"{name} {value!r} is not a field of {self.body.__name__}"
+                )
+        if self.details_field is not None:
+            held = fields[self.details_field].ftype.kind
+            if held not in {"list", "any"}:
+                raise ValueError(
+                    f"details_field {self.details_field!r} must be a list field "
+                    f"(or untyped) of {self.body.__name__}, not {held}"
+                )
 
 
 def checked_contract(contract: object) -> ErrorContract | None:

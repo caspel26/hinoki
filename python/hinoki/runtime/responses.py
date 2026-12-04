@@ -122,6 +122,7 @@ class HTTPError(Exception):
         )
         self.rid = rid
         self.problems: tuple[ErrorDetail, ...] = ()
+        self.api_error: APIError | None = None
         self.body = {"error": error, "request_id": rid, **extra}
         self.response = Response.json(status, self.body, headers)
 
@@ -223,6 +224,7 @@ def format_http_error(
         query=query,
         allowed_methods=_allowed_methods(err.extra_headers),
         problems=err.problems,
+        error=err.api_error,
     )
     return format_error(event, default, formatter)
 
@@ -236,6 +238,7 @@ def public_error(
     if error.details is not None:
         extra["details"] = error.details
     err = HTTPError(error.status, error.code, checked_headers(error.headers), **extra)
+    err.api_error = error
     mapped = getattr(error, MAPPED_CAUSE, None)
     if isinstance(mapped, Exception):
         exc = mapped

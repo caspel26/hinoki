@@ -60,7 +60,7 @@ curl http://127.0.0.1:8000/activity -H "authorization: Bearer $TOKEN"
 
 Useful commands, all from this directory: `uv run hinoki routes`, `uv run
 hinoki events` (the handlers declared in `hinoki.toml`), `uv run hinoki check`
-(the 14 rules) and `uv run hinoki migrations plan --check`.
+(the fifteen rules) and `uv run hinoki migrations plan --check`.
 
 ## Test
 
