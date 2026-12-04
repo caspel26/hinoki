@@ -1625,6 +1625,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 ## Security and checks
 
 - [Authentication and access](https://hinoki.caspel.dev/dev/authentication.md): providers resolve a `Caller`; `Access` policies check permissions.
+- [Load your application's user](https://hinoki.caspel.dev/dev/user-resolution.md): `Access(user=...)` and `lookup_user(...)` turn a verified `Caller` into your own user object once per request.
 - [Application sessions](https://hinoki.caspel.dev/dev/sessions.md): server-side state, cookie lifecycle, CSRF checks, session authentication and explicit stores.
 - [Cookies, redirects and HTML pages](https://hinoki.caspel.dev/dev/cookies.md): set and delete cookies on a `Response`, read `request.cookies`, `Redirect` with open-redirect checks and `HTML`.
 - [Hosts, CORS and HTTPS](https://hinoki.caspel.dev/dev/web-security.md): restrict the host names an app answers to, which browser origins may read it, browser security headers, HTTPS redirects and trusted proxies.
@@ -3722,7 +3723,7 @@ These events describe a request the application refused. They are plain frozen d
 
 | Event | Payload | Emitted when |
 | --- | --- | --- |
-| `AuthRejected` | `reason`, `route`, `method` | A route's `Access` policy refused the request: `reason` is `"missing"` (no credentials, `401`), `"invalid"` (credentials the provider rejected, `401`) or `"forbidden"` (a caller without a required permission, `403`). Also for a WebSocket handshake (`method` is `WEBSOCKET`). |
+| `AuthRejected` | `reason`, `route`, `method` | A route's `Access` policy refused the request: `reason` is `"missing"` (no credentials, `401`), `"invalid"` (credentials the provider rejected, `401`), `"forbidden"` (a caller without a required permission, `403`) or `"unknown_user"` (a verified caller for whom the policy's `user=` [resolver](https://hinoki.caspel.dev/dev/user-resolution.md) found no user, `403`). Also for a WebSocket handshake (`method` is `WEBSOCKET`). |
 | `RateLimited` | `policy`, `route`, `method`, `retry_after` | A route's `rate_limit` policy refused with `TooManyRequests` (`429`), including `RateLimit` and the admin's shared sign-in limit. A storage failure is not a refusal and emits no event. `policy` is the class name of the policy; `retry_after` is the whole seconds sent in `Retry-After`. |
 
 ```python
@@ -6803,6 +6804,8 @@ Passing `scope=` to `crud(...)` guarantees:
 
 Hooks run inside the transaction and before the commit, so do not send mail or publish external events from them. They are trusted application code: do not bypass the scoped query with an unscoped write or raw SQL. Hinoki checks the persisted item after create and update for model identity and server-assigned fields, but cannot sandbox arbitrary side effects.
 
+With a [user resolver](https://hinoki.caspel.dev/dev/user-resolution.md) on the policy (`Access(auth=tokens, user=lookup_user(Account, "subject"))`), `RowScope.by(...)`, `owner=` and `assign=` also work on a `ClaimsJWTAuth` policy, and a hook annotated `Caller[Account]` registers. A caller without a user answers `403 unknown_user` before any query.
+
 ### Generate or hand-write
 
 Each action is generated **or** handwritten, never both. Omit any action via `omit=` (or leave `create=`, `update=`, or `delete=True` out) and declare an explicit method on the class:
@@ -6901,7 +6904,7 @@ class Posts(API): ...
 
 ### Native lane
 
-A route with `scope=` or an ids field runs on the [native lane](https://hinoki.caspel.dev/dev/kiso.md#generated-crud) when the scopes are `RowScope.by_claim(...)` or `RowScope.by_caller(...)` on text columns with `ClaimsJWTAuth`, and every relation it exposes is scoped with `all_rows(...)`, `own_rows(...)`, `RowScope.by_caller(...)`, or `RowScope.by_claim(...)` (`identity_key=caller_id` when the resource also sets `owner=`), the target's key is an `int`, `UUID` or `str`, the read field is a non-nullable `set` whose only constraint is `max_length` (at least the relation's `max_items`), with plain items (no item constraints, enums or literals), the create field is required with a `max_length` and the update field is `... | Unset = UNSET`. Rust checks every required `RowScope` before querying (`403` on missing or non-string claim), reads the ids of a page with one `SELECT` on the bridge (a row with more links than `max_items` is a `500`: the stored data broke its bound), and on create and update it parses and bounds the set, assigns server `scope=`/`owner=`, locks the owner row inside the row scope, checks the targets inside the link scope and replaces the links in the same transaction as the row; the answers (`403`, `404`, `422` `unknown_reference`, `max_length`) match the Python lane. A key Rust cannot read (a string longer than the key's `max_length`, for example) is answered by the Python lane. `RowScope.by(...)`, a scope callable, a `link_queryset` override, a model or lifecycle hook, or a `Linked`/`Unlinked` handler keeps the route on the Python lane, which accepts the same schemas and also an optional create field and any other rule the schema states.
+A route with `scope=` or an ids field runs on the [native lane](https://hinoki.caspel.dev/dev/kiso.md#generated-crud) when the scopes are `RowScope.by_claim(...)` or `RowScope.by_caller(...)` on text columns with `ClaimsJWTAuth`, and every relation it exposes is scoped with `all_rows(...)`, `own_rows(...)`, `RowScope.by_caller(...)`, or `RowScope.by_claim(...)` (`identity_key=caller_id` when the resource also sets `owner=`), the target's key is an `int`, `UUID` or `str`, the read field is a non-nullable `set` whose only constraint is `max_length` (at least the relation's `max_items`), with plain items (no item constraints, enums or literals), the create field is required with a `max_length` and the update field is `... | Unset = UNSET`. Rust checks every required `RowScope` before querying (`403` on missing or non-string claim), reads the ids of a page with one `SELECT` on the bridge (a row with more links than `max_items` is a `500`: the stored data broke its bound), and on create and update it parses and bounds the set, assigns server `scope=`/`owner=`, locks the owner row inside the row scope, checks the targets inside the link scope and replaces the links in the same transaction as the row; the answers (`403`, `404`, `422` `unknown_reference`, `max_length`) match the Python lane. A key Rust cannot read (a string longer than the key's `max_length`, for example) is answered by the Python lane. `RowScope.by(...)`, a scope callable, an `Access(user=...)` resolver (reason `user_resolver`), a `link_queryset` override, a model or lifecycle hook, or a `Linked`/`Unlinked` handler keeps the route on the Python lane, which accepts the same schemas and also an optional create field and any other rule the schema states.
 
 ## Security and validation
 
@@ -6921,6 +6924,8 @@ posts = crud(
     assign={"publication_id": from_user("publication_id")},
 )
 ```
+
+When the policy declares a [user resolver](https://hinoki.caspel.dev/dev/user-resolution.md), `Caller.user` is what it returns, so `from_user(...)` and the default `identity_key` read the resolved user even with `ClaimsJWTAuth`.
 
 Client schemas cannot accept server-assigned fields. Generated writes require an access policy even when `owner` is configured.
 
@@ -7006,6 +7011,7 @@ Every `APIError` subclass answers by itself with its `status`, `code` and `messa
 | `errors.BadRequest` | 400 | a malformed or refused request |
 | `errors.Unauthorized` | 401 | the caller is not authenticated |
 | `errors.Forbidden` | 403 | the caller may not do this |
+| `errors.UnknownUser` | 403 | a verified credential whose caller has no user in the application (`Access(user=...)`); code `unknown_user`, a `Forbidden` subclass |
 | `errors.NotFound` | 404 | the resource does not exist |
 | `errors.Conflict` | 409 | the request contradicts the current state (a duplicate, already done) |
 | `errors.TooManyRequests` | 429 | a route's [rate limit policy](https://hinoki.caspel.dev/dev/endpoints.md#rate-limit-an-action) refused the request; `retry_after` seconds are sent as `Retry-After` |
@@ -9799,6 +9805,13 @@ To protect a whole group, set the policy once on a `RouteGroup`
 (`RouteGroup("/invoices", access=billing_staff)`); an action may override it, and
 `access=None` makes one action public on purpose.
 
+### Load your own user for a verified caller
+
+When the credential carries only a subject, `Access(user=lookup_user(Account,
+"subject"))` (or a function) loads the application's user once per request and
+sets `Caller.user` to it, without replacing the provider. See [Load your
+application's user](https://hinoki.caspel.dev/dev/user-resolution.md).
+
 ### Declare a public action with a reason
 
 `access=Public("reason")` does the same and records why, so the decision is
@@ -9831,6 +9844,7 @@ the application MCP endpoint refuse it with `RegistrationError`.
 | No credential | `401` with a `WWW-Authenticate` challenge |
 | A credential the hook rejects (returns `None`), or a value that is not `Bearer <token>` | `401` with the challenge |
 | A valid caller without a required permission | `403` |
+| A valid caller with no application user (`Access(user=...)`) | `403` with code `unknown_user` |
 | A policy without permissions (`reader` above) | any authenticated caller passes |
 
 A policy without permissions is legitimate ("any signed-in user"), and it is easy
@@ -10165,7 +10179,10 @@ async def test_a_token_of_the_identity_provider(
 non-empty string) becomes `Caller.id`, the claim named by `scope_claim` (default
 `scopes`, a list of strings) becomes the permissions, and `Caller.user` is `None`.
 No database lookup happens, so a token cannot be revoked before it expires: keep
-lifetimes short.
+lifetimes short. To get your own user object, add `user=lookup_user(...)` to the
+`Access`: Rust still verifies the token and answers `401` and `403`, and Python then
+loads the user and answers `403 unknown_user` for a subject without one (see
+[Load your application's user](https://hinoki.caspel.dev/dev/user-resolution.md)).
 
 ```python
 # notes/tokens.py
@@ -10288,14 +10305,223 @@ user_access = Access(auth=[HeaderToken(), AccessToken(), CookieSession()])
 - `JWTAuth` leeway must be 0–120 seconds; another value fails when the provider is built.
 - A provider whose JWKS cannot be read and has no usable keys answers `503` `auth_unavailable`; see [keys from a JWKS endpoint](https://hinoki.caspel.dev/dev/authentication.md#keys-from-a-jwks-endpoint).
 - Providers hold no per-request state: one instance serves every request and worker thread.
+- A resolver in `Access(user=...)` runs after the permission check and returns the user object (never a `Caller`); `None` answers `403 unknown_user`, and an exception is a server error.
 - Hinoki does not create users, sessions or permission rules: those remain your application's data and policy.
-- A refusal by an access policy emits an `AuthRejected` [event](https://hinoki.caspel.dev/dev/events.md#authentication-and-rate-limit-events) (`missing`, `invalid` or `forbidden`, the route template and the method; never credentials or the requested path) when the application has a handler for it. The handler cannot change the answer. On Kiso, a route that Rust would authenticate is authenticated by Python while such a handler is registered, so the event can fire.
+- A refusal by an access policy emits an `AuthRejected` [event](https://hinoki.caspel.dev/dev/events.md#authentication-and-rate-limit-events) (`missing`, `invalid`, `forbidden` or `unknown_user`, the route template and the method; never credentials or the requested path) when the application has a handler for it. The handler cannot change the answer. On Kiso, a route that Rust would authenticate is authenticated by Python while such a handler is registered, so the event can fire.
 
 ## See also
 
 - [Rules](https://hinoki.caspel.dev/dev/rules.md): make "every private action has a policy" a checked promise.
 - [Hosts, CORS and HTTPS](https://hinoki.caspel.dev/dev/web-security.md): the browser-facing side of security.
 - [Authentication reference](https://hinoki.caspel.dev/dev/reference/auth.md)
+
+# Load your application's user
+
+Source: https://hinoki.caspel.dev/dev/user-resolution.md
+
+A token often carries only an external subject (`sub`, a `uid` claim). The rest of
+your application wants its own user object: its tenant, its region, its flags.
+`Access(user=...)` names a function that turns the verified caller into that user.
+It runs once per request, before the handler, and the result is `Caller.user` for
+every consumer: handler parameters, `Request.user`, [rate limit
+policies](https://hinoki.caspel.dev/dev/endpoints.md#rate-limit-an-action), generated CRUD and its hooks, and
+WebSocket actions. The provider stays an unmodified `ClaimsJWTAuth`, so Rust still
+verifies the token.
+
+## Look the user up by a unique column
+
+`lookup_user(model, column)` is the declarative form. It selects the row of `model`
+whose unique `column` equals `Caller.id`:
+
+```python
+# notes/security.py
+from collections.abc import Sequence
+from typing import ClassVar
+
+from hinoki import Access
+from hinoki.auth import Permission
+from hinoki.crypto import ClaimsJWTAuth, JWTKey
+from hinoki.resources import lookup_user
+
+from .models import Account
+
+
+class NotesPermission(Permission):
+    WRITE = "notes:write"
+
+
+class Tokens(ClaimsJWTAuth):
+    keys: ClassVar[Sequence[JWTKey]] = (
+        JWTKey("2026-11", "HS256", b"0123456789abcdef0123456789abcdef"),
+    )  # read the key from a Secret in a real application
+    issuer = "https://idp.example.com/"
+    audience = "notes"
+
+
+tokens = Tokens()
+# Caller.user is the Account whose unique "subject" column equals Caller.id.
+member = Access(auth=tokens, user=lookup_user(Account, "subject"))
+writer = Access(
+    auth=tokens,
+    permissions=[NotesPermission.WRITE],
+    user=lookup_user(Account, "subject"),
+)
+```
+
+```python
+# notes/accounts.py
+from hinoki import Caller, http
+
+from .models import Account
+from .schemas import AccountOut
+from .security import member
+
+
+@http.get("/me", access=member)
+async def me(caller: Caller[Account]) -> AccountOut:
+    return AccountOut.from_model(caller.user)
+```
+
+`column` must be the primary key or a `field(unique=True)` column of a concrete
+model, of kind `str`, `int` or `uuid`, so one subject maps to at most one row;
+anything else raises `RegistrationError` when the policy is declared. To key on a
+verified claim instead of `Caller.id`, pass `claim="uid"`: a missing claim, or one
+of the wrong type, means no user. An integer column matches only the canonical
+decimal spelling of a signed 64-bit value (`"7"`, not `"007"`, `"+7"` or a number
+past 19 digits) and a `uuid` column only the hyphenated form (`"urn:uuid:..."`,
+braces and bare hex do not match), so one row answers to one subject string;
+any other spelling is `403 unknown_user`. The lookup is one `Account.aget_or_none(...)`
+read.
+
+## Write your own resolver
+
+A function works for any lookup the declarative form cannot express. It takes the
+verified `Caller` and returns the user, or `None`:
+
+```python
+from hinoki import Access, Caller
+
+from .models import Account
+from .security import tokens
+
+
+async def load_account(caller: Caller[None]) -> Account | None:
+    return await Account.filter(subject=caller.id, active=True).afirst()
+
+
+member = Access(auth=tokens, user=load_account)
+```
+
+The resolver may be `async def`, a plain `def` (it runs on the bounded sync
+executor, as a provider's hook does) or a hashable callable object. It receives
+the caller after signature, expiry, issuer, audience and permission checks, never
+the raw credentials. Return the user object, not a `Caller`: a `Caller` is a
+programming error and answers `500`. Permissions and claims always come from the
+provider.
+
+## What happens, in order
+
+1. The provider authenticates: no or invalid credential is `401`. The resolver is
+   not called.
+2. The policy checks permissions: a caller without one is `403 forbidden`. The
+   resolver is not called.
+3. The resolver runs. `None` is `403` with code `unknown_user` and the message "No
+   user of this application matches the credential."
+4. The [rate limit policy](https://hinoki.caspel.dev/dev/endpoints.md#rate-limit-an-action) runs and sees the
+   same `Caller`, so it can limit per account.
+5. Negotiation, body, validation, the transaction and the handler follow.
+
+A resolver that raises `Unauthorized` or `Forbidden` answers with that error, so an
+application can refuse a disabled account with its own message. Any other exception
+is a `500`. A resolver inside `execution.request_timeout` that outlasts it answers
+`504`, like a slow provider. Unlike a `resolve_claims` that returns `None` (a `401`),
+a verified credential without a user is a `403`: the credential is valid and
+another one would not help. An [`AuthRejected`](https://hinoki.caspel.dev/dev/events.md#authentication-and-rate-limit-events)
+event is emitted with the reason `"unknown_user"`.
+
+Each request resolves once: nothing is cached across requests, so deleting or
+disabling the row refuses the next request. An `atomic=True` action reads the user
+before its transaction opens; a handler that must lock the row reads it again inside
+the transaction (`select_for_update`). A WebSocket handshake resolves once for each
+policy it authorizes. A valid token whose subject has no user is refused before the
+rate limit runs, so such requests are not counted by `rate_limit=`; each one costs
+one indexed lookup.
+
+Hinoki does not create users. A resolver that provisions accounts is your own code
+and it writes, so it is not provable and starts in a task on the native lane.
+
+## Several providers and issuers
+
+One resolver covers every provider of an `AnyOf`, and it receives each member's
+`Caller`. Keep `Caller.id` unambiguous across issuers: put the verified issuer in it
+(`f"{iss}|{sub}"`), or key `lookup_user(..., claim=...)` on an issuer-qualified
+claim, so one subject never selects another issuer's user.
+
+## Generated CRUD
+
+With a resolver, `RowScope.by(...)`, `owner=` and `assign=` work on a `ClaimsJWTAuth`
+policy, and hooks annotated `Caller[Account]` pass the registration check. The user
+type is the resolver's: the model of a `lookup_user`, or the return annotation of a
+function.
+
+```python
+from hinoki import API, Caller, crud
+from hinoki.orm import QuerySet
+from hinoki.resources import RowScope, from_user
+
+invoice_scope = RowScope.by(Invoice, "tenant_id", from_user("tenant_id"))
+
+
+@crud(
+    Invoice,
+    path="/invoices",
+    read=InvoiceOut,
+    create=InvoiceIn,
+    access=member,
+    scope=invoice_scope,
+    owner="created_by",  # identity_key reads .id of Caller.user
+    assign={"region": from_user("region")},
+)
+class Invoices(API):
+    def get_queryset(self, caller: Caller[Account]) -> QuerySet[Invoice]:
+        return Invoice.filter(archived=False)
+```
+
+## Lanes
+
+| Route | With `user=` |
+| --- | --- |
+| Python pipeline (Granian, or Kiso on Python) | The pipeline resolves. |
+| Kiso handler lane, provider authenticated in Python | The pipeline resolves inside the driven coroutine. |
+| Kiso handler lane, `ClaimsJWTAuth` verified by Rust | Rust verifies and answers `401`/`403`; Python then resolves and answers `403 unknown_user`. |
+| Generated CRUD | Stays on the Python lane: `hinoki routes --lanes` shows `python` with the reason `user_resolver`. |
+
+On the handler lane the resolver is judged like a provider hook. `lookup_user` and an
+`async def` that only awaits stock ORM reads are driven without a task; anything
+else (`asyncio.timeout`, an HTTP client) makes the route start in a task, and a
+model that replaces part of the read path of `lookup_user` does too. A plain `def`
+resolver moves the request to the executor.
+
+## Test it
+
+Seed a synthetic account and call through `ASGIClient`:
+
+```python
+from hinoki.testing import ASGIClient
+
+
+async def test_unknown_subject_is_refused(app, token_for) -> None:
+    async with ASGIClient(app) as client:
+        known = await client.get("/me", headers=token_for("sub-alice"))
+        unknown = await client.get("/me", headers=token_for("nobody"))
+    assert known.status == 200
+    assert unknown.status == 403
+    assert unknown.body["error"] == "unknown_user"
+```
+
+See also [Authentication and access](https://hinoki.caspel.dev/dev/authentication.md), [Generate CRUD
+routes](https://hinoki.caspel.dev/dev/crud.md#mandatory-row-scope) and the
+[authentication reference](https://hinoki.caspel.dev/dev/reference/auth.md).
 
 # Application sessions
 
@@ -12923,7 +13149,7 @@ These keep a route in an asyncio task: `async with`, `async for`, `yield`, async
 * **Class APIs.** A handler of a class API takes the lane when the class keeps the stock constructor (no `__init__` or `__new__` of its own in the class or its bases) and adds no `response_headers`. The instance is built per request, as on the asyncio path; a class that builds itself with application code stays on asyncio. The constructor is read once at startup.
 * **Transactions.** An `atomic=True` route runs its handler inside a transaction opened, committed or rolled back on the native runtime, and an error is translated only after the rollback, as on the asyncio path.
 * **Invalid requests.** A request Rust already finds invalid (a bad path encoding, an invalid path or query parameter, an unacceptable `Accept`) stays on the asyncio path.
-* **Guards that need a task.** The `async def` hooks Hinoki calls on a custom provider (`authenticate`, `resolve`, `resolve_token`, `resolve_claims`, `keys_for` and the private methods `JWTAuth` awaits on itself, in an `AnyOf` too) and on a custom rate limit policy (`check`, `acheck` and `adecide`) are read at startup by the rules above, whether the class defines them or the instance holds them (`SessionAuth(resolve)`, a policy that sets `self.check`). When one of them uses anything else (`async with asyncio.timeout(...)`, `asyncio.wait_for`, a `TaskGroup`, an HTTP client, another coroutine), the route still takes the lane but starts each request in an asyncio task, with the whole timeout, so code that needs the current task works and a context variable such as `request_id` holds the request's value. Hinoki's own providers and the built-in `RateLimit` are not affected, a plain `def` hook runs on the executor as everywhere else (except `acheck`, `adecide`, the private ones and the `resolve_token` of a `JWTAuth` with a `cookie`, which Hinoki awaits directly: a plain `def` there returns an awaitable and counts as unproven), and a provider whose hooks only compute or await ORM reads stays without a task:
+* **Guards that need a task.** The `async def` hooks Hinoki calls on a custom provider (`authenticate`, `resolve`, `resolve_token`, `resolve_claims`, `keys_for` and the private methods `JWTAuth` awaits on itself, in an `AnyOf` too), on a custom rate limit policy (`check`, `acheck` and `adecide`) and the `Access(user=...)` [resolver](https://hinoki.caspel.dev/dev/user-resolution.md) are read at startup by the rules above, whether the class defines them or the instance holds them (`SessionAuth(resolve)`, a policy that sets `self.check`). When one of them uses anything else (`async with asyncio.timeout(...)`, `asyncio.wait_for`, a `TaskGroup`, an HTTP client, another coroutine), the route still takes the lane but starts each request in an asyncio task, with the whole timeout, so code that needs the current task works and a context variable such as `request_id` holds the request's value. Hinoki's own providers and the built-in `RateLimit` are not affected, a plain `def` hook runs on the executor as everywhere else (except `acheck`, `adecide`, the private ones and the `resolve_token` of a `JWTAuth` with a `cookie`, which Hinoki awaits directly: a plain `def` there returns an awaitable and counts as unproven), and a provider whose hooks only compute or await ORM reads stays without a task:
 
     ```python
     class Tokens(JWTAuth[User]):
@@ -12964,7 +13190,7 @@ These model features are supported on the native CRUD lane:
 * UUIDv4 or UUIDv7 keys from `uuid_pk()`, and `urlsafe_token()` columns that no schema writes, all generated in Rust.
 * `Decimal` and `date` columns. A stored `Decimal` that Rust cannot render exactly as Python would, such as one Python writes in exponent form, is handed back to Python for that request.
 
-`Enum` columns, `RowScope.by(...)` and `CursorPagination` lists stay on the Python lane. Run with the `hinoki.server` logger at debug level to see, at startup, why each generated CRUD route stays on the Python lane.
+`Enum` columns, `RowScope.by(...)`, an `Access(user=...)` resolver (reason `user_resolver`) and `CursorPagination` lists stay on the Python lane. Run with the `hinoki.server` logger at debug level to see, at startup, why each generated CRUD route stays on the Python lane.
 
 The measured phase 1 path is documented in the [native CRUD orientation run](https://hinoki.caspel.dev/dev/rust-crud-orientation.md). It is a single-host, workload-specific measurement and does not establish general or production performance.
 
@@ -15694,7 +15920,7 @@ The order matters: validation, access and transactions fail in different ways an
 
 1. **Accept.** Kiso accepts the connection, answers what needs no application code and hands the rest to the request pipeline ([Kiso](https://hinoki.caspel.dev/dev/kiso.md)). With `--server granian`, Granian calls the ASGI application, which reaches the same pipeline.
 2. **Route.** Hinoki matches the method and path.
-3. **Authenticate and authorize.** For an action with an access policy, the provider resolves a `Caller` and the policy checks permissions. A `rate_limit=` policy runs next. The body has not been read yet, so an unauthenticated or rate-limited client cannot make the server buffer it.
+3. **Authenticate and authorize.** For an action with an access policy, the provider resolves a `Caller` and the policy checks permissions, then its `user=` resolver, if any, loads the application user ([details](https://hinoki.caspel.dev/dev/user-resolution.md)). A `rate_limit=` policy runs next. The body has not been read yet, so an unauthenticated or rate-limited client cannot make the server buffer it.
 4. **Bind.** Hinoki negotiates the response type from `Accept` (`406` when nothing fits), reads the body of `POST`, `PUT`, `PATCH` and `QUERY` requests, then binds and validates path, query, header and body values.
 5. **Open the transaction** for an `atomic=True` action.
 6. **Run the handler**, then check its value against the return annotation (a mismatch is `500 internal_error`, inside the transaction, unless the action sets `validate_response=False`) and render it. A returned `Response` is neither checked nor rendered.
