@@ -521,7 +521,7 @@
           <h1 id="command-line">Command line<a class="headerlink" href="#command-line" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 12:09:44 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 12:59:22 UTC">December 4, 2026</span></span>
             <span>19 min read</span>
           </p>
           
@@ -823,6 +823,9 @@ creates <code>hinoki_migrations</code>. The same schema always prints the same s
 </tr>
 </tbody>
 </table>
+<p>When the output file cannot be written (a missing directory, a directory given as
+the file, no permission), <code>introspect</code> prints <code>error: cannot write FILE: ...</code> on
+standard error and exits with 2; it does not create parent directories.</p>
 <p>A database default is always kept as a <code># db default: ...</code> comment. When the
 expression and the column type form one of these exact pairs (compared after
 whitespace and case normalisation, never by prefix), the field also states the
@@ -1056,7 +1059,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 12:09:44 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 12:59:22 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cli.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -197,6 +197,10 @@ creates `hinoki_migrations`. The same schema always prints the same source.
 | `--schema NAME` | PostgreSQL schema | `public` |
 | `--output FILE` | write the source to this file | standard output |
 
+When the output file cannot be written (a missing directory, a directory given as
+the file, no permission), `introspect` prints `error: cannot write FILE: ...` on
+standard error and exits with 2; it does not create parent directories.
+
 A database default is always kept as a `# db default: ...` comment. When the
 expression and the column type form one of these exact pairs (compared after
 whitespace and case normalisation, never by prefix), the field also states the
