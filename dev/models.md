@@ -58,9 +58,11 @@ timestamps. Hinoki fills them in Python, so the model works unchanged:
 the `UUIDModel` base), `created_at: datetime = field(default_factory=utc_now)`
 (`TimestampedModel`), and `@db.timestamps()` refreshes `updated_at` on every ORM
 update ([model options](https://hinoki.caspel.dev/dev/model-options.md#update-timestamps)). `hinoki db
-introspect` lists the database default as a comment (`# db default: now()`)
-instead of rendering it, so add the factory where you want the application to
-supply the value ([adopt an existing database](https://hinoki.caspel.dev/dev/migrations.md#adopt-an-existing-database)).
+introspect` renders the recognised database defaults (`now()`, `gen_random_uuid()`,
+literal text, boolean and integer values) as these application defaults and keeps
+every default as a `# db default:` comment; an unrecognised one stays a comment,
+so add the factory where you want the application to supply the value
+([adopt an existing database](https://hinoki.caspel.dev/dev/migrations.md#adopt-an-existing-database)).
 
 Every column is written on every insert: Hinoki never omits a column to let the
 database fill it in, so a database default is never used and a column the
@@ -88,8 +90,10 @@ one makes every create pass the value. Opt in to
   well have), a name that starts with `__`, or `returning`, the keyword option
   of `acreate` and `aupdate`. `metadata` and `objects` are not reserved. The
   source `hinoki db introspect` prints goes further and writes only plain ASCII
-  names that are not Python keywords; a column it cannot name is left out with
-  a comment. A class or mixin also cannot define a method the model uses
+  names that are not Python keywords and not names the generated module itself
+  reads (`str`, `bool`, `field`, `pk`, `datetime`, `UUID`, `utc_now`, a
+  generated class name and so on); a column it cannot name is left out with
+  a comment. A model written by hand can still use such a name. A class or mixin also cannot define a method the model uses
   internally, such as
   `remember`, `concrete` or `write_update`. Both raise `RegistrationError` when
   the class is defined; rename yours:

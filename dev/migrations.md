@@ -199,6 +199,11 @@ it: a first migration whose state is the app's models and whose SQL is empty.
 hinoki db introspect --database postgresql://reader@db.internal/legacy \
     --output notes/apps/legacy/models.py
 
+#    Recognised database defaults (now(), gen_random_uuid(), literals) are rendered
+#    as application defaults; the rest stay `# db default:` comments to resolve.
+#    When every default is recognised, the source passes `check --live` and
+#    HNK-DB-004 as it stands.
+
 # 2. Register the app and give it an (empty) migrations package.
 hinoki app add legacy --models notes.apps.legacy.models
 mkdir notes/apps/legacy/migrations && touch notes/apps/legacy/migrations/__init__.py

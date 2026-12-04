@@ -521,7 +521,7 @@
           <h1 id="migrations">Migrations<a class="headerlink" href="#migrations" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 10:03:05 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 10:39:26 UTC">December 4, 2026</span></span>
             <span>11 min read</span>
           </p>
           
@@ -704,6 +704,11 @@ it: a first migration whose state is the app's models and whose SQL is empty.</p
 hinoki<span class="w"> </span>db<span class="w"> </span>introspect<span class="w"> </span>--database<span class="w"> </span>postgresql://reader@db.internal/legacy<span class="w"> </span><span class="se">\</span>
 <span class="w">    </span>--output<span class="w"> </span>notes/apps/legacy/models.py
 
+<span class="c1">#    Recognised database defaults (now(), gen_random_uuid(), literals) are rendered</span>
+<span class="c1">#    as application defaults; the rest stay `# db default:` comments to resolve.</span>
+<span class="c1">#    When every default is recognised, the source passes `check --live` and</span>
+<span class="c1">#    HNK-DB-004 as it stands.</span>
+
 <span class="c1"># 2. Register the app and give it an (empty) migrations package.</span>
 hinoki<span class="w"> </span>app<span class="w"> </span>add<span class="w"> </span>legacy<span class="w"> </span>--models<span class="w"> </span>notes.apps.legacy.models
 mkdir<span class="w"> </span>notes/apps/legacy/migrations<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>touch<span class="w"> </span>notes/apps/legacy/migrations/__init__.py
@@ -872,7 +877,7 @@ app keeps its ledger keys, so existing history is not replayed.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 10:03:05 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 10:39:26 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/migrations.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

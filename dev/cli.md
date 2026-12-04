@@ -197,12 +197,64 @@ creates `hinoki_migrations`. The same schema always prints the same source.
 | `--schema NAME` | PostgreSQL schema | `public` |
 | `--output FILE` | write the source to this file | standard output |
 
+A database default is always kept as a `# db default: ...` comment. When the
+expression and the column type form one of these exact pairs (compared after
+whitespace and case normalisation, never by prefix), the field also states the
+default in the application, because Hinoki writes every column and never uses
+the database default:
+
+| Column type | Database default | Rendered field |
+| --- | --- | --- |
+| text, `varchar(N)` | `'x'` or `'x'::text`, `::character varying` | `= "x"` |
+| boolean | `true`, `false` (SQLite: `1`, `0` on a column declared boolean) | `= True`, `= False` |
+| integer of any width | an integer literal of up to 18 digits (also `'5'::integer`) | `= 5` |
+| `timestamptz` | `now()`, `CURRENT_TIMESTAMP`, `timezone('utc'::text, now())` | `field(default_factory=utc_now)` |
+| `uuid` | `gen_random_uuid()`, `uuid_generate_v4()` | `pk(default_factory=uuid4)` or `field(default_factory=uuid4)` |
+
+`now()` is the transaction time and `utc_now` is the time of the application
+call, which is accepted for creation timestamps. `timezone('utc'::text, now())`
+is not an exact equivalent: on `timestamptz` the database value follows the
+session `TimeZone`, while `utc_now` is always UTC. Everything else stays a
+comment only: a JSON literal such as `'{}'::jsonb`, `CURRENT_TIMESTAMP` on a
+text column, a function call, an arithmetic expression, an integer of 19 digits
+or more, a PostgreSQL `character(N)` default (the server reports it as
+`'ab'::bpchar`, which is not mapped, while a SQLite `char(N)` default is), and
+a default on any column that is part of a foreign key, whether or not the
+foreign key is rendered as one. A key the database numbers (a `nextval(...)`
+call, identity by default, a SQLite integer key) gets a
+`# TODO: the database generates id` line, unless the key already carries a
+rendered default: supply the value in the application ([models](https://hinoki.caspel.dev/dev/models.md)).
+
+```sh
+sqlite3 demo.db "CREATE TABLE orgs (id integer PRIMARY KEY,
+  name varchar(50) NOT NULL UNIQUE DEFAULT 'acme',
+  active boolean NOT NULL DEFAULT 1,
+  created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  plan text DEFAULT 'free', region text DEFAULT (lower('EU')))"
+hinoki db introspect --database sqlite://demo.db
+```
+
+```python
+@db.table("orgs")
+class Org(Model):
+    # TODO: the database generates id; Hinoki writes every column, so supply it in the application (see docs/models.md)
+    id: int = pk()
+    name: str = field(max_length=50, unique=True, default="acme")  # db default: 'acme'
+    active: bool = True  # db default: 1
+    created_at: datetime = field(
+        default_factory=utc_now
+    )  # db default: CURRENT_TIMESTAMP
+    plan: str | None = "free"  # db default: 'free'
+    region: str | None  # db default: lower('EU')
+```
+
 What it cannot model is written as a comment in the source, never guessed:
-database defaults (`# db default: now()`; define app-side values with
-`pk(default_factory=...)` or `field(default_factory=...)`), columns of a type
-without a Hinoki equivalent (such as `date` or `point`), columns the generated source cannot name (a Python keyword, a non-ASCII or
+columns of a type without a Hinoki equivalent (such as `date` or `point`),
+columns the generated source cannot name (a Python keyword, a non-ASCII or
 otherwise non-identifier name, `returning` or a `Model` attribute such as
-`delete`; the comment gives the reason, and any index, unique group or foreign
+`delete`, or a name the generated module reads itself, such as `str`, `field`,
+`datetime` or a generated class name, which would shadow it for the lines that
+follow; the comment gives the reason, and any index, unique group or foreign
 key that touches the column is left out with its own comment; a model can still
 declare a non-ASCII name by hand, and a table whose primary key is omitted
 cannot be imported until you add one), expression and partial indexes, a foreign key to a composite key or to the table itself, and

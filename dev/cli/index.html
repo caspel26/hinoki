@@ -521,8 +521,8 @@
           <h1 id="command-line">Command line<a class="headerlink" href="#command-line" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 10:35:02 UTC">December 4, 2026</span></span>
-            <span>17 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 12:09:44 UTC">December 4, 2026</span></span>
+            <span>19 min read</span>
           </p>
           
         </header>
@@ -823,12 +823,86 @@ creates <code>hinoki_migrations</code>. The same schema always prints the same s
 </tr>
 </tbody>
 </table>
+<p>A database default is always kept as a <code># db default: ...</code> comment. When the
+expression and the column type form one of these exact pairs (compared after
+whitespace and case normalisation, never by prefix), the field also states the
+default in the application, because Hinoki writes every column and never uses
+the database default:</p>
+<table>
+<thead>
+<tr>
+<th>Column type</th>
+<th>Database default</th>
+<th>Rendered field</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>text, <code>varchar(N)</code></td>
+<td><code>'x'</code> or <code>'x'::text</code>, <code>::character varying</code></td>
+<td><code>= "x"</code></td>
+</tr>
+<tr>
+<td>boolean</td>
+<td><code>true</code>, <code>false</code> (SQLite: <code>1</code>, <code>0</code> on a column declared boolean)</td>
+<td><code>= True</code>, <code>= False</code></td>
+</tr>
+<tr>
+<td>integer of any width</td>
+<td>an integer literal of up to 18 digits (also <code>'5'::integer</code>)</td>
+<td><code>= 5</code></td>
+</tr>
+<tr>
+<td><code>timestamptz</code></td>
+<td><code>now()</code>, <code>CURRENT_TIMESTAMP</code>, <code>timezone('utc'::text, now())</code></td>
+<td><code>field(default_factory=utc_now)</code></td>
+</tr>
+<tr>
+<td><code>uuid</code></td>
+<td><code>gen_random_uuid()</code>, <code>uuid_generate_v4()</code></td>
+<td><code>pk(default_factory=uuid4)</code> or <code>field(default_factory=uuid4)</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>now()</code> is the transaction time and <code>utc_now</code> is the time of the application
+call, which is accepted for creation timestamps. <code>timezone('utc'::text, now())</code>
+is not an exact equivalent: on <code>timestamptz</code> the database value follows the
+session <code>TimeZone</code>, while <code>utc_now</code> is always UTC. Everything else stays a
+comment only: a JSON literal such as <code>'{}'::jsonb</code>, <code>CURRENT_TIMESTAMP</code> on a
+text column, a function call, an arithmetic expression, an integer of 19 digits
+or more, a PostgreSQL <code>character(N)</code> default (the server reports it as
+<code>'ab'::bpchar</code>, which is not mapped, while a SQLite <code>char(N)</code> default is), and
+a default on any column that is part of a foreign key, whether or not the
+foreign key is rendered as one. A key the database numbers (a <code>nextval(...)</code>
+call, identity by default, a SQLite integer key) gets a
+<code># TODO: the database generates id</code> line, unless the key already carries a
+rendered default: supply the value in the application (<a href="../models/">models</a>).</p>
+<div class="language-sh highlight"><pre><span></span><code>sqlite3<span class="w"> </span>demo.db<span class="w"> </span><span class="s2">"CREATE TABLE orgs (id integer PRIMARY KEY,</span>
+<span class="s2">  name varchar(50) NOT NULL UNIQUE DEFAULT 'acme',</span>
+<span class="s2">  active boolean NOT NULL DEFAULT 1,</span>
+<span class="s2">  created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,</span>
+<span class="s2">  plan text DEFAULT 'free', region text DEFAULT (lower('EU')))"</span>
+hinoki<span class="w"> </span>db<span class="w"> </span>introspect<span class="w"> </span>--database<span class="w"> </span>sqlite://demo.db
+</code></pre></div>
+<div class="language-python highlight"><pre><span></span><code><span class="nd">@db</span><span class="o">.</span><span class="n">table</span><span class="p">(</span><span class="s2">"orgs"</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Org</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
+    <span class="c1"># TODO: the database generates id; Hinoki writes every column, so supply it in the application (see docs/models.md)</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">pk</span><span class="p">()</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"acme"</span><span class="p">)</span>  <span class="c1"># db default: 'acme'</span>
+    <span class="n">active</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>  <span class="c1"># db default: 1</span>
+    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span>
+        <span class="n">default_factory</span><span class="o">=</span><span class="n">utc_now</span>
+    <span class="p">)</span>  <span class="c1"># db default: CURRENT_TIMESTAMP</span>
+    <span class="n">plan</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">"free"</span>  <span class="c1"># db default: 'free'</span>
+    <span class="n">region</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>  <span class="c1"># db default: lower('EU')</span>
+</code></pre></div>
 <p>What it cannot model is written as a comment in the source, never guessed:
-database defaults (<code># db default: now()</code>; define app-side values with
-<code>pk(default_factory=...)</code> or <code>field(default_factory=...)</code>), columns of a type
-without a Hinoki equivalent (such as <code>date</code> or <code>point</code>), columns the generated source cannot name (a Python keyword, a non-ASCII or
+columns of a type without a Hinoki equivalent (such as <code>date</code> or <code>point</code>),
+columns the generated source cannot name (a Python keyword, a non-ASCII or
 otherwise non-identifier name, <code>returning</code> or a <code>Model</code> attribute such as
-<code>delete</code>; the comment gives the reason, and any index, unique group or foreign
+<code>delete</code>, or a name the generated module reads itself, such as <code>str</code>, <code>field</code>,
+<code>datetime</code> or a generated class name, which would shadow it for the lines that
+follow; the comment gives the reason, and any index, unique group or foreign
 key that touches the column is left out with its own comment; a model can still
 declare a non-ASCII name by hand, and a table whose primary key is omitted
 cannot be imported until you add one), expression and partial indexes, a foreign key to a composite key or to the table itself, and
@@ -982,7 +1056,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 10:35:02 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 12:09:44 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cli.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

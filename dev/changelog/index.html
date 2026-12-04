@@ -522,7 +522,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 01:02:17 UTC">December 3, 2026</span></span>
-            <span>22 min read</span>
+            <span>23 min read</span>
           </p>
           
         </header>
@@ -726,7 +726,7 @@
 </blockquote>
 </li>
 <li>
-<p><strong>Migrations</strong>: file-based migrations per app, planned, reviewed and applied with <code>hinoki migrations plan|status|apply|sql</code>, never at startup. <code>hinoki migrations adopt APP</code> records an existing PostgreSQL or SQLite database as a baseline, <code>hinoki db introspect</code> prints models for its tables, and <code>hinoki check --live</code> reports drift between models and the live schema through rule <code>HNK-DB-003</code> and, when the rule set lists the opt-in <code>HNK-DB-004</code>, the columns whose default or generated value Hinoki never uses; all three only read the database.</p>
+<p><strong>Migrations</strong>: file-based migrations per app, planned, reviewed and applied with <code>hinoki migrations plan|status|apply|sql</code>, never at startup. <code>hinoki migrations adopt APP</code> records an existing PostgreSQL or SQLite database as a baseline, <code>hinoki db introspect</code> prints models for its tables (a recognised database default such as <code>now()</code>, <code>gen_random_uuid()</code> or a text, boolean or integer literal of up to 18 digits becomes the application default, so a database whose defaults are all recognised round-trips through <code>check --live</code> and <code>HNK-DB-004</code> clean; a default on a foreign key column, a PostgreSQL <code>character(N)</code> default and an integer of 19 digits or more stay comments, and a column named like a name the generated source reads, such as <code>str</code> or <code>field</code>, is omitted with a note), and <code>hinoki check --live</code> reports drift between models and the live schema through rule <code>HNK-DB-003</code> and, when the rule set lists the opt-in <code>HNK-DB-004</code>, the columns whose default or generated value Hinoki never uses; all three only read the database.</p>
 <blockquote>
 <p><code>python/hinoki/orm/migrations.py</code>, <code>python/hinoki/cli/adopt.py</code>, <code>docs/migrations.md</code>, <code>docs/cli.md</code></p>
 </blockquote>

@@ -521,7 +521,7 @@
           <h1 id="define-models">Define models<a class="headerlink" href="#define-models" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 10:03:05 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 10:53:55 UTC">December 4, 2026</span></span>
             <span>16 min read</span>
           </p>
           
@@ -607,9 +607,11 @@ timestamps. Hinoki fills them in Python, so the model works unchanged:
 the <code>UUIDModel</code> base), <code>created_at: datetime = field(default_factory=utc_now)</code>
 (<code>TimestampedModel</code>), and <code>@db.timestamps()</code> refreshes <code>updated_at</code> on every ORM
 update (<a href="../model-options/#update-timestamps">model options</a>). <code>hinoki db
-introspect</code> lists the database default as a comment (<code># db default: now()</code>)
-instead of rendering it, so add the factory where you want the application to
-supply the value (<a href="../migrations/#adopt-an-existing-database">adopt an existing database</a>).</p>
+introspect</code> renders the recognised database defaults (<code>now()</code>, <code>gen_random_uuid()</code>,
+literal text, boolean and integer values) as these application defaults and keeps
+every default as a <code># db default:</code> comment; an unrecognised one stays a comment,
+so add the factory where you want the application to supply the value
+(<a href="../migrations/#adopt-an-existing-database">adopt an existing database</a>).</p>
 <p>Every column is written on every insert: Hinoki never omits a column to let the
 database fill it in, so a database default is never used and a column the
 database generates (<code>GENERATED ALWAYS AS IDENTITY</code>, <code>GENERATED ALWAYS AS (...)
@@ -636,8 +638,10 @@ one makes every create pass the value. Opt in to
   well have), a name that starts with <code>__</code>, or <code>returning</code>, the keyword option
   of <code>acreate</code> and <code>aupdate</code>. <code>metadata</code> and <code>objects</code> are not reserved. The
   source <code>hinoki db introspect</code> prints goes further and writes only plain ASCII
-  names that are not Python keywords; a column it cannot name is left out with
-  a comment. A class or mixin also cannot define a method the model uses
+  names that are not Python keywords and not names the generated module itself
+  reads (<code>str</code>, <code>bool</code>, <code>field</code>, <code>pk</code>, <code>datetime</code>, <code>UUID</code>, <code>utc_now</code>, a
+  generated class name and so on); a column it cannot name is left out with
+  a comment. A model written by hand can still use such a name. A class or mixin also cannot define a method the model uses
   internally, such as
   <code>remember</code>, <code>concrete</code> or <code>write_update</code>. Both raise <code>RegistrationError</code> when
   the class is defined; rename yours:</p>
@@ -1127,7 +1131,7 @@ partial unique index for live rows needs a custom SQL migration.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 10:03:05 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 10:53:55 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/models.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
