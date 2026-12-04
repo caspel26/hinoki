@@ -80,6 +80,8 @@ class Route:
     access_explicit: bool = False
     public_reason: str | None = None
     check_host: bool = True
+    security_headers: bool = True
+    request_id: bool = True
     # Option names the action stated itself (a class or group default never
     # replaces them) and those that came from the class or group default.
     explicit: frozenset[str] = frozenset()
@@ -118,6 +120,8 @@ class Options:
     access_explicit: bool = False
     public_reason: str | None = None
     check_host: bool = True
+    security_headers: bool = True
+    request_id: bool = True
 
     @property
     def explicit(self) -> frozenset[str]:
@@ -282,6 +286,9 @@ class RouteDeclaration:
             raise ValueError(f"invalid HTTP status {options.status}")
         if not check_flag("check_host", options.check_host) and method != "GET":
             raise ValueError("check_host=False is only for GET actions")
+        for name in ("security_headers", "request_id"):
+            if not check_flag(name, getattr(options, name)) and method != "GET":
+                raise ValueError(f"{name}=False is only for GET actions")
         self.method = method
         self.path = path
         self.options = options
@@ -325,6 +332,8 @@ class RouteDeclaration:
             access_explicit=options.access_explicit,
             public_reason=options.public_reason,
             check_host=options.check_host,
+            security_headers=options.security_headers,
+            request_id=options.request_id,
             explicit=options.explicit,
         )
         if self.defaults is not None:
@@ -430,12 +439,18 @@ def get(
     deprecated: bool | date = False,
     operation_id: str | None = None,
     check_host: bool = True,
+    security_headers: bool = True,
+    request_id: bool = True,
 ) -> RouteDeclaration:
     """Declare a GET action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
     MCP tool description then show. ``check_host=False``, only for a literal
     path, answers a request whose host is not in ``allowed_hosts`` (a load
-    balancer or orchestrator probe); ``Request.host`` is then unchecked."""
+    balancer or orchestrator probe); ``Request.host`` is then unchecked.
+    ``security_headers=False`` drops ``X-Frame-Options`` and ``Referrer-Policy``
+    from this action's answers (``X-Content-Type-Options`` and HSTS stay) and
+    ``request_id=False`` drops the request-id header; both are for machine-read
+    probes and apply only once the action is chosen."""
     resolved_access, access_explicit, public_reason = _resolve_access(access)
     options = Options(
         status,
@@ -456,6 +471,8 @@ def get(
         access_explicit,
         public_reason,
         check_host,
+        security_headers,
+        request_id,
     )
     return RouteDeclaration("GET", path, options)
 
@@ -730,6 +747,8 @@ class GroupActionOptions(TypedDict, total=False):
     deprecated: bool | date
     operation_id: str | None
     check_host: bool  # GET actions only
+    security_headers: bool  # GET actions only
+    request_id: bool  # GET actions only
 
 
 class RouteGroup:
@@ -843,6 +862,8 @@ class RouteGroup:
             access_explicit=not isinstance(access, Unset),
             public_reason=public_reason,
             check_host=options.pop("check_host", True),
+            security_headers=options.pop("security_headers", True),
+            request_id=options.pop("request_id", True),
         )
         if options:
             raise TypeError(f"unknown action options {sorted(options)}")

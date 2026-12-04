@@ -38,7 +38,7 @@ For an action that returns `Stream`, `EventStream` or `File`, everything up to t
 
 ## Request IDs
 
-Each response carries a request ID in `server.request_id_header` (`x-request-id`), and built-in error JSON repeats it as `request_id`. Hinoki generates it; with `server.trust_request_id=True` it accepts a validated inbound ID, only from a trusted proxy.
+Each response carries a request ID in `server.request_id_header` (`x-request-id`), unless its `GET` action [opted out](web-security.md#route-header-opt-out) of the header (the ID is still logged), and built-in error JSON repeats it as `request_id`. Hinoki generates it; with `server.trust_request_id=True` it accepts a validated inbound ID, only from a trusted proxy.
 
 ## Startup and shutdown
 

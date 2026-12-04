@@ -124,6 +124,18 @@ def any_host_suffix(style: Style) -> str:
     return "  " + style.paint(ANY_HOST, "warn")
 
 
+def optout_labels(security_headers: bool, request_id: bool) -> list[str]:
+    """The header opt-outs of an action, as ``hinoki routes`` and ``check`` say them."""
+    return [
+        label
+        for label, kept in (
+            ("no security headers", security_headers),
+            ("no request id", request_id),
+        )
+        if not kept
+    ]
+
+
 def lane_suffix(style: Style, lane: str, reason: str) -> str:
     colour = "good" if lane == "native" else "dim"
     return "  " + style.paint(f"[{lane}: {reason}]", colour)

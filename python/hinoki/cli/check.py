@@ -17,7 +17,7 @@ from typing import Any
 from hinoki import jsontext
 from hinoki.app import Hinoki
 from hinoki.cli.new import add_arguments as add_new_arguments
-from hinoki.cli.reportui import check_summary, check_text
+from hinoki.cli.reportui import check_summary, check_text, optout_labels
 from hinoki.errors import RegistrationError
 from hinoki.mail import TemplateError
 from hinoki.orm.drift import unused_columns
@@ -151,6 +151,39 @@ def host_exempt_text(exempt: list[dict[str, str]]) -> list[str]:
     ]
 
 
+# The actions a report lists on their own: ``check_host=False`` ones, then
+# those with ``security_headers=False`` or ``request_id=False``.
+RouteNotes = tuple[list[dict[str, str]], list[dict[str, Any]]]
+
+
+def header_optout_actions(app: Hinoki) -> list[dict[str, Any]]:
+    """The actions declared ``security_headers=False`` or ``request_id=False``."""
+    return [
+        {
+            "method": route.method,
+            "path": route.path,
+            "handler": qualified(route),
+            "security_headers": route.security_headers,
+            "request_id": route.request_id,
+        }
+        for route in app.routes
+        if not (route.security_headers and route.request_id)
+    ]
+
+
+def header_optout_text(optouts: list[dict[str, Any]]) -> list[str]:
+    if not optouts:
+        return []
+    return [
+        "Header opt-outs:",
+        *(
+            f"  {item['method']} {item['path']} ({item['handler']}): "
+            + ", ".join(optout_labels(item["security_headers"], item["request_id"]))
+            for item in optouts
+        ),
+    ]
+
+
 def profile_text(profile: dict[str, Any] | None) -> list[str]:
     """The "Profile" section: every effect of the app's profile, where it came
     from (``profile``, ``argument`` or ``removed``) and its value."""
@@ -177,11 +210,11 @@ def render(
     style: Style | None = None,
     public: list[dict[str, str]] | None = None,
     profile: dict[str, Any] | None = None,
-    host_exempt: list[dict[str, str]] | None = None,
+    routes: RouteNotes | None = None,
 ) -> str:
     totals = summary(diagnostics)
     public = public or []
-    host_exempt = host_exempt or []
+    host_exempt, header_optouts = routes or ([], [])
     if fmt == "json":
         report: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
@@ -194,10 +227,13 @@ def render(
             report["profile"] = profile
         if host_exempt:
             report["host_exempt"] = host_exempt
+        if header_optouts:
+            report["header_optouts"] = header_optouts
         return jsontext.dumps(report, indent=2)
     extra = [
         *public_text(public),
         *host_exempt_text(host_exempt),
+        *header_optout_text(header_optouts),
         *profile_text(profile),
     ]
     if style is not None and style.color:
@@ -235,7 +271,7 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
             Style.detect(sys.stdout),
             public_actions(app),
             app.profile_report(),
-            host_exempt_actions(app),
+            (host_exempt_actions(app), header_optout_actions(app)),
         )
     )
     for extra in unused_live_columns(project):
