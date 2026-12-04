@@ -316,8 +316,9 @@ def lane_report(app: Hinoki, args: argparse.Namespace) -> list[dict[str, str]]:
 def with_live(
     args: argparse.Namespace, project: Project, rules: RuleSet
 ) -> tuple[Project, RuleSet]:
-    """``--live`` reads the live schema for ``HNK-DB-003`` and enables the rule
-    when the rule set does not list it; without it nothing is opened."""
+    """``--live`` reads the live schema for ``HNK-DB-003`` (and ``HNK-DB-004`` when
+    the rule set lists it) and enables ``HNK-DB-003`` when the rule set does not
+    list it; without it nothing is opened."""
     if not getattr(args, "live", False):
         return project, rules
     # Local import: livedrift needs the migration CLI, which imports this module.

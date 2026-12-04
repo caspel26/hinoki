@@ -205,12 +205,64 @@ creates `hinoki_migrations`. The same schema always prints the same source.
 | `--schema NAME` | PostgreSQL schema | `public` |
 | `--output FILE` | write the source to this file | standard output |
 
+A database default is always kept as a `# db default: ...` comment. When the
+expression and the column type form one of these exact pairs (compared after
+whitespace and case normalisation, never by prefix), the field also states the
+default in the application, because Hinoki writes every column and never uses
+the database default:
+
+| Column type | Database default | Rendered field |
+| --- | --- | --- |
+| text, `varchar(N)` | `'x'` or `'x'::text`, `::character varying` | `= "x"` |
+| boolean | `true`, `false` (SQLite: `1`, `0` on a column declared boolean) | `= True`, `= False` |
+| integer of any width | an integer literal of up to 18 digits (also `'5'::integer`) | `= 5` |
+| `timestamptz` | `now()`, `CURRENT_TIMESTAMP`, `timezone('utc'::text, now())` | `field(default_factory=utc_now)` |
+| `uuid` | `gen_random_uuid()`, `uuid_generate_v4()` | `pk(default_factory=uuid4)` or `field(default_factory=uuid4)` |
+
+`now()` is the transaction time and `utc_now` is the time of the application
+call, which is accepted for creation timestamps. `timezone('utc'::text, now())`
+is not an exact equivalent: on `timestamptz` the database value follows the
+session `TimeZone`, while `utc_now` is always UTC. Everything else stays a
+comment only: a JSON literal such as `'{}'::jsonb`, `CURRENT_TIMESTAMP` on a
+text column, a function call, an arithmetic expression, an integer of 19 digits
+or more, a PostgreSQL `character(N)` default (the server reports it as
+`'ab'::bpchar`, which is not mapped, while a SQLite `char(N)` default is), and
+a default on any column that is part of a foreign key, whether or not the
+foreign key is rendered as one. A key the database numbers (a `nextval(...)`
+call, identity by default, a SQLite integer key) gets a
+`# TODO: the database generates id` line, unless the key already carries a
+rendered default: supply the value in the application ([models](models.md)).
+
+```sh
+sqlite3 demo.db "CREATE TABLE orgs (id integer PRIMARY KEY,
+  name varchar(50) NOT NULL UNIQUE DEFAULT 'acme',
+  active boolean NOT NULL DEFAULT 1,
+  created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  plan text DEFAULT 'free', region text DEFAULT (lower('EU')))"
+hinoki db introspect --database sqlite://demo.db
+```
+
+```python
+@db.table("orgs")
+class Org(Model):
+    # TODO: the database generates id; Hinoki writes every column, so supply it in the application (see docs/models.md)
+    id: int = pk()
+    name: str = field(max_length=50, unique=True, default="acme")  # db default: 'acme'
+    active: bool = True  # db default: 1
+    created_at: datetime = field(
+        default_factory=utc_now
+    )  # db default: CURRENT_TIMESTAMP
+    plan: str | None = "free"  # db default: 'free'
+    region: str | None  # db default: lower('EU')
+```
+
 What it cannot model is written as a comment in the source, never guessed:
-database defaults (`# db default: now()`; define app-side values with
-`pk(default_factory=...)` or `field(default_factory=...)`), columns of a type
-without a Hinoki equivalent (such as `date` or `point`), columns the generated source cannot name (a Python keyword, a non-ASCII or
+columns of a type without a Hinoki equivalent (such as `date` or `point`),
+columns the generated source cannot name (a Python keyword, a non-ASCII or
 otherwise non-identifier name, `returning` or a `Model` attribute such as
-`delete`; the comment gives the reason, and any index, unique group or foreign
+`delete`, or a name the generated module reads itself, such as `str`, `field`,
+`datetime` or a generated class name, which would shadow it for the lines that
+follow; the comment gives the reason, and any index, unique group or foreign
 key that touches the column is left out with its own comment; a model can still
 declare a non-ASCII name by hand, and a table whose primary key is omitted
 cannot be imported until you add one), expression and partial indexes, a foreign key to a composite key or to the table itself, and
@@ -232,10 +284,24 @@ differs. A column that exists but whose type `check --live` cannot read (such as
 not use are printed on standard error and do not fail the check; so are the
 columns no model can declare because of their name (`note: live column
 notes.delete cannot be a model field (collides with Model.delete); it is left to
-the database`). The rule is [`HNK-DB-003`](rules.md#an-opt-in-rule-the-live-schema):
+the database`). A model index (`@db.indexed`, `field(index=True)`) is satisfied
+by a live index on the same columns in the same order. A live one-column unique
+index or the primary key also satisfies a one-column model index on that same
+column, and nothing else: it does not cover a multi-column index or another
+column. A missing one is reported with both remedies: plan and apply a migration
+that creates it, or remove the declaration. On PostgreSQL an index with
+`INCLUDE` columns is read with the included columns as part of its columns. Partial and expression indexes are not compared, and
+the index messages of a table that has one say so. Extra live indexes are never
+reported. The rule is [`HNK-DB-003`](rules.md#an-opt-in-rule-the-live-schema):
 a waiver in `hinoki-rules.toml` accepts a known drift, and a rule set that lists
 `Models.match_live_schema()` reports it as unverifiable without `--live`. Plain
-`hinoki check` still opens no database. See
+`hinoki check` still opens no database. The same read serves the opt-in rule
+[`HNK-DB-004`](rules.md#an-opt-in-rule-live-defaults)
+(`Models.match_live_defaults()`), which `--live` never enables: list it to find
+a column the database fills in with a default, an identity or a generated value,
+which Hinoki never uses because it writes every column. Identity columns are
+read from PostgreSQL 10 and generated columns from 12 (the query asks only for
+what the server supports), SQLite generated columns from 3.26. See
 [Adopt an existing database](migrations.md#adopt-an-existing-database).
 
 ## `mcp` {#mcp}

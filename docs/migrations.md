@@ -177,9 +177,26 @@ hinoki check --live --database postgresql://reader@db.internal/legacy
 or the migration ledger. Check the generated file: database defaults and
 unmodelled columns are comments, and an `id` or timestamp the database fills in
 needs an app-side value (`pk(default_factory=uuid4)`, `field(default_factory=utc_now)`,
-`@db.timestamps()`; see [models](models.md)). `check --live` fails when a model
+`@db.timestamps()`; see [models](models.md)). List
+[`HNK-DB-004`](rules.md#an-opt-in-rule-live-defaults) in the rule set and
+`check --live` also reports the columns whose value only the database supplies
+(a default, an identity or a generated column), because Hinoki writes every
+column itself. `check --live` fails when a model
 needs something the database does not have, and only lists the extra columns
-the database keeps for others.
+the database keeps for others. A declared index that is missing is reported
+with two remedies: plan and apply a migration that creates it, or remove the
+declaration. A live unique index or the primary key already satisfies a plain
+one-column index. `adopt` refuses while a declared index is missing, so remove
+the declaration, adopt, restore it, then run `migrations plan` and
+`migrations apply`.
+
+One limit follows from that rule. When the model declares `@db.indexed("code")`
+and the database only has `UNIQUE (code)` (or the column is the primary key),
+`adopt` accepts it and the baseline records an index that the database does not
+have as a separate object. If you later remove the declaration, `plan` writes
+`DROP INDEX <name>` for it, and that statement fails on apply because the index
+does not exist: delete the statement from the migration by hand, or do not
+declare an index the unique key already provides.
 
 `hinoki migrations plan` plans `create table` for every model that no migration
 records, so an adopted app needs a baseline. `hinoki migrations adopt` writes
@@ -189,6 +206,11 @@ it: a first migration whose state is the app's models and whose SQL is empty.
 # 1. Models from the live schema, reviewed and saved in the app (PostgreSQL or SQLite).
 hinoki db introspect --database postgresql://reader@db.internal/legacy \
     --output notes/apps/legacy/models.py
+
+#    Recognised database defaults (now(), gen_random_uuid(), literals) are rendered
+#    as application defaults; the rest stay `# db default:` comments to resolve.
+#    When every default is recognised, the source passes `check --live` and
+#    HNK-DB-004 as it stands.
 
 # 2. Register the app and give it an (empty) migrations package.
 hinoki app add legacy --models notes.apps.legacy.models

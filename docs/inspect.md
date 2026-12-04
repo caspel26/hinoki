@@ -74,7 +74,9 @@ uv run hinoki check --phase static
 `check --live` is the one option that opens a database: it only reads the tables
 the models name, a missing SQLite file is an error and never created, and the
 live columns no model uses are listed on standard error without failing
-([`HNK-DB-003`](rules.md#an-opt-in-rule-the-live-schema)). Without `--live`, `check`
+([`HNK-DB-003`](rules.md#an-opt-in-rule-the-live-schema)); the same read serves
+`HNK-DB-004` when the rule set lists it
+([live defaults](rules.md#an-opt-in-rule-live-defaults)). Without `--live`, `check`
 opens nothing.
 
 When the application passes a [profile](migrating-from-django-ninja.md#the-profile)

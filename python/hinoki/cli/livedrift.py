@@ -1,9 +1,11 @@
-"""``hinoki check --live``: read the live database for ``HNK-DB-003``.
+"""``hinoki check --live``: read the live database for ``HNK-DB-003`` and 004.
 
 Opt-in because it opens a database; plain ``check`` never does. This module
 only reads the live schema of the tables the project's models name and hands it
 to the rule (``rules.MatchLiveSchema``), so a drift is reported, waived and
-listed like any other rule. Live columns the models do not use are returned by
+listed like any other rule. The same read serves ``HNK-DB-004``
+(``rules.MatchLiveDefaults``), which ``--live`` never enables by itself: the
+project lists it. Live columns the models do not use are returned by
 ``orm.drift.unused_columns`` and never fail the check: an adopted table
 legitimately has them.
 """

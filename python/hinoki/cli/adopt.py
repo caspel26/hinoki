@@ -24,7 +24,7 @@ from hinoki.cli.migrations import (
     plan_project,
 )
 from hinoki.errors import MigrationError
-from hinoki.orm.drift import differences, unusable_columns, unused_columns
+from hinoki.orm.drift import ADOPT_REMEDY, differences, unusable_columns, unused_columns
 from hinoki.project import ProjectError, ProjectManifest
 
 SUPPORTED = {"postgres", "sqlite"}
@@ -78,7 +78,7 @@ def run_adopt(args: argparse.Namespace) -> int:
             target.url, {model.__table__ for model in models}, args.schema, strict=False
         )
     )
-    missing = differences(models, live)
+    missing = differences(models, live, ADOPT_REMEDY)
     if missing:
         raise MigrationError(
             "the database lacks what the models need:\n  "

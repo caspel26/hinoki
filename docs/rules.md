@@ -55,7 +55,7 @@ Check it at any time:
 hinoki check
 ```
 
-## The thirteen rules
+## The fourteen rules
 
 | ID | Rule | Phase | Checks |
 | --- | --- | --- | --- |
@@ -70,6 +70,7 @@ hinoki check
 | `HNK-DB-001` | `rules.Models.require_explicit_table(match="*")` | startup | matching models pin their table with `@db.table(...)` or `table=`, so renaming the class cannot rename the table |
 | `HNK-DB-002` | `rules.Models.require_foreign_key_index(match="*")` | startup | every foreign-key column leads an index, a primary key or a unique constraint |
 | `HNK-DB-003` | `rules.Models.match_live_schema(match="*")` | static | the live database has what the matching models need: every table, column, type, nullability, key, foreign key and index (opt-in, needs `hinoki check --live`, see [below](#an-opt-in-rule-the-live-schema)) |
+| `HNK-DB-004` | `rules.Models.match_live_defaults(match="*")` | static | the live database does not rely on a default or a generated value Hinoki never uses: it writes every column on every insert (opt-in, needs `hinoki check --live`, see [below](#an-opt-in-rule-live-defaults)) |
 | `HNK-MAIL-001` | `EmailTemplatesMatch()` | static | every registered [email template](email-templates.md) loads and matches its context `Schema` (opt-in, see [below](#an-opt-in-rule-email-templates)) |
 | `HNK-IMP-001` | `rules.Imports.forbid(source, target)` | static | modules under `source` never import `target`, read from the source files; dynamic imports are reported, not ignored |
 
@@ -96,6 +97,10 @@ hinoki check --rules myproject.rules:rules --allow-effects
 
 `rules.Models.match_live_schema(match="*")` (`HNK-DB-003`, phase `static`) compares the models whose module matches `match` with the database. It is the one rule that needs a connection, so it never runs at application startup, and `hinoki check` alone cannot decide it: with the rule in your `RuleSet` and no `--live`, it reports one `unverifiable` diagnostic (which fails like any other, and has no subject to waive) and opens no database. `hinoki check --live [--database URL]` reads the tables the project's models name, read-only, and reports one violation for each missing table or column and each type, nullability, key, foreign key or index that differs. `--live` enables the rule itself when your `RuleSet` does not list it. A model column whose live type `check --live` cannot compare (such as `date`) is a violation that names the database type, not a missing column. A live column the models do not use is printed on standard error, never as a diagnostic: an adopted table legitimately has them. So is a live column whose name no model can declare (see the reserved names in [models](models.md)); it is left to the database.
 
+A missing model index or unique group is reported as declared on the model but missing in the database, with both remedies: plan and apply a migration that creates it, or remove the declaration. The message names only the declarations that can produce the finding: `@db.indexed` or `field(index=True)` for a one-column index, `@db.indexed` for a multi-column index, `@db.unique` for a unique group, `field(unique=True)` for a unique column. A live one-column unique index or the primary key satisfies a plain one-column index on the same column; it never satisfies a multi-column model index that contains the column, nor an index on another column. A multi-column index must match the model's columns in the same order (a live unique group on the same columns in the same order also counts), and a prefix of a longer live index does not count. Partial and expression indexes are not compared: when a table has one, its index messages end with a note saying so. On PostgreSQL an index with `INCLUDE` columns is read as one index over the key and the included columns together (`CREATE INDEX ON t (code) INCLUDE (title)` reads as `(code, title)`), so it does not satisfy `@db.indexed("code")`. The waiver subject is still `module.Class.columns`.
+
+`hinoki migrations adopt` refuses while an index the models declare is missing, so adopt in four steps: remove the declaration, run `adopt`, restore the declaration, then run `hinoki migrations plan` (which writes the migration) and `hinoki migrations apply` (which creates the index). The adopt refusal message says the same. A limit: a model index that a live unique key or the primary key already satisfies is accepted by `adopt` and recorded in the baseline, although the database has no such separate index; removing the declaration later plans a `DROP INDEX` that fails on apply (see [migrations](migrations.md#adopt-an-existing-database)).
+
 ```python
 from hinoki import rules
 
@@ -112,6 +117,48 @@ owner = "data-team"
 ```
 
 The subject of a violation is `module.Class.column` (`module.Class` when the table is missing), the same shape the other model rules use. PostgreSQL and SQLite are read; see [adopt an existing database](migrations.md#adopt-an-existing-database).
+
+## An opt-in rule: live defaults
+
+`rules.Models.match_live_defaults(match="*")` (`HNK-DB-004`, phase `static`) answers a question the schema rule does not: who supplies each value the model writes. Hinoki sends every column on every insert, so a database default (`DEFAULT now()`, `DEFAULT gen_random_uuid()`, a sequence) is never used, and a column the database generates refuses the value. The rule is opt-in and `--live` never enables it: list it in your `RuleSet`. Auto-enabling it would turn every `id: UUID = pk()` over an existing `uuid PRIMARY KEY` into a failure. With the rule listed and no `--live` it reports one `unverifiable` diagnostic, like `HNK-DB-003`, and opens no database; with `--live` the one read of the live schema serves both rules.
+
+It reads the declaration from the model's dataclass fields (`default` or `default_factory`), not from the migration state. One finding per column, at most:
+
+| Live column | Model field | Finding |
+| --- | --- | --- |
+| generated: identity `ALWAYS`, `GENERATED ALWAYS AS (...)` stored or virtual | any | refuses the value Hinoki writes on every insert; the table cannot be written through the model |
+| has a database default, or is identity `BY DEFAULT` | no `default` or `default_factory` | the database default is never used: declare `default_factory=...` or pass the column on every create |
+| has a database default and is nullable | `default=None` | Hinoki writes `NULL` where the database default applied |
+| `NOT NULL`, no database default, not generated | no default, and the column is a `uuid` or `bigint` primary key, `__updated_at__`, or a `@track_status` `changed_at` | every create must pass it: declare `pk(default_factory=...)` or `field(default_factory=utc_now)` |
+| `bigint` primary key with a sequence (`nextval(...)`) or identity `BY DEFAULT` default | an application default | the database sequence is never advanced by Hinoki inserts; other writers to the table can collide |
+
+An application default next to a database default on any other column is silent: the application wins on every insert, which is the declared intent. A text primary key is usually a natural key (a country code) and is not reported, and an ordinary required column is a normal caller-supplied field. On SQLite the single `INTEGER PRIMARY KEY` of an ordinary table is a row id alias that accepts the value Hinoki sends, so it is never a finding; in a `WITHOUT ROWID` table it is a plain column. A default of `NULL` (`DEFAULT NULL`, or PostgreSQL's `NULL::character varying`) is no default. The database default in a message is escaped when it holds control characters.
+
+Support: the PostgreSQL read asks only for what the server supports (identity columns from PostgreSQL 10, generated columns from 12), so on an older server the rule sees no such columns and the read does not fail. PostgreSQL does not say whether a generated column is stored or virtual; Hinoki treats both alike. SQLite generated columns need `pragma_table_xinfo` (SQLite 3.26 or later); before that they are not read and the table carries a note.
+
+```python
+from hinoki import rules
+
+rules.RuleSet(rules.Models.match_live_defaults(match="legacy.*"))
+```
+
+```sh
+hinoki check --rules myproject.rules:rules --live --database postgresql://reader@db.internal/legacy
+```
+
+```text
+orders.created_at has database default now(), which Hinoki never uses (it writes every column): declare default_factory=... on the field, or pass created_at on every create
+```
+
+A waiver names the rule and `module.Class.column`:
+
+```toml
+[[waiver]]
+rule = "HNK-DB-004"
+target = "legacy.models.Order.created_at"
+reason = "the importer always passes it"
+owner = "data-team"
+```
 
 ## Choose what a rule covers
 
@@ -230,6 +277,7 @@ The fix line each rule prints:
 | `HNK-DB-001` | name the table with @db.table(...) or table=... on the model |
 | `HNK-DB-002` | index the column: @db.indexed("<column>") on the model, or an index or unique group that starts with it |
 | `HNK-DB-003` | change the model or migrate the database so both agree |
+| `HNK-DB-004` | declare the value on the model (default_factory=...), or pass it on every create |
 | `HNK-IMP-001` | move the code to an allowed layer, or depend on it through the layer in between |
 
 `hinoki check --format json` prints the same diagnostics as versioned data

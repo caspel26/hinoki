@@ -74,6 +74,7 @@ ON_DELETE = {
 }
 PG_ON_DELETE = {"a": "no_action", "r": "restrict", "c": "cascade", "n": "set_null"}
 SEPARATOR = "\x1f"
+PARTIAL_INDEX_NOTE = "a partial or expression index was skipped"
 _VARCHAR = re.compile(
     r"^(?:varchar|character varying|nvarchar|char|character)"
     r"\s*\(\s*(\d+)\s*\)$"
@@ -117,6 +118,10 @@ class RawColumn:
     nullable: bool
     length: int | None = None
     default: str | None = None
+    # Why the database fills the column: "identity always", "identity by
+    # default", "generated" (stored or virtual: PostgreSQL does not say which)
+    # or "rowid" (a SQLite integer key).
+    generated: str | None = None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -162,6 +167,18 @@ class Live:
     # table -> column -> why its name cannot be a model field; the column stays
     # in ``state`` (and in the drift comparison) all the same
     names: dict[str, dict[str, str]] = dataclasses.field(default_factory=dict)
+    # table -> column -> how the database generates it (see ``RawColumn``)
+    generated: dict[str, dict[str, str]] = dataclasses.field(default_factory=dict)
+    # table -> columns that are part of any foreign key in the database, whether
+    # or not the state carries it (a self reference or an unmodelled target is
+    # skipped there)
+    keyed: dict[str, frozenset[str]] = dataclasses.field(default_factory=dict)
+
+
+# How a database fills a column itself, and then refuses or ignores the value
+# Hinoki sends. A SQLite rowid alias accepts it, so it is not in this set.
+GENERATED = "generated"
+GENERATED_BY_DATABASE = frozenset({"identity always", GENERATED})
 
 
 def column_type(column: RawColumn) -> str | None:
@@ -197,11 +214,12 @@ def _usable(table: RawTable) -> str | None:
 
 def _columns_of(
     table: RawTable,
-) -> tuple[State, dict[str, str], dict[str, str], dict[str, str]]:
+) -> tuple[State, dict[str, str], dict[str, str], dict[str, str], dict[str, str]]:
     columns: State = {}
     unsupported: dict[str, str] = {}
     names: dict[str, str] = {}
     defaults = {c.name: c.default for c in table.columns if c.default is not None}
+    generated = {c.name: c.generated for c in table.columns if c.generated}
     for raw in table.columns:
         problem = source_name_problem(raw.name)
         if problem:
@@ -215,7 +233,7 @@ def _columns_of(
     if key in columns:
         columns[key]["primary_key"] = True
         columns[key]["nullable"] = False
-    return columns, unsupported, defaults, names
+    return columns, unsupported, defaults, names, generated
 
 
 def _indexes_of(
@@ -237,8 +255,10 @@ def _indexes_of(
 
 def _table_state(
     table: RawTable, tables: dict[str, RawTable], usable: set[str]
-) -> tuple[State, dict[str, str], dict[str, str], dict[str, str], list[str]]:
-    columns, unsupported, defaults, names = _columns_of(table)
+) -> tuple[
+    State, dict[str, str], dict[str, str], dict[str, str], dict[str, str], list[str]
+]:
+    columns, unsupported, defaults, names, generated = _columns_of(table)
     unique, indexes, notes = _indexes_of(table, columns)
     notes = [*table.notes, *notes]
     for fk in table.foreign_keys:
@@ -253,7 +273,7 @@ def _table_state(
                 "on_delete": fk.on_delete,
             }
     state: State = {"columns": columns, "unique": unique, "indexes": indexes}
-    return state, defaults, unsupported, names, notes
+    return state, defaults, unsupported, names, generated, notes
 
 
 def _label(fk: RawForeignKey) -> str:
@@ -292,6 +312,15 @@ def _json_notes(table: RawTable, columns: State) -> list[str]:
     ]
 
 
+def _keyed(tables: dict[str, RawTable], usable: set[str]) -> dict[str, frozenset[str]]:
+    """Per table, the columns that are part of any foreign key."""
+    found = {
+        name: frozenset(c for fk in tables[name].foreign_keys for c in fk.columns)
+        for name in sorted(usable)
+    }
+    return {name: columns for name, columns in found.items() if columns}
+
+
 def build_live(raw: RawSchema, tables: set[str] | None = None) -> Live:
     """The live state of ``raw`` (only ``tables`` when given), deterministic."""
     selected = {
@@ -311,13 +340,16 @@ def build_live(raw: RawSchema, tables: set[str] | None = None) -> Live:
     defaults: dict[str, dict[str, str]] = {}
     unsupported: dict[str, dict[str, str]] = {}
     names: dict[str, dict[str, str]] = {}
+    generated: dict[str, dict[str, str]] = {}
     notes: dict[str, tuple[str, ...]] = {}
     for name in sorted(usable):
         built, *found, found_notes = _table_state(selected[name], selected, usable)
         state_tables[name] = built
         if raw.dialect == "postgres":
             found_notes += _json_notes(selected[name], built["columns"])
-        for bucket, facts in zip((defaults, unsupported, names), found, strict=True):
+        for bucket, facts in zip(
+            (defaults, unsupported, names, generated), found, strict=True
+        ):
             if facts:
                 bucket[name] = facts
         if found_notes:
@@ -329,6 +361,8 @@ def build_live(raw: RawSchema, tables: set[str] | None = None) -> Live:
         tuple(sorted(skipped)),
         notes,
         names,
+        generated,
+        _keyed(selected, usable),
     )
 
 
@@ -365,53 +399,106 @@ async def _read_sqlite(database: Reader, only: set[str] | None) -> RawSchema:
     return raw
 
 
+SQLITE_GENERATED = frozenset({2, 3})  # 2 virtual, 3 stored
+SQLITE_NO_XINFO_NOTE = (
+    "generated columns were not read (this SQLite has no pragma_table_xinfo)"
+)
+
+
+async def _sqlite_info(database: Reader, name: str) -> tuple[list[Any], bool]:
+    """The table's columns and whether ``hidden`` (generated columns) was read."""
+    try:
+        rows = await database.fetch(
+            'SELECT name, type, "notnull", dflt_value, pk, hidden '
+            "FROM pragma_table_xinfo(?) ORDER BY cid",
+            name,
+        )
+    except sqlite3.OperationalError:  # SQLite before 3.26
+        rows = await database.fetch(
+            'SELECT name, type, "notnull", dflt_value, pk, 0 AS hidden '
+            "FROM pragma_table_info(?) ORDER BY cid",
+            name,
+        )
+        return rows, False
+    return [row for row in rows if row["hidden"] != 1], True  # 1: virtual table
+
+
 async def _sqlite_table(database: Reader, name: str) -> RawTable:
     table = RawTable(name)
-    info = await database.fetch(
-        'SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info(?) '
-        "ORDER BY cid",
-        name,
+    info, has_hidden = await _sqlite_info(database, name)
+    if not has_hidden:
+        table.notes.append(SQLITE_NO_XINFO_NOTE)
+    # A key index exists only for a WITHOUT ROWID table (or a non-integer key).
+    key_index = bool(
+        await database.fetch(
+            "SELECT 1 FROM pragma_index_list(?) WHERE origin = 'pk'", name
+        )
     )
-    keyed: list[tuple[int, str]] = []
+    keyed = [row for row in info if row["pk"]]
     for row in info:
-        declared = str(row["type"] or "")
         table.columns.append(
             RawColumn(
                 str(row["name"]),
-                declared,
+                str(row["type"] or ""),
                 not row["notnull"],
                 None,
                 None if row["dflt_value"] is None else str(row["dflt_value"]),
+                _sqlite_generated(row, keyed, key_index),
             )
         )
-        if row["pk"]:
-            keyed.append((int(row["pk"]), str(row["name"])))
-    table.primary_key = tuple(column for _, column in sorted(keyed))
-    table.indexes = await _sqlite_indexes(database, name)
+    table.primary_key = tuple(
+        str(row["name"]) for row in sorted(keyed, key=lambda row: int(row["pk"]))
+    )
+    indexes, index_notes = await _sqlite_indexes(database, name)
+    table.indexes = indexes
+    table.notes.extend(index_notes)
     table.foreign_keys = await _sqlite_foreign_keys(database, name)
     return table
 
 
-async def _sqlite_indexes(database: Reader, name: str) -> list[RawIndex]:
+def _sqlite_generated(row: Any, keyed: list[Any], key_index: bool) -> str | None:
+    """``generated`` for a generated column, ``rowid`` for the alias of SQLite's
+    row id: the only key, of declared type INTEGER (in any case), in a table that
+    is not WITHOUT ROWID (which is the one with a key index)."""
+    if row["hidden"] in SQLITE_GENERATED:
+        return GENERATED
+    if (
+        len(keyed) == 1
+        and row["pk"]
+        and not key_index
+        and str(row["type"] or "").strip().lower() == "integer"
+    ):
+        return "rowid"
+    return None
+
+
+async def _sqlite_indexes(
+    database: Reader, name: str
+) -> tuple[list[RawIndex], list[str]]:
     found: list[RawIndex] = []
+    notes: list[str] = []
     for index in await database.fetch(
         'SELECT name, "unique", origin, partial FROM pragma_index_list(?) '
         "ORDER BY name",
         name,
     ):
-        if index["origin"] == "pk" or index["partial"]:
+        if index["origin"] == "pk":
+            continue
+        if index["partial"]:
+            notes.append(PARTIAL_INDEX_NOTE)
             continue
         columns = await database.fetch(
             "SELECT name FROM pragma_index_info(?) ORDER BY seqno", index["name"]
         )
         if any(column["name"] is None for column in columns):
-            continue  # an expression index
+            notes.append(PARTIAL_INDEX_NOTE)  # an expression index
+            continue
         found.append(
             RawIndex(
                 tuple(str(column["name"]) for column in columns), bool(index["unique"])
             )
         )
-    return found
+    return found, list(dict.fromkeys(notes))
 
 
 async def _sqlite_foreign_keys(database: Reader, name: str) -> list[RawForeignKey]:
@@ -444,10 +531,29 @@ PG_TABLES = (
 )
 PG_COLUMNS = (
     "SELECT table_name, column_name, data_type, is_nullable, "
-    "character_maximum_length AS length, column_default "
+    "character_maximum_length AS length, column_default{extra} "
     "FROM information_schema.columns WHERE table_schema = $1 "
     "ORDER BY table_name, ordinal_position"
 )
+# Identity columns are read from PostgreSQL 10 and generated columns from 12;
+# the query asks only for what the server supports, so a missing column never
+# fails the whole read.
+PG_IDENTITY_VERSION = 100000
+PG_GENERATED_VERSION = 120000
+PG_IDENTITY_COLUMNS = ", is_identity, identity_generation"
+PG_GENERATED_COLUMN = ", is_generated"
+
+
+def pg_columns_query(version: int) -> str:
+    """The columns query for a server of ``server_version_num`` ``version``."""
+    extra = ""
+    if version >= PG_IDENTITY_VERSION:
+        extra += PG_IDENTITY_COLUMNS
+    if version >= PG_GENERATED_VERSION:
+        extra += PG_GENERATED_COLUMN
+    return PG_COLUMNS.format(extra=extra)
+
+
 PG_COLUMN_LIST = (
     "(SELECT string_agg(a.attname, chr(31) ORDER BY k.ord) "
     "FROM unnest({keys}) WITH ORDINALITY AS k(attnum, ord) "
@@ -485,7 +591,10 @@ async def _read_postgres(
     async with database.atomic():
         await database.execute("SET TRANSACTION READ ONLY")
         relations = await database.fetch(PG_TABLES, schema)
-        columns = await database.fetch(PG_COLUMNS, schema)
+        version = int(
+            (await database.fetch("SHOW server_version_num"))[0]["server_version_num"]
+        )
+        columns = await database.fetch(pg_columns_query(version), schema)
         constraints = await database.fetch(PG_CONSTRAINTS, schema)
         indexes = await database.fetch(PG_INDEXES, schema)
     for row in relations:
@@ -525,7 +634,7 @@ def _pg_fill(
         if table is None:
             continue
         if row["special"]:
-            table.notes.append("a partial or expression index was skipped")
+            table.notes = list(dict.fromkeys([*table.notes, PARTIAL_INDEX_NOTE]))
         else:
             table.indexes.append(
                 RawIndex(_pg_names(row["columns"]), bool(row["is_unique"]))
@@ -539,7 +648,16 @@ def _pg_column(row: Any) -> RawColumn:
         row["is_nullable"] == "YES",
         row["length"],
         row["column_default"],
+        _pg_generated(row),
     )
+
+
+def _pg_generated(row: Any) -> str | None:
+    """How PostgreSQL generates the column; the identity and generation columns
+    are absent from a row read on an older server."""
+    if row.get("is_identity") == "YES":
+        return f"identity {str(row['identity_generation']).lower()}"
+    return GENERATED if row.get("is_generated") == "ALWAYS" else None
 
 
 def _pg_constraint(table: RawTable, row: Any) -> None:
