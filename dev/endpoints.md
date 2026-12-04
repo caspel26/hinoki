@@ -24,14 +24,14 @@ Use `@http.get`, `@http.post`, `@http.put`, `@http.patch`, `@http.delete` or `@h
 | --- | --- |
 | `status` | Success status (default `200`) |
 | `access` | `Access` policy; `None` is public |
-| `atomic` | `True` runs the action in a transaction ([transactions](https://hinoki.caspel.dev/dev/transactions.md)); there is no `transaction` option |
+| `atomic` | `True` runs the action in a transaction ([transactions](https://hinoki.caspel.dev/dev/transactions.md)); there is no `transaction` option. Left out, the action takes the default of its class or `RouteGroup` (`False` otherwise); `atomic=None` is the same as leaving it out ("inherit") |
 | `pagination` | Page-number policy ([pagination](https://hinoki.caspel.dev/dev/pagination.md)) |
 | `parsers`, `renderers` | Body formats in and out ([codecs](https://hinoki.caspel.dev/dev/codecs.md)) |
 | `errors` | `APIError` classes the action may raise ([errors](https://hinoki.caspel.dev/dev/errors.md)) |
 | `rate_limit` | A rate-limit policy ([below](https://hinoki.caspel.dev/dev/endpoints.md#rate-limit-an-action)) |
 | `cors` | `http.Cors(...)`: this action's own CORS policy, replacing the application's ([CORS](https://hinoki.caspel.dev/dev/web-security.md#cors-per-route)) |
 | `check_host` | `GET` only: `False` answers a `Host` outside `allowed_hosts` on this literal path, for probes ([`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host)) |
-| `include_in_schema`, `tags`, `deprecated`, `operation_id` | What the [OpenAPI document](https://hinoki.caspel.dev/dev/openapi.md#per-action-controls) says about the action; `include_in_schema=False` leaves it out without changing how it is served or protected, and `deprecated` (`True` or a `date`) also adds a `Deprecation` header and a warning log ([deprecate an action](https://hinoki.caspel.dev/dev/openapi.md#deprecate-an-action)) |
+| `include_in_schema`, `tags`, `deprecated`, `operation_id` | What the [OpenAPI document](https://hinoki.caspel.dev/dev/openapi.md#per-action-controls) says about the action; `include_in_schema=False` leaves it out without changing how it is served or protected (left out, the action takes its class or group default; `include_in_schema=None` is the same as leaving it out, "inherit"), and `deprecated` (`True` or a `date`) also adds a `Deprecation` header and a warning log ([deprecate an action](https://hinoki.caspel.dev/dev/openapi.md#deprecate-an-action)) |
 | `validate_response` | `False` skips the [response check](https://hinoki.caspel.dev/dev/endpoints.md#the-response-is-checked-against-the-annotation) |
 
 Each option is checked when the route is declared or registered.

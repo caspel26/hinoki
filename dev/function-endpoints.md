@@ -147,7 +147,11 @@ async def summary() -> InvoiceSummary:
 | --- | --- | --- |
 | `access=` | Default for every action | Replaces it; `access=None` makes the action public |
 | `atomic=` | Applies to `POST`, `PUT`, `PATCH`, `DELETE` | `atomic=True`/`False` decides for this action, any method |
-| `errors=` | Added to every action | Merged with the group's |
+| `errors=` | Added to every action | Merged with the group's, without repeats |
+| `tags=` | Placed before the action's own | Added to |
+| `cors=`, `include_in_schema=` | Default for every action | `cors=None`, `include_in_schema=True` override it |
+
+An `API` class takes the same keywords ([class defaults](https://hinoki.caspel.dev/dev/class-endpoints.md#class-defaults-and-overrides)).
 
 A public action must also be listed in `except_` of `Actions.require_access` in `notes/rules.py`, for example `except_=["notes.api.health", "notes.apps.billing.api.summary"]`, or the application refuses to start (`HNK-ACC-001`). The rule exists so that public endpoints are a written decision. `Actions.require_permissions` (`HNK-ACC-002`) only checks actions that have a policy, so it needs no entry.
 

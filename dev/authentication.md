@@ -97,8 +97,9 @@ Blog's `owned_post` helper in
 shows one way).
 
 To protect a whole group, set the policy once on a `RouteGroup`
-(`RouteGroup("/invoices", access=billing_staff)`); an action may override it, and
-`access=None` makes one action public on purpose.
+(`RouteGroup("/invoices", access=billing_staff)`) or on an `API` class
+(`class Invoices(API, path="/invoices", access=billing_staff)`); an action may
+override it, and `access=None` makes one action public on purpose.
 
 ### Load your own user for a verified caller
 

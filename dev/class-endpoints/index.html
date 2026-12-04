@@ -521,13 +521,13 @@
           <h1 id="class-based-apis">Class-based APIs<a class="headerlink" href="#class-based-apis" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:22:34 UTC">December 1, 2026</span></span>
-            <span>7 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:52:36 UTC">December 4, 2026</span></span>
+            <span>10 min read</span>
           </p>
           
         </header>
         
-<p>A class-based API is a subclass of <code>API</code> whose methods carry the same <code>@http.*</code> decorators as functions. A class adds a path prefix, inheritance and, with <code>@crud(...)</code>, generated routes with hooks. For ordinary endpoints prefer <a href="../function-endpoints/">functions and a <code>RouteGroup</code></a>, which also states access, transactions and errors once.</p>
+<p>A class-based API is a subclass of <code>API</code> whose methods carry the same <code>@http.*</code> decorators as functions. A class adds a path prefix, inheritance and, with <code>@crud(...)</code>, generated routes with hooks. Like a <code>RouteGroup</code>, it can state access, transactions, errors, tags and CORS once for its actions (<a href="#class-defaults-and-overrides">class defaults</a>). For ordinary endpoints prefer <a href="../function-endpoints/">functions and a <code>RouteGroup</code></a>.</p>
 <h2 id="when-to-use-it">When to use it<a class="headerlink" href="#when-to-use-it" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -551,7 +551,7 @@
 </tr>
 </tbody>
 </table>
-<p>A class that only puts three functions under a prefix gains nothing over a <code>RouteGroup</code>, and each of its actions must repeat <code>access=</code>, <code>atomic=</code> and <code>errors=</code>.</p>
+<p>A class that only puts three functions under a prefix gains nothing over a <code>RouteGroup</code>.</p>
 <h2 id="a-plain-class">A plain class<a class="headerlink" href="#a-plain-class" title="Permanent link">&para;</a></h2>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/reports.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">API</span><span class="p">,</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">http</span>
@@ -724,11 +724,104 @@
 <li>Do not define an <code>__init__</code> that needs arguments. Hinoki refuses it when the class is included.</li>
 </ul>
 <p>A class that keeps the stock constructor and sets no <code>response_headers</code> is eligible for the <a href="../kiso/#the-native-handler-lane">native handler lane</a> like a function. <code>hinoki routes --lanes</code> shows the choice per route.</p>
+<h2 id="class-defaults-and-overrides">Class defaults and overrides<a class="headerlink" href="#class-defaults-and-overrides" title="Permanent link">&para;</a></h2>
+<p>A class takes the same defaults as a <a href="../function-endpoints/#group-defaults-and-overrides"><code>RouteGroup</code></a>, as keywords next to <code>path=</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/invoices.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">API</span><span class="p">,</span> <span class="n">Public</span><span class="p">,</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">errors</span><span class="p">,</span> <span class="n">http</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.security</span><span class="w"> </span><span class="kn">import</span> <span class="n">billing_staff</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">InvoiceOut</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Rates</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">usd</span><span class="p">:</span> <span class="nb">float</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">AlreadyPaid</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">Conflict</span><span class="p">):</span>
+    <span class="n">code</span> <span class="o">=</span> <span class="s2">"invoice_already_paid"</span>
+    <span class="n">message</span> <span class="o">=</span> <span class="s2">"The invoice is already paid."</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Invoices</span><span class="p">(</span>
+    <span class="n">API</span><span class="p">,</span>
+    <span class="n">path</span><span class="o">=</span><span class="s2">"/invoices"</span><span class="p">,</span>
+    <span class="n">access</span><span class="o">=</span><span class="n">billing_staff</span><span class="p">,</span>
+    <span class="n">atomic</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">errors</span><span class="o">=</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">NotFound</span><span class="p">,),</span>
+    <span class="n">tags</span><span class="o">=</span><span class="p">(</span><span class="s2">"invoices"</span><span class="p">,),</span>
+<span class="p">):</span>
+    <span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/</span><span class="si">{item_id}</span><span class="s2">"</span><span class="p">)</span>  <span class="c1"># billing_staff, not atomic (GET)</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">detail</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">item_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">InvoiceOut</span><span class="p">:</span> <span class="o">...</span>
+
+    <span class="nd">@http</span><span class="o">.</span><span class="n">post</span><span class="p">(</span>
+        <span class="s2">"/</span><span class="si">{item_id}</span><span class="s2">/pay"</span><span class="p">,</span> <span class="n">errors</span><span class="o">=</span><span class="p">(</span><span class="n">AlreadyPaid</span><span class="p">,)</span>
+    <span class="p">)</span>  <span class="c1"># atomic, NotFound + AlreadyPaid</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">pay</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">item_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">InvoiceOut</span><span class="p">:</span> <span class="o">...</span>
+
+    <span class="nd">@http</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/</span><span class="si">{item_id}</span><span class="s2">/preview"</span><span class="p">,</span> <span class="n">atomic</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>  <span class="c1"># opts out of the default</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">preview</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">item_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">InvoiceOut</span><span class="p">:</span> <span class="o">...</span>
+
+    <span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/rates"</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">Public</span><span class="p">(</span><span class="s2">"exchange rates are public data"</span><span class="p">))</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">rates</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Rates</span><span class="p">:</span> <span class="o">...</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Keyword</th>
+<th>Meaning on the class</th>
+<th>On the action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>access=</code></td>
+<td>Policy for every action that states none</td>
+<td><code>access=other</code> replaces it; <code>Public("reason")</code> or <code>access=None</code> makes the action public</td>
+</tr>
+<tr>
+<td><code>atomic=True</code></td>
+<td><code>POST</code>, <code>PUT</code>, <code>PATCH</code> and <code>DELETE</code> run in a transaction</td>
+<td><code>atomic=False</code> opts out; <code>atomic=True</code> works on any method</td>
+</tr>
+<tr>
+<td><code>errors=</code>, <code>tags=</code></td>
+<td>Placed before the action's own, without repeats</td>
+<td>Added to; there is no removal</td>
+</tr>
+<tr>
+<td><code>cors=</code></td>
+<td>Default <code>http.Cors</code></td>
+<td><code>cors=None</code> keeps the application's policy</td>
+</tr>
+<tr>
+<td><code>include_in_schema=False</code></td>
+<td>Leaves every action out of the OpenAPI document</td>
+<td><code>include_in_schema=True</code> puts one back</td>
+</tr>
+</tbody>
+</table>
+<p>Rules:</p>
+<ul>
+<li><strong>Nothing set, nothing changed.</strong> A class that passes none of these keywords mounts its routes exactly as written. The defaults are resolved when the class's routes are built, so <code>Invoices.routes()</code>, <code>app.routes</code>, OpenAPI, the MCP, the rules and <code>hinoki routes</code> all see the effective values. <code>Invoices.__action_defaults__</code> shows what the class states; it is a reserved name, so a class attribute called <code>defaults</code> of your own is untouched.</li>
+<li><strong>Inheritance.</strong> A subclass inherits the defaults of its base, and a keyword it passes replaces that one default (<code>errors=</code> and <code>tags=</code> replace the base's list; write <code>errors=(*Base.__action_defaults__.errors, Extra)</code> to extend it). A base without <code>path=</code> shares defaults between classes. Inherited actions take the defaults of the class that is mounted, like <code>path=</code>.</li>
+<li><strong>Several bases.</strong> With <code>class Both(Tagged, Secured)</code> the defaults of every <code>API</code> base apply, not only the first in the MRO. If two bases state the same option with different values, creating the class raises <code>RegistrationError</code> naming the option. A base reached by two paths counts once.</li>
+<li><strong><code>operationId</code>.</strong> A class keyword never changes it. An action mounted by one class keeps the id derived from where its handler is defined (<code>Base_pay</code> for an action inherited from <code>Base</code>); only when more than one class mounts the same handler, each class gets its own (<code>One_pay</code>, <code>Two_pay</code>).</li>
+<li><strong><code>None</code> means inherit.</strong> On the decorators, <code>atomic=None</code> and <code>include_in_schema=None</code> are the same as leaving the option out: the class or group default applies. <code>access=None</code> and <code>cors=None</code> are real values (public, and the application's CORS policy).</li>
+<li><strong>No silent public.</strong> <code>access=Public(...)</code> on a class raises <code>RegistrationError</code>, and so does <code>access=None</code> on a subclass whose base states an access default: public is written on each action with <code>Public("reason")</code>.</li>
+<li><strong>WebSocket actions</strong> take only the <code>access</code> default.</li>
+<li><strong><code>@crud</code> classes.</strong> The defaults reach handwritten actions only. Generated actions keep what <code>crud(...)</code> states (<code>access=</code>, <code>tags=</code>, <code>cors=</code>, <code>include_in_schema=</code>), and a class <code>access=</code> counts as the explicit access that a handwritten action on a protected <code>@crud</code> class needs.</li>
+<li><strong>Rules read the effective value.</strong> <code>HNK-TXN-001</code> and <code>HNK-ACC-001</code> pass an action that inherits <code>atomic=True</code> or an access policy, and still report <code>atomic=False</code> or <code>access=None</code> written on an action (the <code>HNK-TXN-001</code> message says <code>declares atomic=False, overriding its class/group default</code> when it overrides one) (use <code>Public("reason")</code> for a public one).</li>
+<li><strong>Not covered:</strong> <code>operation_id</code>, <code>status</code>, <code>rate_limit</code>, <code>middleware</code>, <code>deprecated</code>, <code>parsers</code>, <code>renderers</code>, <code>check_host</code>, security headers and request ids stay per action.</li>
+</ul>
+<p><code>hinoki routes --format json</code> shows <code>atomic</code>, <code>tags</code> and <code>inherited</code> for each route.</p>
 <h2 id="best-practices">Best practices<a class="headerlink" href="#best-practices" title="Permanent link">&para;</a></h2>
 <ol>
 <li><strong>Use a class for <code>@crud</code>, inheritance or a shipped resource</strong>, functions otherwise.</li>
 <li><strong>One base, <code>API</code>.</strong> A <code>@crud</code> class accepts no other base. Share configuration with a value (<code>staff_crud = functools.partial(crud, access=billing_staff)</code>) instead of a mixin.</li>
-<li><strong>State <code>access=</code>, <code>atomic=</code> and <code>errors=</code> on every handwritten action.</strong> The class carries a path only; on a protected <code>@crud</code> class, omitting <code>access=</code> on a handwritten action raises <code>RegistrationError</code> (pass <code>access=None</code> to make it public on purpose).</li>
+<li><strong>State <code>access=</code>, <code>atomic=</code> and <code>errors=</code> once, on the class.</strong> An action overrides a default only where it differs. On a protected <code>@crud</code> class, a handwritten action without its own <code>access=</code> raises <code>RegistrationError</code> unless the class states <code>access=</code> (pass <code>access=None</code> on the action to make it public on purpose).</li>
 <li><strong>Scope writes in the statement</strong> (<code>aupdate_where</code> with the conditions), not check-then-write.</li>
 <li><strong>Hooks build queries.</strong> <code>get_queryset</code> does no I/O; load relations explicitly in <code>to_schema</code> or <code>written_queryset</code>.</li>
 <li><strong>Let <code>crud</code> generate or omit, not compete.</strong> To write any generated action yourself, pass it in <code>omit=</code> (for example <code>omit=("list",)</code> or <code>omit=("update",)</code>), or leave <code>create=</code> / <code>update=</code> / <code>delete=True</code> out.</li>
@@ -777,6 +870,16 @@
 <td>Rename it, or stop generating that action (<code>omit=</code>, no <code>create=</code>)</td>
 </tr>
 <tr>
+<td><code>RegistrationError: … access=None would make the actions that inherit the default policy public</code></td>
+<td>A subclass passes <code>access=None</code> over a base access default</td>
+<td>Put <code>Public("reason")</code> on each public action</td>
+</tr>
+<tr>
+<td><code>RegistrationError: … Public(...) is only for actions</code></td>
+<td><code>access=Public(...)</code> on a class</td>
+<td>Move it to the action</td>
+</tr>
+<tr>
 <td><code>RegistrationError: … is declared by two classes (/a and /b)</code></td>
 <td>Two different classes (often two <code>crud(...)</code> values for one model in one module) give an action the same qualified name</td>
 <td>Rename one class, or pass <code>crud(..., name="ArchiveCrud")</code></td>
@@ -815,13 +918,13 @@
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#when-to-use-it">When to use it</a></li><li><a href="#a-plain-class">A plain class</a></li><li><a href="#inherit-and-override">Inherit and override</a></li><li><a href="#generated-crud-with-hooks">Generated CRUD with hooks</a></li><li><a href="#one-instance-per-request">One instance per request</a></li><li><a href="#best-practices">Best practices</a></li><li><a href="#test-it">Test it</a></li><li><a href="#pitfalls">Pitfalls</a></li></ul>
+            <ul><li><a href="#when-to-use-it">When to use it</a></li><li><a href="#a-plain-class">A plain class</a></li><li><a href="#inherit-and-override">Inherit and override</a></li><li><a href="#generated-crud-with-hooks">Generated CRUD with hooks</a></li><li><a href="#one-instance-per-request">One instance per request</a></li><li><a href="#class-defaults-and-overrides">Class defaults and overrides</a></li><li><a href="#best-practices">Best practices</a></li><li><a href="#test-it">Test it</a></li><li><a href="#pitfalls">Pitfalls</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:22:34 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:52:36 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/class-endpoints.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -897,7 +1000,7 @@
   <div class="toast" data-toast role="status" aria-live="polite"></div>
   <div class="popover" data-popover role="tooltip" hidden></div>
 
-  <script>window.HN = { base: "..", repo: "https://github.com/caspel26/hinoki", site: "https://hinoki.caspel.dev/dev" };</script>
+  <script>window.HN = { base: "..", repo: "https://github.com/caspel26/hinoki", site: "https://hinoki.caspel.dev/dev", rules: {"HNK-ACC-001": {"decl": "Actions.require_access(match, except_)", "fix": "add access=\u003cpolicy\u003e to the action, its RouteGroup or its API class, or access=Public(\"reason\") on the action when it is public on purpose (except_ also exempts it)", "phase": "startup", "title": "Actions are public unless they name an Access policy. This project requires every matching action to state its policy explicitly."}, "HNK-ACC-002": {"decl": "Actions.require_permissions(match, except_)", "fix": "name at least one permission in the Access policy of the action", "phase": "startup", "title": "An Access with no permission accepts any authenticated caller. This project requires every protected action to name what it needs."}, "HNK-API-001": {"decl": "Actions.forbid_model_responses(match, except_)", "fix": "return a Schema (for example PostOut.from_model(row)) instead of the Model", "phase": "startup", "title": "An action must not return a Model (or a list/page of them): a response schema names exactly what a client may see, so a column never leaks because someone added it to the table."}, "HNK-API-002": {"decl": "Actions.require_return_type(match, except_)", "fix": "annotate the action\u0027s return type (a Schema, or None for status 204)", "phase": "startup", "title": "The return annotation is the response contract that OpenAPI and rules read. An action without one (or typed Any/object) has no checkable response."}, "HNK-API-003": {"decl": "Actions.require_pagination(match, except_)", "fix": "return Page[Item] or CursorPage[Item] and paginate the action", "phase": "startup", "title": "A GET that returns a plain list grows with the table. A Page or a CursorPage bounds the response."}, "HNK-DB-001": {"decl": "Models.require_explicit_table(match)", "fix": "name the table with @db.table(...) or table=... on the model", "phase": "startup", "title": "A derived table name follows the Python class and module names, so a rename changes the physical table. Pinning it keeps migration identity."}, "HNK-DB-002": {"decl": "Models.require_foreign_key_index(match)", "fix": "index the column: @db.indexed(\"\u003ccolumn\u003e\") on the model, or an index or unique group that starts with it", "phase": "startup", "title": "A foreign key column without an index makes joins and parent deletes scan the child table."}, "HNK-DB-003": {"decl": "Models.match_live_schema(match)", "fix": "change the model or migrate the database so both agree", "phase": "static", "title": "The models say how the tables look; a live database that differs makes queries fail at run time instead of at review."}, "HNK-IMP-001": {"decl": "Imports.forbid(source, target)", "fix": "move the code to an allowed layer, or depend on it through the layer in between", "phase": "static", "title": "Code under the source package must not import from the target package, keeping the dependency direction the project declared. Only direct imports in the project\u0027s own files are checked."}, "HNK-MAIL-001": {"decl": "EmailTemplatesMatch()", "fix": "change the template or its context Schema so every variable exists and every field is used", "phase": "static", "title": "A template that names a variable its context does not have, or leaves a field unused, fails when the first message is rendered. Checking it here finds it before the application starts."}, "HNK-SCH-001": {"decl": "Schemas.forbid_exposure(*fields)", "fix": "remove the field from the response Schema, or return a Schema that does not carry it", "phase": "startup", "title": "A field with a forbidden name must never appear in a schema an action returns, directly or nested, so it cannot reach a client."}, "HNK-SCH-002": {"decl": "Schemas.require_string_limits()", "fix": "bound the field: Annotated[str, Field(max_length=...)] or one_of=...", "phase": "startup", "title": "A text field of a request Schema without max_length accepts a body of any size up to the server limit, and stores it."}, "HNK-TXN-001": {"decl": "Transactions.require_atomic(methods, match, except_)", "fix": "add atomic=True to the action, or declare it on its RouteGroup(..., atomic=True) or API class (except_ also exempts it)", "phase": "startup", "title": "Actions that change state must run in a transaction so a failure rolls everything back before the error is reported. Raise an APIError with commit=True when some writes must survive the error."}, "HNK-WVR-001": {"decl": "hinoki-rules.toml", "fix": "remove the waiver, or correct its rule or target", "phase": "hinoki check \u00b7 warning", "title": "A waiver matches no diagnostic."}, "HNK-WVR-002": {"decl": "hinoki-rules.toml", "fix": "fix the violation, or renew the waiver with a new expires date", "phase": "startup \u00b7 warning", "title": "A waiver has expired and no longer applies."}} };</script>
   <script src="../static/js/hinoki.js" defer></script>
   
   
