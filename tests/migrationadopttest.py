@@ -440,3 +440,41 @@ def test_adopt_takes_a_text_column_for_a_datetime_field_on_sqlite(
     finally:
         for name in [m for m in sys.modules if m.startswith(package)]:
             del sys.modules[name]
+
+
+@pytest.mark.parametrize("expires", ["2099-01-01", "2000-01-01"])
+def test_adopt_applies_live_drift_waivers(
+    adoptable: Adoptable, capsys: pytest.CaptureFixture[str], expires: str
+) -> None:
+    run_sql(adoptable.url, ["DROP INDEX adopt_tags_note"])
+    waiver = adoptable.root / "hinoki-rules.toml"
+    waiver.write_text(
+        f'[[waiver]]\nrule = "HNK-DB-003"\n'
+        f'target = "{adoptable.package}.models.AdoptTag.note_id"\n'
+        f'reason = "Managed by the legacy service"\nowner = "platform"\n'
+        f"expires = {expires}\n"
+    )
+    if expires == "2000-01-01":
+        assert adoptable.adopt() == 1
+        assert "index (note_id)" in capsys.readouterr().err
+        assert migration_files(adoptable.migrations) == []
+    else:
+        assert adoptable.adopt() == 0
+        assert "Managed by the legacy service" in capsys.readouterr().err
+        assert main(["migrations", "plan", adoptable.package, "--check"]) == 0
+
+
+def test_adopt_accepts_legacy_sqlite_json_text(
+    adoptable: Adoptable, capsys: pytest.CaptureFixture[str]
+) -> None:
+    if not adoptable.url.startswith("sqlite://"):
+        pytest.skip("SQLite stores JsonValue as text")
+    models = adoptable.root / adoptable.package / "models.py"
+    source = models.read_text()
+    assert "    body: str | None" in source
+    models.write_text(
+        "from hinoki.schema import JsonValue\n"
+        + source.replace("    body: str | None", "    body: JsonValue | None")
+    )
+    assert adoptable.adopt() == 0, capsys.readouterr().err
+    assert main(["migrations", "plan", adoptable.package, "--check"]) == 0
