@@ -6882,6 +6882,68 @@ Hooks run inside the transaction and before the commit, so do not send mail or p
 
 With a [user resolver](https://hinoki.caspel.dev/dev/user-resolution.md) on the policy (`Access(auth=tokens, user=lookup_user(Account, "subject"))`), `RowScope.by(...)`, `owner=` and `assign=` also work on a `ClaimsJWTAuth` policy, and a hook annotated `Caller[Account]` registers. A caller without a user answers `403 unknown_user` before any query.
 
+### Rows owned by the caller
+
+For a resource whose rows belong to the calling principal (notes, drafts, saved searches), `owned_by(Model, column)` names the row scope that limits every generated action to the caller's rows. It returns a plain `RowScope`, so it adds no enforcement of its own and keeps every guarantee above.
+
+```python
+# notes/apps/notes/routes.py
+from hinoki import API, crud
+from hinoki.resources import owned_by
+
+from notes.security import member  # Access(auth=tokens, ...) with a ClaimsJWTAuth
+from .models import Note, Tag  # Note.owner_id and Tag.owner_id are text columns
+from .schemas import NoteIn, NoteOut, NotePatch
+
+note_owner = owned_by(Note, "owner_id")
+
+
+@crud(
+    Note,
+    path="/notes",
+    read=NoteOut,
+    create=NoteIn,  # must not declare owner_id
+    update=NotePatch,  # must not declare owner_id
+    delete=True,
+    access=member,
+    scope=note_owner,
+    links={"tags": owned_by(Tag, "owner_id")},
+)
+class Notes(API):
+    pass
+```
+
+`owned_by` picks the `RowScope` constructor from its arguments:
+
+| Call | Owner value | Constructor |
+| --- | --- | --- |
+| `owned_by(Note, "owner_id")` | `Caller.id` (the token `sub`) | `RowScope.by_caller` |
+| `owned_by(Note, "owner_id", claim="uid")` | the verified claim `uid` | `RowScope.by_claim` |
+| `owned_by(Note, "account_id", key=from_user("id"))` | an attribute of `Caller.user` | `RowScope.by` |
+
+Passing both `claim=` and `key=` raises `RegistrationError`, and so does a column that is not text when neither is given: a `Caller.id` is text, so an `int` or `uuid` column that references your user model needs `key=from_user("id")` with `Access(user=lookup_user(...))`. The scope also works in `links=` for private many-to-many targets and in handwritten actions (`note_owner.for_caller(caller)`). It is not `own_rows`, which is only a `links=` entry keyed on `Caller.id`.
+
+What a client sees, for a caller Alice and another owner Bob:
+
+* **list** (page, offset and cursor pagination, filters, search, ordering): only Alice's rows, with `total` counting only hers. A filter on the owner column for Bob's id answers `200` with an empty page. A cursor issued to another owner never exposes a foreign row, because every page re-applies the scope.
+* **retrieve, update and delete** of one of Bob's ids answer `404` with the same body as an id that does not exist, so the status gives no hint that the row exists. This differs on purpose from `owner=`, which answers `403` on a foreign write and does not limit reads.
+* **create** stores the caller as the owner. The create and update schemas cannot declare the owner column (`RegistrationError`), so a body that sends `owner_id` answers `422` (or the field is dropped under `SchemaExtra.IGNORE`) and no row is written.
+* **many-to-many links** to a target that `owned_by(Tag, "owner_id")` hides answer `422` with the code `unknown_reference`, as for an id that does not exist.
+* **hooks** can narrow the query but never widen it: the scope is re-applied after `get_queryset`, `filter_queryset` and `written_queryset`. A `store` that sets another owner answers `500` and the transaction is rolled back; a `change` that moves the row to another owner leaves the scope, answers `404` and is rolled back.
+
+Every active action needs an `Access`; a `Public(...)` or missing policy on any of them is a `RegistrationError`, and so are `owner=` or `assign=` on the same column. A missing, empty or non-text claim named by `claim=`, or a `key(user)` that returns `None`, answers `403` before any query. A token with an empty `sub` is refused while authenticating, with `401`, before the scope is reached. With a resolver, a caller without a user answers `403 unknown_user`.
+
+Updates are generated from `update=` and limited to the caller's rows; the owner column is never writable. Transferring a row to another owner is not a generated action. Write it as a handwritten action with an explicit rule.
+
+**Lanes.** `owned_by(Model, column)` and the `claim=` form on a text column stay on the native lane under an unmodified `ClaimsJWTAuth` policy without hooks, with the other conditions in [the native lane](https://hinoki.caspel.dev/dev/crud.md#native-lane). A `max_length` on the owner column sends `create` to the Python lane. `key=`, any `Access(user=...)` (reason `user_resolver`), `int` or `uuid` owner columns and hooks run on the Python lane; `hinoki routes --lanes` names the reason. Both lanes answer with the same status and body. On the Python lane a subject longer than the column's `max_length` is refused with `422` and stores nothing.
+
+Things the scope does not check:
+
+* **Several issuers.** `owned_by(...)` with the default source matches the raw `Caller.id`. Under `AnyOf` with two issuers, the same `sub` from the second issuer matches the first issuer's rows. Use `claim=` with an issuer-qualified claim, a provider that puts the issuer into `Caller.id`, or a resolver with `key=` (see [several providers and issuers](https://hinoki.caspel.dev/dev/user-resolution.md#several-providers-and-issuers)).
+* **Foreign keys in input.** A create or update schema that exposes a plain foreign key such as `folder_id` lets a caller reference another owner's row. Leave the key out of the input, or check it in `store` and `change` with `folder_owner.for_caller(caller)`.
+* **Collation.** MySQL and MariaDB compare text case- and accent-insensitively by default, so `owner_id = ?` can match a subject that differs in case or accents. This holds for every `RowScope`, not only `owned_by`. Give the scope column a binary collation such as `utf8mb4_bin`.
+* **Client-chosen unique values.** When a client chooses the primary key or another unique column, a `create` that collides with another owner's row answers `409 unique_conflict`. That tells the client the value exists (an existence oracle) and lets it squat a value. Keep primary keys server-generated and make uniqueness per owner, for example a composite unique constraint on `(owner_id, slug)`.
+
 ### Generate or hand-write
 
 Each action is generated **or** handwritten, never both. Omit any action via `omit=` (or leave `create=`, `update=`, or `delete=True` out) and declare an explicit method on the class:
@@ -10563,6 +10625,8 @@ class Invoices(API):
     def get_queryset(self, caller: Caller[Account]) -> QuerySet[Invoice]:
         return Invoice.filter(archived=False)
 ```
+
+For rows that belong to the caller, `owned_by(Note, "account_id", key=from_user("id"))` is the same scope under one name; see [rows owned by the caller](https://hinoki.caspel.dev/dev/crud.md#rows-owned-by-the-caller).
 
 ## Lanes
 
