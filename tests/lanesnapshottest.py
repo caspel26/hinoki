@@ -338,3 +338,19 @@ def test_the_source_location_survives_a_deleted_working_directory(
     location = source_location(cast(Any, steady), node)
     assert location is not None
     assert location.startswith("/")
+
+
+def test_doctor_summarizes_a_mixed_app(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(Variant, "moves", moves_python)
+    monkeypatch.setattr(Variant, "url", UNREACHABLE)
+    assert main(["doctor", TARGET, "--format", "json"]) == 0
+    checks = {
+        item["id"]: item for item in json.loads(capsys.readouterr().out)["checks"]
+    }
+    assert checks["application.lanes"]["status"] == "ok"
+    assert checks["application.lanes"]["message"] == (
+        "2 route(s): 1 native (0 CRUD, 1 driven, 0 start in a task), "
+        "1 Python; see hinoki routes --lanes"
+    )

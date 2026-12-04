@@ -30,6 +30,7 @@ def test_doctor_without_target_reports_environment_and_skips_app(
     assert checks["project.manifest"]["status"] == "skipped"
     assert checks["environment.python"]["status"] == "ok"
     assert checks["application.load"]["status"] == "skipped"
+    assert checks["application.lanes"]["status"] == "skipped"
     assert "value" not in str(result)
 
 
