@@ -24,6 +24,7 @@ from hinoki.orm.introspect import (
     RawIndex,
     RawSchema,
     RawTable,
+    _pg_fill,
     build_live,
 )
 from hinoki.orm.migrations import state_of
@@ -442,3 +443,11 @@ def test_a_foreign_key_to_an_omitted_primary_key_says_the_class_cannot_import() 
     assert "the class cannot be imported until a primary key is added" in source
     assert "owners.class cannot be a field, so this class cannot be imported" in source
     ast.parse(source)
+
+
+def test_postgres_notes_one_partial_index_note_per_table() -> None:
+    raw = RawSchema("postgres")
+    raw.tables["t"] = RawTable("t", [], (), [])
+    special = {"table_name": "t", "special": True}
+    _pg_fill(raw, [], [], [special, special])
+    assert raw.tables["t"].notes == ["a partial or expression index was skipped"]

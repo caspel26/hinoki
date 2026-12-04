@@ -273,6 +273,24 @@ def test_a_database_that_lacks_what_the_models_need_is_refused(
     assert migration_files(adoptable.migrations) == []
 
 
+def test_adopt_refuses_a_missing_index_with_the_adopt_steps(
+    adoptable: Adoptable, capsys: pytest.CaptureFixture[str]
+) -> None:
+    models = adoptable.root / adoptable.package / "models.py"
+    text = models.read_text().replace(
+        "class AdoptTag(", '@db.indexed("label")\nclass AdoptTag(', 1
+    )
+    assert "@db.indexed" in text
+    models.write_text(text)
+    assert adoptable.adopt() == 1
+    err = capsys.readouterr().err
+    assert "adopt_tags.label index (label) is declared on the model" in err
+    assert "remove the declaration (@db.indexed or field(index=True))" in err
+    assert "restore it and run hinoki migrations plan and apply" in err
+    assert "creates it" not in err
+    assert migration_files(adoptable.migrations) == []
+
+
 def test_extra_live_columns_do_not_block_an_adoption(
     adoptable: Adoptable, capsys: pytest.CaptureFixture[str]
 ) -> None:

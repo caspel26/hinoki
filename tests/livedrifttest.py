@@ -173,7 +173,43 @@ def test_a_missing_index_and_unique_group_name_both_remedies() -> None:
         "drift_grouped.title, note unique group (title, note) is declared on the "
         "model but missing in the database: plan and apply a migration that "
         "creates it (hinoki migrations plan), or remove the declaration "
-        "(@db.unique or field(unique=True)) if the database should not have it",
+        "(@db.unique) if the database should not have it",
+    ]
+
+
+@db.table("drift_multi")
+@db.indexed("code", "title")
+@db.indexed("note")
+class Multi(Model):
+    id: UUID = pk()
+    title: str = field(max_length=40)
+    code: str = field(unique=True)
+    note: str | None
+
+
+def test_a_multi_column_index_names_only_db_indexed() -> None:
+    found, _ = drift([Multi], build_live(live_table(*MATCHING, name="drift_multi")))
+    by_column = {d.message.split(" index ")[0]: d.message for d in found}
+    both = by_column["drift_multi.code, title"]
+    assert "(@db.indexed) if the database" in both
+    assert "field(index=True)" not in both
+    assert "(@db.indexed or field(index=True)) if" in by_column["drift_multi.note"]
+
+
+def test_a_unique_column_does_not_satisfy_a_longer_index_or_another_column() -> None:
+    # `code` is unique, `title` and `note` are not indexed: only the one-column
+    # index on `code` would be covered, and there is none in the model.
+    found, _ = drift(
+        [Multi],
+        build_live(
+            live_table(
+                *MATCHING, indexes=[RawIndex(("code",), True)], name="drift_multi"
+            )
+        ),
+    )
+    assert sorted(d.message.split(" index ")[0] for d in found) == [
+        "drift_multi.code, title",
+        "drift_multi.note",
     ]
 
 
