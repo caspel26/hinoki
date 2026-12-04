@@ -288,6 +288,11 @@ class OpenAPIBuilder:
         if route.access is not None:
             self.secure(operation, route.access)
         self.declare_errors(operation["responses"], route.errors)
+        if route.validation_mapped and self.app.errors.contract is None:
+            # A mapped validation answer carries the problems as ``details``.
+            error = self.components.get(ERROR)
+            if error is not None:
+                error["properties"]["details"] = details_schema()
         if isinstance(route.rate_limit, RateLimit):
             self.document_rate_limit(operation["responses"], route.rate_limit)
         return operation
@@ -370,12 +375,14 @@ class OpenAPIBuilder:
             messages = " / ".join(dict.fromkeys(e.message for e in group))
             known = responses.get(status)
             description = f"{known['description']}; {messages}" if known else messages
+            schema = error_body(code_field, codes)
+            if known is not None and is_validation_response(known):
+                # Never replace the documented validation answer: both can happen.
+                schema = {"oneOf": [ref(VALIDATION_ERROR), schema]}
             responses[status] = {
                 "description": description,
                 **retry_after_header(group),
-                "content": {
-                    "application/json": {"schema": error_body(code_field, codes)}
-                },
+                "content": {"application/json": {"schema": schema}},
             }
 
     def error_component(self) -> dict[str, Any]:
@@ -1006,6 +1013,12 @@ def retry_after_header(group: list[type[APIError]]) -> dict[str, Any]:
     }
 
 
+def is_validation_response(response: dict[str, Any]) -> bool:
+    """Whether ``response`` is the documented validation answer."""
+    content = response.get("content", {}).get("application/json", {})
+    return bool(content.get("schema") == ref(VALIDATION_ERROR))
+
+
 def error_schema() -> dict[str, Any]:
     """The body every ``APIError`` answers with."""
     return {
@@ -1019,7 +1032,7 @@ def error_schema() -> dict[str, Any]:
     }
 
 
-def validation_error_schema() -> dict[str, Any]:
+def details_schema() -> dict[str, Any]:
     detail = {
         "type": "object",
         "properties": {
@@ -1029,11 +1042,15 @@ def validation_error_schema() -> dict[str, Any]:
         },
         "required": ["path", "code", "message"],
     }
+    return {"type": "array", "items": detail}
+
+
+def validation_error_schema() -> dict[str, Any]:
     return {
         "type": "object",
         "properties": {
             "error": {"type": "string"},
-            "details": {"type": "array", "items": detail},
+            "details": details_schema(),
         },
         "required": ["error", "details"],
     }
