@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 
 from hinoki import Hinoki, Schema, http
-from hinoki.errors import Conflict
+from hinoki.errors import Conflict, NotFound
 from hinoki.http import Request
 from hinoki.modules import Module
 from hinoki.settings import AppSettings, CorsSettings
@@ -70,6 +70,18 @@ async def test_strict_errors_demand_declared_business_errors() -> None:
         with pytest.raises(AssertionError, match="does not declare"):
             await client.get("/undeclared")
         assert (await client.get("/nowhere")).status == 404  # unrouted: not checked
+
+
+async def test_strict_errors_flag_undeclared_default_codes_on_handwritten_routes() -> None:
+    @http.get("/missing")
+    async def missing() -> None:
+        raise NotFound()
+
+    app = Hinoki()
+    app.include(missing)
+    async with ASGIClient(app, strict_errors=True) as client:
+        with pytest.raises(AssertionError, match="does not declare"):
+            await client.get("/missing")
 
 
 @http.get("/headers")
