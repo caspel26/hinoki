@@ -72,7 +72,9 @@ async def test_strict_errors_demand_declared_business_errors() -> None:
         assert (await client.get("/nowhere")).status == 404  # unrouted: not checked
 
 
-async def test_strict_errors_flag_undeclared_default_codes_on_handwritten_routes() -> None:
+async def test_strict_errors_flag_undeclared_default_codes_on_handwritten_routes() -> (
+    None
+):
     @http.get("/missing")
     async def missing() -> None:
         raise NotFound()
