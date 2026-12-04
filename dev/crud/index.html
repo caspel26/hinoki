@@ -521,8 +521,8 @@
           <h1 id="generate-crud-routes">Generate CRUD routes<a class="headerlink" href="#generate-crud-routes" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:03:31 UTC">December 4, 2026</span></span>
-            <span>21 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:23:48 UTC">December 4, 2026</span></span>
+            <span>26 min read</span>
           </p>
           
         </header>
@@ -877,6 +877,79 @@ A custom <code>to_schema</code> hook may supply fields that are not model column
 </ul>
 <p>Hooks run inside the transaction and before the commit, so do not send mail or publish external events from them. They are trusted application code: do not bypass the scoped query with an unscoped write or raw SQL. Hinoki checks the persisted item after create and update for model identity and server-assigned fields, but cannot sandbox arbitrary side effects.</p>
 <p>With a <a href="../user-resolution/">user resolver</a> on the policy (<code>Access(auth=tokens, user=lookup_user(Account, "subject"))</code>), <code>RowScope.by(...)</code>, <code>owner=</code> and <code>assign=</code> also work on a <code>ClaimsJWTAuth</code> policy, and a hook annotated <code>Caller[Account]</code> registers. A caller without a user answers <code>403 unknown_user</code> before any query.</p>
+<h3 id="rows-owned-by-the-caller">Rows owned by the caller<a class="headerlink" href="#rows-owned-by-the-caller" title="Permanent link">&para;</a></h3>
+<p>For a resource whose rows belong to the calling principal (notes, drafts, saved searches), <code>owned_by(Model, column)</code> names the row scope that limits every generated action to the caller's rows. It returns a plain <code>RowScope</code>, so it adds no enforcement of its own and keeps every guarantee above.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/notes/routes.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">API</span><span class="p">,</span> <span class="n">crud</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.resources</span><span class="w"> </span><span class="kn">import</span> <span class="n">owned_by</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.security</span><span class="w"> </span><span class="kn">import</span> <span class="n">member</span>  <span class="c1"># Access(auth=tokens, ...) with a ClaimsJWTAuth</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Note</span><span class="p">,</span> <span class="n">Tag</span>  <span class="c1"># Note.owner_id and Tag.owner_id are text columns</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.schemas</span><span class="w"> </span><span class="kn">import</span> <span class="n">NoteIn</span><span class="p">,</span> <span class="n">NoteOut</span><span class="p">,</span> <span class="n">NotePatch</span>
+
+<span class="n">note_owner</span> <span class="o">=</span> <span class="n">owned_by</span><span class="p">(</span><span class="n">Note</span><span class="p">,</span> <span class="s2">"owner_id"</span><span class="p">)</span>
+
+
+<span class="nd">@crud</span><span class="p">(</span>
+    <span class="n">Note</span><span class="p">,</span>
+    <span class="n">path</span><span class="o">=</span><span class="s2">"/notes"</span><span class="p">,</span>
+    <span class="n">read</span><span class="o">=</span><span class="n">NoteOut</span><span class="p">,</span>
+    <span class="n">create</span><span class="o">=</span><span class="n">NoteIn</span><span class="p">,</span>  <span class="c1"># must not declare owner_id</span>
+    <span class="n">update</span><span class="o">=</span><span class="n">NotePatch</span><span class="p">,</span>  <span class="c1"># must not declare owner_id</span>
+    <span class="n">delete</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">access</span><span class="o">=</span><span class="n">member</span><span class="p">,</span>
+    <span class="n">scope</span><span class="o">=</span><span class="n">note_owner</span><span class="p">,</span>
+    <span class="n">links</span><span class="o">=</span><span class="p">{</span><span class="s2">"tags"</span><span class="p">:</span> <span class="n">owned_by</span><span class="p">(</span><span class="n">Tag</span><span class="p">,</span> <span class="s2">"owner_id"</span><span class="p">)},</span>
+<span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Notes</span><span class="p">(</span><span class="n">API</span><span class="p">):</span>
+    <span class="k">pass</span>
+</code></pre></div>
+<p><code>owned_by</code> picks the <code>RowScope</code> constructor from its arguments:</p>
+<table>
+<thead>
+<tr>
+<th>Call</th>
+<th>Owner value</th>
+<th>Constructor</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>owned_by(Note, "owner_id")</code></td>
+<td><code>Caller.id</code> (the token <code>sub</code>)</td>
+<td><code>RowScope.by_caller</code></td>
+</tr>
+<tr>
+<td><code>owned_by(Note, "owner_id", claim="uid")</code></td>
+<td>the verified claim <code>uid</code></td>
+<td><code>RowScope.by_claim</code></td>
+</tr>
+<tr>
+<td><code>owned_by(Note, "account_id", key=from_user("id"))</code></td>
+<td>an attribute of <code>Caller.user</code></td>
+<td><code>RowScope.by</code></td>
+</tr>
+</tbody>
+</table>
+<p>Passing both <code>claim=</code> and <code>key=</code> raises <code>RegistrationError</code>, and so does a column that is not text when neither is given: a <code>Caller.id</code> is text, so an <code>int</code> or <code>uuid</code> column that references your user model needs <code>key=from_user("id")</code> with <code>Access(user=lookup_user(...))</code>. The scope also works in <code>links=</code> for private many-to-many targets and in handwritten actions (<code>note_owner.for_caller(caller)</code>). It is not <code>own_rows</code>, which is only a <code>links=</code> entry keyed on <code>Caller.id</code>.</p>
+<p>What a client sees, for a caller Alice and another owner Bob:</p>
+<ul>
+<li><strong>list</strong> (page, offset and cursor pagination, filters, search, ordering): only Alice's rows, with <code>total</code> counting only hers. A filter on the owner column for Bob's id answers <code>200</code> with an empty page. A cursor issued to another owner never exposes a foreign row, because every page re-applies the scope.</li>
+<li><strong>retrieve, update and delete</strong> of one of Bob's ids answer <code>404</code> with the same body as an id that does not exist, so the status gives no hint that the row exists. This differs on purpose from <code>owner=</code>, which answers <code>403</code> on a foreign write and does not limit reads.</li>
+<li><strong>create</strong> stores the caller as the owner. The create and update schemas cannot declare the owner column (<code>RegistrationError</code>), so a body that sends <code>owner_id</code> answers <code>422</code> (or the field is dropped under <code>SchemaExtra.IGNORE</code>) and no row is written.</li>
+<li><strong>many-to-many links</strong> to a target that <code>owned_by(Tag, "owner_id")</code> hides answer <code>422</code> with the code <code>unknown_reference</code>, as for an id that does not exist.</li>
+<li><strong>hooks</strong> can narrow the query but never widen it: the scope is re-applied after <code>get_queryset</code>, <code>filter_queryset</code> and <code>written_queryset</code>. A <code>store</code> that sets another owner answers <code>500</code> and the transaction is rolled back; a <code>change</code> that moves the row to another owner leaves the scope, answers <code>404</code> and is rolled back.</li>
+</ul>
+<p>Every active action needs an <code>Access</code>; a <code>Public(...)</code> or missing policy on any of them is a <code>RegistrationError</code>, and so are <code>owner=</code> or <code>assign=</code> on the same column. A missing, empty or non-text claim named by <code>claim=</code>, or a <code>key(user)</code> that returns <code>None</code>, answers <code>403</code> before any query. A token with an empty <code>sub</code> is refused while authenticating, with <code>401</code>, before the scope is reached. With a resolver, a caller without a user answers <code>403 unknown_user</code>.</p>
+<p>Updates are generated from <code>update=</code> and limited to the caller's rows; the owner column is never writable. Transferring a row to another owner is not a generated action. Write it as a handwritten action with an explicit rule.</p>
+<p><strong>Lanes.</strong> <code>owned_by(Model, column)</code> and the <code>claim=</code> form on a text column stay on the native lane under an unmodified <code>ClaimsJWTAuth</code> policy without hooks, with the other conditions in <a href="#native-lane">the native lane</a>. A <code>max_length</code> on the owner column sends <code>create</code> to the Python lane. <code>key=</code>, any <code>Access(user=...)</code> (reason <code>user_resolver</code>), <code>int</code> or <code>uuid</code> owner columns and hooks run on the Python lane; <code>hinoki routes --lanes</code> names the reason. Both lanes answer with the same status and body. On the Python lane a subject longer than the column's <code>max_length</code> is refused with <code>422</code> and stores nothing.</p>
+<p>Things the scope does not check:</p>
+<ul>
+<li><strong>Several issuers.</strong> <code>owned_by(...)</code> with the default source matches the raw <code>Caller.id</code>. Under <code>AnyOf</code> with two issuers, the same <code>sub</code> from the second issuer matches the first issuer's rows. Use <code>claim=</code> with an issuer-qualified claim, a provider that puts the issuer into <code>Caller.id</code>, or a resolver with <code>key=</code> (see <a href="../user-resolution/#several-providers-and-issuers">several providers and issuers</a>).</li>
+<li><strong>Foreign keys in input.</strong> A create or update schema that exposes a plain foreign key such as <code>folder_id</code> lets a caller reference another owner's row. Leave the key out of the input, or check it in <code>store</code> and <code>change</code> with <code>folder_owner.for_caller(caller)</code>.</li>
+<li><strong>Collation.</strong> MySQL and MariaDB compare text case- and accent-insensitively by default, so <code>owner_id = ?</code> can match a subject that differs in case or accents. This holds for every <code>RowScope</code>, not only <code>owned_by</code>. Give the scope column a binary collation such as <code>utf8mb4_bin</code>.</li>
+<li><strong>Client-chosen unique values.</strong> When a client chooses the primary key or another unique column, a <code>create</code> that collides with another owner's row answers <code>409 unique_conflict</code>. That tells the client the value exists (an existence oracle) and lets it squat a value. Keep primary keys server-generated and make uniqueness per owner, for example a composite unique constraint on <code>(owner_id, slug)</code>.</li>
+</ul>
 <h3 id="generate-or-hand-write">Generate or hand-write<a class="headerlink" href="#generate-or-hand-write" title="Permanent link">&para;</a></h3>
 <p>Each action is generated <strong>or</strong> handwritten, never both. Omit any action via <code>omit=</code> (or leave <code>create=</code>, <code>update=</code>, or <code>delete=True</code> out) and declare an explicit method on the class:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
@@ -1031,7 +1104,7 @@ PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.bill
           </li><li><a href="#filter-order-and-search-the-list">Filter, order and search the list</a></li><li><a href="#hooks-in-the-class-form">Hooks in the class form</a>
             <ul><li><a href="#share-helpers-through-a-base-class">Share helpers through a base class</a></li></ul>
           </li><li><a href="#mandatory-row-scope">Mandatory row scope</a>
-            <ul><li><a href="#generate-or-hand-write">Generate or hand-write</a></li></ul>
+            <ul><li><a href="#rows-owned-by-the-caller">Rows owned by the caller</a></li><li><a href="#generate-or-hand-write">Generate or hand-write</a></li></ul>
           </li><li><a href="#reuse">Reuse</a></li><li><a href="#many-to-many-fields">Many-to-many fields</a>
             <ul><li><a href="#native-lane">Native lane</a></li></ul>
           </li><li><a href="#security-and-validation">Security and validation</a></li><li><a href="#model-hooks-and-kiso">Model hooks and Kiso</a></li><li><a href="#inspect-the-generated-routes">Inspect the generated routes</a></li><li><a href="#customizing-generated-paths-schemas-filters-and-responses">Customizing generated paths, schemas, filters and responses</a></li></ul>
@@ -1040,7 +1113,7 @@ PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.bill
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:03:31 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:23:48 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/crud.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

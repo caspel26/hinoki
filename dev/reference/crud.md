@@ -33,6 +33,8 @@ list](https://hinoki.caspel.dev/dev/crud.md#filter-order-and-search-the-list). D
 
 - `hinoki.resources.own_rows(model: 'type[T]', column: 'str') -> 'Callable[[object], QuerySet[T]]'`: A ``links=`` entry that lets the caller link and see only the rows of ``model`` whose text ``column`` holds the caller's id (``Caller.id``). [reference](https://hinoki.caspel.dev/dev/reference/crud/#hinoki.resources.own_rows)
 
+- `hinoki.resources.owned_by(model: 'type[M]', column: 'str', *, claim: 'str | None' = None, key: 'UserAttr | Callable[[Any], Any] | None' = None) -> 'RowScope[M, Any]'`: The rows of ``model`` whose ``column`` holds the calling principal. [reference](https://hinoki.caspel.dev/dev/reference/crud/#hinoki.resources.owned_by)
+
 - `hinoki.resources.from_user(attr: 'str') -> 'UserAttr'`: Extract ``attr`` (or a dotted attribute path) from ``Caller.user`` for ``crud(..., assign={...})`` or ``identity_key=...``. [reference](https://hinoki.caspel.dev/dev/reference/crud/#hinoki.resources.from_user)
 
 - `hinoki.resources.lookup_user(model: 'type[M]', column: 'str', *, claim: 'str | None' = None) -> 'UserLookup[M]'`: A resolver for ``Access(user=...)``: the row of ``model`` whose unique ``column`` equals ``Caller.id``, or the verified claim ``claim``. [reference](https://hinoki.caspel.dev/dev/reference/crud/#hinoki.resources.lookup_user)

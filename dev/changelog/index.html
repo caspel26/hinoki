@@ -741,7 +741,7 @@
 </blockquote>
 </li>
 <li>
-<p><strong>Access and row scope</strong>: <code>CrudAccess</code> sets a policy per action, and a protected <code>@crud</code> class requires an explicit <code>access=</code> on its handwritten actions. <code>RowScope.by(...)</code>, <code>RowScope.by_claim(...)</code> and <code>RowScope.by_caller(...)</code> with <code>scope=</code> apply a mandatory row boundary to every generated action and assign the scope column on create; <code>owner=</code> constrains writes and warns when reads stay unscoped.</p>
+<p><strong>Access and row scope</strong>: <code>CrudAccess</code> sets a policy per action, and a protected <code>@crud</code> class requires an explicit <code>access=</code> on its handwritten actions. <code>RowScope.by(...)</code>, <code>RowScope.by_claim(...)</code> and <code>RowScope.by_caller(...)</code> with <code>scope=</code> apply a mandatory row boundary to every generated action and assign the scope column on create; <code>owner=</code> constrains writes and warns when reads stay unscoped. <code>owned_by(Model, column)</code> names the common case, the rows owned by the calling principal: it picks <code>RowScope.by_caller</code>, <code>by_claim</code> (<code>claim=</code>) or <code>by</code> (<code>key=</code>) and answers <code>404</code> for a foreign row, identical to a missing one.</p>
 <blockquote>
 <p><code>python/hinoki/resources.py</code>, <code>docs/crud.md</code></p>
 </blockquote>

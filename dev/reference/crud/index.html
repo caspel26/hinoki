@@ -297,8 +297,8 @@
           <h1 id="generated-crud-api">Generated CRUD API<a class="headerlink" href="#generated-crud-api" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:03:31 UTC">December 4, 2026</span></span>
-            <span>10 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:11:54 UTC">December 4, 2026</span></span>
+            <span>11 min read</span>
           </p>
           
         </header>
@@ -2019,6 +2019,39 @@ lane.</p>
 <div class="doc doc-object doc-function">
 
 
+<h2 id="hinoki.resources.owned_by" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.resources.owned_by</span>
+
+
+<a href="#hinoki.resources.owned_by" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">owned_by</span><span class="p">(</span>
+    <span class="n">model</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">M</span><span class="p">],</span>
+    <span class="n">column</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">claim</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">key</span><span class="p">:</span> <span class="n">UserAttr</span> <span class="o">|</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Any</span><span class="p">],</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RowScope</span><span class="p">[</span><span class="n">M</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>The rows of <code>model</code> whose <code>column</code> holds the calling principal.</p>
+<p>A preset that picks the :class:<code>RowScope</code> constructor and adds no
+enforcement of its own. By default the owner is <code>Caller.id</code>
+(:meth:<code>RowScope.by_caller</code>); <code>claim="uid"</code> uses a verified claim
+(:meth:<code>RowScope.by_claim</code>); <code>key=from_user("id")</code> uses an attribute of
+<code>Caller.user</code> (:meth:<code>RowScope.by</code>), for an owner column that references
+the application's user. Pass it to <code>crud(scope=...)</code>, to <code>links=</code> or to
+a handwritten action through <code>for_caller</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h2 id="hinoki.resources.from_user" class="doc doc-heading">
             <span class="doc doc-object-name doc-function-name">hinoki.resources.from_user</span>
 
@@ -2143,13 +2176,13 @@ unique <code>column</code> equals <code>Caller.id</code> (or the verified claim 
             <ul><li><a href="#hinoki.filters.Bounds.from_">from_</a></li><li><a href="#hinoki.filters.Bounds.to">to</a></li></ul>
           </li><li><a href="#row-scoping">Row scoping</a></li><li><a href="#hinoki.resources.RowScope">RowScope</a>
             <ul><li><a href="#hinoki.resources.RowScope.model">model</a></li><li><a href="#hinoki.resources.RowScope.column">column</a></li><li><a href="#hinoki.resources.RowScope.by">by</a></li><li><a href="#hinoki.resources.RowScope.by_claim">by_claim</a></li><li><a href="#hinoki.resources.RowScope.by_caller">by_caller</a></li><li><a href="#hinoki.resources.RowScope.value_for">value_for</a></li><li><a href="#hinoki.resources.RowScope.apply">apply</a></li><li><a href="#hinoki.resources.RowScope.for_caller">for_caller</a></li></ul>
-          </li><li><a href="#hinoki.resources.all_rows">all_rows</a></li><li><a href="#hinoki.resources.own_rows">own_rows</a></li><li><a href="#hinoki.resources.from_user">from_user</a></li><li><a href="#hinoki.resources.lookup_user">lookup_user</a></li><li><a href="#hinoki.resources.UserLookup">UserLookup</a></li></ul>
+          </li><li><a href="#hinoki.resources.all_rows">all_rows</a></li><li><a href="#hinoki.resources.own_rows">own_rows</a></li><li><a href="#hinoki.resources.owned_by">owned_by</a></li><li><a href="#hinoki.resources.from_user">from_user</a></li><li><a href="#hinoki.resources.lookup_user">lookup_user</a></li><li><a href="#hinoki.resources.UserLookup">UserLookup</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:03:31 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:11:54 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/crud.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
