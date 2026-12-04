@@ -179,7 +179,11 @@ unmodelled columns are comments, and an `id` or timestamp the database fills in
 needs an app-side value (`pk(default_factory=uuid4)`, `field(default_factory=utc_now)`,
 `@db.timestamps()`; see [models](models.md)). `check --live` fails when a model
 needs something the database does not have, and only lists the extra columns
-the database keeps for others.
+the database keeps for others. A declared index that is missing is reported
+with two remedies: create it with `hinoki migrations plan`, or remove the
+declaration. A live unique index or the primary key already satisfies a plain
+one-column index. `adopt` refuses while a declared index is missing, so remove
+the declaration, adopt, restore it, then run `migrations plan`.
 
 `hinoki migrations plan` plans `create table` for every model that no migration
 records, so an adopted app needs a baseline. `hinoki migrations adopt` writes

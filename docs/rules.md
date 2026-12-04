@@ -96,6 +96,10 @@ hinoki check --rules myproject.rules:rules --allow-effects
 
 `rules.Models.match_live_schema(match="*")` (`HNK-DB-003`, phase `static`) compares the models whose module matches `match` with the database. It is the one rule that needs a connection, so it never runs at application startup, and `hinoki check` alone cannot decide it: with the rule in your `RuleSet` and no `--live`, it reports one `unverifiable` diagnostic (which fails like any other, and has no subject to waive) and opens no database. `hinoki check --live [--database URL]` reads the tables the project's models name, read-only, and reports one violation for each missing table or column and each type, nullability, key, foreign key or index that differs. `--live` enables the rule itself when your `RuleSet` does not list it. A model column whose live type `check --live` cannot compare (such as `date`) is a violation that names the database type, not a missing column. A live column the models do not use is printed on standard error, never as a diagnostic: an adopted table legitimately has them. So is a live column whose name no model can declare (see the reserved names in [models](models.md)); it is left to the database.
 
+A missing model index or unique group is reported as declared on the model but missing in the database, with both remedies: create it with `hinoki migrations plan`, or remove the declaration (`@db.indexed`, `@db.unique`, `field(index=True)`, `field(unique=True)`). A live unique index or the primary key satisfies a plain one-column index; an index must match the model's columns in the same order, and a prefix of a longer live index does not count. Partial and expression indexes are not compared: when a table has one, its index messages end with a note saying so. The waiver subject is still `module.Class.columns`.
+
+`hinoki migrations adopt` refuses while an index the models declare is missing, so adopt in four steps: remove the declaration, run `adopt`, restore the declaration, then run `hinoki migrations plan`, which creates the index.
+
 ```python
 from hinoki import rules
 

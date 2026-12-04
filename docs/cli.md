@@ -232,7 +232,13 @@ differs. A column that exists but whose type `check --live` cannot read (such as
 not use are printed on standard error and do not fail the check; so are the
 columns no model can declare because of their name (`note: live column
 notes.delete cannot be a model field (collides with Model.delete); it is left to
-the database`). The rule is [`HNK-DB-003`](rules.md#an-opt-in-rule-the-live-schema):
+the database`). A model index (`@db.indexed`, `field(index=True)`) is satisfied
+by a live index on the same columns in the same order, by a live unique index
+(a single-column unique index, a unique group) or by the primary key; a missing
+one is reported with both remedies: plan and apply a migration that creates it,
+or remove the declaration. Partial and expression indexes are not compared, and
+the index messages of a table that has one say so. Extra live indexes are never
+reported. The rule is [`HNK-DB-003`](rules.md#an-opt-in-rule-the-live-schema):
 a waiver in `hinoki-rules.toml` accepts a known drift, and a rule set that lists
 `Models.match_live_schema()` reports it as unverifiable without `--live`. Plain
 `hinoki check` still opens no database. See
