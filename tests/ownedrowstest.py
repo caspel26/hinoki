@@ -712,7 +712,8 @@ async def test_credentials_are_checked_before_any_row_is_read(tmp_path: Path) ->
     assert seen["anonymous"][0] == seen["forged"][0] == 401
     assert seen["no_permission"][0] == seen["create_denied"][0] == 403
     assert seen["no_permission"][1]["error"] == "forbidden"
-    assert seen["no_sub"][0] in (401, 403)
+    # An empty subject is refused while authenticating, before any scope runs.
+    assert seen["no_sub"][0] == 401
 
 
 async def test_a_missing_or_malformed_claim_is_refused_on_every_action(
@@ -994,7 +995,7 @@ async def test_a_handwritten_action_sees_only_the_callers_rows(url: str) -> None
     assert all(t == "shared" or t.startswith("alice-") for t in mine.body)
     assert len(theirs.body) == BOB_ROWS
     assert all(t == "shared" or t.startswith("bob-") for t in theirs.body)
-    assert refused.status in (401, 403)
+    assert refused.status == 401
 
 
 async def test_mcp_tools_apply_the_callers_scope(url: str) -> None:
@@ -1105,5 +1106,104 @@ async def test_a_subject_longer_than_the_owner_column_is_refused(url: str) -> No
     assert count_rows(url, "SELECT COUNT(*) FROM or_limited") == 1
 
 
+def test_a_max_length_owner_column_sends_create_to_the_python_lane() -> None:
+    app = Hinoki(include=[LimitedNotes], modules=[DatabaseModule("sqlite://:x:")])
+    pipeline = Pipeline(app)
+    lanes = [(b.route.method, select_crud_plan(b, pipeline)) for b in pipeline.bindings]
+    assert [m for m, _ in lanes if m == "GET"] == ["GET", "GET"]
+    assert all(plan[0] is not None for m, plan in lanes if m == "GET")
+    assert [plan for m, plan in lanes if m == "POST"] == [
+        (None, "custom_or_unsupported_model")
+    ]
+
+
 def test_own_rows_remains_a_links_entry_not_a_scope() -> None:
     assert not isinstance(own_rows(Tag, "owner_id"), RowScope)
+
+
+@crud(
+    Note,
+    path="/w-wide",
+    read=NoteOut,
+    create=NoteIn,
+    update=NotePatch,
+    access=member,
+    scope=note_owner,
+    links={"tags": tag_owner},
+)
+class WidenedReadBack(API):
+    def written_queryset(self, principal: Caller[Any] | None) -> QuerySet[Note]:
+        return Note.all()
+
+
+@crud(
+    Note,
+    path="/w-other",
+    read=NoteOut,
+    create=NoteIn,
+    access=member,
+    scope=note_owner,
+    links={"tags": tag_owner},
+)
+class OtherOwnerReadBack(API):
+    def written_queryset(self, principal: Caller[Any] | None) -> QuerySet[Note]:
+        return Note.filter(owner_id="sub-bob")
+
+
+async def test_written_queryset_cannot_cross_the_scope(url: str) -> None:
+    app = Hinoki(
+        include=[WidenedReadBack, OtherOwnerReadBack], modules=[DatabaseModule(url)]
+    )
+    before = count_rows(url, "SELECT COUNT(*) FROM or_notes")
+    async with ASGIClient(app) as client:
+        created = await client.post("/w-wide", json=NEW, headers=ALICE)
+        assert (created.status, created.body["owner_id"]) == (201, "sub-alice")
+        patched = await client.patch(
+            f"/w-wide/{ALICE_FIRST}", json={"title": "kept"}, headers=ALICE
+        )
+        assert (patched.status, patched.body["owner_id"]) == (200, "sub-alice")
+        # A read-back that points at Bob's rows never returns one: the scope is
+        # ANDed in, nothing is found, and the write is rolled back.
+        crossed = await client.post("/w-other", json=NEW, headers=ALICE)
+    assert crossed.status >= 400
+    assert "sub-bob" not in json.dumps(crossed.body)
+    assert count_rows(url, "SELECT COUNT(*) FROM or_notes") == before + 1
+
+
+async def test_bobs_links_stay_untouched_after_alice_acts(url: str) -> None:
+    bridge = Note.__bridges__[0].__table__
+    app = Hinoki(include=[Notes], modules=[DatabaseModule(url)])
+
+    def links() -> int:
+        return count_rows(url, f"SELECT COUNT(*) FROM {bridge}")  # noqa: S608
+
+    async with ASGIClient(app) as client:
+        bobs = await client.post(
+            "/notes", json={"title": "b", "tag_ids": [str(BOB_TAG)]}, headers=BOB
+        )
+        assert bobs.status == 201
+        assert links() == 1
+        mine = await client.post(
+            "/notes", json={"title": "a", "tag_ids": [str(ALICE_TAG)]}, headers=ALICE
+        )
+        assert links() == 2
+        item = mine.body["id"]
+        cleared = await client.patch(
+            f"/notes/{item}", json={"tag_ids": []}, headers=ALICE
+        )
+        assert cleared.status == 200
+        steal = await client.patch(
+            f"/notes/{item}", json={"tag_ids": [str(BOB_TAG)]}, headers=ALICE
+        )
+        assert steal.status == 422
+        assert (await client.delete(f"/notes/{item}", headers=ALICE)).status == 204
+        foreign = await client.patch(
+            f"/notes/{bobs.body['id']}", json={"tag_ids": []}, headers=ALICE
+        )
+        assert foreign.status == 404
+        assert (
+            await client.delete(f"/notes/{bobs.body['id']}", headers=ALICE)
+        ).status == 404
+        again = await client.get(f"/notes/{bobs.body['id']}", headers=BOB)
+    assert links() == 1
+    assert again.body["tag_ids"] == [str(BOB_TAG)]
