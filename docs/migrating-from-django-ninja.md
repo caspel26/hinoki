@@ -218,7 +218,9 @@ A project made this way declares no database and reads no TOML file: its `Projec
 from hinoki import settings
 
 
-class ProjectSettings(settings.AppSettings, prefix="NOTES_", dotenv=".env", toml="settings.toml"):
+class ProjectSettings(
+    settings.AppSettings, prefix="NOTES_", dotenv=".env", toml="settings.toml"
+):
     database: settings.DatabaseSettings
 ```
 
@@ -271,7 +273,6 @@ registered app legacy in hinoki.toml
 Review before use: database defaults, unknown column types and skipped
 tables are listed in comments."""
 
-
 from datetime import datetime
 
 from hinoki import db
@@ -285,7 +286,9 @@ class LegacyAccount(Model):
     id: int = pk()
     subject: str = field(max_length=64, unique=True)
     email: str = field(max_length=120)
-    created_at: datetime = field(default_factory=utc_now)  # db default: CURRENT_TIMESTAMP
+    created_at: datetime = field(
+        default_factory=utc_now
+    )  # db default: CURRENT_TIMESTAMP
 
 
 @db.table("legacy_note")
@@ -297,7 +300,9 @@ class LegacyNote(Model):
     owner_id: int = foreign_key(LegacyAccount, on_delete=OnDelete.NO_ACTION)
     title: str = field(max_length=100)
     pinned: bool = False  # db default: 0
-    created_at: datetime = field(default_factory=utc_now)  # db default: CURRENT_TIMESTAMP
+    created_at: datetime = field(
+        default_factory=utc_now
+    )  # db default: CURRENT_TIMESTAMP
 ```
 
 The recognised defaults became application defaults, and the column named `delete` was left out with a note. List the opt-in rule [`HNK-DB-004`](rules.md#an-opt-in-rule-live-defaults) in the project's rule set (add `rules.Models.match_live_defaults(match="notes.apps.legacy.*"),` to the `RuleSet` in `notes/rules.py`) and `check --live` compares the models and the database, and tells you which values only the database would supply:
@@ -358,11 +363,15 @@ from notes.apps.legacy.models import LegacyAccount
 
 
 class Tokens(ClaimsJWTAuth):
-    keys = (JWTKey(None, "HS256", b"0123456789abcdef0123456789abcdef"),)  # read it from a Secret in a real application
+    keys = (
+        JWTKey(None, "HS256", b"0123456789abcdef0123456789abcdef"),
+    )  # read it from a Secret in a real application
 
 
 # Caller.user is the LegacyAccount whose unique "subject" column equals the token's sub.
-member = Access(Tokens(), permissions=["notes:use"], user=lookup_user(LegacyAccount, "subject"))
+member = Access(
+    Tokens(), permissions=["notes:use"], user=lookup_user(LegacyAccount, "subject")
+)
 ```
 
 `hinoki new` wrote a `notes/api.py` with a `health` route; replace the file. The `/health` probe and `/whoami-ip` are used in step 4.
@@ -428,7 +437,9 @@ class AccountOut(Schema):
     email: str
 
 
-class Me(API, path="/me", access=member, tags=("account",)):  # the class states access and tags once
+class Me(
+    API, path="/me", access=member, tags=("account",)
+):  # the class states access and tags once
     @http.get("")
     async def show(self, caller: Caller[LegacyAccount]) -> AccountOut:
         return AccountOut(subject=caller.user.subject, email=caller.user.email)
