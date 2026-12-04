@@ -738,5 +738,12 @@ class DatabaseModule(Module):
         ctx.provide(Database, database)
         try:
             yield
-        finally:
-            database.close()
+        except BaseException:
+            # Keep the exception from the application: a close failure on top
+            # of it is logged, not allowed to replace it.
+            try:
+                database.close()
+            except DatabaseError:
+                log.exception("database close failed while another error was raised")
+            raise
+        database.close()

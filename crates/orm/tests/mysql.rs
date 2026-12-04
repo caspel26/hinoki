@@ -138,7 +138,7 @@ async fn typed_values_round_trip_and_pool_recovers_after_errors() {
         .unwrap_err();
     assert_eq!(duplicate.kind, ErrorKind::Unique);
     assert_eq!(db.fetch("SELECT 1", &[]).await.unwrap().len(), 1);
-    db.close();
+    db.close().unwrap();
 }
 
 #[tokio::test]
@@ -159,7 +159,7 @@ async fn transaction_drop_and_pool_wait_are_bounded() {
     drop(tx);
     sleep(Duration::from_millis(50)).await;
     assert_eq!(db.fetch("SELECT 1", &[]).await.unwrap().len(), 1);
-    db.close();
+    db.close().unwrap();
 }
 
 #[tokio::test]
@@ -170,7 +170,7 @@ async fn cancelled_statement_discards_the_connection_and_pool_recovers() {
     let result = timeout(Duration::from_millis(40), db.fetch("SELECT SLEEP(1)", &[])).await;
     assert!(result.is_err());
     assert_eq!(db.fetch("SELECT 1", &[]).await.unwrap().len(), 1);
-    db.close();
+    db.close().unwrap();
 }
 
 #[tokio::test]
@@ -196,7 +196,7 @@ async fn migration_transaction_holds_and_releases_a_database_lock() {
         .await
         .unwrap();
     assert_eq!(rows[0][0].1, Value::Null);
-    db.close();
+    db.close().unwrap();
 }
 
 #[tokio::test]
@@ -245,5 +245,5 @@ async fn execute_scalar_returns_last_insert_id_of_the_branch_taken() {
     db.execute("DROP TABLE `hinoki_mysql_scalar`", &[])
         .await
         .unwrap();
-    db.close();
+    db.close().unwrap();
 }

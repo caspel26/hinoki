@@ -664,8 +664,10 @@ impl PyDatabase {
         .into_any()))
     }
 
-    fn close(&self) {
-        self.inner.close();
+    fn close(&self, py: Python<'_>) -> PyResult<()> {
+        let db = self.inner.clone();
+        py.detach(move || db.close())
+            .map_err(|err| db_error(py, &err))
     }
 
     /// `(connections, idle)` currently in the pool.
