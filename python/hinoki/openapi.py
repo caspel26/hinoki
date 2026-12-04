@@ -210,6 +210,14 @@ class OpenAPIBuilder:
             for route in app.routes
             if route.operation_id and documented(route)
         }
+        # Actions that more than one class mounts: only these are named per class.
+        mounted: dict[str, set[type]] = {}
+        for route in app.routes:
+            if route.owner is not None and documented(route):
+                mounted.setdefault(route.name, set()).add(route.owner)
+        self.shared_names = {
+            name for name, owners in mounted.items() if len(owners) > 1
+        }
         self.security_schemes: dict[str, dict[str, Any]] = {}
 
     def build(self) -> dict[str, Any]:
@@ -414,11 +422,9 @@ class OpenAPIBuilder:
             return binding.route.operation_id
         route = binding.route
         name = route.name
-        if route.owner is not None:
-            # an action inherited by two classes is named for each class
-            attr = name.rpartition(".")[2]
-            if any(f"{k.__qualname__}.{attr}" == name for k in route.owner.__mro__[1:]):
-                name = f"{route.owner.__qualname__}.{attr}"
+        if route.owner is not None and name in self.shared_names:
+            # an action mounted by two classes is named for each class
+            name = f"{route.owner.__qualname__}.{name.rpartition('.')[2]}"
         base = re.sub(r"\W+", "_", name.replace("<locals>.", "")).strip("_")
         candidate, number = base, 2
         while candidate in self.operation_ids:

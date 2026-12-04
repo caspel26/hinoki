@@ -293,6 +293,15 @@ class RequireAccess(Rule):
 OWN_TRANSACTIONS = ("hinoki.admin.",)  # framework routes that manage their own
 
 
+def atomic_wording(route: Route) -> str:
+    """What the action says about ``atomic``, for the diagnostic."""
+    if "atomic" in route.overrode:
+        return "declares atomic=False, overriding its class/group default"
+    if "atomic" in route.explicit:
+        return "declares atomic=False"
+    return "does not declare atomic=True"
+
+
 class RequireAtomic(Rule):
     id = "HNK-TXN-001"
     fix = (
@@ -332,11 +341,7 @@ class RequireAtomic(Rule):
             if route.handler.__module__.startswith(OWN_TRANSACTIONS):
                 continue  # the admin's writes open their own short transactions
             if not route.atomic:
-                how = (
-                    "declares atomic=False"
-                    if "atomic" in route.explicit
-                    else "does not declare atomic=True"
-                )
+                how = atomic_wording(route)
                 yield self.diagnostic(
                     f"{route.method} {route.path} ({route.handler.__qualname__}) {how}",
                     where(route.handler),

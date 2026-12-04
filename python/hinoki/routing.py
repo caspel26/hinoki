@@ -11,8 +11,8 @@ captures the final callable.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable, Coroutine, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Coroutine, Iterable, Mapping, Sequence
+from dataclasses import dataclass, fields, replace
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, ParamSpec, Protocol, TypedDict, TypeVar, Unpack
 
@@ -84,6 +84,8 @@ class Route:
     # replaces them) and those that came from the class or group default.
     explicit: frozenset[str] = frozenset()
     inherited: tuple[str, ...] = ()
+    # Stated options whose value differs from the class or group default.
+    overrode: tuple[str, ...] = ()
 
     @property
     def is_async(self) -> bool:
@@ -141,6 +143,15 @@ class ActionDefaults:
     cors: Cors | Unset | None = UNSET
     include_in_schema: bool | Unset = UNSET
 
+    def stated(self) -> dict[str, object]:
+        """The fields that are set, as the class keywords that would state them."""
+        unset = ActionDefaults()
+        return {
+            f.name: getattr(self, f.name)
+            for f in fields(self)
+            if getattr(self, f.name) != getattr(unset, f.name)
+        }
+
     def updated(
         self,
         label: str,
@@ -182,6 +193,27 @@ class ActionDefaults:
         return replace(self, **changes)  # type: ignore[arg-type]
 
 
+def merge_defaults(label: str, bases: Iterable[ActionDefaults]) -> ActionDefaults:
+    """The defaults of several bases together; two bases that state the same option
+    differently are refused, as there is no order to prefer one."""
+    unset = ActionDefaults()
+    merged = unset
+    for base in bases:
+        changes: dict[str, object] = {}
+        for item in fields(ActionDefaults):
+            value, current = getattr(base, item.name), getattr(merged, item.name)
+            if value == getattr(unset, item.name):
+                continue
+            if current != getattr(unset, item.name) and current != value:
+                raise RegistrationError(
+                    f"{label}: its bases set {item.name}= to different values "
+                    f"({current!r} and {value!r})"
+                )
+            changes[item.name] = value
+        merged = replace(merged, **changes)  # type: ignore[arg-type]
+    return merged
+
+
 def apply_defaults(route: Route, defaults: ActionDefaults) -> Route:
     """The route with the defaults of its class or group filled in for every
     option the action did not state; the same route when there are none."""
@@ -204,7 +236,17 @@ def apply_defaults(route: Route, defaults: ActionDefaults) -> Route:
     if defaults.tags:
         changes["tags"] = check_tags((*defaults.tags, *route.tags))
     taken = tuple(k for k, v in changes.items() if getattr(route, k) != v)
-    return replace(route, **changes, inherited=(*route.inherited, *taken))  # type: ignore[arg-type]
+    unset = ActionDefaults()
+    overrode = tuple(
+        k
+        for k in ("access", "atomic", "cors", "include_in_schema")
+        if k in stated
+        and getattr(defaults, k) != getattr(unset, k)
+        and getattr(defaults, k) != getattr(route, k)
+    )
+    changes["inherited"] = (*route.inherited, *taken)
+    changes["overrode"] = (*route.overrode, *overrode)
+    return replace(route, **changes)  # type: ignore[arg-type]
 
 
 def _resolve_access(

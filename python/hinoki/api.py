@@ -11,7 +11,14 @@ from hinoki.access import Access
 from hinoki.auth import Public
 from hinoki.errors import APIError, RegistrationError
 from hinoki.fields import UNSET, Unset
-from hinoki.routing import ROUTE_ATTR, ActionDefaults, Route, apply_defaults, route_of
+from hinoki.routing import (
+    ROUTE_ATTR,
+    ActionDefaults,
+    Route,
+    apply_defaults,
+    merge_defaults,
+    route_of,
+)
 from hinoki.websocket import WS_ATTR, WebSocketRoute, websocket_of
 
 if TYPE_CHECKING:
@@ -33,7 +40,7 @@ class API:
     """
 
     prefix: ClassVar[str] = ""
-    defaults: ClassVar[ActionDefaults] = ActionDefaults()
+    __action_defaults__: ClassVar[ActionDefaults] = ActionDefaults()
 
     def __init_subclass__(
         cls,
@@ -48,7 +55,11 @@ class API:
         **kwargs: object,
     ) -> None:
         super().__init_subclass__(**kwargs)
-        cls.defaults = cls.defaults.updated(
+        inherited = merge_defaults(
+            cls.__name__,
+            (b.__action_defaults__ for b in cls.__bases__ if issubclass(b, API)),
+        )
+        cls.__action_defaults__ = inherited.updated(
             cls.__name__,
             access=access,
             atomic=atomic,
@@ -93,8 +104,11 @@ class API:
             if declared is not None:
                 path = cls.mounted_path(declared.path)
                 placed = replace(declared, path=path, owner=cls)
-                if not placed.access_explicit and cls.defaults.access is not None:
-                    placed = replace(placed, access=cls.defaults.access)
+                if (
+                    not placed.access_explicit
+                    and cls.__action_defaults__.access is not None
+                ):
+                    placed = replace(placed, access=cls.__action_defaults__.access)
                 found.append(placed)
         return found
 
@@ -124,7 +138,7 @@ class API:
     def mount(cls, route: Route) -> Route:
         """The route as this class serves it: prefixed, owned and with the class
         defaults filled in for what the action did not state."""
-        return apply_defaults(cls.place(route), cls.defaults)
+        return apply_defaults(cls.place(route), cls.__action_defaults__)
 
     @classmethod
     def place(cls, route: Route) -> Route:
