@@ -211,6 +211,20 @@ def test_the_command_prints_models_and_writes_files(
     assert main(["db", "introspect", "--database", f"sqlite://{tmp_path}/no.db"]) == 2
 
 
+@pytest.mark.parametrize("name", ["missing/models.py", "."])
+def test_an_unwritable_output_path_is_an_error_not_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    url = make_database(tmp_path)
+    target = tmp_path / name
+    argv = ["db", "introspect", "--database", url, "--output", str(target)]
+    assert main(argv) == 2
+    captured = capsys.readouterr()
+    assert f"error: cannot write {target}: " in captured.err
+    assert "wrote" not in captured.err
+    assert not (tmp_path / "missing").exists()
+
+
 def fake_schema() -> RawSchema:
     schema = RawSchema("postgres")
     schema.tables["accounts"] = RawTable(

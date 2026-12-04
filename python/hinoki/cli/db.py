@@ -99,7 +99,11 @@ def run(args: argparse.Namespace) -> int:
         return 1
     source = render_models(live, redacted_url(target.url))
     if args.output:
-        Path(args.output).write_text(source, encoding="utf-8")
+        try:
+            Path(args.output).write_text(source, encoding="utf-8")
+        except OSError as error:
+            print(f"error: cannot write {args.output}: {error}", file=sys.stderr)
+            return 2
         print(f"wrote {args.output}", file=sys.stderr)
     else:
         sys.stdout.write(source)
