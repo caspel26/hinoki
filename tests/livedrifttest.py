@@ -60,18 +60,32 @@ class Drifting(Model):
     note: str | None
 
 
+def _of(diagnostic: Diagnostic, mine: tuple[str, ...]) -> bool:
+    return any(
+        diagnostic.subject == name or diagnostic.subject.startswith(f"{name}.")
+        for name in mine
+    )
+
+
 def drift(models: list[type[Model]], live: Live) -> tuple[list[Diagnostic], list[str]]:
     """What the rule reports for these models, and the unused live columns."""
     rule = Models.match_live_schema(match=__name__)
-    found = list(rule.check(Project(Hinoki(), live=live)))
+    mine = tuple(f"{__name__}.{model.__qualname__}" for model in models)
+    found = [
+        d
+        for d in rule.check(Project(Hinoki(), live=live))
+        if d.subject == "" or _of(d, mine)
+    ]
     return found, unused_columns(models, live)
 
 
-def live_table(*columns: RawColumn, indexes: list[RawIndex] | None = None) -> RawSchema:
+def live_table(
+    *columns: RawColumn,
+    indexes: list[RawIndex] | None = None,
+    name: str = "drift_models",
+) -> RawSchema:
     schema = RawSchema("postgres")
-    schema.tables["drift_models"] = RawTable(
-        "drift_models", list(columns), ("id",), indexes or []
-    )
+    schema.tables[name] = RawTable(name, list(columns), ("id",), indexes or [])
     return schema
 
 
@@ -114,8 +128,73 @@ def test_missing_table_column_type_and_nullability_are_violations() -> None:
 def test_a_missing_unique_constraint_is_a_violation() -> None:
     found, _ = drift([Drifting], build_live(live_table(*MATCHING)))
     assert [d.message for d in found] == [
-        "drift_models.code has no unique constraint in the database"
+        "drift_models.code has no unique constraint in the database: plan and "
+        "apply a migration that creates it (hinoki migrations plan), or remove "
+        "the declaration (field(unique=True)) if the database should not have it"
     ]
+
+
+@db.table("drift_covered")
+@db.indexed("code")
+@db.indexed("id")
+class Covered(Model):
+    """Plain indexes on a unique column and on the primary key."""
+
+    id: UUID = pk()
+    title: str = field(max_length=40)
+    code: str = field(unique=True)
+    note: str | None
+
+
+@db.table("drift_grouped")
+@db.indexed("title")
+@db.unique("title", "note")
+class Grouped(Model):
+    id: UUID = pk()
+    title: str = field(max_length=40)
+    code: str
+    note: str | None
+
+
+def test_a_unique_or_primary_key_column_satisfies_a_plain_index() -> None:
+    live = build_live(
+        live_table(*MATCHING, indexes=MATCHING_INDEXES, name="drift_covered")
+    )
+    assert drift([Covered], live) == ([], [])
+
+
+def test_a_missing_index_and_unique_group_name_both_remedies() -> None:
+    found, _ = drift([Grouped], build_live(live_table(*MATCHING, name="drift_grouped")))
+    assert sorted(d.message for d in found) == [
+        "drift_grouped.title index (title) is declared on the model but missing "
+        "in the database: plan and apply a migration that creates it (hinoki "
+        "migrations plan), or remove the declaration (@db.indexed or "
+        "field(index=True)) if the database should not have it",
+        "drift_grouped.title, note unique group (title, note) is declared on the "
+        "model but missing in the database: plan and apply a migration that "
+        "creates it (hinoki migrations plan), or remove the declaration "
+        "(@db.unique or field(unique=True)) if the database should not have it",
+    ]
+
+
+def test_a_partial_index_is_noted_on_the_index_messages_only() -> None:
+    schema = live_table(*MATCHING, indexes=MATCHING_INDEXES, name="drift_grouped")
+    schema.tables["drift_grouped"].notes.append(
+        "a partial or expression index was skipped"
+    )
+    found, _ = drift([Grouped], build_live(schema))
+    assert found
+    assert all(
+        d.message.endswith(
+            " (the table has partial or expression indexes that check --live "
+            "does not compare)"
+        )
+        for d in found
+    )
+    schema.tables["drift_grouped"].columns[1] = RawColumn("title", "integer", True)
+    found, _ = drift([Grouped], build_live(schema))
+    assert any("title type is" in d.message for d in found)
+    assert all("partial" not in d.message for d in found if "type is" in d.message)
 
 
 def test_extra_live_columns_are_listed_not_diagnosed() -> None:
@@ -368,6 +447,42 @@ def test_a_waiver_in_hinoki_rules_toml_accepts_a_drift(
     (found,) = report["diagnostics"]
     assert found["status"] == "waived"
     assert "data-team" in found["waiver"]
+
+
+def test_a_waiver_still_matches_an_index_finding(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    make_project(
+        tmp_path,
+        monkeypatch,
+        APP.replace(
+            '@db.table("drift_items")', '@db.table("drift_items")\n@db.indexed("title")'
+        ),
+    )
+    waivers = tmp_path / "hinoki-rules.toml"
+    waivers.write_text(
+        textwrap.dedent(
+            """
+            [[waiver]]
+            rule = "HNK-DB-003"
+            target = "driftapp.Item.title"
+            reason = "the index is created by the next migration"
+            owner = "data-team"
+            """
+        )
+    )
+    url = sqlite_url(
+        tmp_path,
+        GOOD + "CREATE INDEX drift_open ON drift_items (title) WHERE note IS NULL;",
+    )
+    args = ["check", "driftapp:create_app", "--live", "--database", url]
+    assert main([*args, "--waivers", str(waivers), "--format", "json"]) == 0
+    (found,) = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert found["status"] == "waived"
+    assert "declared on the model but missing" in found["message"]
+    assert found["message"].endswith("does not compare)")
 
 
 POSTGRES_URL = os.environ.get("HINOKI_TEST_DATABASE_URL")

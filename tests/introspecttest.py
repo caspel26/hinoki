@@ -158,6 +158,25 @@ async def test_a_missing_sqlite_file_is_not_created(tmp_path: Path) -> None:
     assert not (tmp_path / "absent.sqlite3").exists()
 
 
+async def test_sqlite_partial_and_expression_indexes_are_noted(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "partial.sqlite3"
+    connection = sqlite3.connect(path)
+    connection.executescript(
+        "CREATE TABLE docs (id integer PRIMARY KEY, code text NOT NULL, "
+        "state text NOT NULL);"
+        "CREATE INDEX docs_open ON docs (code) WHERE state = 'open';"
+        "CREATE INDEX docs_lower ON docs (lower(code));"
+        "CREATE INDEX docs_state ON docs (state);"
+    )
+    connection.commit()
+    connection.close()
+    live = await introspect(f"sqlite://{path}", None, "public")
+    assert live.notes["docs"] == ("a partial or expression index was skipped",)
+    assert live.state["tables"]["docs"]["indexes"] == [["state"]]
+
+
 async def test_tables_filter_and_unknown_table(tmp_path: Path) -> None:
     url = make_database(tmp_path)
     live = await introspect(url, {"orgs"}, "public")
