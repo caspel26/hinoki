@@ -22,10 +22,53 @@ PY_TYPES = {
 }
 IMPORTS = {
     "UUID": "from uuid import UUID",
+    "uuid4": "from uuid import uuid4",
+    "utc_now": "from hinoki.utils import utc_now",
     "datetime": "from datetime import datetime",
     "Decimal": "from decimal import Decimal",
     "JsonValue": "from hinoki.schema import JsonValue",
 }
+
+
+# Database defaults the model can say in the application, found only by the
+# pair (state type, whole expression after whitespace and case normalisation).
+CURRENT_TIME = frozenset({"now()", "current_timestamp", "timezone('utc'::text,now())"})
+RANDOM_UUID = frozenset({"gen_random_uuid()", "uuid_generate_v4()"})
+BOOLEANS = {"true": "True", "false": "False", "1": "True", "0": "False"}
+SQL_STRING = re.compile(
+    r"'((?:[^']|'')*)'(?:::(?:text|character\s+varying(?:\(\d+\))?|varchar(?:\(\d+\))?))?",
+    re.IGNORECASE | re.DOTALL,
+)
+SQL_INTEGER = re.compile(
+    r"([+-]?\d{1,18})|'([+-]?\d{1,18})'::(?:integer|bigint|smallint|int)",
+    re.IGNORECASE,
+)
+
+
+def app_default(state_type: str, expression: str) -> tuple[str, str | None] | None:
+    """The field option (``default=...`` or ``default_factory=...``) that says
+    the same as a database default, with the import it needs; ``None`` when the
+    pair is not one Hinoki can say exactly."""
+    squashed = "".join(expression.lower().split())
+    if state_type == "timestamptz" and squashed in CURRENT_TIME:
+        return "default_factory=utc_now", "utc_now"
+    if state_type == "uuid" and squashed in RANDOM_UUID:
+        return "default_factory=uuid4", "uuid4"
+    value = _literal_default(state_type, expression.strip(), squashed)
+    return (f"default={value}", None) if value is not None else None
+
+
+def _literal_default(state_type: str, text: str, squashed: str) -> str | None:
+    """Python source of a boolean, integer or text literal default."""
+    if state_type == "boolean":
+        return BOOLEANS.get(squashed)
+    if state_type == "bigint":
+        number = SQL_INTEGER.fullmatch(text)
+        return str(int(number.group(1) or number.group(2))) if number else None
+    string = SQL_STRING.fullmatch(text)
+    if string and (state_type == "text" or state_type.startswith("varchar(")):
+        return literal(string.group(1).replace("''", "'"))
+    return None
 
 
 def python_type(state_type: str) -> str:
@@ -111,10 +154,11 @@ def _render_table(
     for name, column in columns.items():
         if name in unusable:
             continue
-        line, found = _render_column(name, column, names, table)
+        default = live.defaults.get(table, {}).get(name)
+        line, found = _render_column(name, column, names, table, default)
         used |= found
         kept += 1
-        default = live.defaults.get(table, {}).get(name)
+        body.extend(_database_numbered(table, name, live))
         body.append(line + (f"  # db default: {comment(default)}" if default else ""))
         body.extend(_dangling(table, column, live))
     if not kept:
@@ -122,6 +166,19 @@ def _render_table(
     cls = names[table]
     text = "\n".join([*decorators, f"class {cls}(Model):", *body])
     return text, used
+
+
+def _database_numbered(table: str, name: str, live: Live) -> list[str]:
+    """A TODO for a key the database numbers (sequence, identity by default or
+    SQLite rowid): Hinoki writes every column, so the application supplies it."""
+    how = live.generated.get(table, {}).get(name)
+    sequence = "nextval(" in live.defaults.get(table, {}).get(name, "").lower()
+    if how not in {"identity by default", "rowid"} and not sequence:
+        return []
+    return [
+        f"    # TODO: the database generates {comment(name)}; Hinoki writes every "
+        "column, so supply it in the application (see docs/models.md)"
+    ]
 
 
 def _generated(table: str, live: Live) -> dict[str, str]:
@@ -211,6 +268,7 @@ def _render_column(
     column: dict[str, Any],
     names: dict[str, str],
     table: str,
+    default: str | None = None,
 ) -> tuple[str, set[str]]:
     py = python_type(column["type"])
     used = {w for w in re.findall(r"[A-Za-z]+", py) if w in IMPORTS}
@@ -232,10 +290,27 @@ def _render_column(
             f"  # TODO: references {comment(ref['table'])}."
             f"{comment(ref['column'])}, not rendered"
         )
-    if column["primary_key"]:
-        return f"    {name}: {annotation} = pk({', '.join(options)})", used
-    if column["unique"]:
+    mapped = app_default(column["type"], default) if default else None
+    if mapped is not None and mapped[1]:
+        used.add(mapped[1])
+    if column["unique"] and not column["primary_key"]:
         options.append("unique=True")
-    if not options:
-        return f"    {name}: {annotation}{suffix}", used
-    return f"    {name}: {annotation} = field({', '.join(options)}){suffix}", used
+    return _field_source(name, annotation, column, options, mapped) + suffix, used
+
+
+def _field_source(
+    name: str,
+    annotation: str,
+    column: dict[str, Any],
+    options: list[str],
+    mapped: tuple[str, str | None] | None,
+) -> str:
+    """``name: type`` plus ``= pk(...)``, ``= field(...)`` or a bare literal."""
+    head = f"    {name}: {annotation}"
+    option = mapped[0] if mapped else None
+    if column["primary_key"]:
+        return f"{head} = pk({', '.join([*options, *([option] if option else [])])})"
+    if option is not None and not options and option.startswith("default="):
+        return f"{head} = {option.removeprefix('default=')}"
+    options = [*options, *([option] if option else [])]
+    return f"{head} = field({', '.join(options)})" if options else head
