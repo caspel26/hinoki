@@ -114,6 +114,29 @@ pub fn parse_timestamp(text: &str) -> Option<OffsetDateTime> {
         .map(|value| value.to_offset(UtcOffset::UTC))
 }
 
+/// Read stored timestamp text: RFC 3339 (any offset) first, then the offset-less
+/// UTC shapes of [`parse_offsetless_utc`]. The one reading every lane uses for
+/// timestamp text, so a column read as text and one read by declared type agree.
+pub fn read_stored_timestamp(text: &str) -> Option<OffsetDateTime> {
+    parse_timestamp(text).or_else(|| parse_offsetless_utc(text))
+}
+
+/// Parse SQLite text with no offset as UTC: `YYYY-MM-DD HH:MM:SS[.fraction]`
+/// (what `CURRENT_TIMESTAMP` writes) or the same with a `T`. Text that carries
+/// an offset or `Z` is not accepted here; use [`parse_timestamp`] first.
+pub(crate) fn parse_offsetless_utc(text: &str) -> Option<OffsetDateTime> {
+    let bytes = text.as_bytes();
+    if bytes.len() < 19 || !matches!(bytes[10], b' ' | b'T') || !text.is_char_boundary(11) {
+        return None;
+    }
+    let mut rfc = String::with_capacity(text.len() + 1);
+    rfc.push_str(&text[..10]);
+    rfc.push('T');
+    rfc.push_str(&text[11..]);
+    rfc.push('Z');
+    parse_timestamp(&rfc)
+}
+
 #[inline]
 fn push_2(out: &mut Vec<u8>, n: u8) {
     out.push(b'0' + (n / 10));
@@ -280,5 +303,30 @@ mod timestamp_tests {
         assert!(parse_timestamp("2026-11-16T10:11:60Z").is_none());
         assert!(parse_timestamp("2026-11-16 10:11:12").is_none());
         assert!(parse_timestamp("not a timestamp").is_none());
+    }
+
+    #[test]
+    fn offsetless_text_is_utc_in_two_shapes_only() {
+        use super::parse_offsetless_utc as parse;
+        let whole = datetime!(2025-03-01 10:00:00 UTC);
+        assert_eq!(parse("2025-03-01 10:00:00"), Some(whole));
+        assert_eq!(parse("2025-03-01T10:00:00"), Some(whole));
+        assert_eq!(
+            parse("2025-03-01 10:00:00.123456"),
+            Some(datetime!(2025-03-01 10:00:00.123456 UTC))
+        );
+        for refused in [
+            "2025-03-01",
+            "2025-03-01 10:00",
+            "2025-03-01x10:00:00",
+            "2025-03-01 10:00:00+02:00",
+            "2025-03-01 10:00:00Z",
+            "2025-13-01 10:00:00",
+            "2025-03-01 10:00:00.",
+            "garbage that is long enough",
+            "2025-03-0é 10:00:00",
+        ] {
+            assert!(parse(refused).is_none(), "{refused}");
+        }
     }
 }

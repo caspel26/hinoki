@@ -963,6 +963,7 @@ class Model:
     __json_columns__: ClassVar[tuple[str, ...]] = ()
     # The ``str`` columns, which an adopted table may declare as JSON.
     __text_columns__: ClassVar[tuple[str, ...]] = ()
+    __timestamp_columns__: ClassVar[tuple[str, ...]] = ()
     # The ``JsonValue`` columns where ``None`` is stored as JSON ``null``.
     __json_null_columns__: ClassVar[frozenset[str]] = frozenset()
     __column_readers__: ClassVar[dict[str, tuple[str, Callable[[Any], Any]]]] = {}
@@ -1063,6 +1064,12 @@ class Model:
             name
             for name, found in cls.__field_types__.items()
             if found.kind == "str" and name not in cls.__column_readers__
+        )
+        # Datetime fields: stored text (a legacy SQLite text column) is read as UTC.
+        cls.__timestamp_columns__ = tuple(
+            name
+            for name, found in cls.__field_types__.items()
+            if found.kind == "datetime"
         )
         cls.__field_validation_fields__ = frozenset(
             name
@@ -1563,12 +1570,17 @@ class Model:
             cls,
             list(cls.__columns__),
             list(cls.__json_columns__),
+            list(cls.__timestamp_columns__),
             SNAPSHOT,
         )
 
     @classmethod
     def from_row(cls, row: dict[str, Any]) -> Self:
-        changed = {**cls._stored_values(row), **cls._json_values(row)}
+        changed = {
+            **cls._stored_values(row),
+            **cls._json_values(row),
+            **cls._timestamp_values(row),
+        }
         instance = cls(**({**row, **changed} if changed else row))
         instance.remember()
         return instance
@@ -1587,6 +1599,21 @@ class Model:
                 raise FieldError(
                     f"{cls.__name__}.{name}: database value is not a valid {label}"
                 ) from error
+        return found
+
+    @classmethod
+    def _timestamp_values(cls, row: dict[str, Any]) -> dict[str, Any]:
+        """The datetime fields whose stored value is text, read as UTC like the
+        native row plan does."""
+        found: dict[str, Any] = {}
+        for name in cls.__timestamp_columns__:
+            if isinstance(stored := row.get(name), str):
+                try:
+                    found[name] = core.read_stored_timestamp(stored)
+                except ValueError:
+                    raise FieldError(
+                        f"{cls.__name__}.{name}: database value is not a valid datetime"
+                    ) from None
         return found
 
     @classmethod

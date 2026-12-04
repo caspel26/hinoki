@@ -96,7 +96,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Structure an application](patterns.md): layers, where each concern lives, and why.
 - [Glossary](glossary.md): one word, one meaning.
 - [Use other libraries](ecosystem.md): what owning `Schema` and `Model` means, and the extension points.
-- [Migrate from Django and django-ninja](migrating-from-django-ninja.md): a concept map, the `django-ninja` compatibility profile, a step-by-step port and what has no equivalent.
+- [Migrate from Django and django-ninja](migrating-from-django-ninja.md): a concept map, the `django-ninja` compatibility profile, a step-by-step port, a worked run on an existing database and its users, and what has no equivalent.
 - [Porting profiles](porting-profiles.md): answer like FastAPI, Django REST framework, Litestar or django-ninja while an API moves to Hinoki.
 - [Reference](reference/index.md): public names, signatures and docstrings.
 - [Status](status.md): what works today and what does not yet.

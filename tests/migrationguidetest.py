@@ -109,14 +109,52 @@ def test_the_guide_declares_its_status_and_is_listed() -> None:
     assert "migrating-from-django-ninja.md" in (DOCS / "ecosystem.md").read_text()
 
 
-@pytest.mark.parametrize("code", blocks("python"), ids=lambda c: c.split("\n")[0][:40])
-def test_every_python_block_compiles_and_runs(code: str) -> None:
-    module = types.ModuleType("guide_block")  # dataclasses read the module of a class
-    sys.modules[module.__name__] = module
+# A block whose first line is `# notes/<path>.py` is a file of the walk-through.
+FILE = re.compile(r"# (notes/[\w/]+)\.py\n")
+
+
+def files() -> list[tuple[str, str]]:
+    """The walk-through's files as (dotted module, code), in page order."""
+    found = [(FILE.match(code), code) for code in blocks("python")]
+    return [(m.group(1).replace("/", "."), code) for m, code in found if m]
+
+
+def loose() -> list[str]:
+    return [code for code in blocks("python") if not FILE.match(code)]
+
+
+def execute(name: str, code: str) -> None:
+    module = types.ModuleType(name)  # dataclasses read the module of a class
+    sys.modules[name] = module
+    exec(compile(code, str(GUIDE), "exec"), vars(module))  # noqa: S102 - our docs
+
+
+@pytest.mark.parametrize("code", loose(), ids=lambda c: c.split("\n")[0][:40])
+def test_every_loose_python_block_compiles_and_runs(code: str) -> None:
     try:
-        exec(compile(code, str(GUIDE), "exec"), vars(module))  # noqa: S102 - our docs
+        execute("guide_block", code)
     finally:
-        del sys.modules[module.__name__]
+        sys.modules.pop("guide_block", None)
+
+
+def test_the_walk_through_files_run_together() -> None:
+    """The files import each other as a project would, so run them in order."""
+    names = [name for name, _ in files()]
+    assert names[:2] == ["notes.settings", "notes.apps.legacy.models"]
+    assert {"notes.security", "notes.api", "notes.routes"} <= set(names)
+    parents = {"notes", "notes.apps", "notes.apps.legacy"}
+    try:
+        for parent in sorted(parents):
+            package = types.ModuleType(parent)
+            package.__path__ = []
+            sys.modules[parent] = package
+        for name, code in files():
+            execute(name, code)
+        routes = sys.modules["notes.routes"].routes
+        assert len(routes) == 4
+    finally:
+        for name in [n for n, _ in files()] + sorted(parents):
+            sys.modules.pop(name, None)
 
 
 HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*(?:\{#([\w-]+)\})?\s*$", re.MULTILINE)
