@@ -279,16 +279,20 @@ The fix line each rule prints:
 
 | ID | `fix:` |
 | --- | --- |
+| `HNK-ACC-001` | add access=<policy> to the action, its RouteGroup or its API class, or access=Public("reason") on the action when it is public on purpose (except_ also exempts it) |
 | `HNK-ACC-002` | name at least one permission in the Access policy of the action |
 | `HNK-API-001` | return a Schema (for example PostOut.from_model(row)) instead of the Model |
 | `HNK-API-002` | annotate the action's return type (a Schema, or None for status 204) |
 | `HNK-API-003` | return Page[Item] or CursorPage[Item] and paginate the action |
+| `HNK-API-004` | give the error classes that share a code the same status and the same details_schema, or give each its own code |
+| `HNK-TXN-001` | add atomic=True to the action, or declare it on its RouteGroup(..., atomic=True) or API class (except_ also exempts it) |
 | `HNK-SCH-001` | remove the field from the response Schema, or return a Schema that does not carry it |
 | `HNK-SCH-002` | bound the field: Annotated[str, Field(max_length=...)] or one_of=... |
 | `HNK-DB-001` | name the table with @db.table(...) or table=... on the model |
 | `HNK-DB-002` | index the column: @db.indexed("<column>") on the model, or an index or unique group that starts with it |
 | `HNK-DB-003` | change the model or migrate the database so both agree |
 | `HNK-DB-004` | declare the value on the model (default_factory=...), or pass it on every create |
+| `HNK-MAIL-001` | change the template or its context Schema so every variable exists and every field is used |
 | `HNK-IMP-001` | move the code to an allowed layer, or depend on it through the layer in between |
 
 `hinoki check --format json` prints the same diagnostics as versioned data
