@@ -26,6 +26,9 @@ from hinoki.cli.migrations import (
 from hinoki.errors import MigrationError
 from hinoki.orm.drift import ADOPT_REMEDY, differences, unusable_columns, unused_columns
 from hinoki.project import ProjectError, ProjectManifest
+from hinoki.rules import Diagnostic, MatchLiveSchema, Status, where
+from hinoki.utils import utc_today
+from hinoki.waivers import NAME, WaiverError, apply_waivers, load_waivers, read_waivers
 
 SUPPORTED = {"postgres", "sqlite"}
 
@@ -46,6 +49,7 @@ def add_arguments(
     adopt.add_argument("--database", help=database_help)
     adopt.add_argument("--schema", default="public", help="PostgreSQL schema")
     adopt.add_argument("--name", help="migration slug (default: adopted)")
+    adopt.add_argument("--waivers", help=f"waiver file (default: project {NAME})")
     adopt.add_argument(
         "--dry-run", action="store_true", help="print the baseline, write nothing"
     )
@@ -58,6 +62,24 @@ def with_bridges(models: list[Any]) -> list[Any]:
             found for model in models for found in (model, *model.__bridges__)
         )
     )
+
+
+def check_adopt_drift(
+    diagnostics: list[Diagnostic], path: str | None, root: Path
+) -> list[Diagnostic]:
+    try:
+        waivers = read_waivers(path) if path is not None else load_waivers(root / NAME)
+    except WaiverError as error:
+        raise MigrationError(str(error)) from error
+    checked = apply_waivers(diagnostics, waivers, utc_today())
+    missing = [
+        finding.message for finding in checked if finding.status == Status.VIOLATED
+    ]
+    if missing:
+        raise MigrationError(
+            "the database lacks what the models need:\n  " + "\n  ".join(missing)
+        )
+    return [finding for finding in checked if finding.status == Status.WAIVED]
 
 
 def run_adopt(args: argparse.Namespace) -> int:
@@ -78,14 +100,20 @@ def run_adopt(args: argparse.Namespace) -> int:
             target.url, {model.__table__ for model in models}, args.schema, strict=False
         )
     )
-    missing = differences(models, live, ADOPT_REMEDY)
-    if missing:
-        raise MigrationError(
-            "the database lacks what the models need:\n  "
-            + "\n  ".join(found.message for found in missing)
+    rule = MatchLiveSchema()
+    diagnostics = [
+        rule.diagnostic(
+            found.message,
+            where(found.model),
+            subject=found.subject if found.name else "",
         )
+        for found in differences(models, live, ADOPT_REMEDY)
+    ]
+    waived = check_adopt_drift(diagnostics, args.waivers, manifest.root)
     result = plan_project(args, manifest, dialect=dialect, baseline=True)
     report(args, manifest, sorted(result.state["tables"]), result.path)
+    for finding in waived:
+        print(f"waived: {finding.message}: {finding.waiver}", file=sys.stderr)
     for extra in unused_columns(models, live):
         print(f"note: live column {extra} is not used by the models", file=sys.stderr)
     for extra in unusable_columns(models, live):
