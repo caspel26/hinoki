@@ -29,6 +29,7 @@ from hinoki.cli.routes import lanes_of
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import (
     APIError,
+    ErrorContract,
     ErrorDetail,
     ErrorEvent,
     RegistrationError,
@@ -665,6 +666,32 @@ async def test_openapi_documents_the_mapped_classes(url: str) -> None:
     # a class for another kind leaves the validation answer documented
     assert "422" in responses("/native-invoices", "post")
     assert "422" not in responses("/validated-invoices", "post")
+
+
+class WireError(Schema):
+    error: str
+
+
+async def test_a_mapped_class_never_replaces_the_validation_response(url: str) -> None:
+    """With a contract that answers invalid input 400, a mapped 400 class of
+    another kind shares that status: both bodies are documented."""
+    contract = ErrorContract(body=WireError, validation_status=400)
+    app = make_app(url, NativeKinds, error_contract=contract)
+    schema = app.openapi()["paths"]["/native-invoices"]["post"]["responses"]["400"][
+        "content"
+    ]["application/json"]["schema"]
+    assert schema["oneOf"][0] == {"$ref": "#/components/schemas/ValidationError"}
+    codes = schema["oneOf"][1]["allOf"][1]["properties"]["error"]["enum"]
+    assert codes == ["unknown_customer"]
+
+
+async def test_error_component_has_details_only_with_a_mapped_validation(
+    url: str,
+) -> None:
+    plain = make_app(url, NativeKinds).openapi()["components"]["schemas"]["Error"]
+    assert "details" not in plain["properties"]
+    mapped = make_app(url, ValidationOnly).openapi()["components"]["schemas"]["Error"]
+    assert mapped["properties"]["details"]["type"] == "array"
 
 
 def test_the_plan_is_built_only_for_generated_actions_of_a_mapping_resource() -> None:
