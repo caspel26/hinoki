@@ -354,7 +354,7 @@ The list accepts `?title=...`, `?search=...` and `?ordering=title` from the `Fil
 | Area | What it gives you |
 | --- | --- |
 | **Contracts** | `Schema` input and output, access policies, `atomic` writes and declared errors drive validation, the OpenAPI document and the test client. Generated lists take client filters, ordering and search from a `FilterSet`. |
-| **Rules** | `hinoki check` has fourteen built-in rules: access, permissions, return types, pagination, transactions, model responses, exposed fields, string limits, pinned tables, foreign-key indexes, import direction and, when you list them, email templates that match their context and models that match the live database or rely on defaults Hinoki never uses (`check --live`). A new project turns on eight. Each finding names a file, a line and a fix; a waiver needs an owner and a reason. |
+| **Rules** | `hinoki check` has fifteen built-in rules: access, permissions, return types, pagination, transactions, model responses, exposed fields, string limits, pinned tables, foreign-key indexes, import direction and, when you list them, email templates that match their context and models that match the live database or rely on defaults Hinoki never uses (`check --live`). A new project turns on eight. Each finding names a file, a line and a fix; a waiver needs an owner and a reason. |
 | **Data** | SQLite, PostgreSQL, MySQL and MariaDB, explicit relation loading, and SQL migration files you review. Importing an app never connects to a database. |
 | **Tools** | Typed settings, generated CRUD, typed events, project-wide middleware, a CLI, MCP servers for the application and for development, `hinoki llms` / `llms.txt` and `AGENTS.md` support for AI agents, and a built-in admin. |
 
