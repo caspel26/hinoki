@@ -41,6 +41,8 @@ T = TypeVar("T")
 FRAMEWORK_CODES = frozenset(
     {
         "validation_error",
+        "unique_conflict",
+        "not_found",
         "unauthorized",
         "forbidden",
         "payload_too_large",
