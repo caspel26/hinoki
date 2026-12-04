@@ -24,6 +24,7 @@ from hinoki.access import Access
 from hinoki.api import API
 from hinoki.auth import BaseAuth, Caller, Public
 from hinoki.errors import (
+    APIError,
     ErrorDetail,
     FieldError,
     Forbidden,
@@ -73,6 +74,8 @@ __all__ = [
     "Crud",
     "CrudAccess",
     "CrudDeclaration",
+    "CrudErrors",
+    "CrudFailure",
     "RowScope",
     "all_rows",
     "crud",
@@ -492,6 +495,7 @@ class _CrudConfig:
     link_scopes: Mapping[str, RowScope[Any, Any]] = dataclasses.field(
         default_factory=dict
     )
+    errors: CrudErrors | None = None
 
     @functools.cached_property
     def link_ids(self) -> dict[str, LinkEnd]:
@@ -1706,6 +1710,7 @@ def read_routes(resource: _CrudConfig, key: Any) -> dict[str, Callable[..., Any]
         access_explicit=resource.access_explicit_for("retrieve"),
         public_reason=resource.public_reason_for("retrieve"),
         cors=resource.cors,
+        errors=declared_errors(resource.errors, "retrieve"),
         **resource.documentation("retrieve"),
     )
     return {
@@ -1748,6 +1753,8 @@ def write_routes(resource: _CrudConfig, key: Any) -> dict[str, Callable[..., Any
             public_reason=resource.public_reason_for(action),
             atomic=True,
             cors=resource.cors,
+            errors=declared_errors(resource.errors, action),
+            validation_mapped=maps_validation_class(resource.errors, action),
             **resource.documentation(action),
         )
         return dataclasses.replace(options, status=status) if status else options
@@ -1818,6 +1825,191 @@ class CrudAccess:
             name: value.reason if isinstance(value, Public) else None
             for name, value in self._raw().items()
         }
+
+
+CrudErrorKind = Literal["duplicate", "validation", "not_found", "reference"]
+
+# The generated actions on which each kind of failure can happen.
+ERROR_KIND_ACTIONS: dict[str, tuple[str, ...]] = {
+    "duplicate": ("create", "update"),
+    "validation": ("create", "update"),
+    "not_found": ("retrieve", "update", "delete"),
+    "reference": ("create", "update", "delete"),
+}
+VALIDATION_STATUS = 422
+MIN_MAPPED_STATUS, MAX_MAPPED_STATUS = 400, 499
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True, slots=True)
+class CrudFailure:
+    """A failure of a generated CRUD action, handed to a ``CrudErrors`` function.
+
+    ``constraint`` is the database's constraint name on PostgreSQL and ``None`` on
+    SQLite and MySQL. It is for the function to branch on, never for the answer.
+    ``error`` is the original exception.
+    """
+
+    kind: CrudErrorKind
+    action: CrudAction
+    model: type[Model]
+    constraint: str | None
+    error: Exception
+
+
+ErrorChoice = type[APIError] | Callable[[CrudFailure], APIError | None]
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class CrudErrors:
+    """The answers one ``crud(...)`` resource gives to constraint failures.
+
+    A field left out keeps today's answer. Each takes an ``APIError`` subclass
+    (built with no arguments: its status, code and message are the answer) or a
+    synchronous function ``(CrudFailure) -> APIError | None``, where ``None`` keeps
+    the default answer.
+
+    - ``duplicate``: a ``UniqueViolation`` on create or update (default
+      ``409 unique_conflict``).
+    - ``validation``: any ``ValidationError`` of create or update, including body and
+      path binding and the model and link errors (default ``422 validation_error``).
+      A class is built with the problems as ``details``.
+    - ``not_found``: this model's ``NotFound`` on retrieve, update or delete
+      (default ``404 not_found``).
+    - ``reference``: a ``ForeignKeyViolation`` on create or update, or a
+      ``ForeignKeyViolation`` or ``ProtectedError`` on delete.
+
+    ``declares`` lists the classes the functions may return, so the OpenAPI
+    document, MCP and ``strict_errors`` know them. Answers are 4xx only and never
+    commit. A resource's mapping wins over ``app.error_handler(...)``.
+    """
+
+    duplicate: ErrorChoice | None = None
+    validation: ErrorChoice | None = None
+    not_found: ErrorChoice | None = None
+    reference: ErrorChoice | None = None
+    declares: tuple[type[APIError], ...] = ()
+
+
+def answer_problem(answer: object) -> str | None:
+    """Why ``answer`` cannot be a mapped CRUD answer, or ``None`` when it can."""
+    if not isinstance(answer, APIError):
+        return "is not an APIError"
+    status = answer.status
+    if (
+        isinstance(status, bool)
+        or not isinstance(status, int)
+        or not MIN_MAPPED_STATUS <= status <= MAX_MAPPED_STATUS
+    ):
+        return "does not have a 4xx status"
+    if answer.commit:
+        return "commits (commit=True)"
+    return None
+
+
+def check_answer_class(kind: str, cls: type[APIError]) -> None:
+    label = f"crud(...) errors={kind}= {cls.__name__}"
+    try:
+        sample = cls(details=[]) if kind == "validation" else cls()
+    except Exception as exc:
+        raise RegistrationError(
+            f"{label} cannot be built without arguments "
+            f"({type(exc).__name__}); give a function instead"
+        ) from None
+    if (problem := answer_problem(sample)) is not None:
+        raise RegistrationError(f"{label} {problem}")
+    if kind != "validation" and sample.status == VALIDATION_STATUS:
+        raise RegistrationError(
+            f"{label} answers 422, which is the validation answer; "
+            "give it another 4xx status"
+        )
+
+
+def check_error_choice(kind: str, choice: object) -> None:
+    if isinstance(choice, type):
+        if not issubclass(choice, APIError):
+            raise RegistrationError(
+                f"crud(...) errors={kind}= takes an APIError subclass or a function"
+            )
+        check_answer_class(kind, choice)
+        return
+    call = getattr(choice, "__call__", None)  # noqa: B004 - also a callable object
+    if not callable(choice):
+        raise RegistrationError(
+            f"crud(...) errors={kind}= takes an APIError subclass or a function"
+        )
+    if inspect.iscoroutinefunction(choice) or inspect.iscoroutinefunction(call):
+        raise RegistrationError(
+            f"crud(...) errors={kind}= takes a synchronous function, not a coroutine"
+        )
+
+
+def check_crud_errors(errors: object, active: set[str]) -> CrudErrors | None:
+    """The ``errors=`` of ``crud(...)``, refused at declaration when it cannot work."""
+    if errors is None:
+        return None
+    if not isinstance(errors, CrudErrors):
+        raise RegistrationError(
+            "crud(...) errors= takes CrudErrors(...), not a tuple of classes: "
+            "the route decorators' errors=(...) only documents answers"
+        )
+    for kind, actions in ERROR_KIND_ACTIONS.items():
+        choice = getattr(errors, kind)
+        if choice is None:
+            continue
+        if not active.intersection(actions):
+            raise RegistrationError(
+                f"crud(...) errors={kind}= needs a generated "
+                f"{' or '.join(actions)} action"
+            )
+        check_error_choice(kind, choice)
+    declares = errors.declares
+    if not isinstance(declares, tuple) or not all(
+        isinstance(item, type) and issubclass(item, APIError) for item in declares
+    ):
+        raise RegistrationError(
+            "crud(...) errors.declares= takes a tuple of APIError subclasses"
+        )
+    if not isinstance(errors.validation, type) and any(
+        getattr(item, "status", None) == VALIDATION_STATUS for item in declares
+    ):
+        raise RegistrationError(
+            "crud(...) errors.declares= holds a 422 class, which would replace "
+            "the documented validation answer that stays possible: map "
+            "validation= to a class, or use another status"
+        )
+    return errors
+
+
+def declared_errors(
+    errors: CrudErrors | None, action: str
+) -> tuple[type[APIError], ...]:
+    """The classes the OpenAPI document, MCP and ``strict_errors`` list for
+    ``action``: the classes given directly where their kind applies, and
+    ``declares`` where a function applies."""
+    if errors is None:
+        return ()
+    found: list[type[APIError]] = []
+    function_applies = False
+    for kind, actions in ERROR_KIND_ACTIONS.items():
+        choice = getattr(errors, kind)
+        if action not in actions or choice is None:
+            continue
+        if isinstance(choice, type):
+            found.append(choice)
+        else:
+            function_applies = True
+    if function_applies:
+        found.extend(errors.declares)
+    return tuple(dict.fromkeys(found))
+
+
+def maps_validation_class(errors: CrudErrors | None, action: str) -> bool:
+    """Whether a class answers every validation failure of ``action``."""
+    return (
+        errors is not None
+        and action in ERROR_KIND_ACTIONS["validation"]
+        and isinstance(errors.validation, type)
+    )
 
 
 def enabled(config: _CrudConfig, action: str) -> bool:
@@ -1987,6 +2179,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     item_name: str = "item_id",
     operation_ids: Mapping[str, str] | None = None,
     stable_order: bool = True,
+    errors: CrudErrors | None = None,
 ) -> CrudDeclaration:
     """Declare generated CRUD for ``model``.
 
@@ -2012,6 +2205,8 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     ``stable_order=False`` stops the list from appending the primary key to its
     order, so an unordered query reaches the database unordered (``CursorPagination``
     needs an order and refuses it); pages are then not stable under writes.
+    ``errors=CrudErrors(...)`` gives this resource its own answers to duplicate,
+    validation, not-found and foreign-key failures.
     """
     if isinstance(omit, str | bytes):
         raise RegistrationError(
@@ -2050,6 +2245,13 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     }
     checked_item_name = check_item_name(item_name)
     checked_op_ids = check_operation_ids(operation_ids)
+    active = {
+        action
+        for action in ACTIONS
+        if action not in omitted
+        and {"create": create, "update": update, "delete": delete}.get(action, True)
+    }
+    checked_errors = check_crud_errors(errors, active)
     config = _CrudConfig(
         model=model,
         read=read,
@@ -2078,6 +2280,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         item_name=checked_item_name,
         operation_ids=checked_op_ids,
         stable_order=stable_order,
+        errors=checked_errors,
     )
     return CrudDeclaration(config, path, declaring_module(), name or "")
 

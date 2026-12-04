@@ -80,6 +80,9 @@ class Route:
     access_explicit: bool = False
     public_reason: str | None = None
     check_host: bool = True
+    # A generated action whose ``crud(errors=...)`` answers every validation
+    # failure itself: the default 422 is not documented for it.
+    validation_mapped: bool = False
 
     @property
     def is_async(self) -> bool:
@@ -112,6 +115,7 @@ class Options:
     access_explicit: bool = False
     public_reason: str | None = None
     check_host: bool = True
+    validation_mapped: bool = False
 
 
 def _resolve_access(
@@ -181,6 +185,7 @@ class RouteDeclaration:
             access_explicit=options.access_explicit,
             public_reason=options.public_reason,
             check_host=options.check_host,
+            validation_mapped=options.validation_mapped,
         )
         setattr(fn, ROUTE_ATTR, route)
         return fn

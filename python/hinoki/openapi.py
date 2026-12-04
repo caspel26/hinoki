@@ -477,7 +477,9 @@ class OpenAPIBuilder:
         has_inputs = any(
             p.source in INPUTS or p.source in {"body", "file"} for p in binding.params
         )
-        if has_inputs:
+        # A generated action whose ``crud(errors=...)`` maps validation documents
+        # that class (declared in ``route.errors``) instead of the default answer.
+        if has_inputs and not route.validation_mapped:
             self.components.setdefault(VALIDATION_ERROR, self.validation_component())
             contract = self.app.errors.contract
             invalid = 422 if contract is None else contract.validation_status
