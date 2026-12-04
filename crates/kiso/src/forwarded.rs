@@ -156,17 +156,35 @@ fn host_of(value: Vec<u8>) -> Option<Vec<u8>> {
     (value.iter().all(u8::is_ascii_graphic) && host_name(&value).is_some()).then_some(value)
 }
 
-/// One `name=value` pair into the element; a name seen twice, a value that
-/// is not valid for its name, or no `=` is an error. `by` and extension
+/// The most parameters one element may carry; a longer element is an error, so
+/// the work per element stays bounded however long the header is.
+pub const MAX_ELEMENT_PARAMETERS: usize = 16;
+
+/// The parameters an element may name at most once (RFC 7239 section 4),
+/// as the bit each owns in a `u8`. An extension parameter may repeat: it is
+/// syntax-checked, ignored and counted against `MAX_ELEMENT_PARAMETERS`.
+fn known_bit(name: &[u8]) -> u8 {
+    match name {
+        b"for" => 1,
+        b"by" => 2,
+        b"proto" => 4,
+        b"host" => 8,
+        _ => 0,
+    }
+}
+
+/// One `name=value` pair into the element; a known name seen twice, a value
+/// that is not valid for its name, or no `=` is an error. `by` and extension
 /// parameters are syntax-checked and ignored.
-fn apply_pair(element: &mut Element, seen: &mut Vec<Vec<u8>>, pair: &[u8]) -> Option<()> {
+fn apply_pair(element: &mut Element, seen: &mut u8, pair: &[u8]) -> Option<()> {
     let at = pair.iter().position(|b| *b == b'=')?;
     let name = &pair[..at];
     if name.is_empty() || !name.iter().all(|b| is_tchar(*b)) {
         return None;
     }
     let name = name.to_ascii_lowercase();
-    if seen.contains(&name) {
+    let bit = known_bit(&name);
+    if *seen & bit != 0 {
         return None;
     }
     let value = value_of(&pair[at + 1..])?;
@@ -176,17 +194,23 @@ fn apply_pair(element: &mut Element, seen: &mut Vec<Vec<u8>>, pair: &[u8]) -> Op
         b"host" => element.host = Some(host_of(value)?),
         _ => {}
     }
-    seen.push(name);
+    *seen |= bit;
     Some(())
 }
 
 fn element_of(raw: &[u8]) -> Option<Element> {
     let mut element = Element::default();
-    let mut seen = Vec::new();
+    let mut seen = 0u8;
+    let mut count = 0;
     for pair in split_unquoted(raw, b';')? {
-        if !pair.is_empty() {
-            apply_pair(&mut element, &mut seen, pair)?;
+        if pair.is_empty() {
+            continue;
         }
+        count += 1;
+        if count > MAX_ELEMENT_PARAMETERS {
+            return None;
+        }
+        apply_pair(&mut element, &mut seen, pair)?;
     }
     Some(element)
 }
@@ -217,7 +241,7 @@ fn elements_of(values: &[&[u8]]) -> Option<Vec<Element>> {
 /// The element the outermost trusted proxy wrote: walk left from the last
 /// element while its `for=` is a trusted address.
 fn boundary<'a>(elements: &'a [Element], networks: &Networks) -> &'a Element {
-    let trusted = |element: &Element| matches!(element.node, Some(Node::Address(address)) if networks.contains(address));
+    let trusted = |element: &Element| matches!(element.node, Some(Node::Address(address)) if networks.contains_hop(address));
     elements
         .iter()
         .rev()
@@ -237,7 +261,9 @@ pub fn forwarded_view(
     let elements = elements_of(values).ok_or(BadForwarded)?;
     let element = boundary(&elements, networks);
     let client = match element.node {
-        Some(Node::Address(address)) if !networks.contains(address) => Some(address),
+        Some(Node::Address(address)) if !networks.contains_hop(address) => {
+            Some(address.to_canonical())
+        }
         _ => None,
     };
     Ok(ForwardedView {
@@ -382,6 +408,38 @@ mod tests {
             forwarded_view(&[b"for=1.1.1.1\x7f"], &nets()),
             Err(BadForwarded)
         );
+    }
+
+    #[test]
+    fn an_element_is_capped_at_sixteen_parameters() {
+        let params = |n: usize| {
+            (0..n)
+                .map(|i| format!("a{i}=1"))
+                .collect::<Vec<_>>()
+                .join(";")
+        };
+        assert!(view(&[&format!("for=192.0.2.60;{}", params(15))]).is_ok());
+        assert_eq!(
+            view(&[&format!("for=192.0.2.60;{}", params(16))]),
+            Err(BadForwarded)
+        );
+        // the 30 KB shape: thousands of distinct names in one element
+        assert_eq!(view(&[&params(4000)]), Err(BadForwarded));
+    }
+
+    #[test]
+    fn extension_parameters_may_repeat_but_known_ones_may_not() {
+        assert!(view(&["for=192.0.2.60;x=1;x=2"]).is_ok());
+        assert_eq!(view(&["by=a;by=b"]), Err(BadForwarded));
+        assert_eq!(view(&["host=a.example;HOST=b.example"]), Err(BadForwarded));
+    }
+
+    #[test]
+    fn an_ipv4_mapped_hop_is_its_ipv4_address() {
+        let got = view(&["for=192.0.2.60, for=\"[::ffff:10.0.0.9]\", for=10.0.0.5"]).unwrap();
+        assert_eq!(got.client, client("192.0.2.60"));
+        let got = view(&["for=\"[::ffff:192.0.2.60]\""]).unwrap();
+        assert_eq!(got.client, client("192.0.2.60"));
     }
 
     #[test]

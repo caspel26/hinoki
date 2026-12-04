@@ -184,17 +184,20 @@ def effective_client(
     networks: ProxyNetworks | NativeProxyPolicy,
 ) -> tuple[str, int] | None:
     """The client ``effective_scope`` would resolve for this socket peer and
-    these headers, for a transport that has no scope to copy."""
-    if client is None or not client[0]:
-        return client
+    these headers, for a transport that has no scope to copy. ``None`` when a
+    trusted peer sent a ``Forwarded`` header that is not acceptable."""
     policy = _as_policy(networks)
-    if policy.is_empty():
+    if client is None or not client[0] or policy.is_empty():
         return client
     trusted, resolved, for_warn = policy.resolve_client(client[0], headers)
     if not trusted:
         return client
     _warn_client(policy, for_warn)
-    return client if resolved is None else (resolved, 0)
+    if resolved is not None:
+        return (resolved, 0)
+    # An unacceptable ``Forwarded`` is refused, never attributed to the proxy.
+    refused = policy.reads_forwarded() and for_warn is not None
+    return None if refused else client
 
 
 def trusted_client(
