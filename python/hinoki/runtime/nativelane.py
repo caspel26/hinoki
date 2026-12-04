@@ -33,19 +33,24 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
 from hinoki import context, core
-from hinoki.auth import MAX_AUTH_NESTING, Caller, _composed, _LazyHeaders
+from hinoki.auth import MAX_AUTH_NESTING, _composed, _LazyHeaders
 from hinoki.db import NATIVE_OWNER, current, current_owner
 from hinoki.events import AuthRejected, RateLimited
 from hinoki.http.response import Response as HandlerResponse
+from hinoki.orm import Model, QuerySet
 from hinoki.orm.projection import _ProjectedItem, _ProjectedList, _ProjectedPage
+from hinoki.resources import UserLookup
 from hinoki.runtime.binding import BODY_METHODS, Binding, parse_query
 from hinoki.runtime.nativeproof import (
+    hook_of,
+    is_async,
     is_context_free,
+    is_hinoki_own,
     native_refusal,
     own_code_refusal,
 )
 from hinoki.runtime.pipeline import NativeBody, enforce_response, shape_result
-from hinoki.runtime.requests import authorize
+from hinoki.runtime.requests import admit_native, authorize
 from hinoki.runtime.responses import (
     BODYLESS,
     NO_PAYLOAD,
@@ -53,6 +58,7 @@ from hinoki.runtime.responses import (
     Response,
     format_http_error,
 )
+from hinoki.runtime.rowplan import static_state, static_state_matches
 from hinoki.runtime.servercore import (
     native_handler_eligible,
     needs_cookie_origin,
@@ -159,9 +165,73 @@ def guard_task_refusal(binding: Binding, bus: EventBus | None = None) -> str | N
     reason = None
     if route.access is not None:
         reason = provider_refusal(route.access.auth, bus)
+    if reason is None and route.access is not None and route.access.user is not None:
+        reason = user_resolver_refusal(route.access.user, bus)
     if reason is None and route.rate_limit is not None:
         reason = own_code_refusal(route.rate_limit, bus)
     return reason
+
+
+# What an awaited ``lookup_user`` read runs: all of it must be Hinoki's own.
+LOOKUP_MODEL_METHODS = (
+    "__new__",
+    "__getattribute__",
+    "__getattr__",
+    "__setattr__",
+    "__post_init__",
+    "from_row",
+    "remember",
+    "aget",
+    "aget_or_none",
+    "all",
+    "filter",
+)
+LOOKUP_QUERYSET_METHODS = (
+    "__init__",
+    "__await__",
+    "compile",
+    "derive",
+    "filter",
+    "aget",
+    "fetch",
+    "_hydrate",
+    "build",
+    "load",
+)
+LOOKUP_MODEL_ORIGINAL = static_state(Model, LOOKUP_MODEL_METHODS)
+LOOKUP_QUERYSET_ORIGINAL = static_state(QuerySet, LOOKUP_QUERYSET_METHODS)
+
+
+def user_resolver_refusal(resolver: object, bus: EventBus | None) -> str | None:
+    """Why the ``Access(user=...)`` resolver may need an asyncio task. An
+    ``async def`` or an async ``__call__`` is proved like a handler; a plain
+    ``def`` runs on the executor. ``lookup_user`` is Hinoki's code, but its read
+    goes through the model and the queryset, so it counts only while the whole
+    read path is stock."""
+    if isinstance(resolver, types.FunctionType | types.MethodType):
+        func: object = getattr(resolver, "__func__", resolver)
+        return native_refusal(func, bus) if is_async(func) else None  # type: ignore[arg-type]
+    value, klass = hook_of(resolver, "__call__")
+    func = getattr(value, "__func__", value)
+    reason = None
+    if is_hinoki_own(func, klass) and isinstance(resolver, UserLookup):
+        reason = lookup_read_refusal(resolver.model)
+    elif is_async(func):
+        reason = native_refusal(func, bus)  # type: ignore[arg-type]
+        reason = None if reason is None else f"the user resolver: {reason}"
+    return reason
+
+
+def lookup_read_refusal(model: type[Model]) -> str | None:
+    """The model or queryset method ``lookup_user`` reads through, when the
+    application replaced one."""
+    if static_state_matches(
+        model, LOOKUP_MODEL_METHODS, LOOKUP_MODEL_ORIGINAL
+    ) and static_state_matches(
+        QuerySet, LOOKUP_QUERYSET_METHODS, LOOKUP_QUERYSET_ORIGINAL
+    ):
+        return None
+    return f"{model.__name__} replaces part of the model read path"
 
 
 def provider_refusal(auth: object, bus: EventBus | None, depth: int = 0) -> str | None:
@@ -285,8 +355,9 @@ async def _run_auth_direct(request: core.PreparedRequest, binding: Binding) -> A
         raise RuntimeError("auth direct route without access policy")
     native_principal = request.native_principal
     if native_principal is not None:
-        subject, scopes, claims = native_principal
-        principal: Any = Caller(subject, None, frozenset(scopes), claims=claims)
+        principal: Any = await admit_native(
+            access, native_principal, route.path, route.method
+        )
     else:
         raw_query = request.query
         query = parse_query(raw_query) if raw_query else {}

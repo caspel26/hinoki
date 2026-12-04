@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import collections.abc
 import contextlib
 import dataclasses
 import enum
 import functools
 import inspect
+import operator
 import os
 import sys
 import types
@@ -40,6 +42,7 @@ from hinoki.http.response import Response
 from hinoki.orm import Model, QuerySet
 from hinoki.orm.context import current_database
 from hinoki.orm.keyset import CursorRequest, cursor_order, fetch_request, prepare
+from hinoki.orm.model import MARK, FieldMeta
 from hinoki.orm.queryset import TEXT_DECIMAL_OPERATORS, column_kind
 from hinoki.orm.relations import LinkEnd
 from hinoki.pagination import (
@@ -74,9 +77,11 @@ __all__ = [
     "CrudAccess",
     "CrudDeclaration",
     "RowScope",
+    "UserLookup",
     "all_rows",
     "crud",
     "from_user",
+    "lookup_user",
     "own_rows",
 ]
 
@@ -145,6 +150,105 @@ def from_user(attr: str) -> UserAttr:
     """Extract ``attr`` (or a dotted attribute path) from ``Caller.user`` for
     ``crud(..., assign={...})`` or ``identity_key=...``."""
     return UserAttr(attr)
+
+
+def _is_single_key(model: type[Model], column: str) -> bool:
+    """The column alone identifies one row: the primary key or a unique column."""
+    if column == model.__primary_key__:
+        return True
+    return any(
+        item.name == column and item.metadata.get(MARK, FieldMeta()).unique
+        for item in dataclasses.fields(cast("Any", model))
+    )
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class UserLookup[M: Model]:
+    """The resolver ``lookup_user(...)`` returns: the row of ``model`` whose
+    unique ``column`` equals ``Caller.id`` (or the verified claim ``claim``)."""
+
+    model: type[M]
+    column: str
+    claim: str | None = None
+
+    def __post_init__(self) -> None:
+        model = self.model
+        if not (isinstance(model, type) and issubclass(model, Model)):
+            raise RegistrationError("lookup_user model must be a Model subclass")
+        if model.__abstract__:
+            raise RegistrationError(
+                f"{model.__name__} is abstract; lookup_user requires a concrete Model"
+            )
+        field_type = model.__field_types__.get(self.column)
+        if field_type is None:
+            raise RegistrationError(
+                f"{model.__name__} has no column {self.column!r} for lookup_user"
+            )
+        if field_type.kind not in {"str", "int", "uuid"}:
+            raise RegistrationError(
+                f"lookup_user({model.__name__}, {self.column!r}) needs a text, "
+                "integer or uuid column"
+            )
+        if not _is_single_key(model, self.column):
+            raise RegistrationError(
+                f"lookup_user({model.__name__}, {self.column!r}) needs the primary "
+                "key or a unique column, so one subject maps to at most one row"
+            )
+        if self.claim is not None and not (self.claim and isinstance(self.claim, str)):
+            raise RegistrationError("lookup_user claim must be a non-empty string")
+
+    async def __call__(self, caller: Caller[Any]) -> M | None:
+        raw = caller.id if self.claim is None else caller.claims.get(self.claim)
+        kind = self.model.__field_types__[self.column].kind
+        if kind == "int" and isinstance(raw, str) and raw.isascii() and raw.isdecimal():
+            raw = int(raw)
+        value = _coerce_scope_value(kind, raw)
+        if value is None:
+            return None
+        return await self.model.aget_or_none(**{self.column: value})
+
+
+def lookup_user[M: Model](
+    model: type[M], column: str, *, claim: str | None = None
+) -> UserLookup[M]:
+    """A resolver for ``Access(user=...)``: the row of ``model`` whose unique
+    ``column`` equals ``Caller.id``, or the verified claim ``claim``. A caller
+    with no such row has no user (``403 unknown_user``)."""
+    return UserLookup(model, column, claim)
+
+
+def _resolved_type(annotation: Any) -> Any:
+    """What a resolver's return annotation promises: the user type, without
+    ``None`` and without the ``Awaitable`` of a plain ``def`` returning one."""
+    if typing.get_origin(annotation) in (
+        collections.abc.Awaitable,
+        collections.abc.Coroutine,
+    ):
+        annotation = typing.get_args(annotation)[-1]
+    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        rest = [arg for arg in typing.get_args(annotation) if arg is not type(None)]
+        return functools.reduce(operator.or_, rest) if rest else Any
+    return annotation
+
+
+def access_user_type(policy: Access) -> Any:
+    """The user type ``Caller.user`` has under ``policy``: the resolver's when
+    it declares one, else the provider's ``T``."""
+    resolver = policy.user
+    if resolver is None:
+        return _auth_user_type(policy.auth)
+    if isinstance(resolver, UserLookup):
+        return resolver.model
+    function = (
+        resolver
+        if isinstance(resolver, types.FunctionType | types.MethodType)
+        else type(resolver).__call__
+    )
+    try:
+        annotation = typing.get_type_hints(function).get("return", Any)
+    except (NameError, TypeError):
+        return Any
+    return _resolved_type(annotation)
 
 
 def _coerce_scope_value(kind: str, raw: Any) -> Any:
@@ -358,7 +462,7 @@ def _check_hook_actions(
         policy = config.access_for(action)
         if policy is None:
             continue
-        auth_type = _auth_user_type(policy.auth)
+        auth_type = access_user_type(policy)
         if not _user_type_compatible(auth_type, user_type):
             raise RegistrationError(
                 f"{cls_name}.{hook_name} expects Caller[{_type_name(user_type)}], "
