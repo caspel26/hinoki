@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use hinoki_orm::Database;
 use kiso::cors::{Cors, PreflightError};
+use kiso::forwarded;
 use kiso::headers::{final_headers, Header, HeaderMap, Method, Uri};
 use kiso::queue::Push;
 use kiso::redirect;
@@ -387,7 +388,7 @@ impl Core {
         if let Some(early) = self.refuse(head.uri.query(), &head.headers) {
             return self.answer(&asked, early, Vec::new());
         }
-        if let Some(early) = head.refusal.clone() {
+        if let Some(early) = self.refusal_of(&head) {
             return self.answer(&asked, early, Vec::new());
         }
         if let Some(outcome) = self.policy_response(&head, &asked)? {
@@ -529,11 +530,32 @@ impl Core {
     /// The host a trusted proxy forwards, when the application trusts it. A
     /// repeated, malformed or absent value leaves `Host` in charge.
     fn forwarded_host(&self, head: &Head) -> Option<Vec<u8>> {
-        if head.trusted && self.trust_forwarded_host {
-            head.headers.forwarded_host()
-        } else {
-            None
+        if !(head.trusted && self.trust_forwarded_host) {
+            return None;
         }
+        if self.read_forwarded {
+            return self.forwarded_view(&head.headers).ok()?.host;
+        }
+        head.headers.forwarded_host()
+    }
+
+    /// The transport's own verdict on a request, or a `Forwarded` header from
+    /// a trusted peer that is not acceptable.
+    fn refusal_of(&self, head: &Head) -> Option<Early> {
+        head.refusal.clone().or_else(|| {
+            let bad =
+                self.read_forwarded && head.trusted && self.forwarded_view(&head.headers).is_err();
+            bad.then_some(Early::BadForwarded)
+        })
+    }
+
+    /// What a trusted peer's `Forwarded` header names; an error is a header to
+    /// refuse (`400 bad_forwarded`), never to attribute to the proxy.
+    fn forwarded_view(
+        &self,
+        headers: &RequestHeaders,
+    ) -> Result<forwarded::ForwardedView, forwarded::BadForwarded> {
+        forwarded::forwarded_view(&headers.all_values(b"forwarded"), &self.proxies)
     }
 
     /// Authenticate a native route that uses a claims-only provider, in the order
@@ -922,10 +944,17 @@ impl Core {
     /// is ignored.
     pub fn peer_view(&self, peer: SocketAddr, headers: &RequestHeaders) -> (bool, Option<bool>) {
         let trusted = self.proxies.contains(peer.ip());
-        (
-            trusted,
-            trusted.then(|| headers.forwarded_scheme()).flatten(),
-        )
+        if !trusted {
+            return (false, None);
+        }
+        let scheme = if self.read_forwarded {
+            self.forwarded_view(headers)
+                .ok()
+                .and_then(|view| view.https)
+        } else {
+            headers.forwarded_scheme()
+        };
+        (true, scheme)
     }
 
     /// The inbound id only from a trusted peer (the caller knows the peer) and

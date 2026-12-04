@@ -26,6 +26,8 @@ pub enum Early {
     /// A missing or repeated `Host` on HTTP/1.1 (RFC 9112 section 3.2).
     BadHost,
     DisallowedHost,
+    /// An unacceptable RFC 7239 `Forwarded` header from a trusted proxy.
+    BadForwarded,
     CorsOriginDenied,
     /// No credentials on a route that needs them.
     Unauthorized,
@@ -51,6 +53,7 @@ impl Early {
             Early::NotAcceptable => 406,
             Early::BadHost => 400,
             Early::DisallowedHost => 400,
+            Early::BadForwarded => 400,
             Early::BadUpgrade => 400,
             Early::UpgradeRequired => 426,
             Early::CorsOriginDenied | Early::Forbidden => 403,

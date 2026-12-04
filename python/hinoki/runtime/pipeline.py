@@ -90,9 +90,11 @@ from hinoki.runtime.origins import (
     host_trusting_feature,
 )
 from hinoki.runtime.proxy import (
+    NativeProxyPolicy,
     build_proxy_policy,
     effective_client,
     effective_scope,
+    forwarded_refused,
     inbound_request_id_checked,
 )
 from hinoki.runtime.requests import (
@@ -132,7 +134,7 @@ from hinoki.runtime.websockets import needs_session as websocket_needs_session
 from hinoki.runtime.websockets import run as run_session
 from hinoki.schema import Schema, encode
 from hinoki.sessions import Session, SessionSettings, SessionStore
-from hinoki.settings import AppSettings, SecuritySettings
+from hinoki.settings import ANY, AppSettings, SecuritySettings
 from hinoki.websocket import Transport, WebSocketRoute
 
 if TYPE_CHECKING:
@@ -281,6 +283,30 @@ def native_input_exception(error: NativeInputError) -> Exception:
     return mapped
 
 
+def _proxy_policy(
+    settings: AppSettings | None, trusted: tuple[Any, ...]
+) -> NativeProxyPolicy:
+    """The trusted-proxy policy of the server settings, warning when a family
+    is chosen that no peer may use."""
+    server = settings.server if settings else None
+    policy = build_proxy_policy(
+        trusted,
+        forwarded_host=bool(server and server.trust_forwarded_host),
+        family=server.forwarded_headers if server else "x-forwarded",
+    )
+    if policy.reads_forwarded() and not trusted:
+        log.warning(
+            'server.forwarded_headers = "forwarded" has no effect without '
+            "server.trusted_proxies: no peer may supply a Forwarded header"
+        )
+    if settings and policy.trusts_forwarded_host() and ANY in settings.allowed_hosts:
+        log.warning(
+            "server.trust_forwarded_host with allowed_hosts = '*' accepts any host "
+            "a trusted proxy forwards; list the hosts in allowed_hosts"
+        )
+    return policy
+
+
 def bare_policy_of(
     policy: dict[bool, list[tuple[bytes, bytes]]],
 ) -> dict[bool, list[tuple[bytes, bytes]]]:
@@ -361,10 +387,7 @@ class Pipeline:
             ipaddress.ip_network(value, strict=False)
             for value in (settings.server.trusted_proxies if settings else ())
         )
-        self.proxy_policy = build_proxy_policy(
-            self.trusted_proxies,
-            forwarded_host=bool(settings and settings.server.trust_forwarded_host),
-        )
+        self.proxy_policy = _proxy_policy(settings, self.trusted_proxies)
         # Set only while a proxy may name the host, so requests ask nothing else.
         self.host_proxies = (
             self.proxy_policy if self.proxy_policy.trusts_forwarded_host() else None
@@ -1170,6 +1193,8 @@ class Pipeline:
         headers, header_total = core.request_headers(scope.get("headers", []))
         if not (vetted and route is not None):
             self._check_request_sizes(scope, header_total)
+            if forwarded_refused(scope):
+                raise HTTPError(HTTPStatus.BAD_REQUEST, "bad_forwarded")
             early = await self._early_response(scope, headers)
             if early is not None:
                 return early

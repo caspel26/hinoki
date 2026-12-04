@@ -283,6 +283,7 @@ fn kind_of(name: &str) -> PyResult<Early> {
         "not_acceptable" => Early::NotAcceptable,
         "bad_host" => Early::BadHost,
         "disallowed_host" => Early::DisallowedHost,
+        "bad_forwarded" => Early::BadForwarded,
         "cors_origin_denied" => Early::CorsOriginDenied,
         "unauthorized" => Early::Unauthorized,
         "invalid_credentials" => Early::InvalidCredentials,
@@ -409,6 +410,9 @@ pub struct Core {
     pub(super) proxies: Networks,
     /// Whether a trusted proxy's `X-Forwarded-Host` replaces `Host`.
     pub(super) trust_forwarded_host: bool,
+    /// Whether proxy metadata comes from the RFC 7239 `Forwarded` header
+    /// instead of the `X-Forwarded-*` family.
+    pub(super) read_forwarded: bool,
     pub(super) python_paths: Vec<String>,
     pub(super) static_pages: Vec<StaticPage>,
     pub(super) route_auth: HashMap<u32, RouteAuth>,
@@ -570,6 +574,7 @@ impl ServerCore {
         hosts=None, redirect_https=false, static_pages=Vec::new(), route_auth=Vec::new(),
         route_cors=Vec::new(), websockets=Vec::new(), ws_connections=1000,
         has_error_formatter=false, trust_forwarded_host=false, host_exempt=Vec::new(),
+        read_forwarded=false,
         route_answers=Vec::new(), bare_policies=(Vec::new(), Vec::new())
     ))]
     #[allow(clippy::too_many_arguments)]
@@ -599,6 +604,7 @@ impl ServerCore {
         has_error_formatter: bool,
         trust_forwarded_host: bool,
         host_exempt: Vec<String>,
+        read_forwarded: bool,
         route_answers: Vec<(u32, bool, bool)>,
         bare_policies: (Vec<Header>, Vec<Header>),
     ) -> PyResult<Self> {
@@ -687,6 +693,7 @@ impl ServerCore {
                 trust_request_id,
                 proxies,
                 trust_forwarded_host,
+                read_forwarded,
                 host_exempt: host_exempt.into_iter().collect(),
                 python_paths,
                 static_pages: static_pages
