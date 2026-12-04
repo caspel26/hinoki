@@ -19,6 +19,7 @@ import inspect
 import sys
 import typing
 from collections.abc import Callable
+from functools import cached_property
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -28,6 +29,8 @@ from hinoki.ai.errorcatalog import CATALOG, explain
 from hinoki.ai.proposals import ProposalError, propose
 from hinoki.app import Hinoki
 from hinoki.cli.check import USAGE_ERRORS, build_app, build_rules, default_packages
+from hinoki.cli.lanesnapshot import decisions_of
+from hinoki.cli.routes import lane_fields
 from hinoki.handlerhints import signature_of
 from hinoki.openapi import operation_key
 from hinoki.orm import Model
@@ -44,6 +47,7 @@ from hinoki.rules import (
     qualified,
     where,
 )
+from hinoki.runtime.laneplan import LaneDecision
 from hinoki.runtime.recent import DEFAULT_PATH, read_recent
 from hinoki.scenario import ScenarioError, run_scenario
 from hinoki.utils import utc_today
@@ -92,7 +96,7 @@ def describe_access(route: Route) -> dict[str, Any] | None:
     }
 
 
-def describe_action(route: Route) -> dict[str, Any]:
+def describe_action(route: Route, lane: LaneDecision | None = None) -> dict[str, Any]:
     return {
         "id": qualified(route),
         "method": route.method,
@@ -111,6 +115,7 @@ def describe_action(route: Route) -> dict[str, Any]:
         "parsers": [p.media_type for p in route.parsers],
         "renderers": [r.media_type for r in route.renderers],
         "location": where(route.handler),
+        **lane_fields(lane),
     }
 
 
@@ -169,6 +174,10 @@ class DevProject:
         self.scenarios = scenarios
         self.requests = requests or Path(DEFAULT_PATH)
 
+    @cached_property
+    def lanes(self) -> dict[int, LaneDecision]:
+        return decisions_of(self.app)
+
     def find(self, name: str) -> Route:
         matches = [r for r in self.app.routes if name in names_of(r)]
         if not matches:
@@ -201,7 +210,9 @@ def tool_inspect_project(project: DevProject, _args: dict[str, Any]) -> dict[str
     return {
         "title": project.app.title,
         "version": project.app.version,
-        "actions": [describe_action(r) for r in project.app.routes],
+        "actions": [
+            describe_action(r, project.lanes.get(id(r))) for r in project.app.routes
+        ],
         "models": models,
         "rules": len(project.rules.rules),
     }
@@ -241,7 +252,7 @@ def tool_explain_action(project: DevProject, args: dict[str, Any]) -> dict[str, 
     diagnostics, _ = project.diagnostics(None)
     subject = qualified(route)
     return {
-        **describe_action(route),
+        **describe_action(route, project.lanes.get(id(route))),
         "signature": str(signature_of(route.handler)),
         "documentation": inspect.getdoc(route.handler) or "",
         "operation": operation,
