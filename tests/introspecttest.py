@@ -8,7 +8,10 @@ import importlib.util
 import os
 import sqlite3
 import sys
+import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -19,7 +22,7 @@ from hinoki.__main__ import main
 from hinoki.cli.db import introspect
 from hinoki.db import Database
 from hinoki.errors import MigrationError
-from hinoki.orm import Model
+from hinoki.orm import Model, use_database
 from hinoki.orm.drift import default_findings, differences, unused_columns
 from hinoki.orm.introspect import (
     SQLITE_NO_XINFO_NOTE,
@@ -625,6 +628,11 @@ def test_defaults_map_only_exact_expression_and_type_pairs(
     assert app_default(state_type, expression) == expected
 
 
+def rendered_lines(source: str) -> set[str]:
+    """Each source line without its trailing ``# db default`` comment."""
+    return {line.split("  # ")[0].strip() for line in source.splitlines()}
+
+
 ROUND_TRIP_DDL = """
 CREATE TABLE orgs (
     id integer PRIMARY KEY,
@@ -654,11 +662,14 @@ async def test_the_rendered_source_matches_its_database_exactly(
 ) -> None:
     live = await introspect(make_database(tmp_path, ROUND_TRIP_DDL), None, "public")
     source = render_models(live)
-    assert 'code: str = field(max_length=12, unique=True, default="acme")' in source
-    assert 'kind: str | None = "a\'b"' in source
-    assert "active: bool = True" in source
-    assert "rank: int = 3" in source
-    assert "created_at: datetime = field(default_factory=utc_now)" in source
+    assert rendered_lines(source) >= {
+        'code: str = field(max_length=12, unique=True, default="acme")',
+        'kind: str | None = "a\'b"',
+        "active: bool = True",
+        "rank: int = 3",
+        'note: str = ""',
+        "created_at: datetime = field(default_factory=utc_now)",
+    }
     assert "from hinoki.utils import utc_now" in source
     assert "# TODO: the database generates id;" in source
     assert "# TODO: delete (collides with Model.delete)" in source
@@ -726,8 +737,16 @@ async def test_postgres_rendered_source_matches_its_database_exactly(
             await database.execute(statement)
         live = await introspect(POSTGRES_URL, None, "introspect_d")
         source = render_models(live)
-        assert "id: UUID = pk(default_factory=uuid4)" in source
-        assert "created_at: datetime = field(default_factory=utc_now)" in source
+        assert rendered_lines(source) >= {
+            "id: UUID = pk(default_factory=uuid4)",
+            'code: str = field(max_length=12, unique=True, default="acme")',
+            'kind: str | None = "a\'b"',
+            "active: bool = True",
+            "rank: int = 3",
+            'note: str = ""',
+            "created_at: datetime = field(default_factory=utc_now)",
+            "updated_at: datetime = field(default_factory=utc_now)",
+        }
         models = generated_models(load_source(source, tmp_path))
         assert default_findings(models, live) == []
         assert differences(models, live) == []
@@ -735,3 +754,188 @@ async def test_postgres_rendered_source_matches_its_database_exactly(
     finally:
         await database.execute("DROP SCHEMA IF EXISTS introspect_d CASCADE")
         database.close()
+
+
+def raw(name: str, sql_type: str, default: str | None = None) -> RawColumn:
+    return RawColumn(name, sql_type, False, default=default)
+
+
+SAMPLE = {
+    "text": "a",
+    "varchar(5)": "a",
+    "bigint": 1,
+    "boolean": True,
+    "uuid": uuid.uuid4(),
+    "timestamptz": datetime(2026, 1, 1, tzinfo=UTC),
+    "numeric": Decimal(1),
+    "jsonb": {},
+}
+SHADOW_PROBES = [
+    ("field", [raw("field", "text", "'x'"), raw("v", "varchar(5)")]),
+    ("pk", [raw("pk", "text", "'x'"), raw("n", "bigint")]),
+    ("datetime", [raw("datetime", "text", "'x'"), raw("c", "timestamptz")]),
+    ("str", [raw("str", "text", "'x'"), raw("v", "varchar(5)"), raw("w", "text")]),
+    ("bool", [raw("bool", "text", "'x'"), raw("f", "boolean")]),
+    ("foreign_key", [raw("foreign_key", "text", "'x'"), raw("n", "bigint")]),
+    ("OnDelete", [raw("OnDelete", "text", "'x'"), raw("n", "bigint")]),
+    ("UUID", [raw("UUID", "text", "'x'"), raw("u", "uuid")]),
+    ("uuid4", [raw("uuid4", "text", "'x'"), raw("u", "uuid", "gen_random_uuid()")]),
+    ("Decimal", [raw("Decimal", "text", "'x'"), raw("d", "numeric")]),
+    ("JsonValue", [raw("JsonValue", "text", "'x'"), raw("j", "jsonb")]),
+    (
+        "utc_now",
+        [raw("utc_now", "text", "'x'"), raw("c", "timestamptz", "CURRENT_TIMESTAMP")],
+    ),
+    ("Account", [raw("Account", "text", "'x'"), raw("account_id", "bigint")]),
+]
+
+
+@pytest.mark.parametrize(("shadowing", "columns"), SHADOW_PROBES)
+def test_a_column_named_like_a_name_the_source_uses_is_omitted(
+    tmp_path: Path, shadowing: str, columns: list[RawColumn]
+) -> None:
+    schema = RawSchema("postgres")
+    schema.tables["accounts"] = RawTable(
+        "accounts", [raw("id", "bigint")], ("id",), [], []
+    )
+    if shadowing == "Account":  # the class name of a table the next one targets
+        fk = RawForeignKey(("account_id",), "accounts", ("id",), "no_action")
+        schema.tables["entries"] = RawTable(
+            "entries", [raw("id", "bigint"), *columns], ("id",), [], [fk]
+        )
+    else:
+        schema.tables["entries"] = RawTable(
+            "entries", [raw("id", "bigint"), *columns], ("id",), [], []
+        )
+    live = build_live(schema)
+    source = render_models(live)
+    assert f"{shadowing} (shadows a name the generated source uses)" in source
+    assert f"    {shadowing}:" not in source
+    module = load_source(source, tmp_path)  # the import is the first proof
+    entry = next(m for m in generated_models(module) if m.__table__ == "entries")
+    assert shadowing not in entry.__columns__
+    kept = live.state["tables"]["entries"]["columns"]
+    values = {n: SAMPLE[c["type"]] for n, c in kept.items() if n in entry.__columns__}
+    assert entry(**values)  # the helpers still resolve when the model is built
+
+
+def render_table_columns(*columns: RawColumn) -> str:
+    schema = RawSchema("postgres")
+    schema.tables["t"] = RawTable("t", list(columns), ("id",), [], [])
+    return render_models(build_live(schema))
+
+
+def test_the_numbered_key_todo_needs_a_real_nextval_call() -> None:
+    sequence = render_table_columns(
+        raw("id", "bigint", "nextval('t_id_seq'::regclass)")
+    )
+    assert "# TODO: the database generates id;" in sequence
+    assert "id: int = pk()" in sequence
+    quoted = render_table_columns(
+        raw("id", "bigint"), raw("note", "text", "'see nextval(x)'::text")
+    )
+    assert "the database generates" not in quoted
+    assert 'note: str = "see nextval(x)"' in quoted
+
+
+async def test_a_mapped_default_replaces_the_database_numbered_todo(
+    tmp_path: Path,
+) -> None:
+    url = make_database(tmp_path, "CREATE TABLE t (id integer PRIMARY KEY DEFAULT 1);")
+    source = render_models(await introspect(url, None, "public"))
+    assert "id: int = pk(default=1)" in source
+    assert "the database generates" not in source
+    plain = make_database(
+        tmp_path / ".." / tmp_path.name, "CREATE TABLE u (id integer PRIMARY KEY);"
+    )
+    assert "the database generates id" in render_models(
+        await introspect(plain, None, "public")
+    )
+
+
+def test_a_default_on_a_foreign_key_column_stays_a_comment() -> None:
+    schema = RawSchema("postgres")
+    schema.tables["parents"] = RawTable(
+        "parents", [raw("id", "bigint")], ("id",), [], []
+    )
+    schema.tables["t"] = RawTable(
+        "t",
+        [
+            raw("id", "bigint"),
+            raw("parent_id", "bigint", "0"),  # self reference, not rendered as one
+            raw("owner_id", "bigint", "7"),  # a table that is not modelled
+            raw("link_id", "bigint", "5"),  # a rendered foreign key
+        ],
+        ("id",),
+        [],
+        [
+            RawForeignKey(("parent_id",), "t", ("id",), "no_action"),
+            RawForeignKey(("owner_id",), "gone", ("id",), "no_action"),
+            RawForeignKey(("link_id",), "parents", ("id",), "no_action"),
+        ],
+    )
+    source = render_models(build_live(schema))
+    assert "    parent_id: int  # db default: 0" in source
+    assert "= 0" not in source
+    assert "= 7" not in source
+    assert "default=5" not in source
+    assert "# db default: 7" in source
+    assert "# db default: 5" in source
+
+
+BEHAVIOUR_DDL = """
+CREATE TABLE settings (
+    id integer PRIMARY KEY,
+    code varchar(12) NOT NULL DEFAULT 'acme',
+    kind text DEFAULT 'a''b',
+    note text NOT NULL DEFAULT '',
+    active boolean NOT NULL DEFAULT 1,
+    hidden boolean NOT NULL DEFAULT 0,
+    rank integer NOT NULL DEFAULT 3,
+    offset_by integer NOT NULL DEFAULT -7,
+    created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+async def test_application_defaults_store_what_the_database_would_fill(
+    tmp_path: Path,
+) -> None:
+    url = make_database(tmp_path, BEHAVIOUR_DDL)
+    path = url.removeprefix("sqlite://")
+    live = await introspect(url, None, "public")
+    (settings,) = generated_models(load_source(render_models(live), tmp_path))
+    raw_db = sqlite3.connect(path)
+    raw_db.execute("INSERT INTO settings (id) VALUES (1)")  # the database fills
+    raw_db.commit()
+    raw_db.close()
+
+    database = await Database.connect(url)
+    try:
+        with use_database(database):
+            stored = await settings(id=2).insert()  # the model fills
+    finally:
+        database.close()
+
+    raw_db = sqlite3.connect(path)
+    raw_db.row_factory = sqlite3.Row
+    by_database, by_model = (
+        dict(raw_db.execute("SELECT * FROM settings WHERE id = ?", (n,)).fetchone())
+        for n in (1, 2)
+    )
+    raw_db.close()
+    compared = {"id", "created_at"}
+    assert {k: v for k, v in by_model.items() if k not in compared} == {
+        k: v for k, v in by_database.items() if k not in compared
+    }
+    assert by_model["active"] == 1
+    assert by_model["hidden"] == 0
+    assert by_model["offset_by"] == -7
+    assert by_model["kind"] == "a'b"
+    assert by_model["note"] == ""
+    # CURRENT_TIMESTAMP is UTC; the model stores a recent UTC datetime
+    now = datetime.now(UTC)
+    assert isinstance(stored.created_at, datetime)
+    assert abs((now - stored.created_at.astimezone(UTC)).total_seconds()) < 60
+    filled = datetime.fromisoformat(by_database["created_at"]).replace(tzinfo=UTC)
+    assert abs((now - filled).total_seconds()) < 60
