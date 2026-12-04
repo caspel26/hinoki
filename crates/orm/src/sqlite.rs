@@ -422,14 +422,15 @@ fn decode_text(value: &[u8], kind: SqliteColKind, column: &str) -> Result<Value,
 
 /// The error for stored timestamp text that is neither RFC 3339 nor one of the
 /// offset-less UTC shapes. It names the column and the value's shape (digits
-/// as `d`, at most 40 characters, anything not printable ASCII as `?`), never
-/// the value itself.
+/// as `d`, letters as `a`, other printable ASCII kept, anything else as `?`,
+/// at most 40 characters), never the value itself.
 fn invalid_timestamp(text: &str, column: &str) -> DbError {
     let shape: String = text
         .chars()
         .take(40)
         .map(|c| match c {
             '0'..='9' => 'd',
+            'a'..='z' | 'A'..='Z' => 'a',
             ' '..='~' => c,
             _ => '?',
         })
