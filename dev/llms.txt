@@ -147,7 +147,7 @@ assert "/greeting" in app.openapi()["paths"]
 - [Structure an application](https://hinoki.caspel.dev/dev/patterns.md): layers, where each concern lives, and why.
 - [Glossary](https://hinoki.caspel.dev/dev/glossary.md): one word, one meaning.
 - [Use other libraries](https://hinoki.caspel.dev/dev/ecosystem.md): what owning `Schema` and `Model` means, and the extension points.
-- [Migrate from Django and django-ninja](https://hinoki.caspel.dev/dev/migrating-from-django-ninja.md): a concept map, the `django-ninja` compatibility profile, a step-by-step port and what has no equivalent.
+- [Migrate from Django and django-ninja](https://hinoki.caspel.dev/dev/migrating-from-django-ninja.md): a concept map, the `django-ninja` compatibility profile, a step-by-step port, a worked run on an existing database and its users, and what has no equivalent.
 - [Porting profiles](https://hinoki.caspel.dev/dev/porting-profiles.md): answer like FastAPI, Django REST framework, Litestar or django-ninja while an API moves to Hinoki.
 
 ## Optional

@@ -249,8 +249,8 @@
           <h1 id="migrate-from-django-and-django-ninja">Migrate from Django and django-ninja<a class="headerlink" href="#migrate-from-django-and-django-ninja" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:48:47 UTC">December 3, 2026</span></span>
-            <span>13 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 13:21:26 UTC">December 4, 2026</span></span>
+            <span>26 min read</span>
           </p>
           
         </header>
@@ -307,6 +307,41 @@
 <td>an endpoint without <code>auth=</code></td>
 <td><code>access=Public("reason")</code>, listed by <code>hinoki check</code></td>
 <td><a href="../authentication/#declare-a-public-action-with-a-reason">authentication</a></td>
+</tr>
+<tr>
+<td>the application's own user object behind a token (<code>request.user</code>, <code>request.auth</code> turned into a user)</td>
+<td><code>Access(user=lookup_user(Model, "column"))</code> or your own resolver: one lookup per request, read as <code>Caller[User]</code></td>
+<td><a href="../user-resolution/">load your application's user</a></td>
+</tr>
+<tr>
+<td>options that several operations share, such as <code>auth=</code> and <code>tags=</code></td>
+<td>the same options once on an <code>API</code> class (keywords next to <code>path=</code>) or a <code>RouteGroup</code>; an action's own <code>access=</code> replaces the default, while its <code>tags=</code> and <code>errors=</code> are added to it</td>
+<td><a href="../class-endpoints/#class-defaults-and-overrides">class defaults</a>, <a href="../function-endpoints/#group-defaults-and-overrides">group defaults</a></td>
+</tr>
+<tr>
+<td><code>Model.objects.filter(owner=request.user)</code> repeated in every list, detail, update and delete</td>
+<td><code>scope=owned_by(Model, "column")</code> on <code>crud(...)</code>: a foreign row answers <code>404</code>, like a missing one; on an integer column pass <code>key=from_user("id")</code> (the plain form raises <code>RegistrationError</code>)</td>
+<td><a href="../crud/#rows-owned-by-the-caller">rows owned by the caller</a></td>
+</tr>
+<tr>
+<td>a probe route that must not carry the headers a middleware adds to every response</td>
+<td><code>security_headers=False</code> and <code>request_id=False</code> on a <code>GET</code> action; an unmatched <code>404</code> and a <code>405</code> keep the application's headers</td>
+<td><a href="../web-security/#route-header-opt-out">route header opt-out</a></td>
+</tr>
+<tr>
+<td><code>SECURE_PROXY_SSL_HEADER</code>, <code>USE_X_FORWARDED_HOST</code>, a proxy in front of the app</td>
+<td><code>server.trusted_proxies</code>, <code>trust_forwarded_host</code> and <code>forwarded_headers = "forwarded"</code> for the RFC 7239 <code>Forwarded</code> header</td>
+<td><a href="../web-security/#the-forwarded-header">the <code>Forwarded</code> header</a>, <a href="../web-security/#reverse-proxies-and-request-ids"><code>X-Forwarded-*</code> and the forwarded host</a></td>
+</tr>
+<tr>
+<td>mapping <code>IntegrityError</code> and validation failures of a generated endpoint to your own answers</td>
+<td><code>crud(..., errors=CrudErrors(duplicate=, validation=, not_found=, reference=))</code></td>
+<td><a href="../crud/#choose-the-error-answers">choose the error answers</a></td>
+</tr>
+<tr>
+<td><code>inspectdb</code>, <code>managed = False</code>, <code>migrate --fake</code> for a database Django did not create</td>
+<td><code>hinoki db introspect</code>, <code>hinoki check --live</code> with the opt-in rule <code>HNK-DB-004</code>, <code>hinoki migrations adopt</code></td>
+<td><a href="../migrations/#adopt-an-existing-database">adopt an existing database</a>, <a href="../rules/#an-opt-in-rule-live-defaults">live defaults</a></td>
 </tr>
 <tr>
 <td><code>HttpError</code>, <code>Http404</code>, exception handlers</td>
@@ -671,13 +706,315 @@
 <ol>
 <li><strong>Export the old OpenAPI document</strong> as JSON (<code>hinoki import openapi</code> reads JSON only; convert YAML first). It is the contract the port is measured against.</li>
 <li><strong>Start the project</strong> with <code>hinoki new</code>, set <code>HINOKI_DATABASE_URL</code> to a <strong>copy</strong> of the production database and never to the database itself while the old API still writes (<a href="../cli/">CLI</a>).</li>
-<li><strong>Adopt the schema.</strong> <code>hinoki db introspect --output models.py</code> prints models for the tables (read-only), you keep them in an app, then <code>hinoki migrations adopt APP</code> records the existing database as that app's baseline without changing it, and <code>hinoki check --live</code> reports any drift between the models and the database (<a href="../migrations/#adopt-an-existing-database">migrations</a>). A foreign key without <code>ON DELETE</code> can be enforced in Python with <code>foreign_key(..., enforce="python")</code>.</li>
+<li><strong>Adopt the schema.</strong> <code>hinoki db introspect --output models.py</code> prints models for the tables (read-only), you keep them in an app, then <code>hinoki migrations adopt APP</code> records the existing database as that app's baseline without changing it, and <code>hinoki check --live</code> reports any drift between the models and the database (<a href="../migrations/#adopt-an-existing-database">migrations</a>, a worked run in <a href="#port-an-existing-database-and-its-users">port an existing database and its users</a>). A foreign key without <code>ON DELETE</code> can be enforced in Python with <code>foreign_key(..., enforce="python")</code>.</li>
 <li><strong>Generate the routes.</strong> <code>hinoki import openapi spec.json --output src/legacy_api --profile django-ninja</code> writes schemas that derive from <code>ninja.Schema</code>, an <code>errors.define</code> catalogue, security provider stubs that fail closed, and one <code>RouteGroup</code> per tag whose handlers raise <code>NotImplementedError</code>. <code>--check</code> and <code>--verify</code> keep a re-run honest (<a href="../import-openapi/">import</a>).</li>
 <li><strong>Wire the application</strong> with <code>Hinoki(profile=ninja.PROFILE)</code> and, if the old API used its own error envelope, an <code>error_formatter</code> of your own (an explicit argument wins over the profile).</li>
 <li><strong>Implement the handlers</strong>, security providers first. Replace <code>request.auth</code> with a <code>Caller</code> parameter, <code>Header[...]</code> and <code>Cookie[...]</code> with <code>request: Request</code>, signals with explicit events, and implicit public endpoints with <code>access=Public("reason")</code> (<a href="../authentication/">authentication</a>). Cache with <code>settings.CacheSettings</code>, and <code>ValueRecord</code> or <code>HashRecord</code> for single keys (<a href="../cache/">cache</a>).</li>
 <li><strong>Compare the two servers.</strong> <code>hinoki parity init --from-openapi spec.json --output parity.toml</code>, add cases that carry credentials as <code>{ env = ... }</code>, then <code>hinoki parity run parity.toml --ref OLD_URL --cand NEW_URL</code>. Record each accepted difference as a <code>[[divergence]]</code> with a reason; a listed difference that disappears exits <code>1</code> as <code>fixed</code> (<a href="../parity/">parity</a>).</li>
 <li><strong>Switch traffic one route group at a time</strong> when the parity run is clean. Do not let both servers write the same database at once without a plan for it.</li>
 </ol>
+<h2 id="port-an-existing-database-and-its-users">Port an existing database and its users<a class="headerlink" href="#port-an-existing-database-and-its-users" title="Permanent link">&para;</a></h2>
+<p>A port usually keeps the production database, and with it the users the old API knew. This walk-through ports one small slice of a legacy SQLite database: two tables, a token whose <code>sub</code> names a row of one of them, and a notes resource that shows each caller only their own rows. Every command and answer below was run on this checkout, on a project made by <code>hinoki new notes</code> with the Kiso server and a scratch SQLite database; the commands are written as if the project's <code>.venv</code> is active (prefix them with <code>uv run</code> otherwise). PostgreSQL has the same commands for <code>db introspect</code>, <code>check --live</code> and <code>migrations adopt</code>, but this run did not use it.</p>
+<h3 id="0-a-project-that-can-read-the-database">0. A project that can read the database<a class="headerlink" href="#0-a-project-that-can-read-the-database" title="Permanent link">&para;</a></h3>
+<div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>new<span class="w"> </span>notes
+<span class="nb">cd</span><span class="w"> </span>notes
+</code></pre></div>
+<p>A project made this way declares no database and reads no TOML file: its <code>ProjectSettings</code> has neither a <code>database</code> field nor <code>toml=</code>. Add both in <code>notes/settings.py</code> (the file keeps its docstring), and create <code>settings.toml</code> next to <code>hinoki.toml</code>: it lists the one host and the proxy used in step 4. The file is read only because the class names it (<a href="../settings/#where-values-come-from">settings</a>).</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/settings.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">settings</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">ProjectSettings</span><span class="p">(</span>
+    <span class="n">settings</span><span class="o">.</span><span class="n">AppSettings</span><span class="p">,</span> <span class="n">prefix</span><span class="o">=</span><span class="s2">"NOTES_"</span><span class="p">,</span> <span class="n">dotenv</span><span class="o">=</span><span class="s2">".env"</span><span class="p">,</span> <span class="n">toml</span><span class="o">=</span><span class="s2">"settings.toml"</span>
+<span class="p">):</span>
+    <span class="n">database</span><span class="p">:</span> <span class="n">settings</span><span class="o">.</span><span class="n">DatabaseSettings</span>
+</code></pre></div>
+<div class="language-toml highlight"><pre><span></span><code><span class="c1"># settings.toml</span>
+<span class="n">allowed_hosts</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"app.example.com"</span><span class="p">]</span>
+
+<span class="k">[server]</span>
+<span class="n">trusted_proxies</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"127.0.0.1"</span><span class="p">]</span>
+<span class="n">forwarded_headers</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"forwarded"</span>
+<span class="n">trust_forwarded_host</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+</code></pre></div>
+<h3 id="1-models-from-the-live-schema">1. Models from the live schema<a class="headerlink" href="#1-models-from-the-live-schema" title="Permanent link">&para;</a></h3>
+<p>The starting point is a legacy SQLite database with these two tables and three notes (<code>legacy.db</code>, in the project directory):</p>
+<div class="language-sh highlight"><pre><span></span><code>sqlite3<span class="w"> </span>legacy.db<span class="w"> </span><span class="s2">"</span>
+<span class="s2">CREATE TABLE legacy_account (id integer PRIMARY KEY, subject varchar(64) NOT NULL UNIQUE,</span>
+<span class="s2">  email varchar(120) NOT NULL, created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP);</span>
+<span class="s2">CREATE TABLE legacy_note (id integer PRIMARY KEY, owner_id integer NOT NULL REFERENCES legacy_account(id),</span>
+<span class="s2">  title varchar(100) NOT NULL, pinned boolean NOT NULL DEFAULT 0, \"delete\" boolean NOT NULL DEFAULT 0,</span>
+<span class="s2">  created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP);</span>
+<span class="s2">CREATE INDEX legacy_note_owner ON legacy_note(owner_id);</span>
+<span class="s2">INSERT INTO legacy_account(subject, email) VALUES ('sub-alice', 'alice@example.test'), ('sub-bob', 'bob@example.test');</span>
+<span class="s2">INSERT INTO legacy_note(owner_id, title) VALUES (1, 'alice one'), (1, 'alice two'), (2, 'bob one');"</span>
+</code></pre></div>
+<p>Make the app's package, write the models into it and register the app (<code>--models</code> makes <code>app add</code> write the <code>models</code> and <code>migrations</code> keys of the <code>[[apps]]</code> entry in <code>hinoki.toml</code>; without it an app is API-only and gets neither). The directory must exist before <code>db introspect --output</code> writes into it.</p>
+<div class="language-sh highlight"><pre><span></span><code>mkdir<span class="w"> </span>-p<span class="w"> </span>notes/apps/legacy
+touch<span class="w"> </span>notes/apps/__init__.py<span class="w"> </span>notes/apps/legacy/__init__.py
+hinoki<span class="w"> </span>db<span class="w"> </span>introspect<span class="w"> </span>--database<span class="w"> </span>sqlite://legacy.db<span class="w"> </span>--output<span class="w"> </span>notes/apps/legacy/models.py
+hinoki<span class="w"> </span>app<span class="w"> </span>add<span class="w"> </span>legacy<span class="w"> </span>--models<span class="w"> </span>notes.apps.legacy.models
+</code></pre></div>
+<div class="language-text highlight"><pre><span></span><code>wrote notes/apps/legacy/models.py
+registered app legacy in hinoki.toml
+</code></pre></div>
+<p>(The second line names the absolute path of <code>hinoki.toml</code>; it is shortened here.) <code>db introspect</code> only reads the database. The file it wrote, whole (the first line below names the file and is not part of its text):</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/legacy/models.py</span>
+<span class="sd">"""Models generated by ``hinoki db introspect`` from sqlite://legacy.db.</span>
+
+<span class="sd">Review before use: database defaults, unknown column types and skipped</span>
+<span class="sd">tables are listed in comments."""</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">db</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Model</span><span class="p">,</span> <span class="n">OnDelete</span><span class="p">,</span> <span class="n">field</span><span class="p">,</span> <span class="n">foreign_key</span><span class="p">,</span> <span class="n">pk</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">utc_now</span>
+
+
+<span class="nd">@db</span><span class="o">.</span><span class="n">table</span><span class="p">(</span><span class="s2">"legacy_account"</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">LegacyAccount</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
+    <span class="c1"># TODO: the database generates id; Hinoki writes every column, so supply it in the application (see docs/models.md)</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">pk</span><span class="p">()</span>
+    <span class="n">subject</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">64</span><span class="p">,</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">email</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">120</span><span class="p">)</span>
+    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span>
+        <span class="n">default_factory</span><span class="o">=</span><span class="n">utc_now</span>
+    <span class="p">)</span>  <span class="c1"># db default: CURRENT_TIMESTAMP</span>
+
+
+<span class="nd">@db</span><span class="o">.</span><span class="n">table</span><span class="p">(</span><span class="s2">"legacy_note"</span><span class="p">)</span>
+<span class="nd">@db</span><span class="o">.</span><span class="n">indexed</span><span class="p">(</span><span class="s2">"owner_id"</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">LegacyNote</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
+    <span class="c1"># TODO: delete (collides with Model.delete) cannot be a field; omitted</span>
+    <span class="c1"># TODO: the database generates id; Hinoki writes every column, so supply it in the application (see docs/models.md)</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">pk</span><span class="p">()</span>
+    <span class="n">owner_id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">foreign_key</span><span class="p">(</span><span class="n">LegacyAccount</span><span class="p">,</span> <span class="n">on_delete</span><span class="o">=</span><span class="n">OnDelete</span><span class="o">.</span><span class="n">NO_ACTION</span><span class="p">)</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">100</span><span class="p">)</span>
+    <span class="n">pinned</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>  <span class="c1"># db default: 0</span>
+    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span>
+        <span class="n">default_factory</span><span class="o">=</span><span class="n">utc_now</span>
+    <span class="p">)</span>  <span class="c1"># db default: CURRENT_TIMESTAMP</span>
+</code></pre></div>
+<p>The recognised defaults became application defaults, and the column named <code>delete</code> was left out with a note. List the opt-in rule <a href="../rules/#an-opt-in-rule-live-defaults"><code>HNK-DB-004</code></a> in the project's rule set (add <code>rules.Models.match_live_defaults(match="notes.apps.legacy.*"),</code> to the <code>RuleSet</code> in <code>notes/rules.py</code>) and <code>check --live</code> compares the models and the database, and tells you which values only the database would supply:</p>
+<div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>check<span class="w"> </span>--live<span class="w"> </span>--database<span class="w"> </span>sqlite://legacy.db
+</code></pre></div>
+<div class="language-text highlight"><pre><span></span><code>note: live column legacy_note.delete cannot be a model field (collides with Model.delete); it is left to the database
+10 rule(s): 0 violated, 0 unverifiable, 0 waived
+</code></pre></div>
+<p>The <code>note:</code> line is on standard error, the count on standard output. With the <code>default_factory</code> removed from <code>LegacyAccount.created_at</code> by hand, the same command exits <code>1</code>:</p>
+<div class="language-text highlight"><pre><span></span><code>note: live column legacy_note.delete cannot be a model field (collides with Model.delete); it is left to the database
+notes/apps/legacy/models.py:14: HNK-DB-004 [violated] legacy_account.created_at has database default CURRENT_TIMESTAMP, which Hinoki never uses (it writes every column): declare default_factory=... on the field, or pass created_at on every create
+  fix: declare the value on the model (default_factory=...), or pass it on every create
+10 rule(s): 1 violated, 0 unverifiable, 0 waived
+</code></pre></div>
+<p>Without <code>--live</code>, <code>hinoki check</code> reports <code>HNK-DB-004</code> as <code>unverifiable</code> and opens no database.</p>
+<h3 id="2-record-the-baseline">2. Record the baseline<a class="headerlink" href="#2-record-the-baseline" title="Permanent link">&para;</a></h3>
+<p><code>adopt</code> needs the app's migrations package to exist (<code>app add</code> named it but did not create it, see <a href="../migrations/#adopt-an-existing-database">adopt an existing database</a>): without it the command stops with <code>cannot import migration package 'notes.apps.legacy.migrations'</code>.</p>
+<div class="language-sh highlight"><pre><span></span><code>mkdir<span class="w"> </span>notes/apps/legacy/migrations
+touch<span class="w"> </span>notes/apps/legacy/migrations/__init__.py
+hinoki<span class="w"> </span>migrations<span class="w"> </span>adopt<span class="w"> </span>--database<span class="w"> </span>sqlite://legacy.db<span class="w"> </span>legacy
+hinoki<span class="w"> </span>migrations<span class="w"> </span>plan<span class="w"> </span>--check<span class="w"> </span>--database<span class="w"> </span>sqlite://legacy.db<span class="w"> </span>legacy
+</code></pre></div>
+<div class="language-text highlight"><pre><span></span><code>note: live column legacy_note.delete cannot be a model field (collides with Model.delete); it is left to the database
+wrote the baseline of legacy: notes/apps/legacy/migrations/0001-adopted.sql
+  adopted tables: legacy_account, legacy_note
+  no SQL runs; `hinoki migrations apply` records it in the ledger
+database: sqlite://legacy.db (from --database)
+no changes
+</code></pre></div>
+<p>The <code>note:</code> and <code>database:</code> lines are on standard error. <code>adopt</code> changed no table; <code>plan --check</code> exits <code>0</code> because the baseline now records both.</p>
+<h3 id="3-resolve-the-user-once-scope-the-rows-map-the-errors">3. Resolve the user once, scope the rows, map the errors<a class="headerlink" href="#3-resolve-the-user-once-scope-the-rows-map-the-errors" title="Permanent link">&para;</a></h3>
+<p>The files below are the project's, run in this order by the page's test. The first line of each names the file.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/security.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Access</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.crypto</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClaimsJWTAuth</span><span class="p">,</span> <span class="n">JWTKey</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.resources</span><span class="w"> </span><span class="kn">import</span> <span class="n">lookup_user</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.apps.legacy.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">LegacyAccount</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Tokens</span><span class="p">(</span><span class="n">ClaimsJWTAuth</span><span class="p">):</span>
+    <span class="n">keys</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">JWTKey</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="s2">"HS256"</span><span class="p">,</span> <span class="sa">b</span><span class="s2">"0123456789abcdef0123456789abcdef"</span><span class="p">),</span>
+    <span class="p">)</span>  <span class="c1"># read it from a Secret in a real application</span>
+
+
+<span class="c1"># Caller.user is the LegacyAccount whose unique "subject" column equals the token's sub.</span>
+<span class="n">member</span> <span class="o">=</span> <span class="n">Access</span><span class="p">(</span>
+    <span class="n">Tokens</span><span class="p">(),</span> <span class="n">permissions</span><span class="o">=</span><span class="p">[</span><span class="s2">"notes:use"</span><span class="p">],</span> <span class="n">user</span><span class="o">=</span><span class="n">lookup_user</span><span class="p">(</span><span class="n">LegacyAccount</span><span class="p">,</span> <span class="s2">"subject"</span><span class="p">)</span>
+<span class="p">)</span>
+</code></pre></div>
+<p><code>hinoki new</code> wrote a <code>notes/api.py</code> with a <code>health</code> route; replace the file. The <code>/health</code> probe and <code>/whoami-ip</code> are used in step 4.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/api.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">API</span><span class="p">,</span> <span class="n">Caller</span><span class="p">,</span> <span class="n">Public</span><span class="p">,</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">crud</span><span class="p">,</span> <span class="n">errors</span><span class="p">,</span> <span class="n">http</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.resources</span><span class="w"> </span><span class="kn">import</span> <span class="n">CrudErrors</span><span class="p">,</span> <span class="n">from_user</span><span class="p">,</span> <span class="n">owned_by</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.apps.legacy.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">LegacyAccount</span><span class="p">,</span> <span class="n">LegacyNote</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.security</span><span class="w"> </span><span class="kn">import</span> <span class="n">member</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Health</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">status</span><span class="p">:</span> <span class="nb">str</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
+    <span class="s2">"/health"</span><span class="p">,</span>
+    <span class="n">access</span><span class="o">=</span><span class="n">Public</span><span class="p">(</span><span class="s2">"probed by the load balancer"</span><span class="p">),</span>
+    <span class="n">security_headers</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">request_id</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">health</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Health</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">Health</span><span class="p">(</span><span class="n">status</span><span class="o">=</span><span class="s2">"ok"</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Peer</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">scheme</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">client</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">host</span><span class="p">:</span> <span class="nb">str</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">NoteOut</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">pinned</span><span class="p">:</span> <span class="nb">bool</span>
+    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">NotFoundNote</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">NotFound</span><span class="p">):</span>
+    <span class="n">code</span> <span class="o">=</span> <span class="s2">"note_not_found"</span>
+    <span class="n">message</span> <span class="o">=</span> <span class="s2">"No such note."</span>
+
+
+<span class="nd">@crud</span><span class="p">(</span>
+    <span class="n">LegacyNote</span><span class="p">,</span>
+    <span class="n">path</span><span class="o">=</span><span class="s2">"/notes"</span><span class="p">,</span>
+    <span class="n">read</span><span class="o">=</span><span class="n">NoteOut</span><span class="p">,</span>
+    <span class="n">delete</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">access</span><span class="o">=</span><span class="n">member</span><span class="p">,</span>
+    <span class="n">scope</span><span class="o">=</span><span class="n">owned_by</span><span class="p">(</span><span class="n">LegacyNote</span><span class="p">,</span> <span class="s2">"owner_id"</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">from_user</span><span class="p">(</span><span class="s2">"id"</span><span class="p">)),</span>
+    <span class="n">errors</span><span class="o">=</span><span class="n">CrudErrors</span><span class="p">(</span><span class="n">not_found</span><span class="o">=</span><span class="n">NotFoundNote</span><span class="p">),</span>
+<span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Notes</span><span class="p">(</span><span class="n">API</span><span class="p">):</span>
+    <span class="k">pass</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">AccountOut</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">subject</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">email</span><span class="p">:</span> <span class="nb">str</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Me</span><span class="p">(</span>
+    <span class="n">API</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"/me"</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">member</span><span class="p">,</span> <span class="n">tags</span><span class="o">=</span><span class="p">(</span><span class="s2">"account"</span><span class="p">,)</span>
+<span class="p">):</span>  <span class="c1"># the class states access and tags once</span>
+    <span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">""</span><span class="p">)</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">show</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">caller</span><span class="p">:</span> <span class="n">Caller</span><span class="p">[</span><span class="n">LegacyAccount</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">AccountOut</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">AccountOut</span><span class="p">(</span><span class="n">subject</span><span class="o">=</span><span class="n">caller</span><span class="o">.</span><span class="n">user</span><span class="o">.</span><span class="n">subject</span><span class="p">,</span> <span class="n">email</span><span class="o">=</span><span class="n">caller</span><span class="o">.</span><span class="n">user</span><span class="o">.</span><span class="n">email</span><span class="p">)</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/whoami-ip"</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">Public</span><span class="p">(</span><span class="s2">"shows what the proxy settings produce"</span><span class="p">))</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">whoami_ip</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">http</span><span class="o">.</span><span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Peer</span><span class="p">:</span>
+    <span class="n">client</span> <span class="o">=</span> <span class="n">request</span><span class="o">.</span><span class="n">client</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">if</span> <span class="n">request</span><span class="o">.</span><span class="n">client</span> <span class="k">else</span> <span class="s2">""</span>
+    <span class="k">return</span> <span class="n">Peer</span><span class="p">(</span><span class="n">scheme</span><span class="o">=</span><span class="n">request</span><span class="o">.</span><span class="n">scheme</span><span class="p">,</span> <span class="n">client</span><span class="o">=</span><span class="n">client</span><span class="p">,</span> <span class="n">host</span><span class="o">=</span><span class="n">request</span><span class="o">.</span><span class="n">host</span><span class="p">)</span>
+</code></pre></div>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/routes.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Includable</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.api</span><span class="w"> </span><span class="kn">import</span> <span class="n">Me</span><span class="p">,</span> <span class="n">Notes</span><span class="p">,</span> <span class="n">health</span><span class="p">,</span> <span class="n">whoami_ip</span>
+
+<span class="n">routes</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Includable</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="n">health</span><span class="p">,</span> <span class="n">whoami_ip</span><span class="p">,</span> <span class="n">Me</span><span class="p">,</span> <span class="n">Notes</span><span class="p">]</span>
+</code></pre></div>
+<p><code>owner_id</code> is an integer, so the scope reads it from the resolved user (<code>key=from_user("id")</code>) instead of from the token's text <code>sub</code>; the plain <code>owned_by(LegacyNote, "owner_id")</code> raises <code>RegistrationError</code> on an integer column. <code>hinoki routes</code> lists what the class and the scope produce:</p>
+<div class="language-text highlight"><pre><span></span><code>GET     /health           public                   notes.api.health  no security headers  no request id
+GET     /me               Tokens[notes:use]        notes.api.Me.show
+GET     /notes            Tokens[notes:use]        notes.api.Notes.list
+DELETE  /notes/{item_id}  Tokens[notes:use]        notes.api.Notes.delete
+GET     /notes/{item_id}  Tokens[notes:use]        notes.api.Notes.retrieve
+GET     /whoami-ip        public                   notes.api.whoami_ip
+</code></pre></div>
+<p><code>hinoki routes --format json</code> marks <code>/me</code> with <code>"inherited": ["access", "tags"]</code>, and every generated <code>/notes</code> action runs on the Python lane with the reason <code>user_resolver</code>.</p>
+<h3 id="4-run-it">4. Run it<a class="headerlink" href="#4-run-it" title="Permanent link">&para;</a></h3>
+<p>Start the server with <code>NOTES_DATABASE__URL=sqlite://legacy.db hinoki serve --port 18765</code>; the settings come from <code>settings.toml</code> of step 0. Tokens come from <code>Tokens().issue({"sub": "sub-alice", "scopes": ["notes:use"]})</code> (<code>$ALICE</code>, and <code>$NOBODY</code> for <code>sub-nobody</code>); every request below sends <code>Host: app.example.com</code>. The <code>curl -i</code> output below leaves out the <code>date</code>, <code>content-type</code>, <code>content-length</code> and <code>connection</code> headers, and the answers that follow the first one show the status line and the body only. The first call fails, and the log says why:</p>
+<div class="language-text highlight"><pre><span></span><code>$ curl -i -H "authorization: Bearer $ALICE" localhost:18765/me
+HTTP/1.1 500 Internal Server Error
+x-frame-options: SAMEORIGIN
+referrer-policy: same-origin
+x-content-type-options: nosniff
+x-request-id: 547d895fc6d733d20000000000000000
+
+{"error":"internal_error","request_id":"547d895fc6d733d20000000000000000"}
+
+hinoki.core.DatabaseError: invalid timestamp in database
+</code></pre></div>
+<p>The legacy rows hold <code>2026-12-04 12:54:11</code>, the form SQLite's <code>CURRENT_TIMESTAMP</code> writes, with no zone offset, and Hinoki on SQLite did not read it. After a one-time <code>UPDATE legacy_account SET created_at = created_at || '+00:00'</code> (the same for <code>legacy_note</code>), the answers are:</p>
+<div class="language-text highlight"><pre><span></span><code>$ curl -H "authorization: Bearer $ALICE" localhost:18765/me
+{"subject":"sub-alice","email":"alice@example.test"}
+
+$ curl -H "authorization: Bearer $ALICE" localhost:18765/notes
+{"items":[{"id":1,"title":"alice one","pinned":false,"created_at":"2026-12-04T12:54:11+00:00"},{"id":2,"title":"alice two","pinned":false,"created_at":"2026-12-04T12:54:11+00:00"}],"page":1,"page_size":20,"total":2,"pages":1}
+
+$ curl -i -H "authorization: Bearer $ALICE" localhost:18765/notes/3     # Bob's note
+HTTP/1.1 404 Not Found
+{"error":"note_not_found","request_id":"547d895fc6d733d20000000000000003","message":"No such note."}
+
+$ curl -i -H "authorization: Bearer $ALICE" localhost:18765/notes/99    # no such note
+HTTP/1.1 404 Not Found
+{"error":"note_not_found","request_id":"547d895fc6d733d20000000000000004","message":"No such note."}
+
+$ curl -i -H "authorization: Bearer $NOBODY" localhost:18765/me          # a valid token, no such user
+HTTP/1.1 403 Forbidden
+{"error":"unknown_user","request_id":"547d895fc6d733d20000000000000005","message":"No user of this application matches the credential."}
+</code></pre></div>
+<p>Bob's note and a missing one answer with the same body, and the mapped <code>not_found</code> is the class the resource named. A valid token whose subject has no row is <code>403 unknown_user</code> before any note is read.</p>
+<p>The <code>/health</code> probe of <code>notes/api.py</code> answers without <code>x-frame-options</code>, <code>referrer-policy</code> and <code>x-request-id</code>, while an unmatched path and a wrong method keep the application's headers (<a href="../web-security/#route-header-opt-out">route header opt-out</a>):</p>
+<div class="language-text highlight"><pre><span></span><code>$ curl -i localhost:18765/health
+HTTP/1.1 200 OK
+x-content-type-options: nosniff
+
+{"status":"ok"}
+
+$ curl -i localhost:18765/nope
+HTTP/1.1 404 Not Found
+x-frame-options: SAMEORIGIN
+referrer-policy: same-origin
+x-content-type-options: nosniff
+x-request-id: 547d895fc6d733d20000000000000007
+
+{"error":"not_found","request_id":"547d895fc6d733d20000000000000007"}
+
+$ curl -i -X POST localhost:18765/health
+HTTP/1.1 405 Method Not Allowed
+allow: GET, HEAD
+x-frame-options: SAMEORIGIN
+referrer-policy: same-origin
+x-content-type-options: nosniff
+x-request-id: 547d895fc6d733d20000000000000008
+
+{"error":"method_not_allowed","request_id":"547d895fc6d733d20000000000000008"}
+</code></pre></div>
+<p>Behind a proxy that writes <code>Forwarded</code>, <code>/whoami-ip</code> returns <code>request.scheme</code>, <code>request.client</code> and <code>request.host</code>, and sees the proxy's values from the trusted peer (here <code>127.0.0.1</code>). A header that is not valid RFC 7239 is refused, and <code>X-Forwarded-For</code> is ignored under this family:</p>
+<div class="language-text highlight"><pre><span></span><code>$ curl -H 'Forwarded: for=203.0.113.9;proto=https;host=app.example.com' localhost:18765/whoami-ip
+{"scheme":"https","client":"203.0.113.9","host":"app.example.com"}
+
+$ curl -i -H 'Forwarded: for=203.0.113.9:8080' localhost:18765/whoami-ip    # the port needs quotes
+HTTP/1.1 400 Bad Request
+{"error":"bad_forwarded","request_id":"547d895fc6d733d2000000000000000a"}
+
+$ curl -H 'X-Forwarded-For: 203.0.113.9' localhost:18765/whoami-ip
+{"scheme":"http","client":"127.0.0.1","host":"app.example.com"}
+</code></pre></div>
+<h3 id="what-hinoki-does-not-do-for-this-port">What Hinoki does not do for this port<a class="headerlink" href="#what-hinoki-does-not-do-for-this-port" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>It never uses a database default for a column it models.</strong> Every modelled column is written on every insert, so a default or generated value the database holds for it is ignored (a generated one is refused). A column Hinoki does not model keeps its database default: the <code>delete</code> column of <code>legacy_note</code> stayed <code>0</code> on a row created through the resource. <code>db introspect</code> renders the defaults it recognises as application defaults and leaves the rest as comments, and <code>HNK-DB-004</code> (opt-in) reports the remaining ones.</li>
+<li><strong>A key the database numbers must come from the application or the client.</strong> Hinoki sends <code>LegacyNote.id</code> on every insert and the database cannot number it for you. A <code>crud(create=...)</code> whose create schema leaves <code>id</code> out is refused: <code>hinoki check</code> stops with <code>LegacyNote: no way to set required columns ['id']</code>. With <code>id: int</code> in the create schema the resource registers, and on SQLite <code>POST {"id": 10, "title": "new"}</code> answered <code>201</code> (an <code>INTEGER PRIMARY KEY</code> accepts the value; <a href="../rules/#an-opt-in-rule-live-defaults">rules</a>). A key the client chooses has the costs <a href="../crud/#rows-owned-by-the-caller">CRUD</a> lists, and a counter of your own can collide with the numbers the old API still hands out while both write. The resource in step 3 has no <code>create</code>. A PostgreSQL column that the database generates <code>ALWAYS</code> was not run here.</li>
+<li><strong>A column named like a model attribute is not modelled.</strong> <code>delete</code> is omitted and has no alias; the database keeps whatever it holds, and <code>check --live</code> and <code>adopt</code> only print a note. A column whose type has no Hinoki equivalent is a comment too.</li>
+<li><strong>SQLite text timestamps need a zone offset.</strong> The form <code>CURRENT_TIMESTAMP</code> writes answered <code>500</code> as shown above. The fix is in the data; this run did not read a PostgreSQL <code>timestamp</code> column.</li>
+<li><strong>The baseline is for databases that already have the tables</strong>, and <code>adopt</code> refuses MySQL and MariaDB (<a href="../migrations/#adopt-an-existing-database">migrations</a>).</li>
+<li><strong>Hinoki does not create users.</strong> The resolver only reads the row your model names; provisioning is your code (<a href="../user-resolution/">user resolution</a>). Reading Django's sessions is not documented either (<a href="#what-has-no-equivalent">what has no equivalent</a>).</li>
+<li><strong>The profile covers none of this.</strong> The <code>django-ninja</code> profile above shapes error bodies, JSON bytes, cookies and the declaration helpers; it does not touch access, scope, <code>allowed_hosts</code>, proxies or the database. The answers in this walk-through are Hinoki's own bodies, not the profile's: this run did not pass <code>profile=</code>.</li>
+</ul>
 <h2 id="what-has-no-equivalent">What has no equivalent<a class="headerlink" href="#what-has-no-equivalent" title="Permanent link">&para;</a></h2>
 <p>Each item was checked against <code>docs/</code> and <code>python/hinoki</code> when this page was written.</p>
 <ul>
@@ -776,13 +1113,15 @@
           
             <ul><li><a href="#concept-mapping">Concept mapping</a></li><li><a href="#the-profile">The profile</a>
             <ul><li><a href="#use-the-declaration-helpers">Use the declaration helpers</a></li><li><a href="#override-or-remove-one-effect">Override or remove one effect</a></li><li><a href="#what-the-profile-never-changes">What the profile never changes</a></li></ul>
-          </li><li><a href="#facts-run-on-django-ninja-151">Facts run on django-ninja 1.5.1</a></li><li><a href="#port-an-api-step-by-step">Port an API step by step</a></li><li><a href="#what-has-no-equivalent">What has no equivalent</a></li><li><a href="#known-divergences-to-expect">Known divergences to expect</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#facts-run-on-django-ninja-151">Facts run on django-ninja 1.5.1</a></li><li><a href="#port-an-api-step-by-step">Port an API step by step</a></li><li><a href="#port-an-existing-database-and-its-users">Port an existing database and its users</a>
+            <ul><li><a href="#0-a-project-that-can-read-the-database">0. A project that can read the database</a></li><li><a href="#1-models-from-the-live-schema">1. Models from the live schema</a></li><li><a href="#2-record-the-baseline">2. Record the baseline</a></li><li><a href="#3-resolve-the-user-once-scope-the-rows-map-the-errors">3. Resolve the user once, scope the rows, map the errors</a></li><li><a href="#4-run-it">4. Run it</a></li><li><a href="#what-hinoki-does-not-do-for-this-port">What Hinoki does not do for this port</a></li></ul>
+          </li><li><a href="#what-has-no-equivalent">What has no equivalent</a></li><li><a href="#known-divergences-to-expect">Known divergences to expect</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:48:47 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 13:21:26 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/migrating-from-django-ninja.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -858,7 +1197,7 @@
   <div class="toast" data-toast role="status" aria-live="polite"></div>
   <div class="popover" data-popover role="tooltip" hidden></div>
 
-  <script>window.HN = { base: "..", repo: "https://github.com/caspel26/hinoki", site: "https://hinoki.caspel.dev/dev" };</script>
+  <script>window.HN = { base: "..", repo: "https://github.com/caspel26/hinoki", site: "https://hinoki.caspel.dev/dev", rules: {"HNK-ACC-001": {"decl": "Actions.require_access(match, except_)", "fix": "add access=\u003cpolicy\u003e to the action, its RouteGroup or its API class, or access=Public(\"reason\") on the action when it is public on purpose (except_ also exempts it)", "phase": "startup", "title": "Actions are public unless they name an Access policy. This project requires every matching action to state its policy explicitly."}, "HNK-ACC-002": {"decl": "Actions.require_permissions(match, except_)", "fix": "name at least one permission in the Access policy of the action", "phase": "startup", "title": "An Access with no permission accepts any authenticated caller. This project requires every protected action to name what it needs."}, "HNK-API-001": {"decl": "Actions.forbid_model_responses(match, except_)", "fix": "return a Schema (for example PostOut.from_model(row)) instead of the Model", "phase": "startup", "title": "An action must not return a Model (or a list/page of them): a response schema names exactly what a client may see, so a column never leaks because someone added it to the table."}, "HNK-API-002": {"decl": "Actions.require_return_type(match, except_)", "fix": "annotate the action\u0027s return type (a Schema, or None for status 204)", "phase": "startup", "title": "The return annotation is the response contract that OpenAPI and rules read. An action without one (or typed Any/object) has no checkable response."}, "HNK-API-003": {"decl": "Actions.require_pagination(match, except_)", "fix": "return Page[Item] or CursorPage[Item] and paginate the action", "phase": "startup", "title": "A GET that returns a plain list grows with the table. A Page or a CursorPage bounds the response."}, "HNK-API-004": {"decl": "Actions.require_consistent_errors()", "fix": "give the error classes that share a code the same status and the same details_schema, or give each its own code", "phase": "startup", "title": "A client sees one error code. Two declared errors with the same code but another status or another details schema make that code mean two things."}, "HNK-DB-001": {"decl": "Models.require_explicit_table(match)", "fix": "name the table with @db.table(...) or table=... on the model", "phase": "startup", "title": "A derived table name follows the Python class and module names, so a rename changes the physical table. Pinning it keeps migration identity."}, "HNK-DB-002": {"decl": "Models.require_foreign_key_index(match)", "fix": "index the column: @db.indexed(\"\u003ccolumn\u003e\") on the model, or an index or unique group that starts with it", "phase": "startup", "title": "A foreign key column without an index makes joins and parent deletes scan the child table."}, "HNK-DB-003": {"decl": "Models.match_live_schema(match)", "fix": "change the model or migrate the database so both agree", "phase": "static", "title": "The models say how the tables look; a live database that differs makes queries fail at run time instead of at review."}, "HNK-DB-004": {"decl": "Models.match_live_defaults(match)", "fix": "declare the value on the model (default_factory=...), or pass it on every create", "phase": "static", "title": "Hinoki writes every column on every insert, so a database default is never used and a column the database generates refuses the value. A table that relies on either fails on the first create instead of at review."}, "HNK-IMP-001": {"decl": "Imports.forbid(source, target)", "fix": "move the code to an allowed layer, or depend on it through the layer in between", "phase": "static", "title": "Code under the source package must not import from the target package, keeping the dependency direction the project declared. Only direct imports in the project\u0027s own files are checked."}, "HNK-MAIL-001": {"decl": "EmailTemplatesMatch()", "fix": "change the template or its context Schema so every variable exists and every field is used", "phase": "static", "title": "A template that names a variable its context does not have, or leaves a field unused, fails when the first message is rendered. Checking it here finds it before the application starts."}, "HNK-SCH-001": {"decl": "Schemas.forbid_exposure(*fields)", "fix": "remove the field from the response Schema, or return a Schema that does not carry it", "phase": "startup", "title": "A field with a forbidden name must never appear in a schema an action returns, directly or nested, so it cannot reach a client."}, "HNK-SCH-002": {"decl": "Schemas.require_string_limits()", "fix": "bound the field: Annotated[str, Field(max_length=...)] or one_of=...", "phase": "startup", "title": "A text field of a request Schema without max_length accepts a body of any size up to the server limit, and stores it."}, "HNK-TXN-001": {"decl": "Transactions.require_atomic(methods, match, except_)", "fix": "add atomic=True to the action, or declare it on its RouteGroup(..., atomic=True) or API class (except_ also exempts it)", "phase": "startup", "title": "Actions that change state must run in a transaction so a failure rolls everything back before the error is reported. Raise an APIError with commit=True when some writes must survive the error."}, "HNK-WVR-001": {"decl": "hinoki-rules.toml", "fix": "remove the waiver, or correct its rule or target", "phase": "hinoki check \u00b7 warning", "title": "A waiver matches no diagnostic."}, "HNK-WVR-002": {"decl": "hinoki-rules.toml", "fix": "fix the violation, or renew the waiver with a new expires date", "phase": "startup \u00b7 warning", "title": "A waiver has expired and no longer applies."}} };</script>
   <script src="../static/js/hinoki.js" defer></script>
   
   
