@@ -336,3 +336,37 @@ def test_an_unknown_app_is_an_error(
 ) -> None:
     assert main(["migrations", "adopt", "missing"]) == 1
     assert "missing" in capsys.readouterr().err
+
+
+def test_a_column_named_metadata_does_not_block_an_adoption(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    write_package(
+        tmp_path,
+        "adoptmetadata",
+        "from hinoki.orm import Model, field\n\n\n"
+        "class Note(Model, table='adopt_metadata'):\n"
+        "    id: int = field(primary_key=True, default=0)\n"
+        "    metadata: str | None = None\n",
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    url = f"sqlite://{tmp_path / 'legacy.sqlite3'}"
+    run_sql(
+        url,
+        [
+            "CREATE TABLE adopt_metadata (id integer PRIMARY KEY, metadata text, "
+            '"returning" text)',
+            "CREATE TABLE keep_alive (x integer)",
+        ],
+    )
+    assert main(["migrations", "adopt", "adoptmetadata", "--database", url]) == 0
+    err = capsys.readouterr().err
+    assert "missing" not in err
+    assert (
+        "note: live column adopt_metadata.returning cannot be a model field "
+        "(reserved for acreate/aupdate options); it is left to the database"
+    ) in err
+    assert len(migration_files(tmp_path / "adoptmetadata" / "migrations")) == 1

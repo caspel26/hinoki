@@ -88,6 +88,7 @@ SNAPSHOT = "hinoki_snapshot"
 # Keyword-only options of the ``**values`` write methods (``acreate``,
 # ``aupdate``): a column with one of these names could not be passed to them.
 WRITE_OPTIONS = frozenset({"returning"})
+OPTION_REASON = "reserved for acreate/aupdate options"
 # The model methods ``insert`` and ``asave`` call around a write, in this order.
 HOOKS = ("before_save", "before_create", "after_create", "after_save")
 # Values that cannot change in place, so a snapshot may keep the same object.
@@ -930,6 +931,23 @@ def _refuse_internal_overrides(cls: type[Model]) -> None:
         )
 
 
+def field_name_problem(name: str) -> str | None:
+    """Why ``name`` cannot be a column of a model, or ``None`` when it can.
+
+    The model rule only: a name that hides a ``Model`` attribute, a dunder, or
+    a keyword option of ``acreate``/``aupdate``. Keywords and non-ASCII names
+    are accepted here; the source ``hinoki db introspect`` writes adds its own
+    rule on top.
+    """
+    if name.startswith("__"):
+        return "reserved (dunder)"
+    if name in dir(Model):
+        return f"collides with Model.{name}"
+    if name in WRITE_OPTIONS:
+        return OPTION_REASON
+    return None
+
+
 @dataclass_transform(kw_only_default=True, field_specifiers=(field, pk, foreign_key))
 class Model:
     _all_query_cache: ClassVar[
@@ -1363,12 +1381,15 @@ class Model:
     @classmethod
     def check_names(cls, columns: tuple[str, ...]) -> None:
         """A column named like a Model method would hide it on every instance."""
-        reserved = sorted(n for n in columns if n in dir(Model) or n.startswith("__"))
+        problems = {name: field_name_problem(name) for name in columns}
+        reserved = sorted(
+            n for n, why in problems.items() if why and why != OPTION_REASON
+        )
         if reserved:
             raise RegistrationError(
                 f"{cls.__name__}: field names {reserved} collide with Model attributes"
             )
-        options = sorted(n for n in columns if n in WRITE_OPTIONS)
+        options = sorted(n for n, why in problems.items() if why == OPTION_REASON)
         if options:
             raise RegistrationError(
                 f"{cls.__name__}: field names {options} are reserved for the "

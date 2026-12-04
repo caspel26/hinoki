@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -220,26 +219,35 @@ async def seed(url: str) -> None:
         database.close()
 
 
-def count_rows(url: str, sql: str, *args: object) -> int:
-    with sqlite3.connect(url.removeprefix("sqlite://")) as connection:
-        return int(connection.execute(sql, args).fetchone()[0])
+async def read_scalar(url: str, sql: str, *args: str) -> object:
+    # Use the same SQLite library as the server, with an independent connection.
+    database = await Database.connect(url, max_size=1, wait=1)
+    try:
+        row = await database.fetch_one(sql, *args)
+        return None if row is None else next(iter(row.values()))
+    finally:
+        database.close()
 
 
-def owner_of(url: str, ident: UUID) -> str | None:
-    with sqlite3.connect(url.removeprefix("sqlite://")) as connection:
-        row = connection.execute(
-            "SELECT owner_id FROM or_notes WHERE id = ?", (str(ident),)
-        ).fetchone()
-    return None if row is None else str(row[0])
+async def count_rows(url: str, sql: str, *args: str) -> int:
+    count = await read_scalar(url, sql, *args)
+    assert isinstance(count, int)
+    return count
 
 
-def title_of(url: str, ident: UUID) -> str:
-    with sqlite3.connect(url.removeprefix("sqlite://")) as connection:
-        return str(
-            connection.execute(
-                "SELECT title FROM or_notes WHERE id = ?", (str(ident),)
-            ).fetchone()[0]
-        )
+async def owner_of(url: str, ident: UUID) -> str | None:
+    owner = await read_scalar(
+        url, "SELECT owner_id FROM or_notes WHERE id = ?", str(ident)
+    )
+    return None if owner is None else str(owner)
+
+
+async def title_of(url: str, ident: UUID) -> str:
+    title = await read_scalar(
+        url, "SELECT title FROM or_notes WHERE id = ?", str(ident)
+    )
+    assert isinstance(title, str)
+    return title
 
 
 def pagination() -> PageNumberPagination:
@@ -590,12 +598,12 @@ async def test_update_and_delete_of_a_foreign_row_match_a_missing_row(
         await s.call("patch_missing", "PATCH", f"/notes/{MISSING}", ALICE, patch)
         await s.call("delete_foreign", "DELETE", f"/notes/{BOB_FIRST}", ALICE)
         await s.call("delete_missing", "DELETE", f"/notes/{MISSING}", ALICE)
-        assert title_of(s.url, BOB_FIRST) == "shared"
-        assert owner_of(s.url, BOB_FIRST) == "sub-bob"
+        assert await title_of(s.url, BOB_FIRST) == "shared"
+        assert await owner_of(s.url, BOB_FIRST) == "sub-bob"
         owner_body = {"title": "x", "owner_id": "sub-bob", "tag_ids": []}
         await s.call("patch_owner", "PATCH", f"/notes/{ALICE_FIRST}", ALICE, owner_body)
-        assert owner_of(s.url, ALICE_FIRST) == "sub-alice"
-        assert title_of(s.url, ALICE_FIRST) == "shared"
+        assert await owner_of(s.url, ALICE_FIRST) == "sub-alice"
+        assert await title_of(s.url, ALICE_FIRST) == "shared"
         await s.call("patch_own", "PATCH", f"/notes/{ALICE_FIRST}", ALICE, patch)
         await s.call("delete_own", "DELETE", f"/notes/{ALICE_FIRST}", ALICE)
         await s.call("after", "GET", f"/notes/{ALICE_FIRST}", ALICE)
@@ -616,13 +624,13 @@ async def test_create_always_stores_the_caller_and_refuses_an_owner_field(
     tmp_path: Path,
 ) -> None:
     async def scenario(s: Session) -> None:
-        before = count_rows(s.url, "SELECT COUNT(*) FROM or_notes")
+        before = await count_rows(s.url, "SELECT COUNT(*) FROM or_notes")
         created = await s.call(
             "create", "POST", "/notes", ALICE, {"title": "mine", "tag_ids": []}
         )
         assert created.status == 201
         s.masked.add(created.json()["id"])
-        assert count_rows(s.url, "SELECT COUNT(*) FROM or_notes") == before + 1
+        assert await count_rows(s.url, "SELECT COUNT(*) FROM or_notes") == before + 1
         forged = await s.call(
             "forged",
             "POST",
@@ -631,9 +639,12 @@ async def test_create_always_stores_the_caller_and_refuses_an_owner_field(
             {"title": "x", "owner_id": "sub-bob", "tag_ids": []},
         )
         assert forged.status == 422
-        assert count_rows(s.url, "SELECT COUNT(*) FROM or_notes") == before + 1
+        assert await count_rows(s.url, "SELECT COUNT(*) FROM or_notes") == before + 1
         assert (
-            count_rows(s.url, "SELECT COUNT(*) FROM or_notes WHERE title = ?", "x") == 0
+            await count_rows(
+                s.url, "SELECT COUNT(*) FROM or_notes WHERE title = ?", "x"
+            )
+            == 0
         )
         bobs = await s.call(
             "bob_create", "POST", "/notes", BOB, {"title": "bobs", "tag_ids": []}
@@ -931,21 +942,21 @@ async def test_a_hook_cannot_widen_the_scope(url: str) -> None:
 
 async def test_a_hook_that_rewrites_the_owner_is_rolled_back(url: str) -> None:
     app = Hinoki(include=[RewritingWrites], modules=[DatabaseModule(url)])
-    before = count_rows(url, "SELECT COUNT(*) FROM or_notes")
+    before = await count_rows(url, "SELECT COUNT(*) FROM or_notes")
     async with ASGIClient(app) as client:
         created = await client.post(
             "/h-write", json={"title": "x", "tag_ids": []}, headers=ALICE
         )
         assert created.status == 500
-        assert count_rows(url, "SELECT COUNT(*) FROM or_notes") == before
+        assert await count_rows(url, "SELECT COUNT(*) FROM or_notes") == before
         moved = await client.patch(
             f"/h-write/{ALICE_FIRST}", json={"title": "rewrite"}, headers=ALICE
         )
         # The row left the caller's scope inside the transaction: not found, and
         # the move is rolled back with it.
         assert moved.status == 404
-        assert owner_of(url, ALICE_FIRST) == "sub-alice"
-        assert title_of(url, ALICE_FIRST) == "shared"
+        assert await owner_of(url, ALICE_FIRST) == "sub-alice"
+        assert await title_of(url, ALICE_FIRST) == "shared"
 
 
 async def test_a_row_moved_between_read_and_write_is_not_found(url: str) -> None:
@@ -957,8 +968,8 @@ async def test_a_row_moved_between_read_and_write_is_not_found(url: str) -> None
     assert raced.status == 404
     # The scoped UPDATE matched nothing; the transaction, which also held the
     # move to another owner, is rolled back.
-    assert title_of(url, ALICE_FIRST) == "shared"
-    assert owner_of(url, ALICE_FIRST) == "sub-alice"
+    assert await title_of(url, ALICE_FIRST) == "shared"
+    assert await owner_of(url, ALICE_FIRST) == "sub-alice"
 
 
 # A handwritten action and the MCP surface -------------------------------------
@@ -1103,7 +1114,7 @@ async def test_a_subject_longer_than_the_owner_column_is_refused(url: str) -> No
         )
     assert (fits.status, fits.body["owner_id"]) == (201, "sub-alice")
     assert long.status == 422
-    assert count_rows(url, "SELECT COUNT(*) FROM or_limited") == 1
+    assert await count_rows(url, "SELECT COUNT(*) FROM or_limited") == 1
 
 
 def test_a_max_length_owner_column_sends_create_to_the_python_lane() -> None:
@@ -1154,7 +1165,7 @@ async def test_written_queryset_cannot_cross_the_scope(url: str) -> None:
     app = Hinoki(
         include=[WidenedReadBack, OtherOwnerReadBack], modules=[DatabaseModule(url)]
     )
-    before = count_rows(url, "SELECT COUNT(*) FROM or_notes")
+    before = await count_rows(url, "SELECT COUNT(*) FROM or_notes")
     async with ASGIClient(app) as client:
         created = await client.post("/w-wide", json=NEW, headers=ALICE)
         assert (created.status, created.body["owner_id"]) == (201, "sub-alice")
@@ -1167,26 +1178,26 @@ async def test_written_queryset_cannot_cross_the_scope(url: str) -> None:
         crossed = await client.post("/w-other", json=NEW, headers=ALICE)
     assert crossed.status >= 400
     assert "sub-bob" not in json.dumps(crossed.body)
-    assert count_rows(url, "SELECT COUNT(*) FROM or_notes") == before + 1
+    assert await count_rows(url, "SELECT COUNT(*) FROM or_notes") == before + 1
 
 
 async def test_bobs_links_stay_untouched_after_alice_acts(url: str) -> None:
     bridge = Note.__bridges__[0].__table__
     app = Hinoki(include=[Notes], modules=[DatabaseModule(url)])
 
-    def links() -> int:
-        return count_rows(url, f"SELECT COUNT(*) FROM {bridge}")  # noqa: S608
+    async def links() -> int:
+        return await count_rows(url, f"SELECT COUNT(*) FROM {bridge}")  # noqa: S608
 
     async with ASGIClient(app) as client:
         bobs = await client.post(
             "/notes", json={"title": "b", "tag_ids": [str(BOB_TAG)]}, headers=BOB
         )
         assert bobs.status == 201
-        assert links() == 1
+        assert await links() == 1
         mine = await client.post(
             "/notes", json={"title": "a", "tag_ids": [str(ALICE_TAG)]}, headers=ALICE
         )
-        assert links() == 2
+        assert await links() == 2
         item = mine.body["id"]
         cleared = await client.patch(
             f"/notes/{item}", json={"tag_ids": []}, headers=ALICE
@@ -1205,5 +1216,5 @@ async def test_bobs_links_stay_untouched_after_alice_acts(url: str) -> None:
             await client.delete(f"/notes/{bobs.body['id']}", headers=ALICE)
         ).status == 404
         again = await client.get(f"/notes/{bobs.body['id']}", headers=BOB)
-    assert links() == 1
+    assert await links() == 1
     assert again.body["tag_ids"] == [str(BOB_TAG)]

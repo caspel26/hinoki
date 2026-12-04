@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import copy
 import importlib.util
 import os
 import sqlite3
@@ -219,6 +220,9 @@ def test_build_live_from_a_fake_introspection_result() -> None:
     assert accounts["indexes"] == [["balance"]]
     assert "shape" not in accounts["columns"]
     assert live.unsupported["accounts"]["shape"] == "point"
+    # A keyword stays in the state: only the source cannot declare it.
+    assert accounts["columns"]["class"]["type"] == "text"
+    assert live.names == {"accounts": {"class": "a Python keyword"}}
     assert live.defaults == {"accounts": {"balance": "0"}}
     entries = live.state["tables"]["entries"]
     assert entries["columns"]["account_id"]["references"]["on_delete"] == "set_null"
@@ -230,12 +234,14 @@ def test_fake_result_renders_importable_models(tmp_path: Path) -> None:
     live = build_live(fake_schema())
     source = render_models(live)
     # "class" is a keyword: omitted with a note, never emitted as a field.
-    assert "# TODO: class (text, not a usable field name)" in source
+    assert "# TODO: class (a Python keyword) cannot be a field; omitted" in source
     assert "account_id: UUID | None = foreign_key(" in source
     assert "Account, on_delete=OnDelete.SET_NULL)" in source
     assert source.index("class Account(") < source.index("class Entry(")
     models = generated_models(load_source(source, tmp_path))
-    assert state_of(models) == live.state
+    state = copy.deepcopy(live.state)
+    del state["tables"]["accounts"]["columns"]["class"]
+    assert state_of(models) == state
 
 
 def test_unreferenced_or_cyclic_tables_still_render(tmp_path: Path) -> None:
@@ -309,6 +315,49 @@ def test_table_with_only_unusable_columns_renders_pass() -> None:
     assert "    pass" in source
 
 
+def test_groups_and_keys_on_an_unusable_column_are_dropped_with_a_note(
+    tmp_path: Path,
+) -> None:
+    schema = RawSchema("postgres")
+    schema.tables["owners"] = RawTable(
+        "owners", [RawColumn("id", "uuid", False)], ("id",)
+    )
+    schema.tables["legacy"] = RawTable(
+        "legacy",
+        [
+            RawColumn("id", "uuid", False),
+            RawColumn("returning", "text", False),
+            RawColumn("class", "uuid", True),
+            RawColumn("code", "text", False),
+            RawColumn("point", "point", True),
+        ],
+        ("id",),
+        [
+            RawIndex(("returning", "code"), False),
+            RawIndex(("class", "code"), True),
+            RawIndex(("code",), False),
+        ],
+        [RawForeignKey(("class",), "owners", ("id",), "cascade")],
+    )
+    live = build_live(schema)
+    assert live.names == {
+        "legacy": {
+            "returning": "reserved for acreate/aupdate options",
+            "class": "a Python keyword",
+        }
+    }
+    source = render_models(live)
+    assert "# TODO: returning (reserved for acreate/aupdate options)" in source
+    assert "(so is its foreign key to owners)" in source
+    assert "# TODO: indexed on returning, code skipped" in source
+    assert "# TODO: unique on class, code skipped" in source
+    assert '@db.indexed("code")' in source
+    assert "returning:" not in source.replace("# TODO: returning", "")
+    loaded = {m.__name__: m for m in generated_models(load_source(source, tmp_path))}
+    legacy = loaded["Legacy"]
+    assert sorted(legacy.__columns__) == ["code", "id"]  # the import is the proof
+
+
 POSTGRES_URL = os.environ.get("HINOKI_TEST_DATABASE_URL")
 
 
@@ -356,3 +405,21 @@ async def test_postgres_round_trip(postgres: str, tmp_path: Path) -> None:
     assert "v: view" in live.skipped
     models = generated_models(load_source(render_models(live), tmp_path))
     assert state_of(models) == live.state
+
+
+def test_a_foreign_key_to_an_omitted_primary_key_says_the_class_cannot_import() -> None:
+    schema = RawSchema("postgres")
+    schema.tables["owners"] = RawTable(
+        "owners", [RawColumn("class", "uuid", False)], ("class",)
+    )
+    schema.tables["pets"] = RawTable(
+        "pets",
+        [RawColumn("id", "uuid", False), RawColumn("owner", "uuid", False)],
+        ("id",),
+        [],
+        [RawForeignKey(("owner",), "owners", ("class",), "cascade")],
+    )
+    source = render_models(build_live(schema))
+    assert "the class cannot be imported until a primary key is added" in source
+    assert "owners.class cannot be a field, so this class cannot be imported" in source
+    ast.parse(source)

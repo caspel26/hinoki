@@ -24,7 +24,7 @@ from hinoki.cli.migrations import (
     plan_project,
 )
 from hinoki.errors import MigrationError
-from hinoki.orm.drift import differences, unused_columns
+from hinoki.orm.drift import differences, unusable_columns, unused_columns
 from hinoki.project import ProjectError, ProjectManifest
 
 SUPPORTED = {"postgres", "sqlite"}
@@ -88,6 +88,8 @@ def run_adopt(args: argparse.Namespace) -> int:
     report(args, manifest, sorted(result.state["tables"]), result.path)
     for extra in unused_columns(models, live):
         print(f"note: live column {extra} is not used by the models", file=sys.stderr)
+    for extra in unusable_columns(models, live):
+        print(f"note: live column {extra}; it is left to the database", file=sys.stderr)
     return 0
 
 

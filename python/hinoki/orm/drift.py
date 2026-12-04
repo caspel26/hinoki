@@ -13,6 +13,8 @@ from typing import Any
 
 from hinoki.orm.introspect import Live
 from hinoki.orm.migrations import State, family, state_of
+from hinoki.orm.model import field_name_problem
+from hinoki.sourcenames import visible
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -51,12 +53,27 @@ def column_differences(model_column: State, live_column: State) -> list[str]:
     return found
 
 
-def table_differences(model: State, live: State) -> list[tuple[str, str]]:
-    """``(column or index, message)`` for what the live table lacks."""
+def table_differences(
+    model: State, live: State, unreadable: dict[str, str] | None = None
+) -> list[tuple[str, str]]:
+    """``(column or index, message)`` for what the live table lacks.
+
+    ``unreadable`` maps the live columns whose type has no state type to their
+    SQL type: such a column exists, so it is never reported as missing.
+    """
     differences: list[tuple[str, str]] = []
     for name, column in model["columns"].items():
         if name not in live["columns"]:
-            differences.append((name, "is missing in the database"))
+            sql_type = (unreadable or {}).get(name)
+            differences.append(
+                (name, "is missing in the database")
+                if sql_type is None
+                else (
+                    name,
+                    f"exists with database type {visible(sql_type)}, which "
+                    f"check --live cannot compare (models say {column['type']})",
+                )
+            )
             continue
         differences.extend(
             (name, text) for text in column_differences(column, live["columns"][name])
@@ -88,7 +105,9 @@ def differences(models: list[Any], live: Live) -> list[Difference]:
             continue
         found.extend(
             Difference(model, name, f"{table}.{name} {message}")
-            for name, message in table_differences(wanted[table], present)
+            for name, message in table_differences(
+                wanted[table], present, live.unsupported.get(table)
+            )
         )
     return found
 
@@ -102,8 +121,23 @@ def unused_columns(models: list[Any], live: Live) -> list[str]:
         present = live.state["tables"].get(table)
         if present is not None:
             extras.extend(
-                f"{table}.{name}"
+                visible(f"{table}.{name}")
                 for name in present["columns"]
-                if name not in wanted[table]["columns"]
+                if name not in wanted[table]["columns"] and not field_name_problem(name)
             )
     return sorted(extras)
+
+
+def unusable_columns(models: list[Any], live: Live) -> list[str]:
+    """``table.column cannot be a model field (why)`` for each live column whose
+    name no model can declare (the model rule, not the stricter source rule),
+    sorted. They are left to the database, never a violation."""
+    wanted: State = state_of(models)["tables"]
+    notes: list[str] = []
+    for table in {model.__table__ for model in models}:
+        declared = wanted[table]["columns"]
+        for name in live.names.get(table, {}):
+            why = field_name_problem(name)
+            if why and name not in declared:
+                notes.append(visible(f"{table}.{name} cannot be a model field ({why})"))
+    return sorted(notes)

@@ -127,8 +127,10 @@ def test_extra_live_columns_are_listed_not_diagnosed() -> None:
     assert extras == ["drift_models.legacy_flag"]
 
 
-def make_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "driftapp.py").write_text(textwrap.dedent(APP))
+def make_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str = APP
+) -> None:
+    (tmp_path / "driftapp.py").write_text(textwrap.dedent(source))
     monkeypatch.syspath_prepend(str(tmp_path))
     monkeypatch.chdir(tmp_path)
     for name in [m for m in sys.modules if m == "driftapp"]:
@@ -187,6 +189,45 @@ def test_check_live_lists_extras_and_exits_zero(
     out = capsys.readouterr()
     assert code == 0
     assert "drift_items.extra" in out.err
+
+
+APP_METADATA = APP.replace(
+    "    note: str | None\n", "    note: str | None\n    metadata: str | None = None\n"
+)
+WITH_METADATA = (
+    "CREATE TABLE drift_items (id uuid PRIMARY KEY, title varchar(40) NOT NULL, "
+    "note text, metadata text);"
+)
+
+
+def test_check_live_accepts_a_column_named_metadata(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    make_project(tmp_path, monkeypatch, APP_METADATA)
+    url = sqlite_url(tmp_path, WITH_METADATA)
+    code = main(["check", "driftapp:create_app", "--live", "--database", url])
+    out = capsys.readouterr()
+    assert code == 0
+    assert "missing" not in out.out + out.err
+
+
+def test_check_live_notes_a_column_no_model_can_declare(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    make_project(tmp_path, monkeypatch)
+    url = sqlite_url(tmp_path, GOOD.replace("extra text", '"delete" text'))
+    code = main(["check", "driftapp:create_app", "--live", "--database", url])
+    err = capsys.readouterr().err
+    assert code == 0
+    assert (
+        "note: live column drift_items.delete cannot be a model field "
+        "(collides with Model.delete); it is left to the database"
+    ) in err
+    assert "is not used by the models" not in err
 
 
 def test_check_without_live_never_opens_the_database(

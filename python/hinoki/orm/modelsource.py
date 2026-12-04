@@ -101,28 +101,82 @@ def _render_table(
 ) -> tuple[str, set[str]]:
     used: set[str] = set()
     columns: dict[str, Any] = state["columns"]
+    unusable = live.names.get(table, {})
     body: list[str] = []
     body.extend(f"    # TODO: {comment(note)}" for note in live.notes.get(table, ()))
-    body.extend(
-        f"    # TODO: {comment(column)} ({comment(sql_type)}) "
-        "cannot be a field; omitted"
-        for column, sql_type in sorted(live.unsupported.get(table, {}).items())
-    )
+    body.extend(_omitted(table, columns, unusable, live))
+    decorators, skipped = _groups(table, state, unusable)
+    body.extend(skipped)
+    kept = 0
     for name, column in columns.items():
+        if name in unusable:
+            continue
         line, found = _render_column(name, column, names, table)
         used |= found
+        kept += 1
         default = live.defaults.get(table, {}).get(name)
         body.append(line + (f"  # db default: {comment(default)}" if default else ""))
-    if not columns:
+        body.extend(_dangling(table, column, live))
+    if not kept:
         body.append("    pass")
-    decorators = [
-        f"@db.table({literal(table)})",
-        *(f"@db.unique({_args(group)})" for group in state["unique"]),
-        *(f"@db.indexed({_args(group)})" for group in state["indexes"]),
-    ]
     cls = names[table]
     text = "\n".join([*decorators, f"class {cls}(Model):", *body])
     return text, used
+
+
+def _dangling(table: str, column: dict[str, Any], live: Live) -> list[str]:
+    """A TODO when the foreign key targets a column that is omitted."""
+    ref = column["references"]
+    if ref is None or ref["table"] == table:
+        return []
+    if ref["column"] not in live.names.get(ref["table"], {}):
+        return []
+    return [
+        f"    # TODO: {comment(ref['table'])}.{comment(ref['column'])} cannot be a "
+        "field, so this class cannot be imported until that is fixed"
+    ]
+
+
+def _groups(
+    table: str, state: dict[str, Any], unusable: dict[str, str]
+) -> tuple[list[str], list[str]]:
+    """Decorators for the unique groups and indexes, and TODO lines for those
+    that touch a column the model cannot declare (it would not import)."""
+    decorators = [f"@db.table({literal(table)})"]
+    skipped: list[str] = []
+    for key, decorator in (("unique", "unique"), ("indexes", "indexed")):
+        for group in state[key]:
+            if unusable.keys().isdisjoint(group):
+                decorators.append(f"@db.{decorator}({_args(group)})")
+            else:
+                skipped.append(
+                    f"    # TODO: {decorator} on {comment(', '.join(group))} "
+                    "skipped (it touches a column that cannot be a field)"
+                )
+    return decorators, skipped
+
+
+def _omitted(
+    table: str, columns: dict[str, Any], unusable: dict[str, str], live: Live
+) -> list[str]:
+    """TODO lines for the columns a model cannot declare, with the reason."""
+    lines: list[str] = []
+    unreadable = live.unsupported.get(table, {})
+    for column in sorted(unreadable.keys() | unusable.keys()):
+        why = [unreadable[column]] if column in unreadable else []
+        if column in unusable:
+            why.append(unusable[column])
+        line = (
+            f"    # TODO: {comment(column)} ({comment(', '.join(why))}) "
+            "cannot be a field; omitted"
+        )
+        if columns.get(column, {}).get("primary_key"):
+            line += "; the class cannot be imported until a primary key is added"
+        ref = columns.get(column, {}).get("references")
+        if ref is not None:
+            line += f" (so is its foreign key to {comment(ref['table'])})"
+        lines.append(line)
+    return lines
 
 
 def _args(group: list[str]) -> str:
