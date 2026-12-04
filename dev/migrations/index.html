@@ -521,8 +521,8 @@
           <h1 id="migrations">Migrations<a class="headerlink" href="#migrations" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 10:39:26 UTC">December 4, 2026</span></span>
-            <span>11 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:51:17 UTC">December 4, 2026</span></span>
+            <span>12 min read</span>
           </p>
           
         </header>
@@ -723,11 +723,22 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>adopt<span class
 hinoki<span class="w"> </span>migrations<span class="w"> </span>plan<span class="w"> </span>legacy<span class="w"> </span>--check<span class="w">          </span><span class="c1"># exit 0</span>
 hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class="w"> </span>legacy<span class="w">                 </span><span class="c1"># records 0001-adopted, runs no SQL</span>
 </code></pre></div>
-<p><code>adopt</code> reads the live schema like <code>check --live</code> and refuses (exit 1, nothing
-written) when the database lacks a table, column, key or index the models name:
-fix the models or the database first. Columns the database keeps for other
-systems are listed on standard error and never block it. It refuses an app that
-already has migrations, and a MySQL or MariaDB database, before connecting.
+<p><code>adopt</code> reads the live schema like <code>check --live</code>. A missing table or a
+difference without an applicable waiver stops adoption before it writes a
+baseline. An SQLite <code>TEXT</code> column can back a <code>JsonValue</code> model field when its
+stored values are valid JSON. Columns kept for other systems are listed on
+standard error. Adoption supports PostgreSQL and SQLite apps with no existing
+migrations.</p>
+<p>Adoption reads live schema waivers from the project's <code>hinoki-rules.toml</code>, or
+the file selected with <code>--waivers FILE</code>. Use the same <code>HNK-DB-003</code> subject as
+<code>check --live</code>. For example, an index owned by another service can be waived:</p>
+<div class="language-toml highlight"><pre><span></span><code><span class="k">[[waiver]]</span>
+<span class="n">rule</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"HNK-DB-003"</span>
+<span class="n">target</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"legacy.models.Entry.account_id"</span>
+<span class="n">reason</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"The legacy service manages this index"</span>
+<span class="n">owner</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"platform"</span>
+</code></pre></div>
+<p>Accepted differences appear on standard error. Expired waivers no longer apply.
 <code>--dry-run</code> prints the file it would write, <code>--name</code> replaces the <code>adopted</code> slug
 and <code>--schema</code> selects a PostgreSQL schema other than <code>public</code>. The file carries
 <code>-- adopted = true</code> and no statement; its <code>.state.json</code> is the state of the
@@ -877,7 +888,7 @@ app keeps its ledger keys, so existing history is not replayed.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 10:39:26 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:51:17 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/migrations.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

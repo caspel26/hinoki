@@ -154,7 +154,13 @@ filenames do not collide; a project whose root package was
 registered as an app (older scaffolds) retains its unprefixed migration keys. `apply billing` includes its declared prerequisite
 apps for migration application.
 
-`adopt` records tables the application did not create: `hinoki migrations adopt billing [--database URL] [--schema NAME] [--name SLUG] [--dry-run]` reads the live schema (PostgreSQL and SQLite; MySQL and MariaDB are refused before any connection), checks that it has every table, column, key and index the app's models name, and writes `0001-adopted.sql` with `adopted = true` and no SQL, plus its state file. No table is created or altered and the ledger is not touched; `apply` later records the baseline like any migration. It refuses an app that already has migrations, and a database that lacks something the models need (exit 1, nothing written, the differences listed). Live columns the models do not use are listed on standard error. `--dry-run` prints what it would write. A worked example is in [Adopt an existing database](https://hinoki.caspel.dev/dev/migrations.md#adopt-an-existing-database).
+`hinoki migrations adopt billing [--database URL] [--schema NAME] [--name SLUG]
+[--waivers FILE] [--dry-run]` reads the live PostgreSQL or SQLite schema and
+writes `0001-adopted.sql` plus its state file. The database is read-only during
+adoption. A missing table or a difference without an active `HNK-DB-003` waiver
+stops adoption with exit 1. `--dry-run` prints what it would write.
+See [Adopt an existing database](https://hinoki.caspel.dev/dev/migrations.md#adopt-an-existing-database) for
+a worked example.
 
 `plan --check` fails CI (exit 1) when the models have changes that no migration
 file records, and exits 2 when the database it plans for cannot be resolved; it

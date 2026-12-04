@@ -219,11 +219,26 @@ hinoki migrations plan legacy --check          # exit 0
 hinoki migrations apply legacy                 # records 0001-adopted, runs no SQL
 ```
 
-`adopt` reads the live schema like `check --live` and refuses (exit 1, nothing
-written) when the database lacks a table, column, key or index the models name:
-fix the models or the database first. Columns the database keeps for other
-systems are listed on standard error and never block it. It refuses an app that
-already has migrations, and a MySQL or MariaDB database, before connecting.
+`adopt` reads the live schema like `check --live`. A missing table or a
+difference without an applicable waiver stops adoption before it writes a
+baseline. An SQLite `TEXT` column can back a `JsonValue` model field when its
+stored values are valid JSON. Columns kept for other systems are listed on
+standard error. Adoption supports PostgreSQL and SQLite apps with no existing
+migrations.
+
+Adoption reads live schema waivers from the project's `hinoki-rules.toml`, or
+the file selected with `--waivers FILE`. Use the same `HNK-DB-003` subject as
+`check --live`. For example, an index owned by another service can be waived:
+
+```toml
+[[waiver]]
+rule = "HNK-DB-003"
+target = "legacy.models.Entry.account_id"
+reason = "The legacy service manages this index"
+owner = "platform"
+```
+
+Accepted differences appear on standard error. Expired waivers no longer apply.
 `--dry-run` prints the file it would write, `--name` replaces the `adopted` slug
 and `--schema` selects a PostgreSQL schema other than `public`. The file carries
 `-- adopted = true` and no statement; its `.state.json` is the state of the

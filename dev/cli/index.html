@@ -521,7 +521,7 @@
           <h1 id="command-line">Command line<a class="headerlink" href="#command-line" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 12:59:22 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:51:17 UTC">December 4, 2026</span></span>
             <span>19 min read</span>
           </p>
           
@@ -767,7 +767,13 @@ apps have separate migration ledger namespaces, so identical numbered
 filenames do not collide; a project whose root package was
 registered as an app (older scaffolds) retains its unprefixed migration keys. <code>apply billing</code> includes its declared prerequisite
 apps for migration application.</p>
-<p><code>adopt</code> records tables the application did not create: <code>hinoki migrations adopt billing [--database URL] [--schema NAME] [--name SLUG] [--dry-run]</code> reads the live schema (PostgreSQL and SQLite; MySQL and MariaDB are refused before any connection), checks that it has every table, column, key and index the app's models name, and writes <code>0001-adopted.sql</code> with <code>adopted = true</code> and no SQL, plus its state file. No table is created or altered and the ledger is not touched; <code>apply</code> later records the baseline like any migration. It refuses an app that already has migrations, and a database that lacks something the models need (exit 1, nothing written, the differences listed). Live columns the models do not use are listed on standard error. <code>--dry-run</code> prints what it would write. A worked example is in <a href="../migrations/#adopt-an-existing-database">Adopt an existing database</a>.</p>
+<p><code>hinoki migrations adopt billing [--database URL] [--schema NAME] [--name SLUG]
+[--waivers FILE] [--dry-run]</code> reads the live PostgreSQL or SQLite schema and
+writes <code>0001-adopted.sql</code> plus its state file. The database is read-only during
+adoption. A missing table or a difference without an active <code>HNK-DB-003</code> waiver
+stops adoption with exit 1. <code>--dry-run</code> prints what it would write.
+See <a href="../migrations/#adopt-an-existing-database">Adopt an existing database</a> for
+a worked example.</p>
 <p><code>plan --check</code> fails CI (exit 1) when the models have changes that no migration
 file records, and exits 2 when the database it plans for cannot be resolved; it
 never connects to a database. In a project it imports the application to read
@@ -1059,7 +1065,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 12:59:22 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:51:17 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cli.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
