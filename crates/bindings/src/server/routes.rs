@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use hinoki_orm::Database;
 use kiso::cors::{Cors, PreflightError};
+use kiso::forwarded;
 use kiso::headers::{final_headers, Header, HeaderMap, Method, Uri};
 use kiso::queue::Push;
 use kiso::redirect;
@@ -17,7 +18,8 @@ use pyo3::types::{PyBytes, PyDict, PyList};
 use tokio::sync::oneshot;
 
 use super::core::{
-    prepare_native_inputs, prepare_python_path_params, Core, NativeInput, RouteSpec, StaticPage,
+    prepare_native_inputs, prepare_python_path_params, Core, NativeInput, RequestPolicy, RouteSpec,
+    StaticPage,
 };
 use super::prepared::{PreparedPathParams, PreparedRequest};
 use super::reply::{Reply, Sent};
@@ -386,7 +388,7 @@ impl Core {
         if let Some(early) = self.refuse(head.uri.query(), &head.headers) {
             return self.answer(&asked, early, Vec::new());
         }
-        if let Some(early) = head.refusal.clone() {
+        if let Some(early) = self.refusal_of(&head) {
             return self.answer(&asked, early, Vec::new());
         }
         if let Some(outcome) = self.policy_response(&head, &asked)? {
@@ -528,11 +530,32 @@ impl Core {
     /// The host a trusted proxy forwards, when the application trusts it. A
     /// repeated, malformed or absent value leaves `Host` in charge.
     fn forwarded_host(&self, head: &Head) -> Option<Vec<u8>> {
-        if head.trusted && self.trust_forwarded_host {
-            head.headers.forwarded_host()
-        } else {
-            None
+        if !(head.trusted && self.trust_forwarded_host) {
+            return None;
         }
+        if self.read_forwarded {
+            return self.forwarded_view(&head.headers).ok()?.host;
+        }
+        head.headers.forwarded_host()
+    }
+
+    /// The transport's own verdict on a request, or a `Forwarded` header from
+    /// a trusted peer that is not acceptable.
+    fn refusal_of(&self, head: &Head) -> Option<Early> {
+        head.refusal.clone().or_else(|| {
+            let bad =
+                self.read_forwarded && head.trusted && self.forwarded_view(&head.headers).is_err();
+            bad.then_some(Early::BadForwarded)
+        })
+    }
+
+    /// What a trusted peer's `Forwarded` header names; an error is a header to
+    /// refuse (`400 bad_forwarded`), never to attribute to the proxy.
+    fn forwarded_view(
+        &self,
+        headers: &RequestHeaders,
+    ) -> Result<forwarded::ForwardedView, forwarded::BadForwarded> {
+        forwarded::forwarded_view(&headers.all_values(b"forwarded"), &self.proxies)
     }
 
     /// Authenticate a native route that uses a claims-only provider, in the order
@@ -734,7 +757,7 @@ impl Core {
             page.headers.clone(),
             &self.policies[usize::from(asked.https)],
             &[],
-            (&self.id_name, asked.request_id.as_bytes()),
+            (&self.id_name, Some(asked.request_id.as_bytes())),
             &cors,
             200,
             page.body.len(),
@@ -787,7 +810,7 @@ impl Core {
             own,
             &self.policies[usize::from(asked.https)],
             &[],
-            (&self.id_name, asked.request_id.as_bytes()),
+            (&self.id_name, Some(asked.request_id.as_bytes())),
             &cors,
             200,
             probe.body.len(),
@@ -797,6 +820,16 @@ impl Core {
             headers: response_headers,
             body,
         }))
+    }
+
+    /// The header policy for an answer: the action's own when it opted out of
+    /// the security headers or the request id.
+    pub(super) fn request_policy(&self, action: Option<u32>, https: bool) -> &Arc<RequestPolicy> {
+        let scheme = usize::from(https);
+        action
+            .and_then(|number| self.route_policies.get(number as usize))
+            .and_then(Option::as_ref)
+            .map_or(&self.request_policies[scheme], |pair| &pair[scheme])
     }
 
     /// Take an in-flight slot and queue the request, or answer 503 natively.
@@ -817,8 +850,7 @@ impl Core {
         let native_crud = route_plan
             .and_then(|route| route.crud_plan.as_ref())
             .is_some_and(|slot| slot.is_armed());
-        let https_idx = usize::from(asked.https);
-        let policy = Arc::clone(&self.request_policies[https_idx]);
+        let policy = Arc::clone(self.request_policy(action, asked.https));
         let native_cors = self.cors_headers(&asked);
         let route_headers = if native_crud {
             route_plan.map_or_else(Vec::new, |route| route.headers.clone())
@@ -912,10 +944,17 @@ impl Core {
     /// is ignored.
     pub fn peer_view(&self, peer: SocketAddr, headers: &RequestHeaders) -> (bool, Option<bool>) {
         let trusted = self.proxies.contains(peer.ip());
-        (
-            trusted,
-            trusted.then(|| headers.forwarded_scheme()).flatten(),
-        )
+        if !trusted {
+            return (false, None);
+        }
+        let scheme = if self.read_forwarded {
+            self.forwarded_view(headers)
+                .ok()
+                .and_then(|view| view.https)
+        } else {
+            headers.forwarded_scheme()
+        };
+        (true, scheme)
     }
 
     /// The inbound id only from a trusted peer (the caller knows the peer) and
@@ -1039,11 +1078,15 @@ impl Core {
             self.ignored_ids.fetch_add(1, Ordering::Relaxed);
         }
         let cors = self.cors_headers(asked);
+        let policy = self.request_policy(asked.action, asked.https);
         let headers = final_headers(
             own,
-            &self.policies[usize::from(asked.https)],
+            &policy.native_policy,
             &[],
-            (&self.id_name, asked.request_id.as_bytes()),
+            (
+                &policy.request_id_name,
+                policy.send_request_id.then(|| asked.request_id.as_bytes()),
+            ),
             &cors,
             status,
             body.len(),

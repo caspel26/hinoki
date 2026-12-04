@@ -52,12 +52,17 @@ TOP_LEVEL_EXPORTS = {
 RESOURCES_EXPORTS = {
     "Crud",
     "CrudAccess",
+    "CrudErrors",
+    "CrudFailure",
     "CrudDeclaration",
     "RowScope",
+    "UserLookup",
     "all_rows",
     "crud",
     "from_user",
+    "lookup_user",
     "own_rows",
+    "owned_by",
 }
 REGISTRATION_PATHS = (
     "hinoki.admin.users.models",

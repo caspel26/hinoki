@@ -185,6 +185,10 @@ CATALOG: dict[str, tuple[str, str]] = {
         "The Host header is not in the `allowed_hosts` setting (HTTP 400).",
         "Add the host (or `.domain`) to `allowed_hosts`, or send the right Host.",
     ),
+    "bad_forwarded": (
+        "A trusted proxy sent an unacceptable RFC 7239 `Forwarded` header (HTTP 400).",
+        "Fix the proxy so it writes a valid `Forwarded` header, or set `server.forwarded_headers` to the family it writes.",
+    ),
     "cors_origin_denied": (
         "A CORS preflight came from an origin not in `cors.origins` (HTTP 403).",
         "Add the origin (scheme://host[:port]) to the `cors.origins` setting.",

@@ -9,6 +9,14 @@ ownership, schema requirements and omitting generated actions.
     options:
       show_if_no_docstring: true
 
+::: hinoki.resources.CrudErrors
+    options:
+      show_if_no_docstring: true
+
+::: hinoki.resources.CrudFailure
+    options:
+      show_if_no_docstring: true
+
 ::: hinoki.resources.CrudDeclaration
     options:
       show_if_no_docstring: true
@@ -45,4 +53,10 @@ list](../crud.md#filter-order-and-search-the-list). Declare each field as
 
 ::: hinoki.resources.own_rows
 
+::: hinoki.resources.owned_by
+
 ::: hinoki.resources.from_user
+
+::: hinoki.resources.lookup_user
+
+::: hinoki.resources.UserLookup

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import collections.abc
 import contextlib
 import dataclasses
 import enum
 import functools
 import inspect
+import operator
 import os
 import sys
 import types
@@ -24,6 +26,7 @@ from hinoki.access import Access
 from hinoki.api import API
 from hinoki.auth import BaseAuth, Caller, Public
 from hinoki.errors import (
+    APIError,
     ErrorDetail,
     FieldError,
     Forbidden,
@@ -40,6 +43,7 @@ from hinoki.http.response import Response
 from hinoki.orm import Model, QuerySet
 from hinoki.orm.context import current_database
 from hinoki.orm.keyset import CursorRequest, cursor_order, fetch_request, prepare
+from hinoki.orm.model import MARK, FieldMeta
 from hinoki.orm.queryset import TEXT_DECIMAL_OPERATORS, column_kind
 from hinoki.orm.relations import LinkEnd
 from hinoki.pagination import (
@@ -55,6 +59,7 @@ from hinoki.pagination import (
     Pagination,
 )
 from hinoki.routing import (
+    ActionDefaults,
     Options,
     Route,
     RouteDeclaration,
@@ -73,11 +78,16 @@ __all__ = [
     "Crud",
     "CrudAccess",
     "CrudDeclaration",
+    "CrudErrors",
+    "CrudFailure",
     "RowScope",
+    "UserLookup",
     "all_rows",
     "crud",
     "from_user",
+    "lookup_user",
     "own_rows",
+    "owned_by",
 ]
 
 ITEM = "/{item_id}"
@@ -145,6 +155,134 @@ def from_user(attr: str) -> UserAttr:
     """Extract ``attr`` (or a dotted attribute path) from ``Caller.user`` for
     ``crud(..., assign={...})`` or ``identity_key=...``."""
     return UserAttr(attr)
+
+
+def _is_single_key(model: type[Model], column: str) -> bool:
+    """The column alone identifies one row: the primary key or a unique column."""
+    if column == model.__primary_key__:
+        return True
+    return any(
+        item.name == column and item.metadata.get(MARK, FieldMeta()).unique
+        for item in dataclasses.fields(cast("Any", model))
+    )
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class UserLookup[M: Model]:
+    """The resolver ``lookup_user(...)`` returns: the row of ``model`` whose
+    unique ``column`` equals ``Caller.id`` (or the verified claim ``claim``)."""
+
+    model: type[M]
+    column: str
+    claim: str | None = None
+
+    def __post_init__(self) -> None:
+        model = self.model
+        if not (isinstance(model, type) and issubclass(model, Model)):
+            raise RegistrationError("lookup_user model must be a Model subclass")
+        if model.__abstract__:
+            raise RegistrationError(
+                f"{model.__name__} is abstract; lookup_user requires a concrete Model"
+            )
+        field_type = model.__field_types__.get(self.column)
+        if field_type is None:
+            raise RegistrationError(
+                f"{model.__name__} has no column {self.column!r} for lookup_user"
+            )
+        if field_type.kind not in {"str", "int", "uuid"}:
+            raise RegistrationError(
+                f"lookup_user({model.__name__}, {self.column!r}) needs a text, "
+                "integer or uuid column"
+            )
+        if not _is_single_key(model, self.column):
+            raise RegistrationError(
+                f"lookup_user({model.__name__}, {self.column!r}) needs the primary "
+                "key or a unique column, so one subject maps to at most one row"
+            )
+        if self.claim is not None and not (self.claim and isinstance(self.claim, str)):
+            raise RegistrationError("lookup_user claim must be a non-empty string")
+
+    async def __call__(self, caller: Caller[Any]) -> M | None:
+        raw = caller.id if self.claim is None else caller.claims.get(self.claim)
+        kind = self.model.__field_types__[self.column].kind
+        if kind == "int":
+            raw = _canonical_int(raw)
+        elif kind == "uuid" and isinstance(raw, str):
+            raw = _canonical_uuid(raw)
+        value = _coerce_scope_value(kind, raw)
+        if value is None:
+            return None
+        return await self.model.aget_or_none(**{self.column: value})
+
+
+_INT64_DIGITS = 19  # len(str(2**63 - 1))
+
+
+def _canonical_int(raw: Any) -> Any:
+    """``raw`` as an integer when it is one, or spells one in its single
+    canonical form (no sign, no leading zeros, ASCII digits), and fits a signed
+    64-bit column; ``None`` when it does not. Other values pass through."""
+    if isinstance(raw, str):
+        if not (raw.isascii() and raw.isdecimal()) or len(raw) > _INT64_DIGITS:
+            return None
+        number = int(raw)
+        return number if str(number) == raw and number < 2**63 else None
+    if type(raw) is int and not -(2**63) <= raw < 2**63:
+        return None
+    return raw
+
+
+def _canonical_uuid(raw: str) -> UUID | None:
+    """The UUID ``raw`` spells in its canonical hyphenated form (any case), so
+    one row has one subject string."""
+    try:
+        parsed = UUID(raw)
+    except ValueError:
+        return None
+    return parsed if str(parsed) == raw.lower() else None
+
+
+def lookup_user[M: Model](
+    model: type[M], column: str, *, claim: str | None = None
+) -> UserLookup[M]:
+    """A resolver for ``Access(user=...)``: the row of ``model`` whose unique
+    ``column`` equals ``Caller.id``, or the verified claim ``claim``. A caller
+    with no such row has no user (``403 unknown_user``)."""
+    return UserLookup(model, column, claim)
+
+
+def _resolved_type(annotation: Any) -> Any:
+    """What a resolver's return annotation promises: the user type, without
+    ``None`` and without the ``Awaitable`` of a plain ``def`` returning one."""
+    if typing.get_origin(annotation) in (
+        collections.abc.Awaitable,
+        collections.abc.Coroutine,
+    ):
+        annotation = typing.get_args(annotation)[-1]
+    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        rest = [arg for arg in typing.get_args(annotation) if arg is not type(None)]
+        return functools.reduce(operator.or_, rest) if rest else Any
+    return annotation
+
+
+def access_user_type(policy: Access) -> Any:
+    """The user type ``Caller.user`` has under ``policy``: the resolver's when
+    it declares one, else the provider's ``T``."""
+    resolver = policy.user
+    if resolver is None:
+        return _auth_user_type(policy.auth)
+    if isinstance(resolver, UserLookup):
+        return resolver.model
+    function = (
+        resolver
+        if isinstance(resolver, types.FunctionType | types.MethodType)
+        else type(resolver).__call__
+    )
+    try:
+        annotation = typing.get_type_hints(function).get("return", Any)
+    except (NameError, TypeError):
+        return Any
+    return _resolved_type(annotation)
 
 
 def _coerce_scope_value(kind: str, raw: Any) -> Any:
@@ -263,6 +401,38 @@ class RowScope[M: Model, U]:
         return self.apply(self.model.all(), caller)
 
 
+def owned_by[M: Model](
+    model: type[M],
+    column: str,
+    *,
+    claim: str | None = None,
+    key: UserAttr | Callable[[Any], Any] | None = None,
+) -> RowScope[M, Any]:
+    """The rows of ``model`` whose ``column`` holds the calling principal.
+
+    A preset that picks the :class:`RowScope` constructor and adds no
+    enforcement of its own. By default the owner is ``Caller.id``
+    (:meth:`RowScope.by_caller`); ``claim="uid"`` uses a verified claim
+    (:meth:`RowScope.by_claim`); ``key=from_user("id")`` uses an attribute of
+    ``Caller.user`` (:meth:`RowScope.by`), for an owner column that references
+    the application's user. Pass it to ``crud(scope=...)``, to ``links=`` or to
+    a handwritten action through ``for_caller``."""
+    if claim is not None and key is not None:
+        raise RegistrationError("owned_by takes claim= or key=, not both")
+    if key is not None:
+        return RowScope.by(model, column, key)
+    if claim is not None:
+        return RowScope.by_claim(model, column, claim)
+    kind = getattr(model, "__field_types__", {}).get(column)
+    if kind is not None and kind.kind != "str":
+        raise RegistrationError(
+            f"owned_by({model.__name__}, {column!r}): a Caller.id is text, but the "
+            f"column is {kind.kind}; for a column that references your user model "
+            'pass key=from_user("id") with Access(user=lookup_user(...))'
+        )
+    return RowScope.by_caller(model, column)
+
+
 HOOK_CALLER_INDEX: dict[str, int] = {
     "get_queryset": 0,
     "filter_queryset": 2,
@@ -358,7 +528,7 @@ def _check_hook_actions(
         policy = config.access_for(action)
         if policy is None:
             continue
-        auth_type = _auth_user_type(policy.auth)
+        auth_type = access_user_type(policy)
         if not _user_type_compatible(auth_type, user_type):
             raise RegistrationError(
                 f"{cls_name}.{hook_name} expects Caller[{_type_name(user_type)}], "
@@ -492,6 +662,7 @@ class _CrudConfig:
     link_scopes: Mapping[str, RowScope[Any, Any]] = dataclasses.field(
         default_factory=dict
     )
+    errors: CrudErrors | None = None
 
     @functools.cached_property
     def link_ids(self) -> dict[str, LinkEnd]:
@@ -1414,8 +1585,8 @@ def _missing_handwritten_access(
 
 def check_handwritten_access(cls: type[CrudBase], config: _CrudConfig) -> None:
     """Require explicit ``access=`` on handwritten actions of a protected @crud."""
-    if not config.is_protected():
-        return
+    if not config.is_protected() or cls.__action_defaults__.access is not None:
+        return  # a class access=... default covers the handwritten actions
     for name in cls.member_names():
         message = _missing_handwritten_access(
             cls, name, inspect.getattr_static(cls, name)
@@ -1466,6 +1637,14 @@ class CrudBase(API):
             # must not keep them running against the new one.
             setattr(cls, name, generated.get(name))
         check_handwritten_access(cls, config)
+
+    @classmethod
+    def mount(cls, route: Route) -> Route:
+        """Generated actions keep the ``crud(...)`` options; class defaults reach
+        only the handwritten ones."""
+        if getattr(route.handler, GENERATED, False):
+            return cls.place(route)
+        return super().mount(route)
 
     @classmethod
     def routes(cls) -> list[Route]:
@@ -1706,6 +1885,7 @@ def read_routes(resource: _CrudConfig, key: Any) -> dict[str, Callable[..., Any]
         access_explicit=resource.access_explicit_for("retrieve"),
         public_reason=resource.public_reason_for("retrieve"),
         cors=resource.cors,
+        errors=declared_errors(resource.errors, "retrieve"),
         **resource.documentation("retrieve"),
     )
     return {
@@ -1748,6 +1928,8 @@ def write_routes(resource: _CrudConfig, key: Any) -> dict[str, Callable[..., Any
             public_reason=resource.public_reason_for(action),
             atomic=True,
             cors=resource.cors,
+            errors=declared_errors(resource.errors, action),
+            validation_mapped=maps_validation_class(resource.errors, action),
             **resource.documentation(action),
         )
         return dataclasses.replace(options, status=status) if status else options
@@ -1818,6 +2000,191 @@ class CrudAccess:
             name: value.reason if isinstance(value, Public) else None
             for name, value in self._raw().items()
         }
+
+
+CrudErrorKind = Literal["duplicate", "validation", "not_found", "reference"]
+
+# The generated actions on which each kind of failure can happen.
+ERROR_KIND_ACTIONS: dict[str, tuple[str, ...]] = {
+    "duplicate": ("create", "update"),
+    "validation": ("create", "update"),
+    "not_found": ("retrieve", "update", "delete"),
+    "reference": ("create", "update", "delete"),
+}
+VALIDATION_STATUS = 422
+MIN_MAPPED_STATUS, MAX_MAPPED_STATUS = 400, 499
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True, slots=True)
+class CrudFailure:
+    """A failure of a generated CRUD action, handed to a ``CrudErrors`` function.
+
+    ``constraint`` is the database's constraint name on PostgreSQL and ``None`` on
+    SQLite and MySQL. It is for the function to branch on, never for the answer.
+    ``error`` is the original exception.
+    """
+
+    kind: CrudErrorKind
+    action: CrudAction
+    model: type[Model]
+    constraint: str | None
+    error: Exception
+
+
+ErrorChoice = type[APIError] | Callable[[CrudFailure], APIError | None]
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class CrudErrors:
+    """The answers one ``crud(...)`` resource gives to constraint failures.
+
+    A field left out keeps today's answer. Each takes an ``APIError`` subclass
+    (built with no arguments: its status, code and message are the answer) or a
+    synchronous function ``(CrudFailure) -> APIError | None``, where ``None`` keeps
+    the default answer.
+
+    - ``duplicate``: a ``UniqueViolation`` on create or update (default
+      ``409 unique_conflict``).
+    - ``validation``: any ``ValidationError`` of create or update, including body and
+      path binding and the model and link errors (default ``422 validation_error``).
+      A class is built with the problems as ``details``.
+    - ``not_found``: this model's ``NotFound`` on retrieve, update or delete
+      (default ``404 not_found``).
+    - ``reference``: a ``ForeignKeyViolation`` on create or update, or a
+      ``ForeignKeyViolation`` or ``ProtectedError`` on delete.
+
+    ``declares`` lists the classes the functions may return, so the OpenAPI
+    document, MCP and ``strict_errors`` know them. Answers are 4xx only and never
+    commit. A resource's mapping wins over ``app.error_handler(...)``.
+    """
+
+    duplicate: ErrorChoice | None = None
+    validation: ErrorChoice | None = None
+    not_found: ErrorChoice | None = None
+    reference: ErrorChoice | None = None
+    declares: tuple[type[APIError], ...] = ()
+
+
+def answer_problem(answer: object) -> str | None:
+    """Why ``answer`` cannot be a mapped CRUD answer, or ``None`` when it can."""
+    if not isinstance(answer, APIError):
+        return "is not an APIError"
+    status = answer.status
+    if (
+        isinstance(status, bool)
+        or not isinstance(status, int)
+        or not MIN_MAPPED_STATUS <= status <= MAX_MAPPED_STATUS
+    ):
+        return "does not have a 4xx status"
+    if answer.commit:
+        return "commits (commit=True)"
+    return None
+
+
+def check_answer_class(kind: str, cls: type[APIError]) -> None:
+    label = f"crud(...) errors={kind}= {cls.__name__}"
+    try:
+        sample = cls(details=[]) if kind == "validation" else cls()
+    except Exception as exc:
+        raise RegistrationError(
+            f"{label} cannot be built without arguments "
+            f"({type(exc).__name__}); give a function instead"
+        ) from None
+    if (problem := answer_problem(sample)) is not None:
+        raise RegistrationError(f"{label} {problem}")
+    if kind != "validation" and sample.status == VALIDATION_STATUS:
+        raise RegistrationError(
+            f"{label} answers 422, which is the validation answer; "
+            "give it another 4xx status"
+        )
+
+
+def check_error_choice(kind: str, choice: object) -> None:
+    if isinstance(choice, type):
+        if not issubclass(choice, APIError):
+            raise RegistrationError(
+                f"crud(...) errors={kind}= takes an APIError subclass or a function"
+            )
+        check_answer_class(kind, choice)
+        return
+    call = getattr(choice, "__call__", None)  # noqa: B004 - also a callable object
+    if not callable(choice):
+        raise RegistrationError(
+            f"crud(...) errors={kind}= takes an APIError subclass or a function"
+        )
+    if inspect.iscoroutinefunction(choice) or inspect.iscoroutinefunction(call):
+        raise RegistrationError(
+            f"crud(...) errors={kind}= takes a synchronous function, not a coroutine"
+        )
+
+
+def check_crud_errors(errors: object, active: set[str]) -> CrudErrors | None:
+    """The ``errors=`` of ``crud(...)``, refused at declaration when it cannot work."""
+    if errors is None:
+        return None
+    if not isinstance(errors, CrudErrors):
+        raise RegistrationError(
+            "crud(...) errors= takes CrudErrors(...), not a tuple of classes: "
+            "the route decorators' errors=(...) only documents answers"
+        )
+    for kind, actions in ERROR_KIND_ACTIONS.items():
+        choice = getattr(errors, kind)
+        if choice is None:
+            continue
+        if not active.intersection(actions):
+            raise RegistrationError(
+                f"crud(...) errors={kind}= needs a generated "
+                f"{' or '.join(actions)} action"
+            )
+        check_error_choice(kind, choice)
+    declares = errors.declares
+    if not isinstance(declares, tuple) or not all(
+        isinstance(item, type) and issubclass(item, APIError) for item in declares
+    ):
+        raise RegistrationError(
+            "crud(...) errors.declares= takes a tuple of APIError subclasses"
+        )
+    if not isinstance(errors.validation, type) and any(
+        getattr(item, "status", None) == VALIDATION_STATUS for item in declares
+    ):
+        raise RegistrationError(
+            "crud(...) errors.declares= holds a 422 class, which would replace "
+            "the documented validation answer that stays possible: map "
+            "validation= to a class, or use another status"
+        )
+    return errors
+
+
+def declared_errors(
+    errors: CrudErrors | None, action: str
+) -> tuple[type[APIError], ...]:
+    """The classes the OpenAPI document, MCP and ``strict_errors`` list for
+    ``action``: the classes given directly where their kind applies, and
+    ``declares`` where a function applies."""
+    if errors is None:
+        return ()
+    found: list[type[APIError]] = []
+    function_applies = False
+    for kind, actions in ERROR_KIND_ACTIONS.items():
+        choice = getattr(errors, kind)
+        if action not in actions or choice is None:
+            continue
+        if isinstance(choice, type):
+            found.append(choice)
+        else:
+            function_applies = True
+    if function_applies:
+        found.extend(errors.declares)
+    return tuple(dict.fromkeys(found))
+
+
+def maps_validation_class(errors: CrudErrors | None, action: str) -> bool:
+    """Whether a class answers every validation failure of ``action``."""
+    return (
+        errors is not None
+        and action in ERROR_KIND_ACTIONS["validation"]
+        and isinstance(errors.validation, type)
+    )
 
 
 def enabled(config: _CrudConfig, action: str) -> bool:
@@ -1904,12 +2271,14 @@ class CrudDeclaration:
 
     def build(self, name: str, namespace: dict[str, Any]) -> type[CrudBase]:
         bases = tuple(base for base in self.bases if base is not API)
+        # the rebuilt class states again the defaults the original class stated
+        kept = namespace.pop("__action_defaults__", ActionDefaults()).stated()
         return cast(
             type[CrudBase],
             types.new_class(
                 name,
                 (*bases, CrudBase),
-                {"path": self.path, "resource": self.config},
+                {"path": self.path, "resource": self.config, **kept},
                 lambda body: body.update(namespace),
             ),
         )
@@ -1987,6 +2356,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     item_name: str = "item_id",
     operation_ids: Mapping[str, str] | None = None,
     stable_order: bool = True,
+    errors: CrudErrors | None = None,
 ) -> CrudDeclaration:
     """Declare generated CRUD for ``model``.
 
@@ -2012,6 +2382,8 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     ``stable_order=False`` stops the list from appending the primary key to its
     order, so an unordered query reaches the database unordered (``CursorPagination``
     needs an order and refuses it); pages are then not stable under writes.
+    ``errors=CrudErrors(...)`` gives this resource its own answers to duplicate,
+    validation, not-found and foreign-key failures.
     """
     if isinstance(omit, str | bytes):
         raise RegistrationError(
@@ -2050,6 +2422,13 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     }
     checked_item_name = check_item_name(item_name)
     checked_op_ids = check_operation_ids(operation_ids)
+    active = {
+        action
+        for action in ACTIONS
+        if action not in omitted
+        and {"create": create, "update": update, "delete": delete}.get(action, True)
+    }
+    checked_errors = check_crud_errors(errors, active)
     config = _CrudConfig(
         model=model,
         read=read,
@@ -2078,6 +2457,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         item_name=checked_item_name,
         operation_ids=checked_op_ids,
         stable_order=stable_order,
+        errors=checked_errors,
     )
     return CrudDeclaration(config, path, declaring_module(), name or "")
 

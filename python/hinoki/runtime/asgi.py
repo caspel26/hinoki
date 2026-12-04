@@ -23,7 +23,7 @@ from hinoki.runtime.asgisocket import (
 )
 from hinoki.runtime.origins import IN_PROCESS, host_trusting_feature
 from hinoki.runtime.pipeline import Pipeline
-from hinoki.runtime.proxy import effective_scope
+from hinoki.runtime.proxy import effective_scope, forwarded_refused
 from hinoki.runtime.requests import Scope, decode_params, header_map, read_body
 from hinoki.runtime.responses import HTTPError, Response, StreamHandle
 from hinoki.runtime.streaming import (
@@ -146,7 +146,7 @@ class ASGIAdapter:
         if not pipeline.lifespan.ready or not self._request_size_allowed(scope):
             return None
         scope, _ = effective_scope(scope, pipeline.proxy_policy)
-        resolved = self._websocket_target(scope)
+        resolved = None if forwarded_refused(scope) else self._websocket_target(scope)
         if resolved is None or not self._websocket_origin_allowed(resolved[1], scope):
             return None
         slots = self._ws_slots

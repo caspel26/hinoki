@@ -33,7 +33,7 @@ timeout = 15                                  # seconds, 1-120
 [headers]
 ignore = ["date", "server", "x-request-id", "content-length", "connection", "keep-alive", "transfer-encoding"]
 # compare = ["content-type", "location", "allow"]    # allowlist mode instead of ignore
-properties = { "x-request-id" = "present" }          # checked on each side, never compared
+properties = { "x-request-id" = "present" }          # checked on each side, never compared; fails on a GET action with request_id=False
 
 [[case]]
 id = "me-nominal"

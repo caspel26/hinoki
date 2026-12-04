@@ -686,7 +686,14 @@ class KisoWorker:
     def _fail(self, request: core.PreparedRequest) -> None:
         """Answer a request the worker could not serve with the usual 500."""
         rid = request.request_id
+        answer_token = None
         try:
+            # The worker may have failed before the route was resolved in
+            # Python, so the action's header opt-outs come from the request, as
+            # in Rust.
+            answer_token = context.route_answer.set(
+                self.pipeline.answer_for(request.action)
+            )
             app = getattr(self.pipeline, "app", None)
             errors = getattr(app, "errors", None)
             fmt = getattr(errors, "formatter", None)
@@ -702,6 +709,9 @@ class KisoWorker:
             request.respond(response.status, response.headers, body)
         except Exception:
             log.exception("request %s could not be answered", rid)
+        finally:
+            if answer_token is not None:
+                context.route_answer.reset(answer_token)
 
     async def _serve_native_failure(
         self, request: core.PreparedRequest, failure: core.NativeFailure

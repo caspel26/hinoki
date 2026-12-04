@@ -249,8 +249,9 @@ def matches(route: Route, patterns: Iterable[str]) -> bool:
 class RequireAccess(Rule):
     id = "HNK-ACC-001"
     fix = (
-        'add access=<policy> to the action, or access=Public("reason") '
-        "when it is public on purpose (except_ also exempts it)"
+        "add access=<policy> to the action, its RouteGroup or its API class, "
+        'or access=Public("reason") on the action when it is public on purpose '
+        "(except_ also exempts it)"
     )
     explanation = (
         "Actions are public unless they name an Access policy. This project "
@@ -292,11 +293,20 @@ class RequireAccess(Rule):
 OWN_TRANSACTIONS = ("hinoki.admin.",)  # framework routes that manage their own
 
 
+def atomic_wording(route: Route) -> str:
+    """What the action says about ``atomic``, for the diagnostic."""
+    if "atomic" in route.overrode:
+        return "declares atomic=False, overriding its class/group default"
+    if "atomic" in route.explicit:
+        return "declares atomic=False"
+    return "does not declare atomic=True"
+
+
 class RequireAtomic(Rule):
     id = "HNK-TXN-001"
     fix = (
-        "add atomic=True to the action (or declare it on a "
-        "RouteGroup(..., atomic=True) group)"
+        "add atomic=True to the action, or declare it on its "
+        "RouteGroup(..., atomic=True) or API class (except_ also exempts it)"
     )
     explanation = (
         "Actions that change state must run in a transaction so a failure rolls "
@@ -331,9 +341,9 @@ class RequireAtomic(Rule):
             if route.handler.__module__.startswith(OWN_TRANSACTIONS):
                 continue  # the admin's writes open their own short transactions
             if not route.atomic:
+                how = atomic_wording(route)
                 yield self.diagnostic(
-                    f"{route.method} {route.path} ({route.handler.__qualname__}) "
-                    "does not declare atomic=True",
+                    f"{route.method} {route.path} ({route.handler.__qualname__}) {how}",
                     where(route.handler),
                     subject=qualified(route),
                 )
