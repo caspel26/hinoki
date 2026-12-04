@@ -27,6 +27,13 @@ The left column of every table names a Django or django-ninja concept as the por
 | `Header[...]`, `Cookie[...]` parameters | no binding: declare `request: Request` and read `request.headers` and `request.cookies` | [endpoints](endpoints.md), [cookies](cookies.md) |
 | `auth=` (`HttpBearer`, `APIKeyHeader`), `request.auth` | `Access(auth=..., permissions=...)`, `BearerAuth`, `HeaderAuth`, `AnyOf`, a `Caller` parameter | [authentication](authentication.md) |
 | an endpoint without `auth=` | `access=Public("reason")`, listed by `hinoki check` | [authentication](authentication.md#declare-a-public-action-with-a-reason) |
+| the application's own user object behind a token (`request.user`, `request.auth` turned into a user) | `Access(user=lookup_user(Model, "column"))` or your own resolver: one lookup per request, read as `Caller[User]` | [load your application's user](user-resolution.md) |
+| `auth=`, `tags=` and the like repeated on every router operation | the same options once on an `API` class (keywords next to `path=`) or a `RouteGroup`; an action overrides one | [class defaults](class-endpoints.md#class-defaults-and-overrides), [group defaults](function-endpoints.md#group-defaults-and-overrides) |
+| `Model.objects.filter(owner=request.user)` repeated in every list, detail, update and delete | `scope=owned_by(Model, "column")` on `crud(...)`: a foreign row answers `404`, like a missing one | [rows owned by the caller](crud.md#rows-owned-by-the-caller) |
+| a probe route that must not carry the headers a middleware adds to every response | `security_headers=False` and `request_id=False` on a `GET` action; an unmatched `404` and a `405` keep the application's headers | [route header opt-out](web-security.md#route-header-opt-out) |
+| `SECURE_PROXY_SSL_HEADER`, `USE_X_FORWARDED_HOST`, a proxy in front of the app | `server.trusted_proxies`, `trust_forwarded_host` and `forwarded_headers = "forwarded"` for the RFC 7239 `Forwarded` header | [the `Forwarded` header](web-security.md#the-forwarded-header) |
+| mapping `IntegrityError` and validation failures of a generated endpoint to your own answers | `crud(..., errors=CrudErrors(duplicate=, validation=, not_found=, reference=))` | [choose the error answers](crud.md#choose-the-error-answers) |
+| `inspectdb`, `managed = False`, `migrate --fake` for a database Django did not create | `hinoki db introspect`, `hinoki check --live` with the opt-in rule `HNK-DB-004`, `hinoki migrations adopt` | [adopt an existing database](migrations.md#adopt-an-existing-database), [live defaults](rules.md#an-opt-in-rule-live-defaults) |
 | `HttpError`, `Http404`, exception handlers | `APIError` subclasses, `errors.define`, `errors=(...)`, `app.error_handler`, `error_formatter` | [errors](errors.md) |
 | `ATOMIC_REQUESTS`, `transaction.atomic`, `on_commit` | `atomic=True`, `db.atomic`, `after_commit`, `APIError(commit=True)` | [transactions](transactions.md) |
 | middleware | typed `Middleware`, application-wide or per action | [middleware](middleware.md) |
@@ -186,12 +193,253 @@ Not verified: other django-ninja and Django versions, a debug-on Django server, 
 
 1. **Export the old OpenAPI document** as JSON (`hinoki import openapi` reads JSON only; convert YAML first). It is the contract the port is measured against.
 2. **Start the project** with `hinoki new`, set `HINOKI_DATABASE_URL` to a **copy** of the production database and never to the database itself while the old API still writes ([CLI](cli.md)).
-3. **Adopt the schema.** `hinoki db introspect --output models.py` prints models for the tables (read-only), you keep them in an app, then `hinoki migrations adopt APP` records the existing database as that app's baseline without changing it, and `hinoki check --live` reports any drift between the models and the database ([migrations](migrations.md#adopt-an-existing-database)). A foreign key without `ON DELETE` can be enforced in Python with `foreign_key(..., enforce="python")`.
+3. **Adopt the schema.** `hinoki db introspect --output models.py` prints models for the tables (read-only), you keep them in an app, then `hinoki migrations adopt APP` records the existing database as that app's baseline without changing it, and `hinoki check --live` reports any drift between the models and the database ([migrations](migrations.md#adopt-an-existing-database), a worked run in [port an existing database and its users](#port-an-existing-database-and-its-users)). A foreign key without `ON DELETE` can be enforced in Python with `foreign_key(..., enforce="python")`.
 4. **Generate the routes.** `hinoki import openapi spec.json --output src/legacy_api --profile django-ninja` writes schemas that derive from `ninja.Schema`, an `errors.define` catalogue, security provider stubs that fail closed, and one `RouteGroup` per tag whose handlers raise `NotImplementedError`. `--check` and `--verify` keep a re-run honest ([import](import-openapi.md)).
 5. **Wire the application** with `Hinoki(profile=ninja.PROFILE)` and, if the old API used its own error envelope, an `error_formatter` of your own (an explicit argument wins over the profile).
 6. **Implement the handlers**, security providers first. Replace `request.auth` with a `Caller` parameter, `Header[...]` and `Cookie[...]` with `request: Request`, signals with explicit events, and implicit public endpoints with `access=Public("reason")` ([authentication](authentication.md)). Cache with `settings.CacheSettings`, and `ValueRecord` or `HashRecord` for single keys ([cache](cache.md)).
 7. **Compare the two servers.** `hinoki parity init --from-openapi spec.json --output parity.toml`, add cases that carry credentials as `{ env = ... }`, then `hinoki parity run parity.toml --ref OLD_URL --cand NEW_URL`. Record each accepted difference as a `[[divergence]]` with a reason; a listed difference that disappears exits `1` as `fixed` ([parity](parity.md)).
 8. **Switch traffic one route group at a time** when the parity run is clean. Do not let both servers write the same database at once without a plan for it.
+
+## Port an existing database and its users
+
+A port usually keeps the production database, and with it the users the old API knew. This walk-through ports one small slice: two tables a Django application wrote, a token whose `sub` names a row of one of them, and a notes resource that shows each caller only their own rows. Every command and answer below was run on this checkout against a scratch SQLite database and the Kiso server (PostgreSQL has the same commands for `db introspect`, `check --live` and `migrations adopt`, but this run did not use it). The project came from `hinoki new notes`, with the app `legacy` added by `hinoki app add`.
+
+### 1. Models from the live schema
+
+```sh
+sqlite3 legacy.db "
+CREATE TABLE legacy_account (id integer PRIMARY KEY, subject varchar(64) NOT NULL UNIQUE,
+  email varchar(120) NOT NULL, created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE legacy_note (id integer PRIMARY KEY, owner_id integer NOT NULL REFERENCES legacy_account(id),
+  title varchar(100) NOT NULL, pinned boolean NOT NULL DEFAULT 0, \"delete\" boolean NOT NULL DEFAULT 0,
+  created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX legacy_note_owner ON legacy_note(owner_id);
+INSERT INTO legacy_account(subject, email) VALUES ('sub-alice', 'alice@example.test'), ('sub-bob', 'bob@example.test');
+INSERT INTO legacy_note(owner_id, title) VALUES (1, 'alice one'), (1, 'alice two'), (2, 'bob one');"
+hinoki db introspect --database sqlite://legacy.db --output notes/apps/legacy/models.py
+```
+
+`db introspect` only reads. The file it wrote (after its header):
+
+```py
+@db.table("legacy_account")
+class LegacyAccount(Model):
+    # TODO: the database generates id; Hinoki writes every column, so supply it in the application (see docs/models.md)
+    id: int = pk()
+    subject: str = field(max_length=64, unique=True)
+    email: str = field(max_length=120)
+    created_at: datetime = field(default_factory=utc_now)  # db default: CURRENT_TIMESTAMP
+
+
+@db.table("legacy_note")
+@db.indexed("owner_id")
+class LegacyNote(Model):
+    # TODO: delete (collides with Model.delete) cannot be a field; omitted
+    # TODO: the database generates id; Hinoki writes every column, so supply it in the application (see docs/models.md)
+    id: int = pk()
+    owner_id: int = foreign_key(LegacyAccount, on_delete=OnDelete.NO_ACTION)
+    title: str = field(max_length=100)
+    pinned: bool = False  # db default: 0
+    created_at: datetime = field(default_factory=utc_now)  # db default: CURRENT_TIMESTAMP
+```
+
+The recognised defaults became application defaults, and the column named `delete` was left out with a note. List the opt-in rule [`HNK-DB-004`](rules.md#an-opt-in-rule-live-defaults) in the project's rule set (`rules.Models.match_live_defaults(match="notes.apps.legacy.*")`) and `check --live` compares the models and the database, and tells you which values only the database would supply:
+
+```sh
+hinoki check --live --database sqlite://legacy.db
+```
+
+```text
+note: live column legacy_note.delete cannot be a model field (collides with Model.delete); it is left to the database
+10 rule(s): 0 violated, 0 unverifiable, 0 waived
+```
+
+(The command also lists the public actions and header opt-outs of the application, left out here.) With the `default_factory` removed from `LegacyAccount.created_at` by hand, the same command exits `1`:
+
+```text
+notes/apps/legacy/models.py:14: HNK-DB-004 [violated] legacy_account.created_at has database default CURRENT_TIMESTAMP, which Hinoki never uses (it writes every column): declare default_factory=... on the field, or pass created_at on every create
+  fix: declare the value on the model (default_factory=...), or pass it on every create
+10 rule(s): 1 violated, 0 unverifiable, 0 waived
+```
+
+Without `--live`, `hinoki check` reports `HNK-DB-004` as `unverifiable` and opens no database.
+
+### 2. Record the baseline
+
+```sh
+hinoki migrations adopt --database sqlite://legacy.db legacy
+hinoki migrations plan --check --database sqlite://legacy.db legacy
+```
+
+```text
+wrote the baseline of legacy: notes/apps/legacy/migrations/0001-adopted.sql
+  adopted tables: legacy_account, legacy_note
+  no SQL runs; `hinoki migrations apply` records it in the ledger
+database: sqlite://legacy.db (from --database)
+no changes
+```
+
+`adopt` changed no table; `plan --check` exits `0` because the baseline now records both ([adopt an existing database](migrations.md#adopt-an-existing-database)).
+
+### 3. Resolve the user once, scope the rows, map the errors
+
+```py
+# notes/security.py
+from hinoki import Access
+from hinoki.crypto import ClaimsJWTAuth, JWTKey
+from hinoki.resources import lookup_user
+
+from notes.apps.legacy.models import LegacyAccount
+
+
+class Tokens(ClaimsJWTAuth):
+    keys = (JWTKey(None, "HS256", b"0123456789abcdef0123456789abcdef"),)  # read it from a Secret in a real application
+
+
+# Caller.user is the LegacyAccount whose unique "subject" column equals the token's sub.
+member = Access(Tokens(), permissions=["notes:use"], user=lookup_user(LegacyAccount, "subject"))
+```
+
+```py
+# notes/api.py (excerpt)
+from hinoki import API, Caller, Schema, crud, errors, http
+from hinoki.resources import CrudErrors, from_user, owned_by
+
+from notes.apps.legacy.models import LegacyAccount, LegacyNote
+from notes.security import member
+
+
+class NotFoundNote(errors.NotFound):
+    code = "note_not_found"
+    message = "No such note."
+
+
+@crud(
+    LegacyNote,
+    path="/notes",
+    read=NoteOut,  # id, title, pinned, created_at
+    delete=True,
+    access=member,
+    scope=owned_by(LegacyNote, "owner_id", key=from_user("id")),
+    errors=CrudErrors(not_found=NotFoundNote),
+)
+class Notes(API):
+    pass
+
+
+class Me(API, path="/me", access=member, tags=("account",)):  # the class states access and tags once
+    @http.get("")
+    async def show(self, caller: Caller[LegacyAccount]) -> AccountOut:  # subject, email
+        return AccountOut(subject=caller.user.subject, email=caller.user.email)
+```
+
+`owner_id` is an integer, so the scope reads it from the resolved user (`key=from_user("id")`) instead of from the token's text `sub`. `hinoki routes` lists what the class and the scope produce:
+
+```text
+GET     /me               Tokens[notes:use]        notes.api.Me.show
+GET     /notes            Tokens[notes:use]        notes.api.Notes.list
+DELETE  /notes/{item_id}  Tokens[notes:use]        notes.api.Notes.delete
+GET     /notes/{item_id}  Tokens[notes:use]        notes.api.Notes.retrieve
+```
+
+`hinoki routes --format json` marks `/me` with `"inherited": ["access", "tags"]`, and every generated `/notes` action runs on the Python lane with the reason `user_resolver`.
+
+### 4. Run it
+
+The settings file lists the one host and the proxy (`NOTES_DATABASE__URL=sqlite://legacy.db`, then `hinoki serve --port 18765`):
+
+```toml
+# settings.toml
+allowed_hosts = ["app.example.com"]
+
+[server]
+trusted_proxies = ["127.0.0.1"]
+forwarded_headers = "forwarded"
+trust_forwarded_host = true
+```
+
+Tokens come from `Tokens().issue({"sub": "sub-alice", "scopes": ["notes:use"]})` (`$ALICE`, `$NOBODY` for `sub-nobody`); every request below sends `Host: app.example.com`. The first call fails, and the log says why:
+
+```text
+$ curl -i -H "authorization: Bearer $ALICE" localhost:18765/me
+HTTP/1.1 500 Internal Server Error
+{"error":"internal_error","request_id":"f31e18c3d383c90e0000000000000000"}
+
+hinoki.core.DatabaseError: invalid timestamp in database
+```
+
+The legacy rows hold `2026-12-04 12:38:22`, the form SQLite's `CURRENT_TIMESTAMP` writes, with no zone offset, and Hinoki on SQLite did not read it. After a one-time `UPDATE legacy_account SET created_at = created_at || '+00:00'` (the same for `legacy_note`), the answers are:
+
+```text
+$ curl -H "authorization: Bearer $ALICE" localhost:18765/me
+{"subject":"sub-alice","email":"alice@example.test"}
+
+$ curl -H "authorization: Bearer $ALICE" localhost:18765/notes
+{"items":[{"id":1,"title":"alice one","pinned":false,"created_at":"2026-12-04T12:41:35+00:00"},{"id":2,"title":"alice two","pinned":false,"created_at":"2026-12-04T12:41:35+00:00"}],"page":1,"page_size":20,"total":2,"pages":1}
+
+$ curl -i -H "authorization: Bearer $ALICE" localhost:18765/notes/3     # Bob's note
+HTTP/1.1 404 Not Found
+{"error":"note_not_found","request_id":"f31e18c3d383c90e0000000000000003","message":"No such note."}
+
+$ curl -i -H "authorization: Bearer $ALICE" localhost:18765/notes/99    # no such note
+HTTP/1.1 404 Not Found
+{"error":"note_not_found","request_id":"f31e18c3d383c90e0000000000000004","message":"No such note."}
+
+$ curl -i -H "authorization: Bearer $NOBODY" localhost:18765/me          # a valid token, no such user
+HTTP/1.1 403 Forbidden
+{"error":"unknown_user","request_id":"f31e18c3d383c90e0000000000000005","message":"No user of this application matches the credential."}
+```
+
+Bob's note and a missing one answer with the same body, and the mapped `not_found` is the class the resource named. A valid token whose subject has no row is `403 unknown_user` before any note is read.
+
+A probe that declares `@http.get("/health", access=Public("probed by the load balancer"), security_headers=False, request_id=False)` answers without `x-frame-options`, `referrer-policy` and `x-request-id`, while an unmatched path and a wrong method keep the application's headers ([route header opt-out](web-security.md#route-header-opt-out)):
+
+```text
+$ curl -i localhost:18765/health
+HTTP/1.1 200 OK
+x-content-type-options: nosniff
+
+$ curl -i localhost:18765/nope
+HTTP/1.1 404 Not Found
+x-frame-options: SAMEORIGIN
+referrer-policy: same-origin
+x-content-type-options: nosniff
+x-request-id: f31e18c3d383c90e0000000000000007
+
+$ curl -i -X POST localhost:18765/health
+HTTP/1.1 405 Method Not Allowed
+allow: GET, HEAD
+x-frame-options: SAMEORIGIN
+referrer-policy: same-origin
+x-content-type-options: nosniff
+x-request-id: f31e18c3d383c90e0000000000000008
+```
+
+Behind a proxy that writes `Forwarded`, a route that returns `request.scheme`, `request.client` and `request.host` sees the proxy's values from the trusted peer (here `127.0.0.1`). A header that is not valid RFC 7239 is refused, and `X-Forwarded-For` is ignored under this family:
+
+```text
+$ curl -H 'Forwarded: for=203.0.113.9;proto=https;host=app.example.com' localhost:18765/whoami-ip
+{"scheme":"https","client":"203.0.113.9","host":"app.example.com"}
+
+$ curl -i -H 'Forwarded: for=203.0.113.9:8080' localhost:18765/whoami-ip    # the port needs quotes
+HTTP/1.1 400 Bad Request
+{"error":"bad_forwarded","request_id":"f31e18c3d383c90e000000000000000a"}
+
+$ curl -H 'X-Forwarded-For: 203.0.113.9' localhost:18765/whoami-ip
+{"scheme":"http","client":"127.0.0.1","host":"app.example.com"}
+```
+
+(`curl -i` output above omits the `date`, `content-type` and `content-length` headers.)
+
+### What Hinoki does not do for this port
+
+- **It never uses a database default.** Every column of a model is written on every insert; a default or generated value in the database is ignored or refused. `db introspect` renders the defaults it recognises as application defaults and leaves the rest as comments, and `HNK-DB-004` (opt-in) reports the remaining ones.
+- **A key the database numbers cannot be created through Hinoki.** `LegacyNote.id` has no application value, so adding `create=` to the `crud(...)` above stops `hinoki check` with `LegacyNote: no way to set required columns ['id']`. The resource above has no `create`; give the key an application default (a UUID key, say) before generating one.
+- **A column named like a model attribute is not modelled.** `delete` is omitted and has no alias; the database keeps whatever it holds, and `check --live` and `adopt` only print a note. A column whose type has no Hinoki equivalent is a comment too.
+- **SQLite text timestamps need a zone offset.** The form `CURRENT_TIMESTAMP` writes answered `500` as shown above. The fix is in the data; this run did not read a PostgreSQL `timestamp` column.
+- **The baseline is for databases that already have the tables**, and `adopt` refuses MySQL and MariaDB ([migrations](migrations.md#adopt-an-existing-database)).
+- **Hinoki does not create users.** The resolver only reads the row your model names; provisioning is your code ([user resolution](user-resolution.md)). Reading Django's sessions is not documented either ([what has no equivalent](#what-has-no-equivalent)).
+- **The profile covers none of this.** The `django-ninja` profile above shapes error bodies, JSON bytes, cookies and the declaration helpers; it does not touch access, scope, `allowed_hosts`, proxies or the database. The answers in this walk-through are Hinoki's own bodies, not the profile's: this run did not pass `profile=`.
 
 ## What has no equivalent
 
