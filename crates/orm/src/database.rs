@@ -931,8 +931,9 @@ impl Database {
     }
 
     /// Closes the pool. On SQLite this returns after every connection has
-    /// been closed (files released), waiting at most the pool `wait` for
-    /// checked-out connections; the other backends only stop new checkouts.
+    /// been closed (files released), waiting at most the pool `wait` in total
+    /// for checked-out connections and their threads; the other backends only
+    /// stop new checkouts. Blocks the calling thread.
     pub fn close(&self) -> Result<(), DbError> {
         match &self.backend {
             DatabaseBackend::Postgres { pool, .. } => pool.close(),
