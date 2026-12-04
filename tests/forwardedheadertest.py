@@ -11,12 +11,20 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from hinoki import Hinoki, http
 from hinoki.access import Access
+from hinoki.auth import BaseAuth, Caller, Credentials
 from hinoki.http import Request
 from hinoki.runtime.proxy import build_proxy_policy
 from hinoki.settings import (
@@ -38,6 +46,7 @@ from tests.forwardedhosttest import (
 )
 from tests.harness import Client
 from tests.kisoservertest import fetch
+from tests.runtime.harness import free_port
 from tests.websockettest import Client as SocketClient
 
 TRUSTED = ("10.0.0.0/8", "127.0.0.1")
@@ -198,6 +207,9 @@ async def test_a_trusted_peer_table(
     assert code == status, name
     if status == 200:
         assert json.loads(body)["host"] == host, name
+    else:
+        assert b"disallowed_host" in body, name
+        assert b"bad_forwarded" not in body, name
 
 
 @pytest.mark.parametrize(("name", "headers"), REFUSED)
@@ -271,8 +283,8 @@ async def test_a_stranger_cannot_spoof_either_family_on_asgi(family: str) -> Non
             "http",
         )
         assert seen["client"] == STRANGER
-    status, _, _ = await asgi_call(app, fwd(b"svc.internal", GOOD), peer=STRANGER)
-    assert status == 400
+    status, body, _ = await asgi_call(app, fwd(b"svc.internal", GOOD), peer=STRANGER)
+    assert (status, b"disallowed_host" in body) == (400, True)
     # Not even a malformed header is an error from a peer that is not a proxy.
     status, _, _ = await asgi_call(
         app, fwd(b"app.example.com", b"for=1.2.3.4:80"), peer=STRANGER
@@ -296,10 +308,10 @@ async def test_a_stranger_cannot_spoof_either_family_on_kiso(family: str) -> Non
             "http",
         )
         assert seen["client"] == "127.0.0.1"
-    status, _ = await kiso_lane(
+    status, body = await kiso_lane(
         fwd(b"svc.internal", GOOD), family=family, trusted=("10.0.0.0/8",)
     )
-    assert status == 400
+    assert (status, b"disallowed_host" in body) == (400, True)
 
 
 async def test_the_https_redirect_and_hsts_follow_proto_on_kiso() -> None:
@@ -532,3 +544,118 @@ def test_wsgi_refuses_the_x_family_only() -> None:
     adapter = WSGIAdapter(make_app(family="forwarded"))
     adapter.start()
     adapter.close()
+
+
+def test_a_real_wsgi_server_joins_repeated_forwarded_lines() -> None:
+    port = free_port()
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "granian",
+            "--interface",
+            "wsgi",
+            "--port",
+            str(port),
+            "--no-log",
+            "tests.runtime.forwardedwsgiapp:wsgi_app",
+        ],
+        cwd=Path(__file__).resolve().parent.parent,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+    def get(*lines: str) -> tuple[int, Any]:
+        raw = "GET /info HTTP/1.1\r\nHost: svc.internal\r\nConnection: close\r\n"
+        raw += "".join(f"Forwarded: {line}\r\n" for line in lines) + "\r\n"
+        with socket.create_connection(("127.0.0.1", port), 5) as sock:
+            sock.sendall(raw.encode())
+            data = b""
+            while chunk := sock.recv(4096):
+                data += chunk
+        head, _, body = data.partition(b"\r\n\r\n")
+        return int(head.split(b" ", 2)[1]), json.loads(body)
+
+    try:
+        deadline = time.monotonic() + 15
+        while True:  # the host is refused until the first request names it
+            try:
+                socket.create_connection(("127.0.0.1", port), 1).close()
+                break
+            except OSError:
+                assert time.monotonic() < deadline, "server did not start"
+                time.sleep(0.1)
+        status, seen = get(FORGED.decode(), GOOD.decode())
+        assert status == 200
+        assert (seen["host"], seen["scheme"], seen["client"]) == (
+            "app.example.com",
+            "https",
+            "192.0.2.60",
+        )
+        assert get("for=1.2.3.4:80")[0] == 400
+        # A quote opened on one line is closed on the next by the server's join,
+        # so it is a valid single string there; the proxy must not send it.
+        assert get('host="a', 'b"')[0] == 400
+    finally:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+
+
+class CookieProvider(BaseAuth[None]):
+    uses_cookie = True
+
+    async def authenticate(self, credentials: Credentials) -> Caller[None] | None:
+        return Caller("cookie", None) if "cookie" in credentials.headers else None
+
+
+@http.delete("/cookie-resource", access=Access(CookieProvider()))
+async def cookie_resource() -> dict[str, bool]:
+    return {"removed": True}
+
+
+async def test_cookie_auth_origin_compares_with_the_forwarded_host_on_kiso() -> None:
+    app = Hinoki(
+        include=[cookie_resource],
+        settings=AppSettings(
+            allowed_hosts=ALLOWED,
+            server=ServerSettings(
+                trusted_proxies=("127.0.0.1",),
+                trust_forwarded_host=True,
+                forwarded_headers="forwarded",
+            ),
+        ),
+    )
+
+    async def delete(origin: str, forwarded: str) -> int:
+        extra = f"cookie: a=b\r\norigin: {origin}\r\nforwarded: {forwarded}\r\n"
+        answer = await fetch(port, "DELETE", "/cookie-resource", extra, "svc.internal")
+        return answer.status
+
+    async with serving(app) as port:
+        assert await delete("http://app.example.com", "host=app.example.com") == 200
+        assert await delete("http://svc.internal", "host=app.example.com") == 403
+        assert await delete("http://app.example.com", "host=app.example.com:80") == 400
+
+
+async def test_trusting_the_host_with_any_allowed_host_warns_at_startup(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("WARNING", logger="hinoki.runtime")
+    wide = Hinoki(
+        include=[info],
+        settings=AppSettings(
+            server=ServerSettings(
+                trusted_proxies=("10.0.0.0/8",), trust_forwarded_host=True
+            )
+        ),
+    )
+    client = Client(wide.asgi())
+    await client.lifespan_event("startup")
+    await client.lifespan_event("shutdown")
+    assert any("allowed_host" in record.getMessage() for record in caplog.records)
+    caplog.clear()
+    narrow = Client(make_app().asgi())
+    await narrow.lifespan_event("startup")
+    await narrow.lifespan_event("shutdown")
+    assert not any("allowed_host" in r.getMessage() for r in caplog.records)
