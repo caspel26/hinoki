@@ -1,12 +1,14 @@
 """The typed error catalogue: ``details_schema``, ``ErrorEvent.error``, the OpenAPI
 variants and the ``HNK-API-004`` consistency rule."""
 
+import io
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 from uuid import UUID
 
+import jsonschema  # type: ignore[import-untyped]
 import pytest
 
 from hinoki import Access, Hinoki, Schema, errors, http
@@ -17,6 +19,7 @@ from hinoki.http import Response
 from hinoki.rules import Actions, Project, RuleSet
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.testing import ASGIClient
+from hinoki.wsgi import WSGIAdapter
 from tests.kisoservertest import fetch
 from tests.providers import TokenAuth
 
@@ -99,7 +102,7 @@ async def send_invoice(invoice_id: UUID) -> dict[str, str]:
 
 @http.post("/bad-details", errors=(InvoiceLocked,))
 async def bad_details() -> dict[str, str]:
-    raise InvoiceLocked(details={"invoice_id": "secret internals"})
+    raise InvoiceLocked(details={"invoice_id": "secret internals"})  # type: ignore[arg-type]
 
 
 async def test_a_typed_error_answers_with_dumped_details_and_a_bad_one_is_a_500() -> (
@@ -118,6 +121,16 @@ async def test_a_typed_error_answers_with_dumped_details_and_a_bad_one_is_a_500(
     assert broken.status == 500
     assert broken.body["error"] == "internal_error"
     assert "secret" not in json.dumps(broken.body)
+
+
+def violations(
+    document: dict[str, Any], schema: dict[str, Any], body: Any
+) -> list[str]:
+    """What is wrong with ``body`` against the response ``schema`` of ``document``
+    (empty when it conforms)."""
+    root = {"components": document["components"], **schema}
+    validator = jsonschema.Draft202012Validator(root)
+    return [error.message for error in validator.iter_errors(body)]
 
 
 def responses_of(app: Hinoki, path: str) -> dict[str, Any]:
@@ -153,10 +166,10 @@ async def mixed() -> dict[str, str]:
     return {}
 
 
-def test_a_mixed_status_group_is_a_one_of_of_variants() -> None:
+def test_a_mixed_status_group_is_an_any_of_of_variants() -> None:
     app = Hinoki(include=[mixed])
     schema = responses_of(app, "/mixed")["409"]["content"]["application/json"]["schema"]
-    variants = schema["oneOf"]
+    variants = schema["anyOf"]
     assert [v["allOf"][1]["properties"]["error"]["enum"] for v in variants] == [
         ["busy"],
         ["invoice_locked"],
@@ -191,29 +204,26 @@ def test_documents_without_typed_errors_do_not_change() -> None:
 def test_the_variants_are_documented_in_every_openapi_version(version: str) -> None:
     app = Hinoki(include=[mixed], openapi_version=version)  # type: ignore[arg-type]
     schema = responses_of(app, "/mixed")["409"]["content"]["application/json"]["schema"]
-    assert len(schema["oneOf"]) == 3
+    assert len(schema["anyOf"]) == 3
 
 
-def test_a_breaking_check_accepts_the_move_to_variants() -> None:
-    before = Hinoki(include=[plain]).openapi()
-    one_of = Hinoki(include=[mixed]).openapi()
-    only_typed = Hinoki(include=[send_invoice]).openapi()
-    assert breaking_changes(before, before) == []
-    # Same route and status, the 409 body becomes a oneOf: not a breaking change.
-    old = Hinoki(include=[mixed_untyped()]).openapi()
-    assert breaking_changes(old, one_of) == []
-    assert breaking_changes(one_of, old) == []
-    assert (
-        breaking_changes(Hinoki(include=[send_untyped()]).openapi(), only_typed) == []
-    )
+def test_a_breaking_check_does_not_compare_error_bodies() -> None:
+    """``breaking_changes`` reads request input and success responses only: a
+    change to a typed details contract, or to the error variants, is not seen."""
+    typed = Hinoki(include=[send_invoice]).openapi()
+    plain_route = Hinoki(include=[send_untyped()]).openapi()
+    reshaped = Hinoki(include=[reshaped_send()]).openapi()
+    assert breaking_changes(typed, plain_route) == []
+    assert breaking_changes(plain_route, typed) == []
+    assert breaking_changes(typed, reshaped) == []
 
 
-def mixed_untyped() -> Any:
-    @http.post("/mixed", errors=(errors.Conflict, errors.Conflict))
-    async def mixed() -> dict[str, str]:
+def reshaped_send() -> Any:
+    @http.post("/invoices/{invoice_id}/send", errors=(errors.NotFound, Reshaped))
+    async def send_invoice(invoice_id: UUID) -> dict[str, str]:
         return {}
 
-    return mixed
+    return send_invoice
 
 
 def send_untyped() -> Any:
@@ -417,3 +427,178 @@ async def test_kiso_pre_rendered_401_and_403_carry_their_apierror() -> None:
     assert isinstance(startup["forbidden"].error, errors.Forbidden)
     framework = [startup[code] for code in ("invalid_query", "not_acceptable")]
     assert [e.error for e in framework] == [None, None]
+
+
+def test_a_details_field_must_be_a_list_or_untyped() -> None:
+    class Wire(Schema):
+        error_id: str
+        detail: str
+        where: list[dict[str, str]] | None = None
+        free: Any = None
+        mapping: dict[str, str] | None = None
+
+    for field_name in ("where", "free"):
+        ErrorContract(body=Wire, code_field="error_id", details_field=field_name)
+    for field_name in ("detail", "mapping"):
+        with pytest.raises(ValueError, match="must be a list field"):
+            ErrorContract(body=Wire, code_field="error_id", details_field=field_name)
+
+
+def test_details_are_typed_for_mypy_and_a_schema_needs_a_details_schema() -> None:
+    with pytest.raises(TypeError, match="no details_schema"):
+        errors.Conflict(details=lock())
+    assert errors.Conflict(details=[{"a": 1}]).details == [{"a": 1}]
+    errors.Conflict(details="text")  # type: ignore[arg-type]  # the static guard
+
+
+class Loose(Schema):
+    data: dict[str, Any]
+
+
+class LooseError(errors.Conflict):
+    code = "loose"
+    details_schema = Loose
+
+
+class Short(Schema):
+    who: Annotated[str, Field(max_length=4)]
+
+
+class ShortError(errors.Conflict):
+    code = "short"
+    details_schema = Short
+
+
+def test_a_details_item_that_cannot_be_written_is_a_type_error() -> None:
+    with pytest.raises(TypeError, match="cannot be written as JSON") as info:
+        LooseError(details=Loose(data={"x": object()}))
+    assert isinstance(info.value.__cause__, TypeError)
+    assert LooseError(details=Loose(data={"x": 1})).details == [{"data": {"x": 1}}]
+
+
+@http.get("/loose", errors=(LooseError,))
+async def loose_route() -> dict[str, str]:
+    raise LooseError(details=Loose(data={"x": object()}))
+
+
+@http.get("/short", errors=(ShortError,))
+async def short_route(who: Annotated[str, Field(max_length=100)]) -> dict[str, str]:
+    raise ShortError(details=Short(who=who))
+
+
+async def test_details_that_fail_to_build_or_write_answer_a_clean_500() -> None:
+    app = Hinoki(include=[loose_route, short_route])
+    async with ASGIClient(app) as client:
+        loose = await client.get("/loose")
+        short = await client.get("/short", query="who=abcdefgh")
+    assert (loose.status, loose.body["error"]) == (500, "internal_error")
+    assert "object" not in json.dumps(loose.body)
+    # building the item from input is the handler's own call: its ValidationError
+    # is answered as any other validation failure (documented), not as an APIError
+    assert short.status == 422
+    async with kiso_port(Hinoki(include=[loose_route])) as port:
+        reply = await fetch(port, "GET", "/loose", host="localhost")
+    assert reply.status == 500
+    assert json.loads(reply.body)["error"] == "internal_error"
+
+
+def test_typed_bodies_match_their_generated_schema() -> None:
+    app = Hinoki(include=[send_invoice, mixed])
+    document = app.openapi()
+    send = responses_of(app, "/invoices/{invoice_id}/send")["409"]["content"][
+        "application/json"
+    ]["schema"]
+    body = {
+        "error": "invoice_locked",
+        "message": "m",
+        "request_id": "r",
+        "details": [{"invoice_id": str(INVOICE), "lockedBy": "billing-job"}],
+    }
+    assert violations(document, send, body) == []
+    assert violations(document, send, {**body, "details": [{"path": "x"}]}) != []
+
+
+@http.post("/mixed-shared", errors=(InvoiceLocked, errors.Conflict))
+async def mixed_shared() -> dict[str, str]:
+    return {}
+
+
+def test_a_body_without_details_may_match_several_variants() -> None:
+    app = Hinoki(include=[mixed_shared])
+    document = app.openapi()
+    schema = responses_of(app, "/mixed-shared")["409"]["content"]["application/json"][
+        "schema"
+    ]
+    assert "anyOf" in schema
+    plain_body = {"error": "conflict", "message": "m", "request_id": "r"}
+    assert violations(document, schema, plain_body) == []
+
+
+def answered(event: ErrorEvent) -> tuple[Any, ...]:
+    return (
+        event.status,
+        event.code,
+        event.details,
+        type(event.error),
+        type(event.exc),
+        event.problems,
+    )
+
+
+def without_request_id(body: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in body.items() if key != "request_id"}
+
+
+def wsgi_get(app: Hinoki, path: str) -> tuple[int, dict[str, Any]]:
+    adapter = WSGIAdapter(app)
+    sent: dict[str, Any] = {}
+
+    def start_response(status: str, headers: list[tuple[str, str]]) -> None:
+        sent["status"] = int(status.split(maxsplit=1)[0])
+
+    environ = {
+        "REQUEST_METHOD": "GET",
+        "PATH_INFO": path,
+        "QUERY_STRING": "",
+        "SERVER_PROTOCOL": "HTTP/1.1",
+        "SERVER_NAME": "example.test",
+        "SERVER_PORT": "80",
+        "REMOTE_ADDR": "127.0.0.1",
+        "wsgi.url_scheme": "http",
+        "wsgi.input": io.BytesIO(),
+        "CONTENT_LENGTH": "0",
+    }
+    try:
+        body = b"".join(adapter(environ, start_response))
+    finally:
+        adapter.close()
+    return sent["status"], json.loads(body)
+
+
+async def test_a_typed_error_answers_alike_on_asgi_wsgi_and_kiso() -> None:
+    seen_asgi: list[ErrorEvent] = []
+    async with ASGIClient(formatter_app(seen_asgi)) as client:
+        asgi = await client.get("/raised")
+    seen_wsgi: list[ErrorEvent] = []
+    wsgi_status, wsgi_body = wsgi_get(formatter_app(seen_wsgi), "/raised")
+    seen_kiso: list[ErrorEvent] = []
+    async with kiso_port(formatter_app(seen_kiso)) as port:
+        kiso = await fetch(port, "GET", "/raised", host="localhost")
+    expected = without_request_id(asgi.body)
+    assert expected["details"] == [
+        {"invoice_id": str(INVOICE), "lockedBy": "billing-job"}
+    ]
+    assert (asgi.status, wsgi_status, kiso.status) == (409, 409, 409)
+    assert without_request_id(wsgi_body) == expected
+    assert without_request_id(json.loads(kiso.body)) == expected
+    last = {
+        lane: [e for e in seen if e.path == "/raised"][-1]
+        for lane, seen in (
+            ("asgi", seen_asgi),
+            ("wsgi", seen_wsgi),
+            ("kiso", seen_kiso),
+        )
+    }
+    assert isinstance(last["asgi"].error, InvoiceLocked)
+    assert answered(last["wsgi"]) == answered(last["asgi"])
+    assert answered(last["kiso"]) == answered(last["asgi"])

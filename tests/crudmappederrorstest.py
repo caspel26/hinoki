@@ -45,6 +45,7 @@ from hinoki.runtime.crudfailures import crud_error_plan
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.runtime.pipeline import Pipeline
 from hinoki.testing import ASGIClient
+from tests.errorcataloguetest import INVOICE, responses_of, send_invoice, violations
 from tests.kisoservertest import fetch
 
 ReferenceTaken = errors.define(
@@ -720,13 +721,41 @@ async def test_a_mapped_class_never_replaces_the_validation_response(url: str) -
     assert codes == ["unknown_customer"]
 
 
-async def test_error_component_has_details_only_with_a_mapped_validation(
+async def test_a_mapped_validation_documents_its_details_not_the_error_component(
     url: str,
 ) -> None:
-    plain = make_app(url, NativeKinds).openapi()["components"]["schemas"]["Error"]
-    assert "details" not in plain["properties"]
-    mapped = make_app(url, ValidationOnly).openapi()["components"]["schemas"]["Error"]
-    assert mapped["properties"]["details"]["type"] == "array"
+    """The problems are the ``details`` of the mapped route's own answer: the
+    shared ``Error`` component never carries them, so a typed error elsewhere in
+    the document keeps a body that matches its schema."""
+    app = make_app(url, ValidationOnly, NativeKinds)
+    document = app.openapi()
+    assert "details" not in document["components"]["schemas"]["Error"]["properties"]
+    post = document["paths"]["/validated-invoices"]["post"]["responses"]
+    schema = post["400"]["content"]["application/json"]["schema"]
+    assert schema["allOf"][1]["properties"]["details"]["type"] == "array"
+    other = document["paths"]["/native-invoices"]["post"]["responses"]["400"]
+    other_schema = other["content"]["application/json"]["schema"]
+    assert "details" not in other_schema["allOf"][1]["properties"]
+    async with ASGIClient(app) as client:
+        reply = await client.post("/validated-invoices", json={"reference": 5})
+    assert reply.status == 400
+    assert violations(document, schema, reply.body) == []
+
+
+def test_a_typed_error_stays_valid_beside_a_mapped_validation_elsewhere() -> None:
+    app = Hinoki(include=[send_invoice, ValidationOnly])
+    document = app.openapi()
+    assert "details" not in document["components"]["schemas"]["Error"]["properties"]
+    send = responses_of(app, "/invoices/{invoice_id}/send")["409"]["content"][
+        "application/json"
+    ]["schema"]
+    body = {
+        "error": "invoice_locked",
+        "message": "m",
+        "request_id": "r",
+        "details": [{"invoice_id": str(INVOICE), "lockedBy": "billing-job"}],
+    }
+    assert violations(document, send, body) == []
 
 
 def test_the_plan_is_built_only_for_generated_actions_of_a_mapping_resource() -> None:
