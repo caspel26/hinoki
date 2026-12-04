@@ -158,7 +158,11 @@ the handler natively (`native`) or through the Python pipeline (`python`), with
 the reason. The access log's `lane` field means something narrower: a request
 for a `native` route here still logs `python` unless Rust runs a generated CRUD
 plan for it. JSON always has `method`, `path`, `handler`, `access`,
-`public_reason`, `status`, `check_host`, `lane` and `lane_reason`.
+`public_reason`, `status`, `atomic`, `tags`, `inherited`, `check_host`, `lane` and
+`lane_reason`. `inherited` lists the options the action took from the default of
+its [class](class-endpoints.md#class-defaults-and-overrides) or
+[group](function-endpoints.md#group-defaults-and-overrides) (for example
+`["access", "atomic", "errors"]`); the text listing is unchanged.
 
 ## List event handlers with `events` {#events}
 
