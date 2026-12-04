@@ -17435,22 +17435,12 @@ GET     /whoami-ip        public                   notes.api.whoami_ip
 
 ### 4. Run it
 
-Start the server with `NOTES_DATABASE__URL=sqlite://legacy.db hinoki serve --port 18765`; the settings come from `settings.toml` of step 0. Tokens come from `Tokens().issue({"sub": "sub-alice", "scopes": ["notes:use"]})` (`$ALICE`, and `$NOBODY` for `sub-nobody`); every request below sends `Host: app.example.com`. The `curl -i` output below leaves out the `date`, `content-type`, `content-length` and `connection` headers, and the answers that follow the first one show the status line and the body only. The first call fails, and the log says why:
+Start the server with `NOTES_DATABASE__URL=sqlite://legacy.db hinoki serve --port 18765`; the settings come from `settings.toml` of step 0. Tokens come from `Tokens().issue({"sub": "sub-alice", "scopes": ["notes:use"]})` (`$ALICE`, and `$NOBODY` for `sub-nobody`); every request below sends `Host: app.example.com`. The `curl -i` output below leaves out the `date`, `content-type`, `content-length` and `connection` headers, and the answers that follow the first one show the status line and the body only.
 
-```text
-$ curl -i -H "authorization: Bearer $ALICE" localhost:18765/me
-HTTP/1.1 500 Internal Server Error
-x-frame-options: SAMEORIGIN
-referrer-policy: same-origin
-x-content-type-options: nosniff
-x-request-id: 547d895fc6d733d20000000000000000
-
-{"error":"internal_error","request_id":"547d895fc6d733d20000000000000000"}
-
-hinoki.core.DatabaseError: invalid timestamp in database
-```
-
-The legacy rows hold `2026-12-04 12:54:11`, the form SQLite's `CURRENT_TIMESTAMP` writes, with no zone offset, and Hinoki on SQLite did not read it. After a one-time `UPDATE legacy_account SET created_at = created_at || '+00:00'` (the same for `legacy_note`), the answers are:
+The legacy rows hold `2026-12-04 12:54:11`, the offset-less form SQLite's
+`CURRENT_TIMESTAMP` writes. Hinoki reads this value as UTC for fields declared
+as `datetime`, including when the existing SQLite column is declared
+`TEXT`. The requests below show the recorded successful responses.
 
 ```text
 $ curl -H "authorization: Bearer $ALICE" localhost:18765/me
@@ -17522,7 +17512,6 @@ $ curl -H 'X-Forwarded-For: 203.0.113.9' localhost:18765/whoami-ip
 - **It never uses a database default for a column it models.** Every modelled column is written on every insert, so a default or generated value the database holds for it is ignored (a generated one is refused). A column Hinoki does not model keeps its database default: the `delete` column of `legacy_note` stayed `0` on a row created through the resource. `db introspect` renders the defaults it recognises as application defaults and leaves the rest as comments, and `HNK-DB-004` (opt-in) reports the remaining ones.
 - **A key the database numbers must come from the application or the client.** Hinoki sends `LegacyNote.id` on every insert and the database cannot number it for you. A `crud(create=...)` whose create schema leaves `id` out is refused: `hinoki check` stops with `LegacyNote: no way to set required columns ['id']`. With `id: int` in the create schema the resource registers, and on SQLite `POST {"id": 10, "title": "new"}` answered `201` (an `INTEGER PRIMARY KEY` accepts the value; [rules](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-live-defaults)). A key the client chooses has the costs [CRUD](https://hinoki.caspel.dev/dev/crud.md#rows-owned-by-the-caller) lists, and a counter of your own can collide with the numbers the old API still hands out while both write. The resource in step 3 has no `create`. A PostgreSQL column that the database generates `ALWAYS` was not run here.
 - **A column named like a model attribute is not modelled.** `delete` is omitted and has no alias; the database keeps whatever it holds, and `check --live` and `adopt` only print a note. A column whose type has no Hinoki equivalent is a comment too.
-- **SQLite text timestamps need a zone offset.** The form `CURRENT_TIMESTAMP` writes answered `500` as shown above. The fix is in the data; this run did not read a PostgreSQL `timestamp` column.
 - **The baseline is for databases that already have the tables**, and `adopt` refuses MySQL and MariaDB ([migrations](https://hinoki.caspel.dev/dev/migrations.md#adopt-an-existing-database)).
 - **Hinoki does not create users.** The resolver only reads the row your model names; provisioning is your code ([user resolution](https://hinoki.caspel.dev/dev/user-resolution.md)). Reading Django's sessions is not documented either ([what has no equivalent](https://hinoki.caspel.dev/dev/migrating-from-django-ninja.md#what-has-no-equivalent)).
 - **The profile covers none of this.** The `django-ninja` profile above shapes error bodies, JSON bytes, cookies and the declaration helpers; it does not touch access, scope, `allowed_hosts`, proxies or the database. The answers in this walk-through are Hinoki's own bodies, not the profile's: this run did not pass `profile=`.

@@ -249,8 +249,8 @@
           <h1 id="migrate-from-django-and-django-ninja">Migrate from Django and django-ninja<a class="headerlink" href="#migrate-from-django-and-django-ninja" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 13:21:26 UTC">December 4, 2026</span></span>
-            <span>26 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:56:35 UTC">December 4, 2026</span></span>
+            <span>25 min read</span>
           </p>
           
         </header>
@@ -936,19 +936,11 @@ GET     /whoami-ip        public                   notes.api.whoami_ip
 </code></pre></div>
 <p><code>hinoki routes --format json</code> marks <code>/me</code> with <code>"inherited": ["access", "tags"]</code>, and every generated <code>/notes</code> action runs on the Python lane with the reason <code>user_resolver</code>.</p>
 <h3 id="4-run-it">4. Run it<a class="headerlink" href="#4-run-it" title="Permanent link">&para;</a></h3>
-<p>Start the server with <code>NOTES_DATABASE__URL=sqlite://legacy.db hinoki serve --port 18765</code>; the settings come from <code>settings.toml</code> of step 0. Tokens come from <code>Tokens().issue({"sub": "sub-alice", "scopes": ["notes:use"]})</code> (<code>$ALICE</code>, and <code>$NOBODY</code> for <code>sub-nobody</code>); every request below sends <code>Host: app.example.com</code>. The <code>curl -i</code> output below leaves out the <code>date</code>, <code>content-type</code>, <code>content-length</code> and <code>connection</code> headers, and the answers that follow the first one show the status line and the body only. The first call fails, and the log says why:</p>
-<div class="language-text highlight"><pre><span></span><code>$ curl -i -H "authorization: Bearer $ALICE" localhost:18765/me
-HTTP/1.1 500 Internal Server Error
-x-frame-options: SAMEORIGIN
-referrer-policy: same-origin
-x-content-type-options: nosniff
-x-request-id: 547d895fc6d733d20000000000000000
-
-{"error":"internal_error","request_id":"547d895fc6d733d20000000000000000"}
-
-hinoki.core.DatabaseError: invalid timestamp in database
-</code></pre></div>
-<p>The legacy rows hold <code>2026-12-04 12:54:11</code>, the form SQLite's <code>CURRENT_TIMESTAMP</code> writes, with no zone offset, and Hinoki on SQLite did not read it. After a one-time <code>UPDATE legacy_account SET created_at = created_at || '+00:00'</code> (the same for <code>legacy_note</code>), the answers are:</p>
+<p>Start the server with <code>NOTES_DATABASE__URL=sqlite://legacy.db hinoki serve --port 18765</code>; the settings come from <code>settings.toml</code> of step 0. Tokens come from <code>Tokens().issue({"sub": "sub-alice", "scopes": ["notes:use"]})</code> (<code>$ALICE</code>, and <code>$NOBODY</code> for <code>sub-nobody</code>); every request below sends <code>Host: app.example.com</code>. The <code>curl -i</code> output below leaves out the <code>date</code>, <code>content-type</code>, <code>content-length</code> and <code>connection</code> headers, and the answers that follow the first one show the status line and the body only.</p>
+<p>The legacy rows hold <code>2026-12-04 12:54:11</code>, the offset-less form SQLite's
+<code>CURRENT_TIMESTAMP</code> writes. Hinoki reads this value as UTC for fields declared
+as <code>datetime</code>, including when the existing SQLite column is declared
+<code>TEXT</code>. The requests below show the recorded successful responses.</p>
 <div class="language-text highlight"><pre><span></span><code>$ curl -H "authorization: Bearer $ALICE" localhost:18765/me
 {"subject":"sub-alice","email":"alice@example.test"}
 
@@ -1010,7 +1002,6 @@ $ curl -H 'X-Forwarded-For: 203.0.113.9' localhost:18765/whoami-ip
 <li><strong>It never uses a database default for a column it models.</strong> Every modelled column is written on every insert, so a default or generated value the database holds for it is ignored (a generated one is refused). A column Hinoki does not model keeps its database default: the <code>delete</code> column of <code>legacy_note</code> stayed <code>0</code> on a row created through the resource. <code>db introspect</code> renders the defaults it recognises as application defaults and leaves the rest as comments, and <code>HNK-DB-004</code> (opt-in) reports the remaining ones.</li>
 <li><strong>A key the database numbers must come from the application or the client.</strong> Hinoki sends <code>LegacyNote.id</code> on every insert and the database cannot number it for you. A <code>crud(create=...)</code> whose create schema leaves <code>id</code> out is refused: <code>hinoki check</code> stops with <code>LegacyNote: no way to set required columns ['id']</code>. With <code>id: int</code> in the create schema the resource registers, and on SQLite <code>POST {"id": 10, "title": "new"}</code> answered <code>201</code> (an <code>INTEGER PRIMARY KEY</code> accepts the value; <a href="../rules/#an-opt-in-rule-live-defaults">rules</a>). A key the client chooses has the costs <a href="../crud/#rows-owned-by-the-caller">CRUD</a> lists, and a counter of your own can collide with the numbers the old API still hands out while both write. The resource in step 3 has no <code>create</code>. A PostgreSQL column that the database generates <code>ALWAYS</code> was not run here.</li>
 <li><strong>A column named like a model attribute is not modelled.</strong> <code>delete</code> is omitted and has no alias; the database keeps whatever it holds, and <code>check --live</code> and <code>adopt</code> only print a note. A column whose type has no Hinoki equivalent is a comment too.</li>
-<li><strong>SQLite text timestamps need a zone offset.</strong> The form <code>CURRENT_TIMESTAMP</code> writes answered <code>500</code> as shown above. The fix is in the data; this run did not read a PostgreSQL <code>timestamp</code> column.</li>
 <li><strong>The baseline is for databases that already have the tables</strong>, and <code>adopt</code> refuses MySQL and MariaDB (<a href="../migrations/#adopt-an-existing-database">migrations</a>).</li>
 <li><strong>Hinoki does not create users.</strong> The resolver only reads the row your model names; provisioning is your code (<a href="../user-resolution/">user resolution</a>). Reading Django's sessions is not documented either (<a href="#what-has-no-equivalent">what has no equivalent</a>).</li>
 <li><strong>The profile covers none of this.</strong> The <code>django-ninja</code> profile above shapes error bodies, JSON bytes, cookies and the declaration helpers; it does not touch access, scope, <code>allowed_hosts</code>, proxies or the database. The answers in this walk-through are Hinoki's own bodies, not the profile's: this run did not pass <code>profile=</code>.</li>
@@ -1121,7 +1112,7 @@ $ curl -H 'X-Forwarded-For: 203.0.113.9' localhost:18765/whoami-ip
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 13:21:26 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:56:35 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/migrating-from-django-ninja.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
