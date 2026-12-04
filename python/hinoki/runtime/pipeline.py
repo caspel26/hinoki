@@ -292,14 +292,18 @@ def bare_policy_of(
     }
 
 
-def route_answers_of(bindings: Sequence[Binding]) -> list[RouteAnswer | None]:
-    """One per action: its header opt-outs, ``None`` when it has none."""
-    return [
+def route_answers_of(
+    bindings: Sequence[Binding],
+) -> tuple[list[RouteAnswer | None], bool]:
+    """One per action: its header opt-outs, ``None`` when it has none; and
+    whether any action has some."""
+    answers = [
         None
         if b.route.security_headers and b.route.request_id
         else RouteAnswer(b.route.security_headers, b.route.request_id)
         for b in bindings
     ]
+    return answers, any(a is not None for a in answers)
 
 
 class Pipeline:
@@ -380,7 +384,8 @@ class Pipeline:
             for secure in (True, False)
         }
         self.bare_policy = bare_policy_of(self.policy)
-        self.route_answers = route_answers_of(self.bindings)
+        # Without any opt-out the answer context is never set or read.
+        self.route_answers, self.has_answers = route_answers_of(self.bindings)
         self.executor = SyncExecutor(app.runtime.sync_workers, app.runtime.sync_queue)
         self._base_context: tuple[int, contextvars.Context] | None = None
         self._cached_services: (
@@ -787,7 +792,7 @@ class Pipeline:
         headers_token = context.route_headers.set(())
         rate_token = context.rate_limit_headers.set(())
         cors_token = context.route_cors.set(None)
-        answer_token = context.route_answer.set(None)
+        answer_token = context.route_answer.set(None) if self.has_answers else None
         runner_token = context.sync_runner.set(self.executor.run)
         db_token = database_var.set(db)
         events_token = events_var.set(self.events)
@@ -811,7 +816,8 @@ class Pipeline:
             # nested inside another request (such as /mcp sub-dispatch).
             if nested:
                 context.route_cors.reset(cors_token)
-                context.route_answer.reset(answer_token)
+                if answer_token is not None:
+                    context.route_answer.reset(answer_token)
                 context.rate_limit_headers.reset(rate_token)
                 context.route_headers.reset(headers_token)
             context.request_meta.reset(meta_token)
@@ -935,7 +941,8 @@ class Pipeline:
         context.route_headers.set(())
         context.rate_limit_headers.set(())
         context.route_cors.set(None)
-        context.route_answer.set(None)
+        if self.has_answers:
+            context.route_answer.set(None)
         context.sync_runner.set(self.executor.run)
         database_var.set(db)
         events_var.set(self.events)
@@ -1042,7 +1049,15 @@ class Pipeline:
         # ``keeps_policy`` is part of the key: a shape kept for one route must
         # not answer a route that opted out of the policy, nor the reverse.
         try:
-            key: object = (https, keeps_policy, route_headers, tuple(response.headers))
+            if self.has_answers:
+                key: object = (
+                    https,
+                    keeps_policy,
+                    route_headers,
+                    tuple(response.headers),
+                )
+            else:
+                key = (https, route_headers, tuple(response.headers))
             shape = self.header_shapes.get(key)
         except TypeError:  # an unhashable header entry
             key, shape = None, None
@@ -1066,7 +1081,7 @@ class Pipeline:
 
     def with_headers(self, response: Response, scope: Scope, rid: str) -> Response:
         """Replace the answer's headers with the final ones."""
-        answer = context.route_answer.get()
+        answer = context.route_answer.get() if self.has_answers else None
         shaped, has_allow_origin = self.shaped_headers(
             response,
             scope.get("scheme", "") == "https",
@@ -1353,7 +1368,8 @@ class Pipeline:
         binding = self.bindings[action]
         context.route_headers.set(binding.owner_headers)
         context.route_cors.set(self.route_cors[action])
-        context.route_answer.set(self.route_answers[action])
+        if self.has_answers:
+            context.route_answer.set(self.route_answers[action])
         self.reminders.called(binding.route)
         return binding, path_params
 

@@ -6,7 +6,11 @@ import asyncio
 import threading
 from concurrent.futures import Future
 from contextvars import ContextVar
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    # Type only: the runtime package imports this module.
+    from hinoki.runtime.security import RouteAnswer
 
 request_id: ContextVar[str | None] = ContextVar("hinoki_request_id", default=None)
 request_meta: ContextVar[tuple[str, str, str | None, str]] = ContextVar(
@@ -89,7 +93,9 @@ route_cors: ContextVar[Any] = ContextVar("hinoki_route_cors", default=None)
 # The header opt-outs of the matched route (``security_headers=False``,
 # ``request_id=False``). Set once the route is known; ``None`` means the
 # application's headers apply.
-route_answer: ContextVar[Any] = ContextVar("hinoki_route_answer", default=None)
+route_answer: ContextVar[RouteAnswer | None] = ContextVar(
+    "hinoki_route_answer", default=None
+)
 
 # Runs a sync callable on the worker's bounded executor (set per request); lets
 # framework hooks written with plain ``def`` (auth providers, ...) do blocking

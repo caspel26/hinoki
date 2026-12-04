@@ -90,7 +90,8 @@ pub fn final_json_header_map(
 
 /// The answer's own headers without policy headers and the request id, then the
 /// policy headers, the route headers nothing above already set, the request id
-/// (left out when it is `None`, for a route that opted out of it), `extra` (CORS), and `content-length` unless the status is bodyless.
+/// (left out when it is `None`, for a route that opted out of it), `extra`
+/// (CORS), and `content-length` unless the status is bodyless.
 pub fn final_headers(
     own: Vec<Header>,
     policy: &[Header],
