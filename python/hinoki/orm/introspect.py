@@ -173,6 +173,9 @@ class Live:
     # or not the state carries it (a self reference or an unmodelled target is
     # skipped there)
     keyed: dict[str, frozenset[str]] = dataclasses.field(default_factory=dict)
+    # the database dialect ("postgres", "sqlite", "mysql"), for the type families
+    # that are only compatible on one of them
+    dialect: str = ""
 
 
 # How a database fills a column itself, and then refuses or ignores the value
@@ -363,6 +366,7 @@ def build_live(raw: RawSchema, tables: set[str] | None = None) -> Live:
         names,
         generated,
         _keyed(selected, usable),
+        raw.dialect,
     )
 
 

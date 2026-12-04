@@ -44,12 +44,25 @@ PARTIAL_NOTE = (
 )
 
 
+def _same_type(model_type: str, live_type: str, dialect: str) -> bool:
+    """Whether the live type holds what the model type does. On SQLite a text
+    column is accepted for a ``timestamptz`` field: SQLite has no timestamp type,
+    so a legacy ``text`` column is how such a value is stored, and the models read
+    it as UTC (see ``Model`` datetime fields)."""
+    if family(model_type) == family(live_type):
+        return True
+    return dialect == "sqlite" and model_type == "timestamptz" and live_type == "text"
+
+
 def column_differences(
-    model_column: State, live_column: State, remedy: str = _REMEDY
+    model_column: State,
+    live_column: State,
+    remedy: str = _REMEDY,
+    dialect: str = "",
 ) -> list[str]:
     """What the live column lacks or does differently, in words."""
     found: list[str] = []
-    if family(model_column["type"]) != family(live_column["type"]):
+    if not _same_type(model_column["type"], live_column["type"], dialect):
         found.append(
             f"type is {live_column['type']}, models say {model_column['type']}"
         )
@@ -77,14 +90,20 @@ def column_differences(
 
 
 def _column_findings(
-    model: State, live: State, unreadable: dict[str, str], remedy: str
+    model: State,
+    live: State,
+    unreadable: dict[str, str],
+    remedy: str,
+    dialect: str,
 ) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
     for name, column in model["columns"].items():
         if name in live["columns"]:
             found.extend(
                 (name, text)
-                for text in column_differences(column, live["columns"][name], remedy)
+                for text in column_differences(
+                    column, live["columns"][name], remedy, dialect
+                )
             )
         elif name in unreadable:
             found.append(
@@ -140,6 +159,7 @@ def table_differences(
     unreadable: dict[str, str] | None = None,
     partial: bool = False,
     remedy: str = _REMEDY,
+    dialect: str = "",
 ) -> list[tuple[str, str]]:
     """``(column or index, message)`` for what the live table lacks.
 
@@ -149,7 +169,7 @@ def table_differences(
         skipped: the index messages then say so. ``remedy`` is the message tail, with
     one ``{}`` for the declaration to remove.
     """
-    found = _column_findings(model, live, unreadable or {}, remedy)
+    found = _column_findings(model, live, unreadable or {}, remedy, dialect)
     found.extend(_group_findings(model, live, PARTIAL_NOTE if partial else "", remedy))
     return found
 
@@ -176,6 +196,7 @@ def differences(
                 live.unsupported.get(table),
                 PARTIAL_INDEX_NOTE in live.notes.get(table, ()),
                 remedy,
+                live.dialect,
             )
         )
     return found
