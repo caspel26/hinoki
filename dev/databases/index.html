@@ -521,8 +521,8 @@
           <h1 id="configure-a-database">Configure a database<a class="headerlink" href="#configure-a-database" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 14:28:04 UTC">December 4, 2026</span></span>
-            <span>10 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:41:20 UTC">December 4, 2026</span></span>
+            <span>11 min read</span>
           </p>
           
         </header>
@@ -890,8 +890,28 @@ match the server's:</p>
 
 <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">main</span><span class="p">())</span>
 </code></pre></div>
-<p><code>Database.close()</code> is a plain call, not awaited. The script does not create
-tables: run <code>hinoki migrations apply</code> against the same database first.</p>
+<p><code>Database.close()</code> is a plain call, not awaited. On SQLite it closes every
+connection and returns once SQLite has released the files: the WAL is
+checkpointed, and the <code>-wal</code> and <code>-shm</code> files are removed when this was the last
+connection to the database file across all processes (another process that
+still has the file open keeps them). A connection that is checked out, or held
+by a transaction, closes when it is returned or the transaction ends. <code>close()</code>
+waits for them, and for the connection threads to answer, for at most the <code>wait</code>
+given to <code>Database.connect</code> in total. If that time runs out it raises
+<code>DatabaseError</code> (a checked-out connection was not returned, or a connection
+could not be closed); calling <code>close()</code> again repeats the wait and raises again
+until the connections are back, and returns normally once the close has
+succeeded. Concurrent calls wait for each other and report the same outcome.</p>
+<p><code>close()</code> blocks the calling thread. Call it after the work that uses the
+database has finished: called from a coroutine while another coroutine on the
+same event loop still holds a connection, it stalls the loop until <code>wait</code> runs
+out and then raises. A connection thread that is still running a statement
+abandoned by a cancelled request answers only when that statement ends; the
+wait is bounded, but the files stay open until then.
+<code>DatabaseModule</code> closes the database when the worker's lifespan ends; if the
+application failed with an error, that error is kept and a failure to close is
+only logged.</p>
+<p>The script does not create tables: run <code>hinoki migrations apply</code> against the same database first.</p>
 <h2 id="replace-the-database-module">Replace the database module<a class="headerlink" href="#replace-the-database-module" title="Permanent link">&para;</a></h2>
 <p>A <code>DatabaseModule</code> in <code>modules=</code>, or installed with <code>app.install(...)</code>, replaces
 the one Hinoki builds from the settings, for example to use a URL chosen at
@@ -956,7 +976,7 @@ per-backend behaviour.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 14:28:04 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:41:20 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/databases.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
