@@ -52,7 +52,6 @@ JSON_CONTENT_TYPE = "application/json; charset=utf-8"
 UNAUTHORIZED = 401
 NOT_FOUND = 404
 NOT_ALLOWED = 405
-UNPROCESSABLE = 422
 # What Hinoki answers for itself, and never as an application error: an unhandled
 # exception and a request that ran out of time.
 DEFAULT_BODY_CODES = frozenset({"internal_error", "timeout"})
@@ -134,9 +133,7 @@ def error_formatter(event: ErrorEvent) -> Response | None:
     ):
         return None
     detail: object = (
-        pydantic_entries(event.problems)
-        if status == UNPROCESSABLE and event.problems
-        else detail_text(event)
+        pydantic_entries(event.problems) if event.problems else detail_text(event)
     )
     return Response(
         status,
