@@ -177,6 +177,8 @@ class Invoices(API):
         return Invoice.filter(archived=False)
 ```
 
+For rows that belong to the caller, `owned_by(Note, "account_id", key=from_user("id"))` is the same scope under one name; see [rows owned by the caller](crud.md#rows-owned-by-the-caller).
+
 ## Lanes
 
 | Route | With `user=` |
