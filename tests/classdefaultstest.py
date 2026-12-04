@@ -1,10 +1,11 @@
 """Class-level and group-level defaults: ``class X(API, access=..., atomic=...)``."""
 
+import asyncio
 import dataclasses
 import inspect
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -17,6 +18,7 @@ from hinoki.errors import RegistrationError
 from hinoki.resources import CrudAccess
 from hinoki.routing import ActionDefaults, Route, route_of
 from hinoki.rules import Actions, Project, RuleSet, Transactions
+from hinoki.runtime.kiso import KisoWorker
 from hinoki.testing import ASGIClient
 from tests.crudtest import Memo, MemoOut, writer
 from tests.providers import TokenAuth
@@ -128,7 +130,7 @@ def test_a_class_without_keywords_mounts_the_route_unchanged() -> None:
         async def x(self) -> dict[str, int]:
             return {}
 
-    assert Plain.defaults == ActionDefaults()
+    assert Plain.__action_defaults__ == ActionDefaults()
     (route,) = Plain.routes()
     raw = Plain.declared_route("x", inspect.getattr_static(Plain, "x"))
     assert raw is not None
@@ -167,7 +169,7 @@ def test_a_subclass_inherits_and_replaces_one_default() -> None:
     (route,) = Credits.routes()
     assert (route.access, route.atomic) == (staff, False)
     assert (route.errors, route.tags) == ((Missing,), ("b",))
-    assert Base.defaults.atomic is True
+    assert Base.__action_defaults__.atomic is True
 
 
 def test_a_base_without_a_path_shares_defaults_and_resolves_per_class() -> None:
@@ -194,7 +196,7 @@ def test_a_subclass_cannot_drop_an_inherited_access_default() -> None:
 
     class Open(API, access=None): ...  # nothing to drop: no default
 
-    assert Open.defaults.access is None
+    assert Open.__action_defaults__.access is None
 
 
 def test_public_is_refused_as_a_class_default() -> None:
@@ -229,7 +231,9 @@ def test_the_rules_read_the_effective_values() -> None:
     assert [(d.rule_id, d.subject.split(".")[-1]) for d in atomic] == [
         ("HNK-TXN-001", "preview")
     ]
-    assert "declares atomic=False" in atomic[0].message
+    assert "declares atomic=False, overriding its class/group default" in (
+        atomic[0].message
+    )
     access = RuleSet(Actions.require_access()).run(Project(app))
     assert [d.subject.split(".")[-1] for d in access] == ["opened"]
 
@@ -280,6 +284,62 @@ def test_inherited_actions_get_one_operation_id_per_mounting_class() -> None:
     found = {p: ids[p]["get"]["operationId"] for p in ids}
     assert found["/one/x"].endswith("_One_x")
     assert found["/two/x"].endswith("_Two_x")
+
+
+def test_an_inherited_action_keeps_its_operation_id_when_one_class_mounts_it() -> None:
+    class Base(API):
+        @http.get("/y")
+        async def y(self) -> dict[str, int]:
+            return {}
+
+    class Only(Base, path="/only"): ...
+
+    ids = Hinoki(include=[Only]).openapi()["paths"]
+    assert ids["/only/y"]["get"]["operationId"].endswith("_Base_y")
+
+
+def test_a_user_attribute_named_defaults_still_works() -> None:
+    class Paged(API, path="/paged", atomic=True):
+        defaults: ClassVar[dict[str, int]] = {"page": 1}
+
+        @http.post("/x")
+        async def x(self) -> dict[str, int]:
+            return dict(self.defaults)
+
+    assert Paged.defaults == {"page": 1}
+    assert Paged.routes()[0].atomic is True
+
+
+def test_two_api_bases_both_contribute_their_defaults() -> None:
+    class Tagged(API, tags=("t",)): ...
+
+    class Secured(API, access=staff, atomic=True): ...
+
+    class Both(Tagged, Secured, path="/both"):
+        @http.post("/x")
+        async def x(self) -> dict[str, int]:
+            return {}
+
+    (route,) = Both.routes()
+    assert (route.access, route.atomic, route.tags) == (staff, True, ("t",))
+
+
+def test_two_bases_that_set_one_option_differently_are_refused() -> None:
+    class One(API, atomic=True): ...
+
+    class Two(API, atomic=False): ...
+
+    with pytest.raises(RegistrationError, match="atomic"):
+
+        class Both(One, Two): ...
+
+    class Shared(API, access=staff): ...
+
+    class Left(Shared): ...
+
+    class Right(Shared): ...
+
+    class Diamond(Left, Right): ...  # one origin, one value: no conflict
 
 
 def test_an_explicit_operation_id_is_unchanged() -> None:
@@ -338,7 +398,7 @@ def test_a_crud_class_default_access_covers_handwritten_actions_only() -> None:
     generated = found["listing"] if "listing" in found else found["list"]
     assert generated.access == writer
     assert generated.inherited == ()
-    assert Memos.defaults.access == staff
+    assert Memos.__action_defaults__.access == staff
 
 
 def test_a_protected_crud_without_a_class_access_still_refuses_handwritten() -> None:
@@ -387,7 +447,7 @@ def test_generated_crud_routes_ignore_class_defaults() -> None:
 def test_the_admin_site_routes_are_unchanged_by_the_defaults_machinery() -> None:
     site = Admin(access=staff, secret="s" * 32)
     cls = site.api()
-    assert cls.defaults == ActionDefaults()
+    assert cls.__action_defaults__ == ActionDefaults()
     raw = [
         cls.declared_route(name, inspect.getattr_static(cls, name))
         for name in cls.member_names()
@@ -395,7 +455,35 @@ def test_the_admin_site_routes_are_unchanged_by_the_defaults_machinery() -> None
     expected = [cls.place(r) for r in raw if r is not None]
     assert cls.routes() == expected
     assert all(r.inherited == () for r in cls.routes())
-    assert any(r.method == "POST" and r.atomic for r in cls.routes())
+    # Literal values as the admin had them before class defaults existed: the
+    # access policy on the views, none on the static assets, atomic on the writes.
+    found = sorted(
+        (
+            r.method,
+            r.path,
+            r.access is not None,
+            r.atomic,
+            r.include_in_schema,
+            r.cors,
+        )
+        for r in cls.routes()
+    )
+    assert found == sorted(
+        [
+            ("GET", "/admin", True, False, True, None),
+            ("GET", "/admin/search", True, False, True, None),
+            ("GET", "/admin/static/admin.css", False, False, True, None),
+            ("GET", "/admin/static/admin.js", False, False, True, None),
+            ("GET", "/admin/{model}", True, False, True, None),
+            ("GET", "/admin/{model}/add", True, False, True, None),
+            ("POST", "/admin/{model}/add", True, True, True, None),
+            ("POST", "/admin/{model}/bulk", True, True, True, None),
+            ("GET", "/admin/{model}/{key}", True, False, True, None),
+            ("POST", "/admin/{model}/{key}", True, True, True, None),
+            ("GET", "/admin/{model}/{key}/delete", True, False, True, None),
+            ("POST", "/admin/{model}/{key}/delete", True, True, True, None),
+        ]
+    )
 
 
 def parity_pair() -> tuple[type[API], type[API]]:
@@ -454,6 +542,44 @@ async def test_both_variants_answer_alike_unauthenticated(tmp_path: Path) -> Non
         answers.append((denied.status, wrong.status))
     assert answers[0] == answers[1]
     assert answers[0][0] == 401
+
+
+async def raw_get(port: int, target: str) -> tuple[int, dict[str, str], bytes]:
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    writer.write(f"GET {target} HTTP/1.1\r\nhost: test\r\n\r\n".encode("latin-1"))
+    await writer.drain()
+    block = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)
+    lines = block.decode("latin-1").split("\r\n")
+    headers = dict(line.split(": ", 1) for line in lines[1:] if line)
+    body = await asyncio.wait_for(
+        reader.readexactly(int(headers.get("content-length", 0))), 5
+    )
+    writer.close()
+    await writer.wait_closed()
+    return int(lines[0].split()[1]), headers, body
+
+
+async def test_a_defaulted_route_answers_alike_on_the_native_and_asgi_lanes(
+    tmp_path: Path,
+) -> None:
+    defaulted, _ = parity_pair()
+    app = Hinoki(
+        include=[defaulted], modules=[DatabaseModule(f"sqlite://{tmp_path / 'n.db'}")]
+    )
+    worker = KisoWorker(app, "127.0.0.1", 0)
+    port = await worker.start()
+    try:
+        status, headers, body = await raw_get(port, "/p/a")
+    finally:
+        await worker.stop()
+    async with ASGIClient(app) as client:
+        reply = await client.get("/p/a")
+    volatile = {"date", "x-request-id", "content-length", "server"}
+    assert status == reply.status == 401
+    assert json.loads(body) == reply.body
+    assert {k: v for k, v in headers.items() if k not in volatile} == {
+        k: v for k, v in reply.headers.items() if k not in volatile
+    }
 
 
 def routes_app() -> Hinoki:
