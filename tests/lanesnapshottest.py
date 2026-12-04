@@ -3,18 +3,20 @@
 
 import ast
 import json
+import os
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
-from hinoki import Hinoki, http
+from hinoki import Hinoki, http, jsontext
 from hinoki.__main__ import main
 from hinoki.cli import lanesnapshot
 from hinoki.cli.routes import blocker_dicts, explanation_lines
 from hinoki.db import DatabaseModule
 from hinoki.orm import Model, field
-from hinoki.runtime.laneplan import Blocker, LaneDecision
+from hinoki.runtime.laneplan import LaneDecision
+from hinoki.runtime.nativelane import Blocker
 from hinoki.runtime.nativeproof import source_location
 from hinoki.settings import AppSettings, ServerSettings
 
@@ -286,7 +288,7 @@ def test_a_failed_write_leaves_neither_a_partial_file_nor_the_old_one_changed(
     def broken(*args: Any, **kwargs: Any) -> str:
         raise TypeError("cannot serialise")
 
-    monkeypatch.setattr(lanesnapshot.jsontext, "dumps", broken)
+    monkeypatch.setattr(jsontext, "dumps", broken)
     with pytest.raises(TypeError):
         lanesnapshot.write_snapshot(variant_app(), path)
     assert path.read_bytes() == before
@@ -301,7 +303,7 @@ def test_a_failed_replace_removes_the_temporary_file(
     def refuse(*args: Any, **kwargs: Any) -> None:
         raise PermissionError("denied")
 
-    monkeypatch.setattr(lanesnapshot.os, "replace", refuse)
+    monkeypatch.setattr(os, "replace", refuse)
     assert main(["routes", TARGET, "--output", str(tmp_path / "lanes.json")]) == 2
     assert "cannot write" in capsys.readouterr().err
     assert list(tmp_path.iterdir()) == []
@@ -333,6 +335,6 @@ def test_the_source_location_survives_a_deleted_working_directory(
 
     monkeypatch.setattr(Path, "cwd", gone)
     node = ast.parse("x = 1").body[0]
-    location = source_location(steady, node)
+    location = source_location(cast(Any, steady), node)
     assert location is not None
     assert location.startswith("/")
