@@ -640,6 +640,29 @@ async def test_declaration_negatives() -> None:
     )
 
 
+def test_a_kind_needs_a_really_generated_action_in_the_class_form() -> None:
+    with pytest.raises(RegistrationError, match="needs a generated create or update"):
+
+        @crud(
+            Invoice,
+            path="/by-hand",
+            omit=["create", "update"],
+            read=InvoiceOut,
+            create=InvoiceIn,
+            update=InvoicePatch,
+            public_writes=True,
+            errors=CrudErrors(validation=InvalidInvoice),
+        )
+        class ByHand(API):
+            @http.post("/", access=None)
+            async def create(self, body: InvoiceIn) -> InvoiceOut:
+                raise NotImplementedError
+
+            @http.patch("/{item_id}", access=None)
+            async def update(self, item_id: UUID, body: InvoicePatch) -> InvoiceOut:
+                raise NotImplementedError
+
+
 async def test_openapi_documents_the_mapped_classes(url: str) -> None:
     paths = make_app(url).openapi()["paths"]
 
