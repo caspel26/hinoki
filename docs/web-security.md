@@ -137,7 +137,7 @@ def create_app() -> Hinoki:
 - **Everything else applies.** `access`, rate limits, middleware, CORS and security headers, the request ID and [`error_formatter`](errors.md#customize-the-error-response-shape) work as on any action. A trusted [forwarded host](#forwarded-host) is judged like `Host`.
 - **`Request.host` is unchecked.** On such an action it is whatever the client sent: do not build links, redirects or cache keys from it. Return nothing you would not give to a page that reaches the server through DNS rebinding.
 
-`Hinoki.include` refuses the option (so `hinoki check`, `hinoki routes` and importing the application report it) on a path with a `{parameter}`, a `%` or non-ASCII text; on an action that reads the session, through a `Session` parameter or its `access`; and on a path that a [WebSocket route](websockets.md) also matches, such as `/{room}` next to `/health`. Only `http.get`, `RouteGroup.get` and `@http.get` on an `API` method take it: generated CRUD, the admin, the documentation pages and the [startup probe](serving.md#optional-startup-probe) always check the host. [`hinoki check`](inspect.md#check) and [`hinoki routes`](inspect.md#routes) list the exempt actions.
+`Hinoki.include` refuses the option (so `hinoki check`, `hinoki routes` and importing the application report it) on a path with a `{parameter}`, a `%` or non-ASCII text; on an action that reads the session, through a `Session` parameter or its `access`; and on a path that a [WebSocket route](websockets.md) also matches, such as `/{room}` next to `/health`. Only `http.get`, `RouteGroup.get` and `@http.get` on an `API` method take it: generated CRUD, the admin, the documentation pages and the [startup probe](serving.md#optional-startup-probe) always check the host. [`hinoki check`](inspect.md#check) and [`hinoki routes`](inspect.md#routes) list the exempt actions. A probe can also [leave out some answer headers](#route-header-opt-out).
 
 ### `cors` {#cors}
 
@@ -182,7 +182,7 @@ Kiso decides these natively; the ASGI and WSGI adapters apply the same rules in 
 
 ## Security headers and HTTPS {#browser-security-headers-and-https}
 
-Every HTTP response gets `X-Content-Type-Options: nosniff`, the configured `X-Frame-Options` and `Referrer-Policy`, including errors, OpenAPI/docs and admin responses. Defaults are `SAMEORIGIN` and `same-origin`, preserving the admin's existing referrer privacy default. These fields are owned by the app security policy: configured values replace same-named headers returned by a route.
+Every HTTP response gets `X-Content-Type-Options: nosniff`, the configured `X-Frame-Options` and `Referrer-Policy`, including errors, OpenAPI/docs and admin responses. Defaults are `SAMEORIGIN` and `same-origin`, preserving the admin's existing referrer privacy default. These fields are owned by the app security policy: configured values replace same-named headers returned by a route. A `GET` action can [leave some of them out](#route-header-opt-out).
 
 The choices are enums rather than arbitrary strings, and environment/TOML values must match the listed wire values exactly. `FrameOptions` provides `deny` and `sameorigin`. `ReferrerPolicy` provides `no-referrer`, `no-referrer-when-downgrade`, `same-origin`, `origin`, `strict-origin`, `origin-when-cross-origin`, `strict-origin-when-cross-origin` and `unsafe-url`. `unsafe-url` can disclose the full referring URL to another origin; use it only when that is intended.
 
@@ -197,6 +197,42 @@ referrer_policy = "strict-origin"
 ```
 
 For configuration loaded from the environment, set `NOTES_ALLOWED_HOSTS=api.example.com` and `NOTES_SECURITY__REDIRECT_HTTPS=true`. A wildcard host policy cannot be combined with the redirect: Hinoki requires an explicit host allowlist before constructing an absolute `Location`, which avoids redirecting an attacker supplied `Host` value (a [`check_host=False`](#check_host) action reached with an unlisted host is not redirected). The redirect is `308`, preserves the method and raw path/query, and runs before route lookup, authentication and body reading. A configured CORS preflight is answered before redirecting so browser preflight requests remain usable.
+
+#### Probes: `security_headers=False` and `request_id=False` {#route-header-opt-out}
+
+A probe that a load balancer reads byte for byte, or that must stay as small as possible, can ask a `GET` action to leave some of these headers out. Both options take `True` (the default) or `False`, and go together with [`check_host=False`](#check_host) on the same action:
+
+```python
+# probes/main.py
+from hinoki import Hinoki, Public, http
+
+
+@http.get(
+    "/health",
+    access=Public("probed by the load balancer"),
+    check_host=False,
+    security_headers=False,
+    request_id=False,
+)
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+def create_app() -> Hinoki:
+    return Hinoki(include=[health])
+```
+
+| Option | `False` leaves out of this action's answers | Stays |
+| --- | --- | --- |
+| `security_headers` | `X-Frame-Options` and `Referrer-Policy` | `X-Content-Type-Options: nosniff` and, on an HTTPS request when `hsts_seconds` is set, `Strict-Transport-Security` |
+| `request_id` | the `server.request_id_header` header | the ID itself: it is still generated (or trusted inbound), logged, in `ErrorEvent.request_id`, the middleware request and the `request_id` field of the built-in error bodies |
+
+- **Which answers.** Every answer given once the action is chosen, on Kiso, ASGI and WSGI: the handler's answer (a `HEAD` borrows the `GET` action), streams and files (WSGI cannot serve those), and the errors after routing (`401`, `406`, `422`, `429`, a handler's `APIError`, `500`, `504` for a handler that exceeds `request_timeout` and, on Kiso, `503 overloaded`). A `GET` handler never reads the request body, so a `GET` that carries a body above `max_body_bytes` raises no `413`: it is answered by the action like any other request (checked on Kiso and ASGI; WSGI answered the same in a probe). Answers given before an action is chosen keep the application's headers: an unmatched `404`, a `405` for another method on the path, `400 disallowed_host` and `bad_host`, a preflight, the HTTPS redirect, `414`, `431` and `503 not_ready`; so do the startup probe, the OpenAPI document and the documentation pages. The error body and `Allow` of a `404` or `405` are the [error formatter](errors.md#customize-the-error-response-shape)'s to shape; these options do not reach them.
+- **GET only.** `http.get`, `RouteGroup.get` and `@http.get` on an `API` method take them; the other decorators raise `TypeError` and `RouteGroup.post(..., request_id=False)` and the like raise `ValueError`. There is no group or class default, and generated CRUD and the admin never opt out.
+- **The framework still owns the names.** A handler cannot hand the policy names or the request-id header back: `X-Frame-Options`, `Referrer-Policy`, `X-Content-Type-Options` and `Strict-Transport-Security` that it sets are dropped, so a route cannot send `Strict-Transport-Security: max-age=0` and clear a host's pin. The request-id header is never the handler's: a handler that sets `x-request-id` fails with `500`, and a custom `server.request_id_header` name it sets is dropped.
+- **Security trade-off.** Without `X-Frame-Options` the answer can be framed, and without `Referrer-Policy` the browser's default applies to links on it; both matter only for a route that a browser renders. Use the option on machine-read routes, never on one that returns HTML. `nosniff` and HSTS stay because they protect the host and the content type, not one probe. Without the request-id header a client report cannot be matched to a log line from the answer alone (the log and the error body still carry the ID), and the [parity tool](parity.md)'s `x-request-id = "present"` property fails for such a route. Neither option touches the host check, CORS, access policies, rate limits or the error formatter.
+
+[`hinoki check`](inspect.md#check) and [`hinoki routes`](inspect.md#routes) list the actions that opt out.
 
 HSTS defaults off. Hinoki emits it only when the request's effective scheme is HTTPS. Behind TLS termination, configure the exact proxy addresses in `server.trusted_proxies`; an untrusted `X-Forwarded-Proto` does not enable HSTS or suppress the redirect. `hsts_preload` also requires `hsts_include_subdomains` and a `max-age` of at least one year. Use HSTS only after confirming that HTTPS is available for every covered host: browsers retain the policy after the response.
 
@@ -213,7 +249,7 @@ request_id_header = "x-correlation-id"
 trust_request_id = true
 ```
 
-From a trusted peer, Hinoki accepts a single `X-Forwarded-Proto` value of `http` or `https` and walks a bounded `X-Forwarded-For` chain from the peer side to the first untrusted address. `Request.scheme` and `Request.client` use those validated values. Invalid, repeated or ambiguous values fall back to the socket scope. `X-Forwarded-Host` is not used unless you opt in (below): `Host` stays the host of the request.
+From a trusted peer (with the default `server.forwarded_headers = "x-forwarded"`; see [the `Forwarded` header](#the-forwarded-header) for the RFC 7239 family), Hinoki accepts a single `X-Forwarded-Proto` value of `http` or `https` and walks a bounded `X-Forwarded-For` chain from the peer side to the first untrusted address. `Request.scheme` and `Request.client` use those validated values. Invalid, repeated or ambiguous values fall back to the socket scope. `X-Forwarded-Host` is not used unless you opt in (below): `Host` stays the host of the request.
 
 ### Forwarded host
 
@@ -228,11 +264,41 @@ trusted_proxies = ["10.20.0.0/16"]
 trust_forwarded_host = true
 ```
 
-The setting needs `trusted_proxies` (an empty list is refused when settings load). For a request from a trusted peer, the effective host is the single `X-Forwarded-Host` value, trimmed, when it is one host name or bracketed IPv6 address with an optional port; case, a port and a trailing dot are as acceptable as in `Host`. Several `X-Forwarded-Host` headers, a comma list, an empty value or anything that is not a host fall back to `Host` (requests Python handles log it as a warning; answers Kiso gives natively do not). A request from any other peer keeps its `Host`: the header is ignored, never an error.
+The setting needs `trusted_proxies` (an empty list is refused when settings load). With `allowed_hosts` left at `*`, any host a trusted proxy forwards is accepted and Hinoki logs a warning when the application starts: list the hosts. For a request from a trusted peer, the effective host is the single `X-Forwarded-Host` value, trimmed, when it is one host name or bracketed IPv6 address with an optional port; case, a port and a trailing dot are as acceptable as in `Host`. Several `X-Forwarded-Host` headers, a comma list, an empty value or anything that is not a host fall back to `Host` (requests Python handles log it as a warning; answers Kiso gives natively do not). A request from any other peer keeps its `Host`: the header is ignored, never an error.
 
 `WSGIAdapter` refuses to start with the setting: a WSGI environ files `X_Forwarded_Host` and `X-Forwarded-Host` under one key, so a client header could replace the proxy's value. Serve with ASGI or Kiso.
 
 One effective host feeds everything that reads the host, on Kiso and on Granian's ASGI interface alike: the `allowed_hosts` check (an effective host that is not listed answers `400 disallowed_host`), `Request.host` and `request.headers["host"]`, the `redirect_https` `Location`, the same-origin test of session and cookie-authenticated unsafe requests, the admin's CSRF check, the WebSocket `Origin` rule and the application MCP's in-process calls. A request without a `Host` header (HTTP/1.0; Kiso refuses it on HTTP/1.1) takes the forwarded host. The proxy must overwrite `X-Forwarded-Host` with its own value, as it does for `X-Forwarded-For`, and list only that proxy in `trusted_proxies`.
+
+### The `Forwarded` header {#the-forwarded-header}
+
+A proxy that writes the RFC 7239 `Forwarded` header instead of `X-Forwarded-*` needs `server.forwarded_headers = "forwarded"`:
+
+```toml
+# settings.toml
+allowed_hosts = ["app.example.com"]
+
+[server]
+trusted_proxies = ["10.20.0.0/16"]
+forwarded_headers = "forwarded"
+trust_forwarded_host = true
+```
+
+`forwarded_headers` chooses **one** family for everything a trusted proxy may supply: `"x-forwarded"` (the default, as described above) or `"forwarded"`. Under `"forwarded"` the scheme comes from `proto=`, the client from `for=` and, with `trust_forwarded_host`, the host from `host=`; `X-Forwarded-Proto`, `X-Forwarded-For` and `X-Forwarded-Host` are ignored, and under `"x-forwarded"` `Forwarded` is ignored. Pick the family your proxy writes **and strips**: a proxy only sanitises the headers it writes, so reading both families would let a client inject through the one the proxy leaves alone. `forwarded_headers = "forwarded"` without `trusted_proxies` has no effect; Hinoki logs a warning when the application starts.
+
+The header is a list: every `Forwarded` header line is read, in order, as one list of elements (`for=192.0.2.60;proto=https;host=app.example.com`, one element per proxy hop, the last written by the proxy that connected). Hinoki walks the list from the right while an element's `for=` is an address in `trusted_proxies`; the first element whose `for=` is not (an untrusted address, `unknown`, an obfuscated `_id`, or none) was written by the outermost trusted proxy and is the only one that supplies the client, the scheme and the host. An element to its left, which a client may have sent, is never used. If every `for=` is a trusted proxy the client stays the socket peer.
+
+The syntax is strict, as RFC 7239 defines it, and read from the raw header lines on every lane:
+
+- a value is a token or a quoted string; no blanks around `;` or `=`; parameter names are case-insensitive; `for`, `by`, `proto` and `host` may appear once per element, while an unknown parameter is checked for syntax, ignored and may repeat; an element carries at most 16 parameters;
+- a value that contains `:`, `[` or `]` must be quoted: `for="192.0.2.60:8080"`, `for="[2001:db8::1]:4711"` and `host="app.example.com:8443"` are valid, while the unquoted `for=192.0.2.60:8080` is **not** and is refused;
+- `proto` is `http` or `https` (any case); `host` is validated like a `Host` header; the port of `for=` is dropped;
+- a quoted string cannot span two header lines; a control byte, a non-ASCII byte, an empty header or more than 32 elements is invalid.
+- an IPv4-mapped IPv6 hop (`for="[::ffff:10.0.0.5]"`, or `::ffff:10.0.0.5` in an `X-Forwarded-For` chain) is read as its IPv4 address when walking the chain, so it is a trusted hop of `10.0.0.0/8`. The socket peer is not changed by this: it is still matched as written (see [behind a reverse proxy](kiso.md#behind-a-reverse-proxy)).
+
+From a trusted peer, a `Forwarded` header that is not acceptable is answered `400 bad_forwarded`, on Kiso and on ASGI (a WebSocket handshake is refused), including when `trust_forwarded_host` is off. It is never attributed to the proxy, so a malformed header cannot turn into the proxy's address in allow-lists or in an address-keyed rate limit. A request from any other peer keeps its socket values: its `Forwarded` header is ignored, never an error. Note that a client's own malformed `Forwarded` that a proxy passes through ahead of its own element is refused too; the proxy should overwrite the header, or only append to a valid one.
+
+The port of a forwarded host takes no part in `allowed_hosts`, and the `redirect_https` `Location` keeps it except `:80`: `host="app.example.com:8443"` redirects to `https://app.example.com:8443/...`. `WSGIAdapter` accepts `trust_forwarded_host` under this family (the name `HTTP_FORWARDED` has no hyphen to confuse); a WSGI server hands the adapter repeated `Forwarded` headers already joined into one value. Granian joins them with a comma, the list form (checked with two raw `Forwarded` lines); another WSGI server has not been checked, and the adapter cannot tell a quoted string that spanned two lines from one that did not.
 
 On a listener bound to `::`, an IPv4 peer can appear as `::ffff:a.b.c.d`, which a plain IPv4 entry does not match (the proxy is then untrusted); see [behind a reverse proxy](kiso.md#behind-a-reverse-proxy).
 

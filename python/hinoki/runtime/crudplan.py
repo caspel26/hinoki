@@ -49,6 +49,7 @@ from hinoki.resources import (
     _CrudConfig,
     caller_id,
     create_row,
+    declared_errors,
     delete_row,
     enabled,
     list_rows,
@@ -365,6 +366,11 @@ def select_crud_plan(
             action != "delete" or not resource.model.__referrers__,
             "python_on_delete",
         ),
+        (not maps_validation(resource, action), "crud_validation_errors"),
+        (
+            binding.route.access is None or binding.route.access.user is None,
+            "user_resolver",
+        ),
         (
             public_route_is_plain(binding, owner, resource, action),
             "custom_route_or_access_policy",
@@ -387,6 +393,16 @@ def select_crud_plan(
     if reason:
         return None, reason
     return finish_selection(binding, pipeline, candidate)
+
+
+def maps_validation(resource: _CrudConfig, action: str) -> bool:
+    """Whether ``crud(errors=...)`` remaps this write's validation answer. Rust
+    renders that 422 from a fixed template, so the write runs in Python."""
+    return (
+        resource.errors is not None
+        and resource.errors.validation is not None
+        and action in {"create", "update"}
+    )
 
 
 def crud_candidate(
@@ -543,7 +559,7 @@ def public_route_is_plain(
         and route.atomic == (action in {"create", "update", "delete"})
         and route_parsing_is_plain(route)
         and route_rendering_is_plain(route)
-        and route_status_is_plain(route, action)
+        and route_status_is_plain(route, action, resource)
         and action_binding_is_plain(binding, action, resource)
     )
 
@@ -635,11 +651,15 @@ def claims_access_is_plain(declared: Any, method: str | None = None) -> bool:
 
 def access_is_plain(route: Any, resource: _CrudConfig, action: str) -> bool:
     """The route's access is the resource's own and is either absent or a
-    claims-only provider Rust can verify without running application code."""
+    claims-only provider Rust can verify without running application code. A
+    policy with a ``user=`` resolver is never plain: Rust cannot run it, so it
+    would admit a caller the resolver refuses."""
     declared = resource.access_for(action)
     if route.access is not declared:
         return False
-    return declared is None or claims_access_is_plain(declared, route.method)
+    return declared is None or (
+        declared.user is None and claims_access_is_plain(declared, route.method)
+    )
 
 
 def auth_snapshot(access: Any) -> tuple[object, ...]:
@@ -694,7 +714,7 @@ def route_rendering_is_plain(route: Any) -> bool:
     return len(route.renderers) == 1 and is_default_json_renderer(route.renderers[0])
 
 
-def route_status_is_plain(route: Any, action: str) -> bool:
+def route_status_is_plain(route: Any, action: str, resource: _CrudConfig) -> bool:
     expected = {
         "list": 200,
         "retrieve": 200,
@@ -702,7 +722,12 @@ def route_status_is_plain(route: Any, action: str) -> bool:
         "update": 200,
         "delete": 204,
     }
-    return route.status == expected[action] and not route.errors
+    # The errors a resource maps are documentation only: the route declares them
+    # and nothing else.
+    return bool(
+        route.status == expected[action]
+        and route.errors == declared_errors(resource.errors, action)
+    )
 
 
 def plain_filterset(filters: type[FilterSet] | None) -> bool:

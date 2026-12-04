@@ -7,7 +7,7 @@ by ``kiso::redirect``) so Kiso and Granian share one implementation.
 
 from __future__ import annotations
 
-from typing import Any, Protocol, cast
+from typing import Any, NamedTuple, Protocol, cast
 
 from hinoki import core
 from hinoki.runtime.requests import Scope
@@ -19,6 +19,15 @@ REFERRER = b"referrer-policy"
 NOSNIFF = b"x-content-type-options"
 HSTS = b"strict-transport-security"
 POLICY_HEADERS = frozenset({FRAME, REFERRER, NOSNIFF, HSTS})
+# What a route with ``security_headers=False`` still sends.
+KEPT_POLICY_HEADERS = frozenset({NOSNIFF, HSTS})
+
+
+class RouteAnswer(NamedTuple):
+    """The header opt-outs of one route (``None`` elsewhere means no opt-out)."""
+
+    security_headers: bool
+    request_id: bool
 
 
 class _RedirectLocationFn(Protocol):

@@ -69,6 +69,8 @@ EARLY_ERRORS: dict[str, tuple[int, str, list[tuple[bytes, bytes]] | None]] = {
     # HTTP/1.1 without exactly one Host header (RFC 9112 3.2).
     "bad_host": (HTTPStatus.BAD_REQUEST, "bad_host", None),
     "disallowed_host": (HTTPStatus.BAD_REQUEST, "disallowed_host", None),
+    # An unacceptable RFC 7239 Forwarded header from a trusted proxy.
+    "bad_forwarded": (HTTPStatus.BAD_REQUEST, "bad_forwarded", None),
     "cors_origin_denied": (HTTPStatus.FORBIDDEN, "cors_origin_denied", None),
     # The upgrade headers of a 426 are added by the classifier.
     "bad_upgrade": (HTTPStatus.BAD_REQUEST, "bad_upgrade", None),
@@ -396,6 +398,15 @@ def log_crud_refusal(
         )
 
 
+def route_answers_of(pipeline: Pipeline) -> list[tuple[int, bool, bool]]:
+    """``(action, security_headers, request_id)`` of each route that opts out."""
+    return [
+        (action, answer.security_headers, answer.request_id)
+        for action, answer in enumerate(pipeline.route_answers)
+        if answer is not None
+    ]
+
+
 def build_server_core(
     pipeline: Pipeline, *, render_formatter: bool = True
 ) -> core.ServerCore:
@@ -451,6 +462,8 @@ def build_server_core(
         ),
         hosts=hosts_of(pipeline),
         host_exempt=sorted(pipeline.host_exempt),
+        route_answers=route_answers_of(pipeline),
+        bare_policies=(pipeline.bare_policy[False], pipeline.bare_policy[True]),
         redirect_https=pipeline.security.redirect_https,
         static_pages=static_pages_of(pipeline),
         route_auth=route_auth_of(pipeline),
@@ -458,6 +471,7 @@ def build_server_core(
         websockets=websockets_of(pipeline),
         ws_connections=runtime.max_websockets,
         trust_forwarded_host=pipeline.proxy_policy.trusts_forwarded_host(),
+        read_forwarded=pipeline.proxy_policy.reads_forwarded(),
         has_error_formatter=(
             app.errors.formatter is not None and not is_wire_only(app.errors.formatter)
         ),

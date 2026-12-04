@@ -210,6 +210,14 @@ class OpenAPIBuilder:
             for route in app.routes
             if route.operation_id and documented(route)
         }
+        # Actions that more than one class mounts: only these are named per class.
+        mounted: dict[str, set[type]] = {}
+        for route in app.routes:
+            if route.owner is not None and documented(route):
+                mounted.setdefault(route.name, set()).add(route.owner)
+        self.shared_names = {
+            name for name, owners in mounted.items() if len(owners) > 1
+        }
         self.security_schemes: dict[str, dict[str, Any]] = {}
 
     def build(self) -> dict[str, Any]:
@@ -288,6 +296,11 @@ class OpenAPIBuilder:
         if route.access is not None:
             self.secure(operation, route.access)
         self.declare_errors(operation["responses"], route.errors)
+        if route.validation_mapped and self.app.errors.contract is None:
+            # A mapped validation answer carries the problems as ``details``.
+            error = self.components.get(ERROR)
+            if error is not None:
+                error["properties"]["details"] = details_schema()
         if isinstance(route.rate_limit, RateLimit):
             self.document_rate_limit(operation["responses"], route.rate_limit)
         return operation
@@ -370,12 +383,14 @@ class OpenAPIBuilder:
             messages = " / ".join(dict.fromkeys(e.message for e in group))
             known = responses.get(status)
             description = f"{known['description']}; {messages}" if known else messages
+            schema = error_body(code_field, codes)
+            if known is not None and is_validation_response(known):
+                # Never replace the documented validation answer: both can happen.
+                schema = {"oneOf": [ref(VALIDATION_ERROR), schema]}
             responses[status] = {
                 "description": description,
                 **retry_after_header(group),
-                "content": {
-                    "application/json": {"schema": error_body(code_field, codes)}
-                },
+                "content": {"application/json": {"schema": schema}},
             }
 
     def error_component(self) -> dict[str, Any]:
@@ -412,9 +427,12 @@ class OpenAPIBuilder:
     def operation_id(self, binding: Binding) -> str:
         if binding.route.operation_id:
             return binding.route.operation_id
-        base = re.sub(r"\W+", "_", binding.route.name.replace("<locals>.", "")).strip(
-            "_"
-        )
+        route = binding.route
+        name = route.name
+        if route.owner is not None and name in self.shared_names:
+            # an action mounted by two classes is named for each class
+            name = f"{route.owner.__qualname__}.{name.rpartition('.')[2]}"
+        base = re.sub(r"\W+", "_", name.replace("<locals>.", "")).strip("_")
         candidate, number = base, 2
         while candidate in self.operation_ids:
             candidate, number = f"{base}_{number}", number + 1
@@ -477,7 +495,9 @@ class OpenAPIBuilder:
         has_inputs = any(
             p.source in INPUTS or p.source in {"body", "file"} for p in binding.params
         )
-        if has_inputs:
+        # A generated action whose ``crud(errors=...)`` maps validation documents
+        # that class (declared in ``route.errors``) instead of the default answer.
+        if has_inputs and not route.validation_mapped:
             self.components.setdefault(VALIDATION_ERROR, self.validation_component())
             contract = self.app.errors.contract
             invalid = 422 if contract is None else contract.validation_status
@@ -1004,6 +1024,12 @@ def retry_after_header(group: list[type[APIError]]) -> dict[str, Any]:
     }
 
 
+def is_validation_response(response: dict[str, Any]) -> bool:
+    """Whether ``response`` is the documented validation answer."""
+    content = response.get("content", {}).get("application/json", {})
+    return bool(content.get("schema") == ref(VALIDATION_ERROR))
+
+
 def error_schema() -> dict[str, Any]:
     """The body every ``APIError`` answers with."""
     return {
@@ -1017,7 +1043,7 @@ def error_schema() -> dict[str, Any]:
     }
 
 
-def validation_error_schema() -> dict[str, Any]:
+def details_schema() -> dict[str, Any]:
     detail = {
         "type": "object",
         "properties": {
@@ -1027,11 +1053,15 @@ def validation_error_schema() -> dict[str, Any]:
         },
         "required": ["path", "code", "message"],
     }
+    return {"type": "array", "items": detail}
+
+
+def validation_error_schema() -> dict[str, Any]:
     return {
         "type": "object",
         "properties": {
             "error": {"type": "string"},
-            "details": {"type": "array", "items": detail},
+            "details": details_schema(),
         },
         "required": ["error", "details"],
     }

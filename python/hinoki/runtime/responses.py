@@ -28,6 +28,11 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("hinoki.runtime")
 
+# Set by ``crud(errors=...)`` on the answer it builds: the exception it replaced.
+# Only this marker, never ``__cause__`` (user code may ``raise X from y``), makes
+# ``ErrorEvent.exc`` the original exception.
+MAPPED_CAUSE: Final = "hinoki_mapped_cause"
+
 Headers = list[tuple[bytes, bytes]]
 RETRY_LATER: Headers = [(b"retry-after", b"1")]
 BODYLESS = {HTTPStatus.NO_CONTENT, HTTPStatus.NOT_MODIFIED}
@@ -231,6 +236,11 @@ def public_error(
     if error.details is not None:
         extra["details"] = error.details
     err = HTTPError(error.status, error.code, checked_headers(error.headers), **extra)
+    mapped = getattr(error, MAPPED_CAUSE, None)
+    if isinstance(mapped, Exception):
+        exc = mapped
+        if isinstance(mapped, ValidationError):
+            err.problems = tuple(mapped.details)
     return format_http_error(err, formatter, exc=exc or error)
 
 

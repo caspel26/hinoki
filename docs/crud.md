@@ -309,6 +309,70 @@ Passing `scope=` to `crud(...)` guarantees:
 
 Hooks run inside the transaction and before the commit, so do not send mail or publish external events from them. They are trusted application code: do not bypass the scoped query with an unscoped write or raw SQL. Hinoki checks the persisted item after create and update for model identity and server-assigned fields, but cannot sandbox arbitrary side effects.
 
+With a [user resolver](user-resolution.md) on the policy (`Access(auth=tokens, user=lookup_user(Account, "subject"))`), `RowScope.by(...)`, `owner=` and `assign=` also work on a `ClaimsJWTAuth` policy, and a hook annotated `Caller[Account]` registers. A caller without a user answers `403 unknown_user` before any query.
+
+### Rows owned by the caller
+
+For a resource whose rows belong to the calling principal (notes, drafts, saved searches), `owned_by(Model, column)` names the row scope that limits every generated action to the caller's rows. It returns a plain `RowScope`, so it adds no enforcement of its own and keeps every guarantee above.
+
+```python
+# notes/apps/notes/routes.py
+from hinoki import API, crud
+from hinoki.resources import owned_by
+
+from notes.security import member  # Access(auth=tokens, ...) with a ClaimsJWTAuth
+from .models import Note, Tag  # Note.owner_id and Tag.owner_id are text columns
+from .schemas import NoteIn, NoteOut, NotePatch
+
+note_owner = owned_by(Note, "owner_id")
+
+
+@crud(
+    Note,
+    path="/notes",
+    read=NoteOut,
+    create=NoteIn,  # must not declare owner_id
+    update=NotePatch,  # must not declare owner_id
+    delete=True,
+    access=member,
+    scope=note_owner,
+    links={"tags": owned_by(Tag, "owner_id")},
+)
+class Notes(API):
+    pass
+```
+
+`owned_by` picks the `RowScope` constructor from its arguments:
+
+| Call | Owner value | Constructor |
+| --- | --- | --- |
+| `owned_by(Note, "owner_id")` | `Caller.id` (the token `sub`) | `RowScope.by_caller` |
+| `owned_by(Note, "owner_id", claim="uid")` | the verified claim `uid` | `RowScope.by_claim` |
+| `owned_by(Note, "account_id", key=from_user("id"))` | an attribute of `Caller.user` | `RowScope.by` |
+
+Passing both `claim=` and `key=` raises `RegistrationError`, and so does a column that is not text when neither is given: a `Caller.id` is text, so an `int` or `uuid` column that references your user model needs `key=from_user("id")` with `Access(user=lookup_user(...))`. The scope also works in `links=` for private many-to-many targets and in handwritten actions (`note_owner.for_caller(caller)`). It is not `own_rows`, which is only a `links=` entry keyed on `Caller.id`.
+
+What a client sees, for a caller Alice and another owner Bob:
+
+* **list** (page, offset and cursor pagination, filters, search, ordering): only Alice's rows, with `total` counting only hers. A filter on the owner column for Bob's id answers `200` with an empty page. A cursor issued to another owner never exposes a foreign row, because every page re-applies the scope.
+* **retrieve, update and delete** of one of Bob's ids answer `404` with the same body as an id that does not exist, so the status gives no hint that the row exists. This differs on purpose from `owner=`, which answers `403` on a foreign write and does not limit reads.
+* **create** stores the caller as the owner. The create and update schemas cannot declare the owner column (`RegistrationError`), so a body that sends `owner_id` answers `422` (or the field is dropped under `SchemaExtra.IGNORE`) and no row is written.
+* **many-to-many links** to a target that `owned_by(Tag, "owner_id")` hides answer `422` with the code `unknown_reference`, as for an id that does not exist.
+* **hooks** can narrow the query but never widen it: the scope is re-applied after `get_queryset`, `filter_queryset` and `written_queryset`. A `store` that sets another owner answers `500` and the transaction is rolled back; a `change` that moves the row to another owner leaves the scope, answers `404` and is rolled back.
+
+Every active action needs an `Access`; a `Public(...)` or missing policy on any of them is a `RegistrationError`, and so are `owner=` or `assign=` on the same column. A missing, empty or non-text claim named by `claim=`, or a `key(user)` that returns `None`, answers `403` before any query. A token with an empty `sub` is refused while authenticating, with `401`, before the scope is reached. With a resolver, a caller without a user answers `403 unknown_user`.
+
+Updates are generated from `update=` and limited to the caller's rows; the owner column is never writable. Transferring a row to another owner is not a generated action. Write it as a handwritten action with an explicit rule.
+
+**Lanes.** `owned_by(Model, column)` and the `claim=` form on a text column stay on the native lane under an unmodified `ClaimsJWTAuth` policy without hooks, with the other conditions in [the native lane](#native-lane). A `max_length` on the owner column sends `create` to the Python lane. `key=`, any `Access(user=...)` (reason `user_resolver`), `int` or `uuid` owner columns and hooks run on the Python lane; `hinoki routes --lanes` names the reason. Both lanes answer with the same status and body. On the Python lane a subject longer than the column's `max_length` is refused with `422` and stores nothing.
+
+Things the scope does not check:
+
+* **Several issuers.** `owned_by(...)` with the default source matches the raw `Caller.id`. Under `AnyOf` with two issuers, the same `sub` from the second issuer matches the first issuer's rows. Use `claim=` with an issuer-qualified claim, a provider that puts the issuer into `Caller.id`, or a resolver with `key=` (see [several providers and issuers](user-resolution.md#several-providers-and-issuers)).
+* **Foreign keys in input.** A create or update schema that exposes a plain foreign key such as `folder_id` lets a caller reference another owner's row. Leave the key out of the input, or check it in `store` and `change` with `folder_owner.for_caller(caller)`.
+* **Collation.** MySQL and MariaDB compare text case- and accent-insensitively by default, so `owner_id = ?` can match a subject that differs in case or accents. This holds for every `RowScope`, not only `owned_by`. Give the scope column a binary collation such as `utf8mb4_bin`.
+* **Client-chosen unique values.** When a client chooses the primary key or another unique column, a `create` that collides with another owner's row answers `409 unique_conflict`. That tells the client the value exists (an existence oracle) and lets it squat a value. Keep primary keys server-generated and make uniqueness per owner, for example a composite unique constraint on `(owner_id, slug)`.
+
 ### Generate or hand-write
 
 Each action is generated **or** handwritten, never both. Omit any action via `omit=` (or leave `create=`, `update=`, or `delete=True` out) and declare an explicit method on the class:
@@ -407,7 +471,7 @@ class Posts(API): ...
 
 ### Native lane
 
-A route with `scope=` or an ids field runs on the [native lane](kiso.md#generated-crud) when the scopes are `RowScope.by_claim(...)` or `RowScope.by_caller(...)` on text columns with `ClaimsJWTAuth`, and every relation it exposes is scoped with `all_rows(...)`, `own_rows(...)`, `RowScope.by_caller(...)`, or `RowScope.by_claim(...)` (`identity_key=caller_id` when the resource also sets `owner=`), the target's key is an `int`, `UUID` or `str`, the read field is a non-nullable `set` whose only constraint is `max_length` (at least the relation's `max_items`), with plain items (no item constraints, enums or literals), the create field is required with a `max_length` and the update field is `... | Unset = UNSET`. Rust checks every required `RowScope` before querying (`403` on missing or non-string claim), reads the ids of a page with one `SELECT` on the bridge (a row with more links than `max_items` is a `500`: the stored data broke its bound), and on create and update it parses and bounds the set, assigns server `scope=`/`owner=`, locks the owner row inside the row scope, checks the targets inside the link scope and replaces the links in the same transaction as the row; the answers (`403`, `404`, `422` `unknown_reference`, `max_length`) match the Python lane. A key Rust cannot read (a string longer than the key's `max_length`, for example) is answered by the Python lane. `RowScope.by(...)`, a scope callable, a `link_queryset` override, a model or lifecycle hook, or a `Linked`/`Unlinked` handler keeps the route on the Python lane, which accepts the same schemas and also an optional create field and any other rule the schema states.
+A route with `scope=` or an ids field runs on the [native lane](kiso.md#generated-crud) when the scopes are `RowScope.by_claim(...)` or `RowScope.by_caller(...)` on text columns with `ClaimsJWTAuth`, and every relation it exposes is scoped with `all_rows(...)`, `own_rows(...)`, `RowScope.by_caller(...)`, or `RowScope.by_claim(...)` (`identity_key=caller_id` when the resource also sets `owner=`), the target's key is an `int`, `UUID` or `str`, the read field is a non-nullable `set` whose only constraint is `max_length` (at least the relation's `max_items`), with plain items (no item constraints, enums or literals), the create field is required with a `max_length` and the update field is `... | Unset = UNSET`. Rust checks every required `RowScope` before querying (`403` on missing or non-string claim), reads the ids of a page with one `SELECT` on the bridge (a row with more links than `max_items` is a `500`: the stored data broke its bound), and on create and update it parses and bounds the set, assigns server `scope=`/`owner=`, locks the owner row inside the row scope, checks the targets inside the link scope and replaces the links in the same transaction as the row; the answers (`403`, `404`, `422` `unknown_reference`, `max_length`) match the Python lane. A key Rust cannot read (a string longer than the key's `max_length`, for example) is answered by the Python lane. `RowScope.by(...)`, a scope callable, an `Access(user=...)` resolver (reason `user_resolver`), a `link_queryset` override, a model or lifecycle hook, or a `Linked`/`Unlinked` handler keeps the route on the Python lane, which accepts the same schemas and also an optional create field and any other rule the schema states.
 
 ## Security and validation
 
@@ -428,13 +492,109 @@ posts = crud(
 )
 ```
 
+When the policy declares a [user resolver](user-resolution.md), `Caller.user` is what it returns, so `from_user(...)` and the default `identity_key` read the resolved user even with `ClaimsJWTAuth`.
+
 Client schemas cannot accept server-assigned fields. Generated writes require an access policy even when `owner` is configured.
 
 With `ClaimsJWTAuth` there is no user object, so use `identity_key=caller_id` (from `hinoki.resources`): the owner value is then the caller's `Caller.id` (the token `sub`). A foreign update or delete answers `403` and a missing row `404`. This is the only owner declaration that can run natively; see [authentication](authentication.md#claims-only-tokens-on-the-native-lane).
 
 At declaration Hinoki rejects abstract models, unknown schema fields, unsafe nullable fields, missing required create values, update schemas that can overwrite omitted fields, primary-key updates, unknown assigned columns and incompatible derived schemas. `only=` and `exclude=` schemas remain subject to the same checks.
 
-A stored row that the `read=` schema refuses (for example a `max_length` that the data exceeds) is a server fault: the action answers `500`, the response does not repeat the stored values, and the server log names the model, the read schema, the field and the code. Client input that fails a create or update schema answers `422`. A create that breaks a unique constraint answers `409 unique_conflict` unless an error handler you register says otherwise.
+A stored row that the `read=` schema refuses (for example a `max_length` that the data exceeds) is a server fault: the action answers `500`, the response does not repeat the stored values, and the server log names the model, the read schema, the field and the code. Client input that fails a create or update schema answers `422`. A create that breaks a unique constraint answers `409 unique_conflict` unless the resource's own [`errors=`](#choose-the-error-answers) or an error handler you register says otherwise; the resource wins on its own routes, then `app.error_handler(...)`, then the default.
+
+## Choose the error answers
+
+A generated resource answers constraint failures with the application-wide defaults: `409 unique_conflict` for a duplicate, `422 validation_error` for input that fails a schema or the model, `404 not_found` for a missing or out-of-scope row, and `500` for a foreign-key failure. `errors=CrudErrors(...)` gives one resource its own status and code for each kind, without leaving `crud(create=, update=)`, so the generated contract and the checks stay:
+
+```python
+# notes/apps/billing/errors.py
+from hinoki import errors
+
+ReferenceTaken = errors.define(
+    "ReferenceTaken",
+    code="invoice_reference_taken",
+    status=409,
+    message="This invoice reference is already in use.",
+)
+InvalidInvoice = errors.define(
+    "InvalidInvoice",
+    code="invalid_invoice",
+    status=400,
+    message="The invoice is invalid.",
+)
+UnknownInvoice = errors.define(
+    "UnknownInvoice", code="invoice_not_found", status=404, message="No such invoice."
+)
+UnknownCustomer = errors.define(
+    "UnknownCustomer",
+    code="unknown_customer",
+    status=400,
+    message="The customer does not exist.",
+)
+```
+
+```python
+# notes/apps/billing/routes.py
+from hinoki import Includable, crud
+from hinoki.resources import CrudErrors
+
+from notes.security import billing_staff
+
+from .errors import InvalidInvoice, ReferenceTaken, UnknownCustomer, UnknownInvoice
+from .models import Invoice
+from .schemas import InvoiceIn, InvoiceOut, InvoicePatch
+
+routes: list[Includable] = [
+    crud(
+        Invoice,
+        path="/invoices",
+        read=InvoiceOut,
+        create=InvoiceIn,
+        update=InvoicePatch,
+        delete=True,
+        access=billing_staff,
+        errors=CrudErrors(
+            duplicate=ReferenceTaken,
+            validation=InvalidInvoice,
+            not_found=UnknownInvoice,
+            reference=UnknownCustomer,
+        ),
+    ),
+]
+```
+
+A field left out keeps today's answer. `errors=` takes `CrudErrors`, never a tuple of classes (the route decorators' `errors=(...)` only documents answers). Each field takes an `APIError` subclass, a class or an `errors.define(...)` result, which is built with no arguments so its `status`, `code` and `message` are the answer, or a synchronous function `(CrudFailure) -> APIError | None` whose `None` keeps the default answer:
+
+| Field | Matches | On | Default |
+| --- | --- | --- | --- |
+| `duplicate` | a `UniqueViolation`, the primary key included | `create`, `update` | `409 unique_conflict` |
+| `validation` | every `ValidationError` of the action: body and path binding, the model's own constraints and `unknown_reference`/`too_many_links` | `create`, `update` | `422 validation_error` |
+| `not_found` | this model's `NotFound`, for a missing row and a row outside `scope=` or `get_queryset` alike | `retrieve`, `update`, `delete` | `404 not_found` |
+| `reference` | a `ForeignKeyViolation`, and a `ProtectedError` on delete | `create`, `update`, `delete` | the application's handler, else `500` |
+
+```python
+from hinoki import errors
+from hinoki.resources import CrudErrors, CrudFailure
+
+
+def duplicate(failure: CrudFailure) -> errors.APIError | None:
+    # constraint is the database's name on PostgreSQL and None on SQLite and MySQL
+    if failure.constraint == "invoice_reference_key":
+        return ReferenceTaken()
+    return None  # keep 409 unique_conflict
+
+
+invoice_errors = CrudErrors(duplicate=duplicate, declares=(ReferenceTaken,))
+```
+
+`CrudFailure` carries `kind`, `action`, `model`, `constraint` and the original `error`. Never put the constraint name in the answer. Branch on `kind` and `constraint` only: the text of `error` can differ between the native and the Python lane. `declares=` lists the classes a function may return, so the [OpenAPI document](openapi.md), MCP and `ASGIClient(strict_errors=True)` know them; a class given directly is declared on the actions of its kind.
+
+* **Statuses are 4xx only**, and an answer never commits: a class with another status, with `commit=True`, that needs arguments to be built, or that answers `422` for a kind other than `validation` is refused with `RegistrationError` when `crud(...)` is called, as is a coroutine function, a value that is neither a class nor a function, a kind without a generated action it can happen on, and a `declares=` that holds a `422` class unless `validation` is a class (it would replace the documented validation answer, which a function can still leave in place). A function that raises, returns something that is not an `APIError`, or returns a non-4xx or committing answer falls back to the default answer and logs one warning (the model, the action, the kind and the exception type, never its message).
+* **Validation keeps its problems.** A class mapped to `validation` is built with the problems as `details`, so the answer is `{"error": <code>, "message": <message>, "details": [{"path", "code", "message"}], "request_id": ...}`; the client's value is never echoed. The OpenAPI document of such an action lists the class instead of `422`; a function leaves `422` documented and adds `declares=`. A path id that is not an id on `retrieve` and `delete` is not a validation of those actions and stays `422`; `update` maps it with the body.
+* **Not mapped:** `InvalidBody` (`400 invalid_json`, `415`), the list's filter `422`, a `403` for access, scope or owner, a server fault such as a stored row the read schema refuses, handwritten actions of a `@crud` class, and another model's `NotFound` raised inside a hook. An error raised by an `Access` provider, rate limit or session check runs before the action and is never remapped.
+* **After rollback.** The mapping runs after the action's transaction has rolled back. A hook that writes a second row and then fails leaves nothing behind. A `store` hook that hits another table's unique key also answers `duplicate`: constraint names are not portable, so only a function on PostgreSQL can tell the tables apart.
+* **Formatters.** An [`error_formatter`](errors.md#customize-the-error-response-shape) receives the mapped `status`, `code` and `message`, `event.exc` is the original exception and `event.problems` holds the validation problems. Branch on `event.problems`, not on `event.status == 422`.
+* **Lanes.** Mapping `duplicate`, `not_found` or `reference` leaves the action on the [native lane](kiso.md#generated-crud): a failure that comes back from Rust is translated in Python. Mapping `validation` moves `create` and `update` to the Python lane (reason `crud_validation_errors`, shown by `hinoki routes --lanes`), because Rust renders its `422` from a fixed template; `list`, `retrieve` and `delete` stay native.
 
 ## Model hooks and Kiso
 
@@ -464,5 +624,6 @@ Generated routes appear in the OpenAPI document with their schemas, access polic
 * `item_name="id"` renames the `{item_id}` path parameter on `retrieve`, `update` and `delete`.
 * `operation_ids={"list": "list_items", ...}` sets explicit OpenAPI `operationId` values per action.
 * On `FilterSet`, set `extra = "ignore"` to ignore undeclared query keys instead of returning `422`, and use `Annotated[..., FilterParam(alias=..., from_name=..., to_name=...)]` to expose query parameter names that differ from the model column.
+* `errors=CrudErrors(...)` chooses the status and code of the duplicate, validation, not-found and foreign-key answers of one resource; see [Choose the error answers](#choose-the-error-answers).
 * Combine `Pagination(..., envelope=...)` (for list payloads), `to_schema` (for item shaping) and [`Hinoki(..., error_formatter=...)`](errors.md#customize-the-error-response-shape) (for generated `400`/`404`/`409`/`422` answers) to adapt generated CRUD wire formats without replacing the generated routes. Note that plain `PageNumberPagination` uses the native CRUD lane (`wire_list_rows`), whereas setting `envelope=`, `cap_page_size=True`, or `LimitOffsetPagination` opts the list route into the Python lane (`python_list_rows`).
 * `stable_order=False` stops the generated list from appending the primary key to its order: an unordered query reaches the database unordered, while `@db.ordered_by`, `get_queryset` and client `order` still apply. Pages are then not stable under concurrent writes. `CursorPagination` needs an order and refuses it with `RegistrationError`. The list also stays off the native CRUD lane (reason `unordered`).
