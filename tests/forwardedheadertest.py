@@ -12,6 +12,7 @@ import asyncio
 import io
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -24,16 +25,22 @@ import pytest
 
 from hinoki import Hinoki, http
 from hinoki.access import Access
+from hinoki.admin import Admin
+from hinoki.admin.users import migrations_path
 from hinoki.auth import BaseAuth, Caller, Credentials
+from hinoki.db import Database, DatabaseModule
 from hinoki.http import Request
-from hinoki.runtime.proxy import build_proxy_policy
+from hinoki.orm import migrator, use_database
+from hinoki.runtime.proxy import build_proxy_policy, effective_client
 from hinoki.settings import (
+    AdminSettings,
     AppSettings,
     SecuritySettings,
     ServerSettings,
     SettingsError,
 )
 from hinoki.wsgi import WSGIAdapter, WSGIStartupError
+from tests.adminloginflowtest import FORM, SECRET, accounts, form
 from tests.forwardedhosttest import (
     ALLOWED,
     PROXY,
@@ -192,8 +199,16 @@ REFUSED: list[tuple[str, list[Header]]] = [
     ("empty value", fwd(b"app.example.com", b"")),
     ("33 elements", fwd(b"app.example.com", MANY)),
     (
+        "17 parameters in one element",
+        fwd(
+            b"app.example.com",
+            b";".join([b"for=192.0.2.60"] + [b"x%d=1" % i for i in range(16)]),
+        ),
+    ),
+    (
         "a quoted string spanning two headers",
-        fwd(b"app.example.com", b'for=192.0.2.60;by="a', b'b";host=app.example.com'),
+        # Joined with a comma it would be one valid element (`by="a, / b"`).
+        fwd(b"app.example.com", b'for=192.0.2.60;by="a', b'/ b";host=app.example.com'),
     ),
 ]
 
@@ -254,12 +269,8 @@ async def test_the_other_family_is_ignored(lane: Any) -> None:
     status, body = await lane(headers)
     seen = json.loads(body)
     assert status == 200
-    assert (seen["host"], seen["scheme"], seen["client"]) == (
-        "app.example.com",
-        "http",
-        seen["client"],
-    )
-    assert seen["client"] != "6.6.6.6"
+    assert (seen["host"], seen["scheme"]) == ("app.example.com", "http")
+    assert seen["client"] in {PROXY, "127.0.0.1"}  # the socket peer, not 6.6.6.6
     # And the default family ignores Forwarded, even a malformed one.
     status, body = await lane(
         fwd(b"app.example.com", GOOD, b"for=:"), family="x-forwarded"
@@ -463,6 +474,31 @@ def test_the_native_policy_reads_the_raw_values() -> None:
         build_proxy_policy(["10.0.0.0/8"], family="nope")
 
 
+def test_an_unacceptable_forwarded_never_names_the_proxy_as_the_client() -> None:
+    policy = build_proxy_policy(["10.0.0.0/8"], family="forwarded")
+    peer = (PROXY, 5000)
+    good = [(b"forwarded", b"for=192.0.2.60")]
+    bad = [(b"forwarded", b"for=192.0.2.60:80")]
+    assert effective_client(peer, good, policy) == ("192.0.2.60", 0)
+    assert effective_client(peer, bad, policy) is None
+    # A stranger is not a proxy: its header is never read, so it is the client.
+    assert effective_client((STRANGER, 5000), bad, policy) == (STRANGER, 5000)
+    # The default family only ignores a bad header and keeps the peer.
+    x_family = build_proxy_policy(["10.0.0.0/8"])
+    assert effective_client(peer, [(b"x-forwarded-for", b"nope")], x_family) == peer
+
+
+def test_an_ipv4_mapped_hop_is_a_trusted_ipv4_hop() -> None:
+    policy = build_proxy_policy(["10.0.0.0/8"], family="forwarded")
+    chain = [(b"forwarded", b'for=192.0.2.60, for="[::ffff:10.0.0.9]"')]
+    assert policy.resolve_client(PROXY, chain) == (True, "192.0.2.60", None)
+    x_policy = build_proxy_policy(["10.0.0.0/8"])
+    xff = [(b"x-forwarded-for", b"192.0.2.60, ::ffff:10.0.0.9")]
+    assert x_policy.resolve_client(PROXY, xff) == (True, "192.0.2.60", None)
+    # The socket peer itself is still matched as written (fails closed).
+    assert x_policy.resolve_client("::ffff:10.1.2.3", xff)[0] is False
+
+
 def test_the_setting_accepts_two_values_only() -> None:
     assert ServerSettings().forwarded_headers == "x-forwarded"
     settings = AppSettings.load(
@@ -594,9 +630,11 @@ def test_a_real_wsgi_server_joins_repeated_forwarded_lines() -> None:
             "192.0.2.60",
         )
         assert get("for=1.2.3.4:80")[0] == 400
-        # A quote opened on one line is closed on the next by the server's join,
-        # so it is a valid single string there; the proxy must not send it.
-        assert get('host="a', 'b"')[0] == 400
+        # A quote opened on one line is closed on the next by the server's join
+        # (`by="a, / b"` is one valid element), so WSGI answers 200 where Kiso
+        # and ASGI answer 400 (the REFUSED table): the documented disparity.
+        status, seen = get('for=192.0.2.60;by="a', '/ b";host=app.example.com')
+        assert (status, seen["host"]) == (200, "app.example.com")
     finally:
         os.killpg(process.pid, signal.SIGKILL)
         process.wait()
@@ -659,3 +697,54 @@ async def test_trusting_the_host_with_any_allowed_host_warns_at_startup(
     await narrow.lifespan_event("startup")
     await narrow.lifespan_event("shutdown")
     assert not any("allowed_host" in r.getMessage() for r in caplog.records)
+
+
+async def test_the_admin_csrf_origin_check_uses_the_forwarded_host(
+    tmp_path: Path,
+) -> None:
+    url = f"sqlite://{tmp_path / 'admin.sqlite3'}"
+    database = await Database.connect(url, max_size=2)
+    await migrator.apply(database, migrations_path(), namespace="admin")
+    app = Hinoki(
+        include=[Admin(users=accounts())],
+        modules=[DatabaseModule(url, max_size=2)],
+        settings=AppSettings(
+            allowed_hosts=ALLOWED,
+            admin=AdminSettings(secret=SECRET),
+            server=ServerSettings(
+                trusted_proxies=TRUSTED,
+                trust_forwarded_host=True,
+                forwarded_headers="forwarded",
+            ),
+        ),
+    )
+    behind = b"host=app.example.com"
+    with use_database(database):
+        status, page, _ = await asgi_call(
+            app, fwd(b"svc.internal", behind), path="/admin/login"
+        )
+        assert status == 200
+        found = re.search(r'name="csrf" value="([^"]+)"', str(page))
+        assert found is not None
+        csrf = found.group(1)
+
+        async def sign_in(origin: bytes, forwarded: bytes) -> int:
+            sent = [
+                *fwd(b"svc.internal", forwarded),
+                (b"origin", origin),
+                (b"cookie", f"hinoki_csrf={csrf}".encode()),
+                (b"content-type", FORM["content-type"].encode()),
+            ]
+            body = form(username="nobody", password="x" * 12, csrf=csrf)
+            answer, _, _ = await asgi_call(
+                app, sent, method="POST", path="/admin/login", body=body
+            )
+            return answer
+
+        # The forwarded host is the one the browser's Origin must match.
+        assert await sign_in(b"http://app.example.com", behind) != 403
+        assert await sign_in(b"http://svc.internal", behind) == 403
+        assert (
+            await sign_in(b"http://app.example.com", b"host=app.example.com:80") == 400
+        )
+    database.close()
