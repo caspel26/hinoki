@@ -672,7 +672,7 @@
 <h4>🗄️ Models, ORM and migrations</h4>
 <ul>
 <li>
-<p><strong>Databases</strong>: SQLite (the development default), PostgreSQL, MySQL and MariaDB, with SQL compiled and executed in Rust, a pool of at most 10 connections by default (<code>database.max_size</code>), TLS options per backend and a warning for a remote PostgreSQL URL without <code>sslmode</code>. The SQLite writer-lock wait follows <code>Database.connect(wait=...)</code>, and MySQL <code>TIME</code> columns read as ISO text.</p>
+<p><strong>Databases</strong>: SQLite (the development default), PostgreSQL, MySQL and MariaDB, with SQL compiled and executed in Rust, a pool of at most 10 connections by default (<code>database.max_size</code>), TLS options per backend and a warning for a remote PostgreSQL URL without <code>sslmode</code>. The SQLite writer-lock wait follows <code>Database.connect(wait=...)</code>, MySQL <code>TIME</code> columns read as ISO text, and a <code>datetime</code> field reads SQLite text without an offset (<code>YYYY-MM-DD HH:MM:SS[.fraction]</code>, as <code>CURRENT_TIMESTAMP</code> writes it) as UTC over a <code>TIMESTAMP</code>, <code>DATETIME</code> or <code>TEXT</code> column, in models, relations and generated CRUD endpoints, and refuses other text that is not RFC 3339 without echoing it; a <code>str</code> field over a <code>text</code> column keeps the text, and <code>check --live</code> and <code>migrations adopt</code> accept a SQLite <code>text</code> column for a <code>datetime</code> field.</p>
 <blockquote>
 <p><code>python/hinoki/db.py</code>, <code>docs/databases.md</code></p>
 </blockquote>

@@ -521,8 +521,8 @@
           <h1 id="define-models">Define models<a class="headerlink" href="#define-models" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 10:53:55 UTC">December 4, 2026</span></span>
-            <span>16 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 14:28:04 UTC">December 4, 2026</span></span>
+            <span>17 min read</span>
           </p>
           
         </header>
@@ -670,8 +670,8 @@ one makes every create pass the value. Opt in to
 </tr>
 <tr>
 <td><code>UUID</code>, <code>datetime</code></td>
-<td>native on PostgreSQL; text on SQLite</td>
-<td><code>UUID</code>, <code>datetime</code></td>
+<td>native on PostgreSQL; text on SQLite (<code>datetime</code> as UTC RFC 3339 with <code>Z</code>)</td>
+<td><code>UUID</code>, <code>datetime</code> (aware, UTC; a <code>datetime</code> field also reads SQLite text with no offset as UTC, over a <code>TIMESTAMP</code>, <code>DATETIME</code> or <code>TEXT</code> column, and refuses other text that is not RFC 3339; a <code>str</code> field over a <code>text</code> column keeps the text; see <a href="../databases/#sqlite-storage">SQLite storage</a>)</td>
 </tr>
 <tr>
 <td><code>dict[...]</code>, <code>list[...]</code></td>
@@ -1131,7 +1131,7 @@ partial unique index for live rows needs a custom SQL migration.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 10:53:55 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 14:28:04 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/models.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

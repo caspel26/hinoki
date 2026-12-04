@@ -111,7 +111,7 @@ one makes every create pass the value. Opt in to
 | Python type | Stored as | Read back as |
 | --- | --- | --- |
 | `str`, `int`, `float`, `bool` | the backend's text, integer, float and boolean types | the same type |
-| `UUID`, `datetime` | native on PostgreSQL; text on SQLite | `UUID`, `datetime` |
+| `UUID`, `datetime` | native on PostgreSQL; text on SQLite (`datetime` as UTC RFC 3339 with `Z`) | `UUID`, `datetime` (aware, UTC; a `datetime` field also reads SQLite text with no offset as UTC, over a `TIMESTAMP`, `DATETIME` or `TEXT` column, and refuses other text that is not RFC 3339; a `str` field over a `text` column keeps the text; see [SQLite storage](https://hinoki.caspel.dev/dev/databases.md#sqlite-storage)) |
 | `dict[...]`, `list[...]` | JSON (JSON text on SQLite, text alias on MariaDB) | the stored JSON, decoded ([JSON columns](https://hinoki.caspel.dev/dev/models.md#json-columns)) |
 | `hinoki.schema.JsonValue` | JSON, as above | any JSON value ([JSON columns](https://hinoki.caspel.dev/dev/models.md#json-columns)) |
 | `bytes` | `BYTEA` on PostgreSQL, blob on SQLite | `bytes` |

@@ -521,8 +521,8 @@
           <h1 id="configure-a-database">Configure a database<a class="headerlink" href="#configure-a-database" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:37:58 UTC">December 1, 2026</span></span>
-            <span>8 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 14:28:04 UTC">December 4, 2026</span></span>
+            <span>10 min read</span>
           </p>
           
         </header>
@@ -809,8 +809,44 @@ Mount the CA file where each worker can read it.</p>
 your usual tools before the first <code>hinoki migrations apply</code>.</p>
 <h3 id="sqlite-storage">SQLite storage<a class="headerlink" href="#sqlite-storage" title="Permanent link">&para;</a></h3>
 <p>SQLite uses bundled SQLite 3.35 or newer. UUID and timestamp columns use text
-storage; JSON uses JSON text. <code>contains</code> matching is ASCII case-insensitive.
-In-memory databases are not supported, because each pooled connection would
+storage; JSON uses JSON text. <code>contains</code> matching is ASCII case-insensitive.</p>
+<p>Hinoki always writes a timestamp as UTC RFC 3339 text with a <code>Z</code> offset
+(<code>2026-01-02T03:04:05.000000Z</code>). It reads timestamp text in three forms: that
+one, any other RFC 3339 text with an offset (converted to UTC), and text
+without an offset in the shape <code>YYYY-MM-DD HH:MM:SS[.fraction]</code> or
+<code>YYYY-MM-DDTHH:MM:SS[.fraction]</code>, which is read as UTC. The no-offset shape is
+what <code>DEFAULT CURRENT_TIMESTAMP</code> stores, so a table filled by another
+application reads without a rewrite; Hinoki still writes the <code>Z</code> form to the
+rows it saves.</p>
+<p>The model's field type decides whether a column is read as a timestamp:</p>
+<ul>
+<li>A <code>datetime</code> field reads the three forms above, whether the column is
+  declared <code>TIMESTAMP</code>, <code>DATETIME</code> or plain <code>TEXT</code> (a legacy table often
+  declares <code>created_at text NOT NULL DEFAULT CURRENT_TIMESTAMP</code>). The model, a
+  <code>select_related</code> or prefetched relation and the generated CRUD endpoints
+  accept exactly the same text. The same conversion applies on every database
+  when a <code>datetime</code> field finds text, which on PostgreSQL and MySQL happens only
+  over a text column that does not match the model.</li>
+<li>A <code>str</code> field over a <code>text</code> column is returned as the stored text, unchanged.</li>
+<li>A <code>str</code> field over a column declared <code>TIMESTAMP</code> or <code>DATETIME</code> gets the
+  declared type's value, a <code>datetime</code>, and a <code>str</code> response schema over it
+  fails with a <code>500</code>: map such a column as <code>datetime</code>.</li>
+</ul>
+<p>Any other text (a date without a time, a time without seconds, free text) is
+refused: the request fails with a <code>500</code> and the log never contains the value.
+For a column declared <code>TIMESTAMP</code> or <code>DATETIME</code> the log names the column and
+the shape of the value (digits as <code>d</code>, letters as <code>a</code>; in a <code>select_related</code>
+join the column is named by the alias the query gave it, such as
+<code>rel_author__1</code>). For a <code>datetime</code> field over a <code>text</code> column the log names the
+model and the field (<code>Event.created_at: database value is not a valid
+datetime</code>). Neither message names the table.</p>
+<p><code>hinoki check --live</code> and <code>hinoki migrations adopt</code> accept a live <code>text</code> column
+for a <code>datetime</code> field on SQLite only (the type is not reported as a
+difference, and adopt writes the baseline); a <code>varchar(n)</code> or any other
+column type still differs, and so does a <code>text</code> column on PostgreSQL or MySQL.
+<code>check --live</code> reads only the schema, so it does not sample rows and cannot warn
+about stored text that will not read.</p>
+<p>In-memory databases are not supported, because each pooled connection would
 have an independent database. SQLite allows one writer at a time. Its internal
 lock wait is the larger of five seconds and the pool's configured <code>wait</code>; the
 pool acquisition wait itself remains bounded by <code>wait</code>:</p>
@@ -920,7 +956,7 @@ per-backend behaviour.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:37:58 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 14:28:04 UTC">December 4, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/databases.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

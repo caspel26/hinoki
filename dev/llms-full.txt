@@ -1901,6 +1901,46 @@ your usual tools before the first `hinoki migrations apply`.
 
 SQLite uses bundled SQLite 3.35 or newer. UUID and timestamp columns use text
 storage; JSON uses JSON text. `contains` matching is ASCII case-insensitive.
+
+Hinoki always writes a timestamp as UTC RFC 3339 text with a `Z` offset
+(`2026-01-02T03:04:05.000000Z`). It reads timestamp text in three forms: that
+one, any other RFC 3339 text with an offset (converted to UTC), and text
+without an offset in the shape `YYYY-MM-DD HH:MM:SS[.fraction]` or
+`YYYY-MM-DDTHH:MM:SS[.fraction]`, which is read as UTC. The no-offset shape is
+what `DEFAULT CURRENT_TIMESTAMP` stores, so a table filled by another
+application reads without a rewrite; Hinoki still writes the `Z` form to the
+rows it saves.
+
+The model's field type decides whether a column is read as a timestamp:
+
+- A `datetime` field reads the three forms above, whether the column is
+  declared `TIMESTAMP`, `DATETIME` or plain `TEXT` (a legacy table often
+  declares `created_at text NOT NULL DEFAULT CURRENT_TIMESTAMP`). The model, a
+  `select_related` or prefetched relation and the generated CRUD endpoints
+  accept exactly the same text. The same conversion applies on every database
+  when a `datetime` field finds text, which on PostgreSQL and MySQL happens only
+  over a text column that does not match the model.
+- A `str` field over a `text` column is returned as the stored text, unchanged.
+- A `str` field over a column declared `TIMESTAMP` or `DATETIME` gets the
+  declared type's value, a `datetime`, and a `str` response schema over it
+  fails with a `500`: map such a column as `datetime`.
+
+Any other text (a date without a time, a time without seconds, free text) is
+refused: the request fails with a `500` and the log never contains the value.
+For a column declared `TIMESTAMP` or `DATETIME` the log names the column and
+the shape of the value (digits as `d`, letters as `a`; in a `select_related`
+join the column is named by the alias the query gave it, such as
+`rel_author__1`). For a `datetime` field over a `text` column the log names the
+model and the field (`Event.created_at: database value is not a valid
+datetime`). Neither message names the table.
+
+`hinoki check --live` and `hinoki migrations adopt` accept a live `text` column
+for a `datetime` field on SQLite only (the type is not reported as a
+difference, and adopt writes the baseline); a `varchar(n)` or any other
+column type still differs, and so does a `text` column on PostgreSQL or MySQL.
+`check --live` reads only the schema, so it does not sample rows and cannot warn
+about stored text that will not read.
+
 In-memory databases are not supported, because each pooled connection would
 have an independent database. SQLite allows one writer at a time. Its internal
 lock wait is the larger of five seconds and the pool's configured `wait`; the
@@ -2117,7 +2157,7 @@ one makes every create pass the value. Opt in to
 | Python type | Stored as | Read back as |
 | --- | --- | --- |
 | `str`, `int`, `float`, `bool` | the backend's text, integer, float and boolean types | the same type |
-| `UUID`, `datetime` | native on PostgreSQL; text on SQLite | `UUID`, `datetime` |
+| `UUID`, `datetime` | native on PostgreSQL; text on SQLite (`datetime` as UTC RFC 3339 with `Z`) | `UUID`, `datetime` (aware, UTC; a `datetime` field also reads SQLite text with no offset as UTC, over a `TIMESTAMP`, `DATETIME` or `TEXT` column, and refuses other text that is not RFC 3339; a `str` field over a `text` column keeps the text; see [SQLite storage](https://hinoki.caspel.dev/dev/databases.md#sqlite-storage)) |
 | `dict[...]`, `list[...]` | JSON (JSON text on SQLite, text alias on MariaDB) | the stored JSON, decoded ([JSON columns](https://hinoki.caspel.dev/dev/models.md#json-columns)) |
 | `hinoki.schema.JsonValue` | JSON, as above | any JSON value ([JSON columns](https://hinoki.caspel.dev/dev/models.md#json-columns)) |
 | `bytes` | `BYTEA` on PostgreSQL, blob on SQLite | `bytes` |
@@ -11573,7 +11613,7 @@ hinoki check --rules myproject.rules:rules --allow-effects
 
 ## An opt-in rule: the live schema
 
-`rules.Models.match_live_schema(match="*")` (`HNK-DB-003`, phase `static`) compares the models whose module matches `match` with the database. It is the one rule that needs a connection, so it never runs at application startup, and `hinoki check` alone cannot decide it: with the rule in your `RuleSet` and no `--live`, it reports one `unverifiable` diagnostic (which fails like any other, and has no subject to waive) and opens no database. `hinoki check --live [--database URL]` reads the tables the project's models name, read-only, and reports one violation for each missing table or column and each type, nullability, key, foreign key or index that differs. `--live` enables the rule itself when your `RuleSet` does not list it. A model column whose live type `check --live` cannot compare (such as `date`) is a violation that names the database type, not a missing column. A live column the models do not use is printed on standard error, never as a diagnostic: an adopted table legitimately has them. So is a live column whose name no model can declare (see the reserved names in [models](https://hinoki.caspel.dev/dev/models.md)); it is left to the database.
+`rules.Models.match_live_schema(match="*")` (`HNK-DB-003`, phase `static`) compares the models whose module matches `match` with the database. It is the one rule that needs a connection, so it never runs at application startup, and `hinoki check` alone cannot decide it: with the rule in your `RuleSet` and no `--live`, it reports one `unverifiable` diagnostic (which fails like any other, and has no subject to waive) and opens no database. `hinoki check --live [--database URL]` reads the tables the project's models name, read-only, and reports one violation for each missing table or column and each type, nullability, key, foreign key or index that differs. `--live` enables the rule itself when your `RuleSet` does not list it. On SQLite a live `text` column matches a `datetime` field (a legacy table stores timestamps as text, and the model reads it as UTC, see [SQLite storage](https://hinoki.caspel.dev/dev/databases.md#sqlite-storage)); `varchar(n)` and every other type still differ, and so does `text` on other databases. A model column whose live type `check --live` cannot compare (such as `date`) is a violation that names the database type, not a missing column. A live column the models do not use is printed on standard error, never as a diagnostic: an adopted table legitimately has them. So is a live column whose name no model can declare (see the reserved names in [models](https://hinoki.caspel.dev/dev/models.md)); it is left to the database.
 
 A missing model index or unique group is reported as declared on the model but missing in the database, with both remedies: plan and apply a migration that creates it, or remove the declaration. The message names only the declarations that can produce the finding: `@db.indexed` or `field(index=True)` for a one-column index, `@db.indexed` for a multi-column index, `@db.unique` for a unique group, `field(unique=True)` for a unique column. A live one-column unique index or the primary key satisfies a plain one-column index on the same column; it never satisfies a multi-column model index that contains the column, nor an index on another column. A multi-column index must match the model's columns in the same order (a live unique group on the same columns in the same order also counts), and a prefix of a longer live index does not count. Partial and expression indexes are not compared: when a table has one, its index messages end with a note saying so. On PostgreSQL an index with `INCLUDE` columns is read as one index over the key and the included columns together (`CREATE INDEX ON t (code) INCLUDE (title)` reads as `(code, title)`), so it does not satisfy `@db.indexed("code")`. The waiver subject is still `module.Class.columns`.
 
