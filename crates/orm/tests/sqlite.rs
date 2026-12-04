@@ -100,7 +100,8 @@ async fn timestamp_text_without_an_offset_reads_as_utc_and_garbage_names_the_col
     )
     .await
     .unwrap();
-    // The first column is plain text, so it is never decoded as a timestamp.
+    // `created_at` is declared `text`: the decoder leaves it text, and the model's
+    // field type decides how it is read (see `hinoki_orm::read_stored_timestamp`).
     db.execute(
         "INSERT INTO legacy (id, created_at, seen) VALUES \
          (1, 'x', '2025-03-01 10:00:00'), (2, 'x', '2025-03-01T10:00:00.123456'), \
@@ -109,6 +110,11 @@ async fn timestamp_text_without_an_offset_reads_as_utc_and_garbage_names_the_col
     )
     .await
     .unwrap();
+    let plain = db
+        .fetch("SELECT created_at FROM legacy WHERE id = 1", &[])
+        .await
+        .unwrap();
+    assert!(matches!(&plain[0][0].1, Value::Text(text) if text == "x"));
     let rows = db
         .fetch("SELECT seen FROM legacy WHERE id <= 4 ORDER BY id", &[])
         .await

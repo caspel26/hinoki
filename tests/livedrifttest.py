@@ -8,6 +8,7 @@ import os
 import sqlite3
 import sys
 import textwrap
+from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -574,3 +575,66 @@ def test_check_live_reports_a_drift_on_postgresql(
         )
     finally:
         asyncio.run(run(["DROP TABLE IF EXISTS drift_items"]))
+
+
+APP_STAMPED = APP.replace(
+    "from uuid import UUID\n",
+    "from datetime import datetime\nfrom uuid import UUID\n",
+    1,
+).replace(
+    "    note: str | None\n", "    note: str | None\n    stamped_at: datetime\n", 1
+)
+
+
+def stamped_table(declared: str) -> str:
+    return (
+        "CREATE TABLE drift_items (id uuid PRIMARY KEY, title varchar(40) NOT NULL, "
+        f"note text, stamped_at {declared} NOT NULL DEFAULT CURRENT_TIMESTAMP);"
+    )
+
+
+@pytest.mark.parametrize("declared", ["text", "timestamp", "datetime"])
+def test_a_datetime_field_matches_a_text_column_on_sqlite(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    declared: str,
+) -> None:
+    make_project(tmp_path, monkeypatch, APP_STAMPED)
+    url = sqlite_url(tmp_path, stamped_table(declared))
+    code = main(["check", "driftapp:create_app", "--live", "--database", url])
+    out = capsys.readouterr()
+    assert code == 0, out.out
+    assert "stamped_at" not in out.out
+
+
+@pytest.mark.parametrize("declared", ["varchar(32)", "integer", "blob"])
+def test_a_datetime_field_over_another_sqlite_type_is_still_drift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    declared: str,
+) -> None:
+    make_project(tmp_path, monkeypatch, APP_STAMPED)
+    url = sqlite_url(tmp_path, stamped_table(declared))
+    code = main(["check", "driftapp:create_app", "--live", "--database", url])
+    assert code == 1
+    assert "drift_items.stamped_at type is" in capsys.readouterr().out
+
+
+def test_a_datetime_field_over_a_text_column_is_drift_on_postgres() -> None:
+    class Stamped(Model, table="drift_stamped"):
+        id: int = field(primary_key=True)
+        stamped_at: datetime
+
+    schema = RawSchema("postgres")
+    schema.tables["drift_stamped"] = RawTable(
+        "drift_stamped",
+        [RawColumn("id", "integer", False), RawColumn("stamped_at", "text", False)],
+        ("id",),
+        [],
+    )
+    found, _ = drift([Stamped], build_live(schema))
+    assert [d.message for d in found] == [
+        "drift_stamped.stamped_at type is text, models say timestamptz"
+    ]
