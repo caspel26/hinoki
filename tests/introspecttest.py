@@ -955,3 +955,28 @@ async def test_application_defaults_store_what_the_database_would_fill(
     assert abs((now - created.astimezone(UTC)).total_seconds()) < 60
     filled = datetime.fromisoformat(by_database["created_at"]).replace(tzinfo=UTC)
     assert abs((now - filled).total_seconds()) < 60
+
+
+@pytest.mark.parametrize("filename", ["legacy.sqlite3", "legacy #%.sqlite3"])
+def test_introspect_accepts_absolute_sqlite_file_urls(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], filename: str
+) -> None:
+    url = make_database(tmp_path)
+    path = tmp_path / filename
+    Path(url.removeprefix("sqlite://")).rename(path)
+    before = path.read_bytes()
+    assert main(["db", "introspect", "--database", f"sqlite:///{path}"]) == 0
+    captured = capsys.readouterr()
+    assert '@db.table("orgs")' in captured.out
+    assert path.read_bytes() == before
+
+
+def test_introspect_reports_corrupt_sqlite_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "corrupt.sqlite3"
+    path.write_bytes(b"not a database")
+    assert main(["db", "introspect", "--database", f"sqlite://{path}"]) == 2
+    captured = capsys.readouterr()
+    assert captured.err.startswith("error: cannot read SQLite schema:")
+    assert not captured.out
