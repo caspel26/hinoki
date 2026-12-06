@@ -378,6 +378,7 @@ def is_direct_route(binding: Binding) -> bool:
     route = binding.route
     return (
         not route.atomic
+        and route.idempotent is None
         and binding.default_json
         and route.owner is None
         and not binding.resource_params

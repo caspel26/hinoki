@@ -159,3 +159,19 @@ The [WebSockets guide](../websockets.md) explains the handler, access policies, 
 ::: hinoki.ratelimit.DatabaseLimits
 
 ::: hinoki.ratelimit.MemoryLimits
+
+## Idempotency
+
+::: hinoki.idempotency.Idempotency
+    options:
+      show_if_no_docstring: true
+
+::: hinoki.idempotency.IdempotencyStorage
+
+::: hinoki.idempotency.IdempotencyRecord
+
+::: hinoki.idempotency.DatabaseIdempotency
+
+::: hinoki.idempotency.CacheIdempotency
+
+::: hinoki.idempotency.MemoryIdempotency

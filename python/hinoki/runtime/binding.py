@@ -1380,6 +1380,10 @@ def check_streaming(route: Route, annotation: object) -> tuple[bool, bool]:
             f"{route.name}: atomic=True cannot be combined with a streamed "
             "response; the transaction would stay open for the whole stream"
         )
+    if streams and route.idempotent is not None:
+        raise RegistrationError(
+            f"{route.name}: idempotent= cannot be combined with a streamed response"
+        )
     if streams and route.status in BODYLESS:
         raise RegistrationError(
             f"{route.name}: status {route.status} cannot have a body"

@@ -26,6 +26,7 @@ PACKAGES = (
     "hinoki.admin",
     "hinoki.mail",
     "hinoki.cache",
+    "hinoki.idempotency",
     "hinoki.sessions",
     "hinoki.storage",
     "hinoki.tracing",
@@ -68,6 +69,8 @@ RESOURCES_EXPORTS = {
 REGISTRATION_PATHS = (
     "hinoki.admin.users.models",
     "hinoki.admin.users.migrations",
+    "hinoki.idempotency_store.models",
+    "hinoki.idempotency_store.migrations",
     "hinoki.ratelimit_store.models",
     "hinoki.ratelimit_store.migrations",
     "hinoki.cache.migrations_path",
