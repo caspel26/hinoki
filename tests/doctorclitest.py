@@ -6,12 +6,17 @@ import json
 from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 
-from hinoki import Hinoki, __main__
+from hinoki import API, Access, Hinoki, Schema, __main__, crud, errors, http
+from hinoki.crypto import ClaimsJWTAuth, JWTKey
 from hinoki.errors import RegistrationError
 from hinoki.modules import ModuleContext
+from hinoki.orm import Model, field, pk, uuid_pk
+from hinoki.renderers import JSONRenderer, TextRenderer
+from hinoki.resources import CrudErrors, RowScope, from_user, lookup_user
 from hinoki.settings import AppSettings
 
 
@@ -263,3 +268,144 @@ def test_doctor_warns_for_non_hinoki_settings(
 
     assert code == 0
     assert check["status"] == "warning"
+
+
+def _action_test_app() -> Hinoki:
+    class Account(Model, table="doctor_accounts"):
+        id: int = pk()
+        subject: str = field(unique=True)
+        tenant_id: str
+
+    class Note(Model, table="doctor_notes"):
+        id: UUID = uuid_pk()
+        title: str
+        tenant_id: str
+
+    class NoteOut(Schema):
+        id: UUID
+        title: str
+
+    class NoteIn(Schema):
+        title: str
+
+    class AccountTokens(ClaimsJWTAuth):
+        keys = (JWTKey("k1", "HS256", b"0123456789abcdef0123456789abcdef"),)
+
+    member = Access(
+        auth=AccountTokens(),
+        permissions=["notes:read"],
+        user=lookup_user(Account, "subject"),
+    )
+    Conflict = errors.define(
+        "Conflict", code="note_conflict", status=409, message="conflict"
+    )
+    scope: RowScope[Note, Account] = RowScope.by(
+        Note, "tenant_id", from_user("tenant_id")
+    )
+
+    @http.get("/ping")
+    async def ping() -> dict[str, bool]:
+        return {"ok": True}
+
+    @http.get(
+        "/probe",
+        check_host=False,
+        security_headers=False,
+        request_id=False,
+        renderers=(JSONRenderer(), TextRenderer()),
+    )
+    def probe() -> str:
+        return "ok"
+
+    class Orders(
+        API,
+        path="/orders",
+        access=member,
+        atomic=True,
+        tags=("Orders",),
+        errors=(Conflict,),
+    ):
+        @http.post("")
+        async def create_order(self) -> dict[str, bool]:
+            return {"created": True}
+
+    @crud(
+        Note,
+        path="/notes",
+        read=NoteOut,
+        create=NoteIn,
+        access=member,
+        scope=scope,
+        errors=CrudErrors(duplicate=Conflict),
+    )
+    class Notes(API):
+        pass
+
+    return Hinoki(include=[ping, probe, Orders, Notes])
+
+
+def test_doctor_action_inspects_native_python_inherited_and_crud_routes(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = _action_test_app()
+    monkeypatch.setattr("hinoki.cli.doctor.build_app", lambda _target: app)
+
+    # Native lane route
+    assert __main__.main(["doctor", "app:app", "--action", "GET:/ping"]) == 0
+    out_ping = capsys.readouterr().out
+    assert "Action GET /ping" in out_ping
+    assert "native (Rust-driven async handler)" in out_ping
+
+    # Python lane route with opt-outs and custom renderers
+    assert (
+        __main__.main(
+            ["doctor", "app:app", "--action", "get:/probe", "--format", "json"]
+        )
+        == 0
+    )
+    probe = json.loads(capsys.readouterr().out)["action"]
+    assert probe["lane"] == "python"
+    assert "plain `def` handler" in probe["lane_summary"]
+    assert probe["check_host"] is False
+    assert probe["security_headers"] is False
+    assert probe["request_id"] is False
+    assert probe["renderer_names"] == ["JSONRenderer", "TextRenderer"]
+
+    # Class defaults inherited
+    assert (
+        __main__.main(
+            ["doctor", "app:app", "--action", "POST:/orders", "--format", "json"]
+        )
+        == 0
+    )
+    order = json.loads(capsys.readouterr().out)["action"]
+    assert order["access_inherited"] is True
+    assert order["atomic"] is True
+    assert order["tags"] == ["Orders"]
+    assert order["errors"] == ["Conflict"]
+    assert order["user_resolver"] == "lookup_user(Account, 'subject')"
+
+    # @crud route with RowScope and CrudErrors
+    assert __main__.main(["doctor", "app:app", "--action", "GET:/notes"]) == 0
+    out_notes = capsys.readouterr().out
+    assert "crud:             Note.list" in out_notes
+    assert (
+        "row_scope:        Note.tenant_id (source=user, key=from_user('tenant_id'))"
+        in out_notes
+    )
+    assert "crud_errors:      duplicate=Conflict" in out_notes
+
+
+def test_doctor_action_handles_bad_selector_and_missing_route(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = _action_test_app()
+    monkeypatch.setattr("hinoki.cli.doctor.build_app", lambda _target: app)
+
+    assert __main__.main(["doctor", "app:app", "--action", "badselector"]) == 2
+    assert "expected METHOD:/path" in capsys.readouterr().err
+
+    assert __main__.main(["doctor", "app:app", "--action", "GET:/missing"]) == 1
+    assert "no action matching" in capsys.readouterr().err

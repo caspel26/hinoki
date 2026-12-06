@@ -404,7 +404,7 @@ class QuerySet[M: Model]:
         group = (NOT_GROUP, NOT_OP, list(negated.filters))
         return self.derive(filters=(*self.filters, group), loading=negated.loading)
 
-    def filter_with_links(self, conditions: dict[str, Any]) -> QuerySet[M]:
+    def filter_with_links(self, conditions: Mapping[str, Any]) -> QuerySet[M]:
         query = self
         links: dict[str, list[tuple[str, Any]]] = {}
         for key, value in conditions.items():
@@ -883,18 +883,18 @@ class QuerySet[M: Model]:
 
     @overload
     async def aupdate(
-        self, values: dict[str, Any], *, returning: Literal[True] = ...
+        self, values: Mapping[str, Any], *, returning: Literal[True] = ...
     ) -> builtins.list[M]: ...
     @overload
     async def aupdate(
-        self, values: dict[str, Any], *, returning: Literal[False]
+        self, values: Mapping[str, Any], *, returning: Literal[False]
     ) -> int: ...
     @overload
     async def aupdate(
-        self, values: dict[str, Any], *, returning: bool
+        self, values: Mapping[str, Any], *, returning: bool
     ) -> builtins.list[M] | int: ...
     async def aupdate(
-        self, values: dict[str, Any], *, returning: bool = True
+        self, values: Mapping[str, Any], *, returning: bool = True
     ) -> builtins.list[M] | int:
         """Update the rows this query matches (its filters are part of the
         statement) and return them. Ordering and loading are ignored; a query
@@ -1104,16 +1104,18 @@ class QuerySet[M: Model]:
 
     @overload
     def update(
-        self, values: dict[str, Any], *, returning: Literal[True] = ...
+        self, values: Mapping[str, Any], *, returning: Literal[True] = ...
     ) -> builtins.list[M]: ...
     @overload
-    def update(self, values: dict[str, Any], *, returning: Literal[False]) -> int: ...
+    def update(
+        self, values: Mapping[str, Any], *, returning: Literal[False]
+    ) -> int: ...
     @overload
     def update(
-        self, values: dict[str, Any], *, returning: bool
+        self, values: Mapping[str, Any], *, returning: bool
     ) -> builtins.list[M] | int: ...
     def update(
-        self, values: dict[str, Any], *, returning: bool = True
+        self, values: Mapping[str, Any], *, returning: bool = True
     ) -> builtins.list[M] | int:
         """Sync ``aupdate``."""
         with blocked_write(values):
@@ -1671,7 +1673,7 @@ def tracked_values(model: type[Model], values: dict[str, Any]) -> dict[str, Any]
 
 
 def update_values(
-    model: type[Model], values: dict[str, Any]
+    model: type[Model], values: Mapping[str, Any]
 ) -> tuple[dict[str, Any], dict[str, Delta]]:
     """What a queryset update writes: the checked plain values, the timestamps
     among them, and the checked expressions."""

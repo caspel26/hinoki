@@ -309,7 +309,7 @@ Passing `scope=` to `crud(...)` guarantees:
 
 Hooks run inside the transaction and before the commit, so do not send mail or publish external events from them. They are trusted application code: do not bypass the scoped query with an unscoped write or raw SQL. Hinoki checks the persisted item after create and update for model identity and server-assigned fields, but cannot sandbox arbitrary side effects.
 
-With a [user resolver](user-resolution.md) on the policy (`Access(auth=tokens, user=lookup_user(Account, "subject"))`), `RowScope.by(...)`, `owner=` and `assign=` also work on a `ClaimsJWTAuth` policy, and a hook annotated `Caller[Account]` registers. A caller without a user answers `403 unknown_user` before any query.
+With a [user resolver](user-resolution.md) on the policy (`Access(auth=tokens, user=lookup_user(Account, "subject"))`), `RowScope.by(...)`, `owner=` and `assign=` also work on a `ClaimsJWTAuth` policy, and a hook annotated `Caller[Account]` registers. A caller without a user answers `403 unknown_user` before any query and before path, query or body binding (`422`); see [what happens, in order](user-resolution.md#what-happens-in-order) if you need `422` before `403`.
 
 ### Rows owned by the caller
 

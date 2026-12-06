@@ -14,6 +14,12 @@ import hinoki
 import hinoki.core as native_core
 from hinoki import jsontext
 from hinoki.app import Hinoki
+from hinoki.cli.actioninfo import (
+    describe_action_detail,
+    find_action,
+    parse_action_selector,
+    render_action_text,
+)
 from hinoki.cli.check import build_app
 from hinoki.cli.lanesnapshot import decisions_of
 from hinoki.cli.reportui import doctor_text
@@ -56,6 +62,10 @@ def add_arguments(
         "target",
         nargs="?",
         help="module:app or module:factory (imports application Python code)",
+    )
+    command.add_argument(
+        "--action",
+        help="inspect one action's effective policy and execution lane (METHOD:/path)",
     )
     command.add_argument("--format", choices=["text", "json"], default="text")
     command.epilog = (
@@ -276,7 +286,49 @@ def render(checks: list[Check], fmt: str, style: Style | None = None) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _load_action_app(target: str | None) -> tuple[Hinoki | None, str | None]:
+    manifest_check, manifest = _check_manifest()
+    if manifest_check.status == "failed" and target is None:
+        return None, "hinoki.toml is invalid"
+    selected = (
+        target if target is not None else (manifest.application if manifest else None)
+    )
+    if selected is None:
+        return None, "pass TARGET or set project.application in hinoki.toml"
+    if target is None and manifest is not None:
+        add_project_root(manifest)
+    try:
+        return build_app(selected), None
+    except (Exception, SystemExit) as exc:
+        summary, _ = _load_failure(exc)
+        return None, summary
+
+
+def _run_action_doctor(target: str | None, selector: str, fmt: str) -> int:
+    try:
+        parse_action_selector(selector)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    app, error = _load_action_app(target)
+    if app is None:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    route = find_action(app, selector)
+    if route is None:
+        print(f"error: no action matching {selector!r}", file=sys.stderr)
+        return 1
+    info = describe_action_detail(app, route)
+    if fmt == "json":
+        print(jsontext.dumps({"schema_version": 1, "action": info}, indent=2))
+    else:
+        print(render_action_text(info), end="")
+    return 0
+
+
 def run_doctor(args: argparse.Namespace) -> int:
+    if args.action is not None:
+        return _run_action_doctor(args.target, args.action, args.format)
     checks, code = collect(args.target)
     print(
         render(checks, args.format, Style.detect(sys.stdout)), end="", file=sys.stdout

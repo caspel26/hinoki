@@ -20,6 +20,7 @@ Keep route handlers thin and push business rules into plain async operations tha
 
 * Use [function-based APIs](function-endpoints.md) grouped with `RouteGroup` by default so shared `access=`, `atomic=` and `errors=` declarations live in one place.
 * Use [`API` classes](class-endpoints.md) when you need `@crud(...)` resources, lifecycle hooks or shared inheritance.
+* Declare HTTP endpoints always and only in each app's `api.py`. When an app grows large enough to split its endpoints across multiple files, delete `api.py` and replace it with an `api/` package (`api/__init__.py` plus focused submodules), keeping route assembly in `routes.py`.
 * Declare routes in each app's `routes.py` and keep URL prefixes in `hinoki.toml` ([register routes](routes.md)).
 * Enforce layer direction with `Imports.forbid` in your project rules ([rules](rules.md)).
 
