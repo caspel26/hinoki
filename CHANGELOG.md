@@ -65,6 +65,9 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 - **Rate limits**: `RateLimit(limit, window)` from `hinoki.ratelimit` counts in a database table shared by every worker and host, or in memory with `MemoryLimits` for development, with `key`, `scope`, `tenant`, `cost`, `on_error` and `headers=True` for `RateLimit-*` headers; a refusal answers `429`. The table belongs to the optional `ratelimit` app (`hinoki.ratelimit_store`) and is never created implicitly. A subclass can override `acheck(context)` or supply its own policy.
 > `python/hinoki/ratelimit.py`, `docs/endpoints.md`
 
+- **Declarative `Idempotency-Key`**: `idempotent=Idempotency(...)` on actions, `RouteGroup` and `API` validates `Idempotency-Key`, hashes method, target and body, prevents concurrent duplicate execution (`409` or bounded wait), refuses payload mismatches (`422`), releases claims on 5xx/errors and replays cached responses with `Idempotency-Replayed: true` across `DatabaseIdempotency`, `CacheIdempotency` and `MemoryIdempotency`.
+> `python/hinoki/idempotency.py`, `python/hinoki/idempotency_store/`, `docs/idempotency.md`
+
 - **OpenAPI document**: an OpenAPI 3.2 document (3.1 with `docs.openapi_version` or `Hinoki(openapi_version="3.1")`) built from routes, signatures and schemas, with `QUERY` as the `query` operation (`x-query` in 3.1), Swagger UI and ReDoc pages, and per-action `tags`, `deprecated`, `operation_id` and `include_in_schema`. A deprecated action also sends a `Deprecation` header and logs on the `hinoki.deprecated` logger. Component names never collide, and `Decimal` bounds and examples are written as text. Use 3.1 for tools that do not read 3.2 yet.
 > `python/hinoki/openapi.py`, `docs/openapi.md`
 

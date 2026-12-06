@@ -30,6 +30,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Class-based APIs](class-endpoints.md): `API` classes for `@crud` resources with hooks, inheritance and resources you ship to others.
 - [Register routes](routes.md): how `routes.py` and `hinoki.toml` build the route map, with `Mount`, `include=` in tests and `hinoki routes`.
 - [Requests and responses](endpoints.md): what an action receives (path, query, body, forms, XML, files) and how its result is checked.
+- [Idempotent requests](idempotency.md): declarative `Idempotency-Key` validation, payload fingerprinting, concurrency control and replay across database, cache and memory stores.
 - [Store uploaded files](storage.md): bounded memory or local-disk storage with opaque keys and streamed downloads.
 - [Generate CRUD routes](crud.md): list, retrieve and write actions from a model, with access and ownership rules.
 - [Errors](errors.md): malformed requests, authentication failures and declared application errors.

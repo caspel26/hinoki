@@ -117,6 +117,7 @@ nav:
           - Class-based APIs: class-endpoints.md
           - Register routes: routes.md
           - Requests and responses: endpoints.md
+          - Idempotent requests: idempotency.md
           - Store uploaded files: storage.md
           - Generate CRUD routes: crud.md
           - Errors: errors.md
