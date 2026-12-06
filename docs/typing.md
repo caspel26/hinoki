@@ -90,10 +90,12 @@ A type variable used in `QuerySet[M]` or `type[M]` is bounded by `Model` or a su
 
 ## Narrowing `Unset` fields
 
-Partial update schemas use `X | Unset = UNSET`. Use `is_set(...)` (exported from `hinoki`, `hinoki.schema`, and `hinoki.fields`) to narrow `T | Unset` to `T` (`typing.TypeIs` on Python 3.13+, `typing.TypeGuard` on Python 3.12):
+Partial update schemas use `X | Unset = UNSET`. Because `Unset` is a
+single-member `Enum`, `is not UNSET` and `is UNSET` narrow `T | Unset` to `T`
+and `Unset` natively in mypy (on both `if`/`else` branches and early returns):
 
 ```python
-from hinoki import UNSET, Schema, Unset, is_set
+from hinoki import UNSET, Schema, Unset
 
 
 class ItemPatch(Schema):
@@ -101,7 +103,7 @@ class ItemPatch(Schema):
 
 
 def apply_title(patch: ItemPatch) -> str | None:
-    if is_set(patch.title):
+    if patch.title is not UNSET:
         return patch.title.strip()  # narrowed to str
     return None
 ```
