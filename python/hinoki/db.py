@@ -25,16 +25,17 @@ import functools
 import inspect
 import ipaddress
 import logging
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar, Token
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, overload
+from typing import TYPE_CHECKING, Any, Literal, overload
 from urllib.parse import parse_qsl, urlsplit
 
 from hinoki import core
 from hinoki.blocking import run_sync
-from hinoki.context import borrower, lends_transaction
+from hinoki.context import borrower, lends_transaction, span_recorder, trace_context
 from hinoki.core import (
     CheckViolation,
     DatabaseError,
@@ -267,7 +268,7 @@ class Database(Resource):
         active = self.active()
         target = active.native if active else self.engine
         read = target.fetch_stored if reading_stored.get() else target.fetch
-        return await read(sql, list(params))
+        return await _traced_db(self.dialect, sql, lambda: read(sql, list(params)))
 
     async def fetch_models(
         self, sql: str, params: list[Any], plan: _ModelRows
@@ -275,7 +276,9 @@ class Database(Resource):
         """Rows built into finished model instances (private; ``QuerySet.fetch``)."""
         active = self.active()
         target = active.native if active else self.engine
-        return await target.fetch_models(sql, list(params), plan)
+        return await _traced_db(
+            self.dialect, sql, lambda: target.fetch_models(sql, list(params), plan)
+        )
 
     async def fetch_page_models(
         self,
@@ -290,13 +293,17 @@ class Database(Resource):
         """Fetch one page of model instances and its total count (private)."""
         active = self.active()
         target = active.native if active else self.engine
-        return await target.fetch_page_models(
+        return await _traced_db(
+            self.dialect,
             rows_sql,
-            list(rows_params),
-            count_sql,
-            list(count_params),
-            plan,
-            concurrent,
+            lambda: target.fetch_page_models(
+                rows_sql,
+                list(rows_params),
+                count_sql,
+                list(count_params),
+                plan,
+                concurrent,
+            ),
         )
 
     async def fetch_page_rows(
@@ -311,12 +318,16 @@ class Database(Resource):
         """Fetch one page of raw rows and its total count (private)."""
         active = self.active()
         target = active.native if active else self.engine
-        return await target.fetch_page_rows(
+        return await _traced_db(
+            self.dialect,
             rows_sql,
-            list(rows_params),
-            count_sql,
-            list(count_params),
-            concurrent,
+            lambda: target.fetch_page_rows(
+                rows_sql,
+                list(rows_params),
+                count_sql,
+                list(count_params),
+                concurrent,
+            ),
         )
 
     def fetch_projected_list(
@@ -414,7 +425,9 @@ class Database(Resource):
         """Number of affected rows; raw SQL placeholders follow the backend."""
         active = self.active()
         target = active.native if active else self.engine
-        return await target.execute(sql, list(params))
+        return await _traced_db(
+            self.dialect, sql, lambda: target.execute(sql, list(params))
+        )
 
     def atomic(
         self, *, commit_on_error: bool = False, shared: bool = False
@@ -747,3 +760,45 @@ class DatabaseModule(Module):
                 log.exception("database close failed while another error was raised")
             raise
         database.close()
+
+
+_SAFE_DB_OPS = frozenset(
+    {"SELECT", "INSERT", "UPDATE", "DELETE", "BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT"}
+)
+
+
+def _sql_operation(sql: str) -> str:
+    head = sql.lstrip().split(None, 1)[0].upper() if sql.strip() else "SQL"
+    return head if head in _SAFE_DB_OPS else "SQL"
+
+
+async def _traced_db[T](dialect: str, sql: str, call: Callable[[], Awaitable[T]]) -> T:
+    recorder = span_recorder.get()
+    if recorder is None:
+        return await call()
+    from hinoki.tracing import Span, TraceContext  # noqa: PLC0415 - avoid cycle
+
+    parent = trace_context.get()
+    child = parent.child_span() if parent is not None else TraceContext.from_headers()
+    op = _sql_operation(sql)
+    start_ns = time.monotonic_ns()
+    status: Literal["ok", "error"] = "ok"
+    try:
+        return await call()
+    except BaseException:
+        status = "error"
+        raise
+    finally:
+        recorder(
+            Span(
+                trace_id=child.trace_id,
+                span_id=child.span_id,
+                parent_span_id=child.parent_span_id,
+                name=f"DB {op}",
+                kind="db",
+                start_ns=start_ns,
+                end_ns=time.monotonic_ns(),
+                status=status,
+                attributes={"db.system": dialect, "db.operation": op},
+            )
+        )

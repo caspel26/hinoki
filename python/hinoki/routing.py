@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from hinoki.api import API
     from hinoki.http.cors import Cors
     from hinoki.http.middleware import Middleware
+    from hinoki.idempotency import Idempotency
     from hinoki.ratelimit import RateLimitPolicy
     from hinoki.schema import Schema
 
@@ -82,6 +83,7 @@ class Route:
     check_host: bool = True
     security_headers: bool = True
     request_id: bool = True
+    idempotent: Idempotency | None = None
     # Option names the action stated itself (a class or group default never
     # replaces them) and those that came from the class or group default.
     explicit: frozenset[str] = frozenset()
@@ -126,6 +128,7 @@ class Options:
     security_headers: bool = True
     request_id: bool = True
     validation_mapped: bool = False
+    idempotent: Idempotency | Unset | None = UNSET
 
     @property
     def explicit(self) -> frozenset[str]:
@@ -134,6 +137,7 @@ class Options:
             "access": self.access,
             "atomic": self.atomic,
             "cors": self.cors,
+            "idempotent": self.idempotent,
             "include_in_schema": self.include_in_schema,
         }
         return frozenset(k for k, v in named.items() if not isinstance(v, Unset))
@@ -150,6 +154,7 @@ class ActionDefaults:
     tags: tuple[str, ...] = ()
     cors: Cors | Unset | None = UNSET
     include_in_schema: bool | Unset = UNSET
+    idempotent: Idempotency | Unset | None = UNSET
 
     def stated(self) -> dict[str, object]:
         """The fields that are set, as the class keywords that would state them."""
@@ -170,6 +175,7 @@ class ActionDefaults:
         tags: Sequence[str] | Unset = UNSET,
         cors: Cors | Unset | None = UNSET,
         include_in_schema: bool | Unset = UNSET,
+        idempotent: Idempotency | Unset | None = UNSET,
     ) -> ActionDefaults:
         """These defaults with the given options replaced (``label`` names the
         class or group in refusals)."""
@@ -186,19 +192,22 @@ class ActionDefaults:
             )
         if access is not None and not isinstance(access, Unset):
             changes["access"] = access
-        if not isinstance(atomic, Unset):
-            changes["atomic"] = check_flag("atomic", atomic)
+        self._apply_flag(changes, "atomic", atomic)
+        self._apply_flag(changes, "include_in_schema", include_in_schema)
         if not isinstance(errors, Unset):
             changes["errors"] = check_errors(errors)
         if not isinstance(tags, Unset):
             changes["tags"] = check_tags(tags)
         if not isinstance(cors, Unset):
             changes["cors"] = check_cors(cors)
-        if not isinstance(include_in_schema, Unset):
-            changes["include_in_schema"] = check_flag(
-                "include_in_schema", include_in_schema
-            )
+        if not isinstance(idempotent, Unset):
+            changes["idempotent"] = idempotent
         return replace(self, **changes)  # type: ignore[arg-type]
+
+    @staticmethod
+    def _apply_flag(changes: dict[str, object], name: str, value: bool | Unset) -> None:
+        if not isinstance(value, Unset):
+            changes[name] = check_flag(name, value)
 
 
 def merge_defaults(label: str, bases: Iterable[ActionDefaults]) -> ActionDefaults:
@@ -222,11 +231,7 @@ def merge_defaults(label: str, bases: Iterable[ActionDefaults]) -> ActionDefault
     return merged
 
 
-def apply_defaults(route: Route, defaults: ActionDefaults) -> Route:
-    """The route with the defaults of its class or group filled in for every
-    option the action did not state; the same route when there are none."""
-    if defaults == ActionDefaults():
-        return route
+def _default_changes(route: Route, defaults: ActionDefaults) -> dict[str, object]:
     changes: dict[str, object] = {}
     stated = route.explicit
     if defaults.access is not None and "access" not in stated:
@@ -239,16 +244,29 @@ def apply_defaults(route: Route, defaults: ActionDefaults) -> Route:
         "include_in_schema" not in stated
     ):
         changes["include_in_schema"] = defaults.include_in_schema
+    if not isinstance(defaults.idempotent, Unset) and "idempotent" not in stated:
+        changes["idempotent"] = (
+            defaults.idempotent if route.method in WRITE_METHODS else None
+        )
     if defaults.errors:
         changes["errors"] = check_errors((*defaults.errors, *route.errors))
     if defaults.tags:
         changes["tags"] = check_tags((*defaults.tags, *route.tags))
+    return changes
+
+
+def apply_defaults(route: Route, defaults: ActionDefaults) -> Route:
+    """The route with the defaults of its class or group filled in for every
+    option the action did not state; the same route when there are none."""
+    if defaults == ActionDefaults():
+        return route
+    changes = _default_changes(route, defaults)
     taken = tuple(k for k, v in changes.items() if getattr(route, k) != v)
     unset = ActionDefaults()
     overrode = tuple(
         k
-        for k in ("access", "atomic", "cors", "include_in_schema")
-        if k in stated
+        for k in ("access", "atomic", "cors", "idempotent", "include_in_schema")
+        if k in route.explicit
         and getattr(defaults, k) != getattr(unset, k)
         and getattr(defaults, k) != getattr(route, k)
     )
@@ -338,6 +356,9 @@ class RouteDeclaration:
             check_host=options.check_host,
             security_headers=options.security_headers,
             request_id=options.request_id,
+            idempotent=(
+                None if isinstance(options.idempotent, Unset) else options.idempotent
+            ),
             explicit=options.explicit,
             validation_mapped=options.validation_mapped,
         )
@@ -500,6 +521,7 @@ def post(
     tags: Sequence[str] = (),
     deprecated: bool | date = False,
     operation_id: str | None = None,
+    idempotent: Idempotency | Unset | None = UNSET,
 ) -> RouteDeclaration:
     """Declare a POST action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
@@ -523,6 +545,7 @@ def post(
         operation_id,
         access_explicit,
         public_reason,
+        idempotent=idempotent,
     )
     return RouteDeclaration("POST", path, options)
 
@@ -545,6 +568,7 @@ def put(
     tags: Sequence[str] = (),
     deprecated: bool | date = False,
     operation_id: str | None = None,
+    idempotent: Idempotency | Unset | None = UNSET,
 ) -> RouteDeclaration:
     """Declare a PUT action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
@@ -568,6 +592,7 @@ def put(
         operation_id,
         access_explicit,
         public_reason,
+        idempotent=idempotent,
     )
     return RouteDeclaration("PUT", path, options)
 
@@ -590,6 +615,7 @@ def patch(
     tags: Sequence[str] = (),
     deprecated: bool | date = False,
     operation_id: str | None = None,
+    idempotent: Idempotency | Unset | None = UNSET,
 ) -> RouteDeclaration:
     """Declare a PATCH action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
@@ -613,6 +639,7 @@ def patch(
         operation_id,
         access_explicit,
         public_reason,
+        idempotent=idempotent,
     )
     return RouteDeclaration("PATCH", path, options)
 
@@ -635,6 +662,7 @@ def delete(
     tags: Sequence[str] = (),
     deprecated: bool | date = False,
     operation_id: str | None = None,
+    idempotent: Idempotency | Unset | None = UNSET,
 ) -> RouteDeclaration:
     """Declare a DELETE action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
@@ -658,6 +686,7 @@ def delete(
         operation_id,
         access_explicit,
         public_reason,
+        idempotent=idempotent,
     )
     return RouteDeclaration("DELETE", path, options)
 
@@ -754,6 +783,7 @@ class GroupActionOptions(TypedDict, total=False):
     check_host: bool  # GET actions only
     security_headers: bool  # GET actions only
     request_id: bool  # GET actions only
+    idempotent: Idempotency | None
 
 
 class RouteGroup:
@@ -794,6 +824,7 @@ class RouteGroup:
         cors: Cors | None = None,
         include_in_schema: bool = True,
         tags: Sequence[str] = (),
+        idempotent: Idempotency | Unset | None = UNSET,
     ) -> None:
         if prefix and (not prefix.startswith("/") or prefix.endswith("/")):
             raise ValueError("a prefix starts with '/' and does not end with one")
@@ -806,6 +837,7 @@ class RouteGroup:
             tags=tags,
             cors=cors,
             include_in_schema=include_in_schema,
+            idempotent=idempotent,
         )
         self.access = access
         self.atomic = atomic
@@ -869,6 +901,7 @@ class RouteGroup:
             check_host=options.pop("check_host", True),
             security_headers=options.pop("security_headers", True),
             request_id=options.pop("request_id", True),
+            idempotent=options.pop("idempotent", UNSET),
         )
         if options:
             raise TypeError(f"unknown action options {sorted(options)}")

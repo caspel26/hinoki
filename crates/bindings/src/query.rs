@@ -3,9 +3,10 @@
 //! are mapped back afterwards, so nothing is converted or interpolated here.
 
 use hinoki_orm::query::{
-    compile_delete_with, compile_insert_with, compile_select_bound, compile_select_linked,
-    compile_update_with, like_pattern, Delete, Dialect, Filter, Insert, Join, Keyset, Offset, Op,
-    QueryError, RowLock, Select, SubFilter, Update,
+    compile_aggregate_with, compile_delete_with, compile_insert_with, compile_select_bound,
+    compile_select_linked, compile_update_with, compile_upsert_with, like_pattern, AggFunc,
+    AggregateSelect, AggregateSpec, Delete, Dialect, Filter, Insert, Join, Keyset, Offset, Op,
+    QueryError, RowLock, Select, SubFilter, Update, Upsert, MAX_FILTER_DEPTH,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -27,6 +28,8 @@ type RawKeyset = (Vec<(String, bool)>, Vec<Py<PyAny>>);
 type RawOffset = (String, String, bool, Py<PyAny>);
 /// The operator of a negated group; its values are the grouped filters.
 const NOT_GROUP: &str = "not";
+const AND_GROUP: &str = "and";
+const OR_GROUP: &str = "or";
 
 /// `(table, column, joins, filters, subfilters)`: the select behind a subquery.
 #[derive(FromPyObject)]
@@ -70,12 +73,63 @@ impl Store {
         dialect: Dialect,
         raw: Vec<RawFilter>,
     ) -> PyResult<Vec<Filter<usize>>> {
+        self.filters_at(py, dialect, raw, 0)
+    }
+
+    fn filters_at(
+        &mut self,
+        py: Python<'_>,
+        dialect: Dialect,
+        raw: Vec<RawFilter>,
+        depth: usize,
+    ) -> PyResult<Vec<Filter<usize>>> {
         raw.into_iter()
-            .map(|filter| match filter.1.as_str() {
-                NOT_GROUP => self.negated(py, dialect, filter),
-                _ => self.filter(py, dialect, filter),
-            })
+            .map(|filter| self.filter_item(py, dialect, filter, depth))
             .collect()
+    }
+
+    fn filter_item(
+        &mut self,
+        py: Python<'_>,
+        dialect: Dialect,
+        filter: RawFilter,
+        depth: usize,
+    ) -> PyResult<Filter<usize>> {
+        match filter.1.as_str() {
+            NOT_GROUP => self.filter_group(py, dialect, Op::NotAll, filter, depth),
+            AND_GROUP => self.filter_group(py, dialect, Op::All, filter, depth),
+            OR_GROUP => self.filter_group(py, dialect, Op::Any, filter, depth),
+            _ => self.filter(py, dialect, filter),
+        }
+    }
+
+    fn filter_group(
+        &mut self,
+        py: Python<'_>,
+        dialect: Dialect,
+        op: Op,
+        (column, _, raw): RawFilter,
+        depth: usize,
+    ) -> PyResult<Filter<usize>> {
+        if !column.is_empty() {
+            return Err(PyValueError::new_err("a filter group takes no column"));
+        }
+        if depth >= MAX_FILTER_DEPTH {
+            return Err(PyValueError::new_err(
+                "filter group nesting exceeds maximum depth",
+            ));
+        }
+        let mut group = Vec::with_capacity(raw.len());
+        for item in raw {
+            let inner: RawFilter = item.extract(py)?;
+            group.push(self.filter_item(py, dialect, inner, depth + 1)?);
+        }
+        Ok(Filter {
+            column: String::new(),
+            op,
+            values: Vec::new(),
+            group,
+        })
     }
 
     fn filter(
@@ -93,32 +147,6 @@ impl Store {
             op,
             values,
             group: Vec::new(),
-        })
-    }
-
-    /// A `("", "not", [filter, ...])` entry; the grouped filters are plain.
-    fn negated(
-        &mut self,
-        py: Python<'_>,
-        dialect: Dialect,
-        (column, _, raw): RawFilter,
-    ) -> PyResult<Filter<usize>> {
-        if !column.is_empty() {
-            return Err(PyValueError::new_err("a negated group takes no column"));
-        }
-        let mut group = Vec::with_capacity(raw.len());
-        for item in raw {
-            let inner: RawFilter = item.extract(py)?;
-            if inner.1 == NOT_GROUP {
-                return Err(PyValueError::new_err("a negated group cannot nest"));
-            }
-            group.push(self.filter(py, dialect, inner)?);
-        }
-        Ok(Filter {
-            column: String::new(),
-            op: Op::NotAll,
-            values: Vec::new(),
-            group,
         })
     }
 
@@ -335,5 +363,86 @@ pub fn compile_query(
         }
     };
     let (sql, indices) = compiled.map_err(error)?;
+    Ok(store.resolve(py, sql, indices))
+}
+
+#[pyfunction]
+#[pyo3(signature = (table, columns, rows, conflict_columns, update_columns, *, returning=None, dialect="postgres"))]
+#[allow(clippy::too_many_arguments)]
+pub fn compile_upsert(
+    py: Python<'_>,
+    table: String,
+    columns: Vec<String>,
+    rows: Vec<Vec<Py<PyAny>>>,
+    conflict_columns: Vec<String>,
+    update_columns: Vec<String>,
+    returning: Option<Vec<String>>,
+    dialect: &str,
+) -> PyResult<(String, Vec<Py<PyAny>>)> {
+    let dialect = parse_dialect(dialect)?;
+    let mut store = Store::default();
+    let row_indices: Vec<Vec<usize>> = rows
+        .into_iter()
+        .map(|row| row.into_iter().map(|v| store.add(v)).collect())
+        .collect();
+    let upsert = Upsert {
+        table,
+        columns,
+        rows: row_indices,
+        conflict_columns,
+        update_columns,
+        returning: returning.unwrap_or_default(),
+    };
+    let (sql, indices) = compile_upsert_with(&upsert, dialect).map_err(error)?;
+    Ok(store.resolve(py, sql, indices))
+}
+
+#[pyfunction]
+#[pyo3(signature = (table, group_by, aggregates, *, filters=None, joins=None, subfilters=None, order=None, limit=None, offset=None, dialect="postgres"))]
+#[allow(clippy::too_many_arguments)]
+pub fn compile_aggregate(
+    py: Python<'_>,
+    table: String,
+    group_by: Vec<String>,
+    aggregates: Vec<(String, Option<String>, String)>,
+    filters: Option<Vec<RawFilter>>,
+    joins: Option<Vec<RawJoin>>,
+    subfilters: Option<Vec<RawSub>>,
+    order: Option<Vec<(String, bool)>>,
+    limit: Option<u64>,
+    offset: Option<u64>,
+    dialect: &str,
+) -> PyResult<(String, Vec<Py<PyAny>>)> {
+    let dialect = parse_dialect(dialect)?;
+    let mut store = Store::default();
+    let filters = store.filters(py, dialect, filters.unwrap_or_default())?;
+    let subfilters = match subfilters {
+        Some(raw) => store.subfilters(py, dialect, raw)?,
+        None => Vec::new(),
+    };
+    let mut specs = Vec::with_capacity(aggregates.len());
+    for (func_name, column, alias) in aggregates {
+        let func = AggFunc::parse(&func_name).ok_or_else(|| {
+            PyValueError::new_err(format!("unknown aggregate function {func_name:?}"))
+        })?;
+        specs.push(AggregateSpec {
+            func,
+            column,
+            alias,
+        });
+    }
+    let agg = AggregateSelect {
+        table,
+        group_by,
+        aggregates: specs,
+        joins: joins.unwrap_or_default().into_iter().map(join_of).collect(),
+        filters,
+        subfilters,
+        order: order.unwrap_or_default(),
+        limit,
+        offset,
+    };
+    let mut count = |n| store.add(PyInt::new(py, n).into_any().unbind());
+    let (sql, indices) = compile_aggregate_with(&agg, dialect, &mut count).map_err(error)?;
     Ok(store.resolve(py, sql, indices))
 }

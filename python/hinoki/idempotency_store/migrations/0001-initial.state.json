@@ -1,0 +1,56 @@
+{
+  "tables": {
+    "hinoki_idempotency_keys": {
+      "columns": {
+        "storage_key": {
+          "type": "varchar(64)",
+          "nullable": false,
+          "primary_key": true,
+          "unique": false,
+          "references": null
+        },
+        "request_hash": {
+          "type": "varchar(64)",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "status": {
+          "type": "integer",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "headers_json": {
+          "type": "text",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "body_b64": {
+          "type": "text",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        },
+        "expires_at": {
+          "type": "bigint",
+          "nullable": false,
+          "primary_key": false,
+          "unique": false,
+          "references": null
+        }
+      },
+      "unique": [],
+      "indexes": [
+        [
+          "expires_at"
+        ]
+      ]
+    }
+  }
+}

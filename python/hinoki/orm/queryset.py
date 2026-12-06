@@ -12,7 +12,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from contextlib import AbstractAsyncContextManager, AbstractContextManager
 from decimal import Decimal, InvalidOperation
-from typing import TYPE_CHECKING, Any, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, cast, overload
 
 from hinoki import core, events
 from hinoki.blocking import run_sync
@@ -26,7 +26,13 @@ from hinoki.db import (
 from hinoki.errors import FieldError, ModelError, MultipleObjectsReturned
 from hinoki.orm.context import current_database
 from hinoki.orm.expressions import (
+    Aggregate,
+    Avg,
     Delta,
+    Max,
+    Min,
+    Q,
+    Sum,
     has_expressions,
     needs_row_check,
     split_deltas,
@@ -62,6 +68,9 @@ SEPARATOR = "__"
 # One ``exclude`` call is the filter ``(NOT_GROUP, NOT_OP, [condition, ...])``.
 NOT_GROUP = ""
 NOT_OP = "not"
+AND_OP = "and"
+OR_OP = "or"
+GROUP_OPS = frozenset({NOT_OP, AND_OP, OR_OP})
 IN_CHUNK = 10000
 # Dialects without INSERT/UPDATE ... RETURNING: the written rows are re-selected.
 NO_RETURNING = frozenset({"mysql", "mariadb"})
@@ -218,6 +227,17 @@ def _select_cache_put(model: type[Model], key: _SelectSqlKey, sql: str) -> None:
         bucket.popitem(last=False)
 
 
+def _collect_filter_params(
+    filters: Iterable[tuple[str, str, list[Any]]],
+    params: list[Any],
+) -> None:
+    for _, op, values in filters:
+        if op in GROUP_OPS:
+            _collect_filter_params(values, params)
+        else:
+            params.extend(values)
+
+
 def _collect_select_params(
     filters: tuple[tuple[str, str, list[Any]], ...],
     limit_to: int | None,
@@ -228,8 +248,7 @@ def _collect_select_params(
             return [] if offset_by is None else [offset_by]
         return [limit_to] if offset_by is None else [limit_to, offset_by]
     params: list[Any] = []
-    for _, _, values in filters:
-        params.extend(values)
+    _collect_filter_params(filters, params)
     if limit_to is not None:
         params.append(limit_to)
     if offset_by is not None:
@@ -372,8 +391,10 @@ class QuerySet[M: Model]:
         query.lock = self.lock
         return query
 
-    def filter(self, **conditions: Any) -> QuerySet[M]:
-        query = self
+    def filter(self, *q_objects: Q, **conditions: Any) -> QuerySet[M]:
+        query = self._apply_q(q_objects, negate=False) if q_objects else self
+        if not conditions:
+            return query
         try:
             for key, value in conditions.items():
                 query = query.with_condition(key, value)
@@ -382,15 +403,16 @@ class QuerySet[M: Model]:
             # filters grouped, so a query on a plain model pays nothing for them.
             if not self.model.__links__:
                 raise
-            return self.filter_with_links(conditions)
+            return query.filter_with_links(conditions)
         return query
 
-    def exclude(self, **conditions: Any) -> QuerySet[M]:
-        """The rows ``filter(**conditions)`` would not return, those where a
+    def exclude(self, *q_objects: Q, **conditions: Any) -> QuerySet[M]:
+        """The rows ``filter(...)`` would not return, those where a
         condition is ``NULL`` included. Several conditions of one call are
         negated together: ``NOT (a AND b)``."""
+        query = self._apply_q(q_objects, negate=True) if q_objects else self
         if not conditions:
-            return self
+            return query
         for key in conditions:
             name = key.partition(SEPARATOR)[0]
             if name in self.model.__links__:
@@ -398,11 +420,29 @@ class QuerySet[M: Model]:
                     f"exclude cannot cross the many-to-many relation {name!r}; "
                     "filter the related ids first and use id__not_in"
                 )
-        negated = self.derive(filters=())
+        negated = query.derive(filters=())
         for key, value in conditions.items():
             negated = negated.with_condition(key, value)
         group = (NOT_GROUP, NOT_OP, list(negated.filters))
-        return self.derive(filters=(*self.filters, group), loading=negated.loading)
+        return query.derive(filters=(*query.filters, group), loading=negated.loading)
+
+    def _apply_q(self, q_objects: tuple[Q, ...], *, negate: bool) -> QuerySet[M]:
+        joined = list(self.loading.joined)
+        nodes: list[Filter] = []
+        for q_obj in q_objects:
+            if not isinstance(q_obj, Q):
+                raise TypeError(f"filter expected Q, got {type(q_obj).__name__}")
+            node = _compile_q_node(self.model, q_obj, joined)
+            if node is not None:
+                nodes.append(node)
+        if not nodes:
+            return self
+        cur = self.loading
+        loading = Loading(tuple(joined), cur.selected, cur.prefetched, cur.scoped)
+        if negate:
+            group = (NOT_GROUP, NOT_OP, nodes)
+            return self.derive(filters=(*self.filters, group), loading=loading)
+        return self.derive(filters=(*self.filters, *nodes), loading=loading)
 
     def filter_with_links(self, conditions: Mapping[str, Any]) -> QuerySet[M]:
         query = self
@@ -1320,6 +1360,139 @@ class QuerySet[M: Model]:
     def paginate_cursor(self, params: CursorParams) -> CursorPage[M]:
         return run_sync(self.apaginate_cursor(params))
 
+    def group_by(self, *columns: str) -> GroupedQuerySet[M]:
+        """Group matching rows by ``columns`` for ``aaggregate(...)``."""
+        if not columns:
+            raise FieldError("group_by requires at least one column")
+        for col in columns:
+            self.model.check_field(col)
+        return GroupedQuerySet(self, columns)
+
+    async def aaggregate(
+        self, *exprs: Aggregate, **named_exprs: Aggregate
+    ) -> dict[str, Any]:
+        """Compute typed aggregates over all matching rows."""
+        specs = _collect_aggregate_specs(exprs, named_exprs)
+        rows = await GroupedQuerySet(self, ()).aaggregate(*specs)
+        if not rows:
+            return {
+                spec.default_alias(): 0 if spec.func == "count" else None
+                for spec in specs
+            }
+        return rows[0]
+
+    def aggregate(self, *exprs: Aggregate, **named_exprs: Aggregate) -> dict[str, Any]:
+        return run_sync(self.aaggregate(*exprs, **named_exprs))
+
+    async def asum(self, column: str) -> int | float | Decimal | None:
+        """Sum numeric values of ``column`` across matching rows."""
+        res = await self.aaggregate(total=Sum(column))
+        return cast("int | float | Decimal | None", res["total"])
+
+    def sum(self, column: str) -> int | float | Decimal | None:
+        return run_sync(self.asum(column))
+
+    async def aavg(self, column: str) -> float | Decimal | None:
+        """Average numeric values of ``column`` across matching rows."""
+        res = await self.aaggregate(avg=Avg(column))
+        return cast("float | Decimal | None", res["avg"])
+
+    def avg(self, column: str) -> float | Decimal | None:
+        return run_sync(self.aavg(column))
+
+    async def amin(self, column: str) -> Any:
+        """Minimum value of ``column`` across matching rows."""
+        res = await self.aaggregate(min_val=Min(column))
+        return res["min_val"]
+
+    def min(self, column: str) -> Any:
+        return run_sync(self.amin(column))
+
+    async def amax(self, column: str) -> Any:
+        """Maximum value of ``column`` across matching rows."""
+        res = await self.aaggregate(max_val=Max(column))
+        return res["max_val"]
+
+    def max(self, column: str) -> Any:
+        return run_sync(self.amax(column))
+
+
+class GroupedQuerySet[M: Model]:
+    """A grouped query built with ``QuerySet.group_by(...)``."""
+
+    __slots__ = ("limit_to", "offset_by", "order", "query", "summary_cols")
+
+    def __init__(
+        self,
+        query: QuerySet[M],
+        summary_cols: tuple[str, ...],
+        order: tuple[tuple[str, bool], ...] = (),
+        limit_to: int | None = None,
+        offset_by: int | None = None,
+    ) -> None:
+        self.query = query
+        self.summary_cols = summary_cols
+        self.order = order
+        self.limit_to = limit_to
+        self.offset_by = offset_by
+
+    def order_by(self, *fields: str) -> GroupedQuerySet[M]:
+        order = tuple(
+            (f[1:], True) if f.startswith("-") else (f, False) for f in fields
+        )
+        return GroupedQuerySet(
+            self.query, self.summary_cols, order, self.limit_to, self.offset_by
+        )
+
+    def limit(self, count: int) -> GroupedQuerySet[M]:
+        return GroupedQuerySet(
+            self.query, self.summary_cols, self.order, count, self.offset_by
+        )
+
+    def offset(self, count: int) -> GroupedQuerySet[M]:
+        return GroupedQuerySet(
+            self.query, self.summary_cols, self.order, self.limit_to, count
+        )
+
+    async def aaggregate(
+        self, *exprs: Aggregate, **named_exprs: Aggregate
+    ) -> list[dict[str, Any]]:
+        specs = _collect_aggregate_specs(exprs, named_exprs)
+        database = current_database()
+        _validate_aggregate_specs(
+            self.query.model, self.summary_cols, specs, self.order, database.dialect
+        )
+        refuse_unsupported_columns(
+            self.query.model, self.query.filters, (), database.dialect
+        )
+        subfilters = (
+            [sub.raw() for sub in self.query.subfilters]
+            if isinstance(self.query, LinkedQuerySet)
+            else None
+        )
+        sql, params = core.compile_aggregate(
+            self.query.model.__table__,
+            list(self.summary_cols),
+            [(s.func, s.column, s.default_alias()) for s in specs],
+            filters=list(self.query.filters),
+            joins=self.query.joins(counting=True),
+            subfilters=subfilters,
+            order=list(self.order),
+            limit=self.limit_to,
+            offset=self.offset_by,
+            dialect=database.dialect,
+        )
+        rows = await stored_rows(database, sql, params)
+        return [
+            _coerce_aggregate_row(self.query.model, self.summary_cols, specs, row)
+            for row in rows
+        ]
+
+    def aggregate(
+        self, *exprs: Aggregate, **named_exprs: Aggregate
+    ) -> list[dict[str, Any]]:
+        return run_sync(self.aaggregate(*exprs, **named_exprs))
+
 
 # Row-wire selection must compare against the ORM's original methods, not
 # whichever implementations happen to be installed when an app is included.
@@ -1411,12 +1584,164 @@ def matches_no_row(item: tuple[str, str, list[Any]]) -> bool:
 def leaf_conditions(
     filters: Iterable[tuple[str, str, list[Any]]],
 ) -> Iterator[tuple[str, str, list[Any]]]:
-    """``filters`` with each excluded group replaced by its conditions."""
+    """``filters`` with each group replaced by its leaf conditions."""
     for item in filters:
-        if item[1] == NOT_OP:
-            yield from item[2]
+        if item[1] in GROUP_OPS:
+            yield from leaf_conditions(item[2])
         else:
             yield item
+
+
+def _q_leaf(model: type[Model], key: str, value: Any, joined: list[str]) -> Filter:
+    name, _, rest = key.partition(SEPARATOR)
+    if name in model.__links__:
+        raise FieldError(
+            f"Q(...) cannot cross many-to-many relation {name!r}; "
+            "filter the related ids first and use id__in"
+        )
+    if SEPARATOR not in key:
+        return condition(model, key, value)
+    relation = model.__relations__.get(name)
+    if relation is None or not rest:
+        return condition(model, key, value)
+    if not relation.forward:
+        raise FieldError(
+            f"cannot filter {model.__name__} across the reverse relation "
+            f"{name!r}; query {relation.model.__name__} instead"
+        )
+    col, op, values = condition(relation.model, rest, value)
+    if name not in joined:
+        joined.append(name)
+    return (f"{ALIAS_PREFIX}{name}.{col}", op, values)
+
+
+def _compile_q_node(model: type[Model], q_obj: Q, joined: list[str]) -> Filter | None:
+    parts: list[Filter] = [
+        _q_leaf(model, key, val, joined) for key, val in q_obj.filters
+    ]
+    for child in q_obj.children:
+        compiled = _compile_q_node(model, child, joined)
+        if compiled is not None:
+            parts.append(compiled)
+    if not parts:
+        return None
+    if len(parts) == 1:
+        node = parts[0]
+    else:
+        group_op = OR_OP if q_obj.connector == "OR" else AND_OP
+        node = (NOT_GROUP, group_op, parts)
+    if not q_obj.negated:
+        return node
+    if node[1] == AND_OP:
+        return (NOT_GROUP, NOT_OP, node[2])
+    return (NOT_GROUP, NOT_OP, [node])
+
+
+def _collect_aggregate_specs(
+    exprs: tuple[Aggregate, ...], named_exprs: dict[str, Aggregate]
+) -> list[Aggregate]:
+    specs: list[Aggregate] = []
+    for expr in exprs:
+        if not isinstance(expr, Aggregate):
+            raise TypeError(f"expected Aggregate, got {type(expr).__name__}")
+        specs.append(expr)
+    for alias, expr in named_exprs.items():
+        if not isinstance(expr, Aggregate):
+            raise TypeError(f"expected Aggregate, got {type(expr).__name__}")
+        specs.append(Aggregate(expr.func, expr.column, alias))
+    if not specs:
+        raise FieldError("aggregate requires at least one Aggregate expression")
+    return specs
+
+
+def _validate_one_aggregate(model: type[Model], spec: Aggregate, dialect: str) -> None:
+    if spec.column is None:
+        if spec.func != "count":
+            raise FieldError(f"{spec.func} requires a column name")
+        return
+    model.check_field(spec.column)
+    if spec.func not in ("sum", "avg"):
+        return
+    ft = model.__field_types__[spec.column]
+    if ft.kind not in ("int", "float", "decimal") or ft.enum_class is not None:
+        raise FieldError(
+            f"{spec.func}({spec.column!r}) requires an int, float or Decimal column"
+        )
+    if dialect == "sqlite" and ft.kind == "decimal":
+        raise FieldError(
+            f"{spec.column} is a Decimal column stored as text on SQLite: "
+            f"{spec.func} is not supported there; use PostgreSQL or MySQL"
+        )
+
+
+def _validate_aggregate_specs(
+    model: type[Model],
+    group_by: tuple[str, ...],
+    specs: list[Aggregate],
+    order: tuple[tuple[str, bool], ...],
+    dialect: str,
+) -> None:
+    aliases: set[str] = set()
+    for spec in specs:
+        alias = spec.default_alias()
+        if alias in aliases:
+            raise FieldError(f"duplicate aggregate alias {alias!r}")
+        aliases.add(alias)
+        _validate_one_aggregate(model, spec, dialect)
+    allowed_order = set(group_by) | aliases
+    for name, _ in order:
+        if name not in allowed_order:
+            model.check_field(name)
+
+
+def _coerce_column_value(model: type[Model], column: str, value: Any) -> Any:
+    if value is None:
+        return None
+    if column in model.__timestamp_columns__ and isinstance(value, str):
+        return core.read_stored_timestamp(value)
+    if (reader_entry := model.__column_readers__.get(column)) is not None:
+        return reader_entry[1](value)
+    return value
+
+
+def _coerce_sum(kind: str, value: Any) -> int | float | Decimal:
+    if kind == "int":
+        return int(value)
+    if kind == "decimal":
+        return Decimal(str(value))
+    return float(value)
+
+
+def _coerce_aggregate_value(model: type[Model], spec: Aggregate, value: Any) -> Any:
+    if value is None:
+        return 0 if spec.func == "count" else None
+    if spec.func == "count":
+        return int(value)
+    if spec.column is None:
+        return value
+    ft = model.__field_types__[spec.column]
+    if spec.func == "avg":
+        result: Any = Decimal(str(value)) if ft.kind == "decimal" else float(value)
+    elif spec.func == "sum":
+        result = _coerce_sum(ft.kind, value)
+    else:
+        result = _coerce_column_value(model, spec.column, value)
+    return result
+
+
+def _coerce_aggregate_row(
+    model: type[Model],
+    group_by: tuple[str, ...],
+    specs: list[Aggregate],
+    row: Row,
+) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        col: _coerce_column_value(model, col, row[col]) for col in group_by
+    }
+    for spec in specs:
+        alias = spec.default_alias()
+        out[alias] = _coerce_aggregate_value(model, spec, row.get(alias))
+    return out
 
 
 def refuse_mysql_json(

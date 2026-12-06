@@ -40,6 +40,24 @@ Model write validation raises `ModelValidationError` from `hinoki.errors`, with 
 
 ::: hinoki.orm.F
 
+::: hinoki.orm.Q
+
+::: hinoki.orm.Aggregate
+
+::: hinoki.orm.Count
+
+::: hinoki.orm.Sum
+
+::: hinoki.orm.Avg
+
+::: hinoki.orm.Min
+
+::: hinoki.orm.Max
+
+::: hinoki.orm.GroupedQuerySet
+    options:
+      show_if_no_docstring: true
+
 ::: hinoki.pagination.PageParams
 
 ::: hinoki.pagination.Page

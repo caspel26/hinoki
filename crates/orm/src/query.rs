@@ -33,6 +33,10 @@ pub enum Op {
     /// not select, those where it is `NULL` included; never produced by
     /// [`Op::parse`].
     NotAll,
+    /// `(a AND b)` over [`Filter::group`]; never produced by [`Op::parse`].
+    All,
+    /// `(a OR b)` over [`Filter::group`]; never produced by [`Op::parse`].
+    Any,
 }
 
 impl Op {
@@ -110,6 +114,9 @@ pub struct SubFilter<V> {
 /// filtered across a reverse relation.
 pub const MAX_SUBQUERY_DEPTH: usize = 2;
 
+/// Deepest nesting of boolean filter groups (`Q` trees).
+pub const MAX_FILTER_DEPTH: usize = 16;
+
 #[derive(Debug, Clone)]
 pub struct Select<V> {
     pub table: String,
@@ -170,6 +177,68 @@ pub struct Delete<V> {
     pub subfilters: Vec<SubFilter<V>>,
     /// Columns of the deleted rows to return; not supported by MySQL.
     pub returning: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Upsert<V> {
+    pub table: String,
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<V>>,
+    pub conflict_columns: Vec<String>,
+    pub update_columns: Vec<String>,
+    pub returning: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AggFunc {
+    Count,
+    Sum,
+    Avg,
+    Min,
+    Max,
+}
+
+impl AggFunc {
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "count" => Self::Count,
+            "sum" => Self::Sum,
+            "avg" => Self::Avg,
+            "min" => Self::Min,
+            "max" => Self::Max,
+            _ => return None,
+        })
+    }
+
+    fn sql_name(self) -> &'static str {
+        match self {
+            Self::Count => "COUNT",
+            Self::Sum => "SUM",
+            Self::Avg => "AVG",
+            Self::Min => "MIN",
+            Self::Max => "MAX",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct AggregateSpec {
+    pub func: AggFunc,
+    pub column: Option<String>,
+    pub alias: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct AggregateSelect<V> {
+    pub table: String,
+    pub group_by: Vec<String>,
+    pub aggregates: Vec<AggregateSpec>,
+    pub joins: Vec<Join>,
+    pub filters: Vec<Filter<V>>,
+    pub subfilters: Vec<SubFilter<V>>,
+    pub order: Vec<(String, bool)>,
+    pub limit: Option<u64>,
+    pub offset: Option<u64>,
 }
 
 impl<V> Filter<V> {
@@ -372,6 +441,7 @@ pub(crate) struct Builder<V> {
     /// it, so those subqueries are materialized.
     write_table: Option<String>,
     depth: usize,
+    filter_depth: usize,
 }
 
 impl<V: Clone> Builder<V> {
@@ -383,6 +453,7 @@ impl<V: Clone> Builder<V> {
             dialect,
             write_table: None,
             depth: 0,
+            filter_depth: 0,
         }
     }
 
@@ -558,26 +629,58 @@ impl<V: Clone> Builder<V> {
     /// `(a AND b) IS NOT TRUE`: unlike `NOT (...)`, true for the rows where
     /// the group is `NULL`.
     fn negation(&mut self, filter: &Filter<V>) -> Result<String, QueryError> {
-        let nested = filter.group.iter().any(|item| item.op == Op::NotAll);
-        if filter.group.is_empty() || !filter.values.is_empty() || nested {
+        if filter.group.is_empty() || !filter.values.is_empty() {
             return Err(QueryError::BadFilter(
-                "a negated group needs plain conditions and no value of its own".into(),
+                "a negated group needs conditions and no value of its own".into(),
             ));
         }
-        let parts = filter
-            .group
-            .iter()
-            .map(|item| self.clause(item))
-            .collect::<Result<Vec<_>, _>>()?;
+        let parts = self.group_parts(&filter.group)?;
         Ok(format!("({}) IS NOT TRUE", parts.join(" AND ")))
     }
 
-    fn clause(&mut self, filter: &Filter<V>) -> Result<String, QueryError> {
-        if filter.op == Op::NotAll {
-            return self.negation(filter);
+    fn group_parts(&mut self, group: &[Filter<V>]) -> Result<Vec<String>, QueryError> {
+        if self.filter_depth >= MAX_FILTER_DEPTH {
+            return Err(QueryError::BadFilter(
+                "filter group nesting exceeds maximum depth".into(),
+            ));
         }
-        if matches!(filter.op, Op::ContainsAny | Op::ContainsAnyPattern) {
-            return self.contains_any(filter);
+        self.filter_depth += 1;
+        let parts = group
+            .iter()
+            .map(|item| self.clause(item))
+            .collect::<Result<Vec<_>, _>>();
+        self.filter_depth -= 1;
+        parts
+    }
+
+    fn boolean_group(
+        &mut self,
+        filter: &Filter<V>,
+        joiner: &str,
+        empty: &str,
+    ) -> Result<String, QueryError> {
+        if !filter.values.is_empty() {
+            return Err(QueryError::BadFilter(
+                "a boolean group takes no value of its own".into(),
+            ));
+        }
+        if filter.group.is_empty() {
+            return Ok(empty.to_owned());
+        }
+        let parts = self.group_parts(&filter.group)?;
+        if parts.len() == 1 {
+            return Ok(parts.into_iter().next().unwrap_or_default());
+        }
+        Ok(format!("({})", parts.join(joiner)))
+    }
+
+    fn clause(&mut self, filter: &Filter<V>) -> Result<String, QueryError> {
+        match filter.op {
+            Op::NotAll => return self.negation(filter),
+            Op::All => return self.boolean_group(filter, " AND ", "TRUE"),
+            Op::Any => return self.boolean_group(filter, " OR ", "FALSE"),
+            Op::ContainsAny | Op::ContainsAnyPattern => return self.contains_any(filter),
+            _ => {}
         }
         let column = column_ref(&filter.column, self.base.as_deref(), self.dialect)?;
         let symbol = match filter.op {
@@ -602,7 +705,7 @@ impl<V: Clone> Builder<V> {
             Op::Contains | Op::ContainsAny | Op::ContainsPattern | Op::ContainsAnyPattern => {
                 return self.contains(&column, filter)
             }
-            Op::NotAll => return self.negation(filter),
+            Op::NotAll | Op::All | Op::Any => unreachable!(),
         };
         let [value] = filter.values.as_slice() else {
             return Err(QueryError::BadFilter(format!(
@@ -1012,6 +1115,174 @@ pub fn compile_delete_with<V: Clone>(q: &Delete<V>, dialect: Dialect) -> Compile
     if !q.returning.is_empty() {
         b.returning(&q.returning)?;
     }
+    Ok((b.sql, b.params))
+}
+
+fn upsert_values_clause<V: Clone>(
+    b: &mut Builder<V>,
+    rows: &[Vec<V>],
+    width: usize,
+) -> Result<String, QueryError> {
+    let mut tuples = Vec::with_capacity(rows.len());
+    for row in rows {
+        if row.len() != width {
+            return Err(QueryError::BadFilter(
+                "upsert row width must match columns".into(),
+            ));
+        }
+        let holders: Vec<String> = row.iter().map(|v| b.placeholder(v.clone())).collect();
+        tuples.push(format!("({})", holders.join(", ")));
+    }
+    Ok(tuples.join(", "))
+}
+
+fn upsert_conflict_tail(q: &Upsert<impl Clone>, dialect: Dialect) -> Result<String, QueryError> {
+    if dialect == Dialect::Mysql {
+        if q.update_columns.is_empty() {
+            return Ok(String::new());
+        }
+        let updates: Vec<String> = q
+            .update_columns
+            .iter()
+            .map(|c| {
+                let qc = quote_with(c, dialect)?;
+                Ok(format!("{qc} = VALUES({qc})"))
+            })
+            .collect::<Result<_, QueryError>>()?;
+        return Ok(format!(" ON DUPLICATE KEY UPDATE {}", updates.join(", ")));
+    }
+    if q.conflict_columns.is_empty() {
+        return Err(QueryError::Empty("conflict_columns"));
+    }
+    let targets = quote_all(&q.conflict_columns, dialect)?;
+    if q.update_columns.is_empty() {
+        return Ok(format!(" ON CONFLICT ({targets}) DO NOTHING"));
+    }
+    let updates: Vec<String> = q
+        .update_columns
+        .iter()
+        .map(|c| {
+            let qc = quote_with(c, dialect)?;
+            Ok(format!("{qc} = EXCLUDED.{qc}"))
+        })
+        .collect::<Result<_, QueryError>>()?;
+    Ok(format!(
+        " ON CONFLICT ({targets}) DO UPDATE SET {}",
+        updates.join(", ")
+    ))
+}
+
+pub fn compile_upsert_with<V: Clone>(q: &Upsert<V>, dialect: Dialect) -> Compiled<V> {
+    if q.columns.is_empty() {
+        return Err(QueryError::Empty("columns"));
+    }
+    if q.rows.is_empty() {
+        return Err(QueryError::Empty("rows"));
+    }
+    let table = quote_with(&q.table, dialect)?;
+    let cols = quote_all(&q.columns, dialect)?;
+    let mut b = Builder::new(String::new(), dialect);
+    let values = upsert_values_clause(&mut b, &q.rows, q.columns.len())?;
+    let ignore = if dialect == Dialect::Mysql && q.update_columns.is_empty() {
+        "IGNORE "
+    } else {
+        ""
+    };
+    let tail = upsert_conflict_tail(q, dialect)?;
+    b.sql = format!("INSERT {ignore}INTO {table} ({cols}) VALUES {values}{tail}");
+    b.returning(&q.returning)?;
+    Ok((b.sql, b.params))
+}
+
+fn aggregate_expr(
+    spec: &AggregateSpec,
+    base: Option<&str>,
+    dialect: Dialect,
+) -> Result<String, QueryError> {
+    let alias = quote_with(&spec.alias, dialect)?;
+    let target = match (&spec.column, spec.func) {
+        (None, AggFunc::Count) => "*".to_owned(),
+        (None, _) => {
+            return Err(QueryError::BadFilter(
+                "non-count aggregate requires a column".into(),
+            ));
+        }
+        (Some(col), _) => column_ref(col, base, dialect)?,
+    };
+    Ok(format!("{}({target}) AS {alias}", spec.func.sql_name()))
+}
+
+fn aggregate_select_list<V>(
+    q: &AggregateSelect<V>,
+    base: Option<&str>,
+    dialect: Dialect,
+) -> Result<String, QueryError> {
+    if q.aggregates.is_empty() && q.group_by.is_empty() {
+        return Err(QueryError::Empty("aggregates"));
+    }
+    let mut parts = Vec::with_capacity(q.group_by.len() + q.aggregates.len());
+    for col in &q.group_by {
+        parts.push(column_ref(col, base, dialect)?);
+    }
+    for spec in &q.aggregates {
+        parts.push(aggregate_expr(spec, base, dialect)?);
+    }
+    Ok(parts.join(", "))
+}
+
+fn aggregate_order_clause(
+    order: &[(String, bool)],
+    aliases: &[&str],
+    base: Option<&str>,
+    dialect: Dialect,
+) -> Result<String, QueryError> {
+    let parts = order
+        .iter()
+        .map(|(name, desc)| {
+            let expr = if aliases.contains(&name.as_str()) {
+                quote_with(name, dialect)?
+            } else {
+                column_ref(name, base, dialect)?
+            };
+            Ok(if *desc {
+                format!("{expr} DESC")
+            } else {
+                format!("{expr} ASC")
+            })
+        })
+        .collect::<Result<Vec<_>, QueryError>>()?;
+    Ok(format!(" ORDER BY {}", parts.join(", ")))
+}
+
+pub fn compile_aggregate_with<V: Clone>(
+    q: &AggregateSelect<V>,
+    dialect: Dialect,
+    count: &mut impl FnMut(i64) -> V,
+) -> Compiled<V> {
+    let table = quote_with(&q.table, dialect)?;
+    let joined = !q.joins.is_empty();
+    let base = joined.then_some(q.table.as_str());
+    let columns = aggregate_select_list(q, base, dialect)?;
+    let mut b = Builder::new(format!("SELECT {columns} FROM {table}"), dialect);
+    b.sql.push_str(&render_joins(&q.joins, &q.table, dialect)?);
+    if joined {
+        b.base = Some(q.table.clone());
+    }
+    b.conditions(&q.filters, None, &q.subfilters)?;
+    if !q.group_by.is_empty() {
+        let groups = q
+            .group_by
+            .iter()
+            .map(|c| column_ref(c, base, dialect))
+            .collect::<Result<Vec<_>, _>>()?;
+        b.sql.push_str(&format!(" GROUP BY {}", groups.join(", ")));
+    }
+    if !q.order.is_empty() {
+        let aliases: Vec<&str> = q.aggregates.iter().map(|a| a.alias.as_str()).collect();
+        b.sql
+            .push_str(&aggregate_order_clause(&q.order, &aliases, base, dialect)?);
+    }
+    b.limit_clause(q.limit, q.offset, &mut |n| Some(count(n)));
     Ok((b.sql, b.params))
 }
 
@@ -1833,19 +2104,113 @@ mod tests {
     }
 
     #[test]
-    fn a_negated_group_refuses_empty_valued_and_nested_forms() {
+    fn a_negated_group_refuses_empty_valued_and_deeply_nested_forms() {
         let mut valued = negated(vec![f("n", Op::Eq, &[1])]);
         valued.values = vec![1];
-        for bad in [
-            negated(vec![]),
-            valued,
-            negated(vec![negated(vec![f("n", Op::Eq, &[1])])]),
-        ] {
+        for bad in [negated(vec![]), valued] {
             assert!(matches!(
                 compile_select(&select(vec![bad])),
                 Err(QueryError::BadFilter(_))
             ));
         }
+        // Nested negation is now supported up to MAX_FILTER_DEPTH.
+        let nested_ok = negated(vec![negated(vec![f("n", Op::Eq, &[1])])]);
+        assert!(compile_select(&select(vec![nested_ok])).is_ok());
+
+        // Exceeding MAX_FILTER_DEPTH is refused.
+        let mut deep = f("n", Op::Eq, &[1]);
+        for _ in 0..=MAX_FILTER_DEPTH {
+            deep = Filter {
+                column: String::new(),
+                op: Op::Any,
+                values: Vec::new(),
+                group: vec![deep],
+            };
+        }
+        assert!(matches!(
+            compile_select(&select(vec![deep])),
+            Err(QueryError::BadFilter(_))
+        ));
+    }
+
+    #[test]
+    fn boolean_groups_compile_all_and_any_with_bound_params() {
+        let q_or = Filter {
+            column: String::new(),
+            op: Op::Any,
+            values: Vec::new(),
+            group: vec![f("a", Op::Eq, &[1]), f("b", Op::Gt, &[2])],
+        };
+        let (sql, params) = compile_select(&select(vec![q_or])).unwrap();
+        assert!(sql.ends_with("WHERE (\"a\" = $1 OR \"b\" > $2)"));
+        assert_eq!(params, vec![1, 2]);
+    }
+
+    #[test]
+    fn upsert_compiles_for_postgres_sqlite_and_mysql() {
+        let u = Upsert {
+            table: "users".into(),
+            columns: vec!["email".into(), "name".into()],
+            rows: vec![vec![1, 2], vec![3, 4]],
+            conflict_columns: vec!["email".into()],
+            update_columns: vec!["name".into()],
+            returning: vec!["id".into()],
+        };
+        let (pg_sql, pg_params) = compile_upsert_with(&u, Dialect::Postgres).unwrap();
+        assert_eq!(
+            pg_sql,
+            "INSERT INTO \"users\" (\"email\", \"name\") VALUES ($1, $2), ($3, $4) ON CONFLICT (\"email\") DO UPDATE SET \"name\" = EXCLUDED.\"name\" RETURNING \"id\""
+        );
+        assert_eq!(pg_params, vec![1, 2, 3, 4]);
+
+        let (sq_sql, _) = compile_upsert_with(&u, Dialect::Sqlite).unwrap();
+        assert!(sq_sql.contains("VALUES (?1, ?2), (?3, ?4) ON CONFLICT"));
+
+        let mut u_mysql = u.clone();
+        u_mysql.returning.clear();
+        let (my_sql, _) = compile_upsert_with(&u_mysql, Dialect::Mysql).unwrap();
+        assert_eq!(
+            my_sql,
+            "INSERT INTO `users` (`email`, `name`) VALUES (?, ?), (?, ?) ON DUPLICATE KEY UPDATE `name` = VALUES(`name`)"
+        );
+
+        let mut u_nothing = u_mysql;
+        u_nothing.update_columns.clear();
+        let (ignore_sql, _) = compile_upsert_with(&u_nothing, Dialect::Mysql).unwrap();
+        assert!(ignore_sql.starts_with("INSERT IGNORE INTO `users`"));
+    }
+
+    #[test]
+    fn aggregate_compiles_with_group_by_and_order() {
+        let agg = AggregateSelect {
+            table: "orders".into(),
+            group_by: vec!["status".into()],
+            aggregates: vec![
+                AggregateSpec {
+                    func: AggFunc::Count,
+                    column: None,
+                    alias: "n".into(),
+                },
+                AggregateSpec {
+                    func: AggFunc::Sum,
+                    column: Some("total".into()),
+                    alias: "sum_total".into(),
+                },
+            ],
+            joins: vec![],
+            filters: vec![f("tenant_id", Op::Eq, &[7])],
+            subfilters: vec![],
+            order: vec![("sum_total".into(), true)],
+            limit: Some(10),
+            offset: None,
+        };
+        let (sql, params) =
+            compile_aggregate_with(&agg, Dialect::Postgres, &mut i32::from_count).unwrap();
+        assert_eq!(
+            sql,
+            "SELECT \"status\", COUNT(*) AS \"n\", SUM(\"total\") AS \"sum_total\" FROM \"orders\" WHERE \"tenant_id\" = $1 GROUP BY \"status\" ORDER BY \"sum_total\" DESC LIMIT $2"
+        );
+        assert_eq!(params, vec![7, 10]);
     }
 
     #[test]

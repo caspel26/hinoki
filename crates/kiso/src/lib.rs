@@ -36,6 +36,7 @@ pub mod stall;
 pub mod stream;
 pub mod streams;
 pub mod tls;
+pub mod trace;
 pub mod ws;
 pub mod wsrun;
 
