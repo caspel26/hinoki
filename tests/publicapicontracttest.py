@@ -46,6 +46,7 @@ TOP_LEVEL_EXPORTS = {
     "crud",
     "errors",
     "http",
+    "is_set",
     "rules",
     "settings",
 }

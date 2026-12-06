@@ -4,7 +4,10 @@ from uuid import UUID
 
 import pytest
 
-from hinoki import UNSET, Field, Schema, Unset
+import hinoki
+from hinoki import UNSET, Field, Schema, Unset, is_set
+from hinoki import fields as hinoki_fields
+from hinoki import schema as hinoki_schema
 from hinoki.errors import RegistrationError, ValidationError
 from tests.oracle.validation import MAX_ERRORS
 
@@ -278,3 +281,16 @@ def test_uuid_and_datetime_accept_only_canonical_forms() -> None:
     }
     for bad in ["20261113T100000Z", "2026-11-13", "2026-11-13 10:00:00Z"]:
         assert codes({**VALID, "created": bad}) == {"created": "datetime"}
+
+
+def test_is_set_distinguishes_unset_from_falsy_and_none_values() -> None:
+    assert is_set is hinoki.is_set
+    assert is_set is hinoki_schema.is_set
+    assert is_set is hinoki_fields.is_set
+    assert is_set(UNSET) is False
+    assert is_set(Unset()) is False
+    assert is_set(None) is True
+    assert is_set("") is True
+    assert is_set(0) is True
+    assert is_set(False) is True
+    assert is_set("value") is True
