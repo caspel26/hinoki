@@ -191,6 +191,8 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<streamlimit::StreamPermit>()?;
     m.add_function(wrap_pyfunction!(sink::sse_frame, m)?)?;
     m.add_function(wrap_pyfunction!(query::compile_query, m)?)?;
+    m.add_function(wrap_pyfunction!(query::compile_upsert, m)?)?;
+    m.add_function(wrap_pyfunction!(query::compile_aggregate, m)?)?;
     m.add_function(wrap_pyfunction!(links::coerce_link_keys, m)?)?;
     m.add_function(wrap_pyfunction!(modelrows::read_stored_timestamp, m)?)?;
     m.add_class::<links::PyLinkSpec>()?;

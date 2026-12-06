@@ -38,7 +38,7 @@ from uuid import UUID, uuid4
 
 from hinoki import core, events
 from hinoki.blocking import is_coroutine_hook, refuse_event_loop, run_sync
-from hinoki.db import Database, lent_transaction
+from hinoki.db import Database, lent_transaction, stored_rows
 from hinoki.errors import (
     ErrorDetail,
     FieldError,
@@ -62,13 +62,15 @@ from hinoki.jsonvalue import (
 )
 from hinoki.orm.columntypes import unstorable
 from hinoki.orm.context import current_database
-from hinoki.orm.expressions import refuse_expressions
+from hinoki.orm.expressions import Q, refuse_expressions
 from hinoki.orm.naming import resolve_model_names
 from hinoki.orm.queryset import (
+    NO_RETURNING,
     QuerySet,
     _projection_hooks,
     blocked_write,
     delete_keys,
+    json_assignments,
     write_statement,
     write_transaction,
     written_rows,
@@ -2015,13 +2017,13 @@ class Model:
         return getattr(self, name)
 
     @classmethod
-    def filter(cls, **conditions: Any) -> QuerySet[Self]:
-        return cls.all().filter(**conditions)
+    def filter(cls, *q_objects: Q, **conditions: Any) -> QuerySet[Self]:
+        return cls.all().filter(*q_objects, **conditions)
 
     @classmethod
-    def exclude(cls, **conditions: Any) -> QuerySet[Self]:
-        """The rows ``filter(**conditions)`` would not return."""
-        return cls.all().exclude(**conditions)
+    def exclude(cls, *q_objects: Q, **conditions: Any) -> QuerySet[Self]:
+        """The rows ``filter(...)`` would not return."""
+        return cls.all().exclude(*q_objects, **conditions)
 
     @classmethod
     def all(cls) -> QuerySet[Self]:
@@ -2238,6 +2240,115 @@ class Model:
         if not conditions:
             raise FieldError("adelete needs at least one condition")
         return await cls.filter(**conditions).adelete()
+
+    @classmethod
+    async def aupsert(
+        cls,
+        data: Schema | None = None,
+        /,
+        *,
+        conflict_target: Sequence[str] | str,
+        update_fields: Sequence[str] | None = None,
+        returning: bool = True,
+        **values: Any,
+    ) -> Self | None:
+        """Insert or update a row on conflict. Returns the stored row when
+        ``returning=True`` (or ``None`` on ``DO NOTHING`` conflict)."""
+        concrete = cls.concrete()
+        targets = _upsert_targets(concrete, conflict_target)
+        instance = concrete.from_schema(data, **values)
+        cols, row_vals = _upsert_row_values(concrete, instance)
+        update_cols = _upsert_update_columns(concrete, cols, targets, update_fields)
+        database = current_database()
+        use_returning = returning and database.dialect not in NO_RETURNING
+        sql, params = core.compile_upsert(
+            concrete.__table__,
+            cols,
+            [row_vals],
+            list(targets),
+            update_cols,
+            returning=list(concrete.__columns__) if use_returning else None,
+            dialect=database.dialect,
+        )
+        return await _run_single_upsert(
+            concrete,
+            database,
+            sql,
+            params,
+            targets,
+            dict(zip(cols, row_vals, strict=True)),
+            returning,
+        )
+
+    @classmethod
+    def upsert(
+        cls,
+        data: Schema | None = None,
+        /,
+        *,
+        conflict_target: Sequence[str] | str,
+        update_fields: Sequence[str] | None = None,
+        returning: bool = True,
+        **values: Any,
+    ) -> Self | None:
+        """Sync ``aupsert`` for sync handlers."""
+        return run_sync(
+            cls.aupsert(
+                data,
+                conflict_target=conflict_target,
+                update_fields=update_fields,
+                returning=returning,
+                **values,
+            )
+        )
+
+    @classmethod
+    async def abulk_upsert(
+        cls,
+        items: Iterable[Schema | dict[str, Any]],
+        /,
+        *,
+        conflict_target: Sequence[str] | str,
+        update_fields: Sequence[str] | None = None,
+        batch_size: int = 200,
+    ) -> int:
+        """Upsert many rows in bounded batches inside a single transaction."""
+        if batch_size < 1:
+            raise FieldError("batch_size must be at least 1")
+        concrete = cls.concrete()
+        targets = _upsert_targets(concrete, conflict_target)
+        instances = concrete.bulk_instances(items)
+        if not instances:
+            return 0
+        async with current_database().atomic():
+            return await _upsert_batches(
+                concrete, instances, targets, update_fields, batch_size
+            )
+
+    @classmethod
+    def bulk_upsert(
+        cls,
+        items: Iterable[Schema | dict[str, Any]],
+        /,
+        *,
+        conflict_target: Sequence[str] | str,
+        update_fields: Sequence[str] | None = None,
+        batch_size: int = 200,
+    ) -> int:
+        """Sync ``abulk_upsert`` for sync handlers."""
+        if batch_size < 1:
+            raise FieldError("batch_size must be at least 1")
+        refuse_event_loop(cls.abulk_upsert)
+        concrete = cls.concrete()
+        targets = _upsert_targets(concrete, conflict_target)
+        instances = concrete.bulk_instances(items)
+        if not instances:
+            return 0
+        return run_bulk(
+            lambda: _upsert_batches(
+                concrete, instances, targets, update_fields, batch_size
+            )
+        )
 
     @classmethod
     async def abulk_create(
@@ -2476,3 +2587,95 @@ def python_on_delete_in_use(model: type[Model]) -> bool:
         item.metadata.get(MARK, FieldMeta()).enforce == "python"
         for item in dataclasses.fields(model)  # type: ignore[arg-type]
     )
+
+
+def _upsert_targets(
+    model: type[Model], conflict_target: Sequence[str] | str
+) -> tuple[str, ...]:
+    targets = (
+        (conflict_target,)
+        if isinstance(conflict_target, str)
+        else tuple(conflict_target)
+    )
+    if not targets:
+        raise FieldError(f"{model.__name__}: conflict_target must not be empty")
+    for col in targets:
+        model.check_field(col)
+    return targets
+
+
+def _upsert_row_values(
+    model: type[Model], instance: Model
+) -> tuple[list[str], list[Any]]:
+    values = {c: getattr(instance, c) for c in model.__columns__}
+    refuse_expressions(values.values())
+    validated = model.validate_values(values)
+    assignments = list(validated.items())
+    if model.__json_columns__:
+        assignments = json_assignments(model, assignments)
+    return [c for c, _ in assignments], [v for _, v in assignments]
+
+
+def _upsert_update_columns(
+    model: type[Model],
+    written_cols: list[str],
+    targets: tuple[str, ...],
+    update_fields: Sequence[str] | None,
+) -> list[str]:
+    if update_fields is not None:
+        for col in update_fields:
+            model.check_field(col)
+        cols = list(dict.fromkeys(update_fields))
+        if cols and model.__updated_at__ and model.__updated_at__ not in cols:
+            cols.append(model.__updated_at__)
+        return cols
+    excluded = {model.__primary_key__, *targets}
+    if model.__updated_at__ is not None and "created_at" in model.__columns__:
+        excluded.add("created_at")
+    return [col for col in written_cols if col not in excluded]
+
+
+async def _run_single_upsert[M: Model](
+    model: type[M],
+    database: Database,
+    sql: str,
+    params: list[Any],
+    targets: tuple[str, ...],
+    row_map: dict[str, Any],
+    returning: bool,
+) -> M | None:
+    if returning and database.dialect not in NO_RETURNING:
+        rows = await stored_rows(database, sql, params)
+        return model.from_row(rows[0]) if rows else None
+    affected = await database.execute(sql, *params)
+    if not returning or affected == 0:
+        return None
+    lookup = {col: row_map[col] for col in targets}
+    return await model.filter(**lookup).afirst()
+
+
+async def _upsert_batches(
+    model: type[Model],
+    instances: list[Model],
+    targets: tuple[str, ...],
+    update_fields: Sequence[str] | None,
+    batch_size: int,
+) -> int:
+    database = current_database()
+    cols = list(model.__columns__)
+    update_cols = _upsert_update_columns(model, cols, targets, update_fields)
+    total = 0
+    for start in range(0, len(instances), batch_size):
+        chunk = instances[start : start + batch_size]
+        rows = [_upsert_row_values(model, item)[1] for item in chunk]
+        sql, params = core.compile_upsert(
+            model.__table__,
+            cols,
+            rows,
+            list(targets),
+            update_cols,
+            returning=None,
+            dialect=database.dialect,
+        )
+        total += await database.execute(sql, *params)
+    return total

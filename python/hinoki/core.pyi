@@ -649,6 +649,29 @@ def compile_query(
     lock: str | None = None,
     offsets: list[tuple[str, str, bool, Any]] | None = None,
 ) -> tuple[str, list[Any]]: ...
+def compile_upsert(
+    table: str,
+    columns: list[str],
+    rows: list[list[Any]],
+    conflict_columns: list[str],
+    update_columns: list[str],
+    *,
+    returning: list[str] | None = None,
+    dialect: str = "postgres",
+) -> tuple[str, list[Any]]: ...
+def compile_aggregate(
+    table: str,
+    group_by: list[str],
+    aggregates: list[tuple[str, str | None, str]],
+    *,
+    filters: list[tuple[str, str, list[Any]]] | None = None,
+    joins: list[_RawJoin] | None = None,
+    subfilters: list[_RawSub] | None = None,
+    order: list[tuple[str, bool]] | None = None,
+    limit: int | None = None,
+    offset: int | None = None,
+    dialect: str = "postgres",
+) -> tuple[str, list[Any]]: ...
 
 _RawJoin = tuple[str, str, str, str, bool, list[str], str | None]
 _RawFilter = tuple[str, str, list[Any]]

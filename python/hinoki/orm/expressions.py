@@ -168,3 +168,107 @@ def needs_row_check(model: type[Model], targets: Iterable[str], dialect: str) ->
         or (dialect == "sqlite" and model.__field_types__[target].kind == "int")
         for target in targets
     )
+
+
+class Q:
+    """Composable boolean filter expression supporting ``&``, ``|``, and ``~``."""
+
+    __slots__ = ("children", "connector", "filters", "negated")
+
+    def __init__(
+        self,
+        *children: Q,
+        connector: Literal["AND", "OR"] = "AND",
+        negated: bool = False,
+        **filters: Any,
+    ) -> None:
+        for child in children:
+            if not isinstance(child, Q):
+                raise TypeError("Q positional arguments must be Q instances")
+        self.children: tuple[Q, ...] = children
+        self.filters: tuple[tuple[str, Any], ...] = tuple(filters.items())
+        self.connector: Literal["AND", "OR"] = connector
+        self.negated: bool = negated
+
+    def __and__(self, other: object) -> Q:
+        if not isinstance(other, Q):
+            return NotImplemented
+        return self._combine(other, "AND")
+
+    def __or__(self, other: object) -> Q:
+        if not isinstance(other, Q):
+            return NotImplemented
+        return self._combine(other, "OR")
+
+    def _combine(self, other: Q, conn: Literal["AND", "OR"]) -> Q:
+        if not self:
+            return other
+        if not other:
+            return self
+        if not self.negated and self.connector == conn and not self.filters:
+            left: tuple[Q, ...] = self.children
+        else:
+            left = (self,)
+        if not other.negated and other.connector == conn and not other.filters:
+            right: tuple[Q, ...] = other.children
+        else:
+            right = (other,)
+        return Q(*left, *right, connector=conn)
+
+    def __invert__(self) -> Q:
+        return Q(
+            *self.children,
+            connector=self.connector,
+            negated=not self.negated,
+            **dict(self.filters),
+        )
+
+    def __bool__(self) -> bool:
+        return bool(self.children or self.filters)
+
+    def __repr__(self) -> str:
+        prefix = "~" if self.negated else ""
+        parts = [repr(c) for c in self.children]
+        parts.extend(f"{k}={v!r}" for k, v in self.filters)
+        return f"{prefix}Q({', '.join(parts)}, connector={self.connector!r})"
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Aggregate:
+    """Typed aggregate expression for ``QuerySet.aaggregate`` and ``group_by``."""
+
+    func: Literal["count", "sum", "avg", "min", "max"]
+    column: str | None
+    alias: str | None = None
+
+    def default_alias(self) -> str:
+        if self.alias is not None:
+            return self.alias
+        if self.column is None:
+            return self.func
+        return f"{self.column}__{self.func}"
+
+
+def Count(column: str | None = None, *, alias: str | None = None) -> Aggregate:
+    """Count rows (``column=None``) or non-null values of ``column``."""
+    return Aggregate("count", column, alias)
+
+
+def Sum(column: str, *, alias: str | None = None) -> Aggregate:
+    """Sum numeric values of ``column``."""
+    return Aggregate("sum", column, alias)
+
+
+def Avg(column: str, *, alias: str | None = None) -> Aggregate:
+    """Average numeric values of ``column``."""
+    return Aggregate("avg", column, alias)
+
+
+def Min(column: str, *, alias: str | None = None) -> Aggregate:
+    """Minimum value of ``column``."""
+    return Aggregate("min", column, alias)
+
+
+def Max(column: str, *, alias: str | None = None) -> Aggregate:
+    """Maximum value of ``column``."""
+    return Aggregate("max", column, alias)
