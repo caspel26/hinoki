@@ -554,3 +554,31 @@ async def test_an_unusable_redirect_location_raises_the_client_error(
         with pytest.raises(BillingUnavailable) as raised:
             await client.aget("/redirect-userinfo")
     assert isinstance(raised.value.__cause__, ClientProtocolError)
+
+
+async def test_unknown_request_kwargs_are_rejected_async() -> None:
+    client = HTTPClient.fake({("PUT", "/items"): FakeReply()}, error=BillingUnavailable)
+    with pytest.raises(TypeError, match=r"'body'.*use 'data'.*'json'") as exc:
+        await client.aput("/items", body=b"abc")  # type: ignore[call-arg]
+    assert "data" in str(exc.value)
+    with pytest.raises(TypeError, match=r"'foo'"):
+        await client.arequest("POST", "/items", foo=1)  # type: ignore[call-arg]
+    with pytest.raises(TypeError, match=r"'timeout'.*timeouts"):
+        await client.aget("/items", timeout=5)  # type: ignore[call-arg]
+    with pytest.raises(TypeError, match=r"'body'.*'foo'"):
+        await client.apatch("/items", body=b"x", foo=1)  # type: ignore[call-arg]
+    assert client.calls == []
+
+
+def test_unknown_request_kwargs_are_rejected_sync() -> None:
+    client = HTTPClient.fake(
+        {("PUT", "/items"): FakeReply(), ("GET", "/items"): FakeReply()},
+        error=BillingUnavailable,
+    )
+    with pytest.raises(TypeError, match=r"'body'.*use 'data'.*'json'"):
+        client.put("/items", body=b"abc")  # type: ignore[call-arg]
+    with pytest.raises(TypeError, match=r"'foo'"):
+        client.get("/items", foo=1)  # type: ignore[call-arg]
+    with pytest.raises(TypeError, match=r"'foo'"):
+        client.delete("/items", foo=1)  # type: ignore[call-arg]
+    assert client.calls == []
