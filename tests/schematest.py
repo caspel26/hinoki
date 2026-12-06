@@ -5,7 +5,7 @@ from uuid import UUID
 import pytest
 
 import hinoki
-from hinoki import UNSET, Field, Schema, Unset, is_set
+from hinoki import UNSET, Field, Schema, Unset
 from hinoki import fields as hinoki_fields
 from hinoki import schema as hinoki_schema
 from hinoki.errors import RegistrationError, ValidationError
@@ -283,14 +283,11 @@ def test_uuid_and_datetime_accept_only_canonical_forms() -> None:
         assert codes({**VALID, "created": bad}) == {"created": "datetime"}
 
 
-def test_is_set_distinguishes_unset_from_falsy_and_none_values() -> None:
-    assert is_set is hinoki.is_set
-    assert is_set is hinoki_schema.is_set
-    assert is_set is hinoki_fields.is_set
-    assert is_set(UNSET) is False
-    assert is_set(Unset()) is False
-    assert is_set(None) is True
-    assert is_set("") is True
-    assert is_set(0) is True
-    assert is_set(False) is True
-    assert is_set("value") is True
+def test_unset_is_a_singleton_enum_sentinel() -> None:
+    assert isinstance(UNSET, Unset)
+    assert bool(UNSET) is False
+    assert repr(UNSET) == "UNSET"
+    assert len(Unset) == 1
+    assert not hasattr(hinoki, "is_set")
+    assert not hasattr(hinoki_schema, "is_set")
+    assert not hasattr(hinoki_fields, "is_set")
