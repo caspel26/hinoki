@@ -20,7 +20,7 @@ from hinoki.orm import (
     use_database,
 )
 from hinoki.orm.migrations import create_table_sql, table_state
-from hinoki.orm.queryset import _filter_signature, refuse_unsupported_columns
+from hinoki.orm.queryset import Filter, _filter_signature, refuse_unsupported_columns
 from hinoki.pagination import PageParams
 from hinoki.schema import JsonValue
 from tests.lockingsupport import (
@@ -271,7 +271,7 @@ def test_the_binding_allows_nested_groups_up_to_depth_limit() -> None:
     assert "IS NOT TRUE" in sql
     assert params == [1]
 
-    deep = ("rank", "eq", [1])
+    deep: Filter = ("rank", "eq", [1])
     for _ in range(17):
         deep = ("", "not", [deep])
     with pytest.raises(ValueError, match="depth"):
