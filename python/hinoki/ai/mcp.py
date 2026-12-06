@@ -28,6 +28,7 @@ from hinoki import jsontext
 from hinoki.ai.errorcatalog import CATALOG, explain
 from hinoki.ai.proposals import ProposalError, propose
 from hinoki.app import Hinoki
+from hinoki.cli.actioninfo import action_policy_fields, find_action
 from hinoki.cli.check import USAGE_ERRORS, build_app, build_rules, default_packages
 from hinoki.cli.lanesnapshot import decisions_of
 from hinoki.cli.routes import lane_fields
@@ -180,6 +181,13 @@ class DevProject:
 
     def find(self, name: str) -> Route:
         matches = [r for r in self.app.routes if name in names_of(r)]
+        if not matches and (":" in name or " /" in name):
+            try:
+                found = find_action(self.app, name)
+            except ValueError:
+                found = None
+            if found is not None:
+                return found
         if not matches:
             raise ToolFailure(f"no action named {name!r}")
         if len(matches) > 1:
@@ -251,8 +259,10 @@ def tool_explain_action(project: DevProject, args: dict[str, Any]) -> dict[str, 
     )
     diagnostics, _ = project.diagnostics(None)
     subject = qualified(route)
+    decision = project.lanes.get(id(route))
     return {
-        **describe_action(route, project.lanes.get(id(route))),
+        **describe_action(route, decision),
+        **action_policy_fields(route, decision),
         "signature": str(signature_of(route.handler)),
         "documentation": inspect.getdoc(route.handler) or "",
         "operation": operation,
