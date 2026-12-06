@@ -57,6 +57,12 @@ from hinoki.http.response import Response as HandlerResponse
 from hinoki.http.response import encode_header
 from hinoki.http.security import same_site_origin
 from hinoki.http.stream import File, Streamed
+from hinoki.idempotency import (
+    Idempotency,
+    request_fingerprint,
+    storage_key_for,
+    validate_idempotency_key,
+)
 from hinoki.mail import Mailer, mailer_var
 from hinoki.modules import ModuleContext
 from hinoki.orm.context import database_var
@@ -143,6 +149,7 @@ from hinoki.websocket import Transport, WebSocketRoute
 
 if TYPE_CHECKING:
     from hinoki.app import Hinoki
+    from hinoki.idempotency import IdempotencyStorage
     from hinoki.ratelimit import RateLimitPolicy
 
 log = logging.getLogger("hinoki.runtime")
@@ -1492,24 +1499,102 @@ class Pipeline:
             if binding.route.method in BODY_METHODS
             else b""
         )
-        try:
-            request: Request | None = None
-            if binding.needs_request:
-                request, data = build_request(
-                    scope, binding, path_params, headers, raw_body, principal, query
+
+        async def invoke() -> Response:
+            try:
+                request: Request | None = None
+                if binding.needs_request:
+                    request, data = build_request(
+                        scope, binding, path_params, headers, raw_body, principal, query
+                    )
+                else:
+                    data = plain_data(scope, path_params, principal, query)
+                return await self._invoke(
+                    binding, request, renderer, binding.collect(data), session
                 )
-            else:
-                data = plain_data(scope, path_params, principal, query)
-            return await self._invoke(
-                binding, request, renderer, binding.collect(data), session
+            except Exception as exc:
+                # Only binding and the action: the checks in ``_admit`` are never
+                # remapped by a generated CRUD resource's error mapping.
+                mapped = self._crud_error(binding, exc)
+                if mapped is exc:
+                    raise
+                raise mapped from exc
+
+        if binding.route.idempotent is not None:
+            return await self._run_idempotent(
+                scope, binding, headers, raw_body, principal, invoke
             )
-        except Exception as exc:
-            # Only binding and the action: the checks in ``_admit`` are never
-            # remapped by a generated CRUD resource's error mapping.
-            mapped = self._crud_error(binding, exc)
-            if mapped is exc:
-                raise
-            raise mapped from exc
+        return await invoke()
+
+    async def _run_idempotent(
+        self,
+        scope: Scope,
+        binding: Binding,
+        headers: dict[str, str],
+        raw_body: bytes,
+        principal: Caller[Any] | None,
+        invoke: Callable[[], Awaitable[Response]],
+    ) -> Response:
+        policy = cast("Idempotency", binding.route.idempotent)
+        raw_key = headers.get(policy.header.lower())
+        if raw_key is None:
+            if policy.required:
+                raise HTTPError(HTTPStatus.BAD_REQUEST, "missing_idempotency_key")
+            return await invoke()
+        clean_key = validate_idempotency_key(raw_key, policy.max_key_length)
+        if clean_key is None:
+            raise HTTPError(HTTPStatus.BAD_REQUEST, "invalid_idempotency_key")
+        raw_query = scope.get("query_string", b"")
+        req_hash = request_fingerprint(
+            binding.route.method,
+            str(scope.get("path", "")),
+            raw_query if isinstance(raw_query, bytes) else b"",
+            raw_body,
+        )
+        caller_id = str(principal.id) if principal is not None else None
+        skey = storage_key_for(
+            policy,
+            binding.route.method,
+            binding.route.path,
+            clean_key,
+            caller_id,
+            scope.get("client"),
+        )
+        storage = policy.resolve_storage()
+        outcome, record = await _claim_with_wait(storage, skey, req_hash, policy)
+        if outcome == "replay" and record is not None:
+            replayed_headers = [
+                (k.encode("latin-1"), v.encode("latin-1")) for k, v in record.headers
+            ]
+            replayed_headers.append((b"idempotency-replayed", b"true"))
+            return Response(record.status, record.body, replayed_headers)
+        if outcome == "mismatch":
+            raise HTTPError(HTTPStatus.UNPROCESSABLE_ENTITY, "idempotency_key_reused")
+        if outcome == "in_flight":
+            raise HTTPError(HTTPStatus.CONFLICT, "idempotency_in_flight")
+        try:
+            response = await invoke()
+        except BaseException:
+            await storage.release(skey, req_hash)
+            raise
+        if (
+            response.status >= HTTPStatus.INTERNAL_SERVER_ERROR
+            or response.stream is not None
+            or len(response.body) > policy.max_body_bytes
+        ):
+            await storage.release(skey, req_hash)
+            return response
+        await storage.complete(
+            skey,
+            req_hash,
+            response.status,
+            tuple(
+                (k.decode("latin-1"), v.decode("latin-1")) for k, v in response.headers
+            ),
+            response.body,
+            policy.ttl,
+        )
+        return response
 
     async def _admit(
         self, scope: Scope, binding: Binding, headers: dict[str, str]
@@ -2545,3 +2630,25 @@ def _record_server_span(
             },
         )
     )
+
+
+async def _claim_with_wait(
+    storage: IdempotencyStorage,
+    storage_key: str,
+    request_hash: str,
+    policy: Idempotency,
+) -> tuple[str, Any]:
+    outcome, record = await storage.claim(
+        storage_key, request_hash, policy.ttl, policy.in_flight_ttl
+    )
+    if outcome != "in_flight" or policy.wait_timeout <= 0:
+        return outcome, record
+    deadline = time.monotonic() + policy.wait_timeout
+    while time.monotonic() < deadline:
+        await asyncio.sleep(0.02)
+        outcome, record = await storage.claim(
+            storage_key, request_hash, policy.ttl, policy.in_flight_ttl
+        )
+        if outcome != "in_flight":
+            return outcome, record
+    return outcome, record

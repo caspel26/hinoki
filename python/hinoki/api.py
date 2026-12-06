@@ -23,6 +23,7 @@ from hinoki.websocket import WS_ATTR, WebSocketRoute, websocket_of
 
 if TYPE_CHECKING:
     from hinoki.http.cors import Cors
+    from hinoki.idempotency import Idempotency
 
 __all__ = ["API"]
 
@@ -42,7 +43,7 @@ class API:
     prefix: ClassVar[str] = ""
     __action_defaults__: ClassVar[ActionDefaults] = ActionDefaults()
 
-    def __init_subclass__(
+    def __init_subclass__(  # noqa: PLR0913
         cls,
         path: str | None = None,
         *,
@@ -52,6 +53,7 @@ class API:
         tags: Sequence[str] | Unset = UNSET,
         cors: Cors | Unset | None = UNSET,
         include_in_schema: bool | Unset = UNSET,
+        idempotent: Idempotency | Unset | None = UNSET,
         **kwargs: object,
     ) -> None:
         super().__init_subclass__(**kwargs)
@@ -67,6 +69,7 @@ class API:
             tags=tags,
             cors=cors,
             include_in_schema=include_in_schema,
+            idempotent=idempotent,
         )
         if path is None:
             return  # inherit the parent's prefix
