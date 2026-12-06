@@ -725,4 +725,11 @@ def test_mcp_action_lanes_match_routes_json(
         described = detail["result"]["structuredContent"]
         for key in ("lane", "lane_mode", "lane_reason", "lane_blockers"):
             assert action[key] == described[key] == expected[key]
+        assert "lane_summary" in described
+        assert "access_inherited" in described
+        assert "check_host" in described
+        by_method_path = call(
+            server, "explain_action", action=f"{action['method']}:{action['path']}"
+        )
+        assert by_method_path["result"]["structuredContent"]["id"] == action["id"]
     assert any(action["lane_blockers"] for action in actions)
