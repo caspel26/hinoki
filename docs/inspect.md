@@ -26,6 +26,7 @@ Each accepts `--format json` for scripts. On a colour terminal the reports use
 ```sh
 uv run hinoki doctor
 uv run hinoki doctor --format json
+uv run hinoki doctor --action GET:/notes
 ```
 
 With no target, `doctor` uses `project.application` from `hinoki.toml`. If there
@@ -34,6 +35,14 @@ checks as skipped. An explicit `TARGET` names another app (`module:app`).
 Loading it imports your Python code, so module-level code may have its
 own side effects. Hinoki does not start app or module lifespans, run hooks,
 start a server, run architecture rules, connect to a database, or write files.
+
+Pass `--action METHOD:/path` to inspect a single action in one view: its
+effective `access` policy (including whether it was inherited from an `API` class
+or `RouteGroup`), `Access(user=...)` resolver, `atomic`, `tags`, `errors`,
+`renderers`, probe opt-outs (`check_host`, `security_headers`, `request_id`),
+generated CRUD metadata (`RowScope`, `owner`, `CrudErrors`), and its execution
+lane with a plain-language explanation. With `--format json`, `--action` emits
+`{"schema_version": 1, "action": {...}}`.
 
 The report covers manifest validity, Python/native extension and optional
 Granian availability, route registration, configured typed settings, and

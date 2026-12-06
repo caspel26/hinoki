@@ -1,9 +1,10 @@
 """The real ``Model``: construction and ``asave`` are statically checked."""
 
-from typing import assert_type
+from collections.abc import Mapping
+from typing import Any, assert_type
 from uuid import UUID, uuid4
 
-from hinoki.orm import Model, OnDelete, field, foreign_key, pk
+from hinoki.orm import Model, OnDelete, QuerySet, field, foreign_key, pk
 
 
 class Item(Model, table="items"):
@@ -94,3 +95,11 @@ def written_sync(item_id: UUID) -> None:
     assert_type(Item.update_where({"id": item_id}, {"count": 1}, returning=False), int)
     assert_type(Item.filter(id=item_id).update({"count": 1}), list[Item])
     assert_type(Item.filter(id=item_id).update({"count": 1}, returning=False), int)
+
+
+async def generic_queryset_helpers[M: Keyed](
+    qs: QuerySet[M], mapping: Mapping[str, Any], text_map: dict[str, str]
+) -> QuerySet[M]:
+    assert_type(await qs.aupdate(mapping), list[M])
+    assert_type(await qs.aupdate(text_map, returning=False), int)
+    return qs.limit(5)

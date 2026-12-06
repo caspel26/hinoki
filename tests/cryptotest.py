@@ -35,6 +35,7 @@ from hinoki.runtime.crudplan import (
     native_claims_auth,
 )
 from hinoki.schema import Secret
+from hinoki.testing import ASGIClient
 from tests.harness import Pool
 
 SEED = "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A"  # RFC 8037 A.4 private key
@@ -655,3 +656,74 @@ async def test_jwt_verifier_is_cached_and_invalidated_on_key_changes(
 
     mutable_keys.clear()
     assert await auth.resolve_token(token1) is None
+
+
+async def test_claims_jwt_auth_resolve_claims_receives_credentials_when_accepted() -> (
+    None
+):
+    class HostPinnedSync(ClaimsJWTAuth):
+        keys = (JWTKey("k1", "HS256", SECRET),)
+        issuer = "https://api.test"
+        audience = "blog"
+
+        def now(self) -> int:
+            return 1000
+
+        def resolve_claims(
+            self, claims: dict[str, Any], credentials: Credentials | None = None
+        ) -> Caller[None] | None:
+            host = credentials.headers.get("host") if credentials is not None else None
+            if host != claims.get("tenant_host"):
+                return None
+            return super().resolve_claims(claims)
+
+    class HostPinnedAsync(ClaimsJWTAuth):
+        keys = (JWTKey("k1", "HS256", SECRET),)
+        issuer = "https://api.test"
+        audience = "blog"
+
+        def now(self) -> int:
+            return 1000
+
+        async def resolve_claims(  # type: ignore[override]
+            self, claims: dict[str, Any], credentials: Credentials | None = None
+        ) -> Caller[None] | None:
+            host = credentials.headers.get("host") if credentials is not None else None
+            if host != claims.get("tenant_host"):
+                return None
+            return super().resolve_claims(claims)
+
+    class PlainClaims(ClaimsJWTAuth):
+        keys = (JWTKey("k1", "HS256", SECRET),)
+
+    sync_auth = HostPinnedSync()
+    async_auth = HostPinnedAsync()
+    assert not claims_access_is_plain(Access(sync_auth))
+    assert not claims_access_is_plain(Access(async_auth))
+    assert claims_access_is_plain(Access(PlainClaims()))
+
+    token = oracle_hs256({**GOOD, "tenant_host": "acme.test"}, kid="k1")
+    assert await async_auth.resolve_token(token) is None
+
+    @http.get("/sync", access=Access(sync_auth))
+    async def sync_route(caller: Caller[None]) -> dict[str, str]:
+        return {"sub": caller.id}
+
+    @http.get("/async", access=Access(async_auth))
+    async def async_route(caller: Caller[None]) -> dict[str, str]:
+        return {"sub": caller.id}
+
+    app = Hinoki(include=[sync_route, async_route])
+    async with ASGIClient(app) as client:
+        for path in ("/sync", "/async"):
+            ok = await client.get(
+                path,
+                headers={"authorization": f"Bearer {token}", "host": "acme.test"},
+            )
+            bad = await client.get(
+                path,
+                headers={"authorization": f"Bearer {token}", "host": "other.test"},
+            )
+            assert ok.status == 200
+            assert ok.body == {"sub": "ann"}
+            assert bad.status == 401

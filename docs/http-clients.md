@@ -163,7 +163,11 @@ def ledger(url: str, cert: str, key: Secret, private_ca: str) -> HTTPClient:
 Following Hinoki's `a`-prefix convention, awaitable methods (`aget`, `apost`,
 `aput`, `apatch`, `adelete`, `arequest`, `aclose`) have unprefixed blocking
 twins (`get`, `post`, `put`, `patch`, `delete`, `request`, `close`) for sync
-handlers.
+handlers. All request methods accept only the options declared in
+`RequestOptions` (`params`, `headers`, `json`, `data`, `timeouts`, `retry`,
+`follow_redirects`, `max_response_bytes`, `host`, `errors`); unknown keyword
+arguments (such as `body=` instead of `data=`/`json=`) fail type checking and
+raise `TypeError` at runtime before any request is sent.
 
 ## Safety defaults and redaction
 

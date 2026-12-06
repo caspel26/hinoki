@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import enum
 import hmac
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from types import UnionType
-from typing import Annotated, Any, Union, get_args, get_origin, overload
+from typing import (
+    Annotated,
+    Any,
+    Final,
+    Literal,
+    Union,
+    get_args,
+    get_origin,
+    overload,
+)
 
 __all__ = [
     "UNSET",
@@ -20,24 +30,19 @@ __all__ = [
 ]
 
 
-class Unset:
+class Unset(enum.Enum):
     """Type of ``UNSET``: a field that was absent from the input (PATCH)."""
 
-    _instance: Unset | None = None
-
-    def __new__(cls) -> Unset:
-        if cls._instance is None:
-            cls._instance = super().__new__(cls)
-        return cls._instance
+    _SENTINEL = "UNSET"
 
     def __repr__(self) -> str:
         return "UNSET"
 
-    def __bool__(self) -> bool:
+    def __bool__(self) -> Literal[False]:
         return False
 
 
-UNSET = Unset()
+UNSET: Final = Unset._SENTINEL
 
 
 @dataclass(frozen=True, slots=True)
