@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import enum
 import hmac
-import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from types import UnionType
-from typing import Annotated, Any, Union, get_args, get_origin, overload
-
-if sys.version_info >= (3, 13):
-    from typing import TypeIs as _TypeIs
-else:
-    from typing import TypeGuard as _TypeIs
+from typing import (
+    Annotated,
+    Any,
+    Final,
+    Literal,
+    Union,
+    get_args,
+    get_origin,
+    overload,
+)
 
 __all__ = [
     "UNSET",
@@ -23,33 +27,22 @@ __all__ = [
     "Slug",
     "Unset",
     "Url",
-    "is_set",
 ]
 
 
-class Unset:
+class Unset(enum.Enum):
     """Type of ``UNSET``: a field that was absent from the input (PATCH)."""
 
-    _instance: Unset | None = None
-
-    def __new__(cls) -> Unset:
-        if cls._instance is None:
-            cls._instance = super().__new__(cls)
-        return cls._instance
+    _SENTINEL = "UNSET"
 
     def __repr__(self) -> str:
         return "UNSET"
 
-    def __bool__(self) -> bool:
+    def __bool__(self) -> Literal[False]:
         return False
 
 
-UNSET = Unset()
-
-
-def is_set[T](value: T | Unset) -> _TypeIs[T]:
-    """Return ``True`` when ``value`` is not ``UNSET``, narrowing ``T | Unset``."""
-    return not isinstance(value, Unset)
+UNSET: Final = Unset._SENTINEL
 
 
 @dataclass(frozen=True, slots=True)

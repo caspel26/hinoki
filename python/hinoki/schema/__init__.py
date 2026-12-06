@@ -7,7 +7,7 @@ import types
 from typing import TYPE_CHECKING, Any
 
 from hinoki.computed import computed_field
-from hinoki.fields import UNSET, Email, Field, Secret, Slug, Unset, Url, is_set
+from hinoki.fields import UNSET, Email, Field, Secret, Slug, Unset, Url
 from hinoki.jsonvalue import JsonValue
 from hinoki.schema import compile as _compile
 
@@ -225,7 +225,6 @@ __all__ = [
     "derive",
     "field_check",
     "field_normalize",
-    "is_set",
     "object_check",
 ]
 
