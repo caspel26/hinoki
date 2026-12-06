@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import hmac
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from types import UnionType
 from typing import Annotated, Any, Union, get_args, get_origin, overload
+
+if sys.version_info >= (3, 13):
+    from typing import TypeIs as _TypeIs
+else:
+    from typing import TypeGuard as _TypeIs
 
 __all__ = [
     "UNSET",
@@ -17,6 +23,7 @@ __all__ = [
     "Slug",
     "Unset",
     "Url",
+    "is_set",
 ]
 
 
@@ -38,6 +45,11 @@ class Unset:
 
 
 UNSET = Unset()
+
+
+def is_set[T](value: T | Unset) -> _TypeIs[T]:
+    """Return ``True`` when ``value`` is not ``UNSET``, narrowing ``T | Unset``."""
+    return not isinstance(value, Unset)
 
 
 @dataclass(frozen=True, slots=True)

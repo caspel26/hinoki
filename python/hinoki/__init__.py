@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from hinoki.auth import Access, Caller, Public
     from hinoki.resources import crud
     from hinoki.routing import Includable, Mount, RouteGroup
-    from hinoki.schema import UNSET, Field, Schema, Unset
+    from hinoki.schema import UNSET, Field, Schema, Unset, is_set
 
 __version__ = core_version()
 
@@ -35,6 +35,7 @@ __all__ = [
     "crud",
     "errors",
     "http",
+    "is_set",
     "rules",
     "settings",
 ]
@@ -55,6 +56,7 @@ _EXPORTS: dict[str, tuple[str, str | None]] = {
     "crud": ("hinoki.resources", "crud"),
     "errors": ("hinoki.errors", None),
     "http": ("hinoki.http", None),
+    "is_set": ("hinoki.schema", "is_set"),
     "rules": ("hinoki.rules", None),
     "settings": ("hinoki.settings", None),
 }
