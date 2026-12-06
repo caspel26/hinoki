@@ -24,6 +24,7 @@ from hinoki.cli import (
     shell,
     skills,
     version,
+    worker,
 )
 from hinoki.cli.check import add_arguments, run_check
 from hinoki.cli.help import HinokiParser
@@ -66,6 +67,7 @@ TARGETED = frozenset(
         "routes",
         "serve",
         "settings",
+        "worker",
     }
 )
 
@@ -94,6 +96,7 @@ def parser() -> argparse.ArgumentParser:
     skills.add_arguments(commands)
     completion.add_arguments(commands)
     serve.add_arguments(commands)
+    worker.add_arguments(commands)
     commands.add_parser("manage", help="run an app's management commands")
     group = commands.add_parser(
         "migrations",
@@ -453,6 +456,7 @@ def main(argv: list[str] | None = None) -> int:
         "version": version.run_version,
         "dev": serve.run_dev,
         "serve": serve.run_serve,
+        "worker": worker.run_worker,
     }
     if args.group == "completion":
         return completion.run(args, parser())
