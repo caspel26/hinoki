@@ -4337,7 +4337,9 @@ Constraints, normalization and custom checks are in
 
 Declare a field `X | Unset = UNSET`. A field the client did not send stays
 `UNSET` and is left out of `dump()` and `to_dict()`, so
-`await invoice.aupdate_from(patch)` writes only what was sent.
+`await invoice.aupdate_from(patch)` writes only what was sent. When inspecting
+fields directly, `if patch.field is not UNSET:` checks that a value was
+provided and narrows `X | Unset` to `X` for type checkers.
 
 ## Convert to and from rows
 
@@ -7004,7 +7006,7 @@ Passing `scope=` to `crud(...)` guarantees:
 
 Hooks run inside the transaction and before the commit, so do not send mail or publish external events from them. They are trusted application code: do not bypass the scoped query with an unscoped write or raw SQL. Hinoki checks the persisted item after create and update for model identity and server-assigned fields, but cannot sandbox arbitrary side effects.
 
-With a [user resolver](https://hinoki.caspel.dev/dev/user-resolution.md) on the policy (`Access(auth=tokens, user=lookup_user(Account, "subject"))`), `RowScope.by(...)`, `owner=` and `assign=` also work on a `ClaimsJWTAuth` policy, and a hook annotated `Caller[Account]` registers. A caller without a user answers `403 unknown_user` before any query.
+With a [user resolver](https://hinoki.caspel.dev/dev/user-resolution.md) on the policy (`Access(auth=tokens, user=lookup_user(Account, "subject"))`), `RowScope.by(...)`, `owner=` and `assign=` also work on a `ClaimsJWTAuth` policy, and a hook annotated `Caller[Account]` registers. A caller without a user answers `403 unknown_user` before any query and before path, query or body binding (`422`); see [what happens, in order](https://hinoki.caspel.dev/dev/user-resolution.md#what-happens-in-order) if you need `422` before `403`.
 
 ### Rows owned by the caller
 
@@ -10353,7 +10355,12 @@ shows a complete login with constant-time behaviour for unknown users.
 ## Verify JSON Web Tokens
 
 Subclass `JWTAuth[User]`, list the keys and implement `resolve_claims`, which
-turns verified claims into a `Caller` (or `None`). Read secrets from a
+turns verified claims into a `Caller` (or `None`). When `resolve_claims` accepts
+a second parameter (`resolve_claims(self, claims, credentials=None)`), it also
+receives the request's `Credentials` (for example to compare `credentials.headers.get("host")`
+against a tenant claim; it receives `None` if `resolve_token` is called directly
+outside a request). Overriding `resolve_claims` on `ClaimsJWTAuth` keeps the
+route on the Python pipeline rather than Rust zero-Python auth. Read secrets from a
 `settings.Secret` field and pass it as the key: `JWTKey("2026-11", "HS256", app_settings.jwt_key)` accepts `bytes`, text or a `Secret`, and the key never appears in its `repr`.
 
 For `JWTAuth`, Rust verifies the signature and registered claims using the current key snapshot. `now()` and the configured issuer, audience, leeway (0 to 120 seconds; a provider with another value fails when it is built) and expiry policy are read for each verification. A request already verifying with a captured key snapshot finishes with that snapshot; a later verification observes key rotation. Set `cookie = "access_token"` on a `JWTAuth` or `ClaimsJWTAuth` subclass to read the token from a cookie instead of `Authorization: Bearer` (its OpenAPI scheme becomes `apiKey` in `cookie`, and `challenge` defaults to `None`). Rust does not turn token claims into a `Caller` for `JWTAuth`: the application's `resolve_claims` hook still runs for every valid token, and remains responsible for loading or rejecting the identity and deciding its permissions. Sync, async and sync functions returning awaitables follow the normal hook execution path.
@@ -10871,6 +10878,12 @@ provider.
 4. The [rate limit policy](https://hinoki.caspel.dev/dev/endpoints.md#rate-limit-an-action) runs and sees the
    same `Caller`, so it can limit per account.
 5. Negotiation, body, validation, the transaction and the handler follow.
+
+Because step 3 runs before step 5, a valid token whose subject has no user row
+answers `403 unknown_user` even when path, query or body parameters are invalid
+(which would otherwise answer `422`). If a legacy API contract requires `422`
+validation errors before `403` user lookup, omit `user=` from `Access` and
+resolve the user inside the handler (or a shared `API` helper) after binding.
 
 A resolver that raises `Unauthorized` or `Forbidden` answers with that error, so an
 application can refuse a disabled account with its own message. Any other exception
@@ -12758,7 +12771,11 @@ def ledger(url: str, cert: str, key: Secret, private_ca: str) -> HTTPClient:
 Following Hinoki's `a`-prefix convention, awaitable methods (`aget`, `apost`,
 `aput`, `apatch`, `adelete`, `arequest`, `aclose`) have unprefixed blocking
 twins (`get`, `post`, `put`, `patch`, `delete`, `request`, `close`) for sync
-handlers.
+handlers. All request methods accept only the options declared in
+`RequestOptions` (`params`, `headers`, `json`, `data`, `timeouts`, `retry`,
+`follow_redirects`, `max_response_bytes`, `host`, `errors`); unknown keyword
+arguments (such as `body=` instead of `data=`/`json=`) fail type checking and
+raise `TypeError` at runtime before any request is sent.
 
 ## Safety defaults and redaction
 
@@ -14755,6 +14772,7 @@ Each accepts `--format json` for scripts. On a colour terminal the reports use
 ```sh
 uv run hinoki doctor
 uv run hinoki doctor --format json
+uv run hinoki doctor --action GET:/notes
 ```
 
 With no target, `doctor` uses `project.application` from `hinoki.toml`. If there
@@ -14763,6 +14781,14 @@ checks as skipped. An explicit `TARGET` names another app (`module:app`).
 Loading it imports your Python code, so module-level code may have its
 own side effects. Hinoki does not start app or module lifespans, run hooks,
 start a server, run architecture rules, connect to a database, or write files.
+
+Pass `--action METHOD:/path` to inspect a single action in one view: its
+effective `access` policy (including whether it was inherited from an `API` class
+or `RouteGroup`), `Access(user=...)` resolver, `atomic`, `tags`, `errors`,
+`renderers`, probe opt-outs (`check_host`, `security_headers`, `request_id`),
+generated CRUD metadata (`RowScope`, `owner`, `CrudErrors`), and its execution
+lane with a plain-language explanation. With `--format json`, `--action` emits
+`{"schema_version": 1, "action": {...}}`.
 
 The report covers manifest validity, Python/native extension and optional
 Granian availability, route registration, configured typed settings, and
@@ -15236,7 +15262,7 @@ Fields inherited from an abstract model are part of the checked constructor. Fie
 
 `Model.acreate(**values)` and some filter/update keyword calls cannot currently verify each field name against the model class. Use the constructor plus `asave()` when you want field-level checking on insertion. This limitation does not affect runtime validation of model fields or database constraints. For the same reason a dictionary unpacks into `acreate`, `create`, `aupdate` and `update` whatever its value type (`dict[str, str]`, `dict[str, object]`), and a `returning=` argument that is not a `bool` is not reported as an error.
 
-The return types of the write methods are checked: `aupdate` returns the model, `aupdate_where` and `QuerySet.aupdate` a list of it, and with a literal `returning=False` each returns `int` ([writes that do not read the row back](https://hinoki.caspel.dev/dev/queries.md#writes-that-do-not-read-the-row-back)). A `returning` value that is a plain `bool` gives the union of both. `acreate` and `insert` return the model either way. Because a dictionary could hold `returning`, unpacking a `dict[str, str]` or `dict[str, object]` into `aupdate` or `update` gives the model or `int`, and so does a `returning=` that is not a `bool`; unpacking a `dict[str, Any]` (or `**kwargs: Any`) gives `Any`. Pass `returning=True` explicitly to get the model type.
+The return types of the write methods are checked: `aupdate` returns the model, `aupdate_where` and `QuerySet.aupdate` a list of it, and with a literal `returning=False` each returns `int` ([writes that do not read the row back](https://hinoki.caspel.dev/dev/queries.md#writes-that-do-not-read-the-row-back)). A `returning` value that is a plain `bool` gives the union of both. `acreate` and `insert` return the model either way. `QuerySet.aupdate` and `QuerySet.update` accept any `Mapping[str, Any]` (including `dict[str, str]` and `dict[str, object]`). Because a dictionary could hold `returning`, unpacking a `dict[str, str]` or `dict[str, object]` into `aupdate` or `update` gives the model or `int`, and so does a `returning=` that is not a `bool`; unpacking a `dict[str, Any]` (or `**kwargs: Any`) gives `Any`. Pass `returning=True` explicitly to get the model type.
 
 ## Generic helpers
 
@@ -15275,6 +15301,26 @@ tickets = Repository(Ticket)
 ```
 
 A type variable used in `QuerySet[M]` or `type[M]` is bounded by `Model` or a subclass (`[M: Model]`). A `QuerySet` is invariant, so a function that accepts the queries of every subclass is generic (`def count[M: Keyed](query: QuerySet[M])`) rather than annotated `QuerySet[Keyed]`. A queryset is not iterable: iterate `await query`, or `query.list()` in sync code.
+
+## Narrowing `Unset` fields
+
+Partial update schemas use `X | Unset = UNSET`. Because `Unset` is a
+single-member `Enum`, `is not UNSET` and `is UNSET` narrow `T | Unset` to `T`
+and `Unset` natively in mypy (on both `if`/`else` branches and early returns):
+
+```python
+from hinoki import UNSET, Schema, Unset
+
+
+class ItemPatch(Schema):
+    title: str | Unset = UNSET
+
+
+def apply_title(patch: ItemPatch) -> str | None:
+    if patch.title is not UNSET:
+        return patch.title.strip()  # narrowed to str
+    return None
+```
 
 The Python package includes typing metadata, and the compiled `hinoki.core` module has a matching stub. See the [API reference](https://hinoki.caspel.dev/dev/reference/index.md) for the public signatures.
 
@@ -16013,7 +16059,7 @@ Each result is JSON in `structuredContent` and in a text block, with a `tool_ver
 | --- | --- | --- |
 | `inspect_project` | `{}` | App title and version; each action's `id`, `method`, `path`, `status`, `access`, `atomic`, `pagination`, `parsers`, `renderers` and `location`; model metadata (with `--models`, including a `many_to_many` entry per relation: `to`, `bridge`, `ids_name`, `max_items`); the enabled rule count |
 | `list_rules` | `{}` | Enabled rules and the waivers with their file, target, reason, owner and expiry |
-| `explain_action` | `{"action": "module.function"}` | Signature, docstring, access and `atomic`, the OpenAPI operation and the action's diagnostics. A class method or a unique bare handler name also works |
+| `explain_action` | `{"action": "module.function"}` | Signature, docstring, effective access (including `access_inherited` and `user_resolver`), `atomic`, `tags`, `errors`, probe opt-outs, CRUD metadata (`crud`), OpenAPI operation, lane summary, and diagnostics. A class method, unique bare handler name, or `METHOD:/path` selector also works |
 | `explain_error` | `{"code": "validation_error"}` | Meaning and fix of a framework error code, HTTP error code or rule ID |
 | `check_project` | `{}` or `{"phase": "static"}` | Rule diagnostics with waivers applied, plus `ok` and `failing`; `phase` is `startup` or `static`. Effectful checks are not run |
 | `propose_model` | `{"name": "Article", "fields": [...]}`; optional `table`, `owner`, `path`, `unique_together` | Source text for a model, its input, patch and output `Schema` classes and CRUD actions. Returned, never written. Field types: `str`, `int`, `float`, `bool`, `uuid`, `datetime`, with `nullable`, `unique`, `max_length` |
@@ -16213,6 +16259,7 @@ Keep route handlers thin and push business rules into plain async operations tha
 
 * Use [function-based APIs](https://hinoki.caspel.dev/dev/function-endpoints.md) grouped with `RouteGroup` by default so shared `access=`, `atomic=` and `errors=` declarations live in one place.
 * Use [`API` classes](https://hinoki.caspel.dev/dev/class-endpoints.md) when you need `@crud(...)` resources, lifecycle hooks or shared inheritance.
+* Declare HTTP endpoints always and only in each app's `api.py`. When an app grows large enough to split its endpoints across multiple files, delete `api.py` and replace it with an `api/` package (`api/__init__.py` plus focused submodules), keeping route assembly in `routes.py`.
 * Declare routes in each app's `routes.py` and keep URL prefixes in `hinoki.toml` ([register routes](https://hinoki.caspel.dev/dev/routes.md)).
 * Enforce layer direction with `Imports.forbid` in your project rules ([rules](https://hinoki.caspel.dev/dev/rules.md)).
 
