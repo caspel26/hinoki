@@ -48,7 +48,7 @@ Fields inherited from an abstract model are part of the checked constructor. Fie
 
 `Model.acreate(**values)` and some filter/update keyword calls cannot currently verify each field name against the model class. Use the constructor plus `asave()` when you want field-level checking on insertion. This limitation does not affect runtime validation of model fields or database constraints. For the same reason a dictionary unpacks into `acreate`, `create`, `aupdate` and `update` whatever its value type (`dict[str, str]`, `dict[str, object]`), and a `returning=` argument that is not a `bool` is not reported as an error.
 
-The return types of the write methods are checked: `aupdate` returns the model, `aupdate_where` and `QuerySet.aupdate` a list of it, and with a literal `returning=False` each returns `int` ([writes that do not read the row back](queries.md#writes-that-do-not-read-the-row-back)). A `returning` value that is a plain `bool` gives the union of both. `acreate` and `insert` return the model either way. Because a dictionary could hold `returning`, unpacking a `dict[str, str]` or `dict[str, object]` into `aupdate` or `update` gives the model or `int`, and so does a `returning=` that is not a `bool`; unpacking a `dict[str, Any]` (or `**kwargs: Any`) gives `Any`. Pass `returning=True` explicitly to get the model type.
+The return types of the write methods are checked: `aupdate` returns the model, `aupdate_where` and `QuerySet.aupdate` a list of it, and with a literal `returning=False` each returns `int` ([writes that do not read the row back](queries.md#writes-that-do-not-read-the-row-back)). A `returning` value that is a plain `bool` gives the union of both. `acreate` and `insert` return the model either way. `QuerySet.aupdate` and `QuerySet.update` accept any `Mapping[str, Any]` (including `dict[str, str]` and `dict[str, object]`). Because a dictionary could hold `returning`, unpacking a `dict[str, str]` or `dict[str, object]` into `aupdate` or `update` gives the model or `int`, and so does a `returning=` that is not a `bool`; unpacking a `dict[str, Any]` (or `**kwargs: Any`) gives `Any`. Pass `returning=True` explicitly to get the model type.
 
 ## Generic helpers
 
@@ -87,5 +87,23 @@ tickets = Repository(Ticket)
 ```
 
 A type variable used in `QuerySet[M]` or `type[M]` is bounded by `Model` or a subclass (`[M: Model]`). A `QuerySet` is invariant, so a function that accepts the queries of every subclass is generic (`def count[M: Keyed](query: QuerySet[M])`) rather than annotated `QuerySet[Keyed]`. A queryset is not iterable: iterate `await query`, or `query.list()` in sync code.
+
+## Narrowing `Unset` fields
+
+Partial update schemas use `X | Unset = UNSET`. Use `is_set(...)` (exported from `hinoki`, `hinoki.schema`, and `hinoki.fields`) to narrow `T | Unset` to `T` (`typing.TypeIs` on Python 3.13+, `typing.TypeGuard` on Python 3.12):
+
+```python
+from hinoki import UNSET, Schema, Unset, is_set
+
+
+class ItemPatch(Schema):
+    title: str | Unset = UNSET
+
+
+def apply_title(patch: ItemPatch) -> str | None:
+    if is_set(patch.title):
+        return patch.title.strip()  # narrowed to str
+    return None
+```
 
 The Python package includes typing metadata, and the compiled `hinoki.core` module has a matching stub. See the [API reference](reference/index.md) for the public signatures.
