@@ -21,11 +21,14 @@ or an `API` class:
 from hinoki import Hinoki, Public, Schema, http
 from hinoki.idempotency import DatabaseIdempotency, Idempotency
 
+
 class ChargeIn(Schema):
     amount: int
 
+
 class ChargeOut(Schema):
     id: str
+
 
 @http.post(
     "/charges",

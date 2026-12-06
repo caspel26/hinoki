@@ -41,10 +41,12 @@ tracing = TracingModule(
     export_timeout=2.0,
 )
 
+
 @http.get("/ping", access=Public("health"))
 async def ping() -> dict[str, str]:
     trace = current_trace()
     return {"trace_id": trace.trace_id if trace else ""}
+
 
 app = Hinoki(routes=[ping], modules=[tracing])
 ```

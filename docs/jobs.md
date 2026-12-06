@@ -21,16 +21,18 @@ sync `def run(...)` (which runs on the worker's bounded thread pool):
 from hinoki import Schema, db
 from hinoki.jobs import Job, JobContext, JobsModule
 
+
 class InvoicePayload(Schema):
     invoice_id: str
+
 
 class SendInvoiceEmail(Job[InvoicePayload]):
     queue = "mail"
     max_attempts = 5
     timeout = 30.0
 
-    async def arun(self, payload: InvoicePayload, ctx: JobContext) -> None:
-        ...
+    async def arun(self, payload: InvoicePayload, ctx: JobContext) -> None: ...
+
 
 # Inside an atomic block, the job is committed or rolled back with your writes:
 async with db.atomic():

@@ -553,9 +553,7 @@ Combine conditions with `&` (AND), `|` (OR) and `~` (NOT) using `Q` from
 ```python
 from hinoki.orm import Q
 
-items = await Item.filter(
-    (Q(category="books") & Q(qty__gte=10)) | Q(featured=True)
-)
+items = await Item.filter((Q(category="books") & Q(qty__gte=10)) | Q(featured=True))
 non_sale = await Item.filter(~Q(note="sale"))
 ```
 
