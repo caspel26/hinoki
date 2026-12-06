@@ -105,7 +105,8 @@ async def test_validation_errors_are_all_reported_with_body_paths(pool: Pool) ->
     ("body", "content_type", "status", "code"),
     [
         (b"{not json", JSON, 400, "invalid_json"),
-        (b"", JSON, 400, "invalid_json"),
+        (b"", JSON, 400, "missing_body"),
+        (b"   \n", JSON, 400, "missing_body"),
         (b'{"title": NaN}', JSON, 400, "invalid_json"),
         (b'{"title": "x"}', "text/plain", 415, "unsupported_media_type"),
         (b'{"title": "x"}', None, 415, "unsupported_media_type"),
