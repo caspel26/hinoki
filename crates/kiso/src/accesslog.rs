@@ -55,6 +55,8 @@ pub struct Trace {
     route: OnceLock<Arc<str>>,
     /// The matched action number plus one; zero while none matched.
     action: AtomicU32,
+    trace_id: OnceLock<Arc<str>>,
+    span_id: OnceLock<Arc<str>>,
 }
 
 impl Trace {
@@ -90,6 +92,19 @@ impl Trace {
             _ => None,
         }
     }
+
+    pub fn set_trace_ids(&self, trace_id: Arc<str>, span_id: Arc<str>) {
+        let _ = self.trace_id.set(trace_id);
+        let _ = self.span_id.set(span_id);
+    }
+
+    pub fn trace_id(&self) -> Option<&str> {
+        self.trace_id.get().map(|id| &**id)
+    }
+
+    pub fn span_id(&self) -> Option<&str> {
+        self.span_id.get().map(|id| &**id)
+    }
 }
 
 pub struct Entry<'a> {
@@ -103,6 +118,8 @@ pub struct Entry<'a> {
     pub lane: Option<Lane>,
     /// The route pattern, e.g. `/items/{id}`, when one matched.
     pub route: Option<&'a str>,
+    pub trace_id: Option<&'a str>,
+    pub span_id: Option<&'a str>,
 }
 
 const RESET: &str = "\x1b[0m";
@@ -239,6 +256,16 @@ fn json_line(entry: &Entry<'_>, at: SystemTime) -> String {
         json_escaped(route, &mut text);
         text.push('"');
     }
+    if let Some(trace_id) = entry.trace_id {
+        text.push_str(",\"trace_id\":\"");
+        json_escaped(trace_id, &mut text);
+        text.push('"');
+    }
+    if let Some(span_id) = entry.span_id {
+        text.push_str(",\"span_id\":\"");
+        json_escaped(span_id, &mut text);
+        text.push('"');
+    }
     text.push('}');
     text
 }
@@ -349,6 +376,8 @@ mod tests {
             elapsed: Duration::from_micros(3_200),
             lane: None,
             route: None,
+            trace_id: None,
+            span_id: None,
         }
     }
 
