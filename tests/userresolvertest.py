@@ -1042,3 +1042,19 @@ async def test_a_slow_resolver_is_cut_by_the_request_timeout() -> None:
     async with ASGIClient(app) as client:
         reply = await client.get("/slow", headers=auth())
     assert reply.status == 504
+
+
+async def test_user_resolver_runs_before_path_binding_returning_403_before_422(
+    url: str,
+) -> None:
+    @http.get("/items/{item_id}", access=member_access)
+    async def read_item(item_id: UUID, caller: Caller[Account]) -> dict[str, str]:
+        return {"item": str(item_id), "user": caller.user.id}
+
+    app = Hinoki(include=[read_item], modules=[DatabaseModule(url)])
+    async with ASGIClient(app) as client:
+        unknown = await client.get("/items/not-a-uuid", headers=auth(sub="nobody"))
+        known = await client.get("/items/not-a-uuid", headers=auth(sub="sub-alice"))
+    assert unknown.status == 403
+    assert unknown.body["error"] == "unknown_user"
+    assert known.status == 422

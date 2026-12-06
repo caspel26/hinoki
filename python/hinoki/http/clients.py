@@ -60,6 +60,31 @@ class RequestOptions(TypedDict, total=False):
     errors: Mapping[int, type[Exception] | None] | None
 
 
+_REQUEST_OPTION_KEYS: frozenset[str] = frozenset(RequestOptions.__annotations__)
+_OPTION_HINTS: dict[str, str] = {
+    "body": "use 'data' for raw bytes/text or 'json' for a JSON payload",
+    "content": "use 'data' for raw bytes/text or 'json' for a JSON payload",
+    "timeout": "use 'timeouts=Timeouts(...)'",
+    "retries": "use 'retry=Retry(...)'",
+    "query": "use 'params'",
+}
+
+
+def _check_request_options(options: Mapping[str, object]) -> None:
+    unknown = [key for key in options if key not in _REQUEST_OPTION_KEYS]
+    if not unknown:
+        return
+    if len(unknown) == 1:
+        key = unknown[0]
+        hint = _OPTION_HINTS.get(key)
+        suffix = f" ({hint})" if hint else ""
+        raise TypeError(
+            f"HTTPClient request got an unexpected keyword argument {key!r}{suffix}"
+        )
+    names = ", ".join(repr(key) for key in unknown)
+    raise TypeError(f"HTTPClient request got unexpected keyword arguments: {names}")
+
+
 class ClientStatusError(HTTPClientError):
     """Raised by ``ClientResponse.raise_for_status()`` on 4xx/5xx replies."""
 
@@ -571,6 +596,7 @@ class HTTPClient(Resource):
         url: str,
         **options: Unpack[RequestOptions],
     ) -> ClientResponse:
+        _check_request_options(options)
         try:
             response = await self._send(method, url, options)
         except HTTPClientError as exc:
@@ -662,37 +688,49 @@ class HTTPClient(Resource):
         url: str,
         **options: Unpack[RequestOptions],
     ) -> ClientResponse:
+        _check_request_options(options)
         return run_sync(self.arequest(method, url, **options))
 
-    async def aget(self, url: str, **kwargs: Any) -> ClientResponse:
-        return await self.arequest("GET", url, **kwargs)
+    async def aget(self, url: str, **options: Unpack[RequestOptions]) -> ClientResponse:
+        return await self.arequest("GET", url, **options)
 
-    def get(self, url: str, **kwargs: Any) -> ClientResponse:
-        return run_sync(self.aget(url, **kwargs))
+    def get(self, url: str, **options: Unpack[RequestOptions]) -> ClientResponse:
+        _check_request_options(options)
+        return run_sync(self.aget(url, **options))
 
-    async def apost(self, url: str, **kwargs: Any) -> ClientResponse:
-        return await self.arequest("POST", url, **kwargs)
+    async def apost(
+        self, url: str, **options: Unpack[RequestOptions]
+    ) -> ClientResponse:
+        return await self.arequest("POST", url, **options)
 
-    def post(self, url: str, **kwargs: Any) -> ClientResponse:
-        return run_sync(self.apost(url, **kwargs))
+    def post(self, url: str, **options: Unpack[RequestOptions]) -> ClientResponse:
+        _check_request_options(options)
+        return run_sync(self.apost(url, **options))
 
-    async def aput(self, url: str, **kwargs: Any) -> ClientResponse:
-        return await self.arequest("PUT", url, **kwargs)
+    async def aput(self, url: str, **options: Unpack[RequestOptions]) -> ClientResponse:
+        return await self.arequest("PUT", url, **options)
 
-    def put(self, url: str, **kwargs: Any) -> ClientResponse:
-        return run_sync(self.aput(url, **kwargs))
+    def put(self, url: str, **options: Unpack[RequestOptions]) -> ClientResponse:
+        _check_request_options(options)
+        return run_sync(self.aput(url, **options))
 
-    async def apatch(self, url: str, **kwargs: Any) -> ClientResponse:
-        return await self.arequest("PATCH", url, **kwargs)
+    async def apatch(
+        self, url: str, **options: Unpack[RequestOptions]
+    ) -> ClientResponse:
+        return await self.arequest("PATCH", url, **options)
 
-    def patch(self, url: str, **kwargs: Any) -> ClientResponse:
-        return run_sync(self.apatch(url, **kwargs))
+    def patch(self, url: str, **options: Unpack[RequestOptions]) -> ClientResponse:
+        _check_request_options(options)
+        return run_sync(self.apatch(url, **options))
 
-    async def adelete(self, url: str, **kwargs: Any) -> ClientResponse:
-        return await self.arequest("DELETE", url, **kwargs)
+    async def adelete(
+        self, url: str, **options: Unpack[RequestOptions]
+    ) -> ClientResponse:
+        return await self.arequest("DELETE", url, **options)
 
-    def delete(self, url: str, **kwargs: Any) -> ClientResponse:
-        return run_sync(self.adelete(url, **kwargs))
+    def delete(self, url: str, **options: Unpack[RequestOptions]) -> ClientResponse:
+        _check_request_options(options)
+        return run_sync(self.adelete(url, **options))
 
     async def aclose(self) -> None:
         await self._transport.close()

@@ -36,7 +36,7 @@ Each result is JSON in `structuredContent` and in a text block, with a `tool_ver
 | --- | --- | --- |
 | `inspect_project` | `{}` | App title and version; each action's `id`, `method`, `path`, `status`, `access`, `atomic`, `pagination`, `parsers`, `renderers` and `location`; model metadata (with `--models`, including a `many_to_many` entry per relation: `to`, `bridge`, `ids_name`, `max_items`); the enabled rule count |
 | `list_rules` | `{}` | Enabled rules and the waivers with their file, target, reason, owner and expiry |
-| `explain_action` | `{"action": "module.function"}` | Signature, docstring, access and `atomic`, the OpenAPI operation and the action's diagnostics. A class method or a unique bare handler name also works |
+| `explain_action` | `{"action": "module.function"}` | Signature, docstring, effective access (including `access_inherited` and `user_resolver`), `atomic`, `tags`, `errors`, probe opt-outs, CRUD metadata (`crud`), OpenAPI operation, lane summary, and diagnostics. A class method, unique bare handler name, or `METHOD:/path` selector also works |
 | `explain_error` | `{"code": "validation_error"}` | Meaning and fix of a framework error code, HTTP error code or rule ID |
 | `check_project` | `{}` or `{"phase": "static"}` | Rule diagnostics with waivers applied, plus `ok` and `failing`; `phase` is `startup` or `static`. Effectful checks are not run |
 | `propose_model` | `{"name": "Article", "fields": [...]}`; optional `table`, `owner`, `path`, `unique_together` | Source text for a model, its input, patch and output `Schema` classes and CRUD actions. Returned, never written. Field types: `str`, `int`, `float`, `bool`, `uuid`, `datetime`, with `nullable`, `unique`, `max_length` |

@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import dataclasses
+import inspect
 import logging
 import math
 import re
@@ -710,6 +711,31 @@ def _keys_match(keys: Sequence[JWTKey], snapshot: tuple[JWTKey, ...]) -> bool:
     return all(item is snapshot[index] for index, item in enumerate(keys))
 
 
+_CREDENTIALS_ARITY = 2
+
+
+def _accepts_credentials(fn: object, *, bound: bool) -> bool:
+    """Whether ``resolve_claims`` accepts a second positional ``credentials`` arg."""
+    if not callable(fn):
+        return False
+    try:
+        params = list(inspect.signature(fn).parameters.values())
+    except (TypeError, ValueError):
+        return False
+    if not bound and params:
+        params = params[1:]
+    positional = 0
+    for param in params:
+        if param.kind is inspect.Parameter.VAR_POSITIONAL:
+            return True
+        if param.kind in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        ):
+            positional += 1
+    return positional >= _CREDENTIALS_ARITY
+
+
 class JWTAuth[T](BearerAuth[T]):
     """Bearer-token provider for JWTs. Subclass, set ``keys`` (and usually
     ``issuer`` and ``audience``) and implement ``resolve_claims``::
@@ -746,12 +772,16 @@ class JWTAuth[T](BearerAuth[T]):
     challenge: str | None = "Bearer"
     _resolve_claims_fn: ClassVar[object] = None
     _resolve_claims_is_async: ClassVar[bool] = False
+    _resolve_claims_takes_credentials: ClassVar[bool] = False
     _verifier_entry: tuple[tuple[JWTKey, ...], core._JWTVerifier] | None = None
 
     def __init_subclass__(cls, **kwargs: object) -> None:
         super().__init_subclass__(**kwargs)
         cls._resolve_claims_fn = cls.resolve_claims
         cls._resolve_claims_is_async = is_coroutine_hook(cls.resolve_claims)
+        cls._resolve_claims_takes_credentials = _accepts_credentials(
+            cls.resolve_claims, bound=False
+        )
         if cls.cookie is not None and "challenge" not in cls.__dict__:
             cls.challenge = None
 
@@ -809,8 +839,17 @@ class JWTAuth[T](BearerAuth[T]):
         """Whether keys are found per token rather than taken from ``keys``."""
         return self.jwks is not None or self._overrides_keys_for()
 
+    def _passes_credentials(self) -> bool:
+        cls = type(self)
+        if (
+            cls.resolve_claims is cls._resolve_claims_fn
+            and "resolve_claims" not in self.__dict__
+        ):
+            return cls._resolve_claims_takes_credentials
+        return _accepts_credentials(self.resolve_claims, bound=True)
+
     async def authenticate(self, credentials: Credentials) -> Caller[T] | None:
-        if not self._resolves_keys():
+        if not self._resolves_keys() and not self._passes_credentials():
             return await self._read_request(credentials)
         marker = _request_credentials.set((self, credentials))
         try:
@@ -855,15 +894,22 @@ class JWTAuth[T](BearerAuth[T]):
             claims = self._verified(self._verifier(), token, self.issuer, self.audience)
         if claims is None:
             return None
+        args: tuple[Any, ...]
+        if self._passes_credentials():
+            request = _request_credentials.get()
+            credentials = (
+                request[1] if request is not None and request[0] is self else None
+            )
+            args = (claims, credentials)
+        else:
+            args = (claims,)
         if (
             cls._resolve_claims_is_async
             and cls.resolve_claims is cls._resolve_claims_fn
             and "resolve_claims" not in self.__dict__
         ):
-            return await cast(
-                "Awaitable[Caller[T] | None]", self.resolve_claims(claims)
-            )
-        found: Caller[T] | None = await call_hook(self.resolve_claims, claims)
+            return await cast("Awaitable[Caller[T] | None]", self.resolve_claims(*args))
+        found: Caller[T] | None = await call_hook(self.resolve_claims, *args)
         return found
 
     def _verified(
