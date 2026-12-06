@@ -630,6 +630,15 @@ class Database:
     def close(self) -> None: ...
     def status(self) -> tuple[int, int]: ...
 
+def format_traceparent(trace_id: str, span_id: str, flags: int) -> str: ...
+def new_span_id() -> str: ...
+def new_trace_id() -> str: ...
+def parse_traceparent(header: str) -> tuple[str, str, int] | None: ...
+def resolve_trace_context(
+    traceparent: str | None = None,
+    tracestate: str | None = None,
+) -> tuple[str, str, str | None, int, str | None]: ...
+def sanitize_tracestate(header: str | None = None) -> str | None: ...
 def compile_query(
     kind: str,
     table: str,
@@ -648,6 +657,29 @@ def compile_query(
     linked: bool = False,
     lock: str | None = None,
     offsets: list[tuple[str, str, bool, Any]] | None = None,
+) -> tuple[str, list[Any]]: ...
+def compile_upsert(
+    table: str,
+    columns: list[str],
+    rows: list[list[Any]],
+    conflict_columns: list[str],
+    update_columns: list[str],
+    *,
+    returning: list[str] | None = None,
+    dialect: str = "postgres",
+) -> tuple[str, list[Any]]: ...
+def compile_aggregate(
+    table: str,
+    group_by: list[str],
+    aggregates: list[tuple[str, str | None, str]],
+    *,
+    filters: list[tuple[str, str, list[Any]]] | None = None,
+    joins: list[_RawJoin] | None = None,
+    subfilters: list[_RawSub] | None = None,
+    order: list[tuple[str, bool]] | None = None,
+    limit: int | None = None,
+    offset: int | None = None,
+    dialect: str = "postgres",
 ) -> tuple[str, list[Any]]: ...
 
 _RawJoin = tuple[str, str, str, str, bool, list[str], str | None]

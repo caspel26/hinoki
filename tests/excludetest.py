@@ -20,7 +20,7 @@ from hinoki.orm import (
     use_database,
 )
 from hinoki.orm.migrations import create_table_sql, table_state
-from hinoki.orm.queryset import _filter_signature, refuse_unsupported_columns
+from hinoki.orm.queryset import Filter, _filter_signature, refuse_unsupported_columns
 from hinoki.pagination import PageParams
 from hinoki.schema import JsonValue
 from tests.lockingsupport import (
@@ -264,11 +264,18 @@ def test_excluded_groups_are_not_cached_and_not_in_is_cached_by_arity() -> None:
     assert "NOT IN" not in Post.filter(rank__in=[1, 2]).compile()[0]
 
 
-def test_the_binding_refuses_a_nested_group() -> None:
+def test_the_binding_allows_nested_groups_up_to_depth_limit() -> None:
     inner = ("", "not", [("rank", "eq", [1])])
     query = Post.all().derive(filters=(("", "not", [inner]),))
-    with pytest.raises(ValueError, match="cannot nest"):
-        query.compile(dialect="postgres")
+    sql, params = query.compile(dialect="postgres")
+    assert "IS NOT TRUE" in sql
+    assert params == [1]
+
+    deep: Filter = ("rank", "eq", [1])
+    for _ in range(17):
+        deep = ("", "not", [deep])
+    with pytest.raises(ValueError, match="depth"):
+        Post.all().derive(filters=(deep,)).compile(dialect="postgres")
 
 
 def test_the_binding_refuses_a_column_on_a_group() -> None:

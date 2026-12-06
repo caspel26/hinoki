@@ -308,6 +308,21 @@ class OpenAPIBuilder:
         )
         if isinstance(route.rate_limit, RateLimit):
             self.document_rate_limit(operation["responses"], route.rate_limit)
+        if route.idempotent is not None:
+            params = operation.setdefault("parameters", [])
+            params.append(
+                {
+                    "name": route.idempotent.header,
+                    "in": "header",
+                    "required": route.idempotent.required,
+                    "schema": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": route.idempotent.max_key_length,
+                    },
+                    "description": "Idempotency key preventing duplicate mutations.",
+                }
+            )
         return operation
 
     def request_body(self, binding: Binding) -> dict[str, Any] | None:

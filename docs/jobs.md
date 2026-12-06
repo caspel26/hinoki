@@ -1,0 +1,66 @@
+---
+status: implemented
+related:
+  - transactions.md
+  - modules.md
+  - tracing.md
+---
+
+# Persistent jobs and transactional outbox
+
+`hinoki.jobs` provides `Schema`-typed background jobs backed by a persistent
+database table (`hinoki_jobs`) with transactional outbox guarantees, bounded
+retries, per-job timeouts, dead-letter state and a `hinoki worker` CLI runner.
+
+## Defining and enqueuing a job
+
+Subclass `Job[PayloadSchema]` and implement either `async def arun(...)` or
+sync `def run(...)` (which runs on the worker's bounded thread pool):
+
+```python
+from hinoki import Schema, db
+from hinoki.jobs import Job, JobContext, JobsModule
+
+
+class InvoicePayload(Schema):
+    invoice_id: str
+
+
+class SendInvoiceEmail(Job[InvoicePayload]):
+    queue = "mail"
+    max_attempts = 5
+    timeout = 30.0
+
+    async def arun(self, payload: InvoicePayload, ctx: JobContext) -> None: ...
+
+
+# Inside an atomic block, the job is committed or rolled back with your writes:
+async with db.atomic():
+    await SendInvoiceEmail.aenqueue(
+        InvoicePayload(invoice_id="inv_1"),
+        idempotency_key="invoice:inv_1",
+    )
+```
+
+## Database table and `SKIP LOCKED`
+
+Register `hinoki.jobs_store.models` and `hinoki.jobs_store.migrations` as an
+explicit app and apply its migration; importing `hinoki.jobs` never mutates a
+database.
+
+`DatabaseJobBackend` claims pending jobs with `FOR UPDATE SKIP LOCKED` on
+PostgreSQL, MySQL and MariaDB (and a transactional claim on SQLite), supports
+delayed `available_at` scheduling, exponential backoff retries, stale-lease
+reclamation and a `"dead"` dead-letter state after `max_attempts`.
+
+## Running `hinoki worker`
+
+Attach `JobsModule(jobs=(SendInvoiceEmail,))` to your `Hinoki` application and
+run the worker sharing the same `Module` lifespan:
+
+```sh
+hinoki worker --queues default,mail --concurrency 8
+```
+
+The worker restores the W3C `traceparent` captured at enqueue time, enforces
+each job's `timeout`, and drains in-flight jobs gracefully on `SIGTERM`/`SIGINT`.

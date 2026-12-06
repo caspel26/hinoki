@@ -17,6 +17,7 @@ import ipaddress
 import itertools
 import logging
 import secrets
+import time
 from collections import ChainMap
 from collections.abc import (
     Awaitable,
@@ -56,6 +57,12 @@ from hinoki.http.response import Response as HandlerResponse
 from hinoki.http.response import encode_header
 from hinoki.http.security import same_site_origin
 from hinoki.http.stream import File, Streamed
+from hinoki.idempotency import (
+    Idempotency,
+    request_fingerprint,
+    storage_key_for,
+    validate_idempotency_key,
+)
 from hinoki.mail import Mailer, mailer_var
 from hinoki.modules import ModuleContext
 from hinoki.orm.context import database_var
@@ -137,10 +144,12 @@ from hinoki.runtime.websockets import run as run_session
 from hinoki.schema import Schema, encode
 from hinoki.sessions import Session, SessionSettings, SessionStore
 from hinoki.settings import ANY, AppSettings, SecuritySettings
+from hinoki.tracing import Span, TraceContext, TracingModule
 from hinoki.websocket import Transport, WebSocketRoute
 
 if TYPE_CHECKING:
     from hinoki.app import Hinoki
+    from hinoki.idempotency import IdempotencyStorage
     from hinoki.ratelimit import RateLimitPolicy
 
 log = logging.getLogger("hinoki.runtime")
@@ -544,9 +553,14 @@ class Pipeline:
     ) -> Response:
         scope, trusted = effective_scope(scope, self.proxy_policy)
         rid = rid or self._request_id(scope, trusted)
+        trace_headers = _extract_trace_headers(scope.get("headers", ()))
         work = self._respond(scope, source, rid, route, vetted=vetted)
         return await self._in_request_context(
-            rid, work, finish_scope=scope if finish else None
+            rid,
+            work,
+            finish_scope=scope if finish else None,
+            trace_headers=trace_headers,
+            trace_meta=(scope.get("method", ""), scope.get("path", "")),
         )
 
     async def handle_native(
@@ -562,10 +576,16 @@ class Pipeline:
     ) -> Response:
         """Run an eligible handler with Rust-prepared path and query inputs;
         ``body`` supplies the request body and headers of a body method."""
+        trace_headers = (
+            _extract_trace_headers(body.headers) if body is not None else None
+        )
+        trace_meta = (metadata[0], metadata[1]) if metadata is not None else None
         return await self._in_request_context(
             rid,
             self._respond_native(binding, rid, args, input_error, body, defer),
             metadata=metadata,
+            trace_headers=trace_headers,
+            trace_meta=trace_meta,
         )
 
     async def handle_native_error(
@@ -846,10 +866,19 @@ class Pipeline:
         *,
         finish_scope: Scope | None = None,
         metadata: tuple[str, str, str | None, str] | None = None,
+        trace_headers: tuple[str | None, str | None] | None = None,
+        trace_meta: tuple[str, str] | None = None,
     ) -> T:
         db, mailer, cache = self._services()
+        tracing = self.ctx.find(TracingModule)
         nested = finish_scope is not None and request_id.get() is not None
+        active_trace = _resolve_request_trace(trace_headers)
+        recorder_token = (
+            context.span_recorder.set(tracing.record) if tracing is not None else None
+        )
+        start_ns = time.monotonic_ns() if context.span_recorder.get() is not None else 0
         token = request_id.set(rid)
+        trace_token = context.trace_context.set(active_trace)
         meta_token = context.request_meta.set(metadata or ("", "", None, ""))
         headers_token = context.route_headers.set(())
         rate_token = context.rate_limit_headers.set(())
@@ -860,14 +889,21 @@ class Pipeline:
         events_token = events_var.set(self.events)
         mailer_token = mailer_var.set(mailer)
         cache_token = cache_var.set(cache)
+        status_code = 500
         try:
             result = await response
+            if isinstance(result, Response):
+                status_code = result.status
             if finish_scope is not None:
                 return cast(
                     "T", self.with_headers(cast("Response", result), finish_scope, rid)
                 )
             return result
         finally:
+            if start_ns:
+                _record_server_span(
+                    active_trace, start_ns, rid, status_code, trace_meta
+                )
             cache_var.reset(cache_token)
             mailer_var.reset(mailer_token)
             events_var.reset(events_token)
@@ -883,6 +919,9 @@ class Pipeline:
                 context.rate_limit_headers.reset(rate_token)
                 context.route_headers.reset(headers_token)
             context.request_meta.reset(meta_token)
+            context.trace_context.reset(trace_token)
+            if recorder_token is not None:
+                context.span_recorder.reset(recorder_token)
             request_id.reset(token)
 
     async def _respond_native(
@@ -1460,24 +1499,102 @@ class Pipeline:
             if binding.route.method in BODY_METHODS
             else b""
         )
-        try:
-            request: Request | None = None
-            if binding.needs_request:
-                request, data = build_request(
-                    scope, binding, path_params, headers, raw_body, principal, query
+
+        async def invoke() -> Response:
+            try:
+                request: Request | None = None
+                if binding.needs_request:
+                    request, data = build_request(
+                        scope, binding, path_params, headers, raw_body, principal, query
+                    )
+                else:
+                    data = plain_data(scope, path_params, principal, query)
+                return await self._invoke(
+                    binding, request, renderer, binding.collect(data), session
                 )
-            else:
-                data = plain_data(scope, path_params, principal, query)
-            return await self._invoke(
-                binding, request, renderer, binding.collect(data), session
+            except Exception as exc:
+                # Only binding and the action: the checks in ``_admit`` are never
+                # remapped by a generated CRUD resource's error mapping.
+                mapped = self._crud_error(binding, exc)
+                if mapped is exc:
+                    raise
+                raise mapped from exc
+
+        if binding.route.idempotent is not None:
+            return await self._run_idempotent(
+                scope, binding, headers, raw_body, principal, invoke
             )
-        except Exception as exc:
-            # Only binding and the action: the checks in ``_admit`` are never
-            # remapped by a generated CRUD resource's error mapping.
-            mapped = self._crud_error(binding, exc)
-            if mapped is exc:
-                raise
-            raise mapped from exc
+        return await invoke()
+
+    async def _run_idempotent(
+        self,
+        scope: Scope,
+        binding: Binding,
+        headers: dict[str, str],
+        raw_body: bytes,
+        principal: Caller[Any] | None,
+        invoke: Callable[[], Awaitable[Response]],
+    ) -> Response:
+        policy = cast("Idempotency", binding.route.idempotent)
+        raw_key = headers.get(policy.header.lower())
+        if raw_key is None:
+            if policy.required:
+                raise HTTPError(HTTPStatus.BAD_REQUEST, "missing_idempotency_key")
+            return await invoke()
+        clean_key = validate_idempotency_key(raw_key, policy.max_key_length)
+        if clean_key is None:
+            raise HTTPError(HTTPStatus.BAD_REQUEST, "invalid_idempotency_key")
+        raw_query = scope.get("query_string", b"")
+        req_hash = request_fingerprint(
+            binding.route.method,
+            str(scope.get("path", "")),
+            raw_query if isinstance(raw_query, bytes) else b"",
+            raw_body,
+        )
+        caller_id = str(principal.id) if principal is not None else None
+        skey = storage_key_for(
+            policy,
+            binding.route.method,
+            binding.route.path,
+            clean_key,
+            caller_id,
+            scope.get("client"),
+        )
+        storage = policy.resolve_storage()
+        outcome, record = await _claim_with_wait(storage, skey, req_hash, policy)
+        if outcome == "replay" and record is not None:
+            replayed_headers = [
+                (k.encode("latin-1"), v.encode("latin-1")) for k, v in record.headers
+            ]
+            replayed_headers.append((b"idempotency-replayed", b"true"))
+            return Response(record.status, record.body, replayed_headers)
+        if outcome == "mismatch":
+            raise HTTPError(HTTPStatus.UNPROCESSABLE_ENTITY, "idempotency_key_reused")
+        if outcome == "in_flight":
+            raise HTTPError(HTTPStatus.CONFLICT, "idempotency_in_flight")
+        try:
+            response = await invoke()
+        except BaseException:
+            await storage.release(skey, req_hash)
+            raise
+        if (
+            response.status >= HTTPStatus.INTERNAL_SERVER_ERROR
+            or response.stream is not None
+            or len(response.body) > policy.max_body_bytes
+        ):
+            await storage.release(skey, req_hash)
+            return response
+        await storage.complete(
+            skey,
+            req_hash,
+            response.status,
+            tuple(
+                (k.decode("latin-1"), v.decode("latin-1")) for k, v in response.headers
+            ),
+            response.body,
+            policy.ttl,
+        )
+        return response
 
     async def _admit(
         self, scope: Scope, binding: Binding, headers: dict[str, str]
@@ -2459,3 +2576,79 @@ def project_response(
     if schema is None or not isinstance(value, schema):
         return value
     return narrow_instance(schema, value, view)
+
+
+def _extract_trace_headers(
+    headers: Sequence[tuple[bytes, bytes]],
+) -> tuple[str | None, str | None]:
+    tp: str | None = None
+    ts: str | None = None
+    for raw_name, raw_val in headers:
+        name = raw_name.lower()
+        if name == b"traceparent" and tp is None:
+            tp = raw_val.decode("latin-1")
+        elif name == b"tracestate" and ts is None:
+            ts = raw_val.decode("latin-1")
+    return tp, ts
+
+
+def _resolve_request_trace(
+    trace_headers: tuple[str | None, str | None] | None,
+) -> TraceContext:
+    if trace_headers is None:
+        return TraceContext.from_headers()
+    return TraceContext.from_headers(trace_headers[0], trace_headers[1])
+
+
+def _record_server_span(
+    active_trace: TraceContext,
+    start_ns: int,
+    rid: str,
+    status_code: int,
+    trace_meta: tuple[str, str] | None,
+) -> None:
+    recorder = context.span_recorder.get()
+    if recorder is None:
+        return
+    method, path = trace_meta or ("", "")
+    name = f"{method} {path}".strip() or "HTTP"
+    recorder(
+        Span(
+            trace_id=active_trace.trace_id,
+            span_id=active_trace.span_id,
+            parent_span_id=active_trace.parent_span_id,
+            name=name,
+            kind="server",
+            start_ns=start_ns,
+            end_ns=time.monotonic_ns(),
+            status="error" if status_code >= HTTPStatus.INTERNAL_SERVER_ERROR else "ok",
+            attributes={
+                "http.method": method,
+                "http.route": path,
+                "http.status_code": status_code,
+                "request.id": rid,
+            },
+        )
+    )
+
+
+async def _claim_with_wait(
+    storage: IdempotencyStorage,
+    storage_key: str,
+    request_hash: str,
+    policy: Idempotency,
+) -> tuple[str, Any]:
+    outcome, record = await storage.claim(
+        storage_key, request_hash, policy.ttl, policy.in_flight_ttl
+    )
+    if outcome != "in_flight" or policy.wait_timeout <= 0:
+        return outcome, record
+    deadline = time.monotonic() + policy.wait_timeout
+    while time.monotonic() < deadline:
+        await asyncio.sleep(0.02)
+        outcome, record = await storage.claim(
+            storage_key, request_hash, policy.ttl, policy.in_flight_ttl
+        )
+        if outcome != "in_flight":
+            return outcome, record
+    return outcome, record

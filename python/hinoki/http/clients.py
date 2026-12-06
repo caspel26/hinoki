@@ -34,6 +34,7 @@ from hinoki.core import (
 from hinoki.fields import Secret
 from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.schema import Schema
+from hinoki.tracing import current_trace, start_span
 
 _log = logging.getLogger(__name__)
 _UNSET = object()
@@ -619,14 +620,33 @@ class HTTPClient(Resource):
         headers = options.get("headers")
         json = options.get("json", _UNSET)
         data = options.get("data")
+        hdrs = list((headers or {}).items())
+        body = _encode_body(json, data, hdrs)
+        full_url = _append_params(url, params)
+        active_trace = current_trace()
+        if active_trace is None:
+            return await self._dispatch_send(method, full_url, hdrs, body, options)
+        with start_span(
+            f"HTTP {method}",
+            kind="client",
+            attributes={"http.method": method, "url.path": urlsplit(full_url).path},
+        ) as child:
+            _inject_trace_headers(hdrs, child.traceparent, child.tracestate)
+            return await self._dispatch_send(method, full_url, hdrs, body, options)
+
+    async def _dispatch_send(
+        self,
+        method: str,
+        full_url: str,
+        hdrs: list[tuple[str, str]],
+        body: bytes,
+        options: RequestOptions,
+    ) -> ClientResponse:
         timeouts = options.get("timeouts")
         retry = options.get("retry")
         follow_redirects = options.get("follow_redirects")
         max_response_bytes = options.get("max_response_bytes")
         host = options.get("host")
-        hdrs = list((headers or {}).items())
-        body = _encode_body(json, data, hdrs)
-        full_url = _append_params(url, params)
         if isinstance(self._transport, _FakeTransport):
             return await self._arequest_fake(
                 self._transport,
@@ -757,6 +777,16 @@ class ClientsModule(Module):
             yield
         finally:
             await asyncio.gather(*(client.aclose() for client in self.clients))
+
+
+def _inject_trace_headers(
+    hdrs: list[tuple[str, str]], traceparent: str, tracestate: str | None
+) -> None:
+    lower_keys = {k.lower() for k, _ in hdrs}
+    if "traceparent" not in lower_keys:
+        hdrs.append(("traceparent", traceparent))
+    if tracestate and "tracestate" not in lower_keys:
+        hdrs.append(("tracestate", tracestate))
 
 
 __all__ = [

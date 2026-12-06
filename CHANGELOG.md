@@ -65,6 +65,9 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 - **Rate limits**: `RateLimit(limit, window)` from `hinoki.ratelimit` counts in a database table shared by every worker and host, or in memory with `MemoryLimits` for development, with `key`, `scope`, `tenant`, `cost`, `on_error` and `headers=True` for `RateLimit-*` headers; a refusal answers `429`. The table belongs to the optional `ratelimit` app (`hinoki.ratelimit_store`) and is never created implicitly. A subclass can override `acheck(context)` or supply its own policy.
 > `python/hinoki/ratelimit.py`, `docs/endpoints.md`
 
+- **Declarative `Idempotency-Key`**: `idempotent=Idempotency(...)` on actions, `RouteGroup` and `API` validates `Idempotency-Key`, hashes method, target and body, prevents concurrent duplicate execution (`409` or bounded wait), refuses payload mismatches (`422`), releases claims on 5xx/errors and replays cached responses with `Idempotency-Replayed: true` across `DatabaseIdempotency`, `CacheIdempotency` and `MemoryIdempotency`.
+> `python/hinoki/idempotency.py`, `python/hinoki/idempotency_store/`, `docs/idempotency.md`
+
 - **OpenAPI document**: an OpenAPI 3.2 document (3.1 with `docs.openapi_version` or `Hinoki(openapi_version="3.1")`) built from routes, signatures and schemas, with `QUERY` as the `query` operation (`x-query` in 3.1), Swagger UI and ReDoc pages, and per-action `tags`, `deprecated`, `operation_id` and `include_in_schema`. A deprecated action also sends a `Deprecation` header and logs on the `hinoki.deprecated` logger. Component names never collide, and `Decimal` bounds and examples are written as text. Use 3.1 for tools that do not read 3.2 yet.
 > `python/hinoki/openapi.py`, `docs/openapi.md`
 
@@ -98,6 +101,9 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 
 - **Exclusions**: `exclude(...)` returns the rows a `filter(...)` with the same conditions does not, `NULL` ones included, and `__not_in` compiles to `NOT IN`.
 > `python/hinoki/orm/queryset.py`, `crates/orm/src/query.rs`, `docs/queries.md`
+
+- **Boolean `Q` filters, upserts and typed aggregations**: `Q(...)` composes `&`, `|` and `~` filter trees in Rust; `Model.aupsert`/`upsert` and `abulk_upsert`/`bulk_upsert` compile dialect-specific conflict handling (`ON CONFLICT` / `ON DUPLICATE KEY UPDATE`); and `QuerySet.asum`, `aavg`, `amin`, `amax`, `aaggregate` and `group_by(...)` return typed scalar or dictionary results without partial models.
+> `python/hinoki/orm/expressions.py`, `python/hinoki/orm/queryset.py`, `python/hinoki/orm/model.py`, `crates/orm/src/query.rs`, `docs/queries.md`
 
 - **Lifecycle utilities**: compose `UUIDModel`, `TimestampedModel` and `SoftDeleteModel`; declare `uuid_pk()` (UUIDv4, or `version=7`) and `urlsafe_token()` columns; `hinoki.utils.uuid7` is `uuid.uuid7` on Python 3.14 and Rust-backed before. `@db.soft_delete()` hides deleted rows from default queries (`with_deleted()` and `only_deleted()` are explicit), `@db.track_status(...)` records status changes, and instances expose `previous()` and `changed_fields`.
 > `python/hinoki/orm/model.py`, `python/hinoki/utils.py`, `docs/models.md`, `docs/utilities.md`
@@ -163,6 +169,9 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 - **Typed events**: `events.Handlers` registers `in_transaction` handlers (they can roll the writer's transaction back) and `after_commit` handlers by event class, with timeouts and bounds from the `events` settings. Model writes and generated CRUD emit `Created`, `Updated` and `Deleted`; refused requests emit `AuthRejected` and `RateLimited` without credentials or paths. Delivery stays in one worker, with no queue or retry, and `hinoki events` lists the handlers.
 > `python/hinoki/events.py`, `docs/events.md`
 
+- **Persistent jobs and transactional outbox**: `Job[Schema]` in `hinoki.jobs` validates and enqueues typed jobs inside the caller's database transaction (`aenqueue`/`enqueue`), supports `idempotency_key` deduplication, delayed `available_at`, W3C `traceparent` propagation, `FOR UPDATE SKIP LOCKED` claiming in `DatabaseJobBackend`, exponential backoff retries, per-job timeouts, dead-letter state and `hinoki worker` sharing the application lifespan.
+> `python/hinoki/jobs.py`, `python/hinoki/jobs_store/`, `python/hinoki/cli/worker.py`, `docs/jobs.md`
+
 - **Send email**: an `email: settings.EmailSettings` field opens one `Mailer` per worker; `mail.send(...)` (blocking) and `mail.asend(...)` deliver over SMTP with TLS, authentication, a bounded pool and retries, or use the `console` and `memory` backends. Messages can carry attachments and `mail.InlineImage` parts; failures are `EmailError` with `kind` and `possibly_sent` and never contain addresses, bodies or passwords. There is no queue and no guaranteed delivery.
 > `python/hinoki/mail.py`, `docs/email.md`
 
@@ -171,6 +180,9 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 
 - **HTTP clients**: `HTTPClient` in `hinoki.http.clients` is a pooling HTTP/1.1 client in Rust with mandatory timeouts covering the whole call, bounded retries, opt-in redirects that drop credentials across origins, `TLS` with client certificates, secret redaction, mapping of failed calls to application errors, a validated `host=` header, `ClientResponse.header_items` with repeated headers kept, `RequestOptions` typing and runtime rejection of unknown request keyword arguments (`TypeError`), and `HTTPClient.fake(...)`; `ClientsModule` closes the clients.
 > `python/hinoki/http/clients.py`, `docs/http-clients.md`
+
+- **W3C tracing**: strict Rust `traceparent` and bounded `tracestate` parsing and generation across Kiso access logs, the request pipeline, ORM query spans (never recording parameter values) and outbound `HTTPClient` calls, with bounded async span export through `TracingModule`.
+> `crates/kiso/src/trace.rs`, `python/hinoki/tracing.py`, `docs/tracing.md`
 
 #### ⚙️ Server, serving and performance behaviour
 

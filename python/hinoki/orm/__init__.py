@@ -16,7 +16,7 @@ Everything most code needs is importable from ``hinoki.orm`` itself.
 
 from hinoki.orm.cascade import CascadeTooLarge, ProtectedError
 from hinoki.orm.context import current_database, use_database
-from hinoki.orm.expressions import F
+from hinoki.orm.expressions import Aggregate, Avg, Count, F, Max, Min, Q, Sum
 from hinoki.orm.links import LinkChange, LinkKey, LinkSet, ManyToMany, many_to_many
 from hinoki.orm.mixins import SoftDeleteModel, TimestampedModel, UUIDModel
 from hinoki.orm.model import (
@@ -39,6 +39,7 @@ from hinoki.orm.options import (
     unique,
 )
 from hinoki.orm.queryset import (
+    GroupedQuerySet,
     Loading,
     QuerySet,
 )
@@ -46,22 +47,30 @@ from hinoki.orm.relations import OnDelete, Related, Relation
 from hinoki.utils import uuid7
 
 __all__ = [
+    "Aggregate",
+    "Avg",
     "CascadeTooLarge",
     "Change",
+    "Count",
     "F",
+    "GroupedQuerySet",
     "LinkChange",
     "LinkKey",
     "LinkSet",
     "Loading",
     "ManyToMany",
+    "Max",
+    "Min",
     "Model",
     "OnDelete",
     "ProtectedError",
+    "Q",
     "QuerySet",
     "Related",
     "Relation",
     "SoftDeleteModel",
     "StatusTrack",
+    "Sum",
     "TimestampedModel",
     "UUIDModel",
     "current_database",
