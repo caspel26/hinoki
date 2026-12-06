@@ -521,7 +521,7 @@
           <h1 id="best-practices">Best practices<a class="headerlink" href="#best-practices" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:15 UTC">December 3, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></span>
             <span>13 min read</span>
           </p>
           
@@ -534,6 +534,7 @@
 <ul>
 <li>Use <a href="../function-endpoints/">function-based APIs</a> grouped with <code>RouteGroup</code> by default so shared <code>access=</code>, <code>atomic=</code> and <code>errors=</code> declarations live in one place.</li>
 <li>Use <a href="../class-endpoints/"><code>API</code> classes</a> when you need <code>@crud(...)</code> resources, lifecycle hooks or shared inheritance.</li>
+<li>Declare HTTP endpoints always and only in each app's <code>api.py</code>. When an app grows large enough to split its endpoints across multiple files, delete <code>api.py</code> and replace it with an <code>api/</code> package (<code>api/__init__.py</code> plus focused submodules), keeping route assembly in <code>routes.py</code>.</li>
 <li>Declare routes in each app's <code>routes.py</code> and keep URL prefixes in <code>hinoki.toml</code> (<a href="../routes/">register routes</a>).</li>
 <li>Enforce layer direction with <code>Imports.forbid</code> in your project rules (<a href="../rules/">rules</a>).</li>
 </ul>
@@ -843,7 +844,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:15 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/best-practices.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

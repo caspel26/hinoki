@@ -521,7 +521,7 @@
           <h1 id="generate-crud-routes">Generate CRUD routes<a class="headerlink" href="#generate-crud-routes" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 04:38:35 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></span>
             <span>30 min read</span>
           </p>
           
@@ -876,7 +876,7 @@ A custom <code>to_schema</code> hook may supply fields that are not model column
 <li>Reuse <code>invoice_scope.apply(query, caller)</code>, <code>invoice_scope.for_caller(caller)</code> and <code>invoice_scope.value_for(caller)</code> in handwritten actions and domain operations. Write hooks (<code>change</code>, <code>remove</code>) must mutate the <code>scoped_queryset</code> provided by the framework rather than an unscoped query.</li>
 </ul>
 <p>Hooks run inside the transaction and before the commit, so do not send mail or publish external events from them. They are trusted application code: do not bypass the scoped query with an unscoped write or raw SQL. Hinoki checks the persisted item after create and update for model identity and server-assigned fields, but cannot sandbox arbitrary side effects.</p>
-<p>With a <a href="../user-resolution/">user resolver</a> on the policy (<code>Access(auth=tokens, user=lookup_user(Account, "subject"))</code>), <code>RowScope.by(...)</code>, <code>owner=</code> and <code>assign=</code> also work on a <code>ClaimsJWTAuth</code> policy, and a hook annotated <code>Caller[Account]</code> registers. A caller without a user answers <code>403 unknown_user</code> before any query.</p>
+<p>With a <a href="../user-resolution/">user resolver</a> on the policy (<code>Access(auth=tokens, user=lookup_user(Account, "subject"))</code>), <code>RowScope.by(...)</code>, <code>owner=</code> and <code>assign=</code> also work on a <code>ClaimsJWTAuth</code> policy, and a hook annotated <code>Caller[Account]</code> registers. A caller without a user answers <code>403 unknown_user</code> before any query and before path, query or body binding (<code>422</code>); see <a href="../user-resolution/#what-happens-in-order">what happens, in order</a> if you need <code>422</code> before <code>403</code>.</p>
 <h3 id="rows-owned-by-the-caller">Rows owned by the caller<a class="headerlink" href="#rows-owned-by-the-caller" title="Permanent link">&para;</a></h3>
 <p>For a resource whose rows belong to the calling principal (notes, drafts, saved searches), <code>owned_by(Model, column)</code> names the row scope that limits every generated action to the caller's rows. It returns a plain <code>RowScope</code>, so it adds no enforcement of its own and keeps every guarantee above.</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/notes/routes.py</span>
@@ -1228,7 +1228,7 @@ PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.bill
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 04:38:35 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/crud.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

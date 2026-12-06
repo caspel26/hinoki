@@ -521,8 +521,8 @@
           <h1 id="inspect-an-application">Inspect an application<a class="headerlink" href="#inspect-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:54:47 UTC">December 4, 2026</span></span>
-            <span>12 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></span>
+            <span>13 min read</span>
           </p>
           
         </header>
@@ -539,6 +539,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
 <h2 id="doctor">Diagnose a project with <code>doctor</code><a class="headerlink" href="#doctor" title="Permanent link">&para;</a></h2>
 <div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>doctor
 uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>doctor<span class="w"> </span>--format<span class="w"> </span>json
+uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>doctor<span class="w"> </span>--action<span class="w"> </span>GET:/notes
 </code></pre></div>
 <p>With no target, <code>doctor</code> uses <code>project.application</code> from <code>hinoki.toml</code>. If there
 is no manifest or default target, it reports environment checks and marks app
@@ -546,6 +547,13 @@ checks as skipped. An explicit <code>TARGET</code> names another app (<code>modu
 Loading it imports your Python code, so module-level code may have its
 own side effects. Hinoki does not start app or module lifespans, run hooks,
 start a server, run architecture rules, connect to a database, or write files.</p>
+<p>Pass <code>--action METHOD:/path</code> to inspect a single action in one view: its
+effective <code>access</code> policy (including whether it was inherited from an <code>API</code> class
+or <code>RouteGroup</code>), <code>Access(user=...)</code> resolver, <code>atomic</code>, <code>tags</code>, <code>errors</code>,
+<code>renderers</code>, probe opt-outs (<code>check_host</code>, <code>security_headers</code>, <code>request_id</code>),
+generated CRUD metadata (<code>RowScope</code>, <code>owner</code>, <code>CrudErrors</code>), and its execution
+lane with a plain-language explanation. With <code>--format json</code>, <code>--action</code> emits
+<code>{"schema_version": 1, "action": {...}}</code>.</p>
 <p>The report covers manifest validity, Python/native extension and optional
 Granian availability, route registration, configured typed settings, and
 in-memory OpenAPI generation. An app with no settings object reports that
@@ -879,7 +887,7 @@ values with no printable default (secrets, unset values). See
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:54:47 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/inspect.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

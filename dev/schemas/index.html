@@ -521,7 +521,7 @@
           <h1 id="schemas">Schemas<a class="headerlink" href="#schemas" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 10:29:44 UTC">December 3, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:57:02 UTC">December 6, 2026</span></span>
             <span>7 min read</span>
           </p>
           
@@ -572,7 +572,9 @@ strictly. Models describe tables; a column reaches a client only when a
 <h2 id="partial-updates">Partial updates<a class="headerlink" href="#partial-updates" title="Permanent link">&para;</a></h2>
 <p>Declare a field <code>X | Unset = UNSET</code>. A field the client did not send stays
 <code>UNSET</code> and is left out of <code>dump()</code> and <code>to_dict()</code>, so
-<code>await invoice.aupdate_from(patch)</code> writes only what was sent.</p>
+<code>await invoice.aupdate_from(patch)</code> writes only what was sent. When inspecting
+fields directly, <code>if patch.field is not UNSET:</code> checks that a value was
+provided and narrows <code>X | Unset</code> to <code>X</code> for type checkers.</p>
 <h2 id="convert-to-and-from-rows">Convert to and from rows<a class="headerlink" href="#convert-to-and-from-rows" title="Permanent link">&para;</a></h2>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
 <span class="n">invoice</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">customer_id</span><span class="o">=</span><span class="n">customer</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
@@ -783,7 +785,7 @@ following are intentionally out of scope:</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 10:29:44 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:57:02 UTC">December 6, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/schemas.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

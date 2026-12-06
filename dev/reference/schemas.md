@@ -10,7 +10,7 @@
 
 - `hinoki.schema.Invalid(code: 'str', message: 'str', *, path: 'str' = '') -> 'None'`: Raised by a check to refuse a value: a stable ``code``, a readable ``message`` and optionally the ``path`` it concerns (default: the field the check is…. [reference](https://hinoki.caspel.dev/dev/reference/schemas/#hinoki.schema.Invalid)
 
-- `hinoki.schema.Unset() -> 'Unset'`: Type of ``UNSET``: a field that was absent from the input (PATCH). [reference](https://hinoki.caspel.dev/dev/reference/schemas/#hinoki.schema.Unset)
+- `hinoki.schema.Unset(*values)`: Type of ``UNSET``: a field that was absent from the input (PATCH). [reference](https://hinoki.caspel.dev/dev/reference/schemas/#hinoki.schema.Unset)
 
 - `hinoki.schema.field_check(*names: 'str') -> 'Callable[[F], F]'`: Mark a method as a check on one or more fields: ``def ok(self, value)``. [reference](https://hinoki.caspel.dev/dev/reference/schemas/#hinoki.schema.field_check)
 

@@ -521,7 +521,7 @@
           <h1 id="type-checking-hinoki-applications">Type checking Hinoki applications<a class="headerlink" href="#type-checking-hinoki-applications" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 10:29:44 UTC">December 3, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:57:02 UTC">December 6, 2026</span></span>
             <span>4 min read</span>
           </p>
           
@@ -574,7 +574,7 @@ group:</p>
 </code></pre></div>
 <p>Fields inherited from an abstract model are part of the checked constructor. Fields that come from a plain (non-model) mixin exist at run time but are not constructor arguments for a type checker; use an abstract model when you need them checked.</p>
 <p><code>Model.acreate(**values)</code> and some filter/update keyword calls cannot currently verify each field name against the model class. Use the constructor plus <code>asave()</code> when you want field-level checking on insertion. This limitation does not affect runtime validation of model fields or database constraints. For the same reason a dictionary unpacks into <code>acreate</code>, <code>create</code>, <code>aupdate</code> and <code>update</code> whatever its value type (<code>dict[str, str]</code>, <code>dict[str, object]</code>), and a <code>returning=</code> argument that is not a <code>bool</code> is not reported as an error.</p>
-<p>The return types of the write methods are checked: <code>aupdate</code> returns the model, <code>aupdate_where</code> and <code>QuerySet.aupdate</code> a list of it, and with a literal <code>returning=False</code> each returns <code>int</code> (<a href="../queries/#writes-that-do-not-read-the-row-back">writes that do not read the row back</a>). A <code>returning</code> value that is a plain <code>bool</code> gives the union of both. <code>acreate</code> and <code>insert</code> return the model either way. Because a dictionary could hold <code>returning</code>, unpacking a <code>dict[str, str]</code> or <code>dict[str, object]</code> into <code>aupdate</code> or <code>update</code> gives the model or <code>int</code>, and so does a <code>returning=</code> that is not a <code>bool</code>; unpacking a <code>dict[str, Any]</code> (or <code>**kwargs: Any</code>) gives <code>Any</code>. Pass <code>returning=True</code> explicitly to get the model type.</p>
+<p>The return types of the write methods are checked: <code>aupdate</code> returns the model, <code>aupdate_where</code> and <code>QuerySet.aupdate</code> a list of it, and with a literal <code>returning=False</code> each returns <code>int</code> (<a href="../queries/#writes-that-do-not-read-the-row-back">writes that do not read the row back</a>). A <code>returning</code> value that is a plain <code>bool</code> gives the union of both. <code>acreate</code> and <code>insert</code> return the model either way. <code>QuerySet.aupdate</code> and <code>QuerySet.update</code> accept any <code>Mapping[str, Any]</code> (including <code>dict[str, str]</code> and <code>dict[str, object]</code>). Because a dictionary could hold <code>returning</code>, unpacking a <code>dict[str, str]</code> or <code>dict[str, object]</code> into <code>aupdate</code> or <code>update</code> gives the model or <code>int</code>, and so does a <code>returning=</code> that is not a <code>bool</code>; unpacking a <code>dict[str, Any]</code> (or <code>**kwargs: Any</code>) gives <code>Any</code>. Pass <code>returning=True</code> explicitly to get the model type.</p>
 <h2 id="generic-helpers">Generic helpers<a class="headerlink" href="#generic-helpers" title="Permanent link">&para;</a></h2>
 <p>A <code>Model</code> does not promise a column called <code>id</code>: the primary key has whatever name and type the model gives it. A helper that reads it binds its type variable to an abstract base that declares it:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
@@ -608,6 +608,22 @@ group:</p>
 <span class="n">tickets</span> <span class="o">=</span> <span class="n">Repository</span><span class="p">(</span><span class="n">Ticket</span><span class="p">)</span>
 </code></pre></div>
 <p>A type variable used in <code>QuerySet[M]</code> or <code>type[M]</code> is bounded by <code>Model</code> or a subclass (<code>[M: Model]</code>). A <code>QuerySet</code> is invariant, so a function that accepts the queries of every subclass is generic (<code>def count[M: Keyed](query: QuerySet[M])</code>) rather than annotated <code>QuerySet[Keyed]</code>. A queryset is not iterable: iterate <code>await query</code>, or <code>query.list()</code> in sync code.</p>
+<h2 id="narrowing-unset-fields">Narrowing <code>Unset</code> fields<a class="headerlink" href="#narrowing-unset-fields" title="Permanent link">&para;</a></h2>
+<p>Partial update schemas use <code>X | Unset = UNSET</code>. Because <code>Unset</code> is a
+single-member <code>Enum</code>, <code>is not UNSET</code> and <code>is UNSET</code> narrow <code>T | Unset</code> to <code>T</code>
+and <code>Unset</code> natively in mypy (on both <code>if</code>/<code>else</code> branches and early returns):</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">UNSET</span><span class="p">,</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">Unset</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">ItemPatch</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">=</span> <span class="n">UNSET</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">apply_title</span><span class="p">(</span><span class="n">patch</span><span class="p">:</span> <span class="n">ItemPatch</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">patch</span><span class="o">.</span><span class="n">title</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">UNSET</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">patch</span><span class="o">.</span><span class="n">title</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>  <span class="c1"># narrowed to str</span>
+    <span class="k">return</span> <span class="kc">None</span>
+</code></pre></div>
 <p>The Python package includes typing metadata, and the compiled <code>hinoki.core</code> module has a matching stub. See the <a href="../reference/">API reference</a> for the public signatures.</p>
         
         <aside class="related" aria-label="Related pages">
@@ -631,13 +647,13 @@ group:</p>
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#typed-surfaces">Typed surfaces</a></li><li><a href="#orm-method-signatures">ORM method signatures</a></li><li><a href="#generic-helpers">Generic helpers</a></li></ul>
+            <ul><li><a href="#typed-surfaces">Typed surfaces</a></li><li><a href="#orm-method-signatures">ORM method signatures</a></li><li><a href="#generic-helpers">Generic helpers</a></li><li><a href="#narrowing-unset-fields">Narrowing Unset fields</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 10:29:44 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:57:02 UTC">December 6, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/typing.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

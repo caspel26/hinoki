@@ -521,7 +521,7 @@
           <h1 id="load-your-applications-user">Load your application's user<a class="headerlink" href="#load-your-applications-user" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:11:54 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></span>
             <span>6 min read</span>
           </p>
           
@@ -626,6 +626,11 @@ provider.</p>
    same <code>Caller</code>, so it can limit per account.</li>
 <li>Negotiation, body, validation, the transaction and the handler follow.</li>
 </ol>
+<p>Because step 3 runs before step 5, a valid token whose subject has no user row
+answers <code>403 unknown_user</code> even when path, query or body parameters are invalid
+(which would otherwise answer <code>422</code>). If a legacy API contract requires <code>422</code>
+validation errors before <code>403</code> user lookup, omit <code>user=</code> from <code>Access</code> and
+resolve the user inside the handler (or a shared <code>API</code> helper) after binding.</p>
 <p>A resolver that raises <code>Unauthorized</code> or <code>Forbidden</code> answers with that error, so an
 application can refuse a disabled account with its own message. Any other exception
 is a <code>500</code>. A resolver inside <code>execution.request_timeout</code> that outlasts it answers
@@ -750,7 +755,7 @@ routes</a> and the
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:11:54 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/user-resolution.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -112,6 +112,12 @@ provider.
    same `Caller`, so it can limit per account.
 5. Negotiation, body, validation, the transaction and the handler follow.
 
+Because step 3 runs before step 5, a valid token whose subject has no user row
+answers `403 unknown_user` even when path, query or body parameters are invalid
+(which would otherwise answer `422`). If a legacy API contract requires `422`
+validation errors before `403` user lookup, omit `user=` from `Access` and
+resolve the user inside the handler (or a shared `API` helper) after binding.
+
 A resolver that raises `Unauthorized` or `Forbidden` answers with that error, so an
 application can refuse a disabled account with its own message. Any other exception
 is a `500`. A resolver inside `execution.request_timeout` that outlasts it answers

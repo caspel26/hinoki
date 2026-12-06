@@ -521,7 +521,7 @@
           <h1 id="http-clients">HTTP clients<a class="headerlink" href="#http-clients" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 20:47:40 UTC">December 3, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></span>
             <span>8 min read</span>
           </p>
           
@@ -669,7 +669,11 @@ presents no certificate. <code>TLS</code> changes that for one client:</p>
 <p>Following Hinoki's <code>a</code>-prefix convention, awaitable methods (<code>aget</code>, <code>apost</code>,
 <code>aput</code>, <code>apatch</code>, <code>adelete</code>, <code>arequest</code>, <code>aclose</code>) have unprefixed blocking
 twins (<code>get</code>, <code>post</code>, <code>put</code>, <code>patch</code>, <code>delete</code>, <code>request</code>, <code>close</code>) for sync
-handlers.</p>
+handlers. All request methods accept only the options declared in
+<code>RequestOptions</code> (<code>params</code>, <code>headers</code>, <code>json</code>, <code>data</code>, <code>timeouts</code>, <code>retry</code>,
+<code>follow_redirects</code>, <code>max_response_bytes</code>, <code>host</code>, <code>errors</code>); unknown keyword
+arguments (such as <code>body=</code> instead of <code>data=</code>/<code>json=</code>) fail type checking and
+raise <code>TypeError</code> at runtime before any request is sent.</p>
 <h2 id="safety-defaults-and-redaction">Safety defaults and redaction<a class="headerlink" href="#safety-defaults-and-redaction" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Mandatory timeouts</strong>: <code>Timeouts(connect=5.0, read=30.0, total=60.0)</code>
@@ -754,7 +758,7 @@ server for those transport behaviors.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 20:47:40 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/http-clients.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -53,7 +53,9 @@ Constraints, normalization and custom checks are in
 
 Declare a field `X | Unset = UNSET`. A field the client did not send stays
 `UNSET` and is left out of `dump()` and `to_dict()`, so
-`await invoice.aupdate_from(patch)` writes only what was sent.
+`await invoice.aupdate_from(patch)` writes only what was sent. When inspecting
+fields directly, `if patch.field is not UNSET:` checks that a value was
+provided and narrows `X | Unset` to `X` for type checkers.
 
 ## Convert to and from rows
 

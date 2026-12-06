@@ -208,7 +208,12 @@ shows a complete login with constant-time behaviour for unknown users.
 ## Verify JSON Web Tokens
 
 Subclass `JWTAuth[User]`, list the keys and implement `resolve_claims`, which
-turns verified claims into a `Caller` (or `None`). Read secrets from a
+turns verified claims into a `Caller` (or `None`). When `resolve_claims` accepts
+a second parameter (`resolve_claims(self, claims, credentials=None)`), it also
+receives the request's `Credentials` (for example to compare `credentials.headers.get("host")`
+against a tenant claim; it receives `None` if `resolve_token` is called directly
+outside a request). Overriding `resolve_claims` on `ClaimsJWTAuth` keeps the
+route on the Python pipeline rather than Rust zero-Python auth. Read secrets from a
 `settings.Secret` field and pass it as the key: `JWTKey("2026-11", "HS256", app_settings.jwt_key)` accepts `bytes`, text or a `Secret`, and the key never appears in its `repr`.
 
 For `JWTAuth`, Rust verifies the signature and registered claims using the current key snapshot. `now()` and the configured issuer, audience, leeway (0 to 120 seconds; a provider with another value fails when it is built) and expiry policy are read for each verification. A request already verifying with a captured key snapshot finishes with that snapshot; a later verification observes key rotation. Set `cookie = "access_token"` on a `JWTAuth` or `ClaimsJWTAuth` subclass to read the token from a cookie instead of `Authorization: Bearer` (its OpenAPI scheme becomes `apiKey` in `cookie`, and `challenge` defaults to `None`). Rust does not turn token claims into a `Caller` for `JWTAuth`: the application's `resolve_claims` hook still runs for every valid token, and remains responsible for loading or rejecting the identity and deciding its permissions. Sync, async and sync functions returning awaitables follow the normal hook execution path.
