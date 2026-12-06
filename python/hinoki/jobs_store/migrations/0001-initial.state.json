@@ -1,0 +1,28 @@
+{
+  "tables": {
+    "hinoki_jobs": {
+      "columns": {
+        "id": { "type": "varchar(64)", "nullable": false, "primary_key": true, "unique": false, "references": null },
+        "queue": { "type": "varchar(64)", "nullable": false, "primary_key": false, "unique": false, "references": null },
+        "job_name": { "type": "varchar(128)", "nullable": false, "primary_key": false, "unique": false, "references": null },
+        "status": { "type": "varchar(16)", "nullable": false, "primary_key": false, "unique": false, "references": null },
+        "priority": { "type": "integer", "nullable": false, "primary_key": false, "unique": false, "references": null },
+        "payload_json": { "type": "text", "nullable": false, "primary_key": false, "unique": false, "references": null },
+        "idempotency_key": { "type": "varchar(128)", "nullable": true, "primary_key": false, "unique": false, "references": null },
+        "traceparent": { "type": "varchar(128)", "nullable": true, "primary_key": false, "unique": false, "references": null },
+        "attempt": { "type": "integer", "nullable": false, "primary_key": false, "unique": false, "references": null },
+        "max_attempts": { "type": "integer", "nullable": false, "primary_key": false, "unique": false, "references": null },
+        "available_at": { "type": "bigint", "nullable": false, "primary_key": false, "unique": false, "references": null },
+        "locked_until": { "type": "bigint", "nullable": true, "primary_key": false, "unique": false, "references": null },
+        "worker_id": { "type": "varchar(64)", "nullable": true, "primary_key": false, "unique": false, "references": null },
+        "last_error": { "type": "text", "nullable": true, "primary_key": false, "unique": false, "references": null },
+        "created_at": { "type": "bigint", "nullable": false, "primary_key": false, "unique": false, "references": null },
+        "updated_at": { "type": "bigint", "nullable": false, "primary_key": false, "unique": false, "references": null }
+      },
+      "unique": [],
+      "indexes": [
+        ["queue", "status", "available_at"]
+      ]
+    }
+  }
+}

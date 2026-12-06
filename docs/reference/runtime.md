@@ -74,3 +74,31 @@ entry of `hinoki.toml`.
 ::: hinoki.tracing.use_trace
 
 ::: hinoki.tracing.start_span
+
+## Jobs
+
+::: hinoki.jobs.Job
+    options:
+      show_if_no_docstring: true
+
+::: hinoki.jobs.JobContext
+
+::: hinoki.jobs.JobRecord
+
+::: hinoki.jobs.JobRegistry
+
+::: hinoki.jobs.JobBackend
+
+::: hinoki.jobs.DatabaseJobBackend
+
+::: hinoki.jobs.MemoryJobBackend
+
+::: hinoki.jobs.JobsModule
+    options:
+      show_if_no_docstring: true
+
+::: hinoki.jobs.JobWorker
+    options:
+      show_if_no_docstring: true
+
+::: hinoki.jobs.JobError
