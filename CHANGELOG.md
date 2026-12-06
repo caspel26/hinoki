@@ -169,6 +169,9 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 - **Typed events**: `events.Handlers` registers `in_transaction` handlers (they can roll the writer's transaction back) and `after_commit` handlers by event class, with timeouts and bounds from the `events` settings. Model writes and generated CRUD emit `Created`, `Updated` and `Deleted`; refused requests emit `AuthRejected` and `RateLimited` without credentials or paths. Delivery stays in one worker, with no queue or retry, and `hinoki events` lists the handlers.
 > `python/hinoki/events.py`, `docs/events.md`
 
+- **Persistent jobs and transactional outbox**: `Job[Schema]` in `hinoki.jobs` validates and enqueues typed jobs inside the caller's database transaction (`aenqueue`/`enqueue`), supports `idempotency_key` deduplication, delayed `available_at`, W3C `traceparent` propagation, `FOR UPDATE SKIP LOCKED` claiming in `DatabaseJobBackend`, exponential backoff retries, per-job timeouts, dead-letter state and `hinoki worker` sharing the application lifespan.
+> `python/hinoki/jobs.py`, `python/hinoki/jobs_store/`, `python/hinoki/cli/worker.py`, `docs/jobs.md`
+
 - **Send email**: an `email: settings.EmailSettings` field opens one `Mailer` per worker; `mail.send(...)` (blocking) and `mail.asend(...)` deliver over SMTP with TLS, authentication, a bounded pool and retries, or use the `console` and `memory` backends. Messages can carry attachments and `mail.InlineImage` parts; failures are `EmailError` with `kind` and `possibly_sent` and never contain addresses, bodies or passwords. There is no queue and no guaranteed delivery.
 > `python/hinoki/mail.py`, `docs/email.md`
 

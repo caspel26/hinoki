@@ -142,6 +142,7 @@ nav:
           - Rules: rules.md
       - Runtime:
           - Application modules: modules.md
+          - Background jobs: jobs.md
           - Cache values: cache.md
           - HTTP clients: http-clients.md
           - W3C tracing: tracing.md
