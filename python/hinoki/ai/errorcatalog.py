@@ -152,6 +152,10 @@ CATALOG: dict[str, tuple[str, str]] = {
         "The body is not valid JSON (HTTP 400).",
         "Send well-formed JSON (no NaN, comments or trailing commas).",
     ),
+    "missing_body": (
+        "The required request body is empty (HTTP 400).",
+        "Send a JSON body or make the body parameter optional.",
+    ),
     "invalid_form": (
         "The urlencoded form body is malformed or has too many fields (HTTP 400).",
         "Fix the encoding or send fewer than 1000 fields.",

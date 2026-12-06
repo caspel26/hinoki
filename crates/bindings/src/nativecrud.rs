@@ -451,6 +451,14 @@ fn decode_body(request: &PreparedRequest, body: &[u8]) -> Result<Json, NativeWri
             Some("expected application/json"),
         ));
     }
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return Err(http_error(
+            request,
+            400,
+            "missing_body",
+            Some("the body is required"),
+        ));
+    }
     match decode_json_document(body) {
         Ok(document) if !document.big_integers => Ok(document.root),
         Ok(_) => Err(NativeWrite::Defer(Some(body.to_vec()))),

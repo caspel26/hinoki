@@ -82,8 +82,13 @@ def error_formatter(event: ErrorEvent) -> Response | None:
             headers=event.headers,
             content_type="text/plain; charset=utf-8",
         )
-    if event.code == "invalid_json":
-        return json_response(event, UNPROCESSABLE, {"detail": [BROKEN_JSON]})
+    if event.code in ("invalid_json", "missing_body"):
+        entry = (
+            BROKEN_JSON
+            if event.code == "invalid_json"
+            else {"type": "missing", "loc": ["body"], "msg": "Field required"}
+        )
+        return json_response(event, UNPROCESSABLE, {"detail": [entry]})
     detail = (
         validation_entries(event.problems)
         if event.status == UNPROCESSABLE and event.problems

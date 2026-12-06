@@ -50,6 +50,7 @@ FRAMEWORK_CODES = frozenset(
         "unsupported_media_type",
         "not_acceptable",
         "invalid_json",
+        "missing_body",
         "invalid_form",
         "invalid_multipart",
         "invalid_content_type",

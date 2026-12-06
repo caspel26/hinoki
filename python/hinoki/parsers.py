@@ -114,6 +114,8 @@ class JSONParser(Parser):
         return data
 
     def parse(self, raw: bytes, content_type: str) -> Parsed:  # noqa: ARG002
+        if not raw.strip():
+            raise InvalidBody("missing_body", "the body is required")
         try:
             data = core.decode_json(raw)
         except ValueError:
