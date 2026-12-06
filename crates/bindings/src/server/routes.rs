@@ -418,19 +418,7 @@ impl Core {
             Resolved::Missing(early, extra) => return self.answer(&asked, early, extra),
         };
         if let Some(trace) = trace {
-            let tp = head.headers.joined("traceparent").map(|v| latin1(&v));
-            let ts = head.headers.joined("tracestate").map(|v| latin1(&v));
-            let ctx = kiso::trace::TraceContext::from_headers(tp.as_deref(), ts.as_deref());
-            trace.set_trace_ids(
-                Arc::from(ctx.trace_id.as_str()),
-                Arc::from(ctx.span_id.as_str()),
-            );
-            if let Some(number) = action {
-                if let Some(pattern) = self.templates.get(&number) {
-                    trace.set_route(Arc::clone(pattern));
-                }
-                trace.set_action(number);
-            }
+            self.record_route_trace(trace, &head.headers, action);
         }
         asked.action = action;
         let plan = match action {
@@ -471,6 +459,22 @@ impl Core {
             prepared_path_params,
             (native_input, native_execution, None),
         )
+    }
+
+    fn record_route_trace(&self, trace: &Trace, headers: &RequestHeaders, action: Option<u32>) {
+        let tp = headers.joined("traceparent").map(|v| latin1(&v));
+        let ts = headers.joined("tracestate").map(|v| latin1(&v));
+        let ctx = kiso::trace::TraceContext::from_headers(tp.as_deref(), ts.as_deref());
+        trace.set_trace_ids(
+            Arc::from(ctx.trace_id.as_str()),
+            Arc::from(ctx.span_id.as_str()),
+        );
+        if let Some(number) = action {
+            if let Some(pattern) = self.templates.get(&number) {
+                trace.set_route(Arc::clone(pattern));
+            }
+            trace.set_action(number);
+        }
     }
 
     /// A request for a WebSocket route: refuse what is not a valid upgrade or
