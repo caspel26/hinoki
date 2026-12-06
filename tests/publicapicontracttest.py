@@ -28,6 +28,7 @@ PACKAGES = (
     "hinoki.cache",
     "hinoki.sessions",
     "hinoki.storage",
+    "hinoki.tracing",
 )
 TOP_LEVEL_EXPORTS = {
     "API",

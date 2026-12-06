@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from collections.abc import Callable
 from concurrent.futures import Future
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
@@ -11,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     # Type only: the runtime package imports this module.
     from hinoki.runtime.security import RouteAnswer
+    from hinoki.tracing import Span, TraceContext
 
 request_id: ContextVar[str | None] = ContextVar("hinoki_request_id", default=None)
 request_meta: ContextVar[tuple[str, str, str | None, str]] = ContextVar(
@@ -105,3 +107,13 @@ sync_runner: ContextVar[Any] = ContextVar("hinoki_sync_runner", default=None)
 # Set in an executor thread, with ``event_loop``: runs a sync callable on other
 # threads than the pool of that thread, which may be blocked waiting for it.
 nested_runner: ContextVar[Any] = ContextVar("hinoki_nested_runner", default=None)
+
+# Active W3C Trace Context for the current request, task, or job.
+trace_context: ContextVar[TraceContext | None] = ContextVar(
+    "hinoki_trace_context", default=None
+)
+
+# Optional non-blocking span sink registered by TracingModule.
+span_recorder: ContextVar[Callable[[Span], None] | None] = ContextVar(
+    "hinoki_span_recorder", default=None
+)

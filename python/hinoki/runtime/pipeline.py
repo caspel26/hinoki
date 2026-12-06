@@ -17,6 +17,7 @@ import ipaddress
 import itertools
 import logging
 import secrets
+import time
 from collections import ChainMap
 from collections.abc import (
     Awaitable,
@@ -137,6 +138,7 @@ from hinoki.runtime.websockets import run as run_session
 from hinoki.schema import Schema, encode
 from hinoki.sessions import Session, SessionSettings, SessionStore
 from hinoki.settings import ANY, AppSettings, SecuritySettings
+from hinoki.tracing import Span, TraceContext, TracingModule
 from hinoki.websocket import Transport, WebSocketRoute
 
 if TYPE_CHECKING:
@@ -544,9 +546,14 @@ class Pipeline:
     ) -> Response:
         scope, trusted = effective_scope(scope, self.proxy_policy)
         rid = rid or self._request_id(scope, trusted)
+        trace_headers = _extract_trace_headers(scope.get("headers", ()))
         work = self._respond(scope, source, rid, route, vetted=vetted)
         return await self._in_request_context(
-            rid, work, finish_scope=scope if finish else None
+            rid,
+            work,
+            finish_scope=scope if finish else None,
+            trace_headers=trace_headers,
+            trace_meta=(scope.get("method", ""), scope.get("path", "")),
         )
 
     async def handle_native(
@@ -562,10 +569,16 @@ class Pipeline:
     ) -> Response:
         """Run an eligible handler with Rust-prepared path and query inputs;
         ``body`` supplies the request body and headers of a body method."""
+        trace_headers = (
+            _extract_trace_headers(body.headers) if body is not None else None
+        )
+        trace_meta = (metadata[0], metadata[1]) if metadata is not None else None
         return await self._in_request_context(
             rid,
             self._respond_native(binding, rid, args, input_error, body, defer),
             metadata=metadata,
+            trace_headers=trace_headers,
+            trace_meta=trace_meta,
         )
 
     async def handle_native_error(
@@ -846,10 +859,19 @@ class Pipeline:
         *,
         finish_scope: Scope | None = None,
         metadata: tuple[str, str, str | None, str] | None = None,
+        trace_headers: tuple[str | None, str | None] | None = None,
+        trace_meta: tuple[str, str] | None = None,
     ) -> T:
         db, mailer, cache = self._services()
+        tracing = self.ctx.find(TracingModule)
         nested = finish_scope is not None and request_id.get() is not None
+        active_trace = _resolve_request_trace(trace_headers)
+        recorder_token = (
+            context.span_recorder.set(tracing.record) if tracing is not None else None
+        )
+        start_ns = time.monotonic_ns() if context.span_recorder.get() is not None else 0
         token = request_id.set(rid)
+        trace_token = context.trace_context.set(active_trace)
         meta_token = context.request_meta.set(metadata or ("", "", None, ""))
         headers_token = context.route_headers.set(())
         rate_token = context.rate_limit_headers.set(())
@@ -860,14 +882,21 @@ class Pipeline:
         events_token = events_var.set(self.events)
         mailer_token = mailer_var.set(mailer)
         cache_token = cache_var.set(cache)
+        status_code = 500
         try:
             result = await response
+            if isinstance(result, Response):
+                status_code = result.status
             if finish_scope is not None:
                 return cast(
                     "T", self.with_headers(cast("Response", result), finish_scope, rid)
                 )
             return result
         finally:
+            if start_ns:
+                _record_server_span(
+                    active_trace, start_ns, rid, status_code, trace_meta
+                )
             cache_var.reset(cache_token)
             mailer_var.reset(mailer_token)
             events_var.reset(events_token)
@@ -883,6 +912,9 @@ class Pipeline:
                 context.rate_limit_headers.reset(rate_token)
                 context.route_headers.reset(headers_token)
             context.request_meta.reset(meta_token)
+            context.trace_context.reset(trace_token)
+            if recorder_token is not None:
+                context.span_recorder.reset(recorder_token)
             request_id.reset(token)
 
     async def _respond_native(
@@ -2459,3 +2491,57 @@ def project_response(
     if schema is None or not isinstance(value, schema):
         return value
     return narrow_instance(schema, value, view)
+
+
+def _extract_trace_headers(
+    headers: Sequence[tuple[bytes, bytes]],
+) -> tuple[str | None, str | None]:
+    tp: str | None = None
+    ts: str | None = None
+    for raw_name, raw_val in headers:
+        name = raw_name.lower()
+        if name == b"traceparent" and tp is None:
+            tp = raw_val.decode("latin-1")
+        elif name == b"tracestate" and ts is None:
+            ts = raw_val.decode("latin-1")
+    return tp, ts
+
+
+def _resolve_request_trace(
+    trace_headers: tuple[str | None, str | None] | None,
+) -> TraceContext:
+    if trace_headers is None:
+        return TraceContext.from_headers()
+    return TraceContext.from_headers(trace_headers[0], trace_headers[1])
+
+
+def _record_server_span(
+    active_trace: TraceContext,
+    start_ns: int,
+    rid: str,
+    status_code: int,
+    trace_meta: tuple[str, str] | None,
+) -> None:
+    recorder = context.span_recorder.get()
+    if recorder is None:
+        return
+    method, path = trace_meta or ("", "")
+    name = f"{method} {path}".strip() or "HTTP"
+    recorder(
+        Span(
+            trace_id=active_trace.trace_id,
+            span_id=active_trace.span_id,
+            parent_span_id=active_trace.parent_span_id,
+            name=name,
+            kind="server",
+            start_ns=start_ns,
+            end_ns=time.monotonic_ns(),
+            status="error" if status_code >= HTTPStatus.INTERNAL_SERVER_ERROR else "ok",
+            attributes={
+                "http.method": method,
+                "http.route": path,
+                "http.status_code": status_code,
+                "request.id": rid,
+            },
+        )
+    )

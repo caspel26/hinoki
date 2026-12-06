@@ -175,6 +175,9 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 - **HTTP clients**: `HTTPClient` in `hinoki.http.clients` is a pooling HTTP/1.1 client in Rust with mandatory timeouts covering the whole call, bounded retries, opt-in redirects that drop credentials across origins, `TLS` with client certificates, secret redaction, mapping of failed calls to application errors, a validated `host=` header, `ClientResponse.header_items` with repeated headers kept, and `HTTPClient.fake(...)`; `ClientsModule` closes the clients.
 > `python/hinoki/http/clients.py`, `docs/http-clients.md`
 
+- **W3C tracing**: strict Rust `traceparent` and bounded `tracestate` parsing and generation across Kiso access logs, the request pipeline, ORM query spans (never recording parameter values) and outbound `HTTPClient` calls, with bounded async span export through `TracingModule`.
+> `crates/kiso/src/trace.rs`, `python/hinoki/tracing.py`, `docs/tracing.md`
+
 #### ⚙️ Server, serving and performance behaviour
 
 - **Kiso, Granian and WSGI**: `hinoki dev` (with reload, printing the docs URL) and `hinoki serve` run Kiso, Hinoki's Rust HTTP/1.1 server with optional TLS and, over TLS, HTTP/2 (`server.http2`), an access log and bounded execution; `--server granian` and any ASGI server also work, and `hinoki.wsgi.WSGIAdapter` wraps the application for WSGI servers.

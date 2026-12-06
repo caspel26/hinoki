@@ -463,6 +463,8 @@ impl LoggedHead {
                 elapsed,
                 lane: self.trace.lane(),
                 route: self.trace.route(),
+                trace_id: self.trace.trace_id(),
+                span_id: self.trace.span_id(),
             },
             sink,
         );

@@ -56,3 +56,21 @@ entry of `hinoki.toml`.
     options:
       members: [start, close]
       show_if_no_docstring: true
+
+## Tracing
+
+::: hinoki.tracing.TraceContext
+
+::: hinoki.tracing.Span
+
+::: hinoki.tracing.TracingModule
+    options:
+      show_if_no_docstring: true
+
+::: hinoki.tracing.MemorySpanExporter
+
+::: hinoki.tracing.current_trace
+
+::: hinoki.tracing.use_trace
+
+::: hinoki.tracing.start_span
