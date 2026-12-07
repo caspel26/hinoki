@@ -67,7 +67,7 @@ class UserAdmin(ModelAdmin[AdminUser], model=AdminUser):
         ) + tuple(
             (f"{slug}:view", f"{spec.title}: open")
             for slug, spec in self.site.pages.items()
-            if spec.permission is None
+            if not spec.nested and spec.permissions is None
         )
         return (
             Extra("password", "Password", "password", KEEP_NOTE),

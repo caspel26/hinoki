@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import typing
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Sequence
 from typing import Any
 from urllib.parse import quote, urlencode
 
@@ -14,6 +14,7 @@ from hinoki.admin.modeladmin import ModelAdmin, OutOfScope
 from hinoki.admin.parts import Refusal
 from hinoki.admin.templates import Raw, escape
 from hinoki.admin.users.auth import EVERYTHING
+from hinoki.admin.users.service import ACTIONS
 from hinoki.auth import Caller
 from hinoki.db import (
     CheckViolation,
@@ -29,6 +30,7 @@ from hinoki.orm import current_database
 from hinoki.runtime.binding import to_int
 
 if typing.TYPE_CHECKING:
+    from hinoki.admin.actions import ActionSpec
     from hinoki.admin.core import Admin
     from hinoki.admin.modeladmin import ModelAdmin
     from hinoki.admin.pages import PageSpec
@@ -155,26 +157,59 @@ class Site:
         home = self.parts.nav_item(self.url(), "Overview", "house", None, active == "")
         return Raw("\n".join([home, *items, *self.page_items(active)]))
 
+    def has_permission(self, permission: str) -> bool:
+        """Whether the caller holds ``permission``. For a registered model grant
+        ``<slug>:<action>``, this delegates to ``ModelAdmin.can`` so custom
+        ``can()`` narrowing applies everywhere, and enforces ``principal.permissions``
+        under ``Admin(access=...)`` as well."""
+        slug, _, action = permission.rpartition(":")
+        entry = self.admin.models.get(slug)
+        held = self.principal.permissions
+        if entry is not None and action:
+            if action not in ACTIONS:
+                return False
+            if (
+                self.admin.users is None
+                and EVERYTHING not in held
+                and permission not in held
+            ):
+                return False
+            return entry.can(self.principal, action)
+        return EVERYTHING in held or permission in held
+
+    def has_permissions(self, needed: str | Sequence[str]) -> bool:
+        if isinstance(needed, str):
+            return self.has_permission(needed)
+        return all(self.has_permission(perm) for perm in needed)
+
     def may_open(self, spec: PageSpec) -> bool:
         """Whether the caller may open a custom page: the grant ``<slug>:view`` (or
-        the page's own ``permission``) with the admin's own users; with
-        ``Admin(access=...)`` anyone admitted, unless the page names a permission."""
-        needed = spec.permission
-        if needed is None:
+        the page's own ``permissions``) with the admin's own users; with
+        ``Admin(access=...)`` anyone admitted, unless the page names permissions."""
+        if spec.permissions is None:
             if self.admin.users is None:
                 return True
-            needed = f"{spec.slug}:view"
-        held = self.principal.permissions
-        return EVERYTHING in held or needed in held
+            return self.has_permission(f"{spec.root}:view")
+        return self.has_permissions(spec.permissions)
+
+    def may_open_action(self, spec: ActionSpec) -> bool:
+        """Whether the caller may invoke an ``@site.action``."""
+        if spec.permissions is None:
+            return self.admin.users is None
+        return self.has_permissions(spec.permissions)
 
     def page_items(self, active: str) -> list[str]:
-        """The pages the caller may open: those without a group first, then each
-        group under its heading, in the order of the group's first page."""
+        """The top-level pages the caller may open: those without a group first,
+        then each group under its heading, in the order of the group's first page."""
         groups: dict[str, list[str]] = {"": []}
-        for slug, spec in self.admin.pages.items():
-            if self.may_open(spec):
+        for spec in self.admin.pages.values():
+            if not spec.nested and self.may_open(spec):
                 item = self.parts.nav_item(
-                    self.url(slug), spec.title, spec.icon, None, slug == active
+                    self.url(spec.root),
+                    spec.title,
+                    spec.icon,
+                    None,
+                    spec.root == active,
                 )
                 groups.setdefault(spec.nav_group or "", []).append(item)
         items = groups.pop("")
@@ -324,17 +359,29 @@ class Site:
             NOTICES.get(self.state.done)
             or self.action_done_notice()
             or self.page_done_notice()
+            or self.custom_action_done_notice()
         )
         return self.parts.notice("ok", text) if text else Raw("")
 
     def page_done_notice(self) -> str:
-        """The text of ``?done=page:<slug>:<code>``, only when the page exists, the
+        """The text of ``?done=page:<key>:<code>``, only when the page exists, the
         caller may open it and it declares the code."""
         parts = self.state.done.split(":")
         if len(parts) != ACTION_NOTICE_PARTS or parts[0] != "page":
             return ""
         spec = self.admin.pages.get(parts[1])
         if spec is None or not self.may_open(spec):
+            return ""
+        return spec.notices.get(parts[2], "")
+
+    def custom_action_done_notice(self) -> str:
+        """The text of ``?done=act:<key>:<code>``, only when the action exists,
+        the caller may invoke it and it declares the code."""
+        parts = self.state.done.split(":")
+        if len(parts) != ACTION_NOTICE_PARTS or parts[0] != "act":
+            return ""
+        spec = self.admin.actions.get(parts[1])
+        if spec is None or not self.may_open_action(spec):
             return ""
         return spec.notices.get(parts[2], "")
 

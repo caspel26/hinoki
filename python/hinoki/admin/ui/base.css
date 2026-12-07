@@ -177,6 +177,7 @@ svg[hidden] { display: none; position: absolute; }
 .hn-btn:hover { background: var(--hn-hover); }
 .hn-btn:active { background: var(--hn-surface-2); }
 .hn-btn:disabled, .hn-btn[aria-disabled="true"] { opacity: .55; pointer-events: none; cursor: not-allowed; }
+.hn-inline-form { display: inline-block; margin: 0; }
 .hn-primary { background: var(--hn-accent); border-color: var(--hn-accent); color: var(--hn-accent-ink); font-weight: 600; }
 .hn-primary:hover { background: var(--hn-accent-hover); border-color: var(--hn-accent-hover); }
 .hn-primary:active { filter: brightness(.95); }
