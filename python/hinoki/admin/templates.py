@@ -60,6 +60,8 @@ class Templates:
             name: core.AdminTemplate(src) for name, src in self.sources.items()
         }
         self.sprite = Raw((UI / "icons.svg").read_text(encoding="utf-8"))
+        self._stylesheet = self._build_stylesheet()
+        self._script = (UI / "admin.js").read_bytes()
 
     def check_overrides(self) -> None:
         """Refuse a bad override now, not on the first request: a file that names
@@ -92,7 +94,7 @@ class Templates:
                 return custom.read_text(encoding="utf-8")
         return (UI / "components" / f"{name}.html").read_text(encoding="utf-8")
 
-    def stylesheet(self) -> bytes:
+    def _build_stylesheet(self) -> bytes:
         """Structure, then the theme's tokens, then the application's ``admin.css``
         (if any), so an application can override anything last."""
         parts = [(UI / "base.css").read_text(encoding="utf-8"), self.theme.tokens_css()]
@@ -100,8 +102,12 @@ class Templates:
             parts.append((self.directory / "admin.css").read_text(encoding="utf-8"))
         return "\n".join(parts).encode()
 
+    def stylesheet(self) -> bytes:
+        """The complete stylesheet for this theme and its overrides."""
+        return self._stylesheet
+
     def script(self) -> bytes:
-        return (UI / "admin.js").read_bytes()
+        return self._script
 
     def render(self, component: str, /, **values: Any) -> Raw:
         compiled = self._compiled.get(component)
