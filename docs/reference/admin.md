@@ -38,6 +38,14 @@ description: API reference for the optional admin.
 
 ::: hinoki.admin.PageRequest
 
+::: hinoki.admin.ActionRequest
+
+::: hinoki.admin.ActionButton
+
+::: hinoki.admin.AuditEntry
+
+::: hinoki.admin.Download
+
 ::: hinoki.admin.Redirect
 
 ::: hinoki.admin.Section
