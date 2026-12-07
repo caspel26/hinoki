@@ -208,6 +208,29 @@ async fn sweeping_removes_expired_buckets_and_the_cap_shares_one_bucket_for_new_
 }
 
 #[tokio::test]
+async fn a_full_memory_store_preserves_known_buckets_and_shares_overflow() {
+    let limiter = Limiter::memory(limits(1, 1));
+    let rule = rule(1, 60);
+    let known = keyed("existing");
+    let first = limiter.check(&rule, &known, SECOND).await.unwrap();
+    let repeated = limiter.check(&rule, &known, SECOND).await.unwrap();
+    assert_eq!(first.verdict, Verdict::Allowed);
+    assert_eq!(repeated.verdict, Verdict::Refused);
+
+    for n in 0..10 {
+        let name = format!("new-{n}");
+        let decision = limiter.check(&rule, &keyed(&name), SECOND).await.unwrap();
+        assert_eq!(decision.verdict, Verdict::Allowed);
+    }
+    let overflowed = limiter
+        .check(&rule, &keyed("new-10"), SECOND)
+        .await
+        .unwrap();
+    assert_eq!(overflowed.verdict, Verdict::Refused);
+    assert_eq!(overflowed.limit, 10);
+}
+
+#[tokio::test]
 async fn a_missing_table_fails_closed_or_open_by_rule_and_is_counted() {
     struct Count(std::sync::Mutex<Vec<Outcome>>);
     impl Observer for Count {
