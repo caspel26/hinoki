@@ -223,7 +223,7 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 - **Custom pages, actions, audit, and downloads**: `@site.page("/path", ...)` supports top-level and nested paths with typed parameters (`UUID`, `int`, `str`), single or multi-permission checks (respecting `ModelAdmin.can`), escaped content blocks (`Page`, `Section`, `Table`, `Stats`, `Text`, `Notice`, `Form`, `ActionButton`), `Redirect(to=...)` with open-redirect protection, and `Download` for safe attachment exports (`text/csv`, `application/pdf`, etc.). `@site.action(...)` declares POST-only mutating actions with CSRF, optional `form=` validation, atomic savepoints, and transactional `AuditEntry` logging via `Admin(audit=...)`.
 > `python/hinoki/admin/pages.py`, `python/hinoki/admin/actions.py`, `docs/admin-customize.md`
 
-- **Themes**: four themes (`studio`, `console`, `paper`, `bento`) in light and dark, chosen with `admin.theme`, with a configurable logo, keyboard and reduced-motion support.
+- **Themes**: four themes (`studio`, `console`, `paper`, `bento`) in light and dark, chosen with `admin.theme`, with a configurable logo, keyboard and reduced-motion support. The admin serves versioned assets from the theme it builds at startup.
 > `python/hinoki/admin/themes.py`, `docs/admin-customize.md`
 
 - **Sign-in protection**: `LoginWindow` (per worker, with a startup warning when several workers use it) or `DatabaseLoginWindow` (shared, admin migration `0003-rate-limits`) limit sign-in attempts; a successful sign-in upgrades an outdated password hash, and `hinoki admin create-superuser|set-password` apply `admin.min_password_length`.
