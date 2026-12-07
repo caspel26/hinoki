@@ -78,6 +78,7 @@ async def authorize(
     route: str = "",
     method: str = "",
     session: object | None = None,
+    defer_post_binding: bool = False,
 ) -> Caller[Any]:
     """Authenticate and check permissions for a protected action. ``query`` is
     the parsed query string, shared with the request built afterwards. ``route``
@@ -105,6 +106,8 @@ async def authorize(
     if not access.permissions <= principal.permissions:
         await rejected("forbidden", route, method)
         raise Forbidden()
+    if defer_post_binding and access.user_timing == "after_binding":
+        return principal
     return await resolve_user(access, principal, route, method)
 
 

@@ -514,6 +514,7 @@ class Access:
     auth: BaseAuth[Any]
     permissions: frozenset[str] = field(default_factory=frozenset)
     user: UserResolver | None = None
+    user_timing: Literal["before_binding", "after_binding"] = "before_binding"
     _auth_fn: object = field(init=False, repr=False, compare=False)
     _auth_is_async: bool = field(init=False, repr=False, compare=False)
     _user_is_async: bool = field(init=False, repr=False, compare=False)
@@ -524,7 +525,12 @@ class Access:
         permissions: Iterable[str] = (),
         *,
         user: UserResolver | None = None,
+        user_timing: Literal["before_binding", "after_binding"] = "before_binding",
     ) -> None:
+        if user_timing not in ("before_binding", "after_binding"):
+            raise ValueError("user_timing must be 'before_binding' or 'after_binding'")
+        if user_timing == "after_binding" and user is None:
+            raise ValueError("user_timing='after_binding' requires user=...")
         if isinstance(auth, list | tuple):
             auth = AnyOf(*auth)  # alternatives: the first that authenticates wins
         if not isinstance(auth, BaseAuth):
@@ -534,6 +540,7 @@ class Access:
         object.__setattr__(self, "_auth_is_async", is_coroutine_hook(auth.authenticate))
         object.__setattr__(self, "user", _checked_resolver(user))
         object.__setattr__(self, "_user_is_async", _resolver_is_async(user))
+        object.__setattr__(self, "user_timing", user_timing)
         if isinstance(permissions, str | bytes):
             raise TypeError("permissions is a list of names, not one string")
         if not permissions:

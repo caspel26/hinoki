@@ -113,6 +113,7 @@ from hinoki.runtime.requests import (
     build_request,
     decode_params,
     plain_data,
+    resolve_user,
 )
 from hinoki.runtime.responsecheck import ResponseContractError
 from hinoki.runtime.responses import (
@@ -1509,8 +1510,12 @@ class Pipeline:
                     )
                 else:
                     data = plain_data(scope, path_params, principal, query)
+                collected = binding.collect(data)
+                await self._resolve_post_binding_user(
+                    binding, principal, request, collected
+                )
                 return await self._invoke(
-                    binding, request, renderer, binding.collect(data), session
+                    binding, request, renderer, collected, session
                 )
             except Exception as exc:
                 # Only binding and the action: the checks in ``_admit`` are never
@@ -1596,6 +1601,27 @@ class Pipeline:
         )
         return response
 
+    async def _resolve_post_binding_user(
+        self,
+        binding: Binding,
+        principal: Caller[Any] | None,
+        request: Request | None,
+        collected: dict[str, Any],
+    ) -> None:
+        """Resolve ``Access(user=...)`` after binding when ``user_timing`` is
+        ``'after_binding'``."""
+        access = binding.route.access
+        if access is None or access.user_timing != "after_binding" or principal is None:
+            return
+        resolved = await resolve_user(
+            access, principal, binding.route.path, binding.route.method
+        )
+        if request is not None:
+            request.user = resolved
+        for param in binding.params:
+            if param.source == "principal":
+                collected[param.name] = resolved
+
     async def _admit(
         self, scope: Scope, binding: Binding, headers: dict[str, str]
     ) -> tuple[Caller[Any] | None, Any, Session | None, Renderer]:
@@ -1624,6 +1650,7 @@ class Pipeline:
                 route=binding.route.path,
                 method=binding.route.method,
                 session=session,
+                defer_post_binding=True,
             )
         if binding.route.rate_limit is not None:
             await self._rate_limit(binding, scope.get("client"), principal)
