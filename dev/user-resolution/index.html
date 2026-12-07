@@ -533,8 +533,8 @@
           <h1 id="load-your-applications-user">Load your application's user<a class="headerlink" href="#load-your-applications-user" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></span>
-            <span>6 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 16:45:10 UTC">December 7, 2026</span></span>
+            <span>7 min read</span>
           </p>
           
         </header>
@@ -691,6 +691,15 @@ function.</p>
         <span class="k">return</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">archived</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </code></pre></div>
 <p>For rows that belong to the caller, <code>owned_by(Note, "account_id", key=from_user("id"))</code> is the same scope under one name; see <a href="../crud/#rows-owned-by-the-caller">rows owned by the caller</a>.</p>
+<h2 id="resolve-the-user-after-parameter-binding">Resolve the user after parameter binding<a class="headerlink" href="#resolve-the-user-after-parameter-binding" title="Permanent link">&para;</a></h2>
+<p>By default (<code>user_timing="before_binding"</code>), <code>Access(user=...)</code> resolves the user before path, query, and body parameters are bound. When you want malformed UUIDs or invalid <code>Schema</code> payloads to return <code>422</code> before looking up the application user (while still enforcing <code>401</code> authentication and <code>403</code> permission checks first), pass <code>user_timing="after_binding"</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="n">member</span> <span class="o">=</span> <span class="n">Access</span><span class="p">(</span>
+    <span class="n">auth</span><span class="o">=</span><span class="n">tokens</span><span class="p">,</span>
+    <span class="n">user</span><span class="o">=</span><span class="n">lookup_user</span><span class="p">(</span><span class="n">Account</span><span class="p">,</span> <span class="s2">"subject"</span><span class="p">),</span>
+    <span class="n">user_timing</span><span class="o">=</span><span class="s2">"after_binding"</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<p>Routes with <code>user_timing="after_binding"</code> stay on the Python pipeline (<code>hinoki routes --lanes</code> reports <code>post_binding_user</code>).</p>
 <h2 id="lanes">Lanes<a class="headerlink" href="#lanes" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -761,13 +770,13 @@ routes</a> and the
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#look-the-user-up-by-a-unique-column">Look the user up by a unique column</a></li><li><a href="#write-your-own-resolver">Write your own resolver</a></li><li><a href="#what-happens-in-order">What happens, in order</a></li><li><a href="#several-providers-and-issuers">Several providers and issuers</a></li><li><a href="#generated-crud">Generated CRUD</a></li><li><a href="#lanes">Lanes</a></li><li><a href="#test-it">Test it</a></li></ul>
+            <ul><li><a href="#look-the-user-up-by-a-unique-column">Look the user up by a unique column</a></li><li><a href="#write-your-own-resolver">Write your own resolver</a></li><li><a href="#what-happens-in-order">What happens, in order</a></li><li><a href="#several-providers-and-issuers">Several providers and issuers</a></li><li><a href="#generated-crud">Generated CRUD</a></li><li><a href="#resolve-the-user-after-parameter-binding">Resolve the user after parameter binding</a></li><li><a href="#lanes">Lanes</a></li><li><a href="#test-it">Test it</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 16:45:10 UTC">December 7, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/user-resolution.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

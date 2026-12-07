@@ -4475,6 +4475,9 @@ from the name unless given. The whole file is sent with its size as
     <span class="n">permissions</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">user</span><span class="p">:</span> <span class="n">UserResolver</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">user_timing</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span>
+        <span class="s2">"before_binding"</span><span class="p">,</span> <span class="s2">"after_binding"</span>
+    <span class="p">]</span> <span class="o">=</span> <span class="s2">"before_binding"</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -4573,6 +4576,31 @@ that name it are protected. Enforcement belongs to the request pipeline.</p>
 
 <a href="#hinoki.access.Access.user" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">user</span><span class="p">:</span> <span class="n">UserResolver</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.access.Access.user_timing" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">user_timing</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.access.Access.user_timing" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">user_timing</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"before_binding"</span><span class="p">,</span> <span class="s2">"after_binding"</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="s2">"before_binding"</span>
+<span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -7481,7 +7509,7 @@ first request, so routes given the same instance and the same <code>scope</code>
           </li><li><a href="#hinoki.http.File">File</a>
             <ul><li><a href="#hinoki.http.File.path">path</a></li><li><a href="#hinoki.http.File.root">root</a></li><li><a href="#hinoki.http.File.same_body">same_body</a></li></ul>
           </li><li><a href="#hinoki.access.Access">Access</a>
-            <ul><li><a href="#hinoki.access.Access.auth">auth</a></li><li><a href="#hinoki.access.Access.permissions">permissions</a></li><li><a href="#hinoki.access.Access.user">user</a></li></ul>
+            <ul><li><a href="#hinoki.access.Access.auth">auth</a></li><li><a href="#hinoki.access.Access.permissions">permissions</a></li><li><a href="#hinoki.access.Access.user">user</a></li><li><a href="#hinoki.access.Access.user_timing">user_timing</a></li></ul>
           </li><li><a href="#hinoki.errors.APIError">APIError</a></li><li><a href="#hinoki.errors.BadRequest">BadRequest</a></li><li><a href="#hinoki.errors.Unauthorized">Unauthorized</a></li><li><a href="#hinoki.errors.Forbidden">Forbidden</a></li><li><a href="#hinoki.errors.NotFound">NotFound</a></li><li><a href="#hinoki.errors.Conflict">Conflict</a></li><li><a href="#hinoki.errors.TooManyRequests">TooManyRequests</a></li><li><a href="#hinoki.errors.UniqueConflict">UniqueConflict</a></li><li><a href="#hinoki.errors.ObjectNotFound">ObjectNotFound</a></li><li><a href="#hinoki.errors.ErrorRegistry">ErrorRegistry</a>
             <ul><li><a href="#hinoki.errors.ErrorRegistry.formatter">formatter</a></li><li><a href="#hinoki.errors.ErrorRegistry.set_wire">set_wire</a></li><li><a href="#hinoki.errors.ErrorRegistry.is_builtin">is_builtin</a></li><li><a href="#hinoki.errors.ErrorRegistry.translate_builtin">translate_builtin</a></li><li><a href="#hinoki.errors.ErrorRegistry.translate">translate</a></li></ul>
           </li><li><a href="#middleware">Middleware</a></li><li><a href="#hinoki.http.Middleware">Middleware</a></li><li><a href="#hinoki.http.MiddlewareRequest">MiddlewareRequest</a>
