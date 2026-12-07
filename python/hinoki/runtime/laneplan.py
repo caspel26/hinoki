@@ -230,6 +230,10 @@ LANE_HINTS: dict[str, tuple[str, str | None]] = {
         None,
     ),
     "user_resolver": ("`Access.user` is application code", None),
+    "post_binding_user": (
+        "`Access(user_timing='after_binding')` resolves the user after Python binding",
+        None,
+    ),
     "custom_route_or_access_policy": (
         "the route or its `Access` policy differs from the generated one",
         "use the generated route and a plain `Access` policy",

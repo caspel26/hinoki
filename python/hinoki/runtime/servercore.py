@@ -266,6 +266,8 @@ def route_gates(binding: Binding) -> list[tuple[str, str]]:
         gates.append(("middleware", ""))
     if route.deprecated:  # the Python pipeline adds its header and its reminder
         gates.append(("deprecated", ""))
+    if route.access is not None and route.access.user_timing == "after_binding":
+        gates.append(("post_binding_user", ""))
     if binding.streams:
         gates.append(("streamed_response", ""))
     if needs_cookie_origin(binding):
