@@ -1,0 +1,1232 @@
+"""Nested admin pages, @site.action, transactional audit, multi-permission checks,
+and safe downloads (ASGI and Kiso)."""
+
+from __future__ import annotations
+
+import contextlib
+import csv
+import io
+import json
+import logging
+import re
+from collections.abc import AsyncIterator
+from datetime import datetime
+from pathlib import Path
+from typing import Annotated, Any
+from urllib.parse import urlencode
+from uuid import UUID, uuid4
+
+import pytest
+
+from hinoki import Access, Caller, Field, Hinoki, Schema
+from hinoki.admin import (
+    ActionButton,
+    ActionRequest,
+    Admin,
+    AuditEntry,
+    Download,
+    FormError,
+    Link,
+    ModelAdmin,
+    Page,
+    PageRequest,
+    Redirect,
+    Refusal,
+    Section,
+    Table,
+    Text,
+    Tone,
+)
+from hinoki.admin.users import migrations_path
+from hinoki.auth import BaseAuth
+from hinoki.db import Database, DatabaseModule, UniqueViolation
+from hinoki.errors import NotFound, RegistrationError
+from hinoki.fields import Secret
+from hinoki.http.clients import HTTPClient
+from hinoki.orm import Model, field, migrator, use_database
+from hinoki.runtime.kiso import KisoWorker
+from hinoki.settings import AdminSettings, AppSettings
+from hinoki.testing import ASGIClient
+from hinoki.utils import utc_now
+from tests.adminusersuitest import (
+    FORM,
+    OTHER,
+    PASSWORD,
+    accounts,
+    sign_in,
+    token_of,
+)
+
+SECRET = "s" * 40
+
+
+# -- synthetic models (independent of any external app) ----------------------
+
+
+class Team(Model, table="act_teams"):
+    id: UUID = field(primary_key=True, default_factory=uuid4)
+    name: str
+
+
+class Account(Model, table="act_accounts"):
+    id: UUID = field(primary_key=True, default_factory=uuid4)
+    label: str
+
+
+class TeamMember(Model, table="act_team_members"):
+    id: UUID = field(primary_key=True, default_factory=uuid4)
+    team_id: UUID
+    account_id: UUID
+    role: str
+
+
+class MetricRating(Model, table="act_metric_ratings"):
+    id: UUID = field(primary_key=True, default_factory=uuid4)
+    score: int
+
+
+class MetricOperation(Model, table="act_metric_operations"):
+    id: UUID = field(primary_key=True, default_factory=uuid4)
+    kind: str
+
+
+class AdminAuditLog(Model, table="act_audit_logs"):
+    id: UUID = field(primary_key=True, default_factory=uuid4)
+    action: str
+    actor: str
+    target_type: str
+    target_id: str
+    summary: str
+    occurred_at: datetime
+    metadata_json: str
+
+
+class RemoveReason(Schema):
+    reason: Annotated[str, Field(min_length=3, max_length=60)]
+
+
+class AuditControl:
+    fail_next: bool = False
+    fail_with_unique: bool = False
+
+
+AUDIT_CONTROL = AuditControl()
+
+
+async def record_audit(entry: AuditEntry) -> None:
+    if AUDIT_CONTROL.fail_with_unique:
+        AUDIT_CONTROL.fail_with_unique = False
+        raise UniqueViolation("duplicate audit")
+    if AUDIT_CONTROL.fail_next:
+        AUDIT_CONTROL.fail_next = False
+        raise RuntimeError("audit sink failure")
+    await AdminAuditLog.acreate(
+        action=entry.action,
+        actor=entry.actor,
+        target_type=entry.target_type,
+        target_id=entry.target_id,
+        summary=entry.summary,
+        occurred_at=entry.occurred_at,
+        metadata_json=json.dumps(dict(entry.metadata), sort_keys=True),
+    )
+
+
+def build_site(*, deny_ratings_can: bool = False) -> Admin:
+    site = Admin(users=accounts(), audit=record_audit)
+
+    @site.admin(Team)
+    class TeamAdmin(ModelAdmin[Team]):
+        slug = "teams"
+        columns = ("name",)
+
+    @site.admin(MetricRating)
+    class MetricRatingAdmin(ModelAdmin[MetricRating]):
+        slug = "metric-ratings"
+        columns = ("score",)
+
+        def can(
+            self,
+            principal: Any,
+            action: str,
+            row: MetricRating | None = None,
+        ) -> bool:
+            if deny_ratings_can:
+                return False
+            return super().can(principal, action, row)
+
+    @site.admin(MetricOperation)
+    class MetricOperationAdmin(ModelAdmin[MetricOperation]):
+        slug = "metric-operations"
+        columns = ("kind",)
+
+    register_support_routes(site)
+    register_report_routes(site)
+    return site
+
+
+def register_support_routes(site: Admin) -> None:
+    _register_team_pages(site)
+    _register_team_actions(site)
+
+
+def _register_team_pages(site: Admin) -> None:
+    @site.page(
+        "/teams-support",
+        title="Team support",
+        nav_group="Support",
+        icon="users",
+        permission="teams:view",
+        atomic=False,
+    )
+    async def team_index(page: PageRequest[None]) -> Page:
+        teams = await Team.all().order_by("name").limit(20)
+        rows = [
+            [team.name, Link("Open", page.admin_url("teams-support", str(team.id)))]
+            for team in teams
+        ]
+        return Page(Section("Teams", Table(("Name", ""), rows)))
+
+    @site.page(
+        "/teams-support/{team_id}",
+        title="Team detail",
+        permission="teams:view",
+        atomic=False,
+    )
+    async def team_detail(page: PageRequest[None], team_id: UUID) -> Page:
+        team = await Team.filter(id=team_id).afirst()
+        if team is None:
+            raise NotFound("Team not found.")
+        memberships = await TeamMember.filter(team_id=team.id).limit(50)
+        by_id = {
+            a.id: a
+            for a in await Account.filter(id__in=[m.account_id for m in memberships])
+        }
+        can_change = page.can("teams:change")
+        rows: list[list[Any]] = []
+        for member in memberships:
+            acc = by_id.get(member.account_id)
+            label = acc.label if acc else str(member.account_id)
+            ctrl: Any = (
+                ActionButton(
+                    "Remove",
+                    page.admin_url(
+                        "teams-support",
+                        str(team.id),
+                        "members",
+                        str(member.account_id),
+                        "remove",
+                    ),
+                    tone=Tone.DANGER,
+                )
+                if can_change
+                else "Read-only"
+            )
+            rows.append([label, member.role, ctrl])
+        return Page(
+            Section(
+                team.name,
+                Table(("Member", "Role", ""), rows, empty="No members."),
+            ),
+            subtitle="Manage team membership.",
+        )
+
+
+def _register_team_actions(site: Admin) -> None:
+
+    @site.action(
+        "/teams-support/{team_id}/members/{account_id}/remove",
+        permission="teams:change",
+        notices={"removed": "Member removed from team."},
+        audit="team.remove-member",
+    )
+    async def remove_member(
+        action: ActionRequest[None], team_id: UUID, account_id: UUID
+    ) -> Redirect:
+        team = await Team.filter(id=team_id).afirst()
+        if team is None:
+            raise NotFound("Team not found.")
+        membership = await TeamMember.filter(
+            team_id=team.id, account_id=account_id
+        ).afirst()
+        if membership is None:
+            raise NotFound("Membership not found for this team.")
+        await TeamMember.adelete(id=membership.id)
+        action.audit(
+            target_type="team",
+            target_id=str(team.id),
+            summary=f"Removed account {account_id} from {team.name}",
+            metadata={"account_id": str(account_id), "role": membership.role},
+        )
+        if team.name == "Refuse After Delete":
+            raise Refusal("Team is locked by policy.")
+        dest = action.return_to(action.admin_url("teams-support", str(team.id)))
+        return Redirect(to=dest, notice="removed")
+
+    @site.action(
+        "/teams-support/{team_id}/forgot-audit",
+        permission="teams:change",
+        audit="team.forgot-audit",
+    )
+    async def forgot_audit(action: ActionRequest[None], team_id: UUID) -> Redirect:
+        await Team.filter(id=team_id).adelete()
+        return Redirect(to=action.admin_url("teams-support"))
+
+    @site.action(
+        "/teams-support/{team_id}/members/{account_id}/remove-with-reason",
+        permission="teams:change",
+        form=RemoveReason,
+        notices={"removed": "Member removed with reason."},
+        audit="team.remove-member-reason",
+    )
+    async def remove_member_reason(
+        action: ActionRequest[RemoveReason], team_id: UUID, account_id: UUID
+    ) -> Redirect:
+        assert action.data is not None
+        if action.data.reason == "forbidden":
+            raise FormError({"reason": "That reason is not allowed."})
+        membership = await TeamMember.filter(
+            team_id=team_id, account_id=account_id
+        ).afirst()
+        if membership is None:
+            raise NotFound("Membership not found.")
+        await TeamMember.adelete(id=membership.id)
+        action.audit(
+            target_type="team",
+            target_id=str(team_id),
+            summary=f"Removed {account_id}",
+            metadata={"account_id": str(account_id)},
+        )
+        return Redirect(
+            to=action.admin_url("teams-support", str(team_id)),
+            notice="removed",
+        )
+
+    @site.action(
+        "/teams-support/{team_id}/bad-redirect",
+        permission="teams:change",
+        audit="team.bad-redirect",
+    )
+    async def bad_redirect(action: ActionRequest[None], team_id: UUID) -> Redirect:
+        await Team.filter(id=team_id).adelete()
+        action.audit(
+            target_type="team",
+            target_id=str(team_id),
+            summary="Should roll back",
+        )
+        return Redirect(to="https://evil.example/phish")
+
+
+def register_report_routes(site: Admin) -> None:
+    @site.page(
+        "/reports-summary",
+        title="Reports summary",
+        nav_group="Reports",
+        icon="chart-line",
+        permission=("metric-ratings:view", "metric-operations:view"),
+        atomic=False,
+    )
+    async def reports_summary(page: PageRequest[None]) -> Page:
+        ratings = await MetricRating.all().acount()
+        ops = await MetricOperation.all().acount()
+        return Page(
+            Section(
+                "Summary",
+                Table(
+                    ("Metric", "Count", ""),
+                    [
+                        [
+                            "Ratings / Operations",
+                            f"{ratings} / {ops}",
+                            Link(
+                                "Export CSV",
+                                page.admin_url("reports-summary", "export"),
+                            ),
+                        ]
+                    ],
+                ),
+            )
+        )
+
+    @site.page(
+        "/reports-summary/export",
+        title="Export reports",
+        permission=("metric-ratings:view", "metric-operations:view"),
+        atomic=False,
+    )
+    async def reports_export(page: PageRequest[None]) -> Download:
+        ratings = await MetricRating.all().acount()
+        ops = await MetricOperation.all().acount()
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["metric", "count"])
+        writer.writerow(["ratings", ratings])
+        writer.writerow(["operations", ops])
+        return Download(
+            content=buf.getvalue(),
+            filename="metrics-report.csv",
+            media_type="text/csv; charset=utf-8",
+        )
+
+
+async def _create_test_tables(database: Database) -> None:
+    await database.execute(
+        "CREATE TABLE act_teams (id text PRIMARY KEY, name text NOT NULL)"
+    )
+    await database.execute(
+        "CREATE TABLE act_accounts (id text PRIMARY KEY, label text NOT NULL)"
+    )
+    await database.execute(
+        "CREATE TABLE act_team_members ("
+        "id text PRIMARY KEY, team_id text NOT NULL, "
+        "account_id text NOT NULL, role text NOT NULL)"
+    )
+    await database.execute(
+        "CREATE TABLE act_metric_ratings (id text PRIMARY KEY, score integer NOT NULL)"
+    )
+    await database.execute(
+        "CREATE TABLE act_metric_operations (id text PRIMARY KEY, kind text NOT NULL)"
+    )
+    await database.execute(
+        "CREATE TABLE act_audit_logs ("
+        "id text PRIMARY KEY, action text NOT NULL, actor text NOT NULL, "
+        "target_type text NOT NULL, target_id text NOT NULL, "
+        "summary text NOT NULL, occurred_at text NOT NULL, "
+        "metadata_json text NOT NULL)"
+    )
+
+
+@contextlib.asynccontextmanager
+async def open_world(
+    url: str, *, deny_ratings_can: bool = False
+) -> AsyncIterator[tuple[ASGIClient, Database, Admin]]:
+    database = await Database.connect(url, max_size=2)
+    await migrator.apply(database, migrations_path(), namespace="admin")
+    await _create_test_tables(database)
+    site = build_site(deny_ratings_can=deny_ratings_can)
+    app = Hinoki(
+        settings=AppSettings(
+            allowed_hosts=("testserver", "127.0.0.1", "localhost"),
+            admin=AdminSettings(secret=Secret(SECRET)),
+        ),
+        modules=[DatabaseModule(url, max_size=2)],
+        include=[site],
+    )
+    try:
+        with use_database(database):
+            async with ASGIClient(app, host="127.0.0.1") as client:
+                await site.accounts.create_user("root", PASSWORD, superuser=True)
+                yield client, database, site
+    finally:
+        database.close()
+
+
+@pytest.fixture
+async def world(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> AsyncIterator[tuple[ASGIClient, Database, Admin]]:
+    caplog.set_level(logging.ERROR)
+    AUDIT_CONTROL.fail_next = False
+    AUDIT_CONTROL.fail_with_unique = False
+    async with open_world(f"sqlite://{tmp_path / 'actions.sqlite3'}") as opened:
+        yield opened
+
+
+def csrf_from_html(html: str) -> str:
+    found = re.search(r'name="csrf" value="([^"]+)"', html)
+    assert found is not None, html
+    return found.group(1)
+
+
+def extract_cookies(response: Any, jar: dict[str, str]) -> str:
+    for name, value in response.header_items:
+        if name.lower() == "set-cookie":
+            pair = value.split(";", 1)[0]
+            if "=" in pair:
+                k, v = pair.split("=", 1)
+                jar[k.strip()] = v.strip()
+    return "; ".join(f"{k}={v}" for k, v in jar.items())
+
+
+def text(reply: Any) -> str:
+    if isinstance(reply.body, str):
+        return reply.body
+    if isinstance(reply.raw, bytes):
+        return reply.raw.decode("utf-8")
+    return str(reply.body)
+
+
+async def submit_form(
+    client: ASGIClient,
+    path: str,
+    data: dict[str, str],
+    headers: dict[str, str],
+    *,
+    csrf_cookie: str = "",
+) -> Any:
+    cookie = headers["cookie"]
+    if csrf_cookie:
+        cookie = f"{cookie}; hinoki_csrf={csrf_cookie}"
+    return await client.post(
+        path,
+        body=urlencode(data).encode(),
+        headers={**FORM, "cookie": cookie},
+    )
+
+
+async def seed_teams() -> tuple[Team, Team, Account, Account]:
+    t1 = await Team.acreate(name="Alpha")
+    t2 = await Team.acreate(name="Beta")
+    a1 = await Account.acreate(label="alice@example.test")
+    a2 = await Account.acreate(label="bob@example.test")
+    await TeamMember.acreate(team_id=t1.id, account_id=a1.id, role="admin")
+    await TeamMember.acreate(team_id=t2.id, account_id=a2.id, role="member")
+    return t1, t2, a1, a2
+
+
+async def login_with_grants(
+    client: ASGIClient, site: Admin, username: str, grants: list[tuple[str, str]]
+) -> dict[str, str]:
+    user = await site.accounts.create_user(username, OTHER)
+    await site.accounts.set_grants(user, set(grants))
+    return await sign_in(client, username, OTHER)
+
+
+# -- Scenario 1: Nested detail + audited POST action -------------------------
+
+
+async def test_unauthenticated_requests_redirect_to_login(
+    world: tuple[ASGIClient, Database, Admin],
+) -> None:
+    client, _db, _site = world
+    t1, _t2, a1, _a2 = await seed_teams()
+
+    get_reply = await client.get(f"/admin/teams-support/{t1.id}")
+    post_reply = await client.post(
+        f"/admin/teams-support/{t1.id}/members/{a1.id}/remove"
+    )
+    export_reply = await client.get("/admin/reports-summary/export")
+
+    assert (get_reply.status, get_reply.headers["location"]) == (303, "/admin/login")
+    assert (post_reply.status, post_reply.headers["location"]) == (303, "/admin/login")
+    assert (export_reply.status, export_reply.headers["location"]) == (
+        303,
+        "/admin/login",
+    )
+
+
+async def test_missing_and_readonly_grants_cannot_mutate(
+    world: tuple[ASGIClient, Database, Admin],
+) -> None:
+    client, _db, site = world
+    t1, _t2, a1, _a2 = await seed_teams()
+
+    no_grant_headers = await login_with_grants(client, site, "nogrant", [])
+    assert (
+        await client.get(f"/admin/teams-support/{t1.id}", headers=no_grant_headers)
+    ).status == 404
+    assert (
+        await client.post(
+            f"/admin/teams-support/{t1.id}/members/{a1.id}/remove",
+            headers=no_grant_headers,
+        )
+    ).status == 404
+
+    viewer_headers = await login_with_grants(
+        client, site, "viewer", [("teams", "view")]
+    )
+    detail = await client.get(f"/admin/teams-support/{t1.id}", headers=viewer_headers)
+    assert detail.status == 200
+    assert "alice@example.test" in text(detail)
+    assert "/remove" not in text(detail)  # Remove button hidden for read-only grant
+
+    # Direct POST to the action URL with a valid CSRF token still fails 404!
+    csrf = token_of(detail)
+    direct_post = await submit_form(
+        client,
+        f"/admin/teams-support/{t1.id}/members/{a1.id}/remove",
+        {"csrf": csrf},
+        viewer_headers,
+        csrf_cookie=csrf,
+    )
+    assert direct_post.status == 404
+    assert await TeamMember.filter(team_id=t1.id, account_id=a1.id).acount() == 1
+    assert await AdminAuditLog.all().acount() == 0
+
+
+async def test_csrf_and_method_checks_on_action(
+    world: tuple[ASGIClient, Database, Admin],
+) -> None:
+    client, _db, site = world
+    t1, _t2, a1, _a2 = await seed_teams()
+    headers = await login_with_grants(
+        client, site, "editor", [("teams", "view"), ("teams", "change")]
+    )
+    detail = await client.get(f"/admin/teams-support/{t1.id}", headers=headers)
+    assert detail.status == 200
+
+    # Missing CSRF -> 403
+    missing = await submit_form(
+        client,
+        f"/admin/teams-support/{t1.id}/members/{a1.id}/remove",
+        {},
+        headers,
+    )
+    assert missing.status == 403
+
+    # Bad CSRF -> 403
+    bad = await submit_form(
+        client,
+        f"/admin/teams-support/{t1.id}/members/{a1.id}/remove",
+        {"csrf": "invalid-token"},
+        headers,
+        csrf_cookie="other-token",
+    )
+    assert bad.status == 403
+
+    # GET on POST-only @site.action -> 405
+    get_action = await client.get(
+        f"/admin/teams-support/{t1.id}/members/{a1.id}/remove",
+        headers=headers,
+    )
+    assert get_action.status == 405
+    assert await TeamMember.filter(team_id=t1.id, account_id=a1.id).acount() == 1
+    assert await AdminAuditLog.all().acount() == 0
+
+
+async def test_out_of_scope_member_and_bad_uuid_refused_without_audit(
+    world: tuple[ASGIClient, Database, Admin],
+) -> None:
+    client, _db, site = world
+    t1, t2, _a1, a2 = await seed_teams()
+    headers = await login_with_grants(
+        client, site, "editor2", [("teams", "view"), ("teams", "change")]
+    )
+    detail = await client.get(f"/admin/teams-support/{t1.id}", headers=headers)
+    csrf = token_of(detail)
+
+    # a2 belongs to t2, NOT t1!
+    cross_team = await submit_form(
+        client,
+        f"/admin/teams-support/{t1.id}/members/{a2.id}/remove",
+        {"csrf": csrf},
+        headers,
+        csrf_cookie=csrf,
+    )
+    assert cross_team.status == 404
+    assert await TeamMember.filter(team_id=t2.id, account_id=a2.id).acount() == 1
+    assert await AdminAuditLog.all().acount() == 0
+
+    # Invalid UUID -> 404
+    bad_uuid = await submit_form(
+        client,
+        f"/admin/teams-support/{t1.id}/members/not-a-uuid/remove",
+        {"csrf": csrf},
+        headers,
+        csrf_cookie=csrf,
+    )
+    assert bad_uuid.status == 404
+    assert await AdminAuditLog.all().acount() == 0
+
+
+async def test_successful_action_commits_mutation_and_audit_and_shows_notice(
+    world: tuple[ASGIClient, Database, Admin],
+) -> None:
+    client, _db, site = world
+    t1, _t2, a1, _a2 = await seed_teams()
+    headers = await login_with_grants(
+        client, site, "editor3", [("teams", "view"), ("teams", "change")]
+    )
+    detail = await client.get(f"/admin/teams-support/{t1.id}", headers=headers)
+    csrf = token_of(detail)
+
+    reply = await submit_form(
+        client,
+        f"/admin/teams-support/{t1.id}/members/{a1.id}/remove",
+        {"csrf": csrf},
+        headers,
+        csrf_cookie=csrf,
+    )
+    assert reply.status == 303
+    location = reply.headers["location"]
+    assert location.startswith(f"/admin/teams-support/{t1.id}?done=act%3A")
+
+    # Membership deleted, audit persisted
+    assert await TeamMember.filter(team_id=t1.id, account_id=a1.id).acount() == 0
+    logs = await AdminAuditLog.all()
+    assert len(logs) == 1
+    log = logs[0]
+    assert log.action == "team.remove-member"
+    assert log.actor == "editor3"
+    assert log.target_type == "team"
+    assert log.target_id == str(t1.id)
+    assert str(a1.id) in log.summary
+    assert json.loads(log.metadata_json) == {
+        "account_id": str(a1.id),
+        "role": "admin",
+    }
+
+    # Following redirect displays the declared notice
+    loc_path, _, loc_query = location.partition("?")
+    followed = await client.get(loc_path, query=loc_query, headers=headers)
+    assert followed.status == 200
+    assert "Member removed from team." in text(followed)
+
+
+async def test_rollback_leaves_no_mutation_and_no_audit(
+    world: tuple[ASGIClient, Database, Admin],
+) -> None:
+    client, _db, site = world
+    headers = await login_with_grants(
+        client, site, "editor4", [("teams", "view"), ("teams", "change")]
+    )
+
+    # 1. Refusal after delete + audit -> 409, both rolled back
+    t_refuse = await Team.acreate(name="Refuse After Delete")
+    acc = await Account.acreate(label="carol@example.test")
+    await TeamMember.acreate(team_id=t_refuse.id, account_id=acc.id, role="member")
+    detail = await client.get(f"/admin/teams-support/{t_refuse.id}", headers=headers)
+    csrf = token_of(detail)
+    refused = await submit_form(
+        client,
+        f"/admin/teams-support/{t_refuse.id}/members/{acc.id}/remove",
+        {"csrf": csrf},
+        headers,
+        csrf_cookie=csrf,
+    )
+    assert refused.status == 409
+    assert "Team is locked by policy." in text(refused)
+    assert await TeamMember.filter(team_id=t_refuse.id).acount() == 1
+    assert await AdminAuditLog.all().acount() == 0
+
+    # 2. Audit sink raises -> 500, deletion rolled back
+    t_ok = await Team.acreate(name="Audit Fails")
+    await TeamMember.acreate(team_id=t_ok.id, account_id=acc.id, role="member")
+    AUDIT_CONTROL.fail_next = True
+    sink_err = await submit_form(
+        client,
+        f"/admin/teams-support/{t_ok.id}/members/{acc.id}/remove",
+        {"csrf": csrf},
+        headers,
+        csrf_cookie=csrf,
+    )
+    assert sink_err.status == 500
+    assert await TeamMember.filter(team_id=t_ok.id).acount() == 1
+    assert await AdminAuditLog.all().acount() == 0
+
+    # 3. Audit sink raises UniqueViolation -> 500 (NOT 409), deletion rolled back
+    t_db = await Team.acreate(name="Audit DB Error")
+    await TeamMember.acreate(team_id=t_db.id, account_id=acc.id, role="member")
+    AUDIT_CONTROL.fail_with_unique = True
+    db_err = await submit_form(
+        client,
+        f"/admin/teams-support/{t_db.id}/members/{acc.id}/remove",
+        {"csrf": csrf},
+        headers,
+        csrf_cookie=csrf,
+    )
+    assert db_err.status == 500
+    assert await TeamMember.filter(team_id=t_db.id).acount() == 1
+    assert await AdminAuditLog.all().acount() == 0
+
+    # 4. Audited action does not call action.audit(...) -> 500, deletion rolled back
+    t_forgot = await Team.acreate(name="Forget Audit")
+    forgot = await submit_form(
+        client,
+        f"/admin/teams-support/{t_forgot.id}/forgot-audit",
+        {"csrf": csrf},
+        headers,
+        csrf_cookie=csrf,
+    )
+    assert forgot.status == 500
+    assert await Team.filter(id=t_forgot.id).acount() == 1
+    assert await AdminAuditLog.all().acount() == 0
+
+
+async def test_open_redirect_protection_on_return_to_and_redirect_to(
+    world: tuple[ASGIClient, Database, Admin],
+) -> None:
+    client, _db, site = world
+    t1, _t2, a1, _a2 = await seed_teams()
+    headers = await login_with_grants(
+        client, site, "editor5", [("teams", "view"), ("teams", "change")]
+    )
+    detail = await client.get(f"/admin/teams-support/{t1.id}", headers=headers)
+    csrf = token_of(detail)
+
+    # Unsafe return_to falls back to detail page
+    for evil in (
+        "https://evil.example/phish",
+        "//evil.example/phish",
+        "/outside-admin",
+        "/admin/../outside",
+        "/admin/%2e%2e/outside",
+        "/admin/.%2e/outside",
+        "/admin/\u2603",
+        "/admin/a b",
+    ):
+        t_tmp = await Team.acreate(name="Tmp")
+        await TeamMember.acreate(team_id=t_tmp.id, account_id=a1.id, role="member")
+        reply = await submit_form(
+            client,
+            f"/admin/teams-support/{t_tmp.id}/members/{a1.id}/remove",
+            {"csrf": csrf, "return_to": evil},
+            headers,
+            csrf_cookie=csrf,
+        )
+        assert reply.status == 303
+        loc = reply.headers.get("location", "")
+        assert loc.startswith(f"/admin/teams-support/{t_tmp.id}?done=")
+
+    # Safe return_to inside /admin is honored
+    reply_ok = await submit_form(
+        client,
+        f"/admin/teams-support/{t1.id}/members/{a1.id}/remove",
+        {"csrf": csrf, "return_to": "/admin/teams-support"},
+        headers,
+        csrf_cookie=csrf,
+    )
+    assert reply_ok.status == 303
+    assert reply_ok.headers.get("location", "").startswith("/admin/teams-support?done=")
+
+    # Handler returning Redirect(to="https://evil.example/phish") -> 500 + rollback
+    t_bad = await Team.acreate(name="BadRedirect")
+    bad = await submit_form(
+        client,
+        f"/admin/teams-support/{t_bad.id}/bad-redirect",
+        {"csrf": csrf},
+        headers,
+        csrf_cookie=csrf,
+    )
+    assert bad.status == 500
+    assert await Team.filter(id=t_bad.id).acount() == 1
+    assert await AdminAuditLog.filter(target_id=str(t_bad.id)).acount() == 0
+
+
+async def test_action_with_form_schema_validates_and_commits(
+    world: tuple[ASGIClient, Database, Admin],
+) -> None:
+    client, _db, site = world
+    t1, _t2, a1, _a2 = await seed_teams()
+    headers = await login_with_grants(
+        client, site, "editor6", [("teams", "view"), ("teams", "change")]
+    )
+    detail = await client.get(f"/admin/teams-support/{t1.id}", headers=headers)
+    csrf = token_of(detail)
+
+    # Schema validation error -> 422
+    too_short = await submit_form(
+        client,
+        f"/admin/teams-support/{t1.id}/members/{a1.id}/remove-with-reason",
+        {"csrf": csrf, "reason": "no"},
+        headers,
+        csrf_cookie=csrf,
+    )
+    assert too_short.status == 422
+    assert await TeamMember.filter(team_id=t1.id, account_id=a1.id).acount() == 1
+
+    # Handler FormError -> 422
+    forbidden = await submit_form(
+        client,
+        f"/admin/teams-support/{t1.id}/members/{a1.id}/remove-with-reason",
+        {"csrf": csrf, "reason": "forbidden"},
+        headers,
+        csrf_cookie=csrf,
+    )
+    assert forbidden.status == 422
+    assert "That reason is not allowed." in text(forbidden)
+
+    # Valid form -> 303 + deleted + audit
+    ok = await submit_form(
+        client,
+        f"/admin/teams-support/{t1.id}/members/{a1.id}/remove-with-reason",
+        {"csrf": csrf, "reason": "requested by ticket"},
+        headers,
+        csrf_cookie=csrf,
+    )
+    assert ok.status == 303
+    assert await TeamMember.filter(team_id=t1.id, account_id=a1.id).acount() == 0
+    assert await AdminAuditLog.filter(action="team.remove-member-reason").acount() == 1
+
+
+# -- Scenario 2: Multi-permission Analytics + CSV Download -------------------
+
+
+async def test_multi_permission_analytics_and_csv_download(
+    world: tuple[ASGIClient, Database, Admin],
+) -> None:
+    client, _db, site = world
+    await MetricRating.acreate(score=5)
+    await MetricOperation.acreate(kind="sign")
+
+    only_ratings = await login_with_grants(
+        client, site, "ratings_only", [("metric-ratings", "view")]
+    )
+    assert (
+        await client.get("/admin/reports-summary", headers=only_ratings)
+    ).status == 404
+    assert (
+        await client.get("/admin/reports-summary/export", headers=only_ratings)
+    ).status == 404
+    assert "/admin/reports-summary" not in text(
+        await client.get("/admin", headers=only_ratings)
+    )
+
+    only_ops = await login_with_grants(
+        client, site, "ops_only", [("metric-operations", "view")]
+    )
+    assert (await client.get("/admin/reports-summary", headers=only_ops)).status == 404
+    assert (
+        await client.get("/admin/reports-summary/export", headers=only_ops)
+    ).status == 404
+
+    both = await login_with_grants(
+        client,
+        site,
+        "analyst",
+        [("metric-ratings", "view"), ("metric-operations", "view")],
+    )
+    summary = await client.get("/admin/reports-summary", headers=both)
+    assert summary.status == 200
+    assert "1 / 1" in text(summary)
+
+    csv_reply = await client.get("/admin/reports-summary/export", headers=both)
+    assert csv_reply.status == 200
+    assert csv_reply.headers["content-type"] == "text/csv; charset=utf-8"
+    assert (
+        csv_reply.headers["content-disposition"]
+        == 'attachment; filename="metrics-report.csv"'
+    )
+    assert csv_reply.headers["x-content-type-options"] == "nosniff"
+    assert csv_reply.headers["cache-control"] == "no-store"
+    assert "default-src 'self'" in csv_reply.headers.get("content-security-policy", "")
+    rows = list(csv.reader(io.StringIO(text(csv_reply))))
+    assert rows == [["metric", "count"], ["ratings", "1"], ["operations", "1"]]
+
+
+async def test_model_admin_can_narrowing_blocks_multi_permission_page(
+    tmp_path: Path,
+) -> None:
+    async with open_world(
+        f"sqlite://{tmp_path / 'narrow.sqlite3'}", deny_ratings_can=True
+    ) as (client, _db, site):
+        both = await login_with_grants(
+            client,
+            site,
+            "analyst_blocked",
+            [("metric-ratings", "view"), ("metric-operations", "view")],
+        )
+        assert (await client.get("/admin/reports-summary", headers=both)).status == 404
+        assert (
+            await client.get("/admin/reports-summary/export", headers=both)
+        ).status == 404
+
+
+# -- Download & AuditEntry safety validation + Registration errors -----------
+
+
+@pytest.mark.parametrize(
+    ("filename", "media_type"),
+    [
+        ("../secret.csv", "text/csv"),
+        ("a/b.csv", "text/csv"),
+        ('bad";x.csv', "text/csv"),
+        ("bad\r\n.csv", "text/csv"),
+        ("page.html", "text/html"),
+        ("icon.svg", "image/svg+xml"),
+        ("script.js", "application/javascript"),
+        ("data.xml", "application/xml"),
+        ("ok.csv", "text/csv; filename=evil.html"),
+        ("ok.csv", "text/csv; charset=utf-8; charset=utf-7"),
+    ],
+)
+def test_download_rejects_unsafe_filename_or_media_type(
+    filename: str, media_type: str
+) -> None:
+    with pytest.raises(ValueError, match="Download"):
+        Download(content="a,b\n", filename=filename, media_type=media_type)
+
+
+def test_audit_entry_rejects_secrets_and_nested_payloads() -> None:
+    with pytest.raises(ValueError, match="timezone-aware"):
+        AuditEntry(
+            action="team.update",
+            actor="root",
+            target_type="team",
+            target_id="1",
+            summary="ok",
+            occurred_at=datetime(2026, 1, 1, 12, 0),
+        )
+    with pytest.raises(ValueError, match="finite"):
+        AuditEntry(
+            action="team.update",
+            actor="root",
+            target_type="team",
+            target_id="1",
+            summary="ok",
+            occurred_at=utc_now(),
+            metadata={"score": float("nan")},
+        )
+    with pytest.raises(TypeError, match="scalar"):
+        AuditEntry(
+            action="team.update",
+            actor="root",
+            target_type="team",
+            target_id="1",
+            summary="ok",
+            occurred_at=utc_now(),
+            metadata={"token": Secret("raw-secret")},  # type: ignore[dict-item]
+        )
+    with pytest.raises(TypeError, match="scalar"):
+        AuditEntry(
+            action="team.update",
+            actor="root",
+            target_type="team",
+            target_id="1",
+            summary="ok",
+            occurred_at=utc_now(),
+            metadata={"raw": {"nested": "dict"}},  # type: ignore[dict-item]
+        )
+
+
+def test_registration_validation_for_nested_pages_and_actions() -> None:
+    async def ok_page(page: PageRequest[None], item_id: UUID) -> Page:
+        return Page(Text(str(item_id)))
+
+    async def ok_action(action: ActionRequest[None], item_id: UUID) -> Redirect:
+        return Redirect(to="/admin")
+
+    async def missing_param(page: PageRequest[None]) -> Page:
+        return Page(Text("x"))
+
+    async def bad_param_type(page: PageRequest[None], item_id: datetime) -> Page:
+        return Page(Text(str(item_id)))
+
+    # Non-async audit sink
+    with pytest.raises(RegistrationError, match="audit sink"):
+        Admin(users=accounts(), audit=lambda _e: None)  # type: ignore[arg-type, return-value]
+
+    # Missing param in handler
+    site1 = Admin(users=accounts())
+    with pytest.raises(RegistrationError, match="accept path parameter"):
+        site1.page("/items/{item_id}", title="Item", permission="x:view")(missing_param)
+
+    # Unsupported param type
+    with pytest.raises(RegistrationError, match="UUID, int, or str"):
+        site1.page("/items/{item_id}", title="Item", permission="x:view")(
+            bad_param_type
+        )
+
+    # Nested page without permission= on Admin(users=...)
+    site2 = Admin(users=accounts())
+    site2.register(Team)
+    site2.page("/items/{item_id}", title="Item")(ok_page)
+    with pytest.raises(RegistrationError, match="must declare permission="):
+        site2.api()
+
+    # Action without permission= on Admin(users=...)
+    site3 = Admin(users=accounts())
+    site3.register(Team)
+    site3.action("/items/{item_id}/do")(ok_action)
+    with pytest.raises(RegistrationError, match="must declare permission="):
+        site3.api()
+
+    # Action with audit= but Admin(audit=None)
+    site4 = Admin(users=accounts())
+    site4.register(Team)
+    site4.action("/items/{item_id}/do", permission="act-teams:change", audit="x")(
+        ok_action
+    )
+    with pytest.raises(RegistrationError, match=r"without Admin\(audit=...\)"):
+        site4.api()
+
+    # Audited action with atomic=False
+    site5 = Admin(users=accounts(), audit=record_audit)
+    with pytest.raises(RegistrationError, match="atomic=True"):
+        site5.action(
+            "/items/{item_id}/do",
+            permission="act-teams:change",
+            atomic=False,
+            audit="x",
+        )(ok_action)
+
+    async def other_action(action: ActionRequest[None], other_id: UUID) -> Redirect:
+        return Redirect(to="/admin")
+
+    # Cross-route path parameter conflict rejected at declaration time
+    site6 = Admin(users=accounts())
+    site6.page("/items/{item_id}", title="Item", permission="x:view")(ok_page)
+    with pytest.raises(RegistrationError, match="conflicts with existing parameter"):
+        site6.action("/items/{other_id}/do", permission="x:change")(other_action)
+
+
+class _Bearer(BaseAuth[str]):
+    def __init__(self, perms: frozenset[str]) -> None:
+        self.perms = perms
+
+    async def authenticate(self, credentials: object) -> Caller[str]:
+        return Caller(id="ops", user="ops", permissions=self.perms)
+
+
+async def test_access_mode_enforces_model_slug_permissions(tmp_path: Path) -> None:
+    url = f"sqlite://{tmp_path / 'access_model_perm.sqlite3'}"
+    database = await Database.connect(url, max_size=2)
+    await migrator.apply(database, migrations_path(), namespace="admin")
+    await _create_test_tables(database)
+
+    def make_app(perms: frozenset[str]) -> Hinoki:
+        site = Admin(access=Access(auth=_Bearer(perms), permissions=[]), secret=SECRET)
+        site.register(Team, slug="teams")
+
+        @site.page("/team-check", title="Team check", permission="teams:view")
+        async def team_check(page: PageRequest[None]) -> Page:
+            assert not page.can("teams:bogus")
+            return Page(Text("allowed"))
+
+        @site.action("/team-check/do", permission="teams:change")
+        async def team_do(action: ActionRequest[None]) -> Redirect:
+            return Redirect(to=action.admin_url("team-check"))
+
+        return Hinoki(
+            settings=AppSettings(
+                allowed_hosts=("127.0.0.1",),
+                admin=AdminSettings(secret=Secret(SECRET)),
+            ),
+            modules=[DatabaseModule(url, max_size=2)],
+            include=[site],
+        )
+
+    try:
+        with use_database(database):
+            async with ASGIClient(make_app(frozenset()), host="127.0.0.1") as denied:
+                assert (await denied.get("/admin/team-check")).status == 404
+                assert (await denied.post("/admin/team-check/do")).status == 404
+
+            async with ASGIClient(
+                make_app(frozenset({"teams:view"})), host="127.0.0.1"
+            ) as view_only:
+                assert (await view_only.get("/admin/team-check")).status == 200
+                assert (await view_only.post("/admin/team-check/do")).status == 404
+    finally:
+        database.close()
+
+
+# -- Kiso parity test --------------------------------------------------------
+
+
+async def _kiso_login(
+    http_client: HTTPClient, base_url: str, jar: dict[str, str]
+) -> str:
+    login_get = await http_client.aget(
+        f"{base_url}/admin/login", follow_redirects=False
+    )
+    assert login_get.status == 200
+    csrf_login = csrf_from_html(login_get.text)
+    cookie_hdr = extract_cookies(login_get, jar)
+    login_post = await http_client.apost(
+        f"{base_url}/admin/login",
+        data=urlencode(
+            {"csrf": csrf_login, "username": "kiso_ops", "password": OTHER}
+        ).encode(),
+        headers={**FORM, "cookie": cookie_hdr},
+        follow_redirects=False,
+    )
+    assert login_post.status == 303
+    return extract_cookies(login_post, jar)
+
+
+async def test_kiso_serves_nested_page_audited_action_and_download(
+    tmp_path: Path,
+) -> None:
+    url = f"sqlite://{tmp_path / 'kiso_actions.sqlite3'}"
+    database = await Database.connect(url, max_size=2)
+    await migrator.apply(database, migrations_path(), namespace="admin")
+    await _create_test_tables(database)
+
+    site = build_site()
+    app = Hinoki(
+        settings=AppSettings(
+            allowed_hosts=("testserver", "127.0.0.1", "localhost"),
+            admin=AdminSettings(secret=Secret(SECRET)),
+        ),
+        modules=[DatabaseModule(url, max_size=2)],
+        include=[site],
+    )
+    with use_database(database):
+        await site.accounts.create_user("root", PASSWORD, superuser=True)
+        user = await site.accounts.create_user("kiso_ops", OTHER)
+        await site.accounts.set_grants(
+            user,
+            {
+                ("teams", "view"),
+                ("teams", "change"),
+                ("metric-ratings", "view"),
+                ("metric-operations", "view"),
+            },
+        )
+        t1 = await Team.acreate(name="Kiso Team")
+        a1 = await Account.acreate(label="kiso@example.test")
+        await TeamMember.acreate(team_id=t1.id, account_id=a1.id, role="admin")
+        await MetricRating.acreate(score=4)
+        await MetricOperation.acreate(kind="sign")
+
+    worker = KisoWorker(app, "127.0.0.1", 0)
+    port = await worker.start()
+    try:
+        base_url = f"http://127.0.0.1:{port}"
+        async with HTTPClient() as http_client:
+            jar: dict[str, str] = {}
+            auth_cookie = await _kiso_login(http_client, base_url, jar)
+
+            # 1. Nested detail page
+            detail = await http_client.aget(
+                f"{base_url}/admin/teams-support/{t1.id}",
+                headers={"cookie": auth_cookie},
+                follow_redirects=False,
+            )
+            assert detail.status == 200
+            assert "kiso@example.test" in detail.text
+            csrf = csrf_from_html(detail.text)
+
+            # 2. Nested audited POST action
+            action_cookie = extract_cookies(detail, jar)
+            act = await http_client.apost(
+                f"{base_url}/admin/teams-support/{t1.id}/members/{a1.id}/remove",
+                data=urlencode({"csrf": csrf}).encode(),
+                headers={**FORM, "cookie": action_cookie},
+                follow_redirects=False,
+            )
+            assert act.status == 303
+            assert act.headers.get("location", "").startswith(
+                f"/admin/teams-support/{t1.id}?done=act%3A"
+            )
+
+            # 3. Missing membership returns 404 over Kiso
+            not_found = await http_client.apost(
+                f"{base_url}/admin/teams-support/{t1.id}/members/{a1.id}/remove-with-reason",
+                data=urlencode({"csrf": csrf, "reason": "test"}).encode(),
+                headers={**FORM, "cookie": action_cookie},
+                follow_redirects=False,
+            )
+            assert not_found.status == 404
+
+            # 4. CSV Download over Kiso
+            dl = await http_client.aget(
+                f"{base_url}/admin/reports-summary/export",
+                headers={"cookie": action_cookie},
+                follow_redirects=False,
+            )
+            assert dl.status == 200
+            assert dl.headers.get("content-type") == "text/csv; charset=utf-8"
+            assert (
+                dl.headers.get("content-disposition")
+                == 'attachment; filename="metrics-report.csv"'
+            )
+            assert dl.headers.get("x-content-type-options") == "nosniff"
+            assert "ratings,1" in dl.text
+    finally:
+        await worker.stop()
+
+    with use_database(database):
+        assert await TeamMember.filter(team_id=t1.id, account_id=a1.id).acount() == 0
+        assert await AdminAuditLog.filter(target_id=str(t1.id)).acount() == 1
+    database.close()

@@ -888,7 +888,7 @@ import datetime  # noqa: E402 - the annotation above is resolved lazily
 @pytest.mark.parametrize(
     ("path", "options", "message"),
     [
-        ("/a/b", {}, "one segment"),
+        ("/a/{}", {}, "invalid parameter"),
         ("search", {}, "one segment"),
         ("/search", {}, "one segment"),
         ("/Up", {}, "one segment"),
