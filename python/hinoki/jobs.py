@@ -294,8 +294,11 @@ class MemoryJobBackend:
             ]
             if not candidates:
                 return None
-            candidates.sort(key=lambda r: (-r.priority, r.available_at, r.id))
             chosen = candidates[0]
+            if len(candidates) > 1:
+                chosen = min(
+                    candidates, key=lambda r: (-r.priority, r.available_at, r.id)
+                )
             claimed = replace(
                 chosen,
                 status="running",
