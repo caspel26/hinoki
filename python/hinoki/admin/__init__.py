@@ -1,4 +1,4 @@
-"""Built-in admin interface: ``from hinoki.admin import Admin, ModelAdmin``.
+"""Built-in admin interface: ``from hinoki import admin``.
 
 Shipped in ``hinoki-api`` with explicit mounting and migrations. Importing this
 package registers nothing and touches no database.

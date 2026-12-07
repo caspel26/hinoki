@@ -236,8 +236,7 @@ same rows:
 # notes/apps/billing/api.py
 from typing import Any
 
-from hinoki import API, Caller, crud
-from hinoki.admin import ModelAdmin
+from hinoki import API, Caller, admin, crud
 from hinoki.filters import Eq, FilterSet
 from hinoki.orm import QuerySet
 
@@ -263,7 +262,7 @@ class Invoices(API):
         return Invoice.open()
 
 
-class InvoiceAdmin(ModelAdmin[Invoice]):
+class InvoiceAdmin(admin.ModelAdmin[Invoice]):
     def queryset(self, principal: Caller[Any]) -> QuerySet[Invoice]:
         return Invoice.open()
 ```

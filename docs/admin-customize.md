@@ -13,24 +13,28 @@ A `ModelAdmin` states only what the model does not already say. Class attributes
 # blog/apps/blog/adminsite.py
 from typing import Any
 
-from hinoki import Caller
-from hinoki.admin import Admin, ModelAdmin, Tone, action
+from hinoki import Caller, admin
 
 from .models import Post
 
-site = Admin(site="Blog Studio", per_page=8)
+site = admin.Admin(site="Blog Studio", per_page=8)
 
 
 @site.admin(Post)
-class PostAdmin(ModelAdmin[Post]):
+class PostAdmin(admin.ModelAdmin[Post]):
     columns = ("title", "published", "author_id", "created_at")
     search = ("title", "slug")
     readonly = ("created_at",)
-    badges = {"published": {True: ("Published", Tone.OK), False: ("Draft", Tone.WARN)}}
+    badges = {
+        "published": {
+            True: ("Published", admin.Tone.OK),
+            False: ("Draft", admin.Tone.WARN),
+        }
+    }
     tabs = ("published",)  # one tab per badge: Published | Draft
     fieldsets = {"Organization": ("author_id", "published")}
 
-    @action(confirm="Publish the selected posts?")
+    @admin.action(confirm="Publish the selected posts?")
     async def publish(self, posts: tuple[Post, ...], principal: Caller[Any]) -> None:
         await Post.filter(id__in=[p.id for p in posts]).aupdate({"published": True})
 ```
@@ -86,15 +90,14 @@ Each method below is called by the framework; override what you need and call `s
 # blog/apps/blog/adminsite.py
 from typing import Any
 
-from hinoki import Caller
-from hinoki.admin import Avatar, ModelAdmin, Refusal
+from hinoki import Caller, admin
 from hinoki.orm import QuerySet
 
 from .models import Post
 
 
 @site.admin(Post)  # the site created above
-class PostAdmin(ModelAdmin[Post]):
+class PostAdmin(admin.ModelAdmin[Post]):
     def queryset(
         self, principal: Caller[Any]
     ) -> QuerySet[Post]:  # rows this caller sees, in every statement
@@ -111,7 +114,7 @@ class PostAdmin(ModelAdmin[Post]):
         self, row: Post, column: str
     ) -> Any:  # a list cell: text, a Badge or an Avatar
         if column == "author_id":
-            return Avatar(row.author.name)
+            return admin.Avatar(row.author.name)
         return super().display(row, column)
 
     async def check(
@@ -123,7 +126,7 @@ class PostAdmin(ModelAdmin[Post]):
 
     async def remove(self, row: Post, principal: Caller[Any]) -> None:
         if row.published:
-            raise Refusal("Unpublish the post first.")  # shown on the page
+            raise admin.Refusal("Unpublish the post first.")  # shown on the page
         await super().remove(row, principal)
 ```
 
@@ -156,15 +159,14 @@ Mark an async method with `@action`. The list shows the button once rows are sel
 # blog/apps/blog/adminsite.py
 from typing import Any
 
-from hinoki import Caller
-from hinoki.admin import ModelAdmin, action
+from hinoki import Caller, admin
 
 from .models import Post
 
 
 @site.admin(Post)
-class PostAdmin(ModelAdmin[Post]):
-    @action(confirm="Publish the selected posts?")
+class PostAdmin(admin.ModelAdmin[Post]):
+    @admin.action(confirm="Publish the selected posts?")
     async def publish(self, posts: tuple[Post, ...], principal: Caller[Any]) -> None:
         ids = [post.id for post in posts]
         await Post.filter(id__in=ids).aupdate({"published": True})
@@ -182,8 +184,7 @@ class PostAdmin(ModelAdmin[Post]):
 ```python
 from typing import Annotated
 
-from hinoki import Field, Schema
-from hinoki.admin import Badge, Form, Page, PageRequest, Section, Table
+from hinoki import Field, Schema, admin
 
 from .models import Post
 
@@ -199,17 +200,20 @@ class Finder(Schema):
     icon="search",
     form=Finder,
 )
-async def post_finder(page: PageRequest[Finder]) -> Page:
+async def post_finder(page: admin.PageRequest[Finder]) -> admin.Page:
     found: list[Post] = []
     if page.data is not None:
         found = await Post.filter(title__contains=page.data.word).limit(10)
     rows = [
-        [post.title, Badge("Published" if post.published else "Draft")]
+        [post.title, admin.Badge("Published" if post.published else "Draft")]
         for post in found
     ]
-    return Page(
-        Form(submit="Search"),
-        Section("Matches", Table(("Title", "State"), rows, empty="No post matches.")),
+    return admin.Page(
+        admin.Form(submit="Search"),
+        admin.Section(
+            "Matches",
+            admin.Table(("Title", "State"), rows, empty="No post matches."),
+        ),
         subtitle="Find posts by a word in the title.",
     )
 ```
@@ -279,21 +283,10 @@ Fields come from the `Schema`: `str` is a text input (a textarea above 200 chara
 ```python
 from uuid import UUID
 
-from hinoki.admin import (
-    ActionButton,
-    ActionRequest,
-    Admin,
-    AuditEntry,
-    Page,
-    PageRequest,
-    Redirect,
-    Section,
-    Table,
-    Tone,
-)
+from hinoki import admin
 from hinoki.errors import NotFound
 
-async def write_audit(entry: AuditEntry) -> None:
+async def write_audit(entry: admin.AuditEntry) -> None:
     await AdminAuditLog.acreate(
         action=entry.action,
         actor=entry.actor,
@@ -303,7 +296,7 @@ async def write_audit(entry: AuditEntry) -> None:
         occurred_at=entry.occurred_at,
     )
 
-site = Admin(audit=write_audit)
+site = admin.Admin(audit=write_audit)
 
 @site.page(
     "/teams-support/{team_id}",
@@ -311,7 +304,7 @@ site = Admin(audit=write_audit)
     permission="teams:view",
     atomic=False,
 )
-async def team_detail(page: PageRequest[None], team_id: UUID) -> Page:
+async def team_detail(page: admin.PageRequest[None], team_id: UUID) -> admin.Page:
     team = await Team.filter(id=team_id).afirst()
     if team is None:
         raise NotFound("Team not found.")
@@ -319,17 +312,17 @@ async def team_detail(page: PageRequest[None], team_id: UUID) -> Page:
     rows = [
         [
             str(m.account_id),
-            ActionButton(
+            admin.ActionButton(
                 "Remove",
                 page.admin_url("teams-support", str(team.id), "members", str(m.account_id), "remove"),
-                tone=Tone.DANGER,
+                tone=admin.Tone.DANGER,
             )
             if page.can("teams:change")
             else "Read-only",
         ]
         for m in memberships
     ]
-    return Page(Section(team.name, Table(("Account", ""), rows)))
+    return admin.Page(admin.Section(team.name, admin.Table(("Account", ""), rows)))
 
 @site.action(
     "/teams-support/{team_id}/members/{account_id}/remove",
@@ -338,8 +331,8 @@ async def team_detail(page: PageRequest[None], team_id: UUID) -> Page:
     audit="team.remove-member",
 )
 async def remove_member(
-    action: ActionRequest[None], team_id: UUID, account_id: UUID
-) -> Redirect:
+    action: admin.ActionRequest[None], team_id: UUID, account_id: UUID
+) -> admin.Redirect:
     deleted = await TeamMember.filter(team_id=team_id, account_id=account_id).adelete()
     if not deleted:
         raise NotFound("Membership not found for this team.")
@@ -350,7 +343,7 @@ async def remove_member(
         metadata={"account_id": str(account_id)},
     )
     dest = action.return_to(action.admin_url("teams-support", str(team_id)))
-    return Redirect(to=dest, notice="removed")
+    return admin.Redirect(to=dest, notice="removed")
 ```
 
 * **Permissions & CSRF**: The permission check runs before CSRF, parameter binding, and form parsing; an unauthorized `POST` receives `404` without touching the handler or the audit sink. A missing or invalid CSRF token receives `403`.
@@ -366,7 +359,7 @@ A `GET` (or `POST`) page can return `Download(content, filename, media_type="tex
 import csv
 import io
 
-from hinoki.admin import Download, PageRequest
+from hinoki import admin
 
 @site.page(
     "/reports-summary/export",
@@ -374,13 +367,13 @@ from hinoki.admin import Download, PageRequest
     permission=("metric-ratings:view", "metric-operations:view"),
     atomic=False,
 )
-async def export_reports(page: PageRequest[None]) -> Download:
+async def export_reports(page: admin.PageRequest[None]) -> admin.Download:
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(["metric", "count"])
     writer.writerow(["ratings", await MetricRating.all().acount()])
     writer.writerow(["operations", await MetricOperation.all().acount()])
-    return Download(
+    return admin.Download(
         content=buf.getvalue(),
         filename="metrics-report.csv",
         media_type="text/csv; charset=utf-8",
@@ -442,9 +435,9 @@ A `Theme` is a set of `--hn-*` design tokens for both schemes, plus `edit` (`"dr
 # blog/apps/blog/adminsite.py
 import dataclasses
 
-from hinoki.admin import THEMES, Admin
+from hinoki import admin
 
-studio = THEMES["studio"]
+studio = admin.THEMES["studio"]
 forest = dataclasses.replace(
     studio,
     name="forest",
@@ -454,7 +447,7 @@ forest = dataclasses.replace(
     layout="topbar",
     extra_css=".hn-brand-text strong { letter-spacing: .04em; }",
 )
-site = Admin(theme=forest)
+site = admin.Admin(theme=forest)
 ```
 
 `extra_css` is appended after the tokens; `default_mode="dark"` starts dark until the user switches. The text and surface colour pairs of the built-in themes are tested against WCAG AA contrast. Bento was checked in Chromium and Firefox at 1440, 390, 360 and 320 px; WebKit was not run.
