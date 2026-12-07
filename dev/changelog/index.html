@@ -949,9 +949,9 @@
 </blockquote>
 </li>
 <li>
-<p><strong>Custom pages</strong>: <code>@site.page("/path", title=..., nav_group=..., form=Schema, permission=..., notices=...)</code> adds a page inside the admin shell behind the admin's sign-in, a per-user grant and mandatory CSRF on its form; handlers return escaped content blocks (<code>Page</code>, <code>Section</code>, <code>Table</code>, <code>Stats</code>, <code>Text</code>, <code>Notice</code>, <code>Form</code>) or <code>Redirect(notice=...)</code>, and <code>FormError</code> shows field errors.</p>
+<p><strong>Custom pages, actions, audit, and downloads</strong>: <code>@site.page("/path", ...)</code> supports top-level and nested paths with typed parameters (<code>UUID</code>, <code>int</code>, <code>str</code>), single or multi-permission checks (respecting <code>ModelAdmin.can</code>), escaped content blocks (<code>Page</code>, <code>Section</code>, <code>Table</code>, <code>Stats</code>, <code>Text</code>, <code>Notice</code>, <code>Form</code>, <code>ActionButton</code>), <code>Redirect(to=...)</code> with open-redirect protection, and <code>Download</code> for safe attachment exports (<code>text/csv</code>, <code>application/pdf</code>, etc.). <code>@site.action(...)</code> declares POST-only mutating actions with CSRF, optional <code>form=</code> validation, atomic savepoints, and transactional <code>AuditEntry</code> logging via <code>Admin(audit=...)</code>.</p>
 <blockquote>
-<p><code>python/hinoki/admin/pages.py</code>, <code>docs/admin-customize.md</code></p>
+<p><code>python/hinoki/admin/pages.py</code>, <code>python/hinoki/admin/actions.py</code>, <code>docs/admin-customize.md</code></p>
 </blockquote>
 </li>
 <li>

@@ -533,7 +533,7 @@
           <h1 id="add-an-admin">Add an admin<a class="headerlink" href="#add-an-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 22:34:22 UTC">December 3, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 18:12:08 UTC">December 7, 2026</span></span>
             <span>14 min read</span>
           </p>
           
@@ -541,18 +541,23 @@
         
 <p><code>hinoki.admin</code> gives staff a list, search, create, edit, bulk actions and a dashboard for your models, behind its own sign-in page, users and per-model permissions. It ships in <code>hinoki-api</code> (no extra to install); nothing is served until you mount it with <code>Mount("/admin", site)</code>, its migrations are applied explicitly, and importing it never touches a database.</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># blog/apps/blog/adminsite.py</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.admin</span><span class="w"> </span><span class="kn">import</span> <span class="n">Admin</span><span class="p">,</span> <span class="n">ModelAdmin</span><span class="p">,</span> <span class="n">Tone</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Post</span><span class="p">,</span> <span class="n">User</span>
 
-<span class="n">site</span> <span class="o">=</span> <span class="n">Admin</span><span class="p">(</span><span class="n">site</span><span class="o">=</span><span class="s2">"Blog Studio"</span><span class="p">)</span>
+<span class="n">site</span> <span class="o">=</span> <span class="n">admin</span><span class="o">.</span><span class="n">Admin</span><span class="p">(</span><span class="n">site</span><span class="o">=</span><span class="s2">"Blog Studio"</span><span class="p">)</span>
 
 
 <span class="nd">@site</span><span class="o">.</span><span class="n">admin</span><span class="p">(</span><span class="n">Post</span><span class="p">)</span>
-<span class="k">class</span><span class="w"> </span><span class="nc">PostAdmin</span><span class="p">(</span><span class="n">ModelAdmin</span><span class="p">[</span><span class="n">Post</span><span class="p">]):</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">PostAdmin</span><span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">ModelAdmin</span><span class="p">[</span><span class="n">Post</span><span class="p">]):</span>
     <span class="n">columns</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"title"</span><span class="p">,</span> <span class="s2">"published"</span><span class="p">,</span> <span class="s2">"author_id"</span><span class="p">,</span> <span class="s2">"created_at"</span><span class="p">)</span>
     <span class="n">readonly</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"created_at"</span><span class="p">,)</span>
-    <span class="n">badges</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"published"</span><span class="p">:</span> <span class="p">{</span><span class="kc">True</span><span class="p">:</span> <span class="p">(</span><span class="s2">"Published"</span><span class="p">,</span> <span class="n">Tone</span><span class="o">.</span><span class="n">OK</span><span class="p">),</span> <span class="kc">False</span><span class="p">:</span> <span class="p">(</span><span class="s2">"Draft"</span><span class="p">,</span> <span class="n">Tone</span><span class="o">.</span><span class="n">WARN</span><span class="p">)}}</span>
+    <span class="n">badges</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">"published"</span><span class="p">:</span> <span class="p">{</span>
+            <span class="kc">True</span><span class="p">:</span> <span class="p">(</span><span class="s2">"Published"</span><span class="p">,</span> <span class="n">admin</span><span class="o">.</span><span class="n">Tone</span><span class="o">.</span><span class="n">OK</span><span class="p">),</span>
+            <span class="kc">False</span><span class="p">:</span> <span class="p">(</span><span class="s2">"Draft"</span><span class="p">,</span> <span class="n">admin</span><span class="o">.</span><span class="n">Tone</span><span class="o">.</span><span class="n">WARN</span><span class="p">),</span>
+        <span class="p">}</span>
+    <span class="p">}</span>
 
 
 <span class="n">site</span><span class="o">.</span><span class="n">register</span><span class="p">(</span><span class="n">User</span><span class="p">)</span>  <span class="c1"># a model with the default admin</span>
@@ -806,11 +811,11 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
     <span class="k">def</span><span class="w"> </span><span class="nf">needs_rehash</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">stored</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">stored</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">LEGACY</span><span class="p">)</span> <span class="ow">or</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">needs_rehash</span><span class="p">(</span><span class="n">stored</span><span class="p">)</span>
 </code></pre></div>
-<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.admin</span><span class="w"> </span><span class="kn">import</span> <span class="n">Admin</span>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.admin.users</span><span class="w"> </span><span class="kn">import</span> <span class="n">AdminAccounts</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">myproject.hashers</span><span class="w"> </span><span class="kn">import</span> <span class="n">LegacyPasswordHasher</span>
 
-<span class="n">site</span> <span class="o">=</span> <span class="n">Admin</span><span class="p">(</span><span class="n">users</span><span class="o">=</span><span class="n">AdminAccounts</span><span class="p">(</span><span class="n">hasher</span><span class="o">=</span><span class="n">LegacyPasswordHasher</span><span class="p">()))</span>
+<span class="n">site</span> <span class="o">=</span> <span class="n">admin</span><span class="o">.</span><span class="n">Admin</span><span class="p">(</span><span class="n">users</span><span class="o">=</span><span class="n">AdminAccounts</span><span class="p">(</span><span class="n">hasher</span><span class="o">=</span><span class="n">LegacyPasswordHasher</span><span class="p">()))</span>
 </code></pre></div>
 <p>Import the old rows with the hash as stored, for example <code>AdminUser.acreate(username=..., password_hash="pbkdf2_sha256$600000$...", is_active=True)</code>.</p>
 <ul>
@@ -844,11 +849,11 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
 </tbody>
 </table>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># blog/apps/blog/adminsite.py</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.admin</span><span class="w"> </span><span class="kn">import</span> <span class="n">Admin</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.admin.users</span><span class="w"> </span><span class="kn">import</span> <span class="n">AdminAccounts</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.admin.users.limits</span><span class="w"> </span><span class="kn">import</span> <span class="n">DatabaseLoginWindow</span>
 
-<span class="n">site</span> <span class="o">=</span> <span class="n">Admin</span><span class="p">(</span><span class="n">users</span><span class="o">=</span><span class="n">AdminAccounts</span><span class="p">(</span><span class="n">login_limit</span><span class="o">=</span><span class="n">DatabaseLoginWindow</span><span class="p">()))</span>
+<span class="n">site</span> <span class="o">=</span> <span class="n">admin</span><span class="o">.</span><span class="n">Admin</span><span class="p">(</span><span class="n">users</span><span class="o">=</span><span class="n">AdminAccounts</span><span class="p">(</span><span class="n">login_limit</span><span class="o">=</span><span class="n">DatabaseLoginWindow</span><span class="p">()))</span>
 </code></pre></div>
 <p>Both count per client address and route (a flood on the sign-in never spends the password change's attempts). <code>DatabaseLoginWindow</code> is a <code>RateLimit</code> subclass, so it keeps its table within a bound, deletes expired rows while counting, and, while the table is full of live ones, counts every new address in one shared window per route, ten times as large. Separately, each user name is delayed after repeated wrong passwords, from any address: past five failures the delay doubles up to five minutes, before any hashing, in the memory of one worker. Unknown names are counted the same.</p>
 <p>An IPv6 address counts by its /64. An IPv4-mapped IPv6 address such as <code>::ffff:203.0.113.1</code> shares the window for <code>203.0.113.1</code>. Requests without a known address share one window ten times as large, so set <code>server.trusted_proxies</code> behind a proxy. With <code>DatabaseLoginWindow</code>, keep host clocks in sync: each host stamps the windows it opens. Any other policy works too; see <a href="../endpoints/#rate-limit-an-action">rate limit an action</a>.</p>
@@ -973,7 +978,7 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 22:34:22 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 18:12:08 UTC">December 7, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

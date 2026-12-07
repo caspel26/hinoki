@@ -28,9 +28,17 @@
 
 - `hinoki.admin.Page(*blocks: 'Block', subtitle: 'str' = '') -> 'None'`: What a handler returns to show a page: blocks under the page header. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Page)
 
-- `hinoki.admin.PageRequest(request: 'Request', principal: 'Caller[Any]', data: 'S | None' = None, errors: 'Mapping[str, str]' = <factory>, path: 'str' = '') -> None`: What a page handler receives. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.PageRequest)
+- `hinoki.admin.PageRequest(...)`: What a page handler receives. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.PageRequest)
 
-- `hinoki.admin.Redirect(notice: 'str | None' = None, query: 'Mapping[str, str] | None' = None) -> None`: Answer ``303`` back to the same page, optionally with a notice declared in the page's ``notices=`` and extra query parameters. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Redirect)
+- `hinoki.admin.ActionRequest(...)`: What an ``@site.action`` handler receives. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.ActionRequest)
+
+- `hinoki.admin.ActionButton(label: 'str', action: 'str', tone: 'Tone | str' = <Tone.NEUTRAL: 'neutral'>, return_to: 'str' = '') -> None`: A POST button targeting an ``@site.action`` inside the admin, with CSRF. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.ActionButton)
+
+- `hinoki.admin.AuditEntry(...)`: A structured audit record staged by an ``@site.action`` handler and persisted by the admin's ``audit=`` sink inside the action's transaction. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.AuditEntry)
+
+- `hinoki.admin.Download(content: 'bytes | str', filename: 'str', media_type: 'str' = 'text/csv; charset=utf-8') -> None`: A safe file download returned by an admin page handler. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Download)
+
+- `hinoki.admin.Redirect(notice: 'str | None' = None, query: 'Mapping[str, str] | None' = None, to: 'str | None' = None) -> None`: Answer ``303`` back to the current page (or to ``to=`` inside the admin), optionally with a notice declared in ``notices=`` and extra query parameters. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Redirect)
 
 - `hinoki.admin.Section(title: 'str', *blocks: 'Block') -> 'None'`: A titled card holding other blocks; sections do not nest. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Section)
 
@@ -44,7 +52,7 @@
 
 - `hinoki.admin.Form(submit: 'str' = 'Save', initial: 'Mapping[str, Any]' = <factory>) -> None`: The page's ``form=`` schema as a form. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Form)
 
-- `hinoki.admin.FormError(errors: 'Mapping[str, str]') -> 'None'`: Raised by a page handler to refuse a submitted form with one message per field (``""`` is a message for the whole form). [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.FormError)
+- `hinoki.admin.FormError(errors: 'Mapping[str, str]') -> 'None'`: Raised by a page or action handler to refuse a submitted form with one message per field (``""`` is a message for the whole form). [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.FormError)
 
 - `hinoki.admin.THEMES`: dict() -> new empty dictionary dict(mapping) -> new dictionary initialized from a mapping object's (key, value) pairs dict(iterable) -> new dictionary…. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.THEMES)
 

@@ -6,24 +6,28 @@ A `ModelAdmin` states only what the model does not already say. Class attributes
 # blog/apps/blog/adminsite.py
 from typing import Any
 
-from hinoki import Caller
-from hinoki.admin import Admin, ModelAdmin, Tone, action
+from hinoki import Caller, admin
 
 from .models import Post
 
-site = Admin(site="Blog Studio", per_page=8)
+site = admin.Admin(site="Blog Studio", per_page=8)
 
 
 @site.admin(Post)
-class PostAdmin(ModelAdmin[Post]):
+class PostAdmin(admin.ModelAdmin[Post]):
     columns = ("title", "published", "author_id", "created_at")
     search = ("title", "slug")
     readonly = ("created_at",)
-    badges = {"published": {True: ("Published", Tone.OK), False: ("Draft", Tone.WARN)}}
+    badges = {
+        "published": {
+            True: ("Published", admin.Tone.OK),
+            False: ("Draft", admin.Tone.WARN),
+        }
+    }
     tabs = ("published",)  # one tab per badge: Published | Draft
     fieldsets = {"Organization": ("author_id", "published")}
 
-    @action(confirm="Publish the selected posts?")
+    @admin.action(confirm="Publish the selected posts?")
     async def publish(self, posts: tuple[Post, ...], principal: Caller[Any]) -> None:
         await Post.filter(id__in=[p.id for p in posts]).aupdate({"published": True})
 ```
@@ -79,15 +83,14 @@ Each method below is called by the framework; override what you need and call `s
 # blog/apps/blog/adminsite.py
 from typing import Any
 
-from hinoki import Caller
-from hinoki.admin import Avatar, ModelAdmin, Refusal
+from hinoki import Caller, admin
 from hinoki.orm import QuerySet
 
 from .models import Post
 
 
 @site.admin(Post)  # the site created above
-class PostAdmin(ModelAdmin[Post]):
+class PostAdmin(admin.ModelAdmin[Post]):
     def queryset(
         self, principal: Caller[Any]
     ) -> QuerySet[Post]:  # rows this caller sees, in every statement
@@ -104,7 +107,7 @@ class PostAdmin(ModelAdmin[Post]):
         self, row: Post, column: str
     ) -> Any:  # a list cell: text, a Badge or an Avatar
         if column == "author_id":
-            return Avatar(row.author.name)
+            return admin.Avatar(row.author.name)
         return super().display(row, column)
 
     async def check(
@@ -116,7 +119,7 @@ class PostAdmin(ModelAdmin[Post]):
 
     async def remove(self, row: Post, principal: Caller[Any]) -> None:
         if row.published:
-            raise Refusal("Unpublish the post first.")  # shown on the page
+            raise admin.Refusal("Unpublish the post first.")  # shown on the page
         await super().remove(row, principal)
 ```
 
@@ -149,15 +152,14 @@ Mark an async method with `@action`. The list shows the button once rows are sel
 # blog/apps/blog/adminsite.py
 from typing import Any
 
-from hinoki import Caller
-from hinoki.admin import ModelAdmin, action
+from hinoki import Caller, admin
 
 from .models import Post
 
 
 @site.admin(Post)
-class PostAdmin(ModelAdmin[Post]):
-    @action(confirm="Publish the selected posts?")
+class PostAdmin(admin.ModelAdmin[Post]):
+    @admin.action(confirm="Publish the selected posts?")
     async def publish(self, posts: tuple[Post, ...], principal: Caller[Any]) -> None:
         ids = [post.id for post in posts]
         await Post.filter(id__in=ids).aupdate({"published": True})
@@ -175,8 +177,7 @@ class PostAdmin(ModelAdmin[Post]):
 ```python
 from typing import Annotated
 
-from hinoki import Field, Schema
-from hinoki.admin import Badge, Form, Page, PageRequest, Section, Table
+from hinoki import Field, Schema, admin
 
 from .models import Post
 
@@ -192,17 +193,20 @@ class Finder(Schema):
     icon="search",
     form=Finder,
 )
-async def post_finder(page: PageRequest[Finder]) -> Page:
+async def post_finder(page: admin.PageRequest[Finder]) -> admin.Page:
     found: list[Post] = []
     if page.data is not None:
         found = await Post.filter(title__contains=page.data.word).limit(10)
     rows = [
-        [post.title, Badge("Published" if post.published else "Draft")]
+        [post.title, admin.Badge("Published" if post.published else "Draft")]
         for post in found
     ]
-    return Page(
-        Form(submit="Search"),
-        Section("Matches", Table(("Title", "State"), rows, empty="No post matches.")),
+    return admin.Page(
+        admin.Form(submit="Search"),
+        admin.Section(
+            "Matches",
+            admin.Table(("Title", "State"), rows, empty="No post matches."),
+        ),
         subtitle="Find posts by a word in the title.",
     )
 ```
@@ -211,8 +215,9 @@ The page is served at `<admin>/post-finder`, listed in the sidebar under **Conte
 
 `site.page(path, *, title, nav_group=None, icon="file-text", permission=None, form=None, notices=None, atomic=True)` decorates an `async` function and returns it unchanged:
 
-* `path` is one segment such as `"/post-finder"`. It cannot be a reserved word (`static`, `search`, `login`, `logout`, `password`) or the slug of a model or another page.
-* `nav_group` is a sidebar heading; pages without one come first, then each group in the order of its first page. `icon` is a built-in icon name; an unknown name falls back to `file-text`.
+* `path` starts with a root segment such as `"/post-finder"`, and may also declare nested segments and typed parameters (`UUID`, `int`, or `str`), such as `"/teams-support/{team_id}"`. The root segment cannot be a reserved word (`static`, `search`, `login`, `logout`, `password`) or the slug of a model or `@site.action`.
+* `nav_group` is a sidebar heading for top-level pages; nested pages cannot set `nav_group` and do not appear in the sidebar. Pages without a group come first, then each group in the order of its first page. `icon` is a built-in icon name; an unknown name falls back to `file-text`.
+* `permission` may be a single grant string (such as `"teams:view"`) or a sequence of grants (such as `("metric-ratings:view", "metric-operations:view")`), all of which the caller must hold. Nested pages must declare `permission=` when using the admin's own users.
 * `form` is a `Schema` class. It enables `POST` on the same path; without it the page is GET-only and a `POST` is answered `405`.
 * `notices` maps a code (`[a-z0-9-]+`) to the text shown after `Redirect(notice=code)`.
 * `atomic=True` runs the `POST` handler, and the building of its answer, in a transaction savepoint. Pass `atomic=False` for a page that writes no database rows: nothing is rolled back for it.
@@ -220,25 +225,28 @@ The page is served at `<admin>/post-finder`, listed in the sidebar under **Conte
 
 ### What a handler receives and returns
 
-The handler takes a `PageRequest` and returns a `Page` or a `Redirect`. It never returns HTML: every string in a block is escaped, a `Raw` string included.
+The handler takes a `PageRequest` (followed by any typed path parameters declared in `path`) and returns a `Page`, a `Redirect`, or a `Download`. It never returns HTML: every string in a block is escaped, a `Raw` string included.
 
 | `PageRequest` | Meaning |
 | --- | --- |
 | `request`, `principal` | The admin request and the signed-in `Caller`, as in other admin views. |
 | `data` | The validated form on a `POST` that passed validation; `None` on a `GET` and when the page is shown again after errors. Write only under `if page.data is not None`. |
 | `errors` | Field name to message when the page is shown again; `""` is a message for the whole form. |
-| `path`, `url(**query)` | This page's URL, with an optional query string. |
+| `path`, `url(**query)` | This page's concrete URL, with an optional query string. |
+| `admin_url(*parts, **query)` | Builds a URL under the mounted admin prefix. |
+| `can(permission)` | Checks whether the caller holds a permission or sequence of permissions (respecting `ModelAdmin.can`). |
 
 | Block | Shows |
 | --- | --- |
 | `Page(*blocks, subtitle="")` | The page header, then the blocks in order. |
 | `Section(title, *blocks)` | A titled card. Sections do not nest (`TypeError`). |
 | `Text(text)`, `Notice(text, kind="info")` | A paragraph; a message box (`"info"`, `"ok"` or `"error"`). |
-| `Table(columns, rows, empty=..., caption="")` | A plain table. A cell is text, a number, a date, `None`, a `Badge`, `Avatar` or `Link` (an address that is not a same-site path or `http(s)` is shown as text). A row of another length is a `ValueError`. |
+| `Table(columns, rows, empty=..., caption="")` | A plain table. A cell is text, a number, a date, `None`, a `Badge`, `Avatar`, `Link` (an address that is not a same-site path or `http(s)` is shown as text), or `ActionButton`. A row of another length is a `ValueError`. |
 | `Stats(*stats)` | Stat cards from `Stat`. |
 | `Form(submit="Save", initial=None)` | The `form=` schema as a form; `initial` maps field names to the values a `GET` shows. At most one per page. |
+| `ActionButton(label, action, tone=Tone.NEUTRAL, return_to="")` | A CSRF-protected POST button targeting an `@site.action` path inside the admin (unsafe paths render as plain text). |
 
-`Redirect(notice=None, query=None)` answers `303` back to the same page, with `?done=page:<slug>:<code>`; the notice text is looked up in `notices`, so a URL can never carry text of its own.
+`Redirect(notice=None, query=None, to=None)` answers `303` back to the same page (or to `to=`, which must be a safe relative path inside the admin), with `?done=...`; the notice text is looked up in `notices`, so a URL can never carry text of its own.
 
 ### The form
 
@@ -253,20 +261,134 @@ Fields come from the `Schema`: `str` is a text input (a textarea above 200 chara
 | The handler raises `FormError({"field": "message"})` | Its writes are rolled back (unless `atomic=False`); `422` with the messages on the form. A name that is not a field goes to the form-level message. |
 | The handler raises `Refusal("message")`, or a database write it made is refused (a unique, foreign-key, not-null or check violation) | Its writes are rolled back (unless `atomic=False`); `409` with the message on the form, worded as in the model forms. |
 
-`FormError` and `Refusal` belong to a submission. Raised on a `GET`, or when the page is shown again, they are a bug in the handler: a logged `RuntimeError` and a `500`. Return a `Notice(..., kind="error")` to show a message on a `GET`. A handler that returns anything but a `Page` or `Redirect`, a `Form` on a page with no `form=`, or two forms is a logged `TypeError` and a `500`; so is a `Redirect` to a notice the page did not declare. On a `POST` these are found before the savepoint ends, so the handler's writes are rolled back too.
+`FormError` and `Refusal` belong to a submission. Raised on a `GET`, or when the page is shown again, they are a bug in the handler: a logged `RuntimeError` and a `500`. Return a `Notice(..., kind="error")` to show a message on a `GET`. A handler that returns anything but a `Page`, `Redirect`, or `Download`, a `Form` on a page with no `form=`, or two forms is a logged `TypeError` and a `500`; so is a `Redirect` to a notice the page did not declare. On a `POST` these are found before the savepoint ends, so the handler's writes are rolled back too.
 
 ### Who may open a page
 
-* With the admin's own users, a page needs the grant `<slug>:view`. The Users editor lists it as "`<title>`: open" after the model permissions. `permission="posts:change"` reuses another grant instead: an action on a registered model, or the `view` of a page that has its own grant. Anything else is a `RegistrationError` when the admin is built. A superuser opens every page.
-* With `Admin(access=...)` there are no grants: any caller the policy admits opens a page, unless `permission="support"` names a permission the `Caller` must hold (or `"*"`).
-* A caller who may not open a page gets the same `404` "No such model." as for an unknown address on `GET`, and on `POST` of a page with a form (the CSRF check never runs); the page is left out of the sidebar, and a `?done=page:...` notice is not shown. One difference remains: a `POST` to an unknown address, or to a page without a form, is answered `405`, so a `POST` can tell a page that has a form from one that does not. Signing in is unchanged.
+* With the admin's own users, a top-level page without `permission=` needs the grant `<slug>:view`. The Users editor lists it as "`<title>`: open" after the model permissions. `permission="posts:change"` or `permission=("metric-ratings:view", "metric-operations:view")` reuses existing grants instead: an action on a registered model (checked through `ModelAdmin.can`), or the `view` of a top-level page that has its own grant. Anything else is a `RegistrationError` when the admin is built. A superuser opens every page.
+* With `Admin(access=...)` there are no grants: any caller the policy admits opens a page, unless `permission=...` names one or more permissions the `Caller` must hold (or `"*"`).
+* A caller who may not open a page gets the same `404` "No such model." as for an unknown address on `GET`, and on `POST` of a page with a form (the CSRF check never runs); the page is left out of the sidebar, and a `?done=page:...` notice is not shown. Note that a `POST` to a nested GET-only page (or a `GET` to a nested `@site.action`) whose shape overlaps a `ModelAdmin` path may answer `404` rather than `405`. Signing in is unchanged.
 
-A download is not a page, because a page answers HTML only. Declare an ordinary route behind the admin's access policy:
+## Add a mutating action
+
+`@site.action` declares a POST-only mutation on a top-level or nested path, with separate permissions, CSRF protection, typed path parameters, an optional `form=` schema, an atomic transaction, and transactional audit logging via `Admin(audit=...)`.
 
 ```python
-@http.get("/admin-exports/orders.csv", access=site.access)
-async def export_orders() -> http.Response: ...
+from uuid import UUID
+
+from hinoki import admin
+from hinoki.errors import NotFound
+
+
+async def write_audit(entry: admin.AuditEntry) -> None:
+    await AdminAuditLog.acreate(
+        action=entry.action,
+        actor=entry.actor,
+        target_type=entry.target_type,
+        target_id=entry.target_id,
+        summary=entry.summary,
+        occurred_at=entry.occurred_at,
+    )
+
+
+site = admin.Admin(audit=write_audit)
+
+
+@site.page(
+    "/teams-support/{team_id}",
+    title="Team detail",
+    permission="teams:view",
+    atomic=False,
+)
+async def team_detail(page: admin.PageRequest[None], team_id: UUID) -> admin.Page:
+    team = await Team.filter(id=team_id).afirst()
+    if team is None:
+        raise NotFound("Team not found.")
+    memberships = await TeamMember.filter(team_id=team.id).limit(50)
+    rows = [
+        [
+            str(m.account_id),
+            admin.ActionButton(
+                "Remove",
+                page.admin_url(
+                    "teams-support",
+                    str(team.id),
+                    "members",
+                    str(m.account_id),
+                    "remove",
+                ),
+                tone=admin.Tone.DANGER,
+            )
+            if page.can("teams:change")
+            else "Read-only",
+        ]
+        for m in memberships
+    ]
+    return admin.Page(admin.Section(team.name, admin.Table(("Account", ""), rows)))
+
+
+@site.action(
+    "/teams-support/{team_id}/members/{account_id}/remove",
+    permission="teams:change",
+    notices={"removed": "Member removed from team."},
+    audit="team.remove-member",
+)
+async def remove_member(
+    action: admin.ActionRequest[None], team_id: UUID, account_id: UUID
+) -> admin.Redirect:
+    deleted = await TeamMember.filter(team_id=team_id, account_id=account_id).adelete()
+    if not deleted:
+        raise NotFound("Membership not found for this team.")
+    action.audit(
+        target_type="team",
+        target_id=str(team_id),
+        summary=f"Removed account {account_id} from team {team_id}",
+        metadata={"account_id": str(account_id)},
+    )
+    dest = action.return_to(action.admin_url("teams-support", str(team_id)))
+    return admin.Redirect(to=dest, notice="removed")
 ```
+
+* **Permissions & CSRF**: The permission check runs before CSRF, parameter binding, and form parsing; an unauthorized `POST` receives `404` without touching the handler or the audit sink. A missing or invalid CSRF token receives `403`.
+* **Object scope**: Target lookups inside the handler (such as `TeamMember.filter(team_id=team_id, account_id=account_id)`) enforce relationship and tenant boundaries on the database write itself. Raise `NotFound` or `OutOfScope` for `404`, `FormError` for `422`, or `Refusal` for `409`.
+* **Transactional audit**: When `audit="..."` is declared, the handler must call `action.audit(target_type=..., target_id=..., summary=..., metadata=...)` (otherwise the transaction rolls back with `500`). The `Admin(audit=...)` sink runs inside the same `atomic()` savepoint before commit, so any failure or `Refusal` rolls back both the domain write and the audit entry. `AuditEntry.metadata` accepts only scalar values (`str`, `int`, `float`, `bool`, `None`) and rejects `Secret` or nested structures.
+* **Open-redirect protection**: `Redirect(to=...)` and `action.return_to(fallback)` only accept relative paths inside the mounted admin prefix; external URLs, protocol-relative URLs, and path traversal are rejected.
+
+## Export files (`Download`)
+
+A `GET` (or `POST`) page can return `Download(content, filename, media_type="text/csv; charset=utf-8")` to serve an attachment behind the same admin session, multi-permission checks, and security headers:
+
+```python
+import csv
+import io
+
+from hinoki import admin
+
+
+@site.page(
+    "/reports-summary/export",
+    title="Export reports",
+    permission=("metric-ratings:view", "metric-operations:view"),
+    atomic=False,
+)
+async def export_reports(page: admin.PageRequest[None]) -> admin.Download:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["metric", "count"])
+    writer.writerow(["ratings", await MetricRating.all().acount()])
+    writer.writerow(["operations", await MetricOperation.all().acount()])
+    return admin.Download(
+        content=buf.getvalue(),
+        filename="metrics-report.csv",
+        media_type="text/csv; charset=utf-8",
+    )
+```
+
+`Download` rejects active media types (`text/html`, `image/svg+xml`, `application/javascript`, `application/xml`), unsafe filenames (quotes, slashes, `..`, control characters), and custom headers; every download is sent with `Content-Disposition: attachment; filename="..."` and the admin's `SECURITY_HEADERS`.
+
+## Next step: model inlines
+
+Inline editing of child rows inside a `ModelAdmin` form is a separate feature not included in custom pages or `@site.action`. It requires inline formsets, child-model queryset and permission scoping, and per-row validation and save ordering within the parent form transaction. For targeted support workflows, use a nested `@site.page` with `Table` + `ActionButton` + `@site.action`.
 
 ## Replace the HTML or the stylesheet
 
@@ -317,9 +439,9 @@ A `Theme` is a set of `--hn-*` design tokens for both schemes, plus `edit` (`"dr
 # blog/apps/blog/adminsite.py
 import dataclasses
 
-from hinoki.admin import THEMES, Admin
+from hinoki import admin
 
-studio = THEMES["studio"]
+studio = admin.THEMES["studio"]
 forest = dataclasses.replace(
     studio,
     name="forest",
@@ -329,7 +451,7 @@ forest = dataclasses.replace(
     layout="topbar",
     extra_css=".hn-brand-text strong { letter-spacing: .04em; }",
 )
-site = Admin(theme=forest)
+site = admin.Admin(theme=forest)
 ```
 
 `extra_css` is appended after the tokens; `default_mode="dark"` starts dark until the user switches. The text and surface colour pairs of the built-in themes are tested against WCAG AA contrast. Bento was checked in Chromium and Firefox at 1440, 390, 360 and 320 px; WebKit was not run.
@@ -343,7 +465,7 @@ All of these fail when the `Admin` is created or the model registered, not on a 
 | A `ModelAdmin` naming a different model than the one registered | `RegistrationError` |
 | `search` naming an `exclude`d column | `RegistrationError` |
 | A bulk action named `view`, `add`, `change` or `delete` | `RegistrationError` |
-| A page with a path that is not one slug, a reserved or duplicate slug (also of a model), a sync handler, a `form` that is not a `Schema` or has an unsupported field type, a bad `notices` code, a `permission` no grant can hold, or one declared after the admin is included | `RegistrationError` |
+| A page or action with a bad path root, a reserved or duplicate slug/route shape (also of a model), a nested page with `nav_group=`, a nested page or action missing `permission=` with admin users, an audited action with `atomic=False` or without `Admin(audit=...)`, a missing or unsupported path parameter annotation (`UUID`, `int`, `str`), a sync handler, a `form` that is not a `Schema` or has an unsupported field type, a bad `notices` code, a `permission` no grant can hold, or one declared after the admin is included | `RegistrationError` |
 | A template file that is not a component, an unknown placeholder, `{{ }}` changed to `{{{ }}}`, or a `form`, `table`, `confirm` or `auth` override without `{{ csrf }}` | `TemplateError` |
 | A theme with a missing token, unknown layout or bad name | `ValueError` from the `Theme`, before any page is served |
 
