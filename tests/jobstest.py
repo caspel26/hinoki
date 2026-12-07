@@ -145,6 +145,50 @@ async def test_transactional_outbox_commit_and_rollback(jobs_db: Database) -> No
     assert mailer.sent[0][:2] == ("inv-ok", 50)
 
 
+async def test_memory_claim_orders_only_ready_jobs_in_requested_queues() -> None:
+    backend = MemoryJobBackend()
+    now = int(time.time())
+    ready = JobRecord(
+        id="ready-z",
+        queue="default",
+        job_name="test.job",
+        status="pending",
+        priority=1,
+        payload_json="{}",
+        idempotency_key=None,
+        traceparent=None,
+        attempt=0,
+        max_attempts=3,
+        available_at=now - 30,
+        locked_until=None,
+        worker_id=None,
+        last_error=None,
+        created_at=now - 60,
+        updated_at=now - 60,
+    )
+    for record in (
+        ready,
+        replace(ready, id="ready-a"),
+        replace(ready, id="newer", available_at=now - 10),
+        replace(ready, id="higher", priority=2, available_at=now - 5),
+        replace(ready, id="running", priority=10, status="running"),
+        replace(ready, id="delayed", priority=10, available_at=now + 3600),
+        replace(ready, id="other-queue", priority=10, queue="emails"),
+    ):
+        await backend.enqueue(record)
+
+    for job_id in ("higher", "ready-a", "ready-z", "newer"):
+        claimed = await backend.claim(("default",), "worker", 60)
+        assert claimed is not None
+        assert claimed.id == job_id
+        assert claimed.status == "running"
+        assert claimed.attempt == 1
+        assert claimed.worker_id == "worker"
+        assert claimed.locked_until == claimed.updated_at + 60
+
+    assert await backend.claim(("default",), "worker", 60) is None
+
+
 async def test_retries_backoff_timeout_dead_letter_and_reclaim() -> None:
     backend = MemoryJobBackend()
     registry = JobRegistry()
