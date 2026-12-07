@@ -1,7 +1,7 @@
 //! W3C Trace Context (`traceparent` and `tracestate`) parsing, validation, and generation.
 
-use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 
 const TRACEPARENT_MIN_LEN: usize = 55;
 const TRACE_ID_BYTES: usize = 16;
@@ -24,9 +24,10 @@ pub struct TraceContext {
 impl TraceContext {
     /// Build a fresh root trace context with CSPRNG IDs and `sampled` flag set.
     pub fn fresh() -> Self {
+        let (trace_id, span_id) = fresh_ids();
         Self {
-            trace_id: new_trace_id(),
-            span_id: new_span_id(),
+            trace_id,
+            span_id,
             parent_span_id: None,
             flags: 1,
             tracestate: None,
@@ -142,15 +143,35 @@ pub fn format_traceparent(trace_id: &str, span_id: &str, flags: u8) -> String {
     format!("00-{trace_id}-{span_id}-{flags:02x}")
 }
 
+fn secure_random() -> &'static dyn rustls::crypto::SecureRandom {
+    static RANDOM: OnceLock<&'static dyn rustls::crypto::SecureRandom> = OnceLock::new();
+    *RANDOM.get_or_init(|| rustls::crypto::ring::default_provider().secure_random)
+}
+
+fn fresh_ids() -> (String, String) {
+    // Draw both IDs together. Keep the existing per-ID fallback on failure.
+    let mut ids = [0; TRACE_ID_BYTES + SPAN_ID_BYTES];
+    if secure_random().fill(&mut ids).is_err() {
+        return (new_trace_id(), new_span_id());
+    }
+    let (trace_id, span_id) = ids.split_at_mut(TRACE_ID_BYTES);
+    ensure_nonzero(trace_id);
+    ensure_nonzero(span_id);
+    (encode_hex(trace_id), encode_hex(span_id))
+}
+
 fn fill_random(buf: &mut [u8]) {
-    let provider = rustls::crypto::ring::default_provider();
-    if provider.secure_random.fill(buf).is_err() {
+    if secure_random().fill(buf).is_err() {
         let mut val = FALLBACK_COUNTER.fetch_add(1, Ordering::Relaxed);
         for byte in buf.iter_mut() {
             val = val.wrapping_mul(6364136223846793005).wrapping_add(1);
             *byte = (val >> 56) as u8;
         }
     }
+    ensure_nonzero(buf);
+}
+
+fn ensure_nonzero(buf: &mut [u8]) {
     if buf.iter().all(|&b| b == 0) {
         if let Some(last) = buf.last_mut() {
             *last = 1;
@@ -160,8 +181,10 @@ fn fill_random(buf: &mut [u8]) {
 
 fn encode_hex(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        let _ = write!(out, "{byte:02x}");
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for &byte in bytes {
+        out.push(char::from(HEX[usize::from(byte >> 4)]));
+        out.push(char::from(HEX[usize::from(byte & 0x0f)]));
     }
     out
 }
