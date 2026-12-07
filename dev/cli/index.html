@@ -297,6 +297,10 @@
               
             
               
+                <li><a class="side__link" href="../idempotency/"><span>Idempotent requests</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../storage/"><span>Store uploaded files</span></a></li>
               
             
@@ -401,11 +405,19 @@
               
             
               
+                <li><a class="side__link" href="../jobs/"><span>Background jobs</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../cache/"><span>Cache values</span></a></li>
               
             
               
                 <li><a class="side__link" href="../http-clients/"><span>HTTP clients</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../tracing/"><span>W3C tracing</span></a></li>
               
             
               
@@ -521,7 +533,7 @@
           <h1 id="command-line">Command line<a class="headerlink" href="#command-line" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:53:01 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:33:09 UTC">December 6, 2026</span></span>
             <span>19 min read</span>
           </p>
           
@@ -562,6 +574,12 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
 <td><code>hinoki dev</code> / <code>serve</code></td>
 <td>Run with reload / run for production, on Kiso or Granian; <code>--interface wsgi</code> serves a WSGI callable.</td>
 <td><a href="../serving/">Serve</a></td>
+</tr>
+<tr>
+<td></td>
+<td><code>hinoki worker</code></td>
+<td>Run the persistent background job worker sharing the application's <code>Module</code> lifespan (<code>--queues</code>, <code>--concurrency</code>).</td>
+<td><a href="../jobs/">Jobs</a></td>
 </tr>
 <tr>
 <td></td>
@@ -1066,7 +1084,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:53:01 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:33:09 UTC">December 6, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cli.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

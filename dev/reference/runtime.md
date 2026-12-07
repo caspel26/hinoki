@@ -43,3 +43,41 @@ entry of `hinoki.toml`.
 - `hinoki.events.RateLimited(policy: 'str', route: 'str', method: 'str', retry_after: 'int') -> None`: A route's rate-limit policy refused a request (HTTP 429). [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.events.RateLimited)
 
 - `hinoki.wsgi.WSGIAdapter(app: 'Any') -> 'None'`. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.wsgi.WSGIAdapter)
+
+## Tracing
+
+- `hinoki.tracing.TraceContext(trace_id: 'str', span_id: 'str', parent_span_id: 'str | None' = None, flags: 'int' = 1, tracestate: 'str | None' = None) -> None`: Validated W3C Trace Context (``traceparent`` and optional ``tracestate``). [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.tracing.TraceContext)
+
+- `hinoki.tracing.Span(...)`: A completed unit of work recorded during request or job execution. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.tracing.Span)
+
+- `hinoki.tracing.TracingModule(exporter: 'SpanExporter', *, max_queue_size: 'int' = 4096, batch_size: 'int' = 128, flush_interval: 'float' = 0.5, export_timeout: 'float' = 2.0) -> 'None'`: Owns a bounded async span buffer and periodic exporter task. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.tracing.TracingModule)
+
+- `hinoki.tracing.MemorySpanExporter(*, max_spans: 'int' = 10000) -> 'None'`: In-memory span exporter for tests and local inspection. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.tracing.MemorySpanExporter)
+
+- `hinoki.tracing.current_trace() -> 'TraceContext | None'`: The active W3C ``TraceContext`` for this task or request, if any. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.tracing.current_trace)
+
+- `hinoki.tracing.use_trace(trace: 'TraceContext | None') -> 'Iterator[TraceContext | None]'`: Bind ``trace`` as the active ``TraceContext`` for the current block. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.tracing.use_trace)
+
+- `hinoki.tracing.start_span(name: 'str', *, kind: 'SpanKind' = 'internal', attributes: 'Mapping[str, AttributeValue] | None' = None) -> 'Iterator[TraceContext]'`: Create a child span under the current trace (or a fresh root trace) and record its duration on exit. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.tracing.start_span)
+
+## Jobs
+
+- `hinoki.jobs.Job()`: Base class for Schema-typed background jobs. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.jobs.Job)
+
+- `hinoki.jobs.JobContext(job_id: 'str', queue: 'str', attempt: 'int', max_attempts: 'int', trace: 'TraceContext | None', lookup: 'Callable[[type[Any]], Any]') -> None`: Execution context handed to ``Job.arun`` or ``Job.run``. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.jobs.JobContext)
+
+- `hinoki.jobs.JobRecord(...)`: One persistent job row. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.jobs.JobRecord)
+
+- `hinoki.jobs.JobRegistry() -> 'None'`: Registry mapping job names to ``Job`` classes. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.jobs.JobRegistry)
+
+- `hinoki.jobs.JobBackend(*args, **kwargs)`: Storage protocol for persistent job queues (database today, Redis-ready). [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.jobs.JobBackend)
+
+- `hinoki.jobs.DatabaseJobBackend(table: 'str' = 'hinoki_jobs', database: 'Database | None' = None) -> 'None'`: Database-backed job queue with transactional outbox and ``SKIP LOCKED``. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.jobs.DatabaseJobBackend)
+
+- `hinoki.jobs.MemoryJobBackend() -> 'None'`: In-memory job backend for fast unit tests. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.jobs.MemoryJobBackend)
+
+- `hinoki.jobs.JobsModule(*, backend: 'JobBackend | None' = None, jobs: 'Sequence[type[Job[Any]]]' = ()) -> 'None'`: Provides ``JobBackend`` and ``JobRegistry`` in the worker lifespan. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.jobs.JobsModule)
+
+- `hinoki.jobs.JobWorker(...)`: Bounded async job worker with retries, timeouts, dead-letter, and stop. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.jobs.JobWorker)
+
+- `hinoki.jobs.JobError`: Raised on invalid job definitions, registration, or dispatch. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.jobs.JobError)

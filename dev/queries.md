@@ -535,6 +535,62 @@ them. `@db.timestamps()` and validation still run. PostgreSQL and SQLite count
 matched rows; MySQL and MariaDB count rows whose values changed. A model cannot
 declare a field named `returning`.
 
+## Boolean filters with `Q`
+
+Combine conditions with `&` (AND), `|` (OR) and `~` (NOT) using `Q` from
+`hinoki.orm`:
+
+```python
+from hinoki.orm import Q
+
+items = await Item.filter((Q(category="books") & Q(qty__gte=10)) | Q(featured=True))
+non_sale = await Item.filter(~Q(note="sale"))
+```
+
+Negation compiles to `(...) IS NOT TRUE`, matching `NULL` rows as well. Forward
+foreign-key lookups (`author__name`) work inside `Q`; many-to-many lookups are
+refused so outer rows never multiply. Nesting is bounded to 16 levels.
+
+## Upserts (`aupsert`, `abulk_upsert`)
+
+`Model.aupsert(...)` (and sync `upsert(...)`) inserts a row or updates it on
+conflict:
+
+```python
+item = await Item.aupsert(
+    conflict_target="sku",
+    sku="SKU-1",
+    category="books",
+    qty=10,
+)
+```
+
+PostgreSQL and SQLite compile to `ON CONFLICT (...) DO UPDATE` (or `DO NOTHING`
+with `update_fields=()`), while MySQL and MariaDB compile to
+`ON DUPLICATE KEY UPDATE` (or `INSERT IGNORE`). `abulk_upsert` / `bulk_upsert`
+write validated rows in bounded batches inside a single transaction.
+
+## Typed aggregations and `group_by`
+
+`QuerySet` provides `asum`, `aavg`, `amin`, `amax`, `aaggregate` and
+`group_by(...)` (with sync twins `sum`, `avg`, `min`, `max`, `aggregate`):
+
+```python
+from hinoki.orm import Count, Max, Sum
+
+total = await Item.all().asum("qty")
+by_category = (
+    await Item.all()
+    .group_by("category")
+    .order_by("-total_qty")
+    .aaggregate(n=Count(), total_qty=Sum("qty"), max_price=Max("price"))
+)
+```
+
+Results are coerced to typed Python values (`int`, `float`, `Decimal`,
+`datetime`, `None`) rather than partial `Model` instances. Soft-delete scopes
+still apply.
+
 ## See also
 
 - [Relations](https://hinoki.caspel.dev/dev/relations.md): `select_related` and `prefetch_related`

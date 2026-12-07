@@ -297,8 +297,8 @@
           <h1 id="modules-and-runtime-api">Modules and runtime API<a class="headerlink" href="#modules-and-runtime-api" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 24, 2026 02:26:33 UTC">November 24, 2026</span></span>
-            <span>6 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:33:09 UTC">December 6, 2026</span></span>
+            <span>12 min read</span>
           </p>
           
         </header>
@@ -1763,6 +1763,1728 @@ address or path. Delivered through <code>EventBus.notify</code>, so it needs
 
     </div>
 
+</div><h2 id="tracing">Tracing<a class="headerlink" href="#tracing" title="Permanent link">&para;</a></h2>
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.tracing.TraceContext" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.tracing.TraceContext</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.tracing.TraceContext" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">TraceContext</span><span class="p">(</span>
+    <span class="n">trace_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">span_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">parent_span_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">flags</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
+    <span class="n">tracestate</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Validated W3C Trace Context (<code>traceparent</code> and optional <code>tracestate</code>).</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.tracing.TraceContext.from_headers" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">from_headers</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.tracing.TraceContext.from_headers" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">from_headers</span><span class="p">(</span>
+    <span class="n">traceparent</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">tracestate</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">TraceContext</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Parse and validate inbound W3C headers in Rust, generating fresh IDs
+when <code>traceparent</code> is missing or malformed.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.tracing.TraceContext.child_span" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">child_span</span>
+
+
+<a href="#hinoki.tracing.TraceContext.child_span" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">child_span</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">TraceContext</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Create a child context sharing <code>trace_id</code> and <code>tracestate</code>.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.tracing.Span" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.tracing.Span</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.tracing.Span" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">Span</span><span class="p">(</span>
+    <span class="n">trace_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">span_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">parent_span_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">kind</span><span class="p">:</span> <span class="n">SpanKind</span><span class="p">,</span>
+    <span class="n">start_ns</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">end_ns</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">status</span><span class="p">:</span> <span class="n">SpanStatus</span> <span class="o">=</span> <span class="s2">"ok"</span><span class="p">,</span>
+    <span class="n">attributes</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">AttributeValue</span><span class="p">]</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(),</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>A completed unit of work recorded during request or job execution.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.tracing.TracingModule" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.tracing.TracingModule</span>
+
+
+<a href="#hinoki.tracing.TracingModule" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">TracingModule</span><span class="p">(</span>
+    <span class="n">exporter</span><span class="p">:</span> <span class="n">SpanExporter</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">max_queue_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">4096</span><span class="p">,</span>
+    <span class="n">batch_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">128</span><span class="p">,</span>
+    <span class="n">flush_interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.5</span><span class="p">,</span>
+    <span class="n">export_timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">2.0</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.modules.Module" href="#hinoki.modules.Module">Module</a></code></p>
+
+
+
+        <p>Owns a bounded async span buffer and periodic exporter task.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.tracing.TracingModule.name" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">name</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.tracing.TracingModule.name" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">name</span> <span class="o">=</span> <span class="s1">'tracing'</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.tracing.TracingModule.exporter" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">exporter</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.tracing.TracingModule.exporter" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">exporter</span> <span class="o">=</span> <span class="n">exporter</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.tracing.TracingModule.max_queue_size" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">max_queue_size</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.tracing.TracingModule.max_queue_size" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">max_queue_size</span> <span class="o">=</span> <span class="n">max_queue_size</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.tracing.TracingModule.batch_size" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">batch_size</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.tracing.TracingModule.batch_size" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">batch_size</span> <span class="o">=</span> <span class="n">batch_size</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.tracing.TracingModule.flush_interval" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">flush_interval</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.tracing.TracingModule.flush_interval" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">flush_interval</span> <span class="o">=</span> <span class="n">flush_interval</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.tracing.TracingModule.export_timeout" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">export_timeout</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.tracing.TracingModule.export_timeout" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">export_timeout</span> <span class="o">=</span> <span class="n">export_timeout</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.tracing.TracingModule.dropped_count" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">dropped_count</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.tracing.TracingModule.dropped_count" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">dropped_count</span> <span class="o">=</span> <span class="mi">0</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.tracing.TracingModule.record" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">record</span>
+
+
+<a href="#hinoki.tracing.TracingModule.record" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">record</span><span class="p">(</span><span class="n">span</span><span class="p">:</span> <span class="n">Span</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.tracing.TracingModule.capture" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">capture</span>
+
+
+<a href="#hinoki.tracing.TracingModule.capture" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">capture</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Iterator</span><span class="p">[</span><span class="kc">None</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Bind this module as the active span recorder for the current block.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.tracing.TracingModule.on_startup" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">on_startup</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.tracing.TracingModule.on_startup" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">on_startup</span><span class="p">(</span><span class="n">app_context</span><span class="p">:</span> <span class="n">ModuleContext</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.tracing.TracingModule.lifespan" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">lifespan</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.tracing.TracingModule.lifespan" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">lifespan</span><span class="p">(</span><span class="n">ctx</span><span class="p">:</span> <span class="n">ModuleContext</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AsyncIterator</span><span class="p">[</span><span class="kc">None</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.tracing.TracingModule.on_shutdown" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">on_shutdown</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.tracing.TracingModule.on_shutdown" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">on_shutdown</span><span class="p">(</span><span class="n">app_context</span><span class="p">:</span> <span class="n">ModuleContext</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.tracing.TracingModule.aflush" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aflush</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.tracing.TracingModule.aflush" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aflush</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Drain all queued spans and send them to the exporter.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.tracing.MemorySpanExporter" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.tracing.MemorySpanExporter</span>
+
+
+<a href="#hinoki.tracing.MemorySpanExporter" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">MemorySpanExporter</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">max_spans</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10000</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>In-memory span exporter for tests and local inspection.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="hinoki.tracing.current_trace" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.tracing.current_trace</span>
+
+
+<a href="#hinoki.tracing.current_trace" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">current_trace</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">TraceContext</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>The active W3C <code>TraceContext</code> for this task or request, if any.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="hinoki.tracing.use_trace" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.tracing.use_trace</span>
+
+
+<a href="#hinoki.tracing.use_trace" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">use_trace</span><span class="p">(</span>
+    <span class="n">trace</span><span class="p">:</span> <span class="n">TraceContext</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Iterator</span><span class="p">[</span><span class="n">TraceContext</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>Bind <code>trace</code> as the active <code>TraceContext</code> for the current block.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="hinoki.tracing.start_span" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.tracing.start_span</span>
+
+
+<a href="#hinoki.tracing.start_span" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">start_span</span><span class="p">(</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">kind</span><span class="p">:</span> <span class="n">SpanKind</span> <span class="o">=</span> <span class="s2">"internal"</span><span class="p">,</span>
+    <span class="n">attributes</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">AttributeValue</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Iterator</span><span class="p">[</span><span class="n">TraceContext</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>Create a child span under the current trace (or a fresh root trace) and
+record its duration on exit.</p>
+
+
+    </div>
+
+</div><h2 id="jobs">Jobs<a class="headerlink" href="#jobs" title="Permanent link">&para;</a></h2>
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.jobs.Job" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.jobs.Job</span>
+
+
+<a href="#hinoki.jobs.Job" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Base class for Schema-typed background jobs.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.jobs.Job.queue" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">queue</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+  </span>
+
+<a href="#hinoki.jobs.Job.queue" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">queue</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'default'</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.jobs.Job.max_attempts" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">max_attempts</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+  </span>
+
+<a href="#hinoki.jobs.Job.max_attempts" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">max_attempts</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">5</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.jobs.Job.timeout" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">timeout</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+  </span>
+
+<a href="#hinoki.jobs.Job.timeout" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">60.0</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.jobs.Job.backoff_base" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">backoff_base</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+  </span>
+
+<a href="#hinoki.jobs.Job.backoff_base" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">backoff_base</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">2.0</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.jobs.Job.backoff_max" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">backoff_max</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+  </span>
+
+<a href="#hinoki.jobs.Job.backoff_max" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">backoff_max</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">300.0</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.jobs.Job.payload_type" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">payload_type</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+  </span>
+
+<a href="#hinoki.jobs.Job.payload_type" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">payload_type</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">Schema</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.jobs.Job.name" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">name</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+  </span>
+
+<a href="#hinoki.jobs.Job.name" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.jobs.Job.arun" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">arun</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.jobs.Job.arun" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">arun</span><span class="p">(</span><span class="n">payload</span><span class="p">:</span> <span class="n">P</span><span class="p">,</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">JobContext</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Async job handler; override either <code>arun</code> or sync <code>run</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.jobs.Job.run" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">run</span>
+
+
+<a href="#hinoki.jobs.Job.run" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">run</span><span class="p">(</span><span class="n">payload</span><span class="p">:</span> <span class="n">P</span><span class="p">,</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">JobContext</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Sync job handler executed on the worker's bounded thread pool.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.jobs.Job.aenqueue" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aenqueue</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.jobs.Job.aenqueue" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aenqueue</span><span class="p">(</span>
+    <span class="n">payload</span><span class="p">:</span> <span class="n">P</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">idempotency_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">delay</span><span class="p">:</span> <span class="n">timedelta</span> <span class="o">|</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">queue</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">priority</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">JobRecord</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Validate <code>payload</code> and enqueue the job (joining any active transaction).</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.jobs.Job.enqueue" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">enqueue</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.jobs.Job.enqueue" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">enqueue</span><span class="p">(</span>
+    <span class="n">payload</span><span class="p">:</span> <span class="n">P</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">idempotency_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">delay</span><span class="p">:</span> <span class="n">timedelta</span> <span class="o">|</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">queue</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">priority</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">JobRecord</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Sync twin of <code>aenqueue</code>.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.jobs.JobContext" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.jobs.JobContext</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.jobs.JobContext" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">JobContext</span><span class="p">(</span>
+    <span class="n">job_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">queue</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">attempt</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">max_attempts</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">trace</span><span class="p">:</span> <span class="n">TraceContext</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">lookup</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">type</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">],</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Execution context handed to <code>Job.arun</code> or <code>Job.run</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.jobs.JobContext.resource" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">resource</span>
+
+
+<a href="#hinoki.jobs.JobContext.resource" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">resource</span><span class="p">(</span><span class="n">kind</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">R</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">R</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Return a worker-owned resource registered by an application Module.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.jobs.JobRecord" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.jobs.JobRecord</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.jobs.JobRecord" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">JobRecord</span><span class="p">(</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">queue</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">job_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">status</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">priority</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">payload_json</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">idempotency_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">traceparent</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">attempt</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">max_attempts</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">available_at</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">locked_until</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">worker_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">last_error</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">created_at</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">updated_at</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>One persistent job row.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.jobs.JobRegistry" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.jobs.JobRegistry</span>
+
+
+<a href="#hinoki.jobs.JobRegistry" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">JobRegistry</span><span class="p">()</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Registry mapping job names to <code>Job</code> classes.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.jobs.JobBackend" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.jobs.JobBackend</span>
+
+
+<a href="#hinoki.jobs.JobBackend" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="typing.Protocol">Protocol</span></code></p>
+
+
+
+        <p>Storage protocol for persistent job queues (database today, Redis-ready).</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.jobs.DatabaseJobBackend" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.jobs.DatabaseJobBackend</span>
+
+
+<a href="#hinoki.jobs.DatabaseJobBackend" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">DatabaseJobBackend</span><span class="p">(</span>
+    <span class="n">table</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"hinoki_jobs"</span><span class="p">,</span>
+    <span class="n">database</span><span class="p">:</span> <span class="n">Database</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Database-backed job queue with transactional outbox and <code>SKIP LOCKED</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.jobs.MemoryJobBackend" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.jobs.MemoryJobBackend</span>
+
+
+<a href="#hinoki.jobs.MemoryJobBackend" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">MemoryJobBackend</span><span class="p">()</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>In-memory job backend for fast unit tests.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.jobs.JobsModule" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.jobs.JobsModule</span>
+
+
+<a href="#hinoki.jobs.JobsModule" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">JobsModule</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">JobBackend</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">jobs</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">type</span><span class="p">[</span><span class="n">Job</span><span class="p">[</span><span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">(),</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.modules.Module" href="#hinoki.modules.Module">Module</a></code></p>
+
+
+
+        <p>Provides <code>JobBackend</code> and <code>JobRegistry</code> in the worker lifespan.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.jobs.JobsModule.name" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">name</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.jobs.JobsModule.name" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">name</span> <span class="o">=</span> <span class="s1">'jobs'</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.jobs.JobsModule.backend" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">backend</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.jobs.JobsModule.backend" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">backend</span> <span class="o">=</span> <span class="n">backend</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.jobs.JobsModule.registry" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">registry</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.jobs.JobsModule.registry" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">registry</span> <span class="o">=</span> <span class="n">JobRegistry</span><span class="p">()</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.jobs.JobsModule.lifespan" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">lifespan</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.jobs.JobsModule.lifespan" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">lifespan</span><span class="p">(</span><span class="n">ctx</span><span class="p">:</span> <span class="n">ModuleContext</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AsyncIterator</span><span class="p">[</span><span class="kc">None</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.jobs.JobWorker" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.jobs.JobWorker</span>
+
+
+<a href="#hinoki.jobs.JobWorker" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">JobWorker</span><span class="p">(</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">JobBackend</span><span class="p">,</span>
+    <span class="n">registry</span><span class="p">:</span> <span class="n">JobRegistry</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">queues</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"default"</span><span class="p">,),</span>
+    <span class="n">concurrency</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">8</span><span class="p">,</span>
+    <span class="n">poll_interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.25</span><span class="p">,</span>
+    <span class="n">lease_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">DEFAULT_LEASE_SECONDS</span><span class="p">,</span>
+    <span class="n">shutdown_timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">15.0</span><span class="p">,</span>
+    <span class="n">lookup</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">type</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">executor</span><span class="p">:</span> <span class="n">SyncExecutor</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Bounded async job worker with retries, timeouts, dead-letter, and stop.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.jobs.JobWorker.backend" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">backend</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.jobs.JobWorker.backend" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">backend</span> <span class="o">=</span> <span class="n">backend</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.jobs.JobWorker.registry" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">registry</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.jobs.JobWorker.registry" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">registry</span> <span class="o">=</span> <span class="n">registry</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.jobs.JobWorker.queues" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">queues</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.jobs.JobWorker.queues" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">queues</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">queues</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.jobs.JobWorker.concurrency" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">concurrency</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.jobs.JobWorker.concurrency" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">concurrency</span> <span class="o">=</span> <span class="n">concurrency</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.jobs.JobWorker.poll_interval" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">poll_interval</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.jobs.JobWorker.poll_interval" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">poll_interval</span> <span class="o">=</span> <span class="n">poll_interval</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.jobs.JobWorker.lease_seconds" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">lease_seconds</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.jobs.JobWorker.lease_seconds" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">lease_seconds</span> <span class="o">=</span> <span class="n">lease_seconds</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.jobs.JobWorker.shutdown_timeout" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">shutdown_timeout</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.jobs.JobWorker.shutdown_timeout" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">shutdown_timeout</span> <span class="o">=</span> <span class="n">shutdown_timeout</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.jobs.JobWorker.worker_id" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">worker_id</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.jobs.JobWorker.worker_id" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">worker_id</span> <span class="o">=</span> <span class="sa">f</span><span class="s1">'worker-</span><span class="si">{</span><span class="n">secrets</span><span class="o">.</span><span class="n">token_hex</span><span class="p">(</span><span class="mi">6</span><span class="p">)</span><span class="si">}</span><span class="s1">'</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.jobs.JobWorker.run_once" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">run_once</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.jobs.JobWorker.run_once" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">run_once</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Claim and execute at most one ready job. Returns <code>True</code> if one ran.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.jobs.JobWorker.run" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">run</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.jobs.JobWorker.run" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">run</span><span class="p">(</span><span class="n">stop_event</span><span class="p">:</span> <span class="n">Event</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Poll and run jobs until <code>stop_event</code> is set or a signal arrives.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.jobs.JobError" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.jobs.JobError</span>
+
+
+<a href="#hinoki.jobs.JobError" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="Exception">Exception</span></code></p>
+
+
+
+        <p>Raised on invalid job definitions, registration, or dispatch.</p>
+
+
+
+
+
+
+
+
+
+    </div>
+
 </div>
         
       </article>
@@ -1795,13 +3517,25 @@ address or path. Delivered through <code>EventBus.notify</code>, so it needs
             <ul><li><a href="#hinoki.events.Handlers.name">name</a></li><li><a href="#hinoki.events.Handlers.registrations">registrations</a></li><li><a href="#hinoki.events.Handlers.in_transaction">in_transaction</a></li><li><a href="#hinoki.events.Handlers.after_commit">after_commit</a></li></ul>
           </li><li><a href="#hinoki.events.Created">Created</a></li><li><a href="#hinoki.events.Updated">Updated</a></li><li><a href="#hinoki.events.Deleted">Deleted</a></li><li><a href="#hinoki.events.emit">emit</a></li><li><a href="#hinoki.events.listener">listener</a></li><li><a href="#hinoki.events.Linked">Linked</a></li><li><a href="#hinoki.events.Unlinked">Unlinked</a></li><li><a href="#hinoki.events.AuthRejected">AuthRejected</a></li><li><a href="#hinoki.events.RateLimited">RateLimited</a></li><li><a href="#hinoki.wsgi.WSGIAdapter">WSGIAdapter</a>
             <ul><li><a href="#hinoki.wsgi.WSGIAdapter.start">start</a></li><li><a href="#hinoki.wsgi.WSGIAdapter.close">close</a></li></ul>
-          </li></ul>
+          </li><li><a href="#tracing">Tracing</a></li><li><a href="#hinoki.tracing.TraceContext">TraceContext</a>
+            <ul><li><a href="#hinoki.tracing.TraceContext.from_headers">from_headers</a></li><li><a href="#hinoki.tracing.TraceContext.child_span">child_span</a></li></ul>
+          </li><li><a href="#hinoki.tracing.Span">Span</a></li><li><a href="#hinoki.tracing.TracingModule">TracingModule</a>
+            <ul><li><a href="#hinoki.tracing.TracingModule.name">name</a></li><li><a href="#hinoki.tracing.TracingModule.exporter">exporter</a></li><li><a href="#hinoki.tracing.TracingModule.max_queue_size">max_queue_size</a></li><li><a href="#hinoki.tracing.TracingModule.batch_size">batch_size</a></li><li><a href="#hinoki.tracing.TracingModule.flush_interval">flush_interval</a></li><li><a href="#hinoki.tracing.TracingModule.export_timeout">export_timeout</a></li><li><a href="#hinoki.tracing.TracingModule.dropped_count">dropped_count</a></li><li><a href="#hinoki.tracing.TracingModule.record">record</a></li><li><a href="#hinoki.tracing.TracingModule.capture">capture</a></li><li><a href="#hinoki.tracing.TracingModule.on_startup">on_startup</a></li><li><a href="#hinoki.tracing.TracingModule.lifespan">lifespan</a></li><li><a href="#hinoki.tracing.TracingModule.on_shutdown">on_shutdown</a></li><li><a href="#hinoki.tracing.TracingModule.aflush">aflush</a></li></ul>
+          </li><li><a href="#hinoki.tracing.MemorySpanExporter">MemorySpanExporter</a></li><li><a href="#hinoki.tracing.current_trace">current_trace</a></li><li><a href="#hinoki.tracing.use_trace">use_trace</a></li><li><a href="#hinoki.tracing.start_span">start_span</a></li><li><a href="#jobs">Jobs</a></li><li><a href="#hinoki.jobs.Job">Job</a>
+            <ul><li><a href="#hinoki.jobs.Job.queue">queue</a></li><li><a href="#hinoki.jobs.Job.max_attempts">max_attempts</a></li><li><a href="#hinoki.jobs.Job.timeout">timeout</a></li><li><a href="#hinoki.jobs.Job.backoff_base">backoff_base</a></li><li><a href="#hinoki.jobs.Job.backoff_max">backoff_max</a></li><li><a href="#hinoki.jobs.Job.payload_type">payload_type</a></li><li><a href="#hinoki.jobs.Job.name">name</a></li><li><a href="#hinoki.jobs.Job.arun">arun</a></li><li><a href="#hinoki.jobs.Job.run">run</a></li><li><a href="#hinoki.jobs.Job.aenqueue">aenqueue</a></li><li><a href="#hinoki.jobs.Job.enqueue">enqueue</a></li></ul>
+          </li><li><a href="#hinoki.jobs.JobContext">JobContext</a>
+            <ul><li><a href="#hinoki.jobs.JobContext.resource">resource</a></li></ul>
+          </li><li><a href="#hinoki.jobs.JobRecord">JobRecord</a></li><li><a href="#hinoki.jobs.JobRegistry">JobRegistry</a></li><li><a href="#hinoki.jobs.JobBackend">JobBackend</a></li><li><a href="#hinoki.jobs.DatabaseJobBackend">DatabaseJobBackend</a></li><li><a href="#hinoki.jobs.MemoryJobBackend">MemoryJobBackend</a></li><li><a href="#hinoki.jobs.JobsModule">JobsModule</a>
+            <ul><li><a href="#hinoki.jobs.JobsModule.name">name</a></li><li><a href="#hinoki.jobs.JobsModule.backend">backend</a></li><li><a href="#hinoki.jobs.JobsModule.registry">registry</a></li><li><a href="#hinoki.jobs.JobsModule.lifespan">lifespan</a></li></ul>
+          </li><li><a href="#hinoki.jobs.JobWorker">JobWorker</a>
+            <ul><li><a href="#hinoki.jobs.JobWorker.backend">backend</a></li><li><a href="#hinoki.jobs.JobWorker.registry">registry</a></li><li><a href="#hinoki.jobs.JobWorker.queues">queues</a></li><li><a href="#hinoki.jobs.JobWorker.concurrency">concurrency</a></li><li><a href="#hinoki.jobs.JobWorker.poll_interval">poll_interval</a></li><li><a href="#hinoki.jobs.JobWorker.lease_seconds">lease_seconds</a></li><li><a href="#hinoki.jobs.JobWorker.shutdown_timeout">shutdown_timeout</a></li><li><a href="#hinoki.jobs.JobWorker.worker_id">worker_id</a></li><li><a href="#hinoki.jobs.JobWorker.run_once">run_once</a></li><li><a href="#hinoki.jobs.JobWorker.run">run</a></li></ul>
+          </li><li><a href="#hinoki.jobs.JobError">JobError</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 24, 2026 02:26:33 UTC">November 24, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:33:09 UTC">December 6, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/runtime.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

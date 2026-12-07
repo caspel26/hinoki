@@ -297,6 +297,10 @@
               
             
               
+                <li><a class="side__link" href="../idempotency/"><span>Idempotent requests</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../storage/"><span>Store uploaded files</span></a></li>
               
             
@@ -401,11 +405,19 @@
               
             
               
+                <li><a class="side__link" href="../jobs/"><span>Background jobs</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../cache/"><span>Cache values</span></a></li>
               
             
               
                 <li><a class="side__link" href="../http-clients/"><span>HTTP clients</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../tracing/"><span>W3C tracing</span></a></li>
               
             
               
@@ -522,7 +534,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 01:02:17 UTC">December 3, 2026</span></span>
-            <span>24 min read</span>
+            <span>25 min read</span>
           </p>
           
         </header>
@@ -636,6 +648,12 @@
 </blockquote>
 </li>
 <li>
+<p><strong>Declarative <code>Idempotency-Key</code></strong>: <code>idempotent=Idempotency(...)</code> on actions, <code>RouteGroup</code> and <code>API</code> validates <code>Idempotency-Key</code>, hashes method, target and body, prevents concurrent duplicate execution (<code>409</code> or bounded wait), refuses payload mismatches (<code>422</code>), releases claims on 5xx/errors and replays cached responses with <code>Idempotency-Replayed: true</code> across <code>DatabaseIdempotency</code>, <code>CacheIdempotency</code> and <code>MemoryIdempotency</code>.</p>
+<blockquote>
+<p><code>python/hinoki/idempotency.py</code>, <code>python/hinoki/idempotency_store/</code>, <code>docs/idempotency.md</code></p>
+</blockquote>
+</li>
+<li>
 <p><strong>OpenAPI document</strong>: an OpenAPI 3.2 document (3.1 with <code>docs.openapi_version</code> or <code>Hinoki(openapi_version="3.1")</code>) built from routes, signatures and schemas, with <code>QUERY</code> as the <code>query</code> operation (<code>x-query</code> in 3.1), Swagger UI and ReDoc pages, and per-action <code>tags</code>, <code>deprecated</code>, <code>operation_id</code> and <code>include_in_schema</code>. A deprecated action also sends a <code>Deprecation</code> header and logs on the <code>hinoki.deprecated</code> logger. Component names never collide, and <code>Decimal</code> bounds and examples are written as text. Use 3.1 for tools that do not read 3.2 yet.</p>
 <blockquote>
 <p><code>python/hinoki/openapi.py</code>, <code>docs/openapi.md</code></p>
@@ -699,6 +717,12 @@
 <p><strong>Exclusions</strong>: <code>exclude(...)</code> returns the rows a <code>filter(...)</code> with the same conditions does not, <code>NULL</code> ones included, and <code>__not_in</code> compiles to <code>NOT IN</code>.</p>
 <blockquote>
 <p><code>python/hinoki/orm/queryset.py</code>, <code>crates/orm/src/query.rs</code>, <code>docs/queries.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Boolean <code>Q</code> filters, upserts and typed aggregations</strong>: <code>Q(...)</code> composes <code>&amp;</code>, <code>|</code> and <code>~</code> filter trees in Rust; <code>Model.aupsert</code>/<code>upsert</code> and <code>abulk_upsert</code>/<code>bulk_upsert</code> compile dialect-specific conflict handling (<code>ON CONFLICT</code> / <code>ON DUPLICATE KEY UPDATE</code>); and <code>QuerySet.asum</code>, <code>aavg</code>, <code>amin</code>, <code>amax</code>, <code>aaggregate</code> and <code>group_by(...)</code> return typed scalar or dictionary results without partial models.</p>
+<blockquote>
+<p><code>python/hinoki/orm/expressions.py</code>, <code>python/hinoki/orm/queryset.py</code>, <code>python/hinoki/orm/model.py</code>, <code>crates/orm/src/query.rs</code>, <code>docs/queries.md</code></p>
 </blockquote>
 </li>
 <li>
@@ -826,6 +850,12 @@
 </blockquote>
 </li>
 <li>
+<p><strong>Persistent jobs and transactional outbox</strong>: <code>Job[Schema]</code> in <code>hinoki.jobs</code> validates and enqueues typed jobs inside the caller's database transaction (<code>aenqueue</code>/<code>enqueue</code>), supports <code>idempotency_key</code> deduplication, delayed <code>available_at</code>, W3C <code>traceparent</code> propagation, <code>FOR UPDATE SKIP LOCKED</code> claiming in <code>DatabaseJobBackend</code>, exponential backoff retries, per-job timeouts, dead-letter state and <code>hinoki worker</code> sharing the application lifespan.</p>
+<blockquote>
+<p><code>python/hinoki/jobs.py</code>, <code>python/hinoki/jobs_store/</code>, <code>python/hinoki/cli/worker.py</code>, <code>docs/jobs.md</code></p>
+</blockquote>
+</li>
+<li>
 <p><strong>Send email</strong>: an <code>email: settings.EmailSettings</code> field opens one <code>Mailer</code> per worker; <code>mail.send(...)</code> (blocking) and <code>mail.asend(...)</code> deliver over SMTP with TLS, authentication, a bounded pool and retries, or use the <code>console</code> and <code>memory</code> backends. Messages can carry attachments and <code>mail.InlineImage</code> parts; failures are <code>EmailError</code> with <code>kind</code> and <code>possibly_sent</code> and never contain addresses, bodies or passwords. There is no queue and no guaranteed delivery.</p>
 <blockquote>
 <p><code>python/hinoki/mail.py</code>, <code>docs/email.md</code></p>
@@ -841,6 +871,12 @@
 <p><strong>HTTP clients</strong>: <code>HTTPClient</code> in <code>hinoki.http.clients</code> is a pooling HTTP/1.1 client in Rust with mandatory timeouts covering the whole call, bounded retries, opt-in redirects that drop credentials across origins, <code>TLS</code> with client certificates, secret redaction, mapping of failed calls to application errors, a validated <code>host=</code> header, <code>ClientResponse.header_items</code> with repeated headers kept, <code>RequestOptions</code> typing and runtime rejection of unknown request keyword arguments (<code>TypeError</code>), and <code>HTTPClient.fake(...)</code>; <code>ClientsModule</code> closes the clients.</p>
 <blockquote>
 <p><code>python/hinoki/http/clients.py</code>, <code>docs/http-clients.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>W3C tracing</strong>: strict Rust <code>traceparent</code> and bounded <code>tracestate</code> parsing and generation across Kiso access logs, the request pipeline, ORM query spans (never recording parameter values) and outbound <code>HTTPClient</code> calls, with bounded async span export through <code>TracingModule</code>.</p>
+<blockquote>
+<p><code>crates/kiso/src/trace.rs</code>, <code>python/hinoki/tracing.py</code>, <code>docs/tracing.md</code></p>
 </blockquote>
 </li>
 </ul>

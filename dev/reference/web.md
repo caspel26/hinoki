@@ -124,3 +124,17 @@ The [WebSockets guide](https://hinoki.caspel.dev/dev/websockets.md) explains the
 - `hinoki.ratelimit.DatabaseLimits(table: 'str' = 'hinoki_rate_limits', max_rows: 'int' = 1000000, timeout: 'float' = 0.5, sweep_every: 'int' = 1000) -> None`: Buckets in a table of the worker's ``Database``, shared by every worker. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.ratelimit.DatabaseLimits)
 
 - `hinoki.ratelimit.MemoryLimits(max_rows: 'int' = 100000, sweep_every: 'int' = 1000) -> None`: Buckets in the memory of ONE worker: not shared, reset on restart. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.ratelimit.MemoryLimits)
+
+## Idempotency
+
+- `hinoki.idempotency.Idempotency(...)`: Declarative HTTP idempotency policy for mutating actions. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.idempotency.Idempotency)
+
+- `hinoki.idempotency.IdempotencyStorage(*args, **kwargs)`: Storage backend for ``Idempotency`` policies. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.idempotency.IdempotencyStorage)
+
+- `hinoki.idempotency.IdempotencyRecord(request_hash: 'str', in_flight: 'bool', status: 'int', headers: 'tuple[tuple[str, str], ...]', body: 'bytes', expires_at: 'float') -> None`: Stored state of one idempotency key. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.idempotency.IdempotencyRecord)
+
+- `hinoki.idempotency.DatabaseIdempotency(table: 'str' = 'hinoki_idempotency_keys', database: 'Database | None' = None) -> 'None'`: Shared database-backed idempotency store (``hinoki_idempotency_keys``). [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.idempotency.DatabaseIdempotency)
+
+- `hinoki.idempotency.CacheIdempotency(*, cache: 'Cache | None' = None, prefix: 'str' = 'idemp:') -> 'None'`: ``hinoki.cache.Cache``-backed idempotency store. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.idempotency.CacheIdempotency)
+
+- `hinoki.idempotency.MemoryIdempotency(*, max_entries: 'int' = 10000, sweep_every: 'int' = 256) -> 'None'`: In-memory idempotency store for one worker or tests. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.idempotency.MemoryIdempotency)

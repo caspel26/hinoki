@@ -297,8 +297,8 @@
           <h1 id="core-api-application-routing-and-http">Core API: application, routing and HTTP<a class="headerlink" href="#core-api-application-routing-and-http" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:52:48 UTC">November 28, 2026</span></span>
-            <span>40 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:28:04 UTC">December 6, 2026</span></span>
+            <span>41 min read</span>
           </p>
           
         </header>
@@ -1400,6 +1400,7 @@ defaults filled in for what the action did not state.</p>
     <span class="n">cors</span><span class="p">:</span> <span class="n">Cors</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">include_in_schema</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">tags</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
+    <span class="n">idempotent</span><span class="p">:</span> <span class="n">Idempotency</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -1492,6 +1493,7 @@ The result is an ordinary action: rules, OpenAPI and the MCP see no difference.<
     <span class="n">tags</span><span class="o">=</span><span class="n">tags</span><span class="p">,</span>
     <span class="n">cors</span><span class="o">=</span><span class="n">cors</span><span class="p">,</span>
     <span class="n">include_in_schema</span><span class="o">=</span><span class="n">include_in_schema</span><span class="p">,</span>
+    <span class="n">idempotent</span><span class="o">=</span><span class="n">idempotent</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -2032,6 +2034,7 @@ accepts, including lists and other mounts; prefixes join outside in.</p>
     <span class="n">check_host</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">security_headers</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">request_id</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="n">idempotent</span><span class="p">:</span> <span class="n">Idempotency</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">explicit</span><span class="p">:</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">(),</span>
     <span class="n">inherited</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
     <span class="n">overrode</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
@@ -2613,6 +2616,29 @@ accepts, including lists and other mounts; prefixes join outside in.</p>
 
 
 
+<h3 id="hinoki.routing.Route.idempotent" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">idempotent</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.routing.Route.idempotent" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">idempotent</span><span class="p">:</span> <span class="n">Idempotency</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
 <h3 id="hinoki.routing.Route.explicit" class="doc doc-heading">
             <span class="doc doc-object-name doc-attribute-name">explicit</span>
 
@@ -2985,6 +3011,7 @@ probes and apply only once the action is chosen.</p>
     <span class="n">tags</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
     <span class="n">deprecated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">date</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">operation_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">idempotent</span><span class="p">:</span> <span class="n">Idempotency</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RouteDeclaration</span>
 </code></pre></div>
 
@@ -3025,6 +3052,7 @@ MCP tool description then show.</p>
     <span class="n">tags</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
     <span class="n">deprecated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">date</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">operation_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">idempotent</span><span class="p">:</span> <span class="n">Idempotency</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RouteDeclaration</span>
 </code></pre></div>
 
@@ -3065,6 +3093,7 @@ MCP tool description then show.</p>
     <span class="n">tags</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
     <span class="n">deprecated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">date</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">operation_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">idempotent</span><span class="p">:</span> <span class="n">Idempotency</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RouteDeclaration</span>
 </code></pre></div>
 
@@ -3105,6 +3134,7 @@ MCP tool description then show.</p>
     <span class="n">tags</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
     <span class="n">deprecated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">date</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">operation_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">idempotent</span><span class="p">:</span> <span class="n">Idempotency</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RouteDeclaration</span>
 </code></pre></div>
 
@@ -6871,6 +6901,547 @@ first request, so routes given the same instance and the same <code>scope</code>
 
     </div>
 
+</div><h2 id="idempotency">Idempotency<a class="headerlink" href="#idempotency" title="Permanent link">&para;</a></h2>
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.idempotency.Idempotency" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.idempotency.Idempotency</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.idempotency.Idempotency" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">Idempotency</span><span class="p">(</span>
+    <span class="n">ttl</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">86400</span><span class="p">,</span>
+    <span class="n">in_flight_ttl</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">60</span><span class="p">,</span>
+    <span class="n">header</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Idempotency-Key"</span><span class="p">,</span>
+    <span class="n">required</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">scope</span><span class="p">:</span> <span class="n">ScopeKind</span> <span class="o">=</span> <span class="s2">"caller"</span><span class="p">,</span>
+    <span class="n">max_key_length</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">128</span><span class="p">,</span>
+    <span class="n">max_body_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1048576</span><span class="p">,</span>
+    <span class="n">wait_timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
+    <span class="n">storage</span><span class="p">:</span> <span class="n">IdempotencyStorage</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Declarative HTTP idempotency policy for mutating actions.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.idempotency.Idempotency.ttl" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">ttl</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.idempotency.Idempotency.ttl" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">ttl</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">86400</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.idempotency.Idempotency.in_flight_ttl" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">in_flight_ttl</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.idempotency.Idempotency.in_flight_ttl" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">in_flight_ttl</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">60</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.idempotency.Idempotency.header" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">header</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.idempotency.Idempotency.header" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">header</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'Idempotency-Key'</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.idempotency.Idempotency.required" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">required</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.idempotency.Idempotency.required" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">required</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.idempotency.Idempotency.scope" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">scope</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.idempotency.Idempotency.scope" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">scope</span><span class="p">:</span> <span class="n">ScopeKind</span> <span class="o">=</span> <span class="s1">'caller'</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.idempotency.Idempotency.max_key_length" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">max_key_length</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.idempotency.Idempotency.max_key_length" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">max_key_length</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">128</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.idempotency.Idempotency.max_body_bytes" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">max_body_bytes</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.idempotency.Idempotency.max_body_bytes" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">max_body_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1048576</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.idempotency.Idempotency.wait_timeout" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">wait_timeout</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.idempotency.Idempotency.wait_timeout" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">wait_timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.idempotency.Idempotency.storage" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">storage</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.idempotency.Idempotency.storage" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">storage</span><span class="p">:</span> <span class="n">IdempotencyStorage</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.idempotency.Idempotency.resolve_storage" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">resolve_storage</span>
+
+
+<a href="#hinoki.idempotency.Idempotency.resolve_storage" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">resolve_storage</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">IdempotencyStorage</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.idempotency.IdempotencyStorage" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.idempotency.IdempotencyStorage</span>
+
+
+<a href="#hinoki.idempotency.IdempotencyStorage" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="typing.Protocol">Protocol</span></code></p>
+
+
+
+        <p>Storage backend for <code>Idempotency</code> policies.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.idempotency.IdempotencyRecord" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.idempotency.IdempotencyRecord</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.idempotency.IdempotencyRecord" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">IdempotencyRecord</span><span class="p">(</span>
+    <span class="n">request_hash</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">in_flight</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
+    <span class="n">status</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">headers</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="o">...</span><span class="p">],</span>
+    <span class="n">body</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span>
+    <span class="n">expires_at</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Stored state of one idempotency key.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.idempotency.DatabaseIdempotency" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.idempotency.DatabaseIdempotency</span>
+
+
+<a href="#hinoki.idempotency.DatabaseIdempotency" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">DatabaseIdempotency</span><span class="p">(</span>
+    <span class="n">table</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"hinoki_idempotency_keys"</span><span class="p">,</span>
+    <span class="n">database</span><span class="p">:</span> <span class="n">Database</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Shared database-backed idempotency store (<code>hinoki_idempotency_keys</code>).</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.idempotency.CacheIdempotency" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.idempotency.CacheIdempotency</span>
+
+
+<a href="#hinoki.idempotency.CacheIdempotency" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">CacheIdempotency</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span> <span class="n">cache</span><span class="p">:</span> <span class="n">Cache</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">prefix</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"idemp:"</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p><code>hinoki.cache.Cache</code>-backed idempotency store.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.idempotency.MemoryIdempotency" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.idempotency.MemoryIdempotency</span>
+
+
+<a href="#hinoki.idempotency.MemoryIdempotency" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">MemoryIdempotency</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span> <span class="n">max_entries</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10000</span><span class="p">,</span> <span class="n">sweep_every</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">256</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>In-memory idempotency store for one worker or tests.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
 </div>
         
       </article>
@@ -6898,7 +7469,7 @@ first request, so routes given the same instance and the same <code>scope</code>
           </li><li><a href="#hinoki.routing.Includable">Includable</a></li><li><a href="#hinoki.routing.Mount">Mount</a>
             <ul><li><a href="#hinoki.routing.Mount.prefix">prefix</a></li><li><a href="#hinoki.routing.Mount.items">items</a></li></ul>
           </li><li><a href="#hinoki.routing.Route">Route</a>
-            <ul><li><a href="#hinoki.routing.Route.method">method</a></li><li><a href="#hinoki.routing.Route.path">path</a></li><li><a href="#hinoki.routing.Route.handler">handler</a></li><li><a href="#hinoki.routing.Route.status">status</a></li><li><a href="#hinoki.routing.Route.access">access</a></li><li><a href="#hinoki.routing.Route.atomic">atomic</a></li><li><a href="#hinoki.routing.Route.owner">owner</a></li><li><a href="#hinoki.routing.Route.pagination">pagination</a></li><li><a href="#hinoki.routing.Route.parsers">parsers</a></li><li><a href="#hinoki.routing.Route.renderers">renderers</a></li><li><a href="#hinoki.routing.Route.errors">errors</a></li><li><a href="#hinoki.routing.Route.validate_response">validate_response</a></li><li><a href="#hinoki.routing.Route.rate_limit">rate_limit</a></li><li><a href="#hinoki.routing.Route.middleware">middleware</a></li><li><a href="#hinoki.routing.Route.cors">cors</a></li><li><a href="#hinoki.routing.Route.include_in_schema">include_in_schema</a></li><li><a href="#hinoki.routing.Route.tags">tags</a></li><li><a href="#hinoki.routing.Route.deprecated">deprecated</a></li><li><a href="#hinoki.routing.Route.operation_id">operation_id</a></li><li><a href="#hinoki.routing.Route.access_explicit">access_explicit</a></li><li><a href="#hinoki.routing.Route.public_reason">public_reason</a></li><li><a href="#hinoki.routing.Route.check_host">check_host</a></li><li><a href="#hinoki.routing.Route.security_headers">security_headers</a></li><li><a href="#hinoki.routing.Route.request_id">request_id</a></li><li><a href="#hinoki.routing.Route.explicit">explicit</a></li><li><a href="#hinoki.routing.Route.inherited">inherited</a></li><li><a href="#hinoki.routing.Route.overrode">overrode</a></li><li><a href="#hinoki.routing.Route.validation_mapped">validation_mapped</a></li><li><a href="#hinoki.routing.Route.is_async">is_async</a></li><li><a href="#hinoki.routing.Route.name">name</a></li></ul>
+            <ul><li><a href="#hinoki.routing.Route.method">method</a></li><li><a href="#hinoki.routing.Route.path">path</a></li><li><a href="#hinoki.routing.Route.handler">handler</a></li><li><a href="#hinoki.routing.Route.status">status</a></li><li><a href="#hinoki.routing.Route.access">access</a></li><li><a href="#hinoki.routing.Route.atomic">atomic</a></li><li><a href="#hinoki.routing.Route.owner">owner</a></li><li><a href="#hinoki.routing.Route.pagination">pagination</a></li><li><a href="#hinoki.routing.Route.parsers">parsers</a></li><li><a href="#hinoki.routing.Route.renderers">renderers</a></li><li><a href="#hinoki.routing.Route.errors">errors</a></li><li><a href="#hinoki.routing.Route.validate_response">validate_response</a></li><li><a href="#hinoki.routing.Route.rate_limit">rate_limit</a></li><li><a href="#hinoki.routing.Route.middleware">middleware</a></li><li><a href="#hinoki.routing.Route.cors">cors</a></li><li><a href="#hinoki.routing.Route.include_in_schema">include_in_schema</a></li><li><a href="#hinoki.routing.Route.tags">tags</a></li><li><a href="#hinoki.routing.Route.deprecated">deprecated</a></li><li><a href="#hinoki.routing.Route.operation_id">operation_id</a></li><li><a href="#hinoki.routing.Route.access_explicit">access_explicit</a></li><li><a href="#hinoki.routing.Route.public_reason">public_reason</a></li><li><a href="#hinoki.routing.Route.check_host">check_host</a></li><li><a href="#hinoki.routing.Route.security_headers">security_headers</a></li><li><a href="#hinoki.routing.Route.request_id">request_id</a></li><li><a href="#hinoki.routing.Route.idempotent">idempotent</a></li><li><a href="#hinoki.routing.Route.explicit">explicit</a></li><li><a href="#hinoki.routing.Route.inherited">inherited</a></li><li><a href="#hinoki.routing.Route.overrode">overrode</a></li><li><a href="#hinoki.routing.Route.validation_mapped">validation_mapped</a></li><li><a href="#hinoki.routing.Route.is_async">is_async</a></li><li><a href="#hinoki.routing.Route.name">name</a></li></ul>
           </li><li><a href="#hinoki.project.manifest_routes">manifest_routes</a></li><li><a href="#hinoki.project.manifest_events">manifest_events</a></li><li><a href="#hinoki.project.manifest_middleware">manifest_middleware</a></li><li><a href="#hinoki.project.manifest_rules">manifest_rules</a></li><li><a href="#hinoki.project.manifest_email_templates">manifest_email_templates</a></li><li><a href="#hinoki.project.manifest_commands">manifest_commands</a></li><li><a href="#http-method-decorators">HTTP method decorators</a></li><li><a href="#hinoki.http.get">get</a></li><li><a href="#hinoki.http.post">post</a></li><li><a href="#hinoki.http.put">put</a></li><li><a href="#hinoki.http.patch">patch</a></li><li><a href="#hinoki.http.delete">delete</a></li><li><a href="#hinoki.http.query">query</a></li><li><a href="#request-response-and-errors">Request, response and errors</a></li><li><a href="#hinoki.http.request.Request">Request</a>
             <ul><li><a href="#hinoki.http.request.Request.method">method</a></li><li><a href="#hinoki.http.request.Request.path">path</a></li><li><a href="#hinoki.http.request.Request.scheme">scheme</a></li><li><a href="#hinoki.http.request.Request.host">host</a></li><li><a href="#hinoki.http.request.Request.client">client</a></li><li><a href="#hinoki.http.request.Request.headers">headers</a></li><li><a href="#hinoki.http.request.Request.GET">GET</a></li><li><a href="#hinoki.http.request.Request.body">body</a></li><li><a href="#hinoki.http.request.Request.path_params">path_params</a></li><li><a href="#hinoki.http.request.Request.user">user</a></li><li><a href="#hinoki.http.request.Request.request_id">request_id</a></li><li><a href="#hinoki.http.request.Request.parsers">parsers</a></li><li><a href="#hinoki.http.request.Request.cached">cached</a></li><li><a href="#hinoki.http.request.Request.COOKIES">COOKIES</a></li><li><a href="#hinoki.http.request.Request.cookies">cookies</a></li><li><a href="#hinoki.http.request.Request.content_type">content_type</a></li><li><a href="#hinoki.http.request.Request.data">data</a></li><li><a href="#hinoki.http.request.Request.POST">POST</a></li><li><a href="#hinoki.http.request.Request.FILES">FILES</a></li><li><a href="#hinoki.http.request.Request.parsed">parsed</a></li><li><a href="#hinoki.http.request.Request.accepts_form">accepts_form</a></li></ul>
           </li><li><a href="#hinoki.http.response.Response">Response</a>
@@ -6923,13 +7494,15 @@ first request, so routes given the same instance and the same <code>scope</code>
             <ul><li><a href="#hinoki.ratelimit.RateLimitContext.resource">resource</a></li></ul>
           </li><li><a href="#hinoki.ratelimit.RateLimit">RateLimit</a>
             <ul><li><a href="#hinoki.ratelimit.RateLimit.storage">storage</a></li><li><a href="#hinoki.ratelimit.RateLimit.limit">limit</a></li><li><a href="#hinoki.ratelimit.RateLimit.window">window</a></li><li><a href="#hinoki.ratelimit.RateLimit.key">key</a></li><li><a href="#hinoki.ratelimit.RateLimit.tenant">tenant</a></li><li><a href="#hinoki.ratelimit.RateLimit.scope">scope</a></li><li><a href="#hinoki.ratelimit.RateLimit.headers">headers</a></li><li><a href="#hinoki.ratelimit.RateLimit.on_error">on_error</a></li><li><a href="#hinoki.ratelimit.RateLimit.clock">clock</a></li><li><a href="#hinoki.ratelimit.RateLimit.rule">rule</a></li><li><a href="#hinoki.ratelimit.RateLimit.attach_metrics">attach_metrics</a></li><li><a href="#hinoki.ratelimit.RateLimit.release">release</a></li><li><a href="#hinoki.ratelimit.RateLimit.adecide">adecide</a></li><li><a href="#hinoki.ratelimit.RateLimit.decide">decide</a></li><li><a href="#hinoki.ratelimit.RateLimit.header_items">header_items</a></li><li><a href="#hinoki.ratelimit.RateLimit.refusal">refusal</a></li><li><a href="#hinoki.ratelimit.RateLimit.acheck">acheck</a></li><li><a href="#hinoki.ratelimit.RateLimit.check">check</a></li></ul>
-          </li><li><a href="#hinoki.ratelimit.DatabaseLimits">DatabaseLimits</a></li><li><a href="#hinoki.ratelimit.MemoryLimits">MemoryLimits</a></li></ul>
+          </li><li><a href="#hinoki.ratelimit.DatabaseLimits">DatabaseLimits</a></li><li><a href="#hinoki.ratelimit.MemoryLimits">MemoryLimits</a></li><li><a href="#idempotency">Idempotency</a></li><li><a href="#hinoki.idempotency.Idempotency">Idempotency</a>
+            <ul><li><a href="#hinoki.idempotency.Idempotency.ttl">ttl</a></li><li><a href="#hinoki.idempotency.Idempotency.in_flight_ttl">in_flight_ttl</a></li><li><a href="#hinoki.idempotency.Idempotency.header">header</a></li><li><a href="#hinoki.idempotency.Idempotency.required">required</a></li><li><a href="#hinoki.idempotency.Idempotency.scope">scope</a></li><li><a href="#hinoki.idempotency.Idempotency.max_key_length">max_key_length</a></li><li><a href="#hinoki.idempotency.Idempotency.max_body_bytes">max_body_bytes</a></li><li><a href="#hinoki.idempotency.Idempotency.wait_timeout">wait_timeout</a></li><li><a href="#hinoki.idempotency.Idempotency.storage">storage</a></li><li><a href="#hinoki.idempotency.Idempotency.resolve_storage">resolve_storage</a></li></ul>
+          </li><li><a href="#hinoki.idempotency.IdempotencyStorage">IdempotencyStorage</a></li><li><a href="#hinoki.idempotency.IdempotencyRecord">IdempotencyRecord</a></li><li><a href="#hinoki.idempotency.DatabaseIdempotency">DatabaseIdempotency</a></li><li><a href="#hinoki.idempotency.CacheIdempotency">CacheIdempotency</a></li><li><a href="#hinoki.idempotency.MemoryIdempotency">MemoryIdempotency</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:52:48 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:28:04 UTC">December 6, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/web.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

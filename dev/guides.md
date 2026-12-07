@@ -11,6 +11,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Query and write rows](https://hinoki.caspel.dev/dev/queries.md): filters, pagination, reusable queries, creates, updates and bulk writes.
 - [Lifecycle hooks](https://hinoki.caspel.dev/dev/model-hooks.md): react to a model's own writes and inspect its changed columns.
 - [Events](https://hinoki.caspel.dev/dev/events.md): typed events with explicit handlers that run inside the transaction or after the commit.
+- [Background jobs](https://hinoki.caspel.dev/dev/jobs.md): `Schema`-typed jobs with transactional outbox enqueueing, `SKIP LOCKED` database claiming, exponential backoff retries, dead-letter state and `hinoki worker`.
 - [Migrations](https://hinoki.caspel.dev/dev/migrations.md): plan, review, apply and check migrations for every app.
 - [Schemas](https://hinoki.caspel.dev/dev/schemas.md): declare the data that crosses the API boundary and convert it to and from rows.
 - [Scalar field types](https://hinoki.caspel.dev/dev/schema-types.md): enums, literals, dates, decimals, bytes, addresses, secrets and paths.
@@ -25,6 +26,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Class-based APIs](https://hinoki.caspel.dev/dev/class-endpoints.md): `API` classes for `@crud` resources with hooks, inheritance and resources you ship to others.
 - [Register routes](https://hinoki.caspel.dev/dev/routes.md): how `routes.py` and `hinoki.toml` build the route map, with `Mount`, `include=` in tests and `hinoki routes`.
 - [Requests and responses](https://hinoki.caspel.dev/dev/endpoints.md): what an action receives (path, query, body, forms, XML, files) and how its result is checked.
+- [Idempotent requests](https://hinoki.caspel.dev/dev/idempotency.md): declarative `Idempotency-Key` validation, payload fingerprinting, concurrency control and replay across database, cache and memory stores.
 - [Store uploaded files](https://hinoki.caspel.dev/dev/storage.md): bounded memory or local-disk storage with opaque keys and streamed downloads.
 - [Generate CRUD routes](https://hinoki.caspel.dev/dev/crud.md): list, retrieve and write actions from a model, with access and ownership rules.
 - [Errors](https://hinoki.caspel.dev/dev/errors.md): malformed requests, authentication failures and declared application errors.
@@ -55,6 +57,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Application modules](https://hinoki.caspel.dev/dev/modules.md): resources that live as long as a worker, such as a database pool.
 - [Cache values](https://hinoki.caspel.dev/dev/cache.md): bounded Rust memory cache, Rust RESP2 Redis client, typed records, or a shared database backend with explicit TTL and failure behavior.
 - [HTTP clients](https://hinoki.caspel.dev/dev/http-clients.md): several typed HTTP/1.1 clients in Rust with bounded pooling, timeouts, retries, mutual TLS, error mapping, secret redaction and fakes.
+- [W3C tracing](https://hinoki.caspel.dev/dev/tracing.md): end-to-end `traceparent` and `tracestate` validation and propagation across Kiso, ORM queries and `HTTPClient`, with bounded async span export.
 - [Transactions](https://hinoki.caspel.dev/dev/transactions.md): `atomic=True` on actions, `db.atomic` in application code.
 - [Settings](https://hinoki.caspel.dev/dev/settings.md): typed, immutable settings from the environment, dotenv and TOML, with redacted secrets.
 - [Serve an application](https://hinoki.caspel.dev/dev/serving.md): `hinoki dev` while you work, `hinoki serve` in production, on Kiso (the default) or Granian.

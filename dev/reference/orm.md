@@ -31,6 +31,22 @@ Model write validation raises `ModelValidationError` from `hinoki.errors`, with 
 
 - `hinoki.orm.F(name: 'str') -> None`: A column of the row being updated, for ``F("n") + 1`` in an update. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.F)
 
+- `hinoki.orm.Q(*children: 'Q', connector: "Literal['AND', 'OR']" = 'AND', negated: 'bool' = False, **filters: 'Any') -> 'None'`: Composable boolean filter expression supporting ``&``, ``|``, and ``~``. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.Q)
+
+- `hinoki.orm.Aggregate(func: "Literal['count', 'sum', 'avg', 'min', 'max']", column: 'str | None', alias: 'str | None' = None) -> None`: Typed aggregate expression for ``QuerySet.aaggregate`` and ``group_by``. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.Aggregate)
+
+- `hinoki.orm.Count(column: 'str | None' = None, *, alias: 'str | None' = None) -> 'Aggregate'`: Count rows (``column=None``) or non-null values of ``column``. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.Count)
+
+- `hinoki.orm.Sum(column: 'str', *, alias: 'str | None' = None) -> 'Aggregate'`: Sum numeric values of ``column``. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.Sum)
+
+- `hinoki.orm.Avg(column: 'str', *, alias: 'str | None' = None) -> 'Aggregate'`: Average numeric values of ``column``. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.Avg)
+
+- `hinoki.orm.Min(column: 'str', *, alias: 'str | None' = None) -> 'Aggregate'`: Minimum value of ``column``. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.Min)
+
+- `hinoki.orm.Max(column: 'str', *, alias: 'str | None' = None) -> 'Aggregate'`: Maximum value of ``column``. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.Max)
+
+- `hinoki.orm.GroupedQuerySet(...)`: A grouped query built with ``QuerySet.group_by(...)``. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.GroupedQuerySet)
+
 - `hinoki.pagination.PageParams(page: 'int', page_size: 'int') -> None`: Validated request for one page (1-based). [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.pagination.PageParams)
 
 - `hinoki.pagination.Page(items: 'list[T]', page: 'int', page_size: 'int', total: 'int', envelope: 'Callable[[Page[Any]], object] | None' = None) -> None`: One page of results plus the totals needed to navigate. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.pagination.Page)

@@ -17,6 +17,7 @@ uv run hinoki migrations apply
 | Start | `hinoki new [NAME]` | Create a project; asks for what the flags leave out (including agent files, development MCP config and a first app). | [Create a project](https://hinoki.caspel.dev/dev/new-project.md) |
 | | `hinoki app create\|add\|list` | Add an app, register an existing package, list the apps. | [below](https://hinoki.caspel.dev/dev/cli.md#app) |
 | | `hinoki dev` / `serve` | Run with reload / run for production, on Kiso or Granian; `--interface wsgi` serves a WSGI callable. | [Serve](https://hinoki.caspel.dev/dev/serving.md) |
+| | `hinoki worker` | Run the persistent background job worker sharing the application's `Module` lifespan (`--queues`, `--concurrency`). | [Jobs](https://hinoki.caspel.dev/dev/jobs.md) |
 | | `hinoki shell` | Python shell with the app, its settings and models, top-level `await`. | [Shell](https://hinoki.caspel.dev/dev/shell.md) |
 | Inspect | `hinoki check` | Run the architecture rules. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#check) |
 | | `hinoki doctor` | Environment, manifest and app diagnostics. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#doctor) |

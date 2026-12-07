@@ -297,6 +297,10 @@
               
             
               
+                <li><a class="side__link" href="../idempotency/"><span>Idempotent requests</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../storage/"><span>Store uploaded files</span></a></li>
               
             
@@ -401,11 +405,19 @@
               
             
               
+                <li><a class="side__link" href="../jobs/"><span>Background jobs</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../cache/"><span>Cache values</span></a></li>
               
             
               
                 <li><a class="side__link" href="../http-clients/"><span>HTTP clients</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../tracing/"><span>W3C tracing</span></a></li>
               
             
               
@@ -521,7 +533,7 @@
           <h1 id="guides">Guides<a class="headerlink" href="#guides" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 12:43:39 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:33:09 UTC">December 6, 2026</span></span>
             <span>6 min read</span>
           </p>
           
@@ -537,6 +549,7 @@
 <li><a href="../queries/">Query and write rows</a><span class="hn-card__desc">filters, pagination, reusable queries, creates, updates and bulk writes.</span></li>
 <li><a href="../model-hooks/">Lifecycle hooks</a><span class="hn-card__desc">react to a model's own writes and inspect its changed columns.</span></li>
 <li><a href="../events/">Events</a><span class="hn-card__desc">typed events with explicit handlers that run inside the transaction or after the commit.</span></li>
+<li><a href="../jobs/">Background jobs</a><span class="hn-card__desc"><code>Schema</code>-typed jobs with transactional outbox enqueueing, <code>SKIP LOCKED</code> database claiming, exponential backoff retries, dead-letter state and <code>hinoki worker</code>.</span></li>
 <li><a href="../migrations/">Migrations</a><span class="hn-card__desc">plan, review, apply and check migrations for every app.</span></li>
 <li><a href="../schemas/">Schemas</a><span class="hn-card__desc">declare the data that crosses the API boundary and convert it to and from rows.</span></li>
 <li><a href="../schema-types/">Scalar field types</a><span class="hn-card__desc">enums, literals, dates, decimals, bytes, addresses, secrets and paths.</span></li>
@@ -551,6 +564,7 @@
 <li><a href="../class-endpoints/">Class-based APIs</a><span class="hn-card__desc"><code>API</code> classes for <code>@crud</code> resources with hooks, inheritance and resources you ship to others.</span></li>
 <li><a href="../routes/">Register routes</a><span class="hn-card__desc">how <code>routes.py</code> and <code>hinoki.toml</code> build the route map, with <code>Mount</code>, <code>include=</code> in tests and <code>hinoki routes</code>.</span></li>
 <li><a href="../endpoints/">Requests and responses</a><span class="hn-card__desc">what an action receives (path, query, body, forms, XML, files) and how its result is checked.</span></li>
+<li><a href="../idempotency/">Idempotent requests</a><span class="hn-card__desc">declarative <code>Idempotency-Key</code> validation, payload fingerprinting, concurrency control and replay across database, cache and memory stores.</span></li>
 <li><a href="../storage/">Store uploaded files</a><span class="hn-card__desc">bounded memory or local-disk storage with opaque keys and streamed downloads.</span></li>
 <li><a href="../crud/">Generate CRUD routes</a><span class="hn-card__desc">list, retrieve and write actions from a model, with access and ownership rules.</span></li>
 <li><a href="../errors/">Errors</a><span class="hn-card__desc">malformed requests, authentication failures and declared application errors.</span></li>
@@ -581,6 +595,7 @@
 <li><a href="../modules/">Application modules</a><span class="hn-card__desc">resources that live as long as a worker, such as a database pool.</span></li>
 <li><a href="../cache/">Cache values</a><span class="hn-card__desc">bounded Rust memory cache, Rust RESP2 Redis client, typed records, or a shared database backend with explicit TTL and failure behavior.</span></li>
 <li><a href="../http-clients/">HTTP clients</a><span class="hn-card__desc">several typed HTTP/1.1 clients in Rust with bounded pooling, timeouts, retries, mutual TLS, error mapping, secret redaction and fakes.</span></li>
+<li><a href="../tracing/">W3C tracing</a><span class="hn-card__desc">end-to-end <code>traceparent</code> and <code>tracestate</code> validation and propagation across Kiso, ORM queries and <code>HTTPClient</code>, with bounded async span export.</span></li>
 <li><a href="../transactions/">Transactions</a><span class="hn-card__desc"><code>atomic=True</code> on actions, <code>db.atomic</code> in application code.</span></li>
 <li><a href="../settings/">Settings</a><span class="hn-card__desc">typed, immutable settings from the environment, dotenv and TOML, with redacted secrets.</span></li>
 <li><a href="../serving/">Serve an application</a><span class="hn-card__desc"><code>hinoki dev</code> while you work, <code>hinoki serve</code> in production, on Kiso (the default) or Granian.</span></li>
@@ -649,7 +664,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 12:43:39 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:33:09 UTC">December 6, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/guides.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

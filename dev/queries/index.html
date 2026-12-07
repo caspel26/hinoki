@@ -297,6 +297,10 @@
               
             
               
+                <li><a class="side__link" href="../idempotency/"><span>Idempotent requests</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../storage/"><span>Store uploaded files</span></a></li>
               
             
@@ -401,11 +405,19 @@
               
             
               
+                <li><a class="side__link" href="../jobs/"><span>Background jobs</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../cache/"><span>Cache values</span></a></li>
               
             
               
                 <li><a class="side__link" href="../http-clients/"><span>HTTP clients</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../tracing/"><span>W3C tracing</span></a></li>
               
             
               
@@ -521,8 +533,8 @@
           <h1 id="query-and-write-rows">Query and write rows<a class="headerlink" href="#query-and-write-rows" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:04:52 UTC">December 3, 2026</span></span>
-            <span>18 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:51:07 UTC">December 6, 2026</span></span>
+            <span>20 min read</span>
           </p>
           
         </header>
@@ -1372,6 +1384,47 @@ JSON normalization, triggers) are not reflected; read with <code>aget</code> whe
 them. <code>@db.timestamps()</code> and validation still run. PostgreSQL and SQLite count
 matched rows; MySQL and MariaDB count rows whose values changed. A model cannot
 declare a field named <code>returning</code>.</p>
+<h2 id="boolean-filters-with-q">Boolean filters with <code>Q</code><a class="headerlink" href="#boolean-filters-with-q" title="Permanent link">&para;</a></h2>
+<p>Combine conditions with <code>&amp;</code> (AND), <code>|</code> (OR) and <code>~</code> (NOT) using <code>Q</code> from
+<code>hinoki.orm</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Q</span>
+
+<span class="n">items</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Item</span><span class="o">.</span><span class="n">filter</span><span class="p">((</span><span class="n">Q</span><span class="p">(</span><span class="n">category</span><span class="o">=</span><span class="s2">"books"</span><span class="p">)</span> <span class="o">&amp;</span> <span class="n">Q</span><span class="p">(</span><span class="n">qty__gte</span><span class="o">=</span><span class="mi">10</span><span class="p">))</span> <span class="o">|</span> <span class="n">Q</span><span class="p">(</span><span class="n">featured</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="n">non_sale</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Item</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="o">~</span><span class="n">Q</span><span class="p">(</span><span class="n">note</span><span class="o">=</span><span class="s2">"sale"</span><span class="p">))</span>
+</code></pre></div>
+<p>Negation compiles to <code>(...) IS NOT TRUE</code>, matching <code>NULL</code> rows as well. Forward
+foreign-key lookups (<code>author__name</code>) work inside <code>Q</code>; many-to-many lookups are
+refused so outer rows never multiply. Nesting is bounded to 16 levels.</p>
+<h2 id="upserts-aupsert-abulk_upsert">Upserts (<code>aupsert</code>, <code>abulk_upsert</code>)<a class="headerlink" href="#upserts-aupsert-abulk_upsert" title="Permanent link">&para;</a></h2>
+<p><code>Model.aupsert(...)</code> (and sync <code>upsert(...)</code>) inserts a row or updates it on
+conflict:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="n">item</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Item</span><span class="o">.</span><span class="n">aupsert</span><span class="p">(</span>
+    <span class="n">conflict_target</span><span class="o">=</span><span class="s2">"sku"</span><span class="p">,</span>
+    <span class="n">sku</span><span class="o">=</span><span class="s2">"SKU-1"</span><span class="p">,</span>
+    <span class="n">category</span><span class="o">=</span><span class="s2">"books"</span><span class="p">,</span>
+    <span class="n">qty</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<p>PostgreSQL and SQLite compile to <code>ON CONFLICT (...) DO UPDATE</code> (or <code>DO NOTHING</code>
+with <code>update_fields=()</code>), while MySQL and MariaDB compile to
+<code>ON DUPLICATE KEY UPDATE</code> (or <code>INSERT IGNORE</code>). <code>abulk_upsert</code> / <code>bulk_upsert</code>
+write validated rows in bounded batches inside a single transaction.</p>
+<h2 id="typed-aggregations-and-group_by">Typed aggregations and <code>group_by</code><a class="headerlink" href="#typed-aggregations-and-group_by" title="Permanent link">&para;</a></h2>
+<p><code>QuerySet</code> provides <code>asum</code>, <code>aavg</code>, <code>amin</code>, <code>amax</code>, <code>aaggregate</code> and
+<code>group_by(...)</code> (with sync twins <code>sum</code>, <code>avg</code>, <code>min</code>, <code>max</code>, <code>aggregate</code>):</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Count</span><span class="p">,</span> <span class="n">Max</span><span class="p">,</span> <span class="n">Sum</span>
+
+<span class="n">total</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Item</span><span class="o">.</span><span class="n">all</span><span class="p">()</span><span class="o">.</span><span class="n">asum</span><span class="p">(</span><span class="s2">"qty"</span><span class="p">)</span>
+<span class="n">by_category</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="k">await</span> <span class="n">Item</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="s2">"category"</span><span class="p">)</span>
+    <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="s2">"-total_qty"</span><span class="p">)</span>
+    <span class="o">.</span><span class="n">aaggregate</span><span class="p">(</span><span class="n">n</span><span class="o">=</span><span class="n">Count</span><span class="p">(),</span> <span class="n">total_qty</span><span class="o">=</span><span class="n">Sum</span><span class="p">(</span><span class="s2">"qty"</span><span class="p">),</span> <span class="n">max_price</span><span class="o">=</span><span class="n">Max</span><span class="p">(</span><span class="s2">"price"</span><span class="p">))</span>
+<span class="p">)</span>
+</code></pre></div>
+<p>Results are coerced to typed Python values (<code>int</code>, <code>float</code>, <code>Decimal</code>,
+<code>datetime</code>, <code>None</code>) rather than partial <code>Model</code> instances. Soft-delete scopes
+still apply.</p>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../relations/">Relations</a>: <code>select_related</code> and <code>prefetch_related</code></li>
@@ -1407,13 +1460,13 @@ declare a field named <code>returning</code>.</p>
             <ul><li><a href="#starting-a-query-on-model">Starting a query on Model</a></li><li><a href="#chainable-queryset-methods">Chainable QuerySet methods</a></li><li><a href="#evaluating-a-queryset-reads">Evaluating a QuerySet (reads)</a></li><li><a href="#write-and-soft-delete-methods">Write and soft-delete methods</a></li></ul>
           </li><li><a href="#filter-operators">Filter operators</a>
             <ul><li><a href="#filtering-across-relations">Filtering across relations</a></li><li><a href="#client-query-filters-filterset">Client query filters (FilterSet)</a></li></ul>
-          </li><li><a href="#reusable-queries">Reusable queries</a></li><li><a href="#exclude-rows">Exclude rows</a></li><li><a href="#lock-rows">Lock rows</a></li><li><a href="#update-with-f-expressions">Update with F expressions</a></li><li><a href="#create-and-update">Create and update</a></li><li><a href="#writing-many-rows-at-once">Writing many rows at once</a></li><li><a href="#writes-that-do-not-read-the-row-back">Writes that do not read the row back</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#reusable-queries">Reusable queries</a></li><li><a href="#exclude-rows">Exclude rows</a></li><li><a href="#lock-rows">Lock rows</a></li><li><a href="#update-with-f-expressions">Update with F expressions</a></li><li><a href="#create-and-update">Create and update</a></li><li><a href="#writing-many-rows-at-once">Writing many rows at once</a></li><li><a href="#writes-that-do-not-read-the-row-back">Writes that do not read the row back</a></li><li><a href="#boolean-filters-with-q">Boolean filters with Q</a></li><li><a href="#upserts-aupsert-abulk_upsert">Upserts (aupsert, abulk_upsert)</a></li><li><a href="#typed-aggregations-and-group_by">Typed aggregations and group_by</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:04:52 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:51:07 UTC">December 6, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/queries.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
