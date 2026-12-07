@@ -400,6 +400,8 @@ Inline editing of child rows inside a `ModelAdmin` form is a separate feature no
 .hn-nav-item[aria-current="page"] { font-weight: 800; }
 ```
 
+Hinoki loads the stylesheet and JavaScript when it builds the admin theme and derives each asset's URL version from those bytes. Restart the app after editing `admin_ui/admin.css` to serve the new stylesheet under its new URL.
+
 ## Choose or build a theme
 
 Four built-in styles, each with light and dark modes; the system preference picks the initial mode and the toggle overrides it. Pick one with `Admin(theme="bento")`.
