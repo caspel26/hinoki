@@ -206,6 +206,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fresh_root_round_trips_through_traceparent() {
+        let root = TraceContext::fresh();
+        assert_eq!(root.trace_id.len(), 32);
+        assert_eq!(root.span_id.len(), 16);
+        assert_eq!(root.parent_span_id, None);
+        assert_eq!(root.tracestate, None);
+        assert_eq!(
+            parse_traceparent(&root.traceparent()),
+            Some((root.trace_id, root.span_id, 1))
+        );
+    }
+
+    #[test]
+    fn an_all_zero_id_is_replaced_without_changing_a_nonzero_id() {
+        let mut trace = [0; TRACE_ID_BYTES];
+        let mut span = [0; SPAN_ID_BYTES];
+        span[0] = 0xff;
+        ensure_nonzero(&mut trace);
+        ensure_nonzero(&mut span);
+
+        assert_eq!(encode_hex(&trace), "00000000000000000000000000000001");
+        assert_eq!(encode_hex(&span), "ff00000000000000");
+
+        trace[0] = 0xab;
+        let mut zero_span = [0; SPAN_ID_BYTES];
+        ensure_nonzero(&mut trace);
+        ensure_nonzero(&mut zero_span);
+
+        assert_eq!(encode_hex(&trace), "ab000000000000000000000000000001");
+        assert_eq!(encode_hex(&zero_span), "0000000000000001");
+    }
+
+    #[test]
     fn parses_valid_traceparent_and_creates_child_span() {
         let tp = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
         let ctx = TraceContext::from_headers(Some(tp), Some("congo=t61rcWkgMzE"));
