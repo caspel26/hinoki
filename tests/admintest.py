@@ -2,6 +2,7 @@
 
 import asyncio
 import datetime
+import hashlib
 import os
 import re
 from collections.abc import AsyncIterator
@@ -321,6 +322,43 @@ def test_application_templates_and_css_override_the_built_in_set(
     css = templates.stylesheet().decode()
     assert css.index("--hn-accent") < css.index("/* mine */")  # the app css wins last
     assert 'data-theme="paper"' in css and "prefers-color-scheme: dark" in css
+
+
+async def test_admin_assets_match_their_versions_until_the_theme_is_rebuilt(
+    tmp_path: Path,
+    pool: Pool,
+) -> None:
+    override = tmp_path / "admin.css"
+    override.write_text("/* first */")
+    admin = Admin(access=staff, secret=SECRET, templates=str(tmp_path), theme="paper")
+    app = Hinoki(
+        include=[admin.api()],
+        modules=[DatabaseModule(f"sqlite://{tmp_path / 'admin.sqlite3'}")],
+        settings=AppSettings(allowed_hosts=(TEST_HOST,)),
+    )
+    client = await pool.start(app, host=TEST_HOST)
+    path = "/admin/static/admin.css"
+    version = admin.digests["admin.css"]
+
+    override.write_text("/* second */")
+    first = await client.request("GET", path, query=f"v={version}")
+    assert first.status == 200 and first.body.endswith("/* first */")
+    assert hashlib.sha256(first.body.encode()).hexdigest().startswith(version)
+
+    script_version = admin.digests["admin.js"]
+    script = await client.request(
+        "GET", "/admin/static/admin.js", query=f"v={script_version}"
+    )
+    assert script.status == 200
+    assert hashlib.sha256(script.body.encode()).hexdigest().startswith(script_version)
+
+    admin.use_theme("bento")
+    fresh_version = admin.digests["admin.css"]
+    fresh = await client.request("GET", path, query=f"v={fresh_version}")
+    assert fresh.status == 200 and fresh.body.endswith("/* second */")
+    assert 'data-theme="bento"' in fresh.body
+    assert fresh_version != version
+    assert hashlib.sha256(fresh.body.encode()).hexdigest().startswith(fresh_version)
 
 
 def test_four_themes_share_the_component_set_and_validate() -> None:
