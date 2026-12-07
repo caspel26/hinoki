@@ -185,6 +185,20 @@ class Invoices(API):
 
 For rows that belong to the caller, `owned_by(Note, "account_id", key=from_user("id"))` is the same scope under one name; see [rows owned by the caller](crud.md#rows-owned-by-the-caller).
 
+## Resolve the user after parameter binding
+
+By default (`user_timing="before_binding"`), `Access(user=...)` resolves the user before path, query, and body parameters are bound. When you want malformed UUIDs or invalid `Schema` payloads to return `422` before looking up the application user (while still enforcing `401` authentication and `403` permission checks first), pass `user_timing="after_binding"`:
+
+```python
+member = Access(
+    auth=tokens,
+    user=lookup_user(Account, "subject"),
+    user_timing="after_binding",
+)
+```
+
+Routes with `user_timing="after_binding"` stay on the Python pipeline (`hinoki routes --lanes` reports `post_binding_user`).
+
 ## Lanes
 
 | Route | With `user=` |
