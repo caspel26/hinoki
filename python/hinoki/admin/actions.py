@@ -1,0 +1,929 @@
+"""Admin actions, nested path binding, safe downloads, and transactional audit."""
+
+from __future__ import annotations
+
+import dataclasses
+import inspect
+import keyword
+import math
+import re
+import types
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from datetime import datetime
+from typing import Any
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
+from uuid import UUID
+
+from hinoki.admin.csrf import FIELD as CSRF_FIELD
+from hinoki.admin.forms import TEXT_KINDS, FormField, label_of
+from hinoki.admin.modeladmin import OutOfScope
+from hinoki.admin.site import INT_MAX, INT_MIN, REFUSALS, Site, refusal_message
+from hinoki.admin.users.service import ACTIONS
+from hinoki.auth import Caller
+from hinoki.errors import NotFound, RegistrationError, ValidationError
+from hinoki.handlerhints import hints_of, signature_of
+from hinoki.http.request import Request
+from hinoki.http.response import Response
+from hinoki.orm import current_database
+from hinoki.runtime.binding import to_int, to_uuid
+from hinoki.schema import Schema
+from hinoki.schema.spec import FieldSpec
+from hinoki.utils import utc_now
+
+SLUG = re.compile(r"[a-z0-9][a-z0-9-]*")
+EXPIRED = "The form expired or is invalid. Reload and try again."
+MAX_SLUG = 80  # the width of ``AdminGrant.model``, where a page's grant is stored
+MAX_TEXT_INPUT = 200  # a longer ``str`` field becomes a textarea
+NOTICE_CODE = re.compile(r"[a-z0-9-]+")
+FILENAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}")
+CHARSET_RE = re.compile(r"[A-Za-z0-9._-]{1,40}")
+RESERVED_PARAM_NAMES = frozenset({"self", "request", "principal", "page", "action"})
+SUPPORTED_PATH_TYPES: tuple[type[Any], ...] = (UUID, int, str)
+SAFE_DOWNLOAD_MEDIA_TYPES = frozenset(
+    {
+        "text/csv",
+        "text/plain",
+        "text/tab-separated-values",
+        "application/json",
+        "application/pdf",
+        "application/zip",
+        "application/gzip",
+        "application/octet-stream",
+    }
+)
+SCHEMA_KINDS = {
+    "int": "number",
+    "float": "number",
+    "decimal": "decimal",
+    "bool": "checkbox",
+    "date": "date",
+    "uuid": "uuid",
+    "secret": "password",
+}
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+_MAX_ACTION_NAME = 120
+_MAX_ACTOR = 200
+_MAX_TARGET_TYPE = 80
+_MAX_TARGET_ID = 128
+_MAX_SUMMARY = 500
+_MAX_META_KEY = 80
+
+
+class FormError(Exception):
+    """Raised by a page or action handler to refuse a submitted form with one
+    message per field (``""`` is a message for the whole form). Writes are rolled
+    back (unless ``atomic=False``)."""
+
+    def __init__(self, errors: Mapping[str, str]) -> None:
+        super().__init__("; ".join(errors.values()))
+        self.errors = dict(errors)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Redirect:
+    """Answer ``303`` back to the current page (or to ``to=`` inside the admin),
+    optionally with a notice declared in ``notices=`` and extra query parameters."""
+
+    notice: str | None = None
+    query: Mapping[str, str] | None = None
+    to: str | None = None
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Download:
+    """A safe file download returned by an admin page handler.
+
+    Only non-active media types (such as ``text/csv`` or ``application/pdf``)
+    and safe filenames without path separators or quotes are accepted; the
+    response always carries ``Content-Disposition: attachment`` and the admin's
+    security headers."""
+
+    content: bytes | str
+    filename: str
+    media_type: str = "text/csv; charset=utf-8"
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.content, (bytes, str)):
+            raise TypeError("Download content must be bytes or str")
+        validate_filename(self.filename)
+        validate_media_type(self.media_type)
+
+
+def validate_filename(filename: str) -> None:
+    if (
+        not isinstance(filename, str)
+        or not FILENAME_RE.fullmatch(filename)
+        or ".." in filename
+    ):
+        raise ValueError(
+            "Download filename must be 1-200 safe characters [A-Za-z0-9._-] "
+            f"without '..', got {filename!r}"
+        )
+
+
+def validate_media_type(media_type: str) -> None:
+    if not isinstance(media_type, str) or _CONTROL_CHARS.search(media_type):
+        raise ValueError(f"Download media_type is invalid: {media_type!r}")
+    parts = [part.strip() for part in media_type.split(";")]
+    base = parts[0].lower()
+    if base not in SAFE_DOWNLOAD_MEDIA_TYPES:
+        raise ValueError(
+            f"Download media_type {base!r} is not in the allowed safe download types"
+        )
+    if len(parts) > 2:  # noqa: PLR2004 - at most one optional charset parameter
+        raise ValueError(
+            f"Download media_type only allows one charset parameter, got {media_type!r}"
+        )
+    if len(parts) == 2:  # noqa: PLR2004 - single optional charset parameter
+        key, sep, val = parts[1].partition("=")
+        if (
+            sep != "="
+            or key.strip().lower() != "charset"
+            or not CHARSET_RE.fullmatch(val.strip())
+        ):
+            raise ValueError(
+                f"Download media_type only allows a charset parameter, "
+                f"got {media_type!r}"
+            )
+
+
+def download_response(site: Site, result: Download) -> Response:
+    """Build an attachment response with the admin's security headers."""
+    from hinoki.admin.site import SECURITY_HEADERS  # noqa: PLC0415 - avoid cycle at import
+
+    raw = (
+        result.content.encode("utf-8")
+        if isinstance(result.content, str)
+        else result.content
+    )
+    headers = [
+        *SECURITY_HEADERS,
+        ("content-disposition", f'attachment; filename="{result.filename}"'),
+    ]
+    if site.fresh:
+        from hinoki.admin.csrf import cookie_header  # noqa: PLC0415 - local helper
+
+        headers.append(
+            cookie_header(
+                site.request,
+                site.token,
+                site.admin.base,
+                secure=site.admin.secure_cookies,
+                name=site.admin.csrf.cookie,
+            )
+        )
+    return Response(200, raw, headers, result.media_type)
+
+
+type AuditMetadataValue = str | int | float | bool | None
+
+
+def _check_non_empty_text(value: str, label: str, limit: int) -> str:
+    if not isinstance(value, str) or not value.strip() or "\x00" in value:
+        raise ValueError(f"AuditEntry.{label} must be non-empty text without NUL")
+    if len(value) > limit:
+        raise ValueError(f"AuditEntry.{label} exceeds {limit} characters")
+    return value
+
+
+_MAX_META_KEYS = 32
+_MAX_META_VALUE_LEN = 500
+
+
+def _validate_meta_value(key: str, val: AuditMetadataValue) -> AuditMetadataValue:
+    if val is None or isinstance(val, bool | int):
+        return val
+    if isinstance(val, float):
+        if not math.isfinite(val):
+            raise ValueError(f"AuditEntry.metadata[{key!r}] float must be finite")
+        return val
+    if isinstance(val, str):
+        if "\x00" in val or len(val) > _MAX_META_VALUE_LEN:
+            raise ValueError(
+                f"AuditEntry.metadata[{key!r}] string is invalid or exceeds "
+                f"{_MAX_META_VALUE_LEN} characters"
+            )
+        return val
+    raise TypeError(
+        f"AuditEntry.metadata[{key!r}] must be a scalar "
+        f"(str, int, float, bool, or None), not {type(val).__name__}"
+    )
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class AuditEntry:
+    """A structured audit record staged by an ``@site.action`` handler and
+    persisted by the admin's ``audit=`` sink inside the action's transaction."""
+
+    action: str
+    actor: str
+    target_type: str
+    target_id: str
+    summary: str
+    occurred_at: datetime
+    metadata: Mapping[str, AuditMetadataValue] = dataclasses.field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        _check_non_empty_text(self.action, "action", _MAX_ACTION_NAME)
+        _check_non_empty_text(self.actor, "actor", _MAX_ACTOR)
+        _check_non_empty_text(self.target_type, "target_type", _MAX_TARGET_TYPE)
+        _check_non_empty_text(self.target_id, "target_id", _MAX_TARGET_ID)
+        _check_non_empty_text(self.summary, "summary", _MAX_SUMMARY)
+        if not isinstance(self.occurred_at, datetime):
+            raise TypeError("AuditEntry.occurred_at must be a datetime")
+        if self.occurred_at.tzinfo is None:
+            raise ValueError("AuditEntry.occurred_at must be timezone-aware")
+        if len(self.metadata) > _MAX_META_KEYS:
+            raise ValueError(
+                f"AuditEntry.metadata cannot have more than {_MAX_META_KEYS} keys"
+            )
+        clean: dict[str, AuditMetadataValue] = {}
+        for key, val in self.metadata.items():
+            _check_non_empty_text(key, "metadata key", _MAX_META_KEY)
+            clean[key] = _validate_meta_value(key, val)
+        object.__setattr__(self, "metadata", types.MappingProxyType(clean))
+
+
+type AuditSink = Callable[[AuditEntry], Awaitable[None]]
+
+
+# -- path parsing and parameter binding -------------------------------------
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ParsedPath:
+    """A validated top-level or nested admin path template."""
+
+    template: str
+    root: str
+    segments: tuple[str, ...]
+    params: tuple[str, ...]
+    nested: bool
+    shape: tuple[str, ...]
+    key: str
+
+
+def _parse_segment(
+    seg: str, path: str, seen_params: set[str]
+) -> tuple[str, str | None]:
+    if seg.startswith("{") and seg.endswith("}"):
+        name = seg[1:-1]
+        if (
+            not name.isidentifier()
+            or keyword.iskeyword(name)
+            or name in RESERVED_PARAM_NAMES
+        ):
+            raise RegistrationError(
+                f"admin: path {path!r} has an invalid parameter name {seg!r}"
+            )
+        if name in seen_params:
+            raise RegistrationError(
+                f"admin: path {path!r} repeats parameter {{{name}}}"
+            )
+        seen_params.add(name)
+        return "{}", name
+    if not SLUG.fullmatch(seg):
+        raise RegistrationError(f"admin: path {path!r} has an invalid segment {seg!r}")
+    return seg, None
+
+
+def parse_admin_path(
+    path: str, reserved: frozenset[str], models: Mapping[str, Any]
+) -> ParsedPath:
+    """Parse a custom page or action path template."""
+    if (
+        not isinstance(path, str)
+        or not path.startswith("/")
+        or path.endswith("/")
+        or "\x00" in path
+    ):
+        raise RegistrationError(
+            "admin: path must start with one segment like '/user-lookup' "
+            f"that no model can use, got {path!r}"
+        )
+    segments = tuple(path[1:].split("/"))
+    if not segments or any(not seg for seg in segments):
+        raise RegistrationError(
+            "admin: path must start with one segment like '/user-lookup' "
+            f"that no model can use, got {path!r}"
+        )
+    root = segments[0]
+    if not SLUG.fullmatch(root) or root in reserved:
+        raise RegistrationError(
+            "admin: path must start with one segment like '/user-lookup' "
+            f"that no model can use, got {path!r}"
+        )
+    if len(root) > MAX_SLUG:
+        raise RegistrationError(
+            f"admin: page {root} slug is longer than {MAX_SLUG} characters"
+        )
+    if root in models:
+        raise RegistrationError(f"admin: invalid or duplicate slug {root!r}")
+    shape: list[str] = [root]
+    params: list[str] = []
+    seen: set[str] = set()
+    for seg in segments[1:]:
+        kind, param = _parse_segment(seg, path, seen)
+        shape.append(kind)
+        if param is not None:
+            params.append(param)
+    return ParsedPath(
+        template=path,
+        root=root,
+        segments=segments,
+        params=tuple(params),
+        nested=len(segments) > 1,
+        shape=tuple(shape),
+        key=root if len(segments) == 1 else path[1:],
+    )
+
+
+def check_handler_params(
+    handler: Callable[..., Any], params: tuple[str, ...], refuse: str
+) -> tuple[tuple[str, type[Any]], ...]:
+    """Verify every path parameter is present in ``handler`` with a supported type."""
+    if not params:
+        return ()
+    target: Callable[..., Any] = (
+        handler
+        if inspect.isfunction(handler) or not callable(handler)
+        else getattr(handler, "__call__", handler)  # noqa: B004 - inspect bound __call__
+    )
+    sig = signature_of(target)
+    hints = hints_of(target)
+    bound: list[tuple[str, type[Any]]] = []
+    for name in params:
+        param = sig.parameters.get(name)
+        if param is None or param.kind not in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        ):
+            raise RegistrationError(
+                f"{refuse}handler must accept path parameter {name!r}"
+            )
+        hint = hints.get(name)
+        if hint not in SUPPORTED_PATH_TYPES:
+            raise RegistrationError(
+                f"{refuse}path parameter {name!r} must be annotated as "
+                "UUID, int, or str"
+            )
+        bound.append((name, hint))
+    return tuple(bound)
+
+
+_MISSING = object()
+
+
+def _parse_one_param(kind: type[Any], raw: str) -> Any:
+    parsed: Any = _MISSING
+    if "\x00" not in raw:
+        try:
+            if kind is UUID:
+                parsed = to_uuid(raw)
+            elif kind is int:
+                value = to_int(raw)
+                if INT_MIN <= value <= INT_MAX:
+                    parsed = value
+            elif raw not in {".", ".."}:
+                parsed = raw
+        except (ValueError, TypeError):
+            parsed = _MISSING
+    return parsed
+
+
+def bind_path_params(
+    param_types: tuple[tuple[str, type[Any]], ...], raw_params: Mapping[str, str]
+) -> dict[str, Any] | None:
+    """Parse raw path strings into typed values, or return ``None`` on mismatch."""
+    bound: dict[str, Any] = {}
+    for name, kind in param_types:
+        parsed = _parse_one_param(kind, raw_params.get(name, ""))
+        if parsed is _MISSING:
+            return None
+        bound[name] = parsed
+    return bound
+
+
+def render_concrete_path(
+    base: str, segments: tuple[str, ...], raw_params: Mapping[str, str]
+) -> str:
+    """Render the concrete URL path for a matched page or action."""
+    rendered: list[str] = []
+    for seg in segments:
+        if seg.startswith("{") and seg.endswith("}"):
+            rendered.append(quote(raw_params.get(seg[1:-1], ""), safe=""))
+        else:
+            rendered.append(quote(seg, safe=""))
+    return "/".join([base, *rendered]) or "/"
+
+
+# -- open-redirect protection ------------------------------------------------
+
+
+def _has_unsafe_segment(path: str) -> bool:
+    for seg in path.split("/"):
+        decoded = unquote(seg)
+        if decoded in {".", ".."} or "/" in decoded or "\\" in decoded:
+            return True
+    return False
+
+
+_MIN_SAFE_ORD = 0x21
+_DEL_ORD = 0x7F
+
+
+def safe_admin_path(base: str, target: str) -> str | None:
+    """Return ``target`` if it is a safe relative admin path, else ``None``."""
+    invalid_raw = (
+        not isinstance(target, str)
+        or not target
+        or any(ord(ch) < _MIN_SAFE_ORD or ord(ch) >= _DEL_ORD for ch in target)
+        or "\\" in target
+        or target.startswith("//")
+    )
+    if invalid_raw:
+        return None
+    split = urlsplit(target)
+    path = split.path
+    bad_split = (
+        bool(split.scheme or split.netloc or split.fragment)
+        or not path.startswith("/")
+        or _has_unsafe_segment(path)
+    )
+    if bad_split or (base and path != base and not path.startswith(base + "/")):
+        return None
+    return urlunsplit(("", "", path, split.query, ""))
+
+
+def build_redirect_location(
+    base: str,
+    target: str,
+    *,
+    query: Mapping[str, str] | None = None,
+    done: str = "",
+) -> str:
+    """Validate an internal admin redirect target and merge query/done parameters."""
+    safe = safe_admin_path(base, target)
+    if safe is None:
+        raise ValueError(
+            f"admin redirect target {target!r} must be a relative path inside the admin"
+        )
+    split = urlsplit(safe)
+    pairs = [
+        (k, v)
+        for k, v in parse_qsl(split.query, keep_blank_values=False)
+        if k != "done"
+    ]
+    if query:
+        for k, v in query.items():
+            if v:
+                pairs.append((k, v))
+    if done:
+        pairs.append(("done", done))
+    return urlunsplit(("", "", split.path, urlencode(pairs), ""))
+
+
+# -- permissions, forms, notices ---------------------------------------------
+
+
+def is_async(handler: object) -> bool:
+    call = getattr(type(handler), "__call__", None)  # noqa: B004 - async callable instances
+    return inspect.iscoroutinefunction(handler) or inspect.iscoroutinefunction(call)
+
+
+def check_notices(refuse: str, notices: Mapping[str, str] | None) -> dict[str, str]:
+    declared = dict(notices or {})
+    for code, text in declared.items():
+        if not NOTICE_CODE.fullmatch(code) or not isinstance(text, str) or not text:
+            raise RegistrationError(
+                refuse + f"notice {code!r} needs a code of [a-z0-9-] and non-empty text"
+            )
+    return declared
+
+
+def normalize_permissions(
+    permission: str | Sequence[str] | None, refuse: str
+) -> tuple[str, ...] | None:
+    if permission is None:
+        return None
+    if isinstance(permission, str):
+        if not permission:
+            raise RegistrationError(refuse + "permission must be non-empty text")
+        return (permission,)
+    if not isinstance(permission, Sequence) or not permission:
+        raise RegistrationError(
+            refuse
+            + "permission must be non-empty text or a non-empty sequence of strings"
+        )
+    items: list[str] = []
+    for item in permission:
+        if not isinstance(item, str) or not item:
+            raise RegistrationError(
+                refuse + "permission entries must be non-empty text"
+            )
+        items.append(item)
+    return tuple(items)
+
+
+def check_permissions(
+    permissions: tuple[str, ...] | None,
+    refuse: str,
+    models: Mapping[str, Any],
+    pages: Mapping[str, Any],
+) -> None:
+    """With the admin's own users, every declared permission must name a grant
+    the Users editor can hand out: an action on a model, or the ``view`` of a
+    top-level page that holds its own grant."""
+    if permissions is None:
+        return
+    for perm in permissions:
+        slug, _, action = perm.rpartition(":")
+        if slug in models:
+            held = action in ACTIONS
+        else:
+            target = pages.get(slug)
+            held = (
+                target is not None
+                and not target.nested
+                and target.permissions is None
+                and action == "view"
+            )
+        if not held:
+            raise RegistrationError(
+                f"{refuse}needs permission {perm!r}, which no grant can hold"
+            )
+
+
+def field_for(refuse: str, spec: FieldSpec) -> FormField:
+    ftype = spec.ftype
+    choices: tuple[tuple[str, str], ...] = ()
+    select = False
+    if ftype.enum_class is not None:
+        kind, select = "text", True
+        choices = tuple((str(m.value), m.name) for m in ftype.enum_class)
+    elif ftype.kind == "str":
+        limit = ftype.info.max_length
+        kind = "text" if limit is not None and limit <= MAX_TEXT_INPUT else "textarea"
+    elif ftype.kind in SCHEMA_KINDS:
+        kind = SCHEMA_KINDS[ftype.kind]
+    else:
+        raise RegistrationError(
+            f"{refuse}: field {spec.name!r} has a type admin page forms "
+            f"do not support ({ftype.kind})"
+        )
+    return FormField(
+        spec.wire_name,
+        label_of(spec.wire_name),
+        kind,
+        spec.required,
+        ftype.nullable,
+        not spec.required,
+        ftype.info.max_length,
+        str,
+        select=select,
+        choices=choices,
+    )
+
+
+def fields_for_schema(refuse: str, form: type[Schema]) -> tuple[FormField, ...]:
+    """The form fields of a ``Schema``; a type no admin control exists for is
+    refused now, not when the page is first opened."""
+    for spec in form.specs().values():
+        if spec.wire_name == CSRF_FIELD:
+            raise RegistrationError(
+                f"{refuse}: field {spec.name!r} is named {CSRF_FIELD!r}, "
+                "which the form posts itself; give it another name or an alias"
+            )
+    return tuple(field_for(refuse, spec) for spec in form.specs().values())
+
+
+def schema_defaults(form: type[Schema] | None) -> dict[str, Any]:
+    """The plain defaults of a schema by wire name; a ``default_factory`` is not run
+    just to show a form."""
+    if form is None:
+        return {}
+    wire = {name: spec.wire_name for name, spec in form.specs().items()}
+    return {
+        wire[item.name]: item.default
+        for item in dataclasses.fields(form)  # type: ignore[arg-type]
+        if item.default is not dataclasses.MISSING and item.name in wire
+    }
+
+
+def form_input(fields: tuple[FormField, ...], request: Request) -> dict[str, list[str]]:
+    """The declared fields' posted text; an empty optional or non-text input counts
+    as not given, so the schema default or its ``required`` error applies."""
+    data: dict[str, list[str]] = {}
+    for field in fields:
+        if field.kind == "checkbox":
+            data[field.name] = ["true" if field.name in request.POST else "false"]
+            continue
+        values = request.POST.getlist(field.name)
+        blank = values == [""] and (field.nullable or field.kind not in TEXT_KINDS)
+        if values and not blank:
+            data[field.name] = values
+    return data
+
+
+def read_form(
+    form: type[Schema], fields: tuple[FormField, ...], request: Request
+) -> tuple[Any, dict[str, str]]:
+    """``(instance, {})`` for a valid submission, else ``(None, errors)``. Only the
+    declared fields are read, so ``csrf`` and extra keys never reach the schema."""
+    try:
+        return form.validate_text(form_input(fields, request)), {}
+    except ValidationError as exc:
+        names = {field.name for field in fields}
+        errors: dict[str, str] = {}
+        for detail in exc.details:
+            root = detail.path.split(".")[0]
+            errors.setdefault(root if root in names else "", detail.message)
+        return None, errors
+
+
+# -- @site.action request, spec, execution -----------------------------------
+
+
+type ActionHandler = Callable[..., Awaitable[Redirect]]
+
+
+@dataclasses.dataclass(slots=True)
+class ActionRequest[S]:
+    """What an ``@site.action`` handler receives."""
+
+    request: Request
+    principal: Caller[Any]
+    data: S | None = None
+    path: str = ""
+    _site: Site | None = dataclasses.field(default=None, repr=False, compare=False)
+    _audit_action: str | None = dataclasses.field(
+        default=None, repr=False, compare=False
+    )
+    _staged_audit: AuditEntry | None = dataclasses.field(
+        default=None, repr=False, compare=False
+    )
+
+    def admin_url(self, *parts: str, **query: str) -> str:
+        """Build an admin URL under the mounted admin prefix."""
+        if self._site is None:
+            return "/" + "/".join(quote(p, safe="") for p in parts)
+        return self._site.url(*parts, **query)
+
+    def can(self, permission: str | Sequence[str]) -> bool:
+        """Check whether the caller holds ``permission`` (all if a sequence)."""
+        if self._site is None:
+            return False
+        return self._site.has_permissions(permission)
+
+    def return_to(self, fallback: str) -> str:
+        """Return the posted ``return_to`` path if it is safe inside the admin,
+        otherwise ``fallback``."""
+        raw = self.request.POST.get("return_to") or self.request.GET.get(
+            "return_to", ""
+        )
+        if self._site is None:
+            return safe_admin_path("", raw) or fallback
+        return safe_admin_path(self._site.admin.base, raw) or fallback
+
+    def audit(
+        self,
+        *,
+        target_type: str,
+        target_id: str,
+        summary: str,
+        metadata: Mapping[str, AuditMetadataValue] | None = None,
+    ) -> AuditEntry:
+        """Stage a structured audit entry to be persisted inside this action's
+        database transaction before commit."""
+        if self._audit_action is None:
+            raise RuntimeError(
+                "action.audit() requires audit='...' on @site.action(...)"
+            )
+        if self._staged_audit is not None:
+            raise RuntimeError("action.audit() may only be called once per action")
+        entry = AuditEntry(
+            action=self._audit_action,
+            actor=self.principal.id,
+            target_type=target_type,
+            target_id=target_id,
+            summary=summary,
+            occurred_at=utc_now(),
+            metadata=metadata or {},
+        )
+        self._staged_audit = entry
+        return entry
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ActionSpec:
+    """One registered ``@site.action`` POST endpoint."""
+
+    key: str
+    path: str
+    root: str
+    segments: tuple[str, ...]
+    params: tuple[str, ...]
+    param_types: tuple[tuple[str, type[Any]], ...]
+    shape: tuple[str, ...]
+    permissions: tuple[str, ...] | None
+    form: type[Schema] | None
+    fields: tuple[FormField, ...]
+    notices: Mapping[str, str]
+    atomic: bool
+    audit: str | None
+    handler: ActionHandler
+
+
+def build_action_spec(
+    parsed: ParsedPath,
+    handler: ActionHandler,
+    *,
+    permission: str | Sequence[str] | None,
+    form: type[Schema] | None,
+    notices: Mapping[str, str] | None,
+    atomic: bool,
+    audit: str | None,
+) -> ActionSpec:
+    refuse = f"admin: action {parsed.template} "
+    if not is_async(handler):
+        raise RegistrationError(refuse + "handler must be an async callable")
+    if not isinstance(atomic, bool):
+        raise RegistrationError(refuse + "atomic must be True or False")
+    if audit is not None:
+        if not isinstance(audit, str) or not audit.strip() or "\x00" in audit:
+            raise RegistrationError(refuse + "audit must be non-empty text")
+        if len(audit) > _MAX_ACTION_NAME:
+            raise RegistrationError(
+                refuse + f"audit name exceeds {_MAX_ACTION_NAME} characters"
+            )
+        if not atomic:
+            raise RegistrationError(refuse + "audited actions must be atomic=True")
+    perms = normalize_permissions(permission, refuse)
+    declared = check_notices(refuse, notices)
+    if form is not None and not (isinstance(form, type) and issubclass(form, Schema)):
+        raise RegistrationError(refuse + "form must be a Schema class")
+    fields = fields_for_schema(refuse, form) if form is not None else ()
+    param_types = check_handler_params(handler, parsed.params, refuse)
+    return ActionSpec(
+        key=parsed.key,
+        path=parsed.template,
+        root=parsed.root,
+        segments=parsed.segments,
+        params=parsed.params,
+        param_types=param_types,
+        shape=parsed.shape,
+        permissions=perms,
+        form=form,
+        fields=fields,
+        notices=declared,
+        atomic=atomic,
+        audit=audit,
+        handler=handler,
+    )
+
+
+def _action_redirect(site: Site, spec: ActionSpec, target: Redirect) -> Response:
+    if target.to is None:
+        raise TypeError(
+            f"admin action {spec.path} must return Redirect(to=...) with a target path"
+        )
+    done = ""
+    if target.notice is not None:
+        if target.notice not in spec.notices:
+            raise ValueError(
+                f"admin action {spec.path}: Redirect(notice={target.notice!r}) "
+                "is not declared in the action's notices="
+            )
+        done = f"act:{spec.key}:{target.notice}"
+    location = build_redirect_location(
+        site.admin.base, target.to, query=target.query, done=done
+    )
+    return Response(303, headers=[("location", location)])
+
+
+class _AuditSinkError(Exception):
+    """Wraps an audit sink failure so it is never mapped to a domain 409 refusal."""
+
+
+async def _run_action_once(
+    site: Site,
+    spec: ActionSpec,
+    action_req: ActionRequest[Any],
+    bound: Mapping[str, Any],
+) -> Response:
+    result = await spec.handler(action_req, **bound)
+    if not isinstance(result, Redirect):
+        raise TypeError(
+            f"admin action {spec.path} returned {type(result).__name__}; "
+            "return Redirect(to=...)"
+        )
+    response = _action_redirect(site, spec, result)
+    if spec.audit is not None:
+        if action_req._staged_audit is None:
+            raise RuntimeError(
+                f"admin action {spec.path} declares audit={spec.audit!r} "
+                "but did not call action.audit(...)"
+            )
+        assert site.admin.audit is not None  # noqa: S101 - verified at Admin.api()
+        try:
+            await site.admin.audit(action_req._staged_audit)
+        except Exception as exc:
+            raise _AuditSinkError(str(exc)) from exc
+    return response
+
+
+async def _execute_action(
+    site: Site,
+    spec: ActionSpec,
+    bound: Mapping[str, Any],
+    data: Any,
+    raw_params: Mapping[str, str],
+) -> Response:
+    concrete = render_concrete_path(site.admin.base, spec.segments, raw_params)
+    action_req: ActionRequest[Any] = ActionRequest(
+        request=site.request,
+        principal=site.principal,
+        data=data,
+        path=concrete,
+        _site=site,
+        _audit_action=spec.audit,
+    )
+    problem: tuple[int, str] | None = None
+    try:
+        if spec.atomic:
+            async with current_database().atomic():
+                return await _run_action_once(site, spec, action_req, bound)
+        return await _run_action_once(site, spec, action_req, bound)
+    except (NotFound, OutOfScope) as exc:
+        problem = (404, str(exc) or "Not found.")
+    except FormError as exc:
+        problem = (422, str(exc) or "Invalid input.")
+    except REFUSALS as exc:
+        problem = (409, refusal_message(exc))
+    return await site.problem(*problem)
+
+
+async def serve_action(
+    site: Site, spec: ActionSpec, raw_params: Mapping[str, str]
+) -> Response:
+    """Execute one ``@site.action`` POST request after the admin's access policy."""
+    problem: str | None = None
+    status = 404
+    bound: dict[str, Any] | None = None
+    data: Any = None
+    if not site.may_open_action(spec):
+        problem = "No such model."
+    elif not site.csrf_ok():
+        status, problem = 403, EXPIRED
+    else:
+        bound = bind_path_params(spec.param_types, raw_params)
+        if bound is None:
+            problem = "Not found."
+        elif spec.form is not None:
+            data, errors = read_form(spec.form, spec.fields, site.request)
+            if errors:
+                status, problem = 422, "; ".join(errors.values())
+    if problem is not None:
+        return await site.problem(status, problem)
+    assert bound is not None  # noqa: S101
+    return await _execute_action(site, spec, bound, data, raw_params)
+
+
+def attach_path_signature(
+    fn: Callable[..., Awaitable[Response]], param_names: tuple[str, ...]
+) -> Callable[..., Awaitable[Response]]:
+    """Attach explicit path parameter annotations so Hinoki's binder binds them."""
+    params = [
+        inspect.Parameter("self", inspect.Parameter.POSITIONAL_OR_KEYWORD),
+        inspect.Parameter("request", inspect.Parameter.POSITIONAL_OR_KEYWORD),
+        inspect.Parameter("principal", inspect.Parameter.POSITIONAL_OR_KEYWORD),
+        *(
+            inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, annotation=str)
+            for name in param_names
+        ),
+    ]
+    fn.__signature__ = inspect.Signature(params, return_annotation=Response)  # type: ignore[attr-defined]
+    annotations = dict(getattr(fn, "__annotations__", {}))
+    for name in param_names:
+        annotations[name] = str
+    fn.__annotations__ = annotations
+    return fn
+
+
+def action_view(
+    key: str, param_names: tuple[str, ...]
+) -> Callable[..., Awaitable[Response]]:
+    """The route handler of one ``@site.action``."""
+
+    async def view(
+        self: Any,
+        request: Request,
+        principal: Caller[Any],
+        **raw_params: str,
+    ) -> Response:
+        admin = self.admin
+        return await serve_action(
+            Site(admin, request, principal), admin.actions[key], raw_params
+        )
+
+    return attach_path_signature(view, param_names)

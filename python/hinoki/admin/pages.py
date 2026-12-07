@@ -11,58 +11,52 @@ from __future__ import annotations
 
 import dataclasses
 import enum
-import inspect
 import itertools
 import re
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
+from hinoki.admin.actions import (
+    EXPIRED,
+    Download,
+    FormError,
+    ParsedPath,
+    Redirect,
+    attach_path_signature,
+    bind_path_params,
+    build_redirect_location,
+    check_handler_params,
+    check_notices,
+    check_permissions,
+    download_response,
+    fields_for_schema,
+    is_async,
+    normalize_permissions,
+    render_concrete_path,
+    safe_admin_path,
+    schema_defaults,
+)
+from hinoki.admin.actions import read_form as read_schema_form
 from hinoki.admin.components import icon_name, plain_text
-from hinoki.admin.csrf import FIELD as CSRF_FIELD
-from hinoki.admin.forms import TEXT_KINDS, FormField, label_of, render_field
-from hinoki.admin.parts import Avatar, Badge, Link, Refusal, Stat
+from hinoki.admin.forms import FormField, render_field
+from hinoki.admin.modeladmin import OutOfScope
+from hinoki.admin.parts import Avatar, Badge, Link, Refusal, Stat, Tone
 from hinoki.admin.site import REFUSALS, Site, refusal_message
 from hinoki.admin.templates import Raw, escape
-from hinoki.admin.users.service import ACTIONS
 from hinoki.api import API
 from hinoki.auth import Caller
-from hinoki.errors import RegistrationError, ValidationError
+from hinoki.errors import NotFound, RegistrationError
 from hinoki.http.request import Request
 from hinoki.http.response import Response
 from hinoki.orm import current_database
 from hinoki.schema import Schema
-from hinoki.schema.spec import FieldSpec
 
-EXPIRED = "The form expired or is invalid. Reload and try again."
-MAX_SLUG = 80  # the width of ``AdminGrant.model``, where a page's grant is stored
-MAX_TEXT_INPUT = 200  # a longer ``str`` field becomes a textarea
-NOTICE_CODE = re.compile(r"[a-z0-9-]+")
 SAFE_HREF = re.compile(r"(?:/(?![/\\])|https?://)[^\x00-\x20\x7f]*")
 NOTICE_KINDS = ("info", "ok", "error")
-SCHEMA_KINDS = {
-    "int": "number",
-    "float": "number",
-    "decimal": "decimal",
-    "bool": "checkbox",
-    "date": "date",
-    "uuid": "uuid",
-    "secret": "password",
-}
 
 type Cell = Any
-type Handler = Callable[[PageRequest[Any]], Awaitable[Page | Redirect]]
-
-
-class FormError(Exception):
-    """Raised by a page handler to refuse a submitted form with one message per
-    field (``""`` is a message for the whole form). The handler's writes are rolled
-    back (unless the page declares ``atomic=False``) and the page is shown again
-    with status ``422``."""
-
-    def __init__(self, errors: Mapping[str, str]) -> None:
-        super().__init__("; ".join(errors.values()))
-        self.errors = dict(errors)
+type Handler = Callable[..., Awaitable[Page | Redirect | Download]]
 
 
 # -- content blocks ----------------------------------------------------------
@@ -143,7 +137,18 @@ class Section:
         self.blocks = blocks
 
 
-type Block = Section | Text | Notice | Table | Stats | Form
+@dataclasses.dataclass(frozen=True, slots=True)
+class ActionButton:
+    """A POST button targeting an ``@site.action`` inside the admin, with CSRF.
+    May appear in a ``Table`` cell or as a block on a page or section."""
+
+    label: str
+    action: str
+    tone: Tone | str = Tone.NEUTRAL
+    return_to: str = ""
+
+
+type Block = Section | Text | Notice | Table | Stats | Form | ActionButton
 
 
 class Page:
@@ -154,15 +159,6 @@ class Page:
     def __init__(self, *blocks: Block, subtitle: str = "") -> None:
         self.blocks = blocks
         self.subtitle = subtitle
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class Redirect:
-    """Answer ``303`` back to the same page, optionally with a notice declared in
-    the page's ``notices=`` and extra query parameters."""
-
-    notice: str | None = None
-    query: Mapping[str, str] | None = None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -180,6 +176,7 @@ class PageRequest[S]:
     data: S | None = None
     errors: Mapping[str, str] = dataclasses.field(default_factory=dict)
     path: str = ""
+    _site: Site | None = dataclasses.field(default=None, repr=False, compare=False)
 
     def url(self, **query: str) -> str:
         """This page's URL with a query string (empty values are left out)."""
@@ -187,6 +184,20 @@ class PageRequest[S]:
         if not found:
             return self.path
         return self.path + "?" + urlencode(found)
+
+    def admin_url(self, *parts: str, **query: str) -> str:
+        """Build a URL under the mounted admin prefix."""
+        if self._site is None:
+            path = "/" + "/".join(quote(p, safe="") for p in parts)
+            found = {k: v for k, v in query.items() if v}
+            return path + ("?" + urlencode(found) if found else "")
+        return self._site.url(*parts, **query)
+
+    def can(self, permission: str | Sequence[str]) -> bool:
+        """Check whether the caller holds ``permission`` (all if a sequence)."""
+        if self._site is None:
+            return False
+        return self._site.has_permissions(permission)
 
 
 # -- registration ------------------------------------------------------------
@@ -196,11 +207,18 @@ class PageRequest[S]:
 class PageSpec:
     """One registered page."""
 
-    slug: str
+    key: str
+    path: str
+    root: str
+    segments: tuple[str, ...]
+    params: tuple[str, ...]
+    param_types: tuple[tuple[str, type[Any]], ...]
+    shape: tuple[str, ...]
+    nested: bool
     title: str
     nav_group: str | None
     icon: str
-    permission: str | None
+    permissions: tuple[str, ...] | None
     form: type[Schema] | None
     notices: Mapping[str, str]
     atomic: bool
@@ -210,165 +228,78 @@ class PageSpec:
 
 
 def build_spec(  # noqa: PLR0913 - one value per option of the decorator
-    slug: str,
+    parsed: ParsedPath,
     handler: Handler,
     *,
     title: str,
     nav_group: str | None,
     icon: str,
-    permission: str | None,
+    permission: str | Sequence[str] | None,
     form: type[Schema] | None,
     notices: Mapping[str, str] | None,
     atomic: bool,
 ) -> PageSpec:
     """Check one page's options and build its form fields."""
-    refuse = f"admin: page {slug} "
+    refuse = f"admin: page {parsed.template} "
     if not isinstance(title, str) or not title.strip():
         raise RegistrationError(refuse + "needs a title")
-    if len(slug) > MAX_SLUG:
-        raise RegistrationError(refuse + f"slug is longer than {MAX_SLUG} characters")
     if not is_async(handler):
         raise RegistrationError(refuse + "handler must be an async callable")
+    if parsed.nested and nav_group is not None:
+        raise RegistrationError(refuse + "nested pages cannot have a nav_group")
     if nav_group is not None and (not isinstance(nav_group, str) or not nav_group):
         raise RegistrationError(refuse + "nav_group must be non-empty text")
-    if permission is not None and (not isinstance(permission, str) or not permission):
-        raise RegistrationError(refuse + "permission must be non-empty text")
+    perms = normalize_permissions(permission, refuse)
     if not isinstance(atomic, bool):
         raise RegistrationError(refuse + "atomic must be True or False")
     declared = check_notices(refuse, notices)
     if form is not None and not (isinstance(form, type) and issubclass(form, Schema)):
         raise RegistrationError(refuse + "form must be a Schema class")
-    fields = fields_for_schema(slug, form) if form is not None else ()
+    fields = fields_for_schema(refuse, form) if form is not None else ()
     defaults = schema_defaults(form)
+    param_types = check_handler_params(handler, parsed.params, refuse)
     return PageSpec(
-        slug, title, nav_group, icon_name(icon), permission, form, declared,
-        atomic, handler, fields, defaults,
-    )  # fmt: skip
-
-
-def is_async(handler: object) -> bool:
-    call = getattr(type(handler), "__call__", None)  # noqa: B004 - async callable instances
-    return inspect.iscoroutinefunction(handler) or inspect.iscoroutinefunction(call)
-
-
-def check_notices(refuse: str, notices: Mapping[str, str] | None) -> dict[str, str]:
-    declared = dict(notices or {})
-    for code, text in declared.items():
-        if not NOTICE_CODE.fullmatch(code) or not isinstance(text, str) or not text:
-            raise RegistrationError(
-                refuse + f"notice {code!r} needs a code of [a-z0-9-] and non-empty text"
-            )
-    return declared
-
-
-def fields_for_schema(slug: str, form: type[Schema]) -> tuple[FormField, ...]:
-    """The form fields of a ``Schema``; a type no admin control exists for is
-    refused now, not when the page is first opened."""
-    for spec in form.specs().values():
-        if spec.wire_name == CSRF_FIELD:
-            raise RegistrationError(
-                f"admin: page {slug}: field {spec.name!r} is named {CSRF_FIELD!r}, "
-                "which the form posts itself; give it another name or an alias"
-            )
-    return tuple(field_for(slug, spec) for spec in form.specs().values())
-
-
-def schema_defaults(form: type[Schema] | None) -> dict[str, Any]:
-    """The plain defaults of a schema by wire name; a ``default_factory`` is not run
-    just to show a form."""
-    if form is None:
-        return {}
-    wire = {name: spec.wire_name for name, spec in form.specs().items()}
-    return {
-        wire[item.name]: item.default
-        for item in dataclasses.fields(form)  # type: ignore[arg-type]
-        if item.default is not dataclasses.MISSING and item.name in wire
-    }
-
-
-def field_for(slug: str, spec: FieldSpec) -> FormField:
-    ftype = spec.ftype
-    choices: tuple[tuple[str, str], ...] = ()
-    select = False
-    if ftype.enum_class is not None:
-        kind, select = "text", True
-        choices = tuple((str(m.value), m.name) for m in ftype.enum_class)
-    elif ftype.kind == "str":
-        limit = ftype.info.max_length
-        kind = "text" if limit is not None and limit <= MAX_TEXT_INPUT else "textarea"
-    elif ftype.kind in SCHEMA_KINDS:
-        kind = SCHEMA_KINDS[ftype.kind]
-    else:
-        raise RegistrationError(
-            f"admin: page {slug}: field {spec.name!r} has a type admin page forms "
-            f"do not support ({ftype.kind})"
-        )
-    return FormField(
-        spec.wire_name,
-        label_of(spec.wire_name),
-        kind,
-        spec.required,
-        ftype.nullable,
-        not spec.required,
-        ftype.info.max_length,
-        str,
-        select=select,
-        choices=choices,
+        key=parsed.key,
+        path=parsed.template,
+        root=parsed.root,
+        segments=parsed.segments,
+        params=parsed.params,
+        param_types=param_types,
+        shape=parsed.shape,
+        nested=parsed.nested,
+        title=title,
+        nav_group=nav_group,
+        icon=icon_name(icon),
+        permissions=perms,
+        form=form,
+        notices=declared,
+        atomic=atomic,
+        handler=handler,
+        fields=fields,
+        defaults=defaults,
     )
 
 
 def check_permission(
     spec: PageSpec, models: Mapping[str, Any], pages: Mapping[str, PageSpec]
 ) -> None:
-    """With the admin's own users, a ``permission=`` must name a grant the Users
-    editor can hand out: an action on a model, or the ``view`` of a page that holds
-    its own grant."""
-    if spec.permission is None:
-        return
-    slug, _, action = spec.permission.rpartition(":")
-    if slug in models:
-        held = action in ACTIONS
-    else:
-        target = pages.get(slug)
-        held = target is not None and target.permission is None and action == "view"
-    if not held:
+    """With the admin's own users, nested pages must name explicit permissions and
+    every named permission must match a registered model or top-level page."""
+    refuse = f"admin: page {spec.path} "
+    if spec.nested and spec.permissions is None:
         raise RegistrationError(
-            f"admin: page {spec.slug} needs permission {spec.permission!r}, "
-            "which no grant can hold"
+            refuse + "is nested and must declare permission= when using admin users"
         )
+    check_permissions(spec.permissions, refuse, models, pages)
 
 
 # -- reading the form --------------------------------------------------------
 
 
-def form_input(spec: PageSpec, request: Request) -> dict[str, list[str]]:
-    """The declared fields' posted text; an empty optional or non-text input counts
-    as not given, so the schema default or its ``required`` error applies."""
-    data: dict[str, list[str]] = {}
-    for field in spec.fields:
-        if field.kind == "checkbox":
-            data[field.name] = ["true" if field.name in request.POST else "false"]
-            continue
-        values = request.POST.getlist(field.name)
-        blank = values == [""] and (field.nullable or field.kind not in TEXT_KINDS)
-        if values and not blank:
-            data[field.name] = values
-    return data
-
-
 def read_form(spec: PageSpec, request: Request) -> tuple[Any, dict[str, str]]:
-    """``(instance, {})`` for a valid submission, else ``(None, errors)``. Only the
-    declared fields are read, so ``csrf`` and extra keys never reach the schema."""
+    """``(instance, {})`` for a valid submission, else ``(None, errors)``."""
     assert spec.form is not None  # noqa: S101 - a form page has its schema
-    try:
-        return spec.form.validate_text(form_input(spec, request)), {}
-    except ValidationError as exc:
-        names = {field.name for field in spec.fields}
-        errors: dict[str, str] = {}
-        for detail in exc.details:
-            root = detail.path.split(".")[0]
-            errors.setdefault(root if root in names else "", detail.message)
-        return None, errors
+    return read_schema_form(spec.form, spec.fields, request)
 
 
 def merge_unknown(spec: PageSpec, errors: Mapping[str, str]) -> dict[str, str]:
@@ -417,6 +348,7 @@ class View:
     spec: PageSpec
     values: Mapping[str, Any] | None
     errors: Mapping[str, str]
+    path: str = ""
     label: str = ""
     nested: bool = False
     ids: Iterator[int] = dataclasses.field(default_factory=itertools.count)
@@ -425,14 +357,50 @@ class View:
 def page_cell(view: View, value: Cell) -> Raw:
     """A cell. ``Raw`` is not special: it is escaped like any text."""
     parts = view.site.parts
+    rendered: Raw | None = None
     if isinstance(value, Badge):
-        return parts.badge(value)
-    if isinstance(value, Avatar):
-        return parts.avatar(value.name)
-    if isinstance(value, Link):
-        return link_html(value)
+        rendered = parts.badge(value)
+    elif isinstance(value, Avatar):
+        rendered = parts.avatar(value.name)
+    elif isinstance(value, Link):
+        rendered = link_html(value)
+    elif isinstance(value, ActionButton):
+        rendered = render_action_button(view, value)
+    if rendered is not None:
+        return rendered
     return escape(
         plain_text(str(value) if isinstance(value, Raw) else value, parts.timezone)
+    )
+
+
+def action_button_class(tone: Tone | str) -> str:
+    if tone == Tone.DANGER:
+        return "hn-btn hn-danger"
+    if tone == Tone.ACCENT:
+        return "hn-btn hn-primary"
+    return "hn-btn"
+
+
+def render_action_button(view: View, button: ActionButton) -> Raw:
+    """Render a CSRF-protected POST button targeting an admin action."""
+    base = view.site.admin.base
+    action = safe_admin_path(base, button.action)
+    if action is None:
+        return escape(button.label)
+    hidden_return = ""
+    if button.return_to:
+        safe_return = safe_admin_path(base, button.return_to)
+        if safe_return is not None:
+            hidden_return = (
+                f'<input type="hidden" name="return_to" value="{escape(safe_return)}">'
+            )
+    btn_class = action_button_class(button.tone)
+    return Raw(
+        f'<form method="post" action="{escape(action)}" class="hn-inline-form">'
+        f'<input type="hidden" name="csrf" value="{escape(view.site.token)}">'
+        f"{hidden_return}"
+        f'<button class="{btn_class}" type="submit">{escape(button.label)}</button>'
+        "</form>"
     )
 
 
@@ -489,15 +457,16 @@ def render_form(view: View, block: Form) -> Raw:
         summary = site.parts.notice(
             "error", view.errors.get("") or "Check the highlighted fields."
         )
+    form_action = view.path or site.url(spec.root)
     form = templates.render(
         "form",
-        action=site.url(spec.slug),
+        action=form_action,
         csrf=site.token,
         summary=summary,
         fields=Raw(fields),
         meta=Raw(""),
         delete=Raw(""),
-        cancel=site.url(spec.slug),
+        cancel=form_action,
         submit=block.submit,
     )
     return (
@@ -533,6 +502,7 @@ RENDERERS: dict[type, Callable[[Any, Any], Raw]] = {
     Table: render_table,
     Stats: render_stats,
     Form: render_form,
+    ActionButton: render_action_button,
 }
 
 
@@ -540,7 +510,7 @@ def render_block(view: View, block: object) -> Raw:
     render = RENDERERS.get(type(block))
     if render is None:
         raise TypeError(
-            f"admin page {view.spec.slug}: {type(block).__name__} is not a block"
+            f"admin page {view.spec.path}: {type(block).__name__} is not a block"
         )
     return render(view, block)
 
@@ -568,7 +538,7 @@ async def show(
     forms = count_forms(page.blocks)
     if forms > 1 or (forms and spec.form is None):
         raise TypeError(
-            f"admin page {spec.slug}: a page holds at most one Form, "
+            f"admin page {spec.path}: a page holds at most one Form, "
             "and only when it declares form="
         )
     view = dataclasses.replace(view, label=spec.title)
@@ -578,21 +548,27 @@ async def show(
         crumbs=[(site.admin.workspace, site.url()), (spec.title, "")],
         header=site.header(spec.title, page.subtitle),
         notice=notice,
-        active=spec.slug,
+        active=spec.root,
         status=status,
     )
 
 
-def redirect(site: Site, spec: PageSpec, target: Redirect) -> Response:
-    query = dict(target.query or {})
+def redirect(
+    site: Site, spec: PageSpec, target: Redirect, concrete_path: str
+) -> Response:
+    done = ""
     if target.notice is not None:
         if target.notice not in spec.notices:
             raise ValueError(
-                f"admin page {spec.slug}: Redirect(notice={target.notice!r}) is not "
+                f"admin page {spec.path}: Redirect(notice={target.notice!r}) is not "
                 "declared in the page's notices="
             )
-        query["done"] = f"page:{spec.slug}:{target.notice}"
-    return Response(303, headers=[("location", site.url(spec.slug, **query))])
+        done = f"page:{spec.key}:{target.notice}"
+    destination = target.to if target.to is not None else concrete_path
+    location = build_redirect_location(
+        site.admin.base, destination, query=target.query, done=done
+    )
+    return Response(303, headers=[("location", location)])
 
 
 async def answer(
@@ -601,13 +577,20 @@ async def answer(
     status: int,
     notice: Raw = Raw(""),  # noqa: B008
 ) -> Response:
+    if isinstance(result, Download):
+        return download_response(view.site, result)
     if isinstance(result, Redirect):
-        return redirect(view.site, view.spec, result)
+        return redirect(
+            view.site,
+            view.spec,
+            result,
+            view.path or view.site.url(view.spec.root),
+        )
     if isinstance(result, Page):
         return await show(view, result, status, notice)
     raise TypeError(
-        f"admin page {view.spec.slug} returned {type(result).__name__}; "
-        "return Page(...) or Redirect(...)"
+        f"admin page {view.spec.path} returned {type(result).__name__}; "
+        "return Page(...), Redirect(...), or Download(...)"
     )
 
 
@@ -616,34 +599,43 @@ async def answer(
 
 def request_for(
     site: Site,
-    spec: PageSpec,
+    concrete_path: str,
     data: Any = None,
     errors: Mapping[str, str] | None = None,
 ) -> PageRequest[Any]:
     return PageRequest(
-        site.request, site.principal, data, errors or {}, site.url(spec.slug)
+        site.request,
+        site.principal,
+        data,
+        errors or {},
+        concrete_path,
+        _site=site,
     )
 
 
-async def render_call(spec: PageSpec, page: PageRequest[Any]) -> object:
+async def render_call(
+    spec: PageSpec, page: PageRequest[Any], bound: Mapping[str, Any]
+) -> object:
     """Call the handler to show the page: no form was accepted, so a refusal here
     is a bug in the handler, not an outcome."""
     try:
-        return await spec.handler(page)
+        return await spec.handler(page, **bound)
     except (FormError, Refusal) as exc:
         raise RuntimeError(
-            f"admin page {spec.slug} raised {type(exc).__name__} while rendering; "
+            f"admin page {spec.path} raised {type(exc).__name__} while rendering; "
             "raise it only when page.data is set"
         ) from exc
 
 
-async def write_call(view: View, page: PageRequest[Any]) -> Response:
+async def write_call(
+    view: View, page: PageRequest[Any], bound: Mapping[str, Any]
+) -> Response:
     """Call the handler with the validated form and build its answer, in a savepoint
     unless the page opted out: a refusal, or a result that cannot be shown, rolls
     the handler's writes back."""
 
     async def run() -> Response:
-        return await answer(view, await view.spec.handler(page), 200)
+        return await answer(view, await view.spec.handler(page, **bound), 200)
 
     if view.spec.atomic:
         async with current_database().atomic():
@@ -651,9 +643,14 @@ async def write_call(view: View, page: PageRequest[Any]) -> Response:
     return await run()
 
 
-async def serve_get(site: Site, spec: PageSpec) -> Response:
-    view = View(site, spec, None, {})
-    result = await render_call(spec, request_for(site, spec))
+async def serve_get(
+    site: Site, spec: PageSpec, bound: Mapping[str, Any], concrete_path: str
+) -> Response:
+    view = View(site, spec, None, {}, path=concrete_path)
+    try:
+        result = await render_call(spec, request_for(site, concrete_path), bound)
+    except (NotFound, OutOfScope) as exc:
+        return await site.problem(404, str(exc) or "Not found.")
     return await answer(view, result, 200, site.done_notice())
 
 
@@ -663,52 +660,97 @@ async def refuse_form(
     values: Mapping[str, Any],
     errors: Mapping[str, str],
     status: int,
+    bound: Mapping[str, Any],
+    concrete_path: str,
 ) -> Response:
-    view = View(site, spec, values, errors)
-    result = await render_call(spec, request_for(site, spec, None, errors))
+    view = View(site, spec, values, errors, path=concrete_path)
+    try:
+        result = await render_call(
+            spec, request_for(site, concrete_path, None, errors), bound
+        )
+    except (NotFound, OutOfScope) as exc:
+        return await site.problem(404, str(exc) or "Not found.")
     return await answer(view, result, status)
 
 
-async def serve_post(site: Site, spec: PageSpec) -> Response:
+async def serve_post(
+    site: Site, spec: PageSpec, bound: Mapping[str, Any], concrete_path: str
+) -> Response:
     data, errors = read_form(spec, site.request)
     values = submitted(spec, site.request)
     if errors:
-        return await refuse_form(site, spec, values, errors, 422)
-    page = request_for(site, spec, data)
+        return await refuse_form(site, spec, values, errors, 422, bound, concrete_path)
+    page = request_for(site, concrete_path, data)
+    status = 422
+    refused_errors: Mapping[str, str] = {}
     try:
-        return await write_call(View(site, spec, values, {}), page)
-    except FormError as exc:
-        return await refuse_form(
-            site, spec, values, merge_unknown(spec, exc.errors), 422
+        return await write_call(
+            View(site, spec, values, {}, path=concrete_path), page, bound
         )
+    except (NotFound, OutOfScope) as exc:
+        return await site.problem(404, str(exc) or "Not found.")
+    except FormError as exc:
+        refused_errors = merge_unknown(spec, exc.errors)
     except REFUSALS as exc:  # a Refusal, or the database refusing the write
-        return await refuse_form(site, spec, values, {"": refusal_message(exc)}, 409)
+        status = 409
+        refused_errors = {"": refusal_message(exc)}
+    return await refuse_form(
+        site, spec, values, refused_errors, status, bound, concrete_path
+    )
 
 
-async def serve_page(site: Site, spec: PageSpec, *, submit: bool) -> Response:
+async def serve_page(
+    site: Site,
+    spec: PageSpec,
+    raw_params: Mapping[str, str],
+    *,
+    submit: bool,
+) -> Response:
     """The whole flow of one page request, after the admin's access policy."""
+    problem: tuple[int, str] | None = None
+    bound: dict[str, Any] | None = None
     if not site.may_open(spec):
-        return await site.problem(404, "No such model.")  # as for an unknown slug
-    if not submit:
-        return await serve_get(site, spec)
-    if not site.csrf_ok():
-        return await site.problem(403, EXPIRED)
-    return await serve_post(site, spec)
+        problem = (404, "No such model.")  # as for an unknown slug
+    elif submit and not site.csrf_ok():
+        problem = (403, EXPIRED)
+    else:
+        bound = bind_path_params(spec.param_types, raw_params)
+        if bound is None:
+            problem = (404, "Not found.")
+    if problem is not None:
+        return await site.problem(*problem)
+    assert bound is not None  # noqa: S101
+    concrete_path = render_concrete_path(site.admin.base, spec.segments, raw_params)
+    if submit:
+        return await serve_post(site, spec, bound, concrete_path)
+    return await serve_get(site, spec, bound, concrete_path)
 
 
-def page_view(slug: str, *, submit: bool) -> Callable[..., Awaitable[Response]]:
+def page_view(
+    key: str, param_names: tuple[str, ...], *, submit: bool
+) -> Callable[..., Awaitable[Response]]:
     """The route handler of one page, as the admin's other views are written."""
 
-    async def view(self: API, request: Request, principal: Caller[Any]) -> Response:
+    async def view(
+        self: API,
+        request: Request,
+        principal: Caller[Any],
+        **raw_params: str,
+    ) -> Response:
         admin = self.admin  # type: ignore[attr-defined]
         return await serve_page(
-            Site(admin, request, principal), admin.pages[slug], submit=submit
+            Site(admin, request, principal),
+            admin.pages[key],
+            raw_params,
+            submit=submit,
         )
 
-    return view
+    return attach_path_signature(view, param_names)
 
 
 __all__ = [
+    "ActionButton",
+    "Download",
     "Form",
     "FormError",
     "Notice",

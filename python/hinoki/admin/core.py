@@ -4,11 +4,21 @@ from __future__ import annotations
 
 import re
 import types
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, tzinfo
 from typing import Any, overload
 
 from hinoki.access import Access
+from hinoki.admin.actions import (
+    ActionSpec,
+    AuditSink,
+    ParsedPath,
+    action_view,
+    build_action_spec,
+    check_permissions,
+    is_async,
+    parse_admin_path,
+)
 from hinoki.admin.components import Components, logo_fragment
 from hinoki.admin.csrf import COOKIE as CSRF_COOKIE
 from hinoki.admin.csrf import Csrf
@@ -49,7 +59,7 @@ from hinoki.schema import Schema
 from hinoki.settings import AdminSettings
 
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]*")
-RESERVED = {"static", "search", "login", "logout", "password"}
+RESERVED = frozenset({"static", "search", "login", "logout", "password"})
 
 
 def clone(function: Callable[..., Any], name: str) -> Callable[..., Any]:
@@ -64,6 +74,8 @@ def clone(function: Callable[..., Any], name: str) -> Callable[..., Any]:
     copy.__kwdefaults__ = function.__kwdefaults__
     copy.__annotations__ = dict(function.__annotations__)
     copy.__qualname__ = name
+    if hasattr(function, "__signature__"):
+        copy.__signature__ = function.__signature__  # type: ignore[attr-defined]
     return copy
 
 
@@ -107,6 +119,7 @@ class Admin:
         logout_url: str = "",
         role: Callable[[Caller[Any]], str] | None = None,
         activity: Callable[[Caller[Any]], Awaitable[list[Event]]] | None = None,
+        audit: AuditSink | None = None,
         dashboard: tuple[str, ...] = (),
         secure_cookies: bool | None = None,
         logo: str = "",
@@ -115,6 +128,8 @@ class Admin:
             raise ValueError("prefix must start with '/' and not end with '/'")
         if access is not None and users is not None:
             raise ValueError("pass access= (your own sign-in) or users=, not both")
+        if audit is not None and not is_async(audit):
+            raise RegistrationError("admin: audit sink must be an async callable")
         if access is None and users is None:
             users = AdminAccounts()  # the default: the admin's own users
         self.users = users
@@ -138,6 +153,7 @@ class Admin:
         self.logout_url = logout_url
         self.role = role or default_role
         self.activity = activity
+        self.audit = audit
         self.dashboard = dashboard
         self.timezone: tzinfo = UTC
         self._bound_timezone: tzinfo | None = None
@@ -145,6 +161,9 @@ class Admin:
         self._theme_given = theme is not None
         self.models: dict[str, ModelAdmin[Any]] = {}
         self.pages: dict[str, PageSpec] = {}
+        self.actions: dict[str, ActionSpec] = {}
+        self._custom_shapes: set[tuple[str, tuple[str, ...]]] = set()
+        self._param_names: dict[tuple[str, ...], str] = {}
         self.manage_users = manage_users
         self.use_theme(theme or "studio")
 
@@ -258,6 +277,23 @@ class Admin:
             self.attach(target, admin, slug)
         return target
 
+    def _check_param_names(self, parsed: ParsedPath) -> None:
+        """Reject differing parameter names at the same trie position early."""
+        for index, seg in enumerate(parsed.segments):
+            if seg.startswith("{") and seg.endswith("}"):
+                prefix = (*parsed.shape[:index], "{}")
+                name = seg[1:-1]
+                existing = self._param_names.get(prefix)
+                if existing is not None and existing != name:
+                    raise RegistrationError(
+                        f"admin: path parameter {{{name}}} in {parsed.template!r} "
+                        f"conflicts with existing parameter {{{existing}}}"
+                    )
+        for index, seg in enumerate(parsed.segments):
+            if seg.startswith("{") and seg.endswith("}"):
+                prefix = (*parsed.shape[:index], "{}")
+                self._param_names.setdefault(prefix, seg[1:-1])
+
     def page[F: Callable[..., Awaitable[Any]]](  # noqa: PLR0913 - keyword-only options
         self,
         path: str,
@@ -265,7 +301,7 @@ class Admin:
         title: str,
         nav_group: str | None = None,
         icon: str = "file-text",
-        permission: str | None = None,
+        permission: str | Sequence[str] | None = None,
         form: type[Schema] | None = None,
         notices: Mapping[str, str] | None = None,
         atomic: bool = True,
@@ -278,25 +314,24 @@ class Admin:
 
         It is served at ``<admin>/user-lookup`` behind the admin's sign-in, the
         page's grant (or ``permission=``) and the admin's security headers; a form
-        (``form=`` a ``Schema``) is POSTed with the admin's CSRF check. The handler
-        returns content blocks or a ``Redirect``, never HTML."""
+        (``form=`` a ``Schema``) is POSTed with the admin's CSRF check. Nested paths
+        such as ``"/teams-support/{team_id}"`` are supported with typed parameters
+        (``UUID``, ``int``, ``str``). The handler returns content blocks, a
+        ``Redirect``, or a ``Download``."""
 
         def decorate(handler: F) -> F:
-            slug = path[1:] if path.startswith("/") else ""
-            if not SLUG.fullmatch(slug) or slug in RESERVED:
-                raise RegistrationError(
-                    "admin: page path must be one segment like '/user-lookup' "
-                    f"that no model can use, got {path!r}"
-                )
+            parsed = parse_admin_path(path, RESERVED, self.models)
             if self._served is not None:
                 raise RegistrationError(
-                    f"admin: page {slug} was added after the admin was included; "
+                    f"admin: page {parsed.key} was added after the admin was included; "
                     "declare pages before including the admin"
                 )
-            if slug in self.pages or slug in self.models:
-                raise RegistrationError(f"admin: invalid or duplicate slug {slug!r}")
-            self.pages[slug] = build_spec(
-                slug,
+            if parsed.key in self.pages or ("GET", parsed.shape) in self._custom_shapes:
+                raise RegistrationError(
+                    f"admin: invalid or duplicate slug {parsed.key!r}"
+                )
+            spec = build_spec(
+                parsed,
                 handler,
                 title=title,
                 nav_group=nav_group,
@@ -306,6 +341,59 @@ class Admin:
                 notices=notices,
                 atomic=atomic,
             )
+            if spec.form is not None and ("POST", parsed.shape) in self._custom_shapes:
+                raise RegistrationError(
+                    f"admin: duplicate POST route for {parsed.template!r}"
+                )
+            self._check_param_names(parsed)
+            self.pages[spec.key] = spec
+            self._custom_shapes.add(("GET", parsed.shape))
+            if spec.form is not None:
+                self._custom_shapes.add(("POST", parsed.shape))
+            return handler
+
+        return decorate
+
+    def action[F: Callable[..., Awaitable[Any]]](
+        self,
+        path: str,
+        *,
+        permission: str | Sequence[str] | None = None,
+        form: type[Schema] | None = None,
+        notices: Mapping[str, str] | None = None,
+        atomic: bool = True,
+        audit: str | None = None,
+    ) -> Callable[[F], F]:
+        """Add a POST-only mutating action inside the admin, with permission checks,
+        CSRF validation, typed path parameters, an atomic transaction, and optional
+        transactional audit logging."""
+
+        def decorate(handler: F) -> F:
+            parsed = parse_admin_path(path, RESERVED, self.models)
+            if self._served is not None:
+                raise RegistrationError(
+                    f"admin: action {parsed.key} was added after the admin was "
+                    "included; declare actions before including the admin"
+                )
+            if (
+                parsed.key in self.actions
+                or ("POST", parsed.shape) in self._custom_shapes
+            ):
+                raise RegistrationError(
+                    f"admin: invalid or duplicate action {parsed.template!r}"
+                )
+            spec = build_action_spec(
+                parsed,
+                handler,
+                permission=permission,
+                form=form,
+                notices=notices,
+                atomic=atomic,
+                audit=audit,
+            )
+            self._check_param_names(parsed)
+            self.actions[spec.key] = spec
+            self._custom_shapes.add(("POST", parsed.shape))
             return handler
 
         return decorate
@@ -377,7 +465,8 @@ class Admin:
             not SLUG.fullmatch(name)
             or name in RESERVED
             or name in self.models
-            or name in self.pages
+            or any(spec.root == name for spec in self.pages.values())
+            or any(spec.root == name for spec in self.actions.values())
         ):
             raise RegistrationError(f"admin: invalid or duplicate slug {name!r}")
         declared = getattr(admin, "model", None)
@@ -410,6 +499,7 @@ class Admin:
         self.add_user_admin()
         self.check_dashboard()
         self.check_pages()
+        self.check_actions()
         self._served = self.prefix  # links must match the routes built below
         namespace: dict[str, Any] = {
             "admin": self,
@@ -422,6 +512,7 @@ class Admin:
             declare = RouteDeclaration(method, path, self.route_options(name, write))
             namespace[name] = declare(clone(VIEWS[name], name))
         self.declare_pages(namespace)
+        self.declare_actions(namespace)
         namespace["bind_mount"] = staticmethod(self.bind_mount)
         return types.new_class(
             "AdminSite", (API,), {"path": self.prefix}, lambda ns: ns.update(namespace)
@@ -448,13 +539,34 @@ class Admin:
             for spec in self.pages.values():
                 check_permission(spec, self.models, self.pages)
 
+    def check_actions(self) -> None:
+        for spec in self.actions.values():
+            if spec.audit is not None and self.audit is None:
+                raise RegistrationError(
+                    f"admin: action {spec.path} declares audit={spec.audit!r} "
+                    "without Admin(audit=...)"
+                )
+            if self.users is not None:
+                if spec.permissions is None:
+                    raise RegistrationError(
+                        f"admin: action {spec.path} must declare permission= "
+                        "when using admin users"
+                    )
+                check_permissions(
+                    spec.permissions,
+                    f"admin: action {spec.path} ",
+                    self.models,
+                    self.pages,
+                )
+
     def declare_pages(self, namespace: dict[str, Any]) -> None:
         """One GET route per page, and a POST twin for a page with a form."""
-        for slug, spec in self.pages.items():
-            name = "page__" + slug.replace("-", "_")
+        for index, spec in enumerate(self.pages.values()):
+            suffix = re.sub(r"[^a-zA-Z0-9_]", "_", spec.root)
+            name = f"page_{index}_{suffix}"
             reading = Options(access=self.access, renderers=[HTMLRenderer()])
-            namespace[name] = RouteDeclaration("GET", f"/{slug}", reading)(
-                clone(page_view(slug, submit=False), name)
+            namespace[name] = RouteDeclaration("GET", spec.path, reading)(
+                clone(page_view(spec.key, spec.params, submit=False), name)
             )
             if spec.form is not None:
                 writing = Options(
@@ -464,8 +576,28 @@ class Admin:
                     renderers=[HTMLRenderer()],
                 )
                 namespace[name + "_submit"] = RouteDeclaration(
-                    "POST", f"/{slug}", writing
-                )(clone(page_view(slug, submit=True), name + "_submit"))
+                    "POST", spec.path, writing
+                )(
+                    clone(
+                        page_view(spec.key, spec.params, submit=True),
+                        name + "_submit",
+                    )
+                )
+
+    def declare_actions(self, namespace: dict[str, Any]) -> None:
+        """One POST route per ``@site.action``."""
+        for index, spec in enumerate(self.actions.values()):
+            suffix = re.sub(r"[^a-zA-Z0-9_]", "_", spec.root)
+            name = f"action_{index}_{suffix}"
+            writing = Options(
+                access=self.access,
+                atomic=False,
+                parsers=[FormParser()],
+                renderers=[HTMLRenderer()],
+            )
+            namespace[name] = RouteDeclaration("POST", spec.path, writing)(
+                clone(action_view(spec.key, spec.params), name)
+            )
 
     def route_options(self, name: str, write: bool) -> Options:
         """The options of one admin view: public views name no access policy, and

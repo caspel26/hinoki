@@ -220,8 +220,8 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 - **Admin pages**: `hinoki.admin` ships in `hinoki-api` and is mounted explicitly (`Mount("/admin", site)`) with its own users, migrations, sign-in page and per-model permissions. Forms cover `date`, `time`, `Decimal`, `Enum`, foreign keys and many-to-many fields, lists have search, sorting, tabs and bulk actions, soft-deleted rows can be restored, and related-row fields respect the target admin's scope and the user's permissions. `AdminAccounts(hasher=...)` takes a `PasswordHasher` subclass that verifies legacy hashes and upgrades them to Argon2id at sign-in (`needs_rehash`).
 > `python/hinoki/admin/`, `docs/admin.md`, `docs/admin-customize.md`
 
-- **Custom pages**: `@site.page("/path", title=..., nav_group=..., form=Schema, permission=..., notices=...)` adds a page inside the admin shell behind the admin's sign-in, a per-user grant and mandatory CSRF on its form; handlers return escaped content blocks (`Page`, `Section`, `Table`, `Stats`, `Text`, `Notice`, `Form`) or `Redirect(notice=...)`, and `FormError` shows field errors.
-> `python/hinoki/admin/pages.py`, `docs/admin-customize.md`
+- **Custom pages, actions, audit, and downloads**: `@site.page("/path", ...)` supports top-level and nested paths with typed parameters (`UUID`, `int`, `str`), single or multi-permission checks (respecting `ModelAdmin.can`), escaped content blocks (`Page`, `Section`, `Table`, `Stats`, `Text`, `Notice`, `Form`, `ActionButton`), `Redirect(to=...)` with open-redirect protection, and `Download` for safe attachment exports (`text/csv`, `application/pdf`, etc.). `@site.action(...)` declares POST-only mutating actions with CSRF, optional `form=` validation, atomic savepoints, and transactional `AuditEntry` logging via `Admin(audit=...)`.
+> `python/hinoki/admin/pages.py`, `python/hinoki/admin/actions.py`, `docs/admin-customize.md`
 
 - **Themes**: four themes (`studio`, `console`, `paper`, `bento`) in light and dark, chosen with `admin.theme`, with a configurable logo, keyboard and reduced-motion support.
 > `python/hinoki/admin/themes.py`, `docs/admin-customize.md`

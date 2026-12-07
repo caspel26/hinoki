@@ -12,18 +12,23 @@ related:
 
 ```python
 # blog/apps/blog/adminsite.py
-from hinoki.admin import Admin, ModelAdmin, Tone
+from hinoki import admin
 
 from .models import Post, User
 
-site = Admin(site="Blog Studio")
+site = admin.Admin(site="Blog Studio")
 
 
 @site.admin(Post)
-class PostAdmin(ModelAdmin[Post]):
+class PostAdmin(admin.ModelAdmin[Post]):
     columns = ("title", "published", "author_id", "created_at")
     readonly = ("created_at",)
-    badges = {"published": {True: ("Published", Tone.OK), False: ("Draft", Tone.WARN)}}
+    badges = {
+        "published": {
+            True: ("Published", admin.Tone.OK),
+            False: ("Draft", admin.Tone.WARN),
+        }
+    }
 
 
 site.register(User)  # a model with the default admin
@@ -210,11 +215,11 @@ class LegacyPasswordHasher(PasswordHasher):
 ```
 
 ```python
-from hinoki.admin import Admin
+from hinoki import admin
 from hinoki.admin.users import AdminAccounts
 from myproject.hashers import LegacyPasswordHasher
 
-site = Admin(users=AdminAccounts(hasher=LegacyPasswordHasher()))
+site = admin.Admin(users=AdminAccounts(hasher=LegacyPasswordHasher()))
 ```
 
 Import the old rows with the hash as stored, for example `AdminUser.acreate(username=..., password_hash="pbkdf2_sha256$600000$...", is_active=True)`.
@@ -236,11 +241,11 @@ The sign-in and password forms pass through a rate limit policy before any passw
 
 ```python
 # blog/apps/blog/adminsite.py
-from hinoki.admin import Admin
+from hinoki import admin
 from hinoki.admin.users import AdminAccounts
 from hinoki.admin.users.limits import DatabaseLoginWindow
 
-site = Admin(users=AdminAccounts(login_limit=DatabaseLoginWindow()))
+site = admin.Admin(users=AdminAccounts(login_limit=DatabaseLoginWindow()))
 ```
 
 Both count per client address and route (a flood on the sign-in never spends the password change's attempts). `DatabaseLoginWindow` is a `RateLimit` subclass, so it keeps its table within a bound, deletes expired rows while counting, and, while the table is full of live ones, counts every new address in one shared window per route, ten times as large. Separately, each user name is delayed after repeated wrong passwords, from any address: past five failures the delay doubles up to five minutes, before any hashing, in the memory of one worker. Unknown names are counted the same.
