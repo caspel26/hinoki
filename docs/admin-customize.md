@@ -286,6 +286,7 @@ from uuid import UUID
 from hinoki import admin
 from hinoki.errors import NotFound
 
+
 async def write_audit(entry: admin.AuditEntry) -> None:
     await AdminAuditLog.acreate(
         action=entry.action,
@@ -296,7 +297,9 @@ async def write_audit(entry: admin.AuditEntry) -> None:
         occurred_at=entry.occurred_at,
     )
 
+
 site = admin.Admin(audit=write_audit)
+
 
 @site.page(
     "/teams-support/{team_id}",
@@ -314,7 +317,13 @@ async def team_detail(page: admin.PageRequest[None], team_id: UUID) -> admin.Pag
             str(m.account_id),
             admin.ActionButton(
                 "Remove",
-                page.admin_url("teams-support", str(team.id), "members", str(m.account_id), "remove"),
+                page.admin_url(
+                    "teams-support",
+                    str(team.id),
+                    "members",
+                    str(m.account_id),
+                    "remove",
+                ),
                 tone=admin.Tone.DANGER,
             )
             if page.can("teams:change")
@@ -323,6 +332,7 @@ async def team_detail(page: admin.PageRequest[None], team_id: UUID) -> admin.Pag
         for m in memberships
     ]
     return admin.Page(admin.Section(team.name, admin.Table(("Account", ""), rows)))
+
 
 @site.action(
     "/teams-support/{team_id}/members/{account_id}/remove",
@@ -360,6 +370,7 @@ import csv
 import io
 
 from hinoki import admin
+
 
 @site.page(
     "/reports-summary/export",
