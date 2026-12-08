@@ -109,7 +109,7 @@ pub fn final_headers(
 }
 
 /// `name` lower-cased equals `lower`, without building the lower-cased copy.
-fn lower_eq(name: &[u8], lower: &[u8]) -> bool {
+pub fn lower_eq(name: &[u8], lower: &[u8]) -> bool {
     name.len() == lower.len()
         && name
             .iter()
@@ -117,7 +117,8 @@ fn lower_eq(name: &[u8], lower: &[u8]) -> bool {
             .all(|(a, b)| a.to_ascii_lowercase() == *b)
 }
 
-fn is_policy_name(name: &[u8]) -> bool {
+/// Match a security policy header name regardless of ASCII case.
+pub fn is_policy_name(name: &[u8]) -> bool {
     POLICY_NAMES.iter().any(|policy| lower_eq(name, policy))
 }
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import pytest
 
 from hinoki import core
@@ -93,6 +95,15 @@ def test_response_headers_match_the_python_it_replaced(name: str) -> None:
 def test_response_headers_accept_lists_as_pairs() -> None:
     got, _ = core.response_headers([[b"x-a", b"1"]], [], (), RID, b"r", ALLOW)  # type: ignore[list-item]
     assert got == [(b"x-a", b"1"), (RID, b"r")]
+
+
+def test_response_headers_use_an_empty_tuple_subclass_iterator() -> None:
+    class DynamicHeaders(tuple[tuple[str, str], ...]):
+        def __iter__(self) -> Iterator[tuple[str, str]]:
+            yield "X-Hint", "route"
+
+    got, _ = core.response_headers([], [], DynamicHeaders(), RID, b"r", ALLOW)
+    assert got == [(b"X-Hint", b"route"), (RID, b"r")]
 
 
 def test_response_headers_reject_a_malformed_pair() -> None:

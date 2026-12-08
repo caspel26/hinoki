@@ -1,7 +1,7 @@
-use kiso::headers::is_policy;
+use kiso::headers::{is_policy_name, lower_eq};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyList};
+use pyo3::types::{PyBytes, PyDict, PyList, PyTuple};
 
 use super::parse::{join_headers, parse_cookies, parse_query};
 
@@ -139,38 +139,71 @@ pub fn response_headers<'py>(
     allow_origin: &[u8],
 ) -> PyResult<(Bound<'py, PyList>, bool)> {
     let rid_name = request_id_name.as_bytes();
-    let mut present: Vec<Vec<u8>> = Vec::with_capacity(headers.len() + policy.len());
+    let mut present = response_header_names(headers, policy, route_headers);
     let out = PyList::empty(py);
     let mut saw_allow_origin = false;
     for item in headers.iter() {
         let (name, value) = byte_pair(&item)?;
-        let lower = name.as_bytes().to_ascii_lowercase();
-        if is_policy(&lower) {
+        if is_policy_name(name.as_bytes()) {
             continue;
         }
-        saw_allow_origin |= lower == allow_origin;
-        if lower != rid_name {
-            out.append((name, value))?;
+        saw_allow_origin |= lower_eq(name.as_bytes(), allow_origin);
+        if !lower_eq(name.as_bytes(), rid_name) {
+            out.append((&name, value))?;
         }
-        present.push(lower);
+        if let Some(present) = &mut present {
+            present.push(name);
+        }
     }
     for item in policy.iter() {
         let (name, value) = byte_pair(&item)?;
-        present.push(name.as_bytes().to_ascii_lowercase());
         saw_allow_origin |= name.as_bytes().eq_ignore_ascii_case(allow_origin);
-        out.append((name, value))?;
-    }
-    for item in route_headers.try_iter()? {
-        let (name, value) = item?.extract::<(String, String)>()?;
-        let lower = name.as_bytes().to_ascii_lowercase();
-        if lower == rid_name || is_policy(&lower) || present.contains(&lower) {
-            continue;
+        out.append((&name, value))?;
+        if let Some(present) = &mut present {
+            present.push(name);
         }
-        out.append((
-            PyBytes::new(py, name.as_bytes()),
-            PyBytes::new(py, value.as_bytes()),
-        ))?;
+    }
+    if let Some(present) = present {
+        append_route_headers(py, &out, route_headers, rid_name, &present)?;
     }
     out.append((request_id_name, request_id))?;
     Ok((out, saw_allow_origin))
+}
+
+fn response_header_names<'py>(
+    headers: &Bound<'py, PyList>,
+    policy: &Bound<'py, PyList>,
+    route_headers: &Bound<'py, PyAny>,
+) -> Option<Vec<Bound<'py, PyBytes>>> {
+    if route_headers
+        .cast_exact::<PyTuple>()
+        .is_ok_and(|route| route.is_empty())
+    {
+        // Most routes have the stock empty tuple of additional headers.
+        return None;
+    }
+    Some(Vec::with_capacity(headers.len() + policy.len()))
+}
+
+fn append_route_headers<'py>(
+    py: Python<'py>,
+    out: &Bound<'py, PyList>,
+    route_headers: &Bound<'py, PyAny>,
+    rid_name: &[u8],
+    present: &[Bound<'py, PyBytes>],
+) -> PyResult<()> {
+    for item in route_headers.try_iter()? {
+        let (name, value) = item?.extract::<(String, String)>()?;
+        let name = name.as_bytes();
+        if lower_eq(name, rid_name)
+            || is_policy_name(name)
+            || present
+                .iter()
+                .any(|existing| existing.as_bytes().eq_ignore_ascii_case(name))
+        {
+            continue;
+        }
+        out.append((PyBytes::new(py, name), PyBytes::new(py, value.as_bytes())))?;
+    }
+    Ok(())
 }
