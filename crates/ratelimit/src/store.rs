@@ -160,11 +160,15 @@ impl Store for MemoryStore {
         full: bool,
     ) -> Result<Option<i64>, StoreError> {
         let mut map = self.map.lock().unwrap_or_else(PoisonError::into_inner);
-        let current = map.get(&bucket.0).copied();
-        if full && current.is_none() {
+        if let Some(state) = map.get_mut(&bucket.0) {
+            let next = gcra::advance(Some(*state), step);
+            *state = next;
+            return Ok(Some(next));
+        }
+        if full {
             return Ok(None);
         }
-        let next = gcra::advance(current, step);
+        let next = gcra::advance(None, step);
         map.insert(bucket.0, next);
         Ok(Some(next))
     }
