@@ -305,6 +305,10 @@ class Binding:
     # `tuple[S, ...]`, `list[list[S]]`, a `TypedDict`...): its native guide
     narrow_guide: core._ReturnGuide | None = None
     stream_capable: bool = False  # Response may be a stream, including FileStorage
+    # The handler's resolved return hint (``hints_of(handler).get("return")``,
+    # ``None`` when it has none), kept so the OpenAPI document does not resolve
+    # every annotation of the handler again.
+    return_hint: object = field(default=None, repr=False, compare=False)
     is_async: bool = field(init=False, repr=False, compare=False)
     native_input_names: tuple[str, ...] = field(init=False, repr=False, compare=False)
     body_param: Param | None = field(init=False, repr=False, compare=False)
@@ -1126,6 +1130,7 @@ def bind_checked(route: Route) -> Binding:
         describe_annotation(hints.get("return", NO_ANNOTATION)),
         streams=streams,
         stream_capable=stream_capable,
+        return_hint=response,
         narrow_schema=narrow_schema,
         narrow_guide=narrow_guide,
     )
