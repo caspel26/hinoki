@@ -538,7 +538,7 @@ class OpenAPIBuilder:
 
     def responses(self, binding: Binding) -> dict[str, Any]:
         route = binding.route
-        annotation = hints_of(route.handler).get("return")
+        annotation = binding.return_hint
         if binding.page_envelope is not None:
             annotation = hints_of(binding.page_envelope)["return"]
         empty = annotation in {None, type(None)} or route.status in BODYLESS_STATUSES
