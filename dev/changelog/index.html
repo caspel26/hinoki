@@ -850,7 +850,7 @@
 </blockquote>
 </li>
 <li>
-<p><strong>Persistent jobs and transactional outbox</strong>: <code>Job[Schema]</code> in <code>hinoki.jobs</code> validates and enqueues typed jobs inside the caller's database transaction (<code>aenqueue</code>/<code>enqueue</code>), supports <code>idempotency_key</code> deduplication, delayed <code>available_at</code>, W3C <code>traceparent</code> propagation, <code>FOR UPDATE SKIP LOCKED</code> claiming in <code>DatabaseJobBackend</code>, exponential backoff retries, per-job timeouts, dead-letter state and <code>hinoki worker</code> sharing the application lifespan.</p>
+<p><strong>Persistent jobs and transactional outbox</strong>: <code>Job[Schema]</code> in <code>hinoki.jobs</code> validates and enqueues typed jobs inside the caller's database transaction (<code>aenqueue</code>/<code>enqueue</code>), supports <code>idempotency_key</code> deduplication, delayed <code>available_at</code>, W3C <code>traceparent</code> propagation, <code>FOR UPDATE SKIP LOCKED</code> claiming in <code>DatabaseJobBackend</code>, exponential backoff retries, per-job timeouts, dead-letter state and <code>hinoki worker</code> sharing the application lifespan. The in-memory backend selects the next ready job without sorting the candidate queue.</p>
 <blockquote>
 <p><code>python/hinoki/jobs.py</code>, <code>python/hinoki/jobs_store/</code>, <code>python/hinoki/cli/worker.py</code>, <code>docs/jobs.md</code></p>
 </blockquote>

@@ -533,7 +533,7 @@
           <h1 id="persistent-jobs-and-transactional-outbox">Persistent jobs and transactional outbox<a class="headerlink" href="#persistent-jobs-and-transactional-outbox" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:51:07 UTC">December 6, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 23:54:16 UTC">December 7, 2026</span></span>
             <span>1 min read</span>
           </p>
           
@@ -576,6 +576,15 @@ database.</p>
 PostgreSQL, MySQL and MariaDB (and a transactional claim on SQLite), supports
 delayed <code>available_at</code> scheduling, exponential backoff retries, stale-lease
 reclamation and a <code>"dead"</code> dead-letter state after <code>max_attempts</code>.</p>
+<h2 id="testing-with-an-in-memory-queue">Testing with an in-memory queue<a class="headerlink" href="#testing-with-an-in-memory-queue" title="Permanent link">&para;</a></h2>
+<p>Pass <code>backend=MemoryJobBackend()</code> to <code>JobsModule</code> for tests that do not need a
+database. When several requested queues have ready jobs, the backend claims the
+highest-priority job first. It breaks ties by earliest availability, then by job
+ID.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.jobs</span><span class="w"> </span><span class="kn">import</span> <span class="n">JobsModule</span><span class="p">,</span> <span class="n">MemoryJobBackend</span>
+
+<span class="n">jobs</span> <span class="o">=</span> <span class="n">JobsModule</span><span class="p">(</span><span class="n">backend</span><span class="o">=</span><span class="n">MemoryJobBackend</span><span class="p">(),</span> <span class="n">jobs</span><span class="o">=</span><span class="p">(</span><span class="n">SendInvoiceEmail</span><span class="p">,))</span>
+</code></pre></div>
 <h2 id="running-hinoki-worker">Running <code>hinoki worker</code><a class="headerlink" href="#running-hinoki-worker" title="Permanent link">&para;</a></h2>
 <p>Attach <code>JobsModule(jobs=(SendInvoiceEmail,))</code> to your <code>Hinoki</code> application and
 run the worker sharing the same <code>Module</code> lifespan:</p>
@@ -605,13 +614,13 @@ each job's <code>timeout</code>, and drains in-flight jobs gracefully on <code>S
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#defining-and-enqueuing-a-job">Defining and enqueuing a job</a></li><li><a href="#database-table-and-skip-locked">Database table and SKIP LOCKED</a></li><li><a href="#running-hinoki-worker">Running hinoki worker</a></li></ul>
+            <ul><li><a href="#defining-and-enqueuing-a-job">Defining and enqueuing a job</a></li><li><a href="#database-table-and-skip-locked">Database table and SKIP LOCKED</a></li><li><a href="#testing-with-an-in-memory-queue">Testing with an in-memory queue</a></li><li><a href="#running-hinoki-worker">Running hinoki worker</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:51:07 UTC">December 6, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 23:54:16 UTC">December 7, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/jobs.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

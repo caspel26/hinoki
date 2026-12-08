@@ -12450,6 +12450,19 @@ PostgreSQL, MySQL and MariaDB (and a transactional claim on SQLite), supports
 delayed `available_at` scheduling, exponential backoff retries, stale-lease
 reclamation and a `"dead"` dead-letter state after `max_attempts`.
 
+## Testing with an in-memory queue
+
+Pass `backend=MemoryJobBackend()` to `JobsModule` for tests that do not need a
+database. When several requested queues have ready jobs, the backend claims the
+highest-priority job first. It breaks ties by earliest availability, then by job
+ID.
+
+```python
+from hinoki.jobs import JobsModule, MemoryJobBackend
+
+jobs = JobsModule(backend=MemoryJobBackend(), jobs=(SendInvoiceEmail,))
+```
+
 ## Running `hinoki worker`
 
 Attach `JobsModule(jobs=(SendInvoiceEmail,))` to your `Hinoki` application and
