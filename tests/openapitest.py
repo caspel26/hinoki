@@ -487,3 +487,55 @@ def test_a_schema_named_like_a_page_envelope_does_not_replace_it() -> None:
         assert refs["/books"] != refs["/note"]
         assert "page" in schemas[refs["/books"]]["properties"]
         assert set(schemas[refs["/note"]]["properties"]) == {"note"}
+
+
+@http.get("/later")
+def later(request: Request) -> "Later":
+    raise NotImplementedError
+
+
+@http.get("/later/tagged")
+def later_tagged(request: Request) -> Annotated["Later", "documented"]:
+    raise NotImplementedError
+
+
+@http.get("/later/all")
+def later_all(request: Request) -> list["Later"]:
+    return []
+
+
+class Later(Schema):
+    """Declared after the actions that return it."""
+
+    name: str
+
+
+@pytest.mark.parametrize("spec", ["3.1", "3.2"])
+def test_forward_and_annotated_return_types_are_documented(spec: str) -> None:
+    app = Hinoki(openapi_version=spec)  # type: ignore[arg-type]
+    app.include(later, later_tagged, later_all)
+    document = app.openapi()
+    validate(document)
+    later_ref = {"$ref": "#/components/schemas/Later"}
+    paths = document["paths"]
+    for path in ("/later", "/later/tagged"):
+        ok = paths[path]["get"]["responses"]["200"]
+        assert ok["content"]["application/json"]["schema"] == later_ref
+    listed = paths["/later/all"]["get"]["responses"]["200"]["content"]
+    assert listed["application/json"]["schema"] == {
+        "type": "array",
+        "items": later_ref,
+    }
+    assert document["components"]["schemas"]["Later"]["required"] == ["name"]
+
+
+def test_each_document_is_an_independent_copy() -> None:
+    app = make_app()
+    first = app.openapi()
+    expected = make_app().openapi()
+    first["paths"]["/tree"]["get"]["responses"]["200"]["description"] = "changed"
+    first["components"]["schemas"]["Tree"]["properties"].clear()
+    first["paths"].pop("/health")
+    second = app.openapi()
+    assert second is not first
+    assert second == expected
