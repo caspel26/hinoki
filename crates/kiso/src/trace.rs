@@ -1,7 +1,7 @@
 //! W3C Trace Context (`traceparent` and `tracestate`) parsing, validation, and generation.
 
-use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 
 const TRACEPARENT_MIN_LEN: usize = 55;
 const TRACE_ID_BYTES: usize = 16;
@@ -24,9 +24,10 @@ pub struct TraceContext {
 impl TraceContext {
     /// Build a fresh root trace context with CSPRNG IDs and `sampled` flag set.
     pub fn fresh() -> Self {
+        let (trace_id, span_id) = fresh_ids();
         Self {
-            trace_id: new_trace_id(),
-            span_id: new_span_id(),
+            trace_id,
+            span_id,
             parent_span_id: None,
             flags: 1,
             tracestate: None,
@@ -142,15 +143,35 @@ pub fn format_traceparent(trace_id: &str, span_id: &str, flags: u8) -> String {
     format!("00-{trace_id}-{span_id}-{flags:02x}")
 }
 
+fn secure_random() -> &'static dyn rustls::crypto::SecureRandom {
+    static RANDOM: OnceLock<&'static dyn rustls::crypto::SecureRandom> = OnceLock::new();
+    *RANDOM.get_or_init(|| rustls::crypto::ring::default_provider().secure_random)
+}
+
+fn fresh_ids() -> (String, String) {
+    // Draw both IDs together. Keep the existing per-ID fallback on failure.
+    let mut ids = [0; TRACE_ID_BYTES + SPAN_ID_BYTES];
+    if secure_random().fill(&mut ids).is_err() {
+        return (new_trace_id(), new_span_id());
+    }
+    let (trace_id, span_id) = ids.split_at_mut(TRACE_ID_BYTES);
+    ensure_nonzero(trace_id);
+    ensure_nonzero(span_id);
+    (encode_hex(trace_id), encode_hex(span_id))
+}
+
 fn fill_random(buf: &mut [u8]) {
-    let provider = rustls::crypto::ring::default_provider();
-    if provider.secure_random.fill(buf).is_err() {
+    if secure_random().fill(buf).is_err() {
         let mut val = FALLBACK_COUNTER.fetch_add(1, Ordering::Relaxed);
         for byte in buf.iter_mut() {
             val = val.wrapping_mul(6364136223846793005).wrapping_add(1);
             *byte = (val >> 56) as u8;
         }
     }
+    ensure_nonzero(buf);
+}
+
+fn ensure_nonzero(buf: &mut [u8]) {
     if buf.iter().all(|&b| b == 0) {
         if let Some(last) = buf.last_mut() {
             *last = 1;
@@ -160,8 +181,10 @@ fn fill_random(buf: &mut [u8]) {
 
 fn encode_hex(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        let _ = write!(out, "{byte:02x}");
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for &byte in bytes {
+        out.push(char::from(HEX[usize::from(byte >> 4)]));
+        out.push(char::from(HEX[usize::from(byte & 0x0f)]));
     }
     out
 }
@@ -181,6 +204,39 @@ pub fn new_span_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fresh_root_round_trips_through_traceparent() {
+        let root = TraceContext::fresh();
+        assert_eq!(root.trace_id.len(), 32);
+        assert_eq!(root.span_id.len(), 16);
+        assert_eq!(root.parent_span_id, None);
+        assert_eq!(root.tracestate, None);
+        assert_eq!(
+            parse_traceparent(&root.traceparent()),
+            Some((root.trace_id, root.span_id, 1))
+        );
+    }
+
+    #[test]
+    fn an_all_zero_id_is_replaced_without_changing_a_nonzero_id() {
+        let mut trace = [0; TRACE_ID_BYTES];
+        let mut span = [0; SPAN_ID_BYTES];
+        span[0] = 0xff;
+        ensure_nonzero(&mut trace);
+        ensure_nonzero(&mut span);
+
+        assert_eq!(encode_hex(&trace), "00000000000000000000000000000001");
+        assert_eq!(encode_hex(&span), "ff00000000000000");
+
+        trace[0] = 0xab;
+        let mut zero_span = [0; SPAN_ID_BYTES];
+        ensure_nonzero(&mut trace);
+        ensure_nonzero(&mut zero_span);
+
+        assert_eq!(encode_hex(&trace), "ab000000000000000000000000000001");
+        assert_eq!(encode_hex(&zero_span), "0000000000000001");
+    }
 
     #[test]
     fn parses_valid_traceparent_and_creates_child_span() {
