@@ -311,7 +311,7 @@ def record_page(browser: Browser, base: str, shots: Path | None, name: str) -> N
             page.goto(f"{base}/admin/posts")
             href = page.locator("a.hn-rowlink").first.get_attribute("href") or ""
             key = href.split("?")[0].rstrip("/").rsplit("/", 1)[-1]
-            page.goto(f"{base}/admin/post-finder/{key}")
+            page.goto(f"{base}/admin/posts-detail/{key}")
             where = f"{scheme} {label} {size[0]}x{size[1]} record page"
             check(page.locator("dl.hn-details dt").count() >= 3, f"{where}: has fields")
             check(not overflow(page), f"{where}: no horizontal page scroll")
