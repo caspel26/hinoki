@@ -28,7 +28,8 @@ from hinoki.admin.users import migrations_path
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import RegistrationError
 from hinoki.fields import Secret
-from hinoki.orm import QuerySet, migrator, use_database
+from hinoki.orm import Model, QuerySet, field, migrator, use_database
+from hinoki.schema import JsonValue
 from hinoki.settings import AdminSettings, AppSettings
 from hinoki.testing import ASGIClient
 from tests.adminpagestest import (
@@ -267,6 +268,44 @@ async def test_with_an_access_policy_the_models_can_decides(
     assert reply.status == status
 
 
+class Box(Model, table="dt_boxes"):
+    id: int = field(primary_key=True)
+    tier: JsonValue | None = None
+
+
+class GoldBoxes(ModelAdmin[Box]):
+    def queryset(self, principal: Caller[Any]) -> QuerySet[Box]:
+        return Box.filter(tier={"plan": "gold"})
+
+
+async def test_a_scope_that_filters_a_json_column_serves_its_detail_page(
+    tmp_path: Path,
+) -> None:
+    site = Admin(access=Access(auth=Open(), permissions=[]), secret=SECRET)
+    site.register(Box, GoldBoxes, slug="boxes")
+
+    @site.detail(Box)
+    class BoxPage(DetailPage[Box]):
+        def fields(self, box: Box, /) -> Mapping[str, object]:
+            return {"Id": box.id}
+
+    url = f"sqlite://{tmp_path / 'json.sqlite3'}"
+    database = await Database.connect(url, max_size=2)
+    await database.execute("CREATE TABLE dt_boxes (id integer PRIMARY KEY, tier text)")
+    app = Hinoki(include=[site], modules=[DatabaseModule(url, max_size=2)])
+    try:
+        with use_database(database):
+            await Box.acreate(id=1, tier={"plan": "gold"})
+            await Box.acreate(id=2, tier={"plan": "free"})
+            async with ASGIClient(app) as client:
+                inside = await client.get("/admin/boxes-detail/1")
+                outside = await client.get("/admin/boxes-detail/2")
+    finally:
+        database.close()
+
+    assert (inside.status, outside.status) == (200, 404)
+
+
 class Plain(DetailPage[Doc]):
     def fields(self, doc: Doc, /) -> Mapping[str, object]:
         return {"Title": doc.title}
@@ -299,6 +338,23 @@ def test_the_title_root_and_inheritance() -> None:
     assert (Child.root, Draft.root) == ("docs-detail", "drafts-detail")
     assert site.pages["docs-detail/{key}"].title == "Doc"
     assert site.pages["drafts-detail/{key}"].title == "Draft"
+
+
+class Two[Other: Model, M: Model](DetailPage[M]):
+    def fields(self, row: M, /) -> Mapping[str, object]:
+        return {}
+
+
+def test_a_generic_base_binds_the_model_to_the_right_type_parameter() -> None:
+    class Right(Two[Ticket, Doc]):
+        pass
+
+    class Wrong(Two[Doc, Ticket]):
+        pass
+
+    registered().detail(Doc)(Right)
+    with pytest.raises(RegistrationError, match="is a DetailPage\\[Ticket\\], not Doc"):
+        registered().detail(Doc)(Wrong)  # type: ignore[arg-type]
 
 
 class NoFields(DetailPage[Doc]):
