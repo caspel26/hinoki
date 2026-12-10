@@ -40,6 +40,8 @@
 
 - `hinoki.admin.Redirect(notice: 'str | None' = None, query: 'Mapping[str, str] | None' = None, to: 'str | None' = None) -> None`: Answer ``303`` back to the current page (or to ``to=`` inside the admin), optionally with a notice declared in ``notices=`` and extra query parameters. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Redirect)
 
+`Block` is the type alias of one page block (`Section`, `Text`, `Notice`, `Table`, `Stats`, `Form` or `ActionButton`); annotate a component that returns several blocks as `tuple[Block, ...]`.
+
 - `hinoki.admin.Section(title: 'str', *blocks: 'Block') -> 'None'`: A titled card holding other blocks; sections do not nest. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Section)
 
 - `hinoki.admin.Text(text: 'str') -> None`: A paragraph. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Text)

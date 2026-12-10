@@ -533,8 +533,8 @@
           <h1 id="customize-the-admin">Customize the admin<a class="headerlink" href="#customize-the-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 23:34:10 UTC">December 7, 2026</span></span>
-            <span>21 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 10, 2026 14:06:16 UTC">December 10, 2026</span></span>
+            <span>25 min read</span>
           </p>
           
         </header>
@@ -552,6 +552,7 @@
 
 <span class="nd">@site</span><span class="o">.</span><span class="n">admin</span><span class="p">(</span><span class="n">Post</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">PostAdmin</span><span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">ModelAdmin</span><span class="p">[</span><span class="n">Post</span><span class="p">]):</span>
+    <span class="n">slug</span> <span class="o">=</span> <span class="s2">"posts"</span>
     <span class="n">columns</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"title"</span><span class="p">,</span> <span class="s2">"published"</span><span class="p">,</span> <span class="s2">"author_id"</span><span class="p">,</span> <span class="s2">"created_at"</span><span class="p">)</span>
     <span class="n">search</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"title"</span><span class="p">,</span> <span class="s2">"slug"</span><span class="p">)</span>
     <span class="n">readonly</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"created_at"</span><span class="p">,)</span>
@@ -658,6 +659,8 @@ purging is hidden and refused unless the model admin opts in with
 
 <span class="nd">@site</span><span class="o">.</span><span class="n">admin</span><span class="p">(</span><span class="n">Post</span><span class="p">)</span>  <span class="c1"># the site created above</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">PostAdmin</span><span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">ModelAdmin</span><span class="p">[</span><span class="n">Post</span><span class="p">]):</span>
+    <span class="n">slug</span> <span class="o">=</span> <span class="s2">"posts"</span>
+
     <span class="k">def</span><span class="w"> </span><span class="nf">queryset</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span> <span class="n">principal</span><span class="p">:</span> <span class="n">Caller</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">Post</span><span class="p">]:</span>  <span class="c1"># rows this caller sees, in every statement</span>
@@ -718,6 +721,8 @@ purging is hidden and refused unless the model admin opts in with
 
 <span class="nd">@site</span><span class="o">.</span><span class="n">admin</span><span class="p">(</span><span class="n">Post</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">PostAdmin</span><span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">ModelAdmin</span><span class="p">[</span><span class="n">Post</span><span class="p">]):</span>
+    <span class="n">slug</span> <span class="o">=</span> <span class="s2">"posts"</span>
+
     <span class="nd">@admin</span><span class="o">.</span><span class="n">action</span><span class="p">(</span><span class="n">confirm</span><span class="o">=</span><span class="s2">"Publish the selected posts?"</span><span class="p">)</span>
     <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">publish</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">posts</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Post</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="n">principal</span><span class="p">:</span> <span class="n">Caller</span><span class="p">[</span><span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">ids</span> <span class="o">=</span> <span class="p">[</span><span class="n">post</span><span class="o">.</span><span class="n">id</span> <span class="k">for</span> <span class="n">post</span> <span class="ow">in</span> <span class="n">posts</span><span class="p">]</span>
@@ -731,11 +736,29 @@ purging is hidden and refused unless the model admin opts in with
 </ul>
 <h2 id="add-a-page">Add a page<a class="headerlink" href="#add-a-page" title="Permanent link">&para;</a></h2>
 <p><code>@site.page</code> adds a page of your own inside the admin: a support lookup, a report, a one-field action. It inherits the sign-in, the permission check, the CSRF check, the security headers, the layout, the theme and the sidebar, so it looks and behaves like the model pages.</p>
-<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span><span class="p">,</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">admin</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Post</span>
+
+<span class="n">MATCHES</span> <span class="o">=</span> <span class="mi">10</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">results</span><span class="p">(</span>
+    <span class="n">columns</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
+    <span class="n">rows</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="nb">object</span><span class="p">]],</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">empty</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""A component: the results card of a lookup page."""</span>
+    <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">(</span>
+        <span class="s2">"Matches"</span><span class="p">,</span>
+        <span class="n">admin</span><span class="o">.</span><span class="n">Table</span><span class="p">(</span><span class="n">columns</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">empty</span><span class="o">=</span><span class="n">empty</span><span class="p">),</span>
+        <span class="n">admin</span><span class="o">.</span><span class="n">Text</span><span class="p">(</span><span class="sa">f</span><span class="s2">"At most </span><span class="si">{</span><span class="n">limit</span><span class="si">}</span><span class="s2"> results are shown."</span><span class="p">),</span>
+    <span class="p">)</span>
 
 
 <span class="k">class</span><span class="w"> </span><span class="nc">Finder</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
@@ -750,22 +773,30 @@ purging is hidden and refused unless the model admin opts in with
     <span class="n">form</span><span class="o">=</span><span class="n">Finder</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">post_finder</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">PageRequest</span><span class="p">[</span><span class="n">Finder</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">:</span>
+    <span class="n">posts</span> <span class="o">=</span> <span class="n">site</span><span class="o">.</span><span class="n">models</span><span class="p">[</span><span class="s2">"posts"</span><span class="p">]</span>
     <span class="n">found</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Post</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">if</span> <span class="n">page</span><span class="o">.</span><span class="n">data</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">found</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Post</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">title__contains</span><span class="o">=</span><span class="n">page</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">word</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">10</span><span class="p">)</span>
+        <span class="n">scope</span> <span class="o">=</span> <span class="n">posts</span><span class="o">.</span><span class="n">active_scope</span><span class="p">(</span><span class="n">page</span><span class="o">.</span><span class="n">principal</span><span class="p">)</span>  <span class="c1"># the rows PostAdmin shows</span>
+        <span class="n">found</span> <span class="o">=</span> <span class="k">await</span> <span class="n">scope</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">title__contains</span><span class="o">=</span><span class="n">page</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">word</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="n">MATCHES</span><span class="p">)</span>
     <span class="n">rows</span> <span class="o">=</span> <span class="p">[</span>
-        <span class="p">[</span><span class="n">post</span><span class="o">.</span><span class="n">title</span><span class="p">,</span> <span class="n">admin</span><span class="o">.</span><span class="n">Badge</span><span class="p">(</span><span class="s2">"Published"</span> <span class="k">if</span> <span class="n">post</span><span class="o">.</span><span class="n">published</span> <span class="k">else</span> <span class="s2">"Draft"</span><span class="p">)]</span>
+        <span class="p">[</span>
+            <span class="n">admin</span><span class="o">.</span><span class="n">Link</span><span class="p">(</span><span class="n">post</span><span class="o">.</span><span class="n">title</span><span class="p">,</span> <span class="n">page</span><span class="o">.</span><span class="n">admin_url</span><span class="p">(</span><span class="s2">"post-finder"</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">post</span><span class="o">.</span><span class="n">id</span><span class="p">)))</span>
+            <span class="k">if</span> <span class="n">posts</span><span class="o">.</span><span class="n">can</span><span class="p">(</span><span class="n">page</span><span class="o">.</span><span class="n">principal</span><span class="p">,</span> <span class="s2">"view"</span><span class="p">,</span> <span class="n">post</span><span class="p">)</span>
+            <span class="k">else</span> <span class="n">post</span><span class="o">.</span><span class="n">title</span><span class="p">,</span>
+            <span class="n">admin</span><span class="o">.</span><span class="n">Badge</span><span class="p">(</span><span class="s2">"Published"</span><span class="p">,</span> <span class="n">admin</span><span class="o">.</span><span class="n">Tone</span><span class="o">.</span><span class="n">OK</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">post</span><span class="o">.</span><span class="n">published</span>
+            <span class="k">else</span> <span class="n">admin</span><span class="o">.</span><span class="n">Badge</span><span class="p">(</span><span class="s2">"Draft"</span><span class="p">,</span> <span class="n">admin</span><span class="o">.</span><span class="n">Tone</span><span class="o">.</span><span class="n">WARN</span><span class="p">),</span>
+        <span class="p">]</span>
         <span class="k">for</span> <span class="n">post</span> <span class="ow">in</span> <span class="n">found</span>
     <span class="p">]</span>
     <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span>
         <span class="n">admin</span><span class="o">.</span><span class="n">Form</span><span class="p">(</span><span class="n">submit</span><span class="o">=</span><span class="s2">"Search"</span><span class="p">),</span>
-        <span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">(</span>
-            <span class="s2">"Matches"</span><span class="p">,</span>
-            <span class="n">admin</span><span class="o">.</span><span class="n">Table</span><span class="p">((</span><span class="s2">"Title"</span><span class="p">,</span> <span class="s2">"State"</span><span class="p">),</span> <span class="n">rows</span><span class="p">,</span> <span class="n">empty</span><span class="o">=</span><span class="s2">"No post matches."</span><span class="p">),</span>
-        <span class="p">),</span>
+        <span class="n">results</span><span class="p">((</span><span class="s2">"Title"</span><span class="p">,</span> <span class="s2">"State"</span><span class="p">),</span> <span class="n">rows</span><span class="p">,</span> <span class="n">empty</span><span class="o">=</span><span class="s2">"No post matches."</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="n">MATCHES</span><span class="p">),</span>
         <span class="n">subtitle</span><span class="o">=</span><span class="s2">"Find posts by a word in the title."</span><span class="p">,</span>
     <span class="p">)</span>
 </code></pre></div>
+<p><code>results</code> is an ordinary function that returns a block. <a href="#reuse-blocks-across-pages">Reuse blocks across pages</a> explains the pattern and declares the page each title links to.</p>
+<p>A custom page does not apply <code>ModelAdmin.queryset</code> or <code>can</code> by itself, so the handler must scope rows, here through the registered admin (<code>site.models["posts"]</code>).</p>
 <p>The page is served at <code>&lt;admin&gt;/post-finder</code>, listed in the sidebar under <strong>Content</strong> after the models, and its form is validated by the <code>Schema</code> before the handler runs. Declare pages before the admin is included.</p>
 <p><code>site.page(path, *, title, nav_group=None, icon="file-text", permission=None, form=None, notices=None, atomic=True)</code> decorates an <code>async</code> function and returns it unchanged:</p>
 <ul>
@@ -813,6 +844,7 @@ purging is hidden and refused unless the model admin opts in with
 </tr>
 </tbody>
 </table>
+<p><code>admin.Block</code> is the type of any one block.</p>
 <table>
 <thead>
 <tr>
@@ -852,6 +884,87 @@ purging is hidden and refused unless the model admin opts in with
 </tbody>
 </table>
 <p><code>Redirect(notice=None, query=None, to=None)</code> answers <code>303</code> back to the same page (or to <code>to=</code>, which must be a safe relative path inside the admin), with <code>?done=...</code>; the notice text is looked up in <code>notices</code>, so a URL can never carry text of its own.</p>
+<h3 id="reuse-blocks-across-pages">Reuse blocks across pages<a class="headerlink" href="#reuse-blocks-across-pages" title="Permanent link">&para;</a></h3>
+<p>A component is a plain, typed function that takes values and returns blocks. There is nothing to register. Return one block when you can, usually a <code>Section</code> or a <code>Table</code>, as <code>results</code> above does. This second component shows one record, on the page the finder links to:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.errors</span><span class="w"> </span><span class="kn">import</span> <span class="n">NotFound</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Post</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">record</span><span class="p">(</span><span class="n">title</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">fields</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]])</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""A component: one record as a two-column field table."""</span>
+    <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">(</span><span class="n">title</span><span class="p">,</span> <span class="n">admin</span><span class="o">.</span><span class="n">Table</span><span class="p">((</span><span class="s2">"Field"</span><span class="p">,</span> <span class="s2">"Value"</span><span class="p">),</span> <span class="n">fields</span><span class="p">))</span>
+
+
+<span class="nd">@site</span><span class="o">.</span><span class="n">page</span><span class="p">(</span><span class="s2">"/post-finder/</span><span class="si">{post_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">title</span><span class="o">=</span><span class="s2">"Post"</span><span class="p">,</span> <span class="n">permission</span><span class="o">=</span><span class="s2">"posts:view"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">post_detail</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">PageRequest</span><span class="p">[</span><span class="kc">None</span><span class="p">],</span> <span class="n">post_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">:</span>
+    <span class="n">posts</span> <span class="o">=</span> <span class="n">site</span><span class="o">.</span><span class="n">models</span><span class="p">[</span><span class="s2">"posts"</span><span class="p">]</span>
+    <span class="n">scope</span> <span class="o">=</span> <span class="n">posts</span><span class="o">.</span><span class="n">active_scope</span><span class="p">(</span><span class="n">page</span><span class="o">.</span><span class="n">principal</span><span class="p">)</span><span class="o">.</span><span class="n">select_related</span><span class="p">(</span><span class="s2">"author"</span><span class="p">)</span>
+    <span class="n">post</span> <span class="o">=</span> <span class="k">await</span> <span class="n">scope</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">post_id</span><span class="p">)</span><span class="o">.</span><span class="n">afirst</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">post</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">posts</span><span class="o">.</span><span class="n">can</span><span class="p">(</span><span class="n">page</span><span class="o">.</span><span class="n">principal</span><span class="p">,</span> <span class="s2">"view"</span><span class="p">,</span> <span class="n">post</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="n">NotFound</span><span class="p">(</span><span class="s2">"Post not found."</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span>
+        <span class="n">record</span><span class="p">(</span>
+            <span class="s2">"Post"</span><span class="p">,</span>
+            <span class="p">[</span>
+                <span class="p">(</span><span class="s2">"Title"</span><span class="p">,</span> <span class="n">post</span><span class="o">.</span><span class="n">title</span><span class="p">),</span>
+                <span class="p">(</span><span class="s2">"Author"</span><span class="p">,</span> <span class="n">admin</span><span class="o">.</span><span class="n">Avatar</span><span class="p">(</span><span class="n">post</span><span class="o">.</span><span class="n">author</span><span class="o">.</span><span class="n">name</span><span class="p">)),</span>
+                <span class="p">(</span><span class="s2">"Created"</span><span class="p">,</span> <span class="n">post</span><span class="o">.</span><span class="n">created_at</span><span class="p">),</span>
+            <span class="p">],</span>
+        <span class="p">)</span>
+    <span class="p">)</span>
+</code></pre></div>
+<p>A component that needs several sibling blocks returns <code>tuple[admin.Block, ...]</code>, and the caller unpacks it with <code>*</code>. An empty tuple shows nothing:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">actions</span><span class="p">(</span>
+    <span class="n">buttons</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">admin</span><span class="o">.</span><span class="n">ActionButton</span><span class="p">],</span> <span class="n">note</span><span class="p">:</span> <span class="nb">str</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">admin</span><span class="o">.</span><span class="n">Block</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""The buttons the caller may use, then a warning; nothing when there are none."""</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">buttons</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">()</span>
+    <span class="k">return</span> <span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">(</span><span class="s2">"Actions"</span><span class="p">,</span> <span class="o">*</span><span class="n">buttons</span><span class="p">),</span> <span class="n">admin</span><span class="o">.</span><span class="n">Text</span><span class="p">(</span><span class="n">note</span><span class="p">))</span>
+</code></pre></div>
+<p>A handler places it as <code>admin.Page(record("Post", fields), *actions(buttons, note))</code>. Each button targets an <code>@site.action</code> (<a href="#add-a-mutating-action">Add a mutating action</a>). <code>*</code> works inside <code>Section(title, ...)</code> too, when the tuple holds no <code>Section</code>.</p>
+<p>Keep components free of the request:</p>
+<ul>
+<li>Pass plain values: text, numbers, dates, rows, <code>(label, href)</code> pairs, ready-made <code>ActionButton</code>s. Do not pass the <code>PageRequest</code>, the request, the caller or the site.</li>
+<li>Check permissions in the handler (<code>page.can(...)</code>, or the registered admin's <code>can</code> for one row) and pass only what the caller may see or use.</li>
+<li>Build every URL in the handler (<code>page.admin_url</code>, <code>page.url</code>, <code>page.path</code>) and pass it in.</li>
+<li>Run no query and no other I/O: a component is not <code>async</code> and keeps no state.</li>
+<li>Return blocks, never HTML. Text is escaped as when the handler writes the blocks itself.</li>
+<li>Leave CSRF to <code>ActionButton</code> and <code>Form</code>, and auditing to the <code>@site.action</code>.</li>
+</ul>
+<p>These mistakes are a logged <code>TypeError</code> and a <code>500</code>, and on a <code>POST</code> the handler's writes are rolled back (unless <code>atomic=False</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Mistake</th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A component's <code>Section</code> is placed inside a <code>Section</code></td>
+<td>A type checker does not catch it, because <code>Block</code> includes <code>Section</code>.</td>
+</tr>
+<tr>
+<td>Two components each return a <code>Form</code>, or a page without <code>form=</code> gets one</td>
+<td>Let the handler place the <code>Form</code>.</td>
+</tr>
+<tr>
+<td>A component returns something that is not a block, such as a <code>str</code></td>
+<td>A type checker reports it when the result is unpacked into <code>Page</code> or <code>Section</code>.</td>
+</tr>
+</tbody>
+</table>
 <h3 id="the-form">The form<a class="headerlink" href="#the-form" title="Permanent link">&para;</a></h3>
 <p>Fields come from the <code>Schema</code>: <code>str</code> is a text input (a textarea above 200 characters or with no <code>max_length</code>), <code>Secret</code> a password input that is never filled in again, <code>int</code> and <code>float</code> a number, <code>Decimal</code>, <code>bool</code> a checkbox, <code>date</code>, <code>UUID</code>, and an <code>Enum</code> a select. Any other type (<code>datetime</code>, <code>list</code>, a nested <code>Schema</code>, ...) is a <code>RegistrationError</code> when the page is declared. Only the declared fields are read from the post; the <code>csrf</code> field and extra keys never reach the schema.</p>
 <table>
@@ -1166,14 +1279,14 @@ purging is hidden and refused unless the model admin opts in with
           </li><li><a href="#override-behaviour">Override behaviour</a></li><li><a href="#add-fields-that-are-not-columns">Add fields that are not columns</a>
             <ul><li><a href="#many-to-many-fields">Many-to-many fields</a></li></ul>
           </li><li><a href="#add-a-bulk-action">Add a bulk action</a></li><li><a href="#add-a-page">Add a page</a>
-            <ul><li><a href="#what-a-handler-receives-and-returns">What a handler receives and returns</a></li><li><a href="#the-form">The form</a></li><li><a href="#who-may-open-a-page">Who may open a page</a></li></ul>
+            <ul><li><a href="#what-a-handler-receives-and-returns">What a handler receives and returns</a></li><li><a href="#reuse-blocks-across-pages">Reuse blocks across pages</a></li><li><a href="#the-form">The form</a></li><li><a href="#who-may-open-a-page">Who may open a page</a></li></ul>
           </li><li><a href="#add-a-mutating-action">Add a mutating action</a></li><li><a href="#export-files-download">Export files (Download)</a></li><li><a href="#next-step-model-inlines">Next step: model inlines</a></li><li><a href="#replace-the-html-or-the-stylesheet">Replace the HTML or the stylesheet</a></li><li><a href="#choose-or-build-a-theme">Choose or build a theme</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 23:34:10 UTC">December 7, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 10, 2026 14:06:16 UTC">December 10, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin-customize.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
