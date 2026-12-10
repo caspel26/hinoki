@@ -79,11 +79,11 @@ async def test_the_post_page_needs_the_grant_that_views_posts(world: World) -> N
     )
     reader = {"cookie": await sign_in(world, "reader")}
     searcher = {"cookie": await sign_in(world, "searcher")}
-    path = f"/admin/post-finder/{post_id}"
+    path = f"/admin/posts-detail/{post_id}"
 
     shown = await world.client.get(path, headers=reader)
     assert shown.status == 200 and "Live" in shown.raw.decode()
-    missing = await world.client.get(f"/admin/post-finder/{uuid4()}", headers=reader)
+    missing = await world.client.get(f"/admin/posts-detail/{uuid4()}", headers=reader)
     assert missing.status == 404
     assert (await world.client.get(path, headers=searcher)).status == 404
 
@@ -98,7 +98,7 @@ async def test_the_finder_needs_the_grant_that_views_posts(world: World) -> None
         await world.client.get("/admin/post-finder", headers=searcher)
     ).status == 404
     found = await search(world, await sign_in(world, "reader"), "Live")
-    assert f'href="/admin/post-finder/{post_id}"' in found
+    assert f'href="/admin/posts-detail/{post_id}"' in found
 
 
 async def draft_id(world: World, title: str) -> str:
@@ -143,8 +143,9 @@ async def test_the_post_page_offers_publishing_only_to_editors(world: World) -> 
     await add_staff(
         world, {"reader": ("posts",), "editor": ("posts",)}, editors=("editor",)
     )
-    path = f"/admin/post-finder/{await draft_id(world, 'Coming')}"
-    button = f'action="{path}/publish"'
+    post_id = await draft_id(world, "Coming")
+    path = f"/admin/posts-detail/{post_id}"
+    button = f'action="/admin/post-finder/{post_id}/publish"'
 
     for username, offered in (("reader", False), ("editor", True)):
         cookie = await sign_in(world, username)
@@ -167,7 +168,7 @@ async def test_an_editor_publishes_a_post_from_its_page(world: World) -> None:
     editor = await sign_in(world, "editor")
     done = await publish(world, editor, post_id)
     assert done.status == 303
-    assert done.headers["location"].startswith(f"/admin/post-finder/{post_id}?done=")
+    assert done.headers["location"].startswith(f"/admin/posts-detail/{post_id}?done=")
     assert await is_published(world, post_id)
 
 
