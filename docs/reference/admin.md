@@ -48,7 +48,7 @@ description: API reference for the optional admin.
 
 ::: hinoki.admin.Redirect
 
-`Block` is the type alias of one page block (`Section`, `Text`, `Notice`, `Table`, `Stats`, `Form` or `ActionButton`); annotate a component that returns several blocks as `tuple[Block, ...]`.
+`Block` is the type alias of one page block (`Section`, `Text`, `Notice`, `Table`, `Details`, `Stats`, `Form` or `ActionButton`); annotate a component that returns several blocks as `tuple[Block, ...]`.
 
 ::: hinoki.admin.Section
 
@@ -57,6 +57,10 @@ description: API reference for the optional admin.
 ::: hinoki.admin.Notice
 
 ::: hinoki.admin.Table
+
+::: hinoki.admin.Details
+
+::: hinoki.admin.DetailPage
 
 ::: hinoki.admin.Stats
 
