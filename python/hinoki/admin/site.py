@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import dataclasses
 import typing
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -33,6 +32,7 @@ from hinoki.errors import (
 from hinoki.http.request import Request
 from hinoki.http.response import Response
 from hinoki.orm import Model, QuerySet, current_database
+from hinoki.orm.queryset import SubQuery
 from hinoki.runtime.binding import to_int
 
 if typing.TYPE_CHECKING:
@@ -599,11 +599,29 @@ def row_permission(entry: ModelAdmin[Any], principal: Caller[Any], action: str) 
 def private_copy(scope: QuerySet[Any]) -> QuerySet[Any]:
     """``scope`` with its own filter values, so that code which changes a query in
     place cannot change the scope it is checked against."""
-    query = scope.derive(filters=copy.deepcopy(scope.filters))
+    query = scope.derive(filters=copy_conditions(scope.filters))
     if scope.subfilters:  # only a LinkedQuerySet has them, as its own attribute
-        vars_of = cast("Any", query)
-        vars_of.subfilters = copy.deepcopy(scope.subfilters)
+        cast("Any", query).subfilters = copy_conditions(scope.subfilters)
     return query
+
+
+def copy_conditions(value: Any) -> Any:
+    """A copy of every list, tuple and subquery of a query's conditions. The
+    values in them are shared: some, such as a JSON parameter, cannot be copied
+    and are only equal to themselves."""
+    if isinstance(value, list):
+        return [copy_conditions(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(copy_conditions(item) for item in value)
+    if isinstance(value, SubQuery):
+        return dataclasses.replace(
+            value,
+            joins=copy_conditions(value.joins),
+            filters=copy_conditions(value.filters),
+            checks=copy_conditions(value.checks),
+            subfilters=copy_conditions(value.subfilters),
+        )
+    return value
 
 
 def check_narrowed(scope: QuerySet[Any], query: object) -> None:

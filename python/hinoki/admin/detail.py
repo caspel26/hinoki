@@ -65,20 +65,30 @@ HOOKS_ARE_ASYNC = {
 }
 
 
-def declared_model(cls: type) -> type[Model] | None:
-    """The model a class or one of its bases names as ``DetailPage[Model]``."""
-    bases = (
-        base
-        for klass in cls.__mro__
-        for base in klass.__dict__.get("__orig_bases__", ())
-    )
-    for base in bases:
-        origin = typing.get_origin(base)
+def declared_model(
+    cls: type, bound: Mapping[object, object] | None = None
+) -> type[Model] | None:
+    """The model a class or one of its bases gives to ``DetailPage[...]``,
+    following the type parameters of generic bases."""
+    for base in cls.__dict__.get("__orig_bases__", cls.__bases__):
+        origin = typing.get_origin(base) or base
         if not (isinstance(origin, type) and issubclass(origin, DetailPage)):
             continue
-        for found in typing.get_args(base):
-            if isinstance(found, type) and issubclass(found, Model):
-                return found
+        given = tuple((bound or {}).get(each, each) for each in typing.get_args(base))
+        found = model_given(origin, given)
+        if found is not None:
+            return found
+    return None
+
+
+def model_given(origin: type, arguments: tuple[object, ...]) -> type[Model] | None:
+    """The model that ``origin[arguments]`` binds to ``DetailPage``."""
+    if origin is not DetailPage:
+        parameters = getattr(origin, "__parameters__", ())
+        return declared_model(origin, dict(zip(parameters, arguments, strict=False)))
+    found = arguments[0] if arguments else None
+    if isinstance(found, type) and issubclass(found, Model):
+        return found
     return None
 
 
