@@ -13,16 +13,20 @@ import dataclasses
 import enum
 import itertools
 import re
+import types
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from typing import Any
 from urllib.parse import quote, urlencode
+from uuid import UUID
 
 from hinoki.admin.actions import (
     EXPIRED,
+    ActionHandler,
     Download,
     FormError,
     ParsedPath,
     Redirect,
+    action_path,
     attach_path_signature,
     bind_path_params,
     build_redirect_location,
@@ -49,7 +53,7 @@ from hinoki.auth import Caller
 from hinoki.errors import NotFound, RegistrationError
 from hinoki.http.request import Request
 from hinoki.http.response import Response
-from hinoki.orm import current_database
+from hinoki.orm import Model, QuerySet, current_database
 from hinoki.schema import Schema
 
 SAFE_HREF = re.compile(r"(?:/(?![/\\])|https?://)[^\x00-\x20\x7f]*")
@@ -106,6 +110,26 @@ class Table:
         object.__setattr__(self, "rows", rows)
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class Details:
+    """A record's labelled values, one per line: ``Details({"Title": post.title})``.
+    A value is any ``Table`` cell (text, number, date, ``None``, ``Badge``,
+    ``Avatar``, ``Link``, ``ActionButton``); labels and values are escaped.
+    Place it in a ``Section`` for a titled card."""
+
+    fields: Mapping[str, Cell]
+    empty: str = "Nothing to show."
+
+    def __post_init__(self) -> None:
+        fields = dict(self.fields)
+        for label in fields:
+            if not isinstance(label, str):
+                raise TypeError(
+                    f"a Details label must be text, not {type(label).__name__}"
+                )
+        object.__setattr__(self, "fields", types.MappingProxyType(fields))
+
+
 class Stats:
     """A row of stat cards."""
 
@@ -149,7 +173,7 @@ class ActionButton:
 
 
 # The public type of what Page and Section hold, and of a component's blocks.
-type Block = Section | Text | Notice | Table | Stats | Form | ActionButton
+type Block = Section | Text | Notice | Table | Details | Stats | Form | ActionButton
 
 
 class Page:
@@ -199,6 +223,69 @@ class PageRequest[S]:
         if self._site is None:
             return False
         return self._site.has_permissions(permission)
+
+    def button(
+        self,
+        label: str,
+        handler: ActionHandler,
+        /,
+        *,
+        tone: Tone | str = Tone.NEUTRAL,
+        **params: UUID | int | str,
+    ) -> ActionButton:
+        """A POST button for the ``@site.action`` ``handler``, filled with its path
+        ``params``, that returns to this page. It checks no permission: show it only
+        to callers who may use it. An unknown handler is a ``LookupError``; a
+        missing, unknown or malformed parameter is a ``TypeError``."""
+        if self._site is None:
+            raise RuntimeError("button() needs a request served by the admin")
+        admin = self._site.admin
+        found = [spec for spec in admin.actions.values() if spec.handler is handler]
+        if len(found) != 1:
+            name = getattr(handler, "__name__", type(handler).__name__)
+            problem = (
+                "serves several paths; build an ActionButton with admin_url()"
+                if found
+                else "is not an @site.action of this admin"
+            )
+            raise LookupError(f"admin: button({label!r}): {name} {problem}")
+        path = action_path(admin.base, found[0], params)
+        return ActionButton(label, path, tone, return_to=self.path)
+
+    async def row[M: Model](
+        self,
+        model: type[M],
+        key: object,
+        action: str = "view",
+        *,
+        slug: str | None = None,
+    ) -> M:
+        """The row of ``model`` with primary key ``key``, read as the model pages
+        read it: through the registered ``ModelAdmin``'s ``queryset``, without
+        soft-deleted rows, and only if ``can`` allows the model's ``view``, the
+        row's ``view`` and ``action``. Every miss raises ``NotFound`` (a ``404``).
+        ``slug`` picks one of several registrations of ``model``."""
+        if self._site is None:
+            raise NotFound("Not found.")
+        return await self._site.scoped_row(model, key, action, slug)
+
+    async def rows[M: Model](
+        self,
+        model: type[M],
+        narrow: Callable[[QuerySet[M]], QuerySet[M]] | None = None,
+        *,
+        action: str = "view",
+        slug: str | None = None,
+    ) -> list[M]:
+        """The rows of ``model`` the caller may ``view`` (and ``action``), from the
+        registered ``ModelAdmin``'s ``queryset`` without soft-deleted rows.
+        ``narrow`` receives that query and returns it with more ``filter()``,
+        ``order_by()`` or ``limit()``; any other query is a ``TypeError``. A caller
+        who may not view the model gets ``NotFound``. Rows are dropped after the
+        query, so a ``limit()`` can return fewer."""
+        if self._site is None:
+            raise NotFound("Not found.")
+        return await self._site.scoped_rows(model, narrow, action, slug)
 
 
 # -- registration ------------------------------------------------------------
@@ -436,6 +523,16 @@ def render_table(view: View, table: Table) -> Raw:
     )
 
 
+def render_details(view: View, block: Details) -> Raw:
+    if not block.fields:
+        return view.site.admin.templates.render("empty", message=block.empty)
+    pairs = "".join(
+        f"<dt>{escape(label)}</dt><dd>{page_cell(view, value)}</dd>"
+        for label, value in block.fields.items()
+    )
+    return Raw(f'<dl class="hn-details">{pairs}</dl>')
+
+
 def render_form(view: View, block: Form) -> Raw:
     site, spec = view.site, view.spec
     templates = site.admin.templates
@@ -501,6 +598,7 @@ RENDERERS: dict[type, Callable[[Any, Any], Raw]] = {
     Text: render_text,
     Notice: render_notice,
     Table: render_table,
+    Details: render_details,
     Stats: render_stats,
     Form: render_form,
     ActionButton: render_action_button,
@@ -752,6 +850,7 @@ def page_view(
 __all__ = [
     "ActionButton",
     "Block",
+    "Details",
     "Download",
     "Form",
     "FormError",

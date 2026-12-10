@@ -16,6 +16,7 @@ from hinoki.admin.modeladmin import BulkAction, ModelAdmin, action
 from hinoki.admin.pages import (
     ActionButton,
     Block,
+    Details,
     Form,
     Notice,
     Page,
@@ -49,6 +50,7 @@ __all__ = [
     "Badge",
     "Block",
     "BulkAction",
+    "Details",
     "Download",
     "Event",
     "Extra",

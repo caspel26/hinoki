@@ -24,7 +24,7 @@ from hinoki.errors import NotFound, RegistrationError, ValidationError
 from hinoki.handlerhints import hints_of, signature_of
 from hinoki.http.request import Request
 from hinoki.http.response import Response
-from hinoki.orm import current_database
+from hinoki.orm import Model, current_database
 from hinoki.runtime.binding import to_int, to_uuid
 from hinoki.schema import Schema
 from hinoki.schema.spec import FieldSpec
@@ -374,7 +374,7 @@ def check_handler_params(
 _MISSING = object()
 
 
-def _parse_one_param(kind: type[Any], raw: str) -> Any:
+def parse_path_param(kind: type[Any], raw: str) -> Any:
     parsed: Any = _MISSING
     if "\x00" not in raw:
         try:
@@ -397,11 +397,32 @@ def bind_path_params(
     """Parse raw path strings into typed values, or return ``None`` on mismatch."""
     bound: dict[str, Any] = {}
     for name, kind in param_types:
-        parsed = _parse_one_param(kind, raw_params.get(name, ""))
+        parsed = parse_path_param(kind, raw_params.get(name, ""))
         if parsed is _MISSING:
             return None
         bound[name] = parsed
     return bound
+
+
+def action_path(base: str, spec: ActionSpec, params: Mapping[str, object]) -> str:
+    """The URL of ``spec`` filled with ``params``; a missing, unknown or malformed
+    parameter is a ``TypeError``."""
+    wanted = set(spec.params)
+    if params.keys() != wanted:
+        raise TypeError(
+            f"admin action {spec.path} takes the path parameters {sorted(wanted)}: "
+            f"missing {sorted(wanted - params.keys())}, "
+            f"unknown {sorted(params.keys() - wanted)}"
+        )
+    raw = {name: str(value) for name, value in params.items()}
+    for name, kind in spec.param_types:
+        # An empty segment parses as a ``str`` but matches no route.
+        if not raw[name] or parse_path_param(kind, raw[name]) is _MISSING:
+            raise TypeError(
+                f"admin action {spec.path}: {name}={params[name]!r} "
+                f"is not a valid {kind.__name__}"
+            )
+    return render_concrete_path(base, spec.segments, raw)
 
 
 def render_concrete_path(
@@ -674,6 +695,22 @@ class ActionRequest[S]:
         if self._site is None:
             return False
         return self._site.has_permissions(permission)
+
+    async def row[M: Model](
+        self,
+        model: type[M],
+        key: object,
+        action: str = "view",
+        *,
+        slug: str | None = None,
+    ) -> M:
+        """The row of ``model`` with primary key ``key``, if the registered
+        ``ModelAdmin`` lets the caller ``view`` it and ``action`` it; otherwise
+        ``NotFound`` (a ``404``). See ``PageRequest.row``. It reads and does not
+        lock: write by key inside the action."""
+        if self._site is None:
+            raise NotFound("Not found.")
+        return await self._site.scoped_row(model, key, action, slug)
 
     def return_to(self, fallback: str) -> str:
         """Return the posted ``return_to`` path if it is safe inside the admin,

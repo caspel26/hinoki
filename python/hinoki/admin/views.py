@@ -38,6 +38,7 @@ from hinoki.admin.site import (
     SEARCH_HITS,
     ListState,
     Site,
+    allows,
     find_row,
     guarded,
     parse_key,
@@ -236,13 +237,7 @@ async def open_row(
 ) -> tuple[ModelAdmin[Any] | None, Any]:
     entry = site.entry(model)
     row = await find_row(site, entry, key) if entry else None
-    allowed = (
-        entry is not None
-        and row is not None
-        and not row.is_deleted
-        and entry.can(site.principal, "view", row)
-        and entry.can(site.principal, action, row)
-    )
+    allowed = entry is not None and allows(entry, site.principal, row, action)
     return (entry, row) if allowed else (None, None)
 
 
