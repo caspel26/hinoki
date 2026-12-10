@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import typing
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, cast
 from urllib.parse import quote, urlencode
 
@@ -149,23 +149,15 @@ class Site:
         self, model: type[M], slug: str | None = None
     ) -> ModelAdmin[M]:
         """The one ``ModelAdmin`` registered for exactly ``model`` (and ``slug``)."""
-        found = {
-            name: entry
-            for name, entry in self.admin.models.items()
-            if entry.model is model and (slug is None or name == slug)
-        }
-        if len(found) != 1:
-            where = f" under the slug {slug!r}" if slug is not None else ""
-            problem = (
-                f"is registered as {', '.join(map(repr, found))}: pass slug="
-                if found
-                else f"is not registered in this admin{where}"
-            )
-            raise LookupError(f"admin: {model.__name__} {problem}")
-        return cast("ModelAdmin[M]", next(iter(found.values())))
+        return find_registration(self.admin.models, model, slug)[1]
 
     async def scoped_row[M: Model](
-        self, model: type[M], key: object, action: str, slug: str | None
+        self,
+        model: type[M],
+        key: object,
+        action: str,
+        slug: str | None,
+        narrow: Callable[[QuerySet[M]], QuerySet[M]] | None = None,
     ) -> M:
         """The row ``key`` if the caller may ``action`` it, as the model pages
         decide it; otherwise ``NotFound``, whatever the reason."""
@@ -174,8 +166,8 @@ class Site:
         value = parse_key(entry, str(key))
         if value is None:
             raise NotFound("Not found.")
-        scope = entry.active_scope(self.principal)
-        row = await scope.filter(**{model.__primary_key__: value}).afirst()
+        query = narrowed(entry.active_scope(self.principal), narrow)
+        row = await query.filter(**{model.__primary_key__: value}).afirst()
         if row is None or not allows(entry, self.principal, row, needed):
             raise NotFound("Not found.")
         return row
@@ -190,11 +182,7 @@ class Site:
         """The scope's rows (``narrow``ed) that the caller may ``action``."""
         entry = self.registered(model, slug)
         needed = row_permission(entry, self.principal, action)
-        scope = entry.active_scope(self.principal)
-        query = scope
-        if narrow is not None:
-            query = narrow(private_copy(scope))
-            check_narrowed(scope, query)
+        query = narrowed(entry.active_scope(self.principal), narrow)
         return [
             row for row in await query if allows(entry, self.principal, row, needed)
         ]
@@ -558,6 +546,39 @@ def allows(
         and entry.can(principal, "view", row)
         and (action == "view" or entry.can(principal, action, row))
     )
+
+
+def find_registration[M: Model](
+    models: Mapping[str, ModelAdmin[Any]], model: type[M], slug: str | None
+) -> tuple[str, ModelAdmin[M]]:
+    """The slug and ``ModelAdmin`` of the one registration of exactly ``model``
+    (under ``slug``, when given); ``LookupError`` for none or several."""
+    found = {
+        name: entry
+        for name, entry in models.items()
+        if entry.model is model and (slug is None or name == slug)
+    }
+    if len(found) != 1:
+        where = f" under the slug {slug!r}" if slug is not None else ""
+        problem = (
+            f"is registered as {', '.join(map(repr, found))}: pass slug="
+            if found
+            else f"is not registered in this admin{where}"
+        )
+        raise LookupError(f"admin: {model.__name__} {problem}")
+    name, entry = next(iter(found.items()))
+    return name, cast("ModelAdmin[M]", entry)
+
+
+def narrowed[M: Model](
+    scope: QuerySet[M], narrow: Callable[[QuerySet[M]], QuerySet[M]] | None
+) -> QuerySet[M]:
+    """``scope`` after ``narrow``, which may only add to it."""
+    if narrow is None:
+        return scope
+    query = narrow(private_copy(scope))
+    check_narrowed(scope, query)
+    return query
 
 
 def row_permission(entry: ModelAdmin[Any], principal: Caller[Any], action: str) -> str:

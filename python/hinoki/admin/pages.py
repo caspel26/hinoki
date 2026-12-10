@@ -259,15 +259,17 @@ class PageRequest[S]:
         action: str = "view",
         *,
         slug: str | None = None,
+        narrow: Callable[[QuerySet[M]], QuerySet[M]] | None = None,
     ) -> M:
         """The row of ``model`` with primary key ``key``, read as the model pages
         read it: through the registered ``ModelAdmin``'s ``queryset``, without
         soft-deleted rows, and only if ``can`` allows the model's ``view``, the
         row's ``view`` and ``action``. Every miss raises ``NotFound`` (a ``404``).
-        ``slug`` picks one of several registrations of ``model``."""
+        ``slug`` picks one of several registrations of ``model``; ``narrow`` adds
+        to the query, as in ``rows``."""
         if self._site is None:
             raise NotFound("Not found.")
-        return await self._site.scoped_row(model, key, action, slug)
+        return await self._site.scoped_row(model, key, action, slug, narrow)
 
     async def rows[M: Model](
         self,

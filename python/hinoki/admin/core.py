@@ -22,10 +22,11 @@ from hinoki.admin.actions import (
 from hinoki.admin.components import Components, logo_fragment
 from hinoki.admin.csrf import COOKIE as CSRF_COOKIE
 from hinoki.admin.csrf import Csrf
+from hinoki.admin.detail import DetailPage, check_detail_class, detail_handler
 from hinoki.admin.modeladmin import ModelAdmin
 from hinoki.admin.pages import PageSpec, build_spec, check_permission, page_view
 from hinoki.admin.parts import Event, Link
-from hinoki.admin.site import SECURITY_HEADERS
+from hinoki.admin.site import SECURITY_HEADERS, find_registration
 from hinoki.admin.templates import Templates
 from hinoki.admin.themes import Theme
 from hinoki.admin.users.auth import (
@@ -351,6 +352,42 @@ class Admin:
             if spec.form is not None:
                 self._custom_shapes.add(("POST", parsed.shape))
             return handler
+
+        return decorate
+
+    def detail[M: Model](
+        self, model: type[M], *, slug: str | None = None
+    ) -> Callable[[type[DetailPage[M]]], type[DetailPage[M]]]:
+        """Add a read-only page for one row of ``model`` and return the class:
+
+            @site.detail(Post)
+            class PostPage(DetailPage[Post]):
+                def fields(self, post: Post, /) -> Mapping[str, object]:
+                    return {"Title": post.title}
+
+        Served at ``<admin>/<slug>-detail/{key}`` to who may view the model.
+        Register the model first; pass ``slug=`` when it is registered more than
+        once."""
+
+        def decorate(cls: type[DetailPage[M]]) -> type[DetailPage[M]]:
+            try:
+                name, _ = find_registration(self.models, model, slug)
+            except LookupError as error:
+                raise RegistrationError(
+                    f"{error}; register a model before its detail page"
+                ) from None
+            check_detail_class(cls, model)
+            root = f"{name}-detail"
+            # With Admin(access=...) there are no grants: the model's can() decides,
+            # in page.row, as it does for the list.
+            permission = f"{name}:view" if self.users is not None else None
+            self.page(
+                f"/{root}/{{key}}",
+                title=cls.title or model.__name__,
+                permission=permission,
+            )(detail_handler(cls, model, name))
+            cls.root = root
+            return cls
 
         return decorate
 
