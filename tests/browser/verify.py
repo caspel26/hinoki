@@ -298,6 +298,41 @@ def dark(browser: Browser, base: str, shots: Path | None, name: str) -> None:
         page.screenshot(path=str(shots / "admin-dark.png"))
 
 
+def record_page(browser: Browser, base: str, shots: Path | None, name: str) -> None:
+    print(f"  [{name}] record page")
+    # One sign-in for the whole step: one per viewport would hit the attempt limit.
+    signed_in = context(browser, base, VIEWPORTS["desktop"])
+    for scheme in ("light", "dark"):
+        for label, size in VIEWPORTS.items():
+            page = signed_in.new_page()
+            page.set_viewport_size({"width": size[0], "height": size[1]})
+            # Reduced motion: a screenshot taken mid fade-in shows an empty page.
+            page.emulate_media(color_scheme=scheme, reduced_motion="reduce")  # type: ignore[arg-type]
+            page.goto(f"{base}/admin/posts")
+            href = page.locator("a.hn-rowlink").first.get_attribute("href") or ""
+            key = href.split("?")[0].rstrip("/").rsplit("/", 1)[-1]
+            page.goto(f"{base}/admin/post-finder/{key}")
+            where = f"{scheme} {label} {size[0]}x{size[1]} record page"
+            check(page.locator("dl.hn-details dt").count() >= 3, f"{where}: has fields")
+            check(not overflow(page), f"{where}: no horizontal page scroll")
+            check(unlabeled(page) == [], f"{where}: every input has a label")
+            check(
+                bool(
+                    page.evaluate(
+                        """() => [...document.querySelectorAll('.hn-details dd')]
+                          .every(dd => dd.getBoundingClientRect().right <=
+                            dd.parentElement.getBoundingClientRect().right + 1)"""
+                    )
+                ),
+                f"{where}: no value is clipped",
+            )
+            if shots:
+                theme = page.locator("html").get_attribute("data-theme")
+                shot = f"post-details-{theme}-{scheme}-{label}.png"
+                page.screenshot(path=str(shots / shot), full_page=True)
+            page.close()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="http://127.0.0.1:8765")
@@ -333,7 +368,7 @@ def run_engine(playwright: Any, name: str, base: str, out: Path | None) -> None:
         UNVERIFIED.append(name)
         return
     shots = out if name == "chromium" else None
-    for step in (docs, layout, flow, keyboard, toggle, dark):
+    for step in (docs, layout, flow, keyboard, toggle, dark, record_page):
         try:
             step(browser, base, shots, name)
         except Exception as exc:
