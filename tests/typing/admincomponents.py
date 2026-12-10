@@ -2,8 +2,15 @@
 
 from collections.abc import Sequence
 from typing import assert_type
+from uuid import UUID, uuid4
 
 from hinoki import admin
+from hinoki.orm import Model, field
+
+
+class TypedPost(Model):
+    id: UUID = field(primary_key=True, default_factory=uuid4)
+    title: str
 
 
 def results(
@@ -13,7 +20,7 @@ def results(
 
 
 def record(title: str, fields: Sequence[tuple[str, object]]) -> admin.Section:
-    return admin.Section(title, admin.Table(("Field", "Value"), fields))
+    return admin.Section(title, admin.Details(dict(fields)))
 
 
 def actions(
@@ -32,11 +39,32 @@ def not_blocks() -> tuple[str, ...]:
     return ("plain text",)
 
 
+async def publish(action: admin.ActionRequest[None], post_id: UUID) -> admin.Redirect:
+    post = await action.row(TypedPost, post_id, "change")
+    assert_type(post, TypedPost)
+    return admin.Redirect(to=action.admin_url("posts"))
+
+
+async def scoped(page: admin.PageRequest[None]) -> None:
+    assert_type(await page.row(TypedPost, uuid4()), TypedPost)
+    assert_type(await page.rows(TypedPost), list[TypedPost])
+    assert_type(
+        await page.rows(TypedPost, lambda q: q.filter(title="x").limit(5)),
+        list[TypedPost],
+    )
+    assert_type(page.button("Publish", publish, post_id=uuid4()), admin.ActionButton)
+    page.button("Publish", publish, post_id=1.5)  # type: ignore[arg-type]
+
+
 assert_type(actions([], "n"), tuple[admin.Block, ...])
 admin.Page(
     results(("Title",), [["Hello"]], empty="None."),
     record("Post", [("Title", "Hello")]),
     *actions([], "n"),
+)
+admin.Page(
+    admin.Section("Post", admin.Details({"A": 1, "B": admin.Avatar("x")})),
+    admin.Details({}),
 )
 admin.Section("t", admin.Text("x"), *summary("n", [["Hello", "Draft"]]))
 admin.Page(*not_blocks())  # type: ignore[arg-type]

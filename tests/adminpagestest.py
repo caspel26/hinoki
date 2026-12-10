@@ -1,13 +1,14 @@
 """Custom admin pages: access, grants, CSRF, forms, notices, escaping, registration."""
 
 import contextlib
+import datetime
 import enum
 import logging
 import os
 import re
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, ClassVar
 from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import UUID, uuid4
 
@@ -16,13 +17,16 @@ import pytest
 from hinoki import Field, Hinoki, Schema
 from hinoki.admin import (
     ActionButton,
+    ActionRequest,
     Admin,
     Avatar,
     Badge,
     Block,
+    Details,
     Form,
     FormError,
     Link,
+    ModelAdmin,
     Notice,
     Page,
     PageRequest,
@@ -34,12 +38,26 @@ from hinoki.admin import (
     Table,
     Text,
 )
+from hinoki.admin.site import allows, check_narrowed, row_permission
+from hinoki.admin.templates import Raw
 from hinoki.admin.users import AdminUser, migrations_path
 from hinoki.auth import BaseAuth, Caller
 from hinoki.db import Database, DatabaseModule
-from hinoki.errors import RegistrationError
+from hinoki.errors import NotFound, RegistrationError
 from hinoki.fields import Secret
-from hinoki.orm import Model, current_database, field, migrator, use_database
+from hinoki.orm import (
+    Model,
+    OnDelete,
+    Q,
+    QuerySet,
+    SoftDeleteModel,
+    current_database,
+    field,
+    foreign_key,
+    migrator,
+    use_database,
+)
+from hinoki.orm.relations import Related
 from hinoki.settings import AdminSettings, AppSettings
 from hinoki.testing import ASGIClient, Response
 from tests.adminusersuitest import (
@@ -245,6 +263,37 @@ def add_component_pages(site: Admin) -> None:
             *actions([publish], "<b>note</b>"),
             *actions([], "never shown"),
         )
+
+    @site.page("/record", title="Record")
+    async def record(page: PageRequest[None]) -> Page:
+        fields: dict[str, object] = {
+            "Title": "A title",
+            "State": Badge("live", "ok"),
+            "Author": Avatar("Ada"),
+            "Open": Link("Notes", "/admin/pg-notes"),
+            "Run": ActionButton("Publish", page.admin_url("record", "publish")),
+            "When": datetime.datetime(2026, 3, 4, 5, 6, tzinfo=datetime.UTC),
+        }
+        return Page(Details(fields))
+
+    @site.page("/record-hostile", title="Hostile record")
+    async def record_hostile(page: PageRequest[None]) -> Page:
+        return Page(
+            Details(
+                {
+                    "<script>label</script>": "<script>value</script>",
+                    "Raw": Raw("<script>raw</script>"),
+                }
+            )
+        )
+
+    @site.page("/record-empty", title="Empty record")
+    async def record_empty(page: PageRequest[None]) -> Page:
+        return Page(Details({}, empty="No <values>."))
+
+    @site.page("/record-in-section", title="Record in section")
+    async def record_in_section(page: PageRequest[None]) -> Page:
+        return Page(Section("Card", Details({"In": 1})), Details({"Out": 2}))
 
     @site.page("/composed-in-section", title="Composed in section")
     async def composed_in_section(page: PageRequest[None]) -> Page:
@@ -766,6 +815,90 @@ async def test_a_components_blocks_compose_inside_a_section(
     assert "<script>note" not in text
 
 
+def main_of(reply: Response) -> str:
+    return body(reply).split("<main")[1].split("</main>")[0]
+
+
+async def test_details_lists_labels_and_values_in_order(
+    world: tuple[ASGIClient, Database],
+) -> None:
+    client, _ = world
+    headers = await root(client)
+
+    main = main_of(await client.get("/admin/record", headers=headers))
+
+    assert '<dl class="hn-details">' in main
+    assert re.findall(r"<dt>(.*?)</dt>", main) == [
+        "Title",
+        "State",
+        "Author",
+        "Open",
+        "Run",
+        "When",
+    ]
+    assert main.count("<dd>") == 6
+    assert "<dt>Title</dt><dd>A title</dd>" in main
+    assert "hn-badge" in main
+    assert "hn-avatar" in main
+    assert '<a class="hn-rowlink" href="/admin/pg-notes">Notes</a>' in main
+    assert 'action="/admin/record/publish"' in main
+    assert 'name="csrf"' in main
+    assert "2026-03-04" in main
+    assert "+00:00" not in main
+
+
+async def test_details_escapes_labels_and_values(
+    world: tuple[ASGIClient, Database],
+) -> None:
+    client, _ = world
+    headers = await root(client)
+
+    main = main_of(await client.get("/admin/record-hostile", headers=headers))
+
+    assert "<script" not in main
+    assert "<dt>&lt;script&gt;label&lt;/script&gt;</dt>" in main
+    assert "<dd>&lt;script&gt;value&lt;/script&gt;</dd>" in main
+    assert "<dd>&lt;script&gt;raw&lt;/script&gt;</dd>" in main
+
+
+async def test_details_without_fields_shows_its_empty_message(
+    world: tuple[ASGIClient, Database],
+) -> None:
+    client, _ = world
+    headers = await root(client)
+
+    main = main_of(await client.get("/admin/record-empty", headers=headers))
+
+    assert '<p class="hn-empty">No &lt;values&gt;.</p>' in main
+    assert "<dl" not in main
+
+
+async def test_details_composes_in_a_section_and_at_page_level(
+    world: tuple[ASGIClient, Database],
+) -> None:
+    client, _ = world
+    headers = await root(client)
+
+    main = main_of(await client.get("/admin/record-in-section", headers=headers))
+
+    assert main.count('<dl class="hn-details">') == 2
+    assert main.index("<dt>In</dt>") < main.index("<dt>Out</dt>")
+    assert main.index("Card") < main.index("<dt>In</dt>")
+
+
+def test_details_snapshot_is_not_changed_by_the_callers_dict() -> None:
+    fields: dict[str, object] = {"A": 1}
+    details = Details(fields)
+
+    fields["B"] = 2
+
+    assert dict(details.fields) == {"A": 1}
+    with pytest.raises(TypeError):
+        details.fields["C"] = 3  # type: ignore[index]
+    with pytest.raises(TypeError, match="label must be text, not int"):
+        Details({1: "x"})  # type: ignore[dict-item]
+
+
 @pytest.mark.parametrize(
     ("path", "message"),
     [
@@ -992,9 +1125,6 @@ class Csrfy(Schema):
     csrf: str
 
 
-import datetime  # noqa: E402 - the annotation above is resolved lazily
-
-
 @pytest.mark.parametrize(
     ("path", "options", "message"),
     [
@@ -1068,3 +1198,509 @@ def test_block_values_check_themselves() -> None:
         Table(("A",), [["1", "2"]])
     with pytest.raises(TypeError, match="Section cannot contain"):
         Section("a", Section("b"))
+
+
+# -- rows read through the registered ModelAdmin -----------------------------
+
+
+class Ticket(Model, table="pg_tickets"):
+    id: int = field(primary_key=True)
+    title: str
+
+
+class Doc(SoftDeleteModel, table="pg_docs"):
+    id: UUID = field(primary_key=True, default_factory=uuid4)
+    tenant: str
+    title: str
+    secret: bool = False
+    locked: bool = False
+    ticket_id: int | None = foreign_key(
+        Ticket, on_delete=OnDelete.SET_NULL, related_name="docs", default=None
+    )
+    ticket: ClassVar[Related[Ticket | None]]
+
+
+class DocAdmin(ModelAdmin[Doc]):
+    def queryset(self, principal: Caller[Any]) -> QuerySet[Doc]:
+        return Doc.filter(tenant="ours")
+
+    def can(self, principal: Caller[Any], action: str, row: Doc | None = None) -> bool:
+        if row is None:
+            return True
+        if action == "view":
+            return not row.secret
+        return not (action == "change" and row.locked)
+
+
+class TheirDocs(ModelAdmin[Doc]):
+    def queryset(self, principal: Caller[Any]) -> QuerySet[Doc]:
+        return Doc.filter(tenant="theirs")
+
+
+class ClosedDocs(DocAdmin):
+    """Refuses the model, yet would allow every single row."""
+
+    def can(self, principal: Caller[Any], action: str, row: Doc | None = None) -> bool:
+        return row is not None
+
+
+def drop_the_scope(query: QuerySet[Doc]) -> QuerySet[Doc]:
+    query.filters = ()
+    return query
+
+
+def rewrite_the_tenant(query: QuerySet[Doc]) -> QuerySet[Doc]:
+    for column, _, values in query.filters:
+        if column == "tenant":
+            values[:] = ["theirs"]
+    return query
+
+
+NARROWS: dict[str, Callable[[QuerySet[Doc]], Any]] = {
+    "emptied-in-place": drop_the_scope,
+    "rewritten-in-place": rewrite_the_tenant,
+    "title": lambda q: q.filter(title__contains="open").order_by("title").limit(5),
+    "q": lambda q: q.filter(Q(title="open") | Q(title="theirs")),
+    "exclude": lambda q: q.exclude(title="locked"),
+    "exclude-q": lambda q: q.exclude(Q(title="locked")),
+    "related": lambda q: q.select_related("ticket"),
+    "across": lambda q: q.filter(ticket__title="First"),
+    "all": lambda _: Doc.all(),
+    "tenant": lambda _: Doc.filter(tenant="theirs"),
+    "deleted": lambda _: Doc.with_deleted(),
+    "rebuilt": lambda _: Doc.filter(tenant="ours"),
+    "stripped": lambda q: q.derive(filters=()),
+    "other-model": lambda _: Ticket.all(),
+    "list": lambda _: [],
+}
+
+
+def add_scoped_pages(site: Admin) -> None:
+    @site.page("/doc/{key}", title="Doc", permission="tickets:view")
+    async def doc(page: PageRequest[None], key: str) -> Page:
+        found = await page.row(
+            Doc,
+            key,
+            page.request.GET.get("action", "view"),
+            slug=page.request.GET.get("slug", "docs"),
+        )
+        return Page(Details({"Title": found.title}))
+
+    @site.page("/doc-list", title="Doc list", permission="tickets:view")
+    async def doc_list(page: PageRequest[None]) -> Page:
+        found = await page.rows(
+            Doc,
+            NARROWS.get(page.request.GET.get("narrow", "")),
+            action=page.request.GET.get("action", "view"),
+            slug=page.request.GET.get("slug", "docs"),
+        )
+        return Page(Table(("Title",), [[each.title] for each in found]))
+
+    @site.page("/ticket/{key}", title="Ticket", permission="tickets:view")
+    async def ticket(page: PageRequest[None], key: str) -> Page:
+        found = await page.row(Ticket, key)
+        return Page(Details({"Title": found.title}))
+
+    @site.page("/unregistered", title="Unregistered", permission="tickets:view")
+    async def unregistered(page: PageRequest[None]) -> Page:
+        await page.rows(PageNote)
+        return Page()
+
+    @site.page("/ambiguous", title="Ambiguous", permission="tickets:view")
+    async def ambiguous(page: PageRequest[None]) -> Page:
+        await page.row(Doc, uuid4())
+        return Page()
+
+
+def build_scoped_site() -> Admin:
+    site = Admin(users=accounts())
+    site.register(Ticket, slug="tickets")
+    site.register(Doc, DocAdmin, slug="docs")
+    site.register(Doc, TheirDocs, slug="their-docs")
+    site.register(Doc, ClosedDocs, slug="closed-docs")
+    add_scoped_pages(site)
+    return site
+
+
+@pytest.fixture
+async def scoped(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> AsyncIterator[tuple[ASGIClient, dict[str, UUID]]]:
+    caplog.set_level(logging.ERROR)
+    url = f"sqlite://{tmp_path / 'scoped.sqlite3'}"
+    database = await Database.connect(url, max_size=2)
+    await migrator.apply(database, migrations_path(), namespace="admin")
+    await database.execute(
+        "CREATE TABLE pg_tickets (id integer PRIMARY KEY, title text NOT NULL)"
+    )
+    await database.execute(
+        "CREATE TABLE pg_docs (id text PRIMARY KEY, tenant text NOT NULL, "
+        "title text NOT NULL, secret integer NOT NULL, locked integer NOT NULL, "
+        "ticket_id integer, deleted_at text)"
+    )
+    app = Hinoki(
+        settings=AppSettings(admin=AdminSettings(secret=Secret(SECRET))),
+        include=[build_scoped_site()],
+        modules=[DatabaseModule(url, max_size=2)],
+    )
+    try:
+        with use_database(database):
+            await Ticket.acreate(id=1, title="First")
+            made = {
+                "open": await Doc.acreate(tenant="ours", title="open", ticket_id=1),
+                "locked": await Doc.acreate(tenant="ours", title="locked", locked=True),
+                "secret": await Doc.acreate(tenant="ours", title="secret", secret=True),
+                "theirs": await Doc.acreate(tenant="theirs", title="theirs"),
+                "deleted": await Doc.acreate(tenant="ours", title="deleted"),
+            }
+            await made["deleted"].asoft_delete()
+            ids = {name: each.id for name, each in made.items()}
+            async with ASGIClient(app) as client:
+                yield client, ids
+    finally:
+        database.close()
+
+
+async def fetch(client: ASGIClient, headers: dict[str, str], target: str) -> Response:
+    path, _, query = target.partition("?")
+    return await client.get(f"/admin/{path}", query=query, headers=headers)
+
+
+def listed(reply: Response) -> set[str]:
+    assert reply.status == 200, body(reply)
+    return set(re.findall(r"<td>(.*?)</td>", main_of(reply)))
+
+
+def without_token(reply: Response) -> str:
+    return re.sub(r'name="csrf" value="[^"]*"', "", body(reply))
+
+
+async def viewer(client: ASGIClient, *slugs: str) -> dict[str, str]:
+    return await staff(client, *((slug, "view") for slug in slugs))
+
+
+@pytest.mark.parametrize(
+    "path", ["open", "locked", "open?action=change", "open?action=delete"]
+)
+async def test_row_returns_a_row_the_caller_may_view(
+    scoped: tuple[ASGIClient, dict[str, UUID]], path: str
+) -> None:
+    client, ids = scoped
+    headers = await root(client)
+    name, _, query = path.partition("?")
+
+    reply = await fetch(client, headers, f"doc/{ids[name]}?{query}")
+
+    assert reply.status == 200
+    assert f"<dd>{name}</dd>" in main_of(reply)
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["theirs", "deleted", "secret", "locked?action=change", "secret?action=change"],
+)
+async def test_row_answers_the_same_404_for_missing_hidden_deleted_and_refused_rows(
+    scoped: tuple[ASGIClient, dict[str, UUID]], path: str
+) -> None:
+    client, ids = scoped
+    headers = await root(client)
+    name, _, query = path.partition("?")
+
+    missing = await fetch(client, headers, f"doc/{uuid4()}")
+    refused = await fetch(client, headers, f"doc/{ids[name]}?{query}")
+
+    assert missing.status == 404
+    assert refused.status == 404
+    assert "Not found." in body(refused)
+    assert f"<dd>{name}</dd>" not in body(refused)
+    assert without_token(refused) == without_token(missing)
+
+
+async def test_row_refuses_a_caller_without_the_model_grant_even_when_can_allows(
+    scoped: tuple[ASGIClient, dict[str, UUID]],
+) -> None:
+    client, ids = scoped
+    headers = await viewer(client, "tickets")  # opens the page, may not view docs
+
+    reply = await fetch(client, headers, f"doc/{ids['open']}")
+    rows = await fetch(client, headers, "doc-list")
+
+    assert (reply.status, rows.status) == (404, 404)
+    assert "<dd>open</dd>" not in body(reply)
+    assert "<td>open</td>" not in body(rows)
+
+
+async def test_row_with_change_needs_the_change_grant(
+    scoped: tuple[ASGIClient, dict[str, UUID]],
+) -> None:
+    client, ids = scoped
+    headers = await viewer(client, "tickets", "docs")
+
+    viewed = await fetch(client, headers, f"doc/{ids['open']}")
+    changed = await fetch(client, headers, f"doc/{ids['open']}?action=change")
+    listing = await fetch(client, headers, "doc-list?action=change")
+
+    assert (viewed.status, changed.status) == (200, 404)
+    assert listed(listing) == set()
+
+
+@pytest.mark.parametrize("path", ["doc/{open}?", "doc-list?"])
+async def test_row_refuses_when_the_model_level_view_is_refused(
+    scoped: tuple[ASGIClient, dict[str, UUID]], path: str
+) -> None:
+    client, ids = scoped
+    headers = await root(client)
+
+    reply = await fetch(client, headers, f"{path.format(**ids)}&slug=closed-docs")
+
+    assert reply.status == 404
+    assert "Not found." in body(reply)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "doc/not-a-uuid",
+        "doc/%00",
+        "ticket/abc",
+        "ticket/%00",
+        "ticket/99999999999999999999999",
+        "ticket/2",
+    ],
+)
+async def test_row_with_a_malformed_key_is_404_not_500(
+    scoped: tuple[ASGIClient, dict[str, UUID]], path: str
+) -> None:
+    client, _ = scoped
+    headers = await root(client)
+
+    reply = await fetch(client, headers, f"{path}")
+
+    assert reply.status == 404
+
+
+async def test_row_finds_the_only_registration_of_a_model_without_a_slug(
+    scoped: tuple[ASGIClient, dict[str, UUID]],
+) -> None:
+    client, _ = scoped
+    headers = await root(client)
+
+    reply = await fetch(client, headers, "ticket/1")
+
+    assert reply.status == 200
+    assert "<dd>First</dd>" in main_of(reply)
+
+
+async def test_rows_applies_scope_and_drops_rows_the_caller_may_not_view(
+    scoped: tuple[ASGIClient, dict[str, UUID]],
+) -> None:
+    client, _ = scoped
+    headers = await root(client)
+
+    every = await fetch(client, headers, "doc-list")
+    changeable = await fetch(client, headers, "doc-list?action=change")
+
+    assert listed(every) == {"open", "locked"}
+    assert listed(changeable) == {"open"}
+
+
+@pytest.mark.parametrize(
+    ("narrow", "found"),
+    [
+        ("title", {"open"}),
+        ("q", {"open"}),
+        ("exclude", {"open"}),
+        ("exclude-q", {"open"}),
+        ("related", {"open", "locked"}),
+        ("across", {"open"}),
+    ],
+)
+async def test_rows_with_q_objects_and_select_related_is_accepted(
+    scoped: tuple[ASGIClient, dict[str, UUID]], narrow: str, found: set[str]
+) -> None:
+    client, _ = scoped
+    headers = await root(client)
+
+    reply = await fetch(client, headers, f"doc-list?narrow={narrow}")
+
+    assert listed(reply) == found
+
+
+@pytest.mark.parametrize(
+    "narrow",
+    [
+        "all",
+        "tenant",
+        "deleted",
+        "rebuilt",
+        "stripped",
+        "other-model",
+        "list",
+        "emptied-in-place",
+        "rewritten-in-place",
+    ],
+)
+async def test_rows_refuses_a_narrow_that_widens_the_scope(
+    scoped: tuple[ASGIClient, dict[str, UUID]],
+    caplog: pytest.LogCaptureFixture,
+    narrow: str,
+) -> None:
+    client, _ = scoped
+    headers = await root(client)
+
+    reply = await fetch(client, headers, f"doc-list?narrow={narrow}")
+
+    assert reply.status == 500
+    assert "<td>" not in body(reply)
+    assert "TypeError" in caplog.text
+    assert "narrow must return the query it was given" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("path", "message"),
+    [
+        ("unregistered", "PageNote is not registered in this admin"),
+        (
+            "ambiguous",
+            "Doc is registered as 'docs', 'their-docs', 'closed-docs': pass slug=",
+        ),
+        ("doc-list?slug=tickets", "Doc is not registered in this admin under the slug"),
+        ("doc-list?slug=nope", "under the slug 'nope'"),
+    ],
+)
+async def test_an_unregistered_or_ambiguous_model_is_a_logged_server_error(
+    scoped: tuple[ASGIClient, dict[str, UUID]],
+    caplog: pytest.LogCaptureFixture,
+    path: str,
+    message: str,
+) -> None:
+    client, _ = scoped
+    headers = await root(client)
+
+    reply = await fetch(client, headers, f"{path}")
+
+    assert reply.status == 500
+    assert "LookupError" in caplog.text
+    assert message in caplog.text
+
+
+async def test_slug_picks_one_of_two_registrations_and_its_scope(
+    scoped: tuple[ASGIClient, dict[str, UUID]],
+) -> None:
+    client, ids = scoped
+    headers = await root(client)
+
+    theirs = await fetch(client, headers, "doc-list?slug=their-docs")
+    ours = await fetch(client, headers, f"doc/{ids['theirs']}")
+    found = await fetch(client, headers, f"doc/{ids['theirs']}?slug=their-docs")
+
+    assert listed(theirs) == {"theirs"}
+    assert (ours.status, found.status) == (404, 200)
+
+
+async def test_a_request_without_a_site_finds_nothing() -> None:
+    page: PageRequest[None] = PageRequest(None, None)  # type: ignore[arg-type]
+    action: ActionRequest[None] = ActionRequest(None, None)  # type: ignore[arg-type]
+
+    with pytest.raises(NotFound):
+        await page.row(Doc, uuid4())
+    with pytest.raises(NotFound):
+        await page.rows(Doc)
+    with pytest.raises(NotFound):
+        await action.row(Doc, uuid4())
+    with pytest.raises(RuntimeError, match="needs a request served by the admin"):
+        page.button("x", handler)  # type: ignore[arg-type]
+
+
+class Verdicts(ModelAdmin[Doc]):
+    """``can`` answers from ``refused`` and records what it was asked."""
+
+    def __init__(self, *refused: str) -> None:
+        super().__init__()
+        self.refused = refused
+        self.asked: list[str] = []
+
+    def can(self, principal: Caller[Any], action: str, row: Doc | None = None) -> bool:
+        self.asked.append(action)
+        return action not in self.refused
+
+
+@pytest.mark.parametrize(
+    ("deleted", "refused", "action", "allowed"),
+    [
+        (False, (), "view", True),
+        (False, (), "change", True),
+        (True, (), "view", False),
+        (True, (), "change", False),
+        (False, ("view",), "view", False),
+        (False, ("view",), "change", False),
+        (False, ("change",), "change", False),
+        (False, ("change",), "view", True),
+        (False, ("delete",), "delete", False),
+    ],
+)
+def test_a_row_is_allowed_only_when_live_viewable_and_open_to_the_action(
+    deleted: bool, refused: tuple[str, ...], action: str, allowed: bool
+) -> None:
+    row = Doc(
+        tenant="ours",
+        title="x",
+        deleted_at=datetime.datetime.now(datetime.UTC) if deleted else None,
+    )
+
+    assert allows(Verdicts(*refused), None, row, action) is allowed  # type: ignore[arg-type]
+
+
+def test_no_row_is_never_allowed_and_view_is_asked_once() -> None:
+    entry = Verdicts()
+
+    assert allows(entry, None, None, "view") is False  # type: ignore[arg-type]
+    assert entry.asked == []
+    allows(entry, None, Doc(tenant="ours", title="x"), "view")  # type: ignore[arg-type]
+    assert entry.asked == ["view"]
+
+
+def test_a_narrowed_query_keeps_the_subfilters_of_its_scope() -> None:
+    plain = Doc.filter(tenant="ours")
+    linked = plain.with_subfilters((object(),))  # type: ignore[arg-type]
+
+    check_narrowed(linked, linked.filter(title="x"))
+    check_narrowed(plain, linked)
+    check_narrowed(linked, linked.with_subfilters((object(),)))  # type: ignore[arg-type]
+    for widened in (
+        plain,
+        plain.with_subfilters((object(),)),  # type: ignore[arg-type]
+    ):
+        with pytest.raises(TypeError, match="narrow must return"):
+            check_narrowed(linked, widened)
+
+
+@pytest.mark.parametrize(
+    ("action", "refused", "needed"),
+    [
+        ("view", "change", "view"),
+        # An edit page asks change only about the row, so the model is not asked.
+        ("change", "change", "change"),
+        ("publish", "delete", "publish"),
+        ("publish", "publish", None),
+        ("restore", "change", None),
+        ("restore", "restore", "change"),
+        ("hard-delete", "delete", None),
+        ("hard-delete", "hard-delete", "delete"),
+        ("view", "view", None),
+    ],
+)
+def test_a_row_action_makes_the_model_checks_of_the_list(
+    action: str, refused: str, needed: str | None
+) -> None:
+    class Entry:
+        def can(self, principal: object, asked: str, row: object = None) -> bool:
+            return asked != refused
+
+    entry: Any = Entry()
+    caller: Any = None
+    if needed is None:
+        with pytest.raises(NotFound):
+            row_permission(entry, caller, action)
+    else:
+        assert row_permission(entry, caller, action) == needed

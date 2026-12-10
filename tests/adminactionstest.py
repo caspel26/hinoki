@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any
-from urllib.parse import urlencode
+from urllib.parse import unquote, urlencode
 from uuid import UUID, uuid4
 
 import pytest
@@ -139,6 +139,13 @@ def build_site(*, deny_ratings_can: bool = False) -> Admin:
         slug = "teams"
         columns = ("name",)
 
+        def can(self, principal: Any, action: str, row: Team | None = None) -> bool:
+            if row is None:
+                return True
+            if action == "view":
+                return row.name != "Hidden"
+            return not (action == "change" and row.name == "Frozen")
+
     @site.admin(MetricRating)
     class MetricRatingAdmin(ModelAdmin[MetricRating]):
         slug = "metric-ratings"
@@ -161,6 +168,7 @@ def build_site(*, deny_ratings_can: bool = False) -> Admin:
 
     register_support_routes(site)
     register_report_routes(site)
+    register_row_routes(site)
     return site
 
 
@@ -314,6 +322,67 @@ def _register_team_actions(site: Admin) -> None:
             summary="Should roll back",
         )
         return Redirect(to="https://evil.example/phish")
+
+
+button_calls: list[tuple[UUID, int, str]] = []
+
+
+def register_row_routes(site: Admin) -> None:
+    @site.action(
+        "/teams-support/{team_id}/rename",
+        permission="teams:view",
+        notices={"renamed": "Team renamed."},
+        audit="team.rename",
+    )
+    async def rename_team(action: ActionRequest[None], team_id: UUID) -> Redirect:
+        await Account.acreate(label="written before the lookup")
+        team = await action.row(Team, team_id, "change")
+        await Team.filter(id=team.id).aupdate({"name": "Renamed"}, returning=False)
+        action.audit(target_type="team", target_id=str(team.id), summary="Renamed")
+        return Redirect(to=action.admin_url("teams-support"), notice="renamed")
+
+    _register_button_routes(site)
+
+
+def _register_button_routes(site: Admin) -> None:
+    @site.action(
+        "/buttons/{team_id}/slots/{slot}/{tag}",
+        permission="teams:change",
+        notices={"pressed": "Pressed."},
+    )
+    async def press(
+        action: ActionRequest[None], team_id: UUID, slot: int, tag: str
+    ) -> Redirect:
+        button_calls.append((team_id, slot, tag))
+        dest = action.return_to(action.admin_url("teams-support"))
+        return Redirect(to=dest, notice="pressed")
+
+    async def twice(action: ActionRequest[None]) -> Redirect:
+        return Redirect(to=action.admin_url("teams-support"))
+
+    site.action("/buttons/first", permission="teams:change")(twice)
+    site.action("/buttons/second", permission="teams:change")(twice)
+
+    async def stray(action: ActionRequest[None]) -> Redirect:
+        return Redirect(to=action.admin_url("teams-support"))
+
+    @site.page("/buttons/{team_id}", title="Buttons", permission="teams:view")
+    async def buttons(page: PageRequest[None], team_id: UUID) -> Page:
+        good: dict[str, Any] = {"team_id": team_id, "slot": 7, "tag": "a b"}
+        cases: dict[str, tuple[Any, dict[str, Any]]] = {
+            "ok": (press, good),
+            "stray": (stray, {}),
+            "twice": (twice, {}),
+            "missing": (press, {"team_id": team_id, "slot": 7}),
+            "unknown": (press, {**good, "extra": 1}),
+            "bad-uuid": (press, {**good, "team_id": "nope"}),
+            "bad-int": (press, {**good, "slot": "seven"}),
+            "huge-int": (press, {**good, "slot": 2**70}),
+            "dot": (press, {**good, "tag": ".."}),
+            "empty": (press, {**good, "tag": ""}),
+        }
+        handler, params = cases[page.request.GET.get("case", "ok")]
+        return Page(page.button("Press <it>", handler, tone=Tone.ACCENT, **params))
 
 
 def register_report_routes(site: Admin) -> None:
@@ -1108,6 +1177,198 @@ async def test_access_mode_enforces_model_slug_permissions(tmp_path: Path) -> No
                 assert (await view_only.post("/admin/team-check/do")).status == 404
     finally:
         database.close()
+
+
+# -- action.row: rows read through the registered ModelAdmin ----------------
+
+
+async def rename(client: ASGIClient, headers: dict[str, str], team_id: object) -> Any:
+    shown = await client.get("/admin/teams-support", headers=headers)
+    csrf = token_of(shown)
+    return await submit_form(
+        client,
+        f"/admin/teams-support/{team_id}/rename",
+        {"csrf": csrf},
+        headers,
+        csrf_cookie=csrf,
+    )
+
+
+@pytest.mark.parametrize("name", ["Hidden", "Frozen", None])
+async def test_action_row_refuses_a_hidden_row_and_writes_nothing(
+    world: tuple[ASGIClient, Database, Admin], name: str | None
+) -> None:
+    client, _db, site = world
+    team_id = (await Team.acreate(name=name)).id if name else uuid4()
+    headers = await login_with_grants(
+        client, site, "renamer", [("teams", "view"), ("teams", "change")]
+    )
+
+    reply = await rename(client, headers, team_id)
+
+    assert reply.status == 404
+    assert "Not found." in text(reply)
+    assert await Team.filter(name="Renamed").acount() == 0
+    assert await Account.all().acount() == 0  # the earlier write was rolled back
+    assert await AdminAuditLog.all().acount() == 0
+
+
+async def test_action_row_with_change_needs_the_change_grant(
+    world: tuple[ASGIClient, Database, Admin],
+) -> None:
+    client, _db, site = world
+    team = await Team.acreate(name="Alpha")
+    viewer = await login_with_grants(client, site, "viewer", [("teams", "view")])
+    editor = await login_with_grants(
+        client, site, "editor", [("teams", "view"), ("teams", "change")]
+    )
+
+    refused = await rename(client, viewer, team.id)
+
+    assert refused.status == 404
+    assert (await Team.aget(id=team.id)).name == "Alpha"
+    assert await AdminAuditLog.all().acount() == 0
+
+    allowed = await rename(client, editor, team.id)
+
+    assert allowed.status == 303
+    assert (await Team.aget(id=team.id)).name == "Renamed"
+    assert await AdminAuditLog.all().acount() == 1
+
+
+# -- page.button -------------------------------------------------------------
+
+
+async def test_button_builds_the_actions_url_and_returns_to_the_page(
+    world: tuple[ASGIClient, Database, Admin],
+) -> None:
+    client, _db, site = world
+    team_id = uuid4()
+    headers = await login_with_grants(client, site, "viewer", [("teams", "view")])
+
+    reply = await client.get(f"/admin/buttons/{team_id}", headers=headers)
+
+    assert reply.status == 200
+    page = text(reply)
+    assert f'action="/admin/buttons/{team_id}/slots/7/a%20b"' in page
+    assert f'name="return_to" value="/admin/buttons/{team_id}"' in page
+    assert 'name="csrf"' in page
+    assert 'class="hn-btn hn-primary" type="submit">Press &lt;it&gt;<' in page
+
+
+async def test_a_button_post_reaches_the_action_and_redirects_back(
+    world: tuple[ASGIClient, Database, Admin],
+) -> None:
+    client, _db, site = world
+    button_calls.clear()
+    team_id = uuid4()
+    headers = await login_with_grants(
+        client, site, "editor", [("teams", "view"), ("teams", "change")]
+    )
+    page = text(await client.get(f"/admin/buttons/{team_id}", headers=headers))
+    target = re.search(r'action="(/admin/buttons/[^"]+)"', page)
+    back = re.search(r'name="return_to" value="([^"]+)"', page)
+    assert target is not None and back is not None
+    form = re.search(
+        r'action="/admin/buttons/[^"]+".*?name="csrf" value="([^"]+)"', page
+    )
+    assert form is not None
+
+    reply = await submit_form(
+        client,
+        # A server decodes the path before the application; the test client does not.
+        unquote(target.group(1)),
+        {"csrf": form.group(1), "return_to": back.group(1)},
+        headers,
+        csrf_cookie=form.group(1),
+    )
+
+    assert reply.status == 303
+    assert reply.headers["location"].startswith(f"/admin/buttons/{team_id}?done=")
+    assert button_calls == [(team_id, 7, "a b")]
+
+
+async def test_a_button_does_not_bypass_the_actions_permission(
+    world: tuple[ASGIClient, Database, Admin],
+) -> None:
+    client, _db, site = world
+    button_calls.clear()
+    team_id = uuid4()
+    headers = await login_with_grants(client, site, "viewer", [("teams", "view")])
+    page = text(await client.get(f"/admin/buttons/{team_id}", headers=headers))
+    csrf = csrf_from_html(page)
+
+    reply = await submit_form(
+        client,
+        f"/admin/buttons/{team_id}/slots/7/a%20b",
+        {"csrf": csrf},
+        headers,
+        csrf_cookie=csrf,
+    )
+
+    assert "Press &lt;it&gt;" in page
+    assert reply.status == 404
+    assert button_calls == []
+
+
+@pytest.mark.parametrize(
+    ("case", "error", "message"),
+    [
+        ("stray", "LookupError", "stray is not an @site.action of this admin"),
+        ("twice", "LookupError", "twice serves several paths"),
+        ("missing", "TypeError", "missing ['tag'], unknown []"),
+        ("unknown", "TypeError", "missing [], unknown ['extra']"),
+        ("bad-uuid", "TypeError", "team_id='nope' is not a valid UUID"),
+        ("bad-int", "TypeError", "slot='seven' is not a valid int"),
+        ("huge-int", "TypeError", "is not a valid int"),
+        ("dot", "TypeError", "tag='..' is not a valid str"),
+        ("empty", "TypeError", "tag='' is not a valid str"),
+    ],
+)
+async def test_a_button_that_cannot_work_is_a_logged_server_error(
+    world: tuple[ASGIClient, Database, Admin],
+    caplog: pytest.LogCaptureFixture,
+    case: str,
+    error: str,
+    message: str,
+) -> None:
+    client, _db, site = world
+    headers = await login_with_grants(client, site, "viewer", [("teams", "view")])
+
+    reply = await client.get(
+        f"/admin/buttons/{uuid4()}", query=f"case={case}", headers=headers
+    )
+
+    assert reply.status == 500
+    assert error in caplog.text
+    assert message in caplog.text
+
+
+async def test_button_uses_the_mounted_prefix(tmp_path: Path) -> None:
+    site = Admin(
+        access=Access(auth=_Bearer(frozenset()), permissions=[]),
+        secret=SECRET,
+        prefix="/back/office",
+    )
+
+    @site.action("/touch/{number}")
+    async def touch(action: ActionRequest[None], number: int) -> Redirect:
+        return Redirect(to=action.admin_url("touch-page"))
+
+    @site.page("/touch-page", title="Touch")
+    async def touch_page(page: PageRequest[None]) -> Page:
+        return Page(page.button("Touch", touch, number=3))
+
+    app = Hinoki(
+        include=[site],
+        modules=[DatabaseModule(f"sqlite://{tmp_path / 'prefix.sqlite3'}")],
+    )
+    async with ASGIClient(app) as client:
+        reply = await client.get("/back/office/touch-page")
+
+    assert reply.status == 200
+    assert 'action="/back/office/touch/3"' in text(reply)
+    assert 'name="return_to" value="/back/office/touch-page"' in text(reply)
 
 
 # -- Kiso parity test --------------------------------------------------------
