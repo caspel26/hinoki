@@ -12,10 +12,12 @@ from hinoki.admin.actions import (
     Redirect,
 )
 from hinoki.admin.core import Admin
+from hinoki.admin.detail import DetailPage
 from hinoki.admin.modeladmin import BulkAction, ModelAdmin, action
 from hinoki.admin.pages import (
     ActionButton,
     Block,
+    Details,
     Form,
     Notice,
     Page,
@@ -49,6 +51,8 @@ __all__ = [
     "Badge",
     "Block",
     "BulkAction",
+    "DetailPage",
+    "Details",
     "Download",
     "Event",
     "Extra",
