@@ -7,7 +7,9 @@ rows are the authors of posts, a different thing from the people who sign in.
 """
 
 import datetime
+from collections.abc import Sequence
 from typing import Annotated, Any, ClassVar
+from uuid import UUID
 
 from hinoki import Caller, Field, Schema
 from hinoki.admin import (
@@ -24,14 +26,17 @@ from hinoki.admin import (
     Stat,
     Stats,
     Table,
+    Text,
     Tone,
     action,
 )
+from hinoki.errors import NotFound
 from hinoki.utils import utc_now
 
 from .models import Post, User
 
 DAYS = 7
+MATCHES = 10
 
 
 def per_day(rows: list[Post]) -> tuple[float, ...]:
@@ -158,6 +163,26 @@ class UserAdmin(ModelAdmin[User]):
         return []
 
 
+def results(
+    columns: Sequence[str],
+    rows: Sequence[Sequence[object]],
+    *,
+    empty: str,
+    limit: int,
+) -> Section:
+    """A component: the results card of a lookup page."""
+    return Section(
+        "Matches",
+        Table(columns, rows, empty=empty),
+        Text(f"At most {limit} results are shown."),
+    )
+
+
+def record(title: str, fields: Sequence[tuple[str, object]]) -> Section:
+    """A component: one record as a two-column field table."""
+    return Section(title, Table(("Field", "Value"), fields))
+
+
 class Finder(Schema):
     word: Annotated[str, Field(min_length=2, max_length=40)]
 
@@ -171,12 +196,16 @@ class Finder(Schema):
 )
 async def post_finder(page: PageRequest[Finder]) -> Page:
     """A page with a form: the schema validates it, the table shows the matches."""
+    posts = site.models["posts"]
     found: list[Post] = []
     if page.data is not None:
-        found = await Post.filter(title__contains=page.data.word).limit(10)
+        scope = posts.active_scope(page.principal)  # the rows PostAdmin shows
+        found = await scope.filter(title__contains=page.data.word).limit(MATCHES)
     rows = [
         [
-            post.title,
+            Link(post.title, page.admin_url("post-finder", str(post.id)))
+            if posts.can(page.principal, "view", post)
+            else post.title,
             Badge("Published", Tone.OK)
             if post.published
             else Badge("Draft", Tone.WARN),
@@ -185,8 +214,28 @@ async def post_finder(page: PageRequest[Finder]) -> Page:
     ]
     return Page(
         Form(submit="Search"),
-        Section("Matches", Table(("Title", "State"), rows, empty="No post matches.")),
+        results(("Title", "State"), rows, empty="No post matches.", limit=MATCHES),
         subtitle="Find posts by a word in the title.",
+    )
+
+
+@site.page("/post-finder/{post_id}", title="Post", permission="posts:view")
+async def post_detail(page: PageRequest[None], post_id: UUID) -> Page:
+    """A nested read-only page, behind the grant that views posts."""
+    posts = site.models["posts"]
+    scope = posts.active_scope(page.principal).select_related("author")
+    post = await scope.filter(id=post_id).afirst()
+    if post is None or not posts.can(page.principal, "view", post):
+        raise NotFound("Post not found.")
+    return Page(
+        record(
+            "Post",
+            [
+                ("Title", post.title),
+                ("Author", Avatar(post.author.name)),
+                ("Created", post.created_at),
+            ],
+        )
     )
 
 
