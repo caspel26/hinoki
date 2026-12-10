@@ -534,7 +534,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 01:02:17 UTC">December 3, 2026</span></span>
-            <span>25 min read</span>
+            <span>26 min read</span>
           </p>
           
         </header>
@@ -949,9 +949,9 @@
 </blockquote>
 </li>
 <li>
-<p><strong>Custom pages, actions, audit, and downloads</strong>: <code>@site.page("/path", ...)</code> supports top-level and nested paths with typed parameters (<code>UUID</code>, <code>int</code>, <code>str</code>), single or multi-permission checks (respecting <code>ModelAdmin.can</code>), escaped content blocks (<code>Page</code>, <code>Section</code>, <code>Table</code>, <code>Stats</code>, <code>Text</code>, <code>Notice</code>, <code>Form</code>, <code>ActionButton</code>) that plain functions can build for reuse (returning one block, or a <code>tuple[Block, ...]</code> unpacked into <code>Page</code> or <code>Section</code>; <code>Block</code> is exported for the annotation), <code>Redirect(to=...)</code> with open-redirect protection, and <code>Download</code> for safe attachment exports (<code>text/csv</code>, <code>application/pdf</code>, etc.). <code>@site.action(...)</code> declares POST-only mutating actions with CSRF, optional <code>form=</code> validation, atomic savepoints, and transactional <code>AuditEntry</code> logging via <code>Admin(audit=...)</code>.</p>
+<p><strong>Custom pages, actions, audit, and downloads</strong>: <code>@site.page("/path", ...)</code> supports top-level and nested paths with typed parameters (<code>UUID</code>, <code>int</code>, <code>str</code>), single or multi-permission checks (respecting <code>ModelAdmin.can</code>), escaped content blocks (<code>Page</code>, <code>Section</code>, <code>Table</code>, <code>Details</code>, <code>Stats</code>, <code>Text</code>, <code>Notice</code>, <code>Form</code>, <code>ActionButton</code>) that plain functions can build for reuse (returning one block, or a <code>tuple[Block, ...]</code> unpacked into <code>Page</code> or <code>Section</code>; <code>Block</code> is exported for the annotation), <code>page.row</code>, <code>page.rows</code> and <code>action.row</code> that read rows through the registered <code>ModelAdmin</code>'s scope, soft delete, grants and <code>can</code>, <code>page.button</code> that builds an <code>ActionButton</code> from an <code>@site.action</code> handler, <code>@site.detail(Model)</code> on an <code>admin.DetailPage[Model]</code> subclass that serves one row's page (fields, extra blocks and buttons) behind the model's view permission, <code>Redirect(to=...)</code> with open-redirect protection, and <code>Download</code> for safe attachment exports (<code>text/csv</code>, <code>application/pdf</code>, etc.). <code>@site.action(...)</code> declares POST-only mutating actions with CSRF, optional <code>form=</code> validation, atomic savepoints, and transactional <code>AuditEntry</code> logging via <code>Admin(audit=...)</code>.</p>
 <blockquote>
-<p><code>python/hinoki/admin/pages.py</code>, <code>python/hinoki/admin/actions.py</code>, <code>docs/admin-customize.md</code></p>
+<p><code>python/hinoki/admin/pages.py</code>, <code>python/hinoki/admin/actions.py</code>, <code>python/hinoki/admin/detail.py</code>, <code>docs/admin-customize.md</code></p>
 </blockquote>
 </li>
 <li>

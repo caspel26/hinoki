@@ -533,8 +533,8 @@
           <h1 id="customize-the-admin">Customize the admin<a class="headerlink" href="#customize-the-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 10, 2026 14:06:16 UTC">December 10, 2026</span></span>
-            <span>25 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 10, 2026 19:15:47 UTC">December 10, 2026</span></span>
+            <span>30 min read</span>
           </p>
           
         </header>
@@ -770,19 +770,20 @@ purging is hidden and refused unless the model admin opts in with
     <span class="n">title</span><span class="o">=</span><span class="s2">"Post finder"</span><span class="p">,</span>
     <span class="n">nav_group</span><span class="o">=</span><span class="s2">"Content"</span><span class="p">,</span>
     <span class="n">icon</span><span class="o">=</span><span class="s2">"search"</span><span class="p">,</span>
+    <span class="n">permission</span><span class="o">=</span><span class="s2">"posts:view"</span><span class="p">,</span>
     <span class="n">form</span><span class="o">=</span><span class="n">Finder</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">post_finder</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">PageRequest</span><span class="p">[</span><span class="n">Finder</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">:</span>
-    <span class="n">posts</span> <span class="o">=</span> <span class="n">site</span><span class="o">.</span><span class="n">models</span><span class="p">[</span><span class="s2">"posts"</span><span class="p">]</span>
     <span class="n">found</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Post</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">if</span> <span class="n">page</span><span class="o">.</span><span class="n">data</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">scope</span> <span class="o">=</span> <span class="n">posts</span><span class="o">.</span><span class="n">active_scope</span><span class="p">(</span><span class="n">page</span><span class="o">.</span><span class="n">principal</span><span class="p">)</span>  <span class="c1"># the rows PostAdmin shows</span>
-        <span class="n">found</span> <span class="o">=</span> <span class="k">await</span> <span class="n">scope</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">title__contains</span><span class="o">=</span><span class="n">page</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">word</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="n">MATCHES</span><span class="p">)</span>
+        <span class="n">word</span> <span class="o">=</span> <span class="n">page</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">word</span>
+        <span class="c1"># The rows PostAdmin shows this caller, narrowed to the search.</span>
+        <span class="n">found</span> <span class="o">=</span> <span class="k">await</span> <span class="n">page</span><span class="o">.</span><span class="n">rows</span><span class="p">(</span>
+            <span class="n">Post</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">posts</span><span class="p">:</span> <span class="n">posts</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">title__contains</span><span class="o">=</span><span class="n">word</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="n">MATCHES</span><span class="p">)</span>
+        <span class="p">)</span>
     <span class="n">rows</span> <span class="o">=</span> <span class="p">[</span>
         <span class="p">[</span>
-            <span class="n">admin</span><span class="o">.</span><span class="n">Link</span><span class="p">(</span><span class="n">post</span><span class="o">.</span><span class="n">title</span><span class="p">,</span> <span class="n">page</span><span class="o">.</span><span class="n">admin_url</span><span class="p">(</span><span class="s2">"post-finder"</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">post</span><span class="o">.</span><span class="n">id</span><span class="p">)))</span>
-            <span class="k">if</span> <span class="n">posts</span><span class="o">.</span><span class="n">can</span><span class="p">(</span><span class="n">page</span><span class="o">.</span><span class="n">principal</span><span class="p">,</span> <span class="s2">"view"</span><span class="p">,</span> <span class="n">post</span><span class="p">)</span>
-            <span class="k">else</span> <span class="n">post</span><span class="o">.</span><span class="n">title</span><span class="p">,</span>
+            <span class="n">admin</span><span class="o">.</span><span class="n">Link</span><span class="p">(</span><span class="n">post</span><span class="o">.</span><span class="n">title</span><span class="p">,</span> <span class="n">page</span><span class="o">.</span><span class="n">admin_url</span><span class="p">(</span><span class="s2">"post-finder"</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">post</span><span class="o">.</span><span class="n">id</span><span class="p">))),</span>
             <span class="n">admin</span><span class="o">.</span><span class="n">Badge</span><span class="p">(</span><span class="s2">"Published"</span><span class="p">,</span> <span class="n">admin</span><span class="o">.</span><span class="n">Tone</span><span class="o">.</span><span class="n">OK</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">post</span><span class="o">.</span><span class="n">published</span>
             <span class="k">else</span> <span class="n">admin</span><span class="o">.</span><span class="n">Badge</span><span class="p">(</span><span class="s2">"Draft"</span><span class="p">,</span> <span class="n">admin</span><span class="o">.</span><span class="n">Tone</span><span class="o">.</span><span class="n">WARN</span><span class="p">),</span>
@@ -796,7 +797,7 @@ purging is hidden and refused unless the model admin opts in with
     <span class="p">)</span>
 </code></pre></div>
 <p><code>results</code> is an ordinary function that returns a block. <a href="#reuse-blocks-across-pages">Reuse blocks across pages</a> explains the pattern and declares the page each title links to.</p>
-<p>A custom page does not apply <code>ModelAdmin.queryset</code> or <code>can</code> by itself, so the handler must scope rows, here through the registered admin (<code>site.models["posts"]</code>).</p>
+<p><code>page.rows(Post, ...)</code> reads through the <code>ModelAdmin</code> registered for <code>Post</code>, so the caller finds only what the posts list would show them. A query you write yourself (<code>Post.filter(...)</code>) is not scoped: see <a href="#read-rows-on-a-page">Read rows on a page</a>.</p>
 <p>The page is served at <code>&lt;admin&gt;/post-finder</code>, listed in the sidebar under <strong>Content</strong> after the models, and its form is validated by the <code>Schema</code> before the handler runs. Declare pages before the admin is included.</p>
 <p><code>site.page(path, *, title, nav_group=None, icon="file-text", permission=None, form=None, notices=None, atomic=True)</code> decorates an <code>async</code> function and returns it unchanged:</p>
 <ul>
@@ -842,6 +843,18 @@ purging is hidden and refused unless the model admin opts in with
 <td><code>can(permission)</code></td>
 <td>Checks whether the caller holds a permission or sequence of permissions (respecting <code>ModelAdmin.can</code>).</td>
 </tr>
+<tr>
+<td><code>await row(Model, key, action="view", slug=None, narrow=None)</code></td>
+<td>One row the caller may view (and <code>action</code>), or a <code>404</code>. See <a href="#read-rows-on-a-page">Read rows on a page</a>.</td>
+</tr>
+<tr>
+<td><code>await rows(Model, narrow=None, action="view", slug=None)</code></td>
+<td>The rows the caller may view (and <code>action</code>).</td>
+</tr>
+<tr>
+<td><code>button(label, handler, tone=Tone.NEUTRAL, **params)</code></td>
+<td>An <code>ActionButton</code> for an <code>@site.action</code>, returning to this page. See <a href="#add-a-mutating-action">Add a mutating action</a>.</td>
+</tr>
 </tbody>
 </table>
 <p><code>admin.Block</code> is the type of any one block.</p>
@@ -870,6 +883,10 @@ purging is hidden and refused unless the model admin opts in with
 <td>A plain table. A cell is text, a number, a date, <code>None</code>, a <code>Badge</code>, <code>Avatar</code>, <code>Link</code> (an address that is not a same-site path or <code>http(s)</code> is shown as text), or <code>ActionButton</code>. A row of another length is a <code>ValueError</code>.</td>
 </tr>
 <tr>
+<td><code>Details(fields, empty=...)</code></td>
+<td>One record's labelled values, from a mapping of label to value; a value is any <code>Table</code> cell. Put it in a <code>Section</code> for a titled card.</td>
+</tr>
+<tr>
 <td><code>Stats(*stats)</code></td>
 <td>Stat cards from <code>Stat</code>.</td>
 </tr>
@@ -884,40 +901,47 @@ purging is hidden and refused unless the model admin opts in with
 </tbody>
 </table>
 <p><code>Redirect(notice=None, query=None, to=None)</code> answers <code>303</code> back to the same page (or to <code>to=</code>, which must be a safe relative path inside the admin), with <code>?done=...</code>; the notice text is looked up in <code>notices</code>, so a URL can never carry text of its own.</p>
+<h3 id="read-rows-on-a-page">Read rows on a page<a class="headerlink" href="#read-rows-on-a-page" title="Permanent link">&para;</a></h3>
+<p><code>page.row</code> and <code>page.rows</code> read the way the model pages do. They start from the registered <code>ModelAdmin.queryset</code> for the caller, leave out soft-deleted rows, and ask <code>can</code> (with the admin's own users, that includes the model grants).</p>
+<div class="language-python highlight"><pre><span></span><code><span class="n">post</span> <span class="o">=</span> <span class="k">await</span> <span class="n">page</span><span class="o">.</span><span class="n">row</span><span class="p">(</span><span class="n">Post</span><span class="p">,</span> <span class="n">post_id</span><span class="p">)</span>  <span class="c1"># a Post, or a 404</span>
+<span class="n">drafts</span> <span class="o">=</span> <span class="k">await</span> <span class="n">page</span><span class="o">.</span><span class="n">rows</span><span class="p">(</span><span class="n">Post</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">posts</span><span class="p">:</span> <span class="n">posts</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">published</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">20</span><span class="p">))</span>
+</code></pre></div>
+<ul>
+<li><code>row</code> answers the same <code>404</code> "Not found." whether the row is missing, malformed, outside the caller's scope, soft-deleted or refused by <code>can</code>. Pass an action to require it too: <code>await page.row(Post, post_id, "change")</code>.</li>
+<li><code>rows</code> takes a function that receives the scoped query and returns it narrowed with <code>filter()</code>, <code>exclude()</code>, <code>order_by()</code>, <code>limit()</code>, <code>select_related()</code> and the like. Returning any other query, such as <code>Post.all()</code>, is a <code>TypeError</code> and a <code>500</code>. A caller who may not view the model gets a <code>404</code>. Rows that <code>can</code> refuses are dropped after the query, so a <code>limit()</code> can return fewer.</li>
+<li><code>row</code> takes the same function as <code>narrow=</code>: <code>await page.row(Post, post_id, narrow=lambda posts: posts.select_related("author"))</code>. A row it filters out is a <code>404</code>.</li>
+<li>Relations are loaded by <code>ModelAdmin.queryset</code> or by <code>narrow</code>; reading one that was not loaded is an error, never a hidden query.</li>
+<li>A model registered twice needs <code>slug="..."</code> to say which registration to use. An unregistered model is a <code>LookupError</code> and a <code>500</code>.</li>
+</ul>
 <h3 id="reuse-blocks-across-pages">Reuse blocks across pages<a class="headerlink" href="#reuse-blocks-across-pages" title="Permanent link">&para;</a></h3>
 <p>A component is a plain, typed function that takes values and returns blocks. There is nothing to register. Return one block when you can, usually a <code>Section</code> or a <code>Table</code>, as <code>results</code> above does. This second component shows one record, on the page the finder links to:</p>
-<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.errors</span><span class="w"> </span><span class="kn">import</span> <span class="n">NotFound</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Post</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">record</span><span class="p">(</span><span class="n">title</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">fields</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]])</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""A component: one record as a two-column field table."""</span>
-    <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">(</span><span class="n">title</span><span class="p">,</span> <span class="n">admin</span><span class="o">.</span><span class="n">Table</span><span class="p">((</span><span class="s2">"Field"</span><span class="p">,</span> <span class="s2">"Value"</span><span class="p">),</span> <span class="n">fields</span><span class="p">))</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">post_card</span><span class="p">(</span><span class="n">post</span><span class="p">:</span> <span class="n">Post</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""A component: one post's labelled values."""</span>
+    <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">(</span>
+        <span class="s2">"Post"</span><span class="p">,</span>
+        <span class="n">admin</span><span class="o">.</span><span class="n">Details</span><span class="p">(</span>
+            <span class="p">{</span>
+                <span class="s2">"Title"</span><span class="p">:</span> <span class="n">post</span><span class="o">.</span><span class="n">title</span><span class="p">,</span>
+                <span class="s2">"Author"</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">Avatar</span><span class="p">(</span><span class="n">post</span><span class="o">.</span><span class="n">author</span><span class="o">.</span><span class="n">name</span><span class="p">),</span>
+                <span class="s2">"Created"</span><span class="p">:</span> <span class="n">post</span><span class="o">.</span><span class="n">created_at</span><span class="p">,</span>
+            <span class="p">}</span>
+        <span class="p">),</span>
+    <span class="p">)</span>
 
 
 <span class="nd">@site</span><span class="o">.</span><span class="n">page</span><span class="p">(</span><span class="s2">"/post-finder/</span><span class="si">{post_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">title</span><span class="o">=</span><span class="s2">"Post"</span><span class="p">,</span> <span class="n">permission</span><span class="o">=</span><span class="s2">"posts:view"</span><span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">post_detail</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">PageRequest</span><span class="p">[</span><span class="kc">None</span><span class="p">],</span> <span class="n">post_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">:</span>
-    <span class="n">posts</span> <span class="o">=</span> <span class="n">site</span><span class="o">.</span><span class="n">models</span><span class="p">[</span><span class="s2">"posts"</span><span class="p">]</span>
-    <span class="n">scope</span> <span class="o">=</span> <span class="n">posts</span><span class="o">.</span><span class="n">active_scope</span><span class="p">(</span><span class="n">page</span><span class="o">.</span><span class="n">principal</span><span class="p">)</span><span class="o">.</span><span class="n">select_related</span><span class="p">(</span><span class="s2">"author"</span><span class="p">)</span>
-    <span class="n">post</span> <span class="o">=</span> <span class="k">await</span> <span class="n">scope</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">post_id</span><span class="p">)</span><span class="o">.</span><span class="n">afirst</span><span class="p">()</span>
-    <span class="k">if</span> <span class="n">post</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">posts</span><span class="o">.</span><span class="n">can</span><span class="p">(</span><span class="n">page</span><span class="o">.</span><span class="n">principal</span><span class="p">,</span> <span class="s2">"view"</span><span class="p">,</span> <span class="n">post</span><span class="p">):</span>
-        <span class="k">raise</span> <span class="n">NotFound</span><span class="p">(</span><span class="s2">"Post not found."</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span>
-        <span class="n">record</span><span class="p">(</span>
-            <span class="s2">"Post"</span><span class="p">,</span>
-            <span class="p">[</span>
-                <span class="p">(</span><span class="s2">"Title"</span><span class="p">,</span> <span class="n">post</span><span class="o">.</span><span class="n">title</span><span class="p">),</span>
-                <span class="p">(</span><span class="s2">"Author"</span><span class="p">,</span> <span class="n">admin</span><span class="o">.</span><span class="n">Avatar</span><span class="p">(</span><span class="n">post</span><span class="o">.</span><span class="n">author</span><span class="o">.</span><span class="n">name</span><span class="p">)),</span>
-                <span class="p">(</span><span class="s2">"Created"</span><span class="p">,</span> <span class="n">post</span><span class="o">.</span><span class="n">created_at</span><span class="p">),</span>
-            <span class="p">],</span>
-        <span class="p">)</span>
-    <span class="p">)</span>
+    <span class="n">post</span> <span class="o">=</span> <span class="k">await</span> <span class="n">page</span><span class="o">.</span><span class="n">row</span><span class="p">(</span><span class="n">Post</span><span class="p">,</span> <span class="n">post_id</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span><span class="n">post_card</span><span class="p">(</span><span class="n">post</span><span class="p">))</span>
 </code></pre></div>
+<p><code>post.author</code> is readable because <code>PostAdmin.queryset</code> loads it with <code>select_related("author")</code>. Prefer <code>Details</code> to a two-column <code>Table</code> for one record: a screen reader reads each label with its value.</p>
 <p>A component that needs several sibling blocks returns <code>tuple[admin.Block, ...]</code>, and the caller unpacks it with <code>*</code>. An empty tuple shows nothing:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
 
@@ -932,11 +956,11 @@ purging is hidden and refused unless the model admin opts in with
         <span class="k">return</span> <span class="p">()</span>
     <span class="k">return</span> <span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">(</span><span class="s2">"Actions"</span><span class="p">,</span> <span class="o">*</span><span class="n">buttons</span><span class="p">),</span> <span class="n">admin</span><span class="o">.</span><span class="n">Text</span><span class="p">(</span><span class="n">note</span><span class="p">))</span>
 </code></pre></div>
-<p>A handler places it as <code>admin.Page(record("Post", fields), *actions(buttons, note))</code>. Each button targets an <code>@site.action</code> (<a href="#add-a-mutating-action">Add a mutating action</a>). <code>*</code> works inside <code>Section(title, ...)</code> too, when the tuple holds no <code>Section</code>.</p>
+<p>A handler places it as <code>admin.Page(post_card(post), *actions(buttons, note))</code>. Each button targets an <code>@site.action</code> (<a href="#add-a-mutating-action">Add a mutating action</a>). <code>*</code> works inside <code>Section(title, ...)</code> too, when the tuple holds no <code>Section</code>.</p>
 <p>Keep components free of the request:</p>
 <ul>
 <li>Pass plain values: text, numbers, dates, rows, <code>(label, href)</code> pairs, ready-made <code>ActionButton</code>s. Do not pass the <code>PageRequest</code>, the request, the caller or the site.</li>
-<li>Check permissions in the handler (<code>page.can(...)</code>, or the registered admin's <code>can</code> for one row) and pass only what the caller may see or use.</li>
+<li>Check permissions in the handler (<code>page.can(...)</code>, <code>page.row(...)</code>) and pass only what the caller may see or use.</li>
 <li>Build every URL in the handler (<code>page.admin_url</code>, <code>page.url</code>, <code>page.path</code>) and pass it in.</li>
 <li>Run no query and no other I/O: a component is not <code>async</code> and keeps no state.</li>
 <li>Return blocks, never HTML. Text is escaped as when the handler writes the blocks itself.</li>
@@ -965,6 +989,99 @@ purging is hidden and refused unless the model admin opts in with
 </tr>
 </tbody>
 </table>
+<p>A component can also be a class, when you want to subclass it and change one part. It is plain Python, with no base class to inherit:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapping</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Post</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">PostCard</span><span class="p">:</span>
+    <span class="n">title</span> <span class="o">=</span> <span class="s2">"Post"</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">fields</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">post</span><span class="p">:</span> <span class="n">Post</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]:</span>
+        <span class="k">return</span> <span class="p">{</span><span class="s2">"Title"</span><span class="p">:</span> <span class="n">post</span><span class="o">.</span><span class="n">title</span><span class="p">,</span> <span class="s2">"Created"</span><span class="p">:</span> <span class="n">post</span><span class="o">.</span><span class="n">created_at</span><span class="p">}</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">post</span><span class="p">:</span> <span class="n">Post</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">title</span><span class="p">,</span> <span class="n">admin</span><span class="o">.</span><span class="n">Details</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">fields</span><span class="p">(</span><span class="n">post</span><span class="p">)))</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">DraftCard</span><span class="p">(</span><span class="n">PostCard</span><span class="p">):</span>
+    <span class="n">title</span> <span class="o">=</span> <span class="s2">"Draft"</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">fields</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">post</span><span class="p">:</span> <span class="n">Post</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]:</span>
+        <span class="k">return</span> <span class="p">{</span><span class="o">**</span><span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">fields</span><span class="p">(</span><span class="n">post</span><span class="p">),</span> <span class="s2">"Slug"</span><span class="p">:</span> <span class="n">post</span><span class="o">.</span><span class="n">slug</span><span class="p">}</span>
+
+
+<span class="c1"># in a handler: admin.Page(DraftCard()(post))</span>
+</code></pre></div>
+<h3 id="a-detail-page-as-a-class">A detail page as a class<a class="headerlink" href="#a-detail-page-as-a-class" title="Permanent link">&para;</a></h3>
+<p>A page that shows one row needs no handler. Decorate a <code>DetailPage</code> subclass with <code>@site.detail(Model)</code> and say which fields to show; Hinoki reads the row with <a href="#read-rows-on-a-page"><code>page.row</code></a> and builds the page.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapping</span><span class="p">,</span> <span class="n">Sequence</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">QuerySet</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Post</span>
+
+
+<span class="nd">@site</span><span class="o">.</span><span class="n">detail</span><span class="p">(</span><span class="n">Post</span><span class="p">)</span>  <span class="c1"># Post is already registered</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">PostPage</span><span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">DetailPage</span><span class="p">[</span><span class="n">Post</span><span class="p">]):</span>
+    <span class="n">title</span> <span class="o">=</span> <span class="s2">"Post"</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">narrow</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">posts</span><span class="p">:</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">Post</span><span class="p">],</span> <span class="o">/</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">Post</span><span class="p">]:</span>
+        <span class="k">return</span> <span class="n">posts</span><span class="o">.</span><span class="n">select_related</span><span class="p">(</span><span class="s2">"author"</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">fields</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">post</span><span class="p">:</span> <span class="n">Post</span><span class="p">,</span> <span class="o">/</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]:</span>
+        <span class="k">return</span> <span class="p">{</span><span class="s2">"Title"</span><span class="p">:</span> <span class="n">post</span><span class="o">.</span><span class="n">title</span><span class="p">,</span> <span class="s2">"Author"</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">Avatar</span><span class="p">(</span><span class="n">post</span><span class="o">.</span><span class="n">author</span><span class="o">.</span><span class="n">name</span><span class="p">)}</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">subtitle</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">post</span><span class="p">:</span> <span class="n">Post</span><span class="p">,</span> <span class="o">/</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">post</span><span class="o">.</span><span class="n">title</span>
+
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">blocks</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">page</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">PageRequest</span><span class="p">[</span><span class="kc">None</span><span class="p">],</span> <span class="n">post</span><span class="p">:</span> <span class="n">Post</span><span class="p">,</span> <span class="o">/</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">admin</span><span class="o">.</span><span class="n">Block</span><span class="p">]:</span>
+        <span class="k">return</span> <span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">(</span><span class="s2">"Body"</span><span class="p">,</span> <span class="n">admin</span><span class="o">.</span><span class="n">Text</span><span class="p">(</span><span class="n">post</span><span class="o">.</span><span class="n">body</span><span class="p">)),)</span>
+</code></pre></div>
+<p>The page is at <code>&lt;admin&gt;/posts-detail/&lt;id&gt;</code> (the registration's slug, then <code>-detail</code>). Link to it with <code>page.admin_url(PostPage.root, str(post.id))</code>. It is not listed in the sidebar and has no grant of its own: with the admin's own users it needs the model's <code>view</code> grant, and with <code>Admin(access=...)</code> the model's <code>can</code> decides. Every row the caller may not view is a <code>404</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Default</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fields(row)</code></td>
+<td>required</td>
+<td>The labels and values of the <strong>Details</strong> card.</td>
+</tr>
+<tr>
+<td><code>narrow(rows)</code></td>
+<td>the query unchanged</td>
+<td>Adds <code>select_related</code>, <code>prefetch_related</code> or filters to the row's query.</td>
+</tr>
+<tr>
+<td><code>subtitle(row)</code></td>
+<td>empty</td>
+<td>Text under the title.</td>
+</tr>
+<tr>
+<td><code>async blocks(page, row)</code></td>
+<td>none</td>
+<td>Blocks after the card: related tables (<code>page.rows</code>), buttons (<code>page.button</code>).</td>
+</tr>
+<tr>
+<td><code>async render(page, row)</code></td>
+<td>card, then <code>blocks</code></td>
+<td>The whole <code>Page</code>; override it for another layout.</td>
+</tr>
+</tbody>
+</table>
+<p><code>fields</code>, <code>narrow</code> and <code>subtitle</code> are not <code>async</code> and do no I/O. Hinoki creates the class with no arguments on every request, so keep nothing on <code>self</code>. Subclasses inherit the methods, and <code>super()</code> works; each class serves one page. A model registered twice needs <code>@site.detail(Post, slug="drafts")</code>. For another URL or a form, write a page function with <code>page.row</code>.</p>
 <h3 id="the-form">The form<a class="headerlink" href="#the-form" title="Permanent link">&para;</a></h3>
 <p>Fields come from the <code>Schema</code>: <code>str</code> is a text input (a textarea above 200 characters or with no <code>max_length</code>), <code>Secret</code> a password input that is never filled in again, <code>int</code> and <code>float</code> a number, <code>Decimal</code>, <code>bool</code> a checkbox, <code>date</code>, <code>UUID</code>, and an <code>Enum</code> a select. Any other type (<code>datetime</code>, <code>list</code>, a nested <code>Schema</code>, ...) is a <code>RegistrationError</code> when the page is declared. Only the declared fields are read from the post; the <code>csrf</code> field and extra keys never reach the schema.</p>
 <table>
@@ -1028,6 +1145,7 @@ purging is hidden and refused unless the model admin opts in with
 
 
 <span class="n">site</span> <span class="o">=</span> <span class="n">admin</span><span class="o">.</span><span class="n">Admin</span><span class="p">(</span><span class="n">audit</span><span class="o">=</span><span class="n">write_audit</span><span class="p">)</span>
+<span class="n">site</span><span class="o">.</span><span class="n">register</span><span class="p">(</span><span class="n">Team</span><span class="p">,</span> <span class="n">slug</span><span class="o">=</span><span class="s2">"teams"</span><span class="p">)</span>  <span class="c1"># page.row reads through this registration</span>
 
 
 <span class="nd">@site</span><span class="o">.</span><span class="n">page</span><span class="p">(</span>
@@ -1037,22 +1155,16 @@ purging is hidden and refused unless the model admin opts in with
     <span class="n">atomic</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">team_detail</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">PageRequest</span><span class="p">[</span><span class="kc">None</span><span class="p">],</span> <span class="n">team_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">:</span>
-    <span class="n">team</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Team</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">team_id</span><span class="p">)</span><span class="o">.</span><span class="n">afirst</span><span class="p">()</span>
-    <span class="k">if</span> <span class="n">team</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="n">NotFound</span><span class="p">(</span><span class="s2">"Team not found."</span><span class="p">)</span>
+    <span class="n">team</span> <span class="o">=</span> <span class="k">await</span> <span class="n">page</span><span class="o">.</span><span class="n">row</span><span class="p">(</span><span class="n">Team</span><span class="p">,</span> <span class="n">team_id</span><span class="p">)</span>
     <span class="n">memberships</span> <span class="o">=</span> <span class="k">await</span> <span class="n">TeamMember</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">team_id</span><span class="o">=</span><span class="n">team</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">50</span><span class="p">)</span>
     <span class="n">rows</span> <span class="o">=</span> <span class="p">[</span>
         <span class="p">[</span>
             <span class="nb">str</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">account_id</span><span class="p">),</span>
-            <span class="n">admin</span><span class="o">.</span><span class="n">ActionButton</span><span class="p">(</span>
+            <span class="n">page</span><span class="o">.</span><span class="n">button</span><span class="p">(</span>
                 <span class="s2">"Remove"</span><span class="p">,</span>
-                <span class="n">page</span><span class="o">.</span><span class="n">admin_url</span><span class="p">(</span>
-                    <span class="s2">"teams-support"</span><span class="p">,</span>
-                    <span class="nb">str</span><span class="p">(</span><span class="n">team</span><span class="o">.</span><span class="n">id</span><span class="p">),</span>
-                    <span class="s2">"members"</span><span class="p">,</span>
-                    <span class="nb">str</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">account_id</span><span class="p">),</span>
-                    <span class="s2">"remove"</span><span class="p">,</span>
-                <span class="p">),</span>
+                <span class="n">remove_member</span><span class="p">,</span>
+                <span class="n">team_id</span><span class="o">=</span><span class="n">team</span><span class="o">.</span><span class="n">id</span><span class="p">,</span>
+                <span class="n">account_id</span><span class="o">=</span><span class="n">m</span><span class="o">.</span><span class="n">account_id</span><span class="p">,</span>
                 <span class="n">tone</span><span class="o">=</span><span class="n">admin</span><span class="o">.</span><span class="n">Tone</span><span class="o">.</span><span class="n">DANGER</span><span class="p">,</span>
             <span class="p">)</span>
             <span class="k">if</span> <span class="n">page</span><span class="o">.</span><span class="n">can</span><span class="p">(</span><span class="s2">"teams:change"</span><span class="p">)</span>
@@ -1072,7 +1184,8 @@ purging is hidden and refused unless the model admin opts in with
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">remove_member</span><span class="p">(</span>
     <span class="n">action</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">ActionRequest</span><span class="p">[</span><span class="kc">None</span><span class="p">],</span> <span class="n">team_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">,</span> <span class="n">account_id</span><span class="p">:</span> <span class="n">UUID</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Redirect</span><span class="p">:</span>
-    <span class="n">deleted</span> <span class="o">=</span> <span class="k">await</span> <span class="n">TeamMember</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">team_id</span><span class="o">=</span><span class="n">team_id</span><span class="p">,</span> <span class="n">account_id</span><span class="o">=</span><span class="n">account_id</span><span class="p">)</span><span class="o">.</span><span class="n">adelete</span><span class="p">()</span>
+    <span class="n">team</span> <span class="o">=</span> <span class="k">await</span> <span class="n">action</span><span class="o">.</span><span class="n">row</span><span class="p">(</span><span class="n">Team</span><span class="p">,</span> <span class="n">team_id</span><span class="p">,</span> <span class="s2">"change"</span><span class="p">)</span>
+    <span class="n">deleted</span> <span class="o">=</span> <span class="k">await</span> <span class="n">TeamMember</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">team_id</span><span class="o">=</span><span class="n">team</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">account_id</span><span class="o">=</span><span class="n">account_id</span><span class="p">)</span><span class="o">.</span><span class="n">adelete</span><span class="p">()</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">deleted</span><span class="p">:</span>
         <span class="k">raise</span> <span class="n">NotFound</span><span class="p">(</span><span class="s2">"Membership not found for this team."</span><span class="p">)</span>
     <span class="n">action</span><span class="o">.</span><span class="n">audit</span><span class="p">(</span>
@@ -1085,8 +1198,9 @@ purging is hidden and refused unless the model admin opts in with
     <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Redirect</span><span class="p">(</span><span class="n">to</span><span class="o">=</span><span class="n">dest</span><span class="p">,</span> <span class="n">notice</span><span class="o">=</span><span class="s2">"removed"</span><span class="p">)</span>
 </code></pre></div>
 <ul>
+<li><strong>Buttons</strong>: <code>page.button(label, handler, **params)</code> builds an <code>ActionButton</code> for the handler's path, filled with its path parameters, that returns to the current page. It checks no permission, so show it only to callers who may use it; the action checks its own <code>permission</code> on every <code>POST</code>. A function that is not an action of this admin, or that serves several paths, is a <code>LookupError</code>; a missing, unknown or malformed parameter is a <code>TypeError</code>. A path parameter named <code>tone</code> cannot be passed this way; use <code>ActionButton</code>.</li>
 <li><strong>Permissions &amp; CSRF</strong>: The permission check runs before CSRF, parameter binding, and form parsing; an unauthorized <code>POST</code> receives <code>404</code> without touching the handler or the audit sink. A missing or invalid CSRF token receives <code>403</code>.</li>
-<li><strong>Object scope</strong>: Target lookups inside the handler (such as <code>TeamMember.filter(team_id=team_id, account_id=account_id)</code>) enforce relationship and tenant boundaries on the database write itself. Raise <code>NotFound</code> or <code>OutOfScope</code> for <code>404</code>, <code>FormError</code> for <code>422</code>, or <code>Refusal</code> for <code>409</code>.</li>
+<li><strong>Object scope</strong>: <code>await action.row(Team, team_id, "change")</code> reads the target through the registered admin, as <a href="#read-rows-on-a-page"><code>page.row</code></a> does, and answers <code>404</code> otherwise. It reads without locking, so write by key. Lookups of your own (such as <code>TeamMember.filter(team_id=team.id, account_id=account_id)</code>) enforce relationship and tenant boundaries on the database write itself. Raise <code>NotFound</code> or <code>OutOfScope</code> for <code>404</code>, <code>FormError</code> for <code>422</code>, or <code>Refusal</code> for <code>409</code>.</li>
 <li><strong>Transactional audit</strong>: When <code>audit="..."</code> is declared, the handler must call <code>action.audit(target_type=..., target_id=..., summary=..., metadata=...)</code> (otherwise the transaction rolls back with <code>500</code>). The <code>Admin(audit=...)</code> sink runs inside the same <code>atomic()</code> savepoint before commit, so any failure or <code>Refusal</code> rolls back both the domain write and the audit entry. <code>AuditEntry.metadata</code> accepts only scalar values (<code>str</code>, <code>int</code>, <code>float</code>, <code>bool</code>, <code>None</code>) and rejects <code>Secret</code> or nested structures.</li>
 <li><strong>Open-redirect protection</strong>: <code>Redirect(to=...)</code> and <code>action.return_to(fallback)</code> only accept relative paths inside the mounted admin prefix; external URLs, protocol-relative URLs, and path traversal are rejected.</li>
 </ul>
@@ -1244,6 +1358,41 @@ purging is hidden and refused unless the model admin opts in with
 <td>A theme with a missing token, unknown layout or bad name</td>
 <td><code>ValueError</code> from the <code>Theme</code>, before any page is served</td>
 </tr>
+<tr>
+<td><code>@site.detail</code> for a model that is not registered (or registered twice without <code>slug=</code>), on a class that is not a <code>DetailPage</code> of that model, has no <code>fields</code>, makes the wrong method <code>async</code>, needs constructor arguments, is already a detail page, or whose address is taken</td>
+<td><code>RegistrationError</code></td>
+</tr>
+</tbody>
+</table>
+<p>These are found while a request is served, as a logged error and a <code>500</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Mistake</th>
+<th>Error</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>row</code> or <code>rows</code> for a model that is not registered, or registered twice without <code>slug=</code></td>
+<td><code>LookupError</code></td>
+</tr>
+<tr>
+<td>A <code>narrow</code> that returns another query than the one it was given</td>
+<td><code>TypeError</code></td>
+</tr>
+<tr>
+<td><code>button</code> for a function that is not an action, or that serves several paths</td>
+<td><code>LookupError</code></td>
+</tr>
+<tr>
+<td><code>button</code> with a missing, unknown or malformed path parameter</td>
+<td><code>TypeError</code></td>
+</tr>
+<tr>
+<td>A <code>Details</code> label that is not text</td>
+<td><code>TypeError</code></td>
+</tr>
 </tbody>
 </table>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
@@ -1279,14 +1428,14 @@ purging is hidden and refused unless the model admin opts in with
           </li><li><a href="#override-behaviour">Override behaviour</a></li><li><a href="#add-fields-that-are-not-columns">Add fields that are not columns</a>
             <ul><li><a href="#many-to-many-fields">Many-to-many fields</a></li></ul>
           </li><li><a href="#add-a-bulk-action">Add a bulk action</a></li><li><a href="#add-a-page">Add a page</a>
-            <ul><li><a href="#what-a-handler-receives-and-returns">What a handler receives and returns</a></li><li><a href="#reuse-blocks-across-pages">Reuse blocks across pages</a></li><li><a href="#the-form">The form</a></li><li><a href="#who-may-open-a-page">Who may open a page</a></li></ul>
+            <ul><li><a href="#what-a-handler-receives-and-returns">What a handler receives and returns</a></li><li><a href="#read-rows-on-a-page">Read rows on a page</a></li><li><a href="#reuse-blocks-across-pages">Reuse blocks across pages</a></li><li><a href="#a-detail-page-as-a-class">A detail page as a class</a></li><li><a href="#the-form">The form</a></li><li><a href="#who-may-open-a-page">Who may open a page</a></li></ul>
           </li><li><a href="#add-a-mutating-action">Add a mutating action</a></li><li><a href="#export-files-download">Export files (Download)</a></li><li><a href="#next-step-model-inlines">Next step: model inlines</a></li><li><a href="#replace-the-html-or-the-stylesheet">Replace the HTML or the stylesheet</a></li><li><a href="#choose-or-build-a-theme">Choose or build a theme</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 10, 2026 14:06:16 UTC">December 10, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 10, 2026 19:15:47 UTC">December 10, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin-customize.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

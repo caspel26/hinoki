@@ -40,7 +40,7 @@
 
 - `hinoki.admin.Redirect(notice: 'str | None' = None, query: 'Mapping[str, str] | None' = None, to: 'str | None' = None) -> None`: Answer ``303`` back to the current page (or to ``to=`` inside the admin), optionally with a notice declared in ``notices=`` and extra query parameters. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Redirect)
 
-`Block` is the type alias of one page block (`Section`, `Text`, `Notice`, `Table`, `Stats`, `Form` or `ActionButton`); annotate a component that returns several blocks as `tuple[Block, ...]`.
+`Block` is the type alias of one page block (`Section`, `Text`, `Notice`, `Table`, `Details`, `Stats`, `Form` or `ActionButton`); annotate a component that returns several blocks as `tuple[Block, ...]`.
 
 - `hinoki.admin.Section(title: 'str', *blocks: 'Block') -> 'None'`: A titled card holding other blocks; sections do not nest. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Section)
 
@@ -49,6 +49,10 @@
 - `hinoki.admin.Notice(text: 'str', kind: 'str' = 'info') -> None`: A message box; ``kind`` is ``"info"``, ``"ok"`` or ``"error"``. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Notice)
 
 - `hinoki.admin.Table(columns: 'Sequence[str]', rows: 'Sequence[Sequence[Cell]]', empty: 'str' = 'Nothing to show.', caption: 'str' = '') -> None`: A plain read-only table. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Table)
+
+- `hinoki.admin.Details(fields: 'Mapping[str, Cell]', empty: 'str' = 'Nothing to show.') -> None`: A record's labelled values, one per line: ``Details({"Title": post.title})``. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Details)
+
+- `hinoki.admin.DetailPage()`: One row's read-only admin page. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.DetailPage)
 
 - `hinoki.admin.Stats(*stats: 'Stat') -> 'None'`: A row of stat cards. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Stats)
 

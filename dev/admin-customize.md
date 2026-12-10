@@ -214,19 +214,20 @@ class Finder(Schema):
     title="Post finder",
     nav_group="Content",
     icon="search",
+    permission="posts:view",
     form=Finder,
 )
 async def post_finder(page: admin.PageRequest[Finder]) -> admin.Page:
-    posts = site.models["posts"]
     found: list[Post] = []
     if page.data is not None:
-        scope = posts.active_scope(page.principal)  # the rows PostAdmin shows
-        found = await scope.filter(title__contains=page.data.word).limit(MATCHES)
+        word = page.data.word
+        # The rows PostAdmin shows this caller, narrowed to the search.
+        found = await page.rows(
+            Post, lambda posts: posts.filter(title__contains=word).limit(MATCHES)
+        )
     rows = [
         [
-            admin.Link(post.title, page.admin_url("post-finder", str(post.id)))
-            if posts.can(page.principal, "view", post)
-            else post.title,
+            admin.Link(post.title, page.admin_url("post-finder", str(post.id))),
             admin.Badge("Published", admin.Tone.OK)
             if post.published
             else admin.Badge("Draft", admin.Tone.WARN),
@@ -242,7 +243,7 @@ async def post_finder(page: admin.PageRequest[Finder]) -> admin.Page:
 
 `results` is an ordinary function that returns a block. [Reuse blocks across pages](https://hinoki.caspel.dev/dev/admin-customize.md#reuse-blocks-across-pages) explains the pattern and declares the page each title links to.
 
-A custom page does not apply `ModelAdmin.queryset` or `can` by itself, so the handler must scope rows, here through the registered admin (`site.models["posts"]`).
+`page.rows(Post, ...)` reads through the `ModelAdmin` registered for `Post`, so the caller finds only what the posts list would show them. A query you write yourself (`Post.filter(...)`) is not scoped: see [Read rows on a page](https://hinoki.caspel.dev/dev/admin-customize.md#read-rows-on-a-page).
 
 The page is served at `<admin>/post-finder`, listed in the sidebar under **Content** after the models, and its form is validated by the `Schema` before the handler runs. Declare pages before the admin is included.
 
@@ -268,6 +269,9 @@ The handler takes a `PageRequest` (followed by any typed path parameters declare
 | `path`, `url(**query)` | This page's concrete URL, with an optional query string. |
 | `admin_url(*parts, **query)` | Builds a URL under the mounted admin prefix. |
 | `can(permission)` | Checks whether the caller holds a permission or sequence of permissions (respecting `ModelAdmin.can`). |
+| `await row(Model, key, action="view", slug=None, narrow=None)` | One row the caller may view (and `action`), or a `404`. See [Read rows on a page](https://hinoki.caspel.dev/dev/admin-customize.md#read-rows-on-a-page). |
+| `await rows(Model, narrow=None, action="view", slug=None)` | The rows the caller may view (and `action`). |
+| `button(label, handler, tone=Tone.NEUTRAL, **params)` | An `ActionButton` for an `@site.action`, returning to this page. See [Add a mutating action](https://hinoki.caspel.dev/dev/admin-customize.md#add-a-mutating-action). |
 
 `admin.Block` is the type of any one block.
 
@@ -277,49 +281,61 @@ The handler takes a `PageRequest` (followed by any typed path parameters declare
 | `Section(title, *blocks)` | A titled card. Sections do not nest (`TypeError`). |
 | `Text(text)`, `Notice(text, kind="info")` | A paragraph; a message box (`"info"`, `"ok"` or `"error"`). |
 | `Table(columns, rows, empty=..., caption="")` | A plain table. A cell is text, a number, a date, `None`, a `Badge`, `Avatar`, `Link` (an address that is not a same-site path or `http(s)` is shown as text), or `ActionButton`. A row of another length is a `ValueError`. |
+| `Details(fields, empty=...)` | One record's labelled values, from a mapping of label to value; a value is any `Table` cell. Put it in a `Section` for a titled card. |
 | `Stats(*stats)` | Stat cards from `Stat`. |
 | `Form(submit="Save", initial=None)` | The `form=` schema as a form; `initial` maps field names to the values a `GET` shows. At most one per page. |
 | `ActionButton(label, action, tone=Tone.NEUTRAL, return_to="")` | A CSRF-protected POST button targeting an `@site.action` path inside the admin (unsafe paths render as plain text). |
 
 `Redirect(notice=None, query=None, to=None)` answers `303` back to the same page (or to `to=`, which must be a safe relative path inside the admin), with `?done=...`; the notice text is looked up in `notices`, so a URL can never carry text of its own.
 
+### Read rows on a page
+
+`page.row` and `page.rows` read the way the model pages do. They start from the registered `ModelAdmin.queryset` for the caller, leave out soft-deleted rows, and ask `can` (with the admin's own users, that includes the model grants).
+
+```python
+post = await page.row(Post, post_id)  # a Post, or a 404
+drafts = await page.rows(Post, lambda posts: posts.filter(published=False).limit(20))
+```
+
+* `row` answers the same `404` "Not found." whether the row is missing, malformed, outside the caller's scope, soft-deleted or refused by `can`. Pass an action to require it too: `await page.row(Post, post_id, "change")`.
+* `rows` takes a function that receives the scoped query and returns it narrowed with `filter()`, `exclude()`, `order_by()`, `limit()`, `select_related()` and the like. Returning any other query, such as `Post.all()`, is a `TypeError` and a `500`. A caller who may not view the model gets a `404`. Rows that `can` refuses are dropped after the query, so a `limit()` can return fewer.
+* `row` takes the same function as `narrow=`: `await page.row(Post, post_id, narrow=lambda posts: posts.select_related("author"))`. A row it filters out is a `404`.
+* Relations are loaded by `ModelAdmin.queryset` or by `narrow`; reading one that was not loaded is an error, never a hidden query.
+* A model registered twice needs `slug="..."` to say which registration to use. An unregistered model is a `LookupError` and a `500`.
+
 ### Reuse blocks across pages
 
 A component is a plain, typed function that takes values and returns blocks. There is nothing to register. Return one block when you can, usually a `Section` or a `Table`, as `results` above does. This second component shows one record, on the page the finder links to:
 
 ```python
-from collections.abc import Sequence
 from uuid import UUID
 
 from hinoki import admin
-from hinoki.errors import NotFound
 
 from .models import Post
 
 
-def record(title: str, fields: Sequence[tuple[str, object]]) -> admin.Section:
-    """A component: one record as a two-column field table."""
-    return admin.Section(title, admin.Table(("Field", "Value"), fields))
+def post_card(post: Post) -> admin.Section:
+    """A component: one post's labelled values."""
+    return admin.Section(
+        "Post",
+        admin.Details(
+            {
+                "Title": post.title,
+                "Author": admin.Avatar(post.author.name),
+                "Created": post.created_at,
+            }
+        ),
+    )
 
 
 @site.page("/post-finder/{post_id}", title="Post", permission="posts:view")
 async def post_detail(page: admin.PageRequest[None], post_id: UUID) -> admin.Page:
-    posts = site.models["posts"]
-    scope = posts.active_scope(page.principal).select_related("author")
-    post = await scope.filter(id=post_id).afirst()
-    if post is None or not posts.can(page.principal, "view", post):
-        raise NotFound("Post not found.")
-    return admin.Page(
-        record(
-            "Post",
-            [
-                ("Title", post.title),
-                ("Author", admin.Avatar(post.author.name)),
-                ("Created", post.created_at),
-            ],
-        )
-    )
+    post = await page.row(Post, post_id)
+    return admin.Page(post_card(post))
 ```
+
+`post.author` is readable because `PostAdmin.queryset` loads it with `select_related("author")`. Prefer `Details` to a two-column `Table` for one record: a screen reader reads each label with its value.
 
 A component that needs several sibling blocks returns `tuple[admin.Block, ...]`, and the caller unpacks it with `*`. An empty tuple shows nothing:
 
@@ -338,12 +354,12 @@ def actions(
     return (admin.Section("Actions", *buttons), admin.Text(note))
 ```
 
-A handler places it as `admin.Page(record("Post", fields), *actions(buttons, note))`. Each button targets an `@site.action` ([Add a mutating action](https://hinoki.caspel.dev/dev/admin-customize.md#add-a-mutating-action)). `*` works inside `Section(title, ...)` too, when the tuple holds no `Section`.
+A handler places it as `admin.Page(post_card(post), *actions(buttons, note))`. Each button targets an `@site.action` ([Add a mutating action](https://hinoki.caspel.dev/dev/admin-customize.md#add-a-mutating-action)). `*` works inside `Section(title, ...)` too, when the tuple holds no `Section`.
 
 Keep components free of the request:
 
 * Pass plain values: text, numbers, dates, rows, `(label, href)` pairs, ready-made `ActionButton`s. Do not pass the `PageRequest`, the request, the caller or the site.
-* Check permissions in the handler (`page.can(...)`, or the registered admin's `can` for one row) and pass only what the caller may see or use.
+* Check permissions in the handler (`page.can(...)`, `page.row(...)`) and pass only what the caller may see or use.
 * Build every URL in the handler (`page.admin_url`, `page.url`, `page.path`) and pass it in.
 * Run no query and no other I/O: a component is not `async` and keeps no state.
 * Return blocks, never HTML. Text is escaped as when the handler writes the blocks itself.
@@ -356,6 +372,80 @@ These mistakes are a logged `TypeError` and a `500`, and on a `POST` the handler
 | A component's `Section` is placed inside a `Section` | A type checker does not catch it, because `Block` includes `Section`. |
 | Two components each return a `Form`, or a page without `form=` gets one | Let the handler place the `Form`. |
 | A component returns something that is not a block, such as a `str` | A type checker reports it when the result is unpacked into `Page` or `Section`. |
+
+A component can also be a class, when you want to subclass it and change one part. It is plain Python, with no base class to inherit:
+
+```python
+from collections.abc import Mapping
+
+from hinoki import admin
+
+from .models import Post
+
+
+class PostCard:
+    title = "Post"
+
+    def fields(self, post: Post) -> Mapping[str, object]:
+        return {"Title": post.title, "Created": post.created_at}
+
+    def __call__(self, post: Post) -> admin.Section:
+        return admin.Section(self.title, admin.Details(self.fields(post)))
+
+
+class DraftCard(PostCard):
+    title = "Draft"
+
+    def fields(self, post: Post) -> Mapping[str, object]:
+        return {**super().fields(post), "Slug": post.slug}
+
+
+# in a handler: admin.Page(DraftCard()(post))
+```
+
+### A detail page as a class
+
+A page that shows one row needs no handler. Decorate a `DetailPage` subclass with `@site.detail(Model)` and say which fields to show; Hinoki reads the row with [`page.row`](https://hinoki.caspel.dev/dev/admin-customize.md#read-rows-on-a-page) and builds the page.
+
+```python
+from collections.abc import Mapping, Sequence
+
+from hinoki import admin
+from hinoki.orm import QuerySet
+
+from .models import Post
+
+
+@site.detail(Post)  # Post is already registered
+class PostPage(admin.DetailPage[Post]):
+    title = "Post"
+
+    def narrow(self, posts: QuerySet[Post], /) -> QuerySet[Post]:
+        return posts.select_related("author")
+
+    def fields(self, post: Post, /) -> Mapping[str, object]:
+        return {"Title": post.title, "Author": admin.Avatar(post.author.name)}
+
+    def subtitle(self, post: Post, /) -> str:
+        return post.title
+
+    async def blocks(
+        self, page: admin.PageRequest[None], post: Post, /
+    ) -> Sequence[admin.Block]:
+        return (admin.Section("Body", admin.Text(post.body)),)
+```
+
+The page is at `<admin>/posts-detail/<id>` (the registration's slug, then `-detail`). Link to it with `page.admin_url(PostPage.root, str(post.id))`. It is not listed in the sidebar and has no grant of its own: with the admin's own users it needs the model's `view` grant, and with `Admin(access=...)` the model's `can` decides. Every row the caller may not view is a `404`.
+
+| Method | Default | Does |
+| --- | --- | --- |
+| `fields(row)` | required | The labels and values of the **Details** card. |
+| `narrow(rows)` | the query unchanged | Adds `select_related`, `prefetch_related` or filters to the row's query. |
+| `subtitle(row)` | empty | Text under the title. |
+| `async blocks(page, row)` | none | Blocks after the card: related tables (`page.rows`), buttons (`page.button`). |
+| `async render(page, row)` | card, then `blocks` | The whole `Page`; override it for another layout. |
+
+`fields`, `narrow` and `subtitle` are not `async` and do no I/O. Hinoki creates the class with no arguments on every request, so keep nothing on `self`. Subclasses inherit the methods, and `super()` works; each class serves one page. A model registered twice needs `@site.detail(Post, slug="drafts")`. For another URL or a form, write a page function with `page.row`.
 
 ### The form
 
@@ -401,6 +491,7 @@ async def write_audit(entry: admin.AuditEntry) -> None:
 
 
 site = admin.Admin(audit=write_audit)
+site.register(Team, slug="teams")  # page.row reads through this registration
 
 
 @site.page(
@@ -410,22 +501,16 @@ site = admin.Admin(audit=write_audit)
     atomic=False,
 )
 async def team_detail(page: admin.PageRequest[None], team_id: UUID) -> admin.Page:
-    team = await Team.filter(id=team_id).afirst()
-    if team is None:
-        raise NotFound("Team not found.")
+    team = await page.row(Team, team_id)
     memberships = await TeamMember.filter(team_id=team.id).limit(50)
     rows = [
         [
             str(m.account_id),
-            admin.ActionButton(
+            page.button(
                 "Remove",
-                page.admin_url(
-                    "teams-support",
-                    str(team.id),
-                    "members",
-                    str(m.account_id),
-                    "remove",
-                ),
+                remove_member,
+                team_id=team.id,
+                account_id=m.account_id,
                 tone=admin.Tone.DANGER,
             )
             if page.can("teams:change")
@@ -445,7 +530,8 @@ async def team_detail(page: admin.PageRequest[None], team_id: UUID) -> admin.Pag
 async def remove_member(
     action: admin.ActionRequest[None], team_id: UUID, account_id: UUID
 ) -> admin.Redirect:
-    deleted = await TeamMember.filter(team_id=team_id, account_id=account_id).adelete()
+    team = await action.row(Team, team_id, "change")
+    deleted = await TeamMember.filter(team_id=team.id, account_id=account_id).adelete()
     if not deleted:
         raise NotFound("Membership not found for this team.")
     action.audit(
@@ -458,8 +544,9 @@ async def remove_member(
     return admin.Redirect(to=dest, notice="removed")
 ```
 
+* **Buttons**: `page.button(label, handler, **params)` builds an `ActionButton` for the handler's path, filled with its path parameters, that returns to the current page. It checks no permission, so show it only to callers who may use it; the action checks its own `permission` on every `POST`. A function that is not an action of this admin, or that serves several paths, is a `LookupError`; a missing, unknown or malformed parameter is a `TypeError`. A path parameter named `tone` cannot be passed this way; use `ActionButton`.
 * **Permissions & CSRF**: The permission check runs before CSRF, parameter binding, and form parsing; an unauthorized `POST` receives `404` without touching the handler or the audit sink. A missing or invalid CSRF token receives `403`.
-* **Object scope**: Target lookups inside the handler (such as `TeamMember.filter(team_id=team_id, account_id=account_id)`) enforce relationship and tenant boundaries on the database write itself. Raise `NotFound` or `OutOfScope` for `404`, `FormError` for `422`, or `Refusal` for `409`.
+* **Object scope**: `await action.row(Team, team_id, "change")` reads the target through the registered admin, as [`page.row`](https://hinoki.caspel.dev/dev/admin-customize.md#read-rows-on-a-page) does, and answers `404` otherwise. It reads without locking, so write by key. Lookups of your own (such as `TeamMember.filter(team_id=team.id, account_id=account_id)`) enforce relationship and tenant boundaries on the database write itself. Raise `NotFound` or `OutOfScope` for `404`, `FormError` for `422`, or `Refusal` for `409`.
 * **Transactional audit**: When `audit="..."` is declared, the handler must call `action.audit(target_type=..., target_id=..., summary=..., metadata=...)` (otherwise the transaction rolls back with `500`). The `Admin(audit=...)` sink runs inside the same `atomic()` savepoint before commit, so any failure or `Refusal` rolls back both the domain write and the audit entry. `AuditEntry.metadata` accepts only scalar values (`str`, `int`, `float`, `bool`, `None`) and rejects `Secret` or nested structures.
 * **Open-redirect protection**: `Redirect(to=...)` and `action.return_to(fallback)` only accept relative paths inside the mounted admin prefix; external URLs, protocol-relative URLs, and path traversal are rejected.
 
@@ -579,6 +666,17 @@ All of these fail when the `Admin` is created or the model registered, not on a 
 | A page or action with a bad path root, a reserved or duplicate slug/route shape (also of a model), a nested page with `nav_group=`, a nested page or action missing `permission=` with admin users, an audited action with `atomic=False` or without `Admin(audit=...)`, a missing or unsupported path parameter annotation (`UUID`, `int`, `str`), a sync handler, a `form` that is not a `Schema` or has an unsupported field type, a bad `notices` code, a `permission` no grant can hold, or one declared after the admin is included | `RegistrationError` |
 | A template file that is not a component, an unknown placeholder, `{{ }}` changed to `{{{ }}}`, or a `form`, `table`, `confirm` or `auth` override without `{{ csrf }}` | `TemplateError` |
 | A theme with a missing token, unknown layout or bad name | `ValueError` from the `Theme`, before any page is served |
+| `@site.detail` for a model that is not registered (or registered twice without `slug=`), on a class that is not a `DetailPage` of that model, has no `fields`, makes the wrong method `async`, needs constructor arguments, is already a detail page, or whose address is taken | `RegistrationError` |
+
+These are found while a request is served, as a logged error and a `500`:
+
+| Mistake | Error |
+| --- | --- |
+| `row` or `rows` for a model that is not registered, or registered twice without `slug=` | `LookupError` |
+| A `narrow` that returns another query than the one it was given | `TypeError` |
+| `button` for a function that is not an action, or that serves several paths | `LookupError` |
+| `button` with a missing, unknown or malformed path parameter | `TypeError` |
+| A `Details` label that is not text | `TypeError` |
 
 ## See also
 

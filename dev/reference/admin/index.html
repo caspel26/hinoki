@@ -297,8 +297,8 @@
           <h1 id="admin-api">Admin API<a class="headerlink" href="#admin-api" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 10, 2026 14:06:16 UTC">December 10, 2026</span></span>
-            <span>18 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 10, 2026 19:15:47 UTC">December 10, 2026</span></span>
+            <span>22 min read</span>
           </p>
           
         </header>
@@ -1109,6 +1109,36 @@ page's grant (or <code>permission=</code>) and the admin's security headers; a f
 such as <code>"/teams-support/{team_id}"</code> are supported with typed parameters
 (<code>UUID</code>, <code>int</code>, <code>str</code>). The handler returns content blocks, a
 <code>Redirect</code>, or a <code>Download</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.Admin.detail" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">detail</span>
+
+
+<a href="#hinoki.admin.Admin.detail" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">detail</span><span class="p">(</span>
+    <span class="n">model</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">M</span><span class="p">],</span> <span class="o">*</span><span class="p">,</span> <span class="n">slug</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">type</span><span class="p">[</span><span class="n">DetailPage</span><span class="p">[</span><span class="n">M</span><span class="p">]]],</span> <span class="nb">type</span><span class="p">[</span><span class="n">DetailPage</span><span class="p">[</span><span class="n">M</span><span class="p">]]]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Add a read-only page for one row of <code>model</code> and return the class:</p>
+<div class="language-text highlight"><pre><span></span><code>@site.detail(Post)
+class PostPage(DetailPage[Post]):
+    def fields(self, post: Post, /) -&gt; Mapping[str, object]:
+        return {"Title": post.title}
+</code></pre></div>
+<p>Served at <code>&lt;admin&gt;/&lt;slug&gt;-detail/{key}</code> to who may view the model.
+Register the model first; pass <code>slug=</code> when it is registered more than
+once.</p>
 
 
     </div>
@@ -3231,6 +3261,109 @@ maps a field name to its message (<code>""</code> is a message for the whole for
 
 </div>
 
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.PageRequest.button" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">button</span>
+
+
+<a href="#hinoki.admin.PageRequest.button" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">button</span><span class="p">(</span>
+    <span class="n">label</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">handler</span><span class="p">:</span> <span class="n">ActionHandler</span><span class="p">,</span>
+    <span class="o">/</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">tone</span><span class="p">:</span> <span class="n">Tone</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Tone</span><span class="o">.</span><span class="n">NEUTRAL</span><span class="p">,</span>
+    <span class="o">**</span><span class="n">params</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">|</span> <span class="nb">int</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ActionButton</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>A POST button for the <code>@site.action</code> <code>handler</code>, filled with its path
+<code>params</code>, that returns to this page. It checks no permission: show it only
+to callers who may use it. An unknown handler is a <code>LookupError</code>; a
+missing, unknown or malformed parameter is a <code>TypeError</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.PageRequest.row" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">row</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.PageRequest.row" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">row</span><span class="p">(</span>
+    <span class="n">model</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">M</span><span class="p">],</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span>
+    <span class="n">action</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"view"</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">slug</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">narrow</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">QuerySet</span><span class="p">[</span><span class="n">M</span><span class="p">]],</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">M</span><span class="p">]]</span>
+    <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">M</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The row of <code>model</code> with primary key <code>key</code>, read as the model pages
+read it: through the registered <code>ModelAdmin</code>'s <code>queryset</code>, without
+soft-deleted rows, and only if <code>can</code> allows the model's <code>view</code>, the
+row's <code>view</code> and <code>action</code>. Every miss raises <code>NotFound</code> (a <code>404</code>).
+<code>slug</code> picks one of several registrations of <code>model</code>; <code>narrow</code> adds
+to the query, as in <code>rows</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.PageRequest.rows" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">rows</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.PageRequest.rows" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">rows</span><span class="p">(</span>
+    <span class="n">model</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">M</span><span class="p">],</span>
+    <span class="n">narrow</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">QuerySet</span><span class="p">[</span><span class="n">M</span><span class="p">]],</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">M</span><span class="p">]]</span>
+    <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">action</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"view"</span><span class="p">,</span>
+    <span class="n">slug</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">M</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The rows of <code>model</code> the caller may <code>view</code> (and <code>action</code>), from the
+registered <code>ModelAdmin</code>'s <code>queryset</code> without soft-deleted rows.
+<code>narrow</code> receives that query and returns it with more <code>filter()</code>,
+<code>order_by()</code> or <code>limit()</code>; any other query is a <code>TypeError</code>. A caller
+who may not view the model gets <code>NotFound</code>. Rows are dropped after the
+query, so a <code>limit()</code> can return fewer.</p>
+
+
+    </div>
+
+</div>
+
 
 
   </div>
@@ -3324,6 +3457,39 @@ maps a field name to its message (<code>""</code> is a message for the whole for
     <div class="doc doc-contents ">
 
         <p>Check whether the caller holds <code>permission</code> (all if a sequence).</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.ActionRequest.row" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">row</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.ActionRequest.row" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">row</span><span class="p">(</span>
+    <span class="n">model</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">M</span><span class="p">],</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span>
+    <span class="n">action</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"view"</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">slug</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">M</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The row of <code>model</code> with primary key <code>key</code>, if the registered
+<code>ModelAdmin</code> lets the caller <code>view</code> it and <code>action</code> it; otherwise
+<code>NotFound</code> (a <code>404</code>). See <code>PageRequest.row</code>. It reads and does not
+lock: write by key inside the action.</p>
 
 
     </div>
@@ -3617,7 +3783,7 @@ optionally with a notice declared in <code>notices=</code> and extra query param
 
     </div>
 
-</div><p><code>Block</code> is the type alias of one page block (<code>Section</code>, <code>Text</code>, <code>Notice</code>, <code>Table</code>, <code>Stats</code>, <code>Form</code> or <code>ActionButton</code>); annotate a component that returns several blocks as <code>tuple[Block, ...]</code>.</p>
+</div><p><code>Block</code> is the type alias of one page block (<code>Section</code>, <code>Text</code>, <code>Notice</code>, <code>Table</code>, <code>Details</code>, <code>Stats</code>, <code>Form</code> or <code>ActionButton</code>); annotate a component that returns several blocks as <code>tuple[Block, ...]</code>.</p>
 
 
 <div class="doc doc-object doc-class">
@@ -3819,6 +3985,274 @@ its section or page).</p>
 
 
 
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.admin.Details" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.admin.Details</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.admin.Details" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">Details</span><span class="p">(</span>
+    <span class="n">fields</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Cell</span><span class="p">],</span>
+    <span class="n">empty</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Nothing to show."</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>A record's labelled values, one per line: <code>Details({"Title": post.title})</code>.
+A value is any <code>Table</code> cell (text, number, date, <code>None</code>, <code>Badge</code>,
+<code>Avatar</code>, <code>Link</code>, <code>ActionButton</code>); labels and values are escaped.
+Place it in a <code>Section</code> for a titled card.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.admin.DetailPage" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.admin.DetailPage</span>
+
+
+<a href="#hinoki.admin.DetailPage" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>One row's read-only admin page. Decorate a subclass with
+<code>@site.detail(Model)</code>: the admin serves it at <code>&lt;admin&gt;/&lt;slug&gt;-detail/{key}</code>,
+reads the row through <code>page.row</code> (the registered <code>ModelAdmin</code>'s scope, soft
+delete, grants and <code>can</code>) and answers 404 for a row the caller may not view.
+Hinoki creates the class with no arguments for every request; keep <code>self</code>
+empty.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.admin.DetailPage.title" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">title</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+  </span>
+
+<a href="#hinoki.admin.DetailPage.title" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The page title; empty means the model's class name.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.admin.DetailPage.root" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">root</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+  </span>
+
+<a href="#hinoki.admin.DetailPage.root" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">root</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The URL segment, set by <code>@site.detail</code>: link with
+<code>page.admin_url(PostPage.root, str(post.id))</code>.</p>
+
+    </div>
+
+</div>
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.DetailPage.narrow" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">narrow</span>
+
+
+<a href="#hinoki.admin.DetailPage.narrow" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">narrow</span><span class="p">(</span><span class="n">rows</span><span class="p">:</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">M</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">M</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Add to the row's query: <code>select_related</code>, <code>prefetch_related</code> or
+filters. It may only add; returning another query is a <code>TypeError</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.DetailPage.fields" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">fields</span>
+
+
+<a href="#hinoki.admin.DetailPage.fields" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">fields</span><span class="p">(</span><span class="n">row</span><span class="p">:</span> <span class="n">M</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Cell</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The labelled values shown in the <code>Details</code> card. Required; no I/O.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.DetailPage.subtitle" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">subtitle</span>
+
+
+<a href="#hinoki.admin.DetailPage.subtitle" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">subtitle</span><span class="p">(</span><span class="n">row</span><span class="p">:</span> <span class="n">M</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Text under the page title.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.DetailPage.blocks" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">blocks</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.DetailPage.blocks" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">blocks</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">PageRequest</span><span class="p">[</span><span class="kc">None</span><span class="p">],</span> <span class="n">row</span><span class="p">:</span> <span class="n">M</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Block</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Blocks after the details card: related tables (<code>page.rows</code>) and
+buttons (<code>page.button</code>). A button checks no permission: show it only to
+callers who may use it.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.DetailPage.render" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">render</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.DetailPage.render" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">render</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">PageRequest</span><span class="p">[</span><span class="kc">None</span><span class="p">],</span> <span class="n">row</span><span class="p">:</span> <span class="n">M</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Page</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The whole page. Override it only to change the layout.</p>
+
+
+    </div>
+
+</div>
 
 
 
@@ -4357,16 +4791,18 @@ failure refuses the attempt (503).</p>
           
           
             <ul><li><a href="#hinoki.admin.Admin">Admin</a>
-            <ul><li><a href="#hinoki.admin.Admin.users">users</a></li><li><a href="#hinoki.admin.Admin.access">access</a></li><li><a href="#hinoki.admin.Admin.secure_cookies">secure_cookies</a></li><li><a href="#hinoki.admin.Admin.per_page">per_page</a></li><li><a href="#hinoki.admin.Admin.show_count">show_count</a></li><li><a href="#hinoki.admin.Admin.mount">mount</a></li><li><a href="#hinoki.admin.Admin.site">site</a></li><li><a href="#hinoki.admin.Admin.logo_mark">logo_mark</a></li><li><a href="#hinoki.admin.Admin.tagline">tagline</a></li><li><a href="#hinoki.admin.Admin.workspace">workspace</a></li><li><a href="#hinoki.admin.Admin.links">links</a></li><li><a href="#hinoki.admin.Admin.logout_url">logout_url</a></li><li><a href="#hinoki.admin.Admin.role">role</a></li><li><a href="#hinoki.admin.Admin.activity">activity</a></li><li><a href="#hinoki.admin.Admin.audit">audit</a></li><li><a href="#hinoki.admin.Admin.dashboard">dashboard</a></li><li><a href="#hinoki.admin.Admin.timezone">timezone</a></li><li><a href="#hinoki.admin.Admin.models">models</a></li><li><a href="#hinoki.admin.Admin.pages">pages</a></li><li><a href="#hinoki.admin.Admin.actions">actions</a></li><li><a href="#hinoki.admin.Admin.manage_users">manage_users</a></li><li><a href="#hinoki.admin.Admin.session_cookie">session_cookie</a></li><li><a href="#hinoki.admin.Admin.csrf">csrf</a></li><li><a href="#hinoki.admin.Admin.accounts">accounts</a></li><li><a href="#hinoki.admin.Admin.prefix">prefix</a></li><li><a href="#hinoki.admin.Admin.base">base</a></li><li><a href="#hinoki.admin.Admin.use_theme">use_theme</a></li><li><a href="#hinoki.admin.Admin.cookie_name">cookie_name</a></li><li><a href="#hinoki.admin.Admin.bind_settings">bind_settings</a></li><li><a href="#hinoki.admin.Admin.bind_timezone">bind_timezone</a></li><li><a href="#hinoki.admin.Admin.register">register</a></li><li><a href="#hinoki.admin.Admin.page">page</a></li><li><a href="#hinoki.admin.Admin.action">action</a></li><li><a href="#hinoki.admin.Admin.refuse_own_tables">refuse_own_tables</a></li><li><a href="#hinoki.admin.Admin.admin">admin</a></li><li><a href="#hinoki.admin.Admin.attach">attach</a></li><li><a href="#hinoki.admin.Admin.holds_no_connection">holds_no_connection</a></li><li><a href="#hinoki.admin.Admin.api">api</a></li><li><a href="#hinoki.admin.Admin.add_user_admin">add_user_admin</a></li><li><a href="#hinoki.admin.Admin.check_dashboard">check_dashboard</a></li><li><a href="#hinoki.admin.Admin.check_pages">check_pages</a></li><li><a href="#hinoki.admin.Admin.check_actions">check_actions</a></li><li><a href="#hinoki.admin.Admin.declare_pages">declare_pages</a></li><li><a href="#hinoki.admin.Admin.declare_actions">declare_actions</a></li><li><a href="#hinoki.admin.Admin.route_options">route_options</a></li><li><a href="#hinoki.admin.Admin.bind_mount">bind_mount</a></li></ul>
+            <ul><li><a href="#hinoki.admin.Admin.users">users</a></li><li><a href="#hinoki.admin.Admin.access">access</a></li><li><a href="#hinoki.admin.Admin.secure_cookies">secure_cookies</a></li><li><a href="#hinoki.admin.Admin.per_page">per_page</a></li><li><a href="#hinoki.admin.Admin.show_count">show_count</a></li><li><a href="#hinoki.admin.Admin.mount">mount</a></li><li><a href="#hinoki.admin.Admin.site">site</a></li><li><a href="#hinoki.admin.Admin.logo_mark">logo_mark</a></li><li><a href="#hinoki.admin.Admin.tagline">tagline</a></li><li><a href="#hinoki.admin.Admin.workspace">workspace</a></li><li><a href="#hinoki.admin.Admin.links">links</a></li><li><a href="#hinoki.admin.Admin.logout_url">logout_url</a></li><li><a href="#hinoki.admin.Admin.role">role</a></li><li><a href="#hinoki.admin.Admin.activity">activity</a></li><li><a href="#hinoki.admin.Admin.audit">audit</a></li><li><a href="#hinoki.admin.Admin.dashboard">dashboard</a></li><li><a href="#hinoki.admin.Admin.timezone">timezone</a></li><li><a href="#hinoki.admin.Admin.models">models</a></li><li><a href="#hinoki.admin.Admin.pages">pages</a></li><li><a href="#hinoki.admin.Admin.actions">actions</a></li><li><a href="#hinoki.admin.Admin.manage_users">manage_users</a></li><li><a href="#hinoki.admin.Admin.session_cookie">session_cookie</a></li><li><a href="#hinoki.admin.Admin.csrf">csrf</a></li><li><a href="#hinoki.admin.Admin.accounts">accounts</a></li><li><a href="#hinoki.admin.Admin.prefix">prefix</a></li><li><a href="#hinoki.admin.Admin.base">base</a></li><li><a href="#hinoki.admin.Admin.use_theme">use_theme</a></li><li><a href="#hinoki.admin.Admin.cookie_name">cookie_name</a></li><li><a href="#hinoki.admin.Admin.bind_settings">bind_settings</a></li><li><a href="#hinoki.admin.Admin.bind_timezone">bind_timezone</a></li><li><a href="#hinoki.admin.Admin.register">register</a></li><li><a href="#hinoki.admin.Admin.page">page</a></li><li><a href="#hinoki.admin.Admin.detail">detail</a></li><li><a href="#hinoki.admin.Admin.action">action</a></li><li><a href="#hinoki.admin.Admin.refuse_own_tables">refuse_own_tables</a></li><li><a href="#hinoki.admin.Admin.admin">admin</a></li><li><a href="#hinoki.admin.Admin.attach">attach</a></li><li><a href="#hinoki.admin.Admin.holds_no_connection">holds_no_connection</a></li><li><a href="#hinoki.admin.Admin.api">api</a></li><li><a href="#hinoki.admin.Admin.add_user_admin">add_user_admin</a></li><li><a href="#hinoki.admin.Admin.check_dashboard">check_dashboard</a></li><li><a href="#hinoki.admin.Admin.check_pages">check_pages</a></li><li><a href="#hinoki.admin.Admin.check_actions">check_actions</a></li><li><a href="#hinoki.admin.Admin.declare_pages">declare_pages</a></li><li><a href="#hinoki.admin.Admin.declare_actions">declare_actions</a></li><li><a href="#hinoki.admin.Admin.route_options">route_options</a></li><li><a href="#hinoki.admin.Admin.bind_mount">bind_mount</a></li></ul>
           </li><li><a href="#hinoki.admin.ModelAdmin">ModelAdmin</a>
             <ul><li><a href="#hinoki.admin.ModelAdmin.model">model</a></li><li><a href="#hinoki.admin.ModelAdmin.slug">slug</a></li><li><a href="#hinoki.admin.ModelAdmin.label">label</a></li><li><a href="#hinoki.admin.ModelAdmin.icon">icon</a></li><li><a href="#hinoki.admin.ModelAdmin.columns">columns</a></li><li><a href="#hinoki.admin.ModelAdmin.search">search</a></li><li><a href="#hinoki.admin.ModelAdmin.ordering">ordering</a></li><li><a href="#hinoki.admin.ModelAdmin.exclude">exclude</a></li><li><a href="#hinoki.admin.ModelAdmin.readonly">readonly</a></li><li><a href="#hinoki.admin.ModelAdmin.assign">assign</a></li><li><a href="#hinoki.admin.ModelAdmin.badges">badges</a></li><li><a href="#hinoki.admin.ModelAdmin.tabs">tabs</a></li><li><a href="#hinoki.admin.ModelAdmin.fieldsets">fieldsets</a></li><li><a href="#hinoki.admin.ModelAdmin.modified_field">modified_field</a></li><li><a href="#hinoki.admin.ModelAdmin.modified_label">modified_label</a></li><li><a href="#hinoki.admin.ModelAdmin.per_page">per_page</a></li><li><a href="#hinoki.admin.ModelAdmin.show_count">show_count</a></li><li><a href="#hinoki.admin.ModelAdmin.bulk_delete">bulk_delete</a></li><li><a href="#hinoki.admin.ModelAdmin.allow_hard_delete">allow_hard_delete</a></li><li><a href="#hinoki.admin.ModelAdmin.bulk_actions">bulk_actions</a></li><li><a href="#hinoki.admin.ModelAdmin.extra_fields">extra_fields</a></li><li><a href="#hinoki.admin.ModelAdmin.site">site</a></li><li><a href="#hinoki.admin.ModelAdmin.tab_list">tab_list</a></li><li><a href="#hinoki.admin.ModelAdmin.fieldset_list">fieldset_list</a></li><li><a href="#hinoki.admin.ModelAdmin.extras">extras</a></li><li><a href="#hinoki.admin.ModelAdmin.extra_initial">extra_initial</a></li><li><a href="#hinoki.admin.ModelAdmin.queryset">queryset</a></li><li><a href="#hinoki.admin.ModelAdmin.active_scope">active_scope</a></li><li><a href="#hinoki.admin.ModelAdmin.deleted_queryset">deleted_queryset</a></li><li><a href="#hinoki.admin.ModelAdmin.deleted_scope">deleted_scope</a></li><li><a href="#hinoki.admin.ModelAdmin.can">can</a></li><li><a href="#hinoki.admin.ModelAdmin.title_of">title_of</a></li><li><a href="#hinoki.admin.ModelAdmin.display">display</a></li><li><a href="#hinoki.admin.ModelAdmin.stats">stats</a></li><li><a href="#hinoki.admin.ModelAdmin.check">check</a></li><li><a href="#hinoki.admin.ModelAdmin.save">save</a></li><li><a href="#hinoki.admin.ModelAdmin.remove">remove</a></li><li><a href="#hinoki.admin.ModelAdmin.ensure_visible">ensure_visible</a></li><li><a href="#hinoki.admin.ModelAdmin.plural">plural</a></li><li><a href="#hinoki.admin.ModelAdmin.shown_columns">shown_columns</a></li><li><a href="#hinoki.admin.ModelAdmin.default_search">default_search</a></li><li><a href="#hinoki.admin.ModelAdmin.skipped">skipped</a></li><li><a href="#hinoki.admin.ModelAdmin.normalize">normalize</a></li><li><a href="#hinoki.admin.ModelAdmin.validate_config">validate_config</a></li></ul>
           </li><li><a href="#hinoki.admin.BulkAction">BulkAction</a></li><li><a href="#hinoki.admin.Theme">Theme</a>
             <ul><li><a href="#hinoki.admin.Theme.check">check</a></li><li><a href="#hinoki.admin.Theme.tokens_css">tokens_css</a></li></ul>
           </li><li><a href="#hinoki.admin.Avatar">Avatar</a></li><li><a href="#hinoki.admin.Badge">Badge</a></li><li><a href="#hinoki.admin.Tab">Tab</a></li><li><a href="#hinoki.admin.Fieldset">Fieldset</a></li><li><a href="#hinoki.admin.Extra">Extra</a></li><li><a href="#hinoki.admin.Refusal">Refusal</a></li><li><a href="#hinoki.admin.Event">Event</a></li><li><a href="#hinoki.admin.Link">Link</a></li><li><a href="#hinoki.admin.Stat">Stat</a></li><li><a href="#hinoki.admin.Page">Page</a></li><li><a href="#hinoki.admin.PageRequest">PageRequest</a>
-            <ul><li><a href="#hinoki.admin.PageRequest.url">url</a></li><li><a href="#hinoki.admin.PageRequest.admin_url">admin_url</a></li><li><a href="#hinoki.admin.PageRequest.can">can</a></li></ul>
+            <ul><li><a href="#hinoki.admin.PageRequest.url">url</a></li><li><a href="#hinoki.admin.PageRequest.admin_url">admin_url</a></li><li><a href="#hinoki.admin.PageRequest.can">can</a></li><li><a href="#hinoki.admin.PageRequest.button">button</a></li><li><a href="#hinoki.admin.PageRequest.row">row</a></li><li><a href="#hinoki.admin.PageRequest.rows">rows</a></li></ul>
           </li><li><a href="#hinoki.admin.ActionRequest">ActionRequest</a>
-            <ul><li><a href="#hinoki.admin.ActionRequest.admin_url">admin_url</a></li><li><a href="#hinoki.admin.ActionRequest.can">can</a></li><li><a href="#hinoki.admin.ActionRequest.return_to">return_to</a></li><li><a href="#hinoki.admin.ActionRequest.audit">audit</a></li></ul>
-          </li><li><a href="#hinoki.admin.ActionButton">ActionButton</a></li><li><a href="#hinoki.admin.AuditEntry">AuditEntry</a></li><li><a href="#hinoki.admin.Download">Download</a></li><li><a href="#hinoki.admin.Redirect">Redirect</a></li><li><a href="#hinoki.admin.Section">Section</a></li><li><a href="#hinoki.admin.Text">Text</a></li><li><a href="#hinoki.admin.Notice">Notice</a></li><li><a href="#hinoki.admin.Table">Table</a></li><li><a href="#hinoki.admin.Stats">Stats</a></li><li><a href="#hinoki.admin.Form">Form</a></li><li><a href="#hinoki.admin.FormError">FormError</a></li><li><a href="#hinoki.admin.THEMES">THEMES</a></li><li><a href="#hinoki.admin.action">action</a></li><li><a href="#hinoki.admin.Tone">Tone</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow">LoginWindow</a>
+            <ul><li><a href="#hinoki.admin.ActionRequest.admin_url">admin_url</a></li><li><a href="#hinoki.admin.ActionRequest.can">can</a></li><li><a href="#hinoki.admin.ActionRequest.row">row</a></li><li><a href="#hinoki.admin.ActionRequest.return_to">return_to</a></li><li><a href="#hinoki.admin.ActionRequest.audit">audit</a></li></ul>
+          </li><li><a href="#hinoki.admin.ActionButton">ActionButton</a></li><li><a href="#hinoki.admin.AuditEntry">AuditEntry</a></li><li><a href="#hinoki.admin.Download">Download</a></li><li><a href="#hinoki.admin.Redirect">Redirect</a></li><li><a href="#hinoki.admin.Section">Section</a></li><li><a href="#hinoki.admin.Text">Text</a></li><li><a href="#hinoki.admin.Notice">Notice</a></li><li><a href="#hinoki.admin.Table">Table</a></li><li><a href="#hinoki.admin.Details">Details</a></li><li><a href="#hinoki.admin.DetailPage">DetailPage</a>
+            <ul><li><a href="#hinoki.admin.DetailPage.title">title</a></li><li><a href="#hinoki.admin.DetailPage.root">root</a></li><li><a href="#hinoki.admin.DetailPage.narrow">narrow</a></li><li><a href="#hinoki.admin.DetailPage.fields">fields</a></li><li><a href="#hinoki.admin.DetailPage.subtitle">subtitle</a></li><li><a href="#hinoki.admin.DetailPage.blocks">blocks</a></li><li><a href="#hinoki.admin.DetailPage.render">render</a></li></ul>
+          </li><li><a href="#hinoki.admin.Stats">Stats</a></li><li><a href="#hinoki.admin.Form">Form</a></li><li><a href="#hinoki.admin.FormError">FormError</a></li><li><a href="#hinoki.admin.THEMES">THEMES</a></li><li><a href="#hinoki.admin.action">action</a></li><li><a href="#hinoki.admin.Tone">Tone</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow">LoginWindow</a>
             <ul><li><a href="#hinoki.admin.users.limits.LoginWindow.limit">limit</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow.window">window</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow.clock">clock</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow.windows">windows</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow.check">check</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow.make_room">make_room</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow.expire">expire</a></li></ul>
           </li><li><a href="#hinoki.admin.users.limits.DatabaseLoginWindow">DatabaseLoginWindow</a></li></ul>
           
@@ -4374,7 +4810,7 @@ failure refuses the attempt (503).</p>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 10, 2026 14:06:16 UTC">December 10, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 10, 2026 19:15:47 UTC">December 10, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/admin.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
