@@ -5,7 +5,7 @@ import enum
 import logging
 import os
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -15,9 +15,11 @@ import pytest
 
 from hinoki import Field, Hinoki, Schema
 from hinoki.admin import (
+    ActionButton,
     Admin,
     Avatar,
     Badge,
+    Block,
     Form,
     FormError,
     Link,
@@ -81,6 +83,30 @@ calls: list[str] = []
 logged: list[str] = []
 
 
+def results(
+    columns: Sequence[str], rows: Sequence[Sequence[object]], *, empty: str
+) -> Section:
+    return Section("Matches <i>", Table(columns, rows, empty=empty))
+
+
+def actions(buttons: Sequence[ActionButton], note: str) -> tuple[Block, ...]:
+    if not buttons:
+        return ()
+    return (Section("Actions", *buttons), Text(note))
+
+
+def summary(note: str, rows: Sequence[Sequence[object]]) -> tuple[Block, ...]:
+    return (Text(note), Table(("Title <th>",), rows))
+
+
+def card() -> Section:
+    return Section("Inner", Text("x"))
+
+
+def with_form() -> tuple[Block, ...]:
+    return (Form(),)
+
+
 def build_site() -> Admin:
     """An admin with form pages, one behind a model grant, and GET-only pages."""
     site = Admin(users=accounts())
@@ -89,6 +115,7 @@ def build_site() -> Admin:
     add_read_pages(site)
     add_broken_pages(site)
     add_write_pages(site)
+    add_component_pages(site)
     return site
 
 
@@ -206,6 +233,36 @@ def add_write_pages(site: Admin) -> None:
     @site.page("/twins", title="Twins")
     async def twins(page: PageRequest[None]) -> Page:
         return Page(Section("Same", Text("one")), Section("Same", Text("two")))
+
+
+def add_component_pages(site: Admin) -> None:
+    @site.page("/composed", title="Composed")
+    async def composed(page: PageRequest[None]) -> Page:
+        publish = ActionButton("Publish <b>", page.admin_url("composed", "publish"))
+        return Page(
+            results(("Name <th>",), [["<script>cell</script>"]], empty="unused"),
+            results(("Name",), [], empty="<script>empty</script>"),
+            *actions([publish], "<b>note</b>"),
+            *actions([], "never shown"),
+        )
+
+    @site.page("/composed-in-section", title="Composed in section")
+    async def composed_in_section(page: PageRequest[None]) -> Page:
+        return Page(
+            Section(
+                "Card <i>",
+                Text("x"),
+                *summary("<script>note</script>", [["<u>row</u>"]]),
+            )
+        )
+
+    @site.page("/component-nesting", title="Component nesting")
+    async def component_nesting(page: PageRequest[None]) -> Page:
+        return Page(Section("Outer", card()))
+
+    @site.page("/component-two-forms", title="Component two forms", form=Resend)
+    async def component_two_forms(page: PageRequest[Resend]) -> Page:
+        return Page(*with_form(), *with_form())
 
 
 @pytest.fixture(autouse=True)
@@ -668,11 +725,63 @@ async def test_a_table_is_accessible_and_empty_states_say_so(
     assert 'class="hn-stat' in sales
 
 
-@pytest.mark.parametrize("path", ["wrong-dict", "wrong-form", "two-forms", "bad-block"])
+async def test_blocks_from_components_render_in_order_and_are_escaped(
+    world: tuple[ASGIClient, Database],
+) -> None:
+    client, _ = world
+    headers = await root(client)
+
+    reply = await client.get("/admin/composed", headers=headers)
+
+    assert reply.status == 200
+    main = body(reply).split("<main")[1]
+    assert "<script" not in main.split("</main>")[0]
+    assert "<b>" not in main
+    assert "Matches &lt;i&gt;" in main
+    assert "Name &lt;th&gt;" in main
+    assert "&lt;script&gt;cell&lt;/script&gt;" in main
+    assert "&lt;script&gt;empty&lt;/script&gt;" in main
+    assert 'action="/admin/composed/publish"' in main
+    assert 'name="csrf"' in main
+    assert main.index("Matches &lt;i&gt;") < main.index("Publish &lt;b&gt;")
+    assert main.index("Publish &lt;b&gt;") < main.index("&lt;b&gt;note&lt;/b&gt;")
+    assert "never shown" not in main
+    assert main.count(">Actions<") == 1
+
+
+async def test_a_components_blocks_compose_inside_a_section(
+    world: tuple[ASGIClient, Database],
+) -> None:
+    client, _ = world
+    headers = await root(client)
+
+    reply = await client.get("/admin/composed-in-section", headers=headers)
+
+    assert reply.status == 200
+    text = body(reply)
+    assert len(set(re.findall(r'id="(hn-section-[^"]*)"', text))) == 1
+    assert '<caption class="hn-visually-hidden">Card &lt;i&gt;</caption>' in text
+    assert "&lt;script&gt;note&lt;/script&gt;" in text
+    assert "&lt;u&gt;row&lt;/u&gt;" in text
+    assert "<script>note" not in text
+
+
+@pytest.mark.parametrize(
+    ("path", "message"),
+    [
+        ("wrong-dict", ""),
+        ("wrong-form", ""),
+        ("two-forms", ""),
+        ("bad-block", ""),
+        ("component-nesting", "cannot contain a Section"),
+        ("component-two-forms", "at most one Form"),
+    ],
+)
 async def test_a_handler_that_breaks_the_return_contract_is_a_logged_server_error(
     world: tuple[ASGIClient, Database],
     caplog: pytest.LogCaptureFixture,
     path: str,
+    message: str,
 ) -> None:
     client, _ = world
     headers = await root(client)
@@ -681,6 +790,7 @@ async def test_a_handler_that_breaks_the_return_contract_is_a_logged_server_erro
 
     assert reply.status == 500
     assert "TypeError" in caplog.text
+    assert message in caplog.text
 
 
 async def test_a_page_may_opt_out_of_the_savepoint_and_builds_its_own_urls(
