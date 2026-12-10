@@ -60,6 +60,8 @@ description: API reference for the optional admin.
 
 ::: hinoki.admin.Details
 
+::: hinoki.admin.DetailPage
+
 ::: hinoki.admin.Stats
 
 ::: hinoki.admin.Form

@@ -276,7 +276,7 @@ The handler takes a `PageRequest` (followed by any typed path parameters declare
 | `path`, `url(**query)` | This page's concrete URL, with an optional query string. |
 | `admin_url(*parts, **query)` | Builds a URL under the mounted admin prefix. |
 | `can(permission)` | Checks whether the caller holds a permission or sequence of permissions (respecting `ModelAdmin.can`). |
-| `await row(Model, key, action="view", slug=None)` | One row the caller may view (and `action`), or a `404`. See [Read rows on a page](#read-rows-on-a-page). |
+| `await row(Model, key, action="view", slug=None, narrow=None)` | One row the caller may view (and `action`), or a `404`. See [Read rows on a page](#read-rows-on-a-page). |
 | `await rows(Model, narrow=None, action="view", slug=None)` | The rows the caller may view (and `action`). |
 | `button(label, handler, tone=Tone.NEUTRAL, **params)` | An `ActionButton` for an `@site.action`, returning to this page. See [Add a mutating action](#add-a-mutating-action). |
 
@@ -306,7 +306,8 @@ drafts = await page.rows(Post, lambda posts: posts.filter(published=False).limit
 
 * `row` answers the same `404` "Not found." whether the row is missing, malformed, outside the caller's scope, soft-deleted or refused by `can`. Pass an action to require it too: `await page.row(Post, post_id, "change")`.
 * `rows` takes a function that receives the scoped query and returns it narrowed with `filter()`, `exclude()`, `order_by()`, `limit()`, `select_related()` and the like. Returning any other query, such as `Post.all()`, is a `TypeError` and a `500`. A caller who may not view the model gets a `404`. Rows that `can` refuses are dropped after the query, so a `limit()` can return fewer.
-* Relations are loaded by `ModelAdmin.queryset` (or by `narrow`, for `rows`); reading one that was not loaded is an error, never a hidden query.
+* `row` takes the same function as `narrow=`: `await page.row(Post, post_id, narrow=lambda posts: posts.select_related("author"))`. A row it filters out is a `404`.
+* Relations are loaded by `ModelAdmin.queryset` or by `narrow`; reading one that was not loaded is an error, never a hidden query.
 * A model registered twice needs `slug="..."` to say which registration to use. An unregistered model is a `LookupError` and a `500`.
 
 ### Reuse blocks across pages
@@ -378,6 +379,80 @@ These mistakes are a logged `TypeError` and a `500`, and on a `POST` the handler
 | A component's `Section` is placed inside a `Section` | A type checker does not catch it, because `Block` includes `Section`. |
 | Two components each return a `Form`, or a page without `form=` gets one | Let the handler place the `Form`. |
 | A component returns something that is not a block, such as a `str` | A type checker reports it when the result is unpacked into `Page` or `Section`. |
+
+A component can also be a class, when you want to subclass it and change one part. It is plain Python, with no base class to inherit:
+
+```python
+from collections.abc import Mapping
+
+from hinoki import admin
+
+from .models import Post
+
+
+class PostCard:
+    title = "Post"
+
+    def fields(self, post: Post) -> Mapping[str, object]:
+        return {"Title": post.title, "Created": post.created_at}
+
+    def __call__(self, post: Post) -> admin.Section:
+        return admin.Section(self.title, admin.Details(self.fields(post)))
+
+
+class DraftCard(PostCard):
+    title = "Draft"
+
+    def fields(self, post: Post) -> Mapping[str, object]:
+        return {**super().fields(post), "Slug": post.slug}
+
+
+# in a handler: admin.Page(DraftCard()(post))
+```
+
+### A detail page as a class
+
+A page that shows one row needs no handler. Decorate a `DetailPage` subclass with `@site.detail(Model)` and say which fields to show; Hinoki reads the row with [`page.row`](#read-rows-on-a-page) and builds the page.
+
+```python
+from collections.abc import Mapping, Sequence
+
+from hinoki import admin
+from hinoki.orm import QuerySet
+
+from .models import Post
+
+
+@site.detail(Post)  # Post is already registered
+class PostPage(admin.DetailPage[Post]):
+    title = "Post"
+
+    def narrow(self, posts: QuerySet[Post], /) -> QuerySet[Post]:
+        return posts.select_related("author")
+
+    def fields(self, post: Post, /) -> Mapping[str, object]:
+        return {"Title": post.title, "Author": admin.Avatar(post.author.name)}
+
+    def subtitle(self, post: Post, /) -> str:
+        return post.title
+
+    async def blocks(
+        self, page: admin.PageRequest[None], post: Post, /
+    ) -> Sequence[admin.Block]:
+        return (admin.Section("Body", admin.Text(post.body)),)
+```
+
+The page is at `<admin>/posts-detail/<id>` (the registration's slug, then `-detail`). Link to it with `page.admin_url(PostPage.root, str(post.id))`. It is not listed in the sidebar and has no grant of its own: with the admin's own users it needs the model's `view` grant, and with `Admin(access=...)` the model's `can` decides. Every row the caller may not view is a `404`.
+
+| Method | Default | Does |
+| --- | --- | --- |
+| `fields(row)` | required | The labels and values of the **Details** card. |
+| `narrow(rows)` | the query unchanged | Adds `select_related`, `prefetch_related` or filters to the row's query. |
+| `subtitle(row)` | empty | Text under the title. |
+| `async blocks(page, row)` | none | Blocks after the card: related tables (`page.rows`), buttons (`page.button`). |
+| `async render(page, row)` | card, then `blocks` | The whole `Page`; override it for another layout. |
+
+`fields`, `narrow` and `subtitle` are not `async` and do no I/O. Hinoki creates the class with no arguments on every request, so keep nothing on `self`. Subclasses inherit the methods, and `super()` works; each class serves one page. A model registered twice needs `@site.detail(Post, slug="drafts")`. For another URL or a form, write a page function with `page.row`.
 
 ### The form
 
@@ -598,6 +673,7 @@ All of these fail when the `Admin` is created or the model registered, not on a 
 | A page or action with a bad path root, a reserved or duplicate slug/route shape (also of a model), a nested page with `nav_group=`, a nested page or action missing `permission=` with admin users, an audited action with `atomic=False` or without `Admin(audit=...)`, a missing or unsupported path parameter annotation (`UUID`, `int`, `str`), a sync handler, a `form` that is not a `Schema` or has an unsupported field type, a bad `notices` code, a `permission` no grant can hold, or one declared after the admin is included | `RegistrationError` |
 | A template file that is not a component, an unknown placeholder, `{{ }}` changed to `{{{ }}}`, or a `form`, `table`, `confirm` or `auth` override without `{{ csrf }}` | `TemplateError` |
 | A theme with a missing token, unknown layout or bad name | `ValueError` from the `Theme`, before any page is served |
+| `@site.detail` for a model that is not registered (or registered twice without `slug=`), on a class that is not a `DetailPage` of that model, has no `fields`, makes the wrong method `async`, needs constructor arguments, is already a detail page, or whose address is taken | `RegistrationError` |
 
 These are found while a request is served, as a logged error and a `500`:
 
