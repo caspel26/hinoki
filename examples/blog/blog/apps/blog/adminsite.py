@@ -13,15 +13,19 @@ from uuid import UUID
 
 from hinoki import Caller, Field, Schema
 from hinoki.admin import (
+    ActionRequest,
     Admin,
     Avatar,
     Badge,
+    Block,
+    Details,
     Event,
     Form,
     Link,
     ModelAdmin,
     Page,
     PageRequest,
+    Redirect,
     Section,
     Stat,
     Stats,
@@ -30,7 +34,6 @@ from hinoki.admin import (
     Tone,
     action,
 )
-from hinoki.errors import NotFound
 from hinoki.utils import utc_now
 
 from .models import Post, User
@@ -178,9 +181,26 @@ def results(
     )
 
 
-def record(title: str, fields: Sequence[tuple[str, object]]) -> Section:
-    """A component: one record as a two-column field table."""
-    return Section(title, Table(("Field", "Value"), fields))
+def post_card(post: Post) -> Section:
+    """A component: one post's labelled values."""
+    return Section(
+        "Post",
+        Details(
+            {
+                "Title": post.title,
+                "Author": Avatar(post.author.name),
+                "Created": post.created_at,
+                "State": state(post),
+            }
+        ),
+    )
+
+
+def state(post: Post) -> Badge:
+    """A component: whether a post is published."""
+    if post.published:
+        return Badge("Published", Tone.OK)
+    return Badge("Draft", Tone.WARN)
 
 
 class Finder(Schema):
@@ -192,24 +212,20 @@ class Finder(Schema):
     title="Post finder",
     nav_group="Content",
     icon="search",
+    permission="posts:view",
     form=Finder,
 )
 async def post_finder(page: PageRequest[Finder]) -> Page:
     """A page with a form: the schema validates it, the table shows the matches."""
-    posts = site.models["posts"]
     found: list[Post] = []
     if page.data is not None:
-        scope = posts.active_scope(page.principal)  # the rows PostAdmin shows
-        found = await scope.filter(title__contains=page.data.word).limit(MATCHES)
+        word = page.data.word
+        # The rows PostAdmin shows this caller, narrowed to the search.
+        found = await page.rows(
+            Post, lambda posts: posts.filter(title__contains=word).limit(MATCHES)
+        )
     rows = [
-        [
-            Link(post.title, page.admin_url("post-finder", str(post.id)))
-            if posts.can(page.principal, "view", post)
-            else post.title,
-            Badge("Published", Tone.OK)
-            if post.published
-            else Badge("Draft", Tone.WARN),
-        ]
+        [Link(post.title, page.admin_url("post-finder", str(post.id))), state(post)]
         for post in found
     ]
     return Page(
@@ -221,22 +237,28 @@ async def post_finder(page: PageRequest[Finder]) -> Page:
 
 @site.page("/post-finder/{post_id}", title="Post", permission="posts:view")
 async def post_detail(page: PageRequest[None], post_id: UUID) -> Page:
-    """A nested read-only page, behind the grant that views posts."""
-    posts = site.models["posts"]
-    scope = posts.active_scope(page.principal).select_related("author")
-    post = await scope.filter(id=post_id).afirst()
-    if post is None or not posts.can(page.principal, "view", post):
-        raise NotFound("Post not found.")
-    return Page(
-        record(
-            "Post",
-            [
-                ("Title", post.title),
-                ("Author", Avatar(post.author.name)),
-                ("Created", post.created_at),
-            ],
+    """A nested page: one post, with a button for who may publish it."""
+    post = await page.row(Post, post_id)
+    blocks: list[Block] = [post_card(post)]
+    if not post.published and page.can("posts:change"):
+        publish = page.button(
+            "Publish", publish_post, post_id=post.id, tone=Tone.ACCENT
         )
-    )
+        blocks.append(Section("Actions", publish))
+    return Page(*blocks)
+
+
+@site.action(
+    "/post-finder/{post_id}/publish",
+    permission="posts:change",
+    notices={"published": "Post published."},
+)
+async def publish_post(action: ActionRequest[None], post_id: UUID) -> Redirect:
+    """A POST-only mutation of one row the caller may change."""
+    post = await action.row(Post, post_id, "change")
+    await Post.filter(id=post.id).aupdate({"published": True}, returning=False)
+    back = action.admin_url("post-finder", str(post.id))
+    return Redirect(to=action.return_to(back), notice="published")
 
 
 @site.page("/counts", title="Counts", nav_group="Content", icon="chart-line")
