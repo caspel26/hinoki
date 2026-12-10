@@ -1283,6 +1283,7 @@ def add_scoped_pages(site: Admin) -> None:
             key,
             page.request.GET.get("action", "view"),
             slug=page.request.GET.get("slug", "docs"),
+            narrow=NARROWS.get(page.request.GET.get("narrow", "")),
         )
         return Page(Details({"Title": found.title}))
 
@@ -1704,3 +1705,35 @@ def test_a_row_action_makes_the_model_checks_of_the_list(
             row_permission(entry, caller, action)
     else:
         assert row_permission(entry, caller, action) == needed
+
+
+@pytest.mark.parametrize(
+    ("narrow", "status"),
+    [
+        ("related", 200),
+        ("title", 200),
+        ("exclude", 200),
+        ("tenant", 500),
+        ("emptied-in-place", 500),
+    ],
+)
+async def test_row_takes_a_narrow_that_only_adds_to_the_scope(
+    scoped: tuple[ASGIClient, dict[str, UUID]], narrow: str, status: int
+) -> None:
+    client, ids = scoped
+    headers = await root(client)
+
+    reply = await fetch(client, headers, f"doc/{ids['open']}?narrow={narrow}")
+
+    assert reply.status == status
+
+
+async def test_a_row_that_narrow_filters_out_is_404(
+    scoped: tuple[ASGIClient, dict[str, UUID]],
+) -> None:
+    client, ids = scoped
+    headers = await root(client)
+
+    reply = await fetch(client, headers, f"doc/{ids['locked']}?narrow=exclude")
+
+    assert reply.status == 404
