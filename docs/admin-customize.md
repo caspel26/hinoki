@@ -22,6 +22,7 @@ site = admin.Admin(site="Blog Studio", per_page=8)
 
 @site.admin(Post)
 class PostAdmin(admin.ModelAdmin[Post]):
+    slug = "posts"
     columns = ("title", "published", "author_id", "created_at")
     search = ("title", "slug")
     readonly = ("created_at",)
@@ -98,6 +99,8 @@ from .models import Post
 
 @site.admin(Post)  # the site created above
 class PostAdmin(admin.ModelAdmin[Post]):
+    slug = "posts"
+
     def queryset(
         self, principal: Caller[Any]
     ) -> QuerySet[Post]:  # rows this caller sees, in every statement
@@ -166,6 +169,8 @@ from .models import Post
 
 @site.admin(Post)
 class PostAdmin(admin.ModelAdmin[Post]):
+    slug = "posts"
+
     @admin.action(confirm="Publish the selected posts?")
     async def publish(self, posts: tuple[Post, ...], principal: Caller[Any]) -> None:
         ids = [post.id for post in posts]
@@ -182,11 +187,29 @@ class PostAdmin(admin.ModelAdmin[Post]):
 `@site.page` adds a page of your own inside the admin: a support lookup, a report, a one-field action. It inherits the sign-in, the permission check, the CSRF check, the security headers, the layout, the theme and the sidebar, so it looks and behaves like the model pages.
 
 ```python
+from collections.abc import Sequence
 from typing import Annotated
 
 from hinoki import Field, Schema, admin
 
 from .models import Post
+
+MATCHES = 10
+
+
+def results(
+    columns: Sequence[str],
+    rows: Sequence[Sequence[object]],
+    *,
+    empty: str,
+    limit: int,
+) -> admin.Section:
+    """A component: the results card of a lookup page."""
+    return admin.Section(
+        "Matches",
+        admin.Table(columns, rows, empty=empty),
+        admin.Text(f"At most {limit} results are shown."),
+    )
 
 
 class Finder(Schema):
@@ -201,22 +224,32 @@ class Finder(Schema):
     form=Finder,
 )
 async def post_finder(page: admin.PageRequest[Finder]) -> admin.Page:
+    posts = site.models["posts"]
     found: list[Post] = []
     if page.data is not None:
-        found = await Post.filter(title__contains=page.data.word).limit(10)
+        scope = posts.active_scope(page.principal)  # the rows PostAdmin shows
+        found = await scope.filter(title__contains=page.data.word).limit(MATCHES)
     rows = [
-        [post.title, admin.Badge("Published" if post.published else "Draft")]
+        [
+            admin.Link(post.title, page.admin_url("post-finder", str(post.id)))
+            if posts.can(page.principal, "view", post)
+            else post.title,
+            admin.Badge("Published", admin.Tone.OK)
+            if post.published
+            else admin.Badge("Draft", admin.Tone.WARN),
+        ]
         for post in found
     ]
     return admin.Page(
         admin.Form(submit="Search"),
-        admin.Section(
-            "Matches",
-            admin.Table(("Title", "State"), rows, empty="No post matches."),
-        ),
+        results(("Title", "State"), rows, empty="No post matches.", limit=MATCHES),
         subtitle="Find posts by a word in the title.",
     )
 ```
+
+`results` is an ordinary function that returns a block. [Reuse blocks across pages](#reuse-blocks-across-pages) explains the pattern and declares the page each title links to.
+
+A custom page does not apply `ModelAdmin.queryset` or `can` by itself, so the handler must scope rows, here through the registered admin (`site.models["posts"]`).
 
 The page is served at `<admin>/post-finder`, listed in the sidebar under **Content** after the models, and its form is validated by the `Schema` before the handler runs. Declare pages before the admin is included.
 
@@ -243,6 +276,8 @@ The handler takes a `PageRequest` (followed by any typed path parameters declare
 | `admin_url(*parts, **query)` | Builds a URL under the mounted admin prefix. |
 | `can(permission)` | Checks whether the caller holds a permission or sequence of permissions (respecting `ModelAdmin.can`). |
 
+`admin.Block` is the type of any one block.
+
 | Block | Shows |
 | --- | --- |
 | `Page(*blocks, subtitle="")` | The page header, then the blocks in order. |
@@ -254,6 +289,80 @@ The handler takes a `PageRequest` (followed by any typed path parameters declare
 | `ActionButton(label, action, tone=Tone.NEUTRAL, return_to="")` | A CSRF-protected POST button targeting an `@site.action` path inside the admin (unsafe paths render as plain text). |
 
 `Redirect(notice=None, query=None, to=None)` answers `303` back to the same page (or to `to=`, which must be a safe relative path inside the admin), with `?done=...`; the notice text is looked up in `notices`, so a URL can never carry text of its own.
+
+### Reuse blocks across pages
+
+A component is a plain, typed function that takes values and returns blocks. There is nothing to register. Return one block when you can, usually a `Section` or a `Table`, as `results` above does. This second component shows one record, on the page the finder links to:
+
+```python
+from collections.abc import Sequence
+from uuid import UUID
+
+from hinoki import admin
+from hinoki.errors import NotFound
+
+from .models import Post
+
+
+def record(title: str, fields: Sequence[tuple[str, object]]) -> admin.Section:
+    """A component: one record as a two-column field table."""
+    return admin.Section(title, admin.Table(("Field", "Value"), fields))
+
+
+@site.page("/post-finder/{post_id}", title="Post", permission="posts:view")
+async def post_detail(page: admin.PageRequest[None], post_id: UUID) -> admin.Page:
+    posts = site.models["posts"]
+    scope = posts.active_scope(page.principal).select_related("author")
+    post = await scope.filter(id=post_id).afirst()
+    if post is None or not posts.can(page.principal, "view", post):
+        raise NotFound("Post not found.")
+    return admin.Page(
+        record(
+            "Post",
+            [
+                ("Title", post.title),
+                ("Author", admin.Avatar(post.author.name)),
+                ("Created", post.created_at),
+            ],
+        )
+    )
+```
+
+A component that needs several sibling blocks returns `tuple[admin.Block, ...]`, and the caller unpacks it with `*`. An empty tuple shows nothing:
+
+```python
+from collections.abc import Sequence
+
+from hinoki import admin
+
+
+def actions(
+    buttons: Sequence[admin.ActionButton], note: str
+) -> tuple[admin.Block, ...]:
+    """The buttons the caller may use, then a warning; nothing when there are none."""
+    if not buttons:
+        return ()
+    return (admin.Section("Actions", *buttons), admin.Text(note))
+```
+
+A handler places it as `admin.Page(record("Post", fields), *actions(buttons, note))`. Each button targets an `@site.action` ([Add a mutating action](#add-a-mutating-action)). `*` works inside `Section(title, ...)` too, when the tuple holds no `Section`.
+
+Keep components free of the request:
+
+* Pass plain values: text, numbers, dates, rows, `(label, href)` pairs, ready-made `ActionButton`s. Do not pass the `PageRequest`, the request, the caller or the site.
+* Check permissions in the handler (`page.can(...)`, or the registered admin's `can` for one row) and pass only what the caller may see or use.
+* Build every URL in the handler (`page.admin_url`, `page.url`, `page.path`) and pass it in.
+* Run no query and no other I/O: a component is not `async` and keeps no state.
+* Return blocks, never HTML. Text is escaped as when the handler writes the blocks itself.
+* Leave CSRF to `ActionButton` and `Form`, and auditing to the `@site.action`.
+
+These mistakes are a logged `TypeError` and a `500`, and on a `POST` the handler's writes are rolled back (unless `atomic=False`):
+
+| Mistake | Note |
+| --- | --- |
+| A component's `Section` is placed inside a `Section` | A type checker does not catch it, because `Block` includes `Section`. |
+| Two components each return a `Form`, or a page without `form=` gets one | Let the handler place the `Form`. |
+| A component returns something that is not a block, such as a `str` | A type checker reports it when the result is unpacked into `Page` or `Section`. |
 
 ### The form
 
