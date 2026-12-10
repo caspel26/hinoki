@@ -148,6 +148,7 @@ class ActionButton:
     return_to: str = ""
 
 
+# The public type of what Page and Section hold, and of a component's blocks.
 type Block = Section | Text | Notice | Table | Stats | Form | ActionButton
 
 
@@ -750,6 +751,7 @@ def page_view(
 
 __all__ = [
     "ActionButton",
+    "Block",
     "Download",
     "Form",
     "FormError",
