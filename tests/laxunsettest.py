@@ -3,12 +3,15 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
 
-from hinoki import UNSET, Schema, Unset
+from hinoki import UNSET, Hinoki, Schema, Unset, http
+from hinoki.runtime.kiso import KisoWorker
 from hinoki.schema import Coerce, SchemaConfig, SchemaExtra
+from hinoki.testing import ASGIClient
 
 LAX = SchemaConfig(coerce=Coerce.LAX)
 
@@ -69,3 +72,31 @@ def test_a_class_with_its_own_construction_converts_and_returns(
     expected = cls(count=3) if data else cls()
     assert cls.validate(data) == expected
     assert cls(**data) == expected
+
+
+@http.patch("/partial")
+async def patch_partial(data: Partial) -> dict[str, Any]:
+    return data.to_dict()
+
+
+async def test_an_empty_request_body_reaches_the_handler_on_asgi() -> None:
+    async with ASGIClient(Hinoki(include=[patch_partial])) as client:
+        reply = await client.patch("/partial", json={})
+    assert (reply.status, reply.body) == (200, {})
+
+
+async def test_an_empty_request_body_reaches_the_handler_on_kiso() -> None:
+    worker = KisoWorker(Hinoki(include=[patch_partial]), "127.0.0.1", 0)
+    port = await worker.start()
+    try:
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(
+            b"PATCH /partial HTTP/1.1\r\nhost: t\r\ncontent-type: application/json"
+            b"\r\nconnection: close\r\ncontent-length: 2\r\n\r\n{}"
+        )
+        reply = await asyncio.wait_for(reader.read(), 5)
+        writer.close()
+    finally:
+        await worker.stop()
+    assert reply.startswith(b"HTTP/1.1 200")
+    assert reply.endswith(b"\r\n\r\n{}")
