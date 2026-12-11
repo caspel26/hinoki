@@ -784,7 +784,8 @@ def foreign_key(
     ``author_id: UUID = foreign_key(User, on_delete=OnDelete.RESTRICT)``
 
     ``on_delete`` is required and is an ``OnDelete`` member (``RESTRICT``,
-    ``CASCADE``, ``SET_NULL`` or ``NO_ACTION``), so a deletion rule is always a
+    ``CASCADE``, ``SET_NULL``, ``NO_ACTION`` or, with ``enforce="python"``,
+    ``PROTECT``), so a deletion rule is always a
     decision; text such as ``"cascade"`` is refused. ``SET_NULL`` needs a
     column annotated ``| None``. The relation is
     named after the column without ``_id`` and is loaded only by
@@ -801,6 +802,11 @@ def foreign_key(
         raise RegistrationError(
             "on_delete takes an OnDelete member, such as OnDelete.RESTRICT "
             "(from hinoki.orm import OnDelete)"
+        )
+    if on_delete is OnDelete.PROTECT and enforce != "python":
+        raise RegistrationError(
+            'OnDelete.PROTECT needs enforce="python": the database has no such '
+            "rule (RESTRICT is the closest one)"
         )
     if getattr(model, "__abstract__", False):
         raise RegistrationError(
@@ -989,6 +995,9 @@ class Model:
     __soft_delete__: ClassVar[str | None] = None
     __soft_delete_clock__: ClassVar[Clock | None] = None
     __referrers__: ClassVar[tuple[Referrer, ...]] = ()
+    # Most rows one delete of this model may remove or null through python
+    # ``on_delete`` rules; ``None`` is ``cascade.MAX_CASCADE_ROWS``.
+    __max_cascade_rows__: ClassVar[int | None] = None
     __status_tracks__: ClassVar[tuple[StatusTrack, ...]] = ()
     __abstract__: ClassVar[bool] = False
     __inherited_options__: ClassVar[frozenset[str]] = frozenset()

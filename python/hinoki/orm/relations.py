@@ -29,6 +29,9 @@ class OnDelete(enum.Enum):
     """Set the column to NULL; the field must be annotated ``| None``."""
     NO_ACTION = "no_action"
     """Like ``RESTRICT``, checked by the database at the end of the statement."""
+    PROTECT = "protect"
+    """Refuse the delete while any row references it, even a row the same delete
+    would remove. Only with ``enforce="python"``: SQL has no such rule."""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

@@ -976,10 +976,12 @@ class QuerySet[M: Model]:
         )
         return [self.model.from_row(row) for row in rows]
 
-    async def adelete(self) -> int:
+    async def adelete(self, *, max_cascade_rows: int | None = None) -> int:
         """Delete the rows this query matches; returns how many. A query
         without filters is refused so it cannot wipe the table, and so is one
-        with ``limit`` or ``offset``: the statement would delete every match."""
+        with ``limit`` or ``offset``: the statement would delete every match.
+        ``max_cascade_rows`` replaces the model's ``__max_cascade_rows__`` for
+        its python-enforced ``on_delete`` rules."""
         if not self.has_explicit_write_filter():
             raise FieldError("adelete needs at least one condition")
         self.refuse_window("adelete")
@@ -991,7 +993,7 @@ class QuerySet[M: Model]:
             # local import: cascade imports this module
             from hinoki.orm.cascade import cascade_delete  # noqa: PLC0415
 
-            return await cascade_delete(self)
+            return await cascade_delete(self, max_rows=max_cascade_rows)
         return await self.delete_rows()
 
     async def delete_rows(self) -> int:
@@ -1046,8 +1048,9 @@ class QuerySet[M: Model]:
         filters = [*self.filters, (column, "notnull", [])]
         return await self.update_deleted_marker(column, None, filters)
 
-    async def ahard_delete(self) -> int:
-        """Physically delete rows selected by this query."""
+    async def ahard_delete(self, *, max_cascade_rows: int | None = None) -> int:
+        """Physically delete rows selected by this query; ``max_cascade_rows``
+        as in ``adelete``."""
         if not self.has_explicit_write_filter():
             raise FieldError("ahard_delete needs at least one explicit condition")
         self.refuse_window("ahard_delete")
@@ -1057,7 +1060,7 @@ class QuerySet[M: Model]:
             # local import: cascade imports this module
             from hinoki.orm.cascade import cascade_delete  # noqa: PLC0415
 
-            return await cascade_delete(self, hard=True)
+            return await cascade_delete(self, hard=True, max_rows=max_cascade_rows)
         return await self.hard_delete_rows()
 
     async def hard_delete_rows(self) -> int:
@@ -1163,17 +1166,17 @@ class QuerySet[M: Model]:
                 return run_sync(self.aupdate(values, returning=False))
             return run_sync(self.aupdate(values))
 
-    def delete(self) -> int:
+    def delete(self, *, max_cascade_rows: int | None = None) -> int:
         """Sync ``adelete``."""
-        return run_sync(self.adelete())
+        return run_sync(self.adelete(max_cascade_rows=max_cascade_rows))
 
     def restore(self) -> int:
         """Sync ``arestore``."""
         return run_sync(self.arestore())
 
-    def hard_delete(self) -> int:
+    def hard_delete(self, *, max_cascade_rows: int | None = None) -> int:
         """Sync ``ahard_delete``."""
-        return run_sync(self.ahard_delete())
+        return run_sync(self.ahard_delete(max_cascade_rows=max_cascade_rows))
 
     def count(self) -> int:
         return run_sync(self.acount())
