@@ -1,9 +1,15 @@
 //! Where in the html each `{{ path }}` sits. Escaping `& < > " '` is enough in
-//! text and in a quoted attribute; it is not inside `<script>` or `<style>`,
-//! in an unquoted attribute value, in the name of a tag or an attribute or in
-//! an event handler, so those are refused when the template is compiled. A
-//! quoted address attribute (`href`, `src`, ...) is allowed and its value,
-//! with the literal text after it, is checked when the template is rendered.
+//! text and in a quoted attribute; it is not inside `<script>`, `<style>` or
+//! another raw text element, in an unquoted attribute value, in the name of a
+//! tag or an attribute or in an event handler, so those are refused when the
+//! template is compiled. A quoted address attribute (`href`, `src`, ...) is
+//! allowed and its value, with the literal text after it, is checked when the
+//! template is rendered.
+//!
+//! A browser that does not honour a raw text element (in svg, math or a
+//! select, or `<noscript>` with scripting off) reads its content as markup:
+//! the scanner follows both readings and requires them to be back in text at
+//! the element's end tag; when they are not, it refuses every later value.
 
 use super::error::{Part, Pos, Problem, Reason};
 use super::lexer::{Path, Token};
@@ -20,6 +26,9 @@ const ADDRESS_ATTRIBUTES: [&str; 6] = [
 /// The schemes an address attribute may carry; an address without a scheme is
 /// relative and always allowed.
 const SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
+
+/// The most characters of a raw text element kept to find its end tag.
+const RAW_TAIL: usize = 16;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum State {
@@ -42,6 +51,31 @@ enum State {
     EndOpen,
     Bang(u8),
     Comment,
+}
+
+/// How the tokenizer reads the content of an element (HTML, tree
+/// construction).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Content {
+    /// Raw text: `style`, `xmp`, `iframe`, `noembed`, `noframes`, `noscript`.
+    #[default]
+    Raw,
+    /// Escapable raw text: `title`, `textarea`; a value there is text.
+    Escapable,
+    /// Script data, with its escaped sections.
+    Script,
+    /// `plaintext`: text to the end of the document.
+    Plain,
+}
+
+fn content_of(tag: &str) -> Option<Content> {
+    match tag {
+        "style" | "xmp" | "iframe" | "noembed" | "noframes" | "noscript" => Some(Content::Raw),
+        "title" | "textarea" => Some(Content::Escapable),
+        "script" => Some(Content::Script),
+        "plaintext" => Some(Content::Plain),
+        _ => None,
+    }
 }
 
 fn is_blank(ch: char) -> bool {
@@ -79,6 +113,19 @@ pub struct HtmlScanner {
     value: String,
     values: u32,
     events: Vec<HtmlEvent>,
+    content: Content,
+    // In an escaped section (`<!--`) of a script.
+    escaped: bool,
+    // The content of a raw text element read as markup, as a browser that
+    // does not honour the element reads it, and whether that reading was in
+    // text at the last `<`.
+    markup: Option<Box<HtmlScanner>>,
+    markup_in_text: bool,
+    // A reading of raw text content as markup: it cannot follow another
+    // element of that kind or a declaration, and is lost when it meets one.
+    nested: bool,
+    // Two readings did not meet in text: no later value is safe.
+    lost: bool,
 }
 
 impl HtmlScanner {
@@ -90,8 +137,18 @@ impl HtmlScanner {
         }
     }
 
+    fn markup_reader() -> Self {
+        Self {
+            strict: true,
+            nested: true,
+            ..Self::default()
+        }
+    }
+
     fn report(&mut self, event: HtmlEvent) {
-        if self.strict {
+        if self.nested {
+            self.lost |= event == HtmlEvent::Declaration;
+        } else if self.strict {
             self.events.push(event);
         }
     }
@@ -124,26 +181,66 @@ impl HtmlScanner {
     }
 
     fn end_tag(&mut self) {
-        if !self.end_tag && matches!(self.tag.as_str(), "script" | "style") {
-            self.closing = format!("</{}", self.tag);
-            self.tail.clear();
-            self.state = Some(State::Raw);
-        } else {
-            self.state = Some(State::Data);
+        self.state = Some(State::Data);
+        if self.end_tag {
+            return;
+        }
+        let Some(content) = content_of(&self.tag) else {
+            return;
+        };
+        if self.nested {
+            self.lost = true;
+            return;
+        }
+        self.content = content;
+        self.closing = match content {
+            Content::Plain => String::new(),
+            _ => format!("</{}", self.tag),
+        };
+        self.tail.clear();
+        self.escaped = false;
+        self.markup = Some(Box::new(Self::markup_reader()));
+        self.markup_in_text = true;
+        self.state = Some(State::Raw);
+    }
+
+    fn read_markup(&mut self, ch: char) {
+        if let Some(markup) = self.markup.as_mut() {
+            if ch == '<' {
+                self.markup_in_text = markup.in_text();
+            }
+            markup.step(ch);
+        }
+    }
+
+    /// A script's escaped section (`<!--` to `-->`) may hold `<script>`,
+    /// after which `</script>` no longer ends the script: that is refused.
+    fn script_escapes(&mut self) {
+        if self.tail.ends_with("<!--") {
+            self.escaped = true;
+        } else if self.tail.ends_with("-->") {
+            self.escaped = false;
+        } else if self.escaped && self.tail.ends_with("<script") {
+            self.lost = true;
         }
     }
 
     fn raw(&mut self, ch: char) {
+        self.read_markup(ch);
         self.tail.push(ch.to_ascii_lowercase());
-        while self.tail.len() > self.closing.len() {
+        while self.tail.len() > RAW_TAIL {
             self.tail.remove(0);
         }
-        if self.tail == self.closing {
+        if self.content == Content::Script {
+            self.script_escapes();
+        }
+        if !self.closing.is_empty() && self.tail.ends_with(self.closing.as_str()) {
             self.state = Some(State::RawEnd);
         }
     }
 
-    /// After `</name`: a blank, `/` or `>` ends the element; anything else is
+    /// After `</name`: a blank, `/` or `>` ends the element (and the reading
+    /// of its content as markup must be in text there); anything else is
     /// more raw text.
     fn raw_end(&mut self, ch: char) {
         if !(is_blank(ch) || matches!(ch, '/' | '>')) {
@@ -151,6 +248,8 @@ impl HtmlScanner {
             self.raw(ch);
             return;
         }
+        let agreed = self.markup_in_text && self.markup.take().is_some_and(|markup| !markup.lost);
+        self.lost |= !agreed;
         self.tag.clear();
         self.end_tag = true;
         self.state = Some(State::InTag);
@@ -328,9 +427,17 @@ impl HtmlScanner {
     /// Whether an output here is an address (true) or plain escaped text
     /// (false); `None` when escaping cannot make it safe.
     pub fn slot(&self) -> Option<bool> {
+        if self.lost {
+            return None;
+        }
         match self.state.unwrap_or_default() {
-            State::Data | State::Comment if self.strict => Some(false),
             State::Data => Some(false),
+            State::Comment if self.strict => Some(false),
+            State::Raw if self.content == Content::Escapable => self
+                .markup
+                .as_ref()
+                .and_then(|markup| markup.slot())
+                .filter(|url| !url),
             State::Quoted(_) if self.attr.starts_with("on") => None,
             State::Quoted(_) => Some(ADDRESS_ATTRIBUTES.contains(&self.attr.as_str())),
             _ => None,
@@ -340,7 +447,7 @@ impl HtmlScanner {
     /// Whether the scanner stands in text, outside any tag, comment or raw
     /// text element.
     pub fn in_text(&self) -> bool {
-        self.state.unwrap_or_default() == State::Data
+        !self.lost && self.state.unwrap_or_default() == State::Data
     }
 
     /// Whether the scanner stands inside a comment (strict only).
