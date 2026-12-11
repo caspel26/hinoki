@@ -89,6 +89,7 @@ class FormField:
     note: str = ""  # help shown under the field
     loader: Any = None  # fills ``choices`` for each request (``admin.Choices``)
     id_prefix: str = ""  # keeps element ids apart when a page has several forms
+    accept: str = ""  # the extensions a ``file`` input offers
 
 
 def label_of(name: str) -> str:
@@ -492,9 +493,19 @@ def select_control(
     return Raw(f"<select {attrs}>{''.join(rows)}</select>")
 
 
-def password_control(attrs: str) -> Raw:
+def password_control(_field: FormField, attrs: str) -> Raw:
     """A masked input; a password is never put back into the page."""
     return Raw(f'<input type="password" autocomplete="new-password" {attrs}>')
+
+
+def file_control(field: FormField, attrs: str) -> Raw:
+    """A file input; a chosen file is never put back into the page."""
+    accept = f' accept="{escape(field.accept)}"' if field.accept else ""
+    return Raw(f'<input type="file"{accept} {attrs}>')
+
+
+# Inputs whose value is never put back into the page.
+UNFILLED = {"password": password_control, "file": file_control}
 
 
 def choices_control(field: FormField, value: Any, error: str | None = None) -> Raw:
@@ -578,8 +589,8 @@ def control(
     zone: tzinfo = UTC_ZONE,
 ) -> Raw:
     attrs = attributes(field, error)
-    if field.kind == "password":
-        return password_control(attrs)
+    if field.kind in UNFILLED:
+        return UNFILLED[field.kind](field, attrs)
     if field.kind in {"choices", "links"}:
         return collection_control(field, value, error, options or ())
     if field.kind == "enum":

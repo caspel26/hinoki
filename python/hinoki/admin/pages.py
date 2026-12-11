@@ -71,6 +71,7 @@ from hinoki.admin.parts import (
 )
 from hinoki.admin.site import REFUSALS, Site, refusal_message
 from hinoki.admin.templates import Raw, escape
+from hinoki.admin.uploads import upload_fields
 from hinoki.api import API
 from hinoki.auth import Caller
 from hinoki.errors import NotFound, RegistrationError
@@ -319,7 +320,7 @@ class PageRequest[S]:
     def action_form(
         self,
         handler: ActionHandler | str,
-        form: type[Schema],
+        form: type[Schema] | None = None,
         /,
         *,
         submit: str = "Save",
@@ -327,17 +328,19 @@ class PageRequest[S]:
         return_to: str | None = None,
         **params: UUID | int | str,
     ) -> ActionForm:
-        """A form for an ``@site.action`` declared with ``form=``, filled with its
-        path ``params``. Like ``button``, it checks no permission and returns to
-        this page unless ``return_to`` says otherwise."""
+        """A form for an ``@site.action`` declared with ``form=`` or taking files,
+        filled with its path ``params``. Pass the action's ``form`` schema, or none
+        when it only takes files. Like ``button``, it checks no permission and
+        returns to this page unless ``return_to`` says otherwise."""
         if self._site is None:
             raise RuntimeError("action_form() needs a request served by the admin")
         admin = self._site.admin
         spec = button_action(submit, admin.actions.values(), handler)
-        if spec.form is not form:
+        if spec.form is not form or (form is None and not spec.files):
             declared = "no form" if spec.form is None else f"form={spec.form.__name__}"
+            wanted = "no form" if form is None else form.__name__
             raise TypeError(
-                f"admin action {spec.path} declares {declared}, not {form.__name__}"
+                f"admin action {spec.path} declares {declared}, not {wanted}"
             )
         back = self.path if return_to is None else return_to
         path = action_path(admin.base, spec, params)
@@ -682,6 +685,7 @@ def render_form(view: View, block: Form) -> Raw:
     form = site.admin.templates.render(
         "form",
         action=form_action,
+        enctype=Raw(""),
         csrf=site.token,
         summary=error_notice(site, view.errors),
         fields=Raw(render_inputs(site, fields, values, view.errors)),
@@ -706,9 +710,11 @@ def action_form_html(
     back = safe_admin_path(site.admin.base, block.return_to)
     if back is not None:
         hidden += f'<input type="hidden" name="return_to" value="{escape(back)}">'
+    uploads = any(field.kind == "file" for field in fields)
     return site.admin.templates.render(
         "form",
         action=block.action,
+        enctype=Raw(' enctype="multipart/form-data"' if uploads else ""),
         csrf=site.token,
         summary=error_notice(site, errors),
         fields=Raw(hidden + render_inputs(site, fields, values, errors)),
@@ -725,7 +731,8 @@ def render_action_form(view: View, block: ActionForm) -> Raw:
         return Raw("")
     prefix = f"{next(view.ids)}-"
     fields = tuple(
-        dataclasses.replace(field, id_prefix=prefix) for field in view.loaded[block.key]
+        dataclasses.replace(field, id_prefix=prefix)
+        for field in (*view.loaded[block.key], *upload_fields(spec.files))
     )
     values = initial_values(spec, block.initial)
     form = action_form_html(view.site, block, fields, values, {})
@@ -755,7 +762,12 @@ async def refused_action_form(
         posted.get(FORM_FIELD, "") or "Save",
         return_to=posted.get("return_to", ""),
     )
-    fields = await load_choices(spec.fields, site.principal)
+    # A browser cannot fill a file input again, so say that it is empty.
+    files = tuple(
+        dataclasses.replace(field, note="Choose the file again.")
+        for field in upload_fields(spec.files)
+    )
+    fields = (*await load_choices(spec.fields, site.principal), *files)
     known = {field.name for field in fields}
     placed = {name: text for name, text in errors.items() if name in known}
     other = " ".join(text for name, text in errors.items() if name not in known)

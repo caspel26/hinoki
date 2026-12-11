@@ -170,6 +170,7 @@ async def form_response(site: Site, view: FormView) -> Response:
     form = t.render(
         "form",
         action=action,
+        enctype=Raw(""),
         csrf=site.token,
         summary=summary,
         fields=Raw(
