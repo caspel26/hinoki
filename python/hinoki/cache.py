@@ -32,7 +32,12 @@ from typing import (
 
 from hinoki import core
 from hinoki.blocking import run_sync
-from hinoki.db import Database, DatabaseModule, UniqueViolation
+from hinoki.db import (
+    Database,
+    DatabaseModule,
+    UniqueViolation,
+    numbered_placeholders,
+)
 from hinoki.errors import APIError, ValidationError
 from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.schema import Schema
@@ -48,7 +53,7 @@ from hinoki.settings import (
 from hinoki.utils import utc_now
 
 if TYPE_CHECKING:
-    from hinoki.core import Row
+    from hinoki.core import Param, Row
     from hinoki.fieldtypes import FieldType
 
 S = TypeVar("S", bound=Schema)
@@ -826,6 +831,18 @@ class DatabaseCache(Cache):
             raise CacheUnavailable("DatabaseCache has no Database")
         return self._database
 
+    def _sql(self, sql: str) -> str:
+        return numbered_placeholders(self.database.dialect, sql)
+
+    async def _execute(self, sql: str, *params: Param) -> int:
+        return await self.database.execute(self._sql(sql), *params)
+
+    async def _fetch(self, sql: str, *params: Param) -> list[Row]:
+        return await self.database.fetch(self._sql(sql), *params)
+
+    async def _fetch_one(self, sql: str, *params: Param) -> Row | None:
+        return await self.database.fetch_one(self._sql(sql), *params)
+
     def bind(self, database: Database) -> None:
         if not self._configured_database:
             self._database = database
@@ -840,7 +857,7 @@ class DatabaseCache(Cache):
 
     async def _live_row(self, full_key: str) -> tuple[Row, bytes] | None:
         row = await _cache_db(
-            self.database.fetch_one(
+            self._fetch_one(
                 "SELECT value_hex, expires_at FROM hinoki_cache WHERE cache_key = ?",
                 full_key,
             )
@@ -867,7 +884,7 @@ class DatabaseCache(Cache):
                 return None
             row, value = found
             removed = await _cache_db(
-                self.database.execute(
+                self._execute(
                     "DELETE FROM hinoki_cache WHERE cache_key = ? "
                     "AND value_hex = ? AND expires_at = ? AND expires_at > ?",
                     full_key,
@@ -894,7 +911,7 @@ class DatabaseCache(Cache):
 
     async def aping(self) -> bool:
         try:
-            await self.database.fetch_one("SELECT 1 AS ok")
+            await self._fetch_one("SELECT 1 AS ok")
         except Exception:
             return False
         return True
@@ -904,7 +921,7 @@ class DatabaseCache(Cache):
 
     async def _delete_observed(self, key: str, row: Row) -> None:
         await _cache_db(
-            self.database.execute(
+            self._execute(
                 "DELETE FROM hinoki_cache WHERE cache_key = ? "
                 "AND value_hex = ? AND expires_at = ?",
                 key,
@@ -928,9 +945,7 @@ class DatabaseCache(Cache):
             if self.database.dialect in {"mysql", "mariadb"}
             else SQLITE_UPSERT
         )
-        await _cache_db(
-            self.database.execute(sql, full_key, bytes(value).hex(), expiry)
-        )
+        await _cache_db(self._execute(sql, full_key, bytes(value).hex(), expiry))
 
     def set_bytes(self, key: str, value: bytes, *, ttl: float | timedelta) -> None:
         run_sync(self.aset_bytes(key, value, ttl=ttl))
@@ -938,7 +953,7 @@ class DatabaseCache(Cache):
     async def adelete(self, key: str) -> bool:
         return bool(
             await _cache_db(
-                self.database.execute(
+                self._execute(
                     "DELETE FROM hinoki_cache WHERE cache_key = ?", self._name(key)
                 )
             )
@@ -949,7 +964,7 @@ class DatabaseCache(Cache):
 
     async def purge_expired(self, now: datetime | None = None) -> int:
         return await _cache_db(
-            self.database.execute(
+            self._execute(
                 "DELETE FROM hinoki_cache WHERE expires_at <= ?",
                 (now or utc_now()).isoformat(),
             )
@@ -963,7 +978,7 @@ class DatabaseCache(Cache):
         now = utc_now()
         expiry = (now + timedelta(seconds=_ttl_seconds(ttl))).isoformat()
         updated = await _cache_db(
-            self.database.execute(
+            self._execute(
                 "UPDATE hinoki_cache SET expires_at = ? "
                 "WHERE cache_key = ? AND expires_at > ?",
                 expiry,
@@ -1011,7 +1026,7 @@ class DatabaseCache(Cache):
             if len(encoded) > self.max_value_bytes:
                 raise CacheValueTooLarge
             updated = await _cache_db(
-                self.database.execute(
+                self._execute(
                     "UPDATE hinoki_cache SET value_hex = ? "
                     "WHERE cache_key = ? AND expires_at = ? AND value_hex = ? "
                     "AND expires_at > ?",
@@ -1038,7 +1053,7 @@ class DatabaseCache(Cache):
             return await self._insert_absent(full_key, new.hex(), expiry)
         return bool(
             await _cache_db(
-                self.database.execute(
+                self._execute(
                     "UPDATE hinoki_cache SET value_hex = ?, expires_at = ? "
                     "WHERE cache_key = ? AND value_hex = ? AND expires_at > ?",
                     new.hex(),
@@ -1057,7 +1072,7 @@ class DatabaseCache(Cache):
             # A savepoint inside a caller's transaction: the refused insert
             # must not abort the rest of it.
             async with self.database.atomic():
-                await self.database.execute(
+                await self._execute(
                     "INSERT INTO hinoki_cache (cache_key, value_hex, expires_at) "
                     "VALUES (?, ?, ?)",
                     full_key,
@@ -1086,7 +1101,7 @@ class DatabaseCache(Cache):
         else:
             predicate = "substr(cache_key, 1, ?) COLLATE BINARY = ?"
         rows = await _cache_db(
-            self.database.fetch(
+            self._fetch(
                 "SELECT cache_key FROM hinoki_cache WHERE "  # noqa: S608 - fixed dialect predicate
                 f"{predicate} AND expires_at > ? ORDER BY cache_key LIMIT ?",
                 len(full_prefix),

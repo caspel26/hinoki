@@ -767,6 +767,15 @@ _SAFE_DB_OPS = frozenset(
 )
 
 
+def numbered_placeholders(dialect: str, sql: str) -> str:
+    """``sql`` written with ``?``, in the placeholder style of ``dialect``:
+    PostgreSQL numbers them. Only for fixed statements with no ``?`` in a string."""
+    if dialect != "postgres":
+        return sql
+    first, *rest = sql.split("?")
+    return first + "".join(f"${n}{part}" for n, part in enumerate(rest, 1))
+
+
 def _sql_operation(sql: str) -> str:
     head = sql.lstrip().split(None, 1)[0].upper() if sql.strip() else "SQL"
     return head if head in _SAFE_DB_OPS else "SQL"
