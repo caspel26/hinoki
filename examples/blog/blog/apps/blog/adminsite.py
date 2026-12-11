@@ -18,6 +18,7 @@ from hinoki.admin import (
     Avatar,
     Badge,
     Block,
+    Chart,
     DetailPage,
     Event,
     Form,
@@ -269,11 +270,15 @@ async def publish_post(action: ActionRequest[None], post_id: UUID) -> Redirect:
 
 @site.page("/counts", title="Counts", nav_group="Content", icon="chart-line")
 async def counts(page: PageRequest[None]) -> Page:
-    """A read-only page: stat cards and a table, from real counts."""
+    """A read-only page: stat cards, a chart and a table, from real counts."""
     total = await Post.all().acount()
     published = await Post.filter(published=True).acount()
     return Page(
-        Stats(Stat("Posts", total, "file-text"), Stat("Published", published)),
+        Stats(
+            Stat("Posts", total, "file-text", href=page.admin_url("posts")),
+            Stat("Published", published),
+        ),
+        Chart("bar", ("Published", "Draft"), {"Posts": [published, total - published]}),
         Section(
             "By state",
             Table(

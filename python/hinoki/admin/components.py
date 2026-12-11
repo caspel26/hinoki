@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from datetime import tzinfo
 from typing import Any
 
-from hinoki.admin.parts import TONES, Avatar, Badge, Stat, Tone
+from hinoki.admin.parts import SAFE_HREF, TONES, Avatar, Badge, Stat, Tone
 from hinoki.admin.templates import UI, Raw, Templates, escape
 
 CELL_LIMIT = 80
@@ -126,7 +126,7 @@ class Components:
         )
 
     def stat(self, stat: Stat) -> Raw:
-        return self.t.render(
+        card = self.t.render(
             "statcard",
             label=stat.label,
             value=stat.value,
@@ -134,6 +134,10 @@ class Components:
             tone=tone_name(stat.tone),
             spark=sparkline(stat.series),
         )
+        if not SAFE_HREF.fullmatch(stat.href):
+            return card
+        rel = "" if stat.href.startswith("/") else ' rel="noopener noreferrer"'
+        return Raw(f'<a class="hn-statlink" href="{escape(stat.href)}"{rel}>{card}</a>')
 
     def panel(self, ident: str, title: str, body: Raw, tools: Raw = Raw("")) -> Raw:  # noqa: B008
         return self.t.render("card", ident=ident, title=title, tools=tools, body=body)

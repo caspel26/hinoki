@@ -12,7 +12,6 @@ from __future__ import annotations
 import dataclasses
 import enum
 import itertools
-import re
 import types
 from collections.abc import (
     Awaitable,
@@ -57,10 +56,19 @@ from hinoki.admin.actions import (
     schema_defaults,
 )
 from hinoki.admin.actions import read_form as read_schema_form
+from hinoki.admin.charts import Chart, chart_html
 from hinoki.admin.components import icon_name, plain_text
 from hinoki.admin.forms import FormField, render_field
 from hinoki.admin.modeladmin import OutOfScope
-from hinoki.admin.parts import Avatar, Badge, Link, Refusal, Stat, Tone
+from hinoki.admin.parts import (
+    SAFE_HREF,
+    Avatar,
+    Badge,
+    Link,
+    Refusal,
+    Stat,
+    Tone,
+)
 from hinoki.admin.site import REFUSALS, Site, refusal_message
 from hinoki.admin.templates import Raw, escape
 from hinoki.api import API
@@ -71,7 +79,6 @@ from hinoki.http.response import Response
 from hinoki.orm import Model, QuerySet, current_database
 from hinoki.schema import Schema
 
-SAFE_HREF = re.compile(r"(?:/(?![/\\])|https?://)[^\x00-\x20\x7f]*")
 NOTICE_KINDS = ("info", "ok", "error")
 
 type Cell = Any
@@ -203,7 +210,16 @@ class ActionForm:
 
 # The public type of what Page and Section hold, and of a component's blocks.
 type Block = (
-    Section | Text | Notice | Table | Details | Stats | Form | ActionButton | ActionForm
+    Section
+    | Text
+    | Notice
+    | Table
+    | Details
+    | Stats
+    | Chart
+    | Form
+    | ActionButton
+    | ActionForm
 )
 
 
@@ -799,6 +815,10 @@ def render_stats(view: View, block: Stats) -> Raw:
     return view.site.admin.templates.render("stats", cards=cards)
 
 
+def render_chart(_view: View, block: Chart) -> Raw:
+    return chart_html(block)
+
+
 RENDERERS: dict[type, Callable[[Any, Any], Raw]] = {
     Section: render_section,
     Text: render_text,
@@ -806,6 +826,7 @@ RENDERERS: dict[type, Callable[[Any, Any], Raw]] = {
     Table: render_table,
     Details: render_details,
     Stats: render_stats,
+    Chart: render_chart,
     Form: render_form,
     ActionButton: render_action_button,
     ActionForm: render_action_form,
@@ -1059,6 +1080,7 @@ def page_view(
 __all__ = [
     "ActionButton",
     "Block",
+    "Chart",
     "Details",
     "Download",
     "Form",

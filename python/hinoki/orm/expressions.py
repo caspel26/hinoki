@@ -234,24 +234,41 @@ class Q:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class TruncDay:
+    """A ``group_by`` key: the UTC calendar day of a ``datetime`` column. The
+    result rows hold it as a ``date`` under ``<column>__day``."""
+
+    column: str
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class Aggregate:
     """Typed aggregate expression for ``QuerySet.aaggregate`` and ``group_by``."""
 
     func: Literal["count", "sum", "avg", "min", "max"]
     column: str | None
     alias: str | None = None
+    distinct: bool = False
+
+    def __post_init__(self) -> None:
+        if self.distinct and (self.func != "count" or self.column is None):
+            raise FieldError("distinct is only for Count of a column")
 
     def default_alias(self) -> str:
         if self.alias is not None:
             return self.alias
         if self.column is None:
             return self.func
-        return f"{self.column}__{self.func}"
+        suffix = f"{self.func}_distinct" if self.distinct else self.func
+        return f"{self.column}__{suffix}"
 
 
-def Count(column: str | None = None, *, alias: str | None = None) -> Aggregate:
-    """Count rows (``column=None``) or non-null values of ``column``."""
-    return Aggregate("count", column, alias)
+def Count(
+    column: str | None = None, *, alias: str | None = None, distinct: bool = False
+) -> Aggregate:
+    """Count rows (``column=None``) or non-null values of ``column``; with
+    ``distinct=True``, each different value once."""
+    return Aggregate("count", column, alias, distinct)
 
 
 def Sum(column: str, *, alias: str | None = None) -> Aggregate:
