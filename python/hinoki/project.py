@@ -15,6 +15,7 @@ from typing import cast
 from hinoki.errors import RegistrationError
 from hinoki.events import Handlers
 from hinoki.http.middleware import Middleware, check_middleware
+from hinoki.http.static import Static, check_prefix
 from hinoki.mail import TemplateBase
 from hinoki.management import Command, _normalize_commands
 from hinoki.orm import Model
@@ -40,11 +41,21 @@ class ProjectApp:
     events: str = ""  # ``module:attribute`` of the app's ``Handlers``
     email_templates: str = ""  # ``module:attribute`` of the app's ``TemplateBase``(s)
     commands: str = ""  # ``module:attribute`` of the app's ``Command``(s)
+    components: str = ""  # dotted module defining the app's ``ui.Component``s
 
     @property
     def has_persistence(self) -> bool:
         """Whether this app declares models and migrations."""
         return bool(self.models and self.migrations)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ProjectStatic:
+    """One public ``[[static]]`` mount: URL ``path`` and its ``directory``,
+    relative to the manifest's directory unless absolute."""
+
+    path: str
+    directory: str
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -59,10 +70,22 @@ class ProjectManifest:
     rules: tuple[str, ...] = ()  # ``module:attribute`` targets, each a ``RuleSet``
     email_templates: tuple[str, ...] = ()  # ``module:attribute`` targets
     commands: tuple[str, ...] = ()  # ``module:attribute`` targets
+    static: tuple[ProjectStatic, ...] = ()  # public ``[[static]]`` mounts
 
     @property
     def root(self) -> Path:
         return self.path.parent
+
+    def static_mounts(self) -> list[Static]:
+        """One public ``http.Static`` per ``[[static]]`` table, its directory
+        resolved against the manifest's directory. Nothing is read: each
+        directory is walked when a worker starts."""
+        mounts = []
+        for entry in self.static:
+            mount = Static(entry.path, self.root / entry.directory)
+            mount.origin = f"[[static]] in {self.path.name}"
+            mounts.append(mount)
+        return mounts
 
     def ordered_apps(self, selected: str | None = None) -> tuple[ProjectApp, ...]:
         """Return stable dependency order, optionally including prerequisites."""
@@ -192,6 +215,26 @@ class ProjectManifest:
                 "hinoki.events.Handlers"
             )
         return handlers
+
+    def component_modules(self) -> list[tuple[str, str]]:
+        """``(app name, module)`` for each app that declares ``components``, in
+        dependency order. Nothing is imported."""
+        return [
+            (app.name, app.components) for app in self.ordered_apps() if app.components
+        ]
+
+    def import_components(self) -> None:
+        """Import each app's ``components`` module, in dependency order, so the
+        ``ui.Component`` classes it defines are loaded when the application
+        starts. Importing the modules is the only effect."""
+        add_project_root(self)
+        for name, module in self.component_modules():
+            try:
+                importlib.import_module(module)
+            except ImportError as error:
+                raise ProjectError(
+                    f"cannot import the components of app {name!r} ({module}): {error}"
+                ) from None
 
     def middleware_list(self) -> list[Middleware]:
         """The project's ``middleware`` targets in listed order, flattened: the
@@ -498,6 +541,7 @@ def load_manifest(path: Path | None = None) -> ProjectManifest:
         rules,
         email_templates,
         commands,
+        _parse_statics(data.get("static", [])),
     )
     manifest.ordered_apps()
     return manifest
@@ -512,6 +556,60 @@ def _parse_target_list(project: dict[str, object], key: str) -> tuple[str, ...]:
     ):
         raise ProjectError(f"project.{key} must be a list of module:attribute targets")
     return tuple(found)
+
+
+STATIC_KEYS = ("path", "directory")
+
+
+def _parse_statics(raw: object) -> tuple[ProjectStatic, ...]:
+    """The ``[[static]]`` tables: each has exactly ``path`` and ``directory``,
+    and no path is declared twice."""
+    if not isinstance(raw, list):
+        raise ProjectError("static must be an array of [[static]] tables")
+    found = tuple(_parse_static(item) for item in raw)
+    seen: set[str] = set()
+    for entry in found:
+        if entry.path in seen:
+            raise ProjectError(f"[[static]] path {entry.path!r} is declared twice")
+        seen.add(entry.path)
+    return found
+
+
+def _parse_static(value: object) -> ProjectStatic:
+    if not isinstance(value, dict):
+        raise ProjectError("each static mount must be a [[static]] table")
+    if "access" in value:
+        raise ProjectError(
+            "[[static]] mounts are public; declare a protected mount in Python "
+            'with http.Static("/prefix", directory, access=...)'
+        )
+    unknown = sorted(set(value) - set(STATIC_KEYS))
+    if unknown:
+        raise ProjectError(
+            f"[[static]] has unknown key {unknown[0]!r}; "
+            "the keys are 'path' and 'directory'"
+        )
+    path, directory = value.get("path"), value.get("directory")
+    if not isinstance(path, str):
+        raise ProjectError('each [[static]] needs a path, such as path = "/static"')
+    if not isinstance(directory, str) or not directory:
+        raise ProjectError(
+            f"[[static]] path {path!r} needs a directory, relative to hinoki.toml"
+        )
+    try:
+        check_prefix(path)
+    except ValueError as error:
+        raise ProjectError(f"[[static]] path: {error}") from None
+    return ProjectStatic(path, directory)
+
+
+def manifest_static(start: Path | None = None) -> list[Static]:
+    """One public ``http.Static`` per ``[[static]]`` table of ``hinoki.toml``,
+    each directory relative to the manifest, for ``Hinoki(include=[...,
+    *manifest_static()])``. The manifest is found as for ``manifest_routes``;
+    outside a project this raises ``ProjectError``."""
+    directory = start if start is not None else _caller_directory(sys._getframe(1))
+    return _manifest_from(directory).static_mounts()
 
 
 def manifest_events(start: Path | None = None) -> list[Handlers]:
@@ -647,6 +745,11 @@ def _parse_app(value: object) -> ProjectApp:
     events = _parse_target(name, value, "events")
     email_templates = _parse_target(name, value, "email_templates")
     commands = _parse_target(name, value, "commands")
+    components = value.get("components", "")
+    if not isinstance(components, str) or (
+        components and not _MODULE.fullmatch(components)
+    ):
+        raise ProjectError(f"app {name!r} components must be a dotted module name")
     return ProjectApp(
         name,
         models,
@@ -655,6 +758,7 @@ def _parse_app(value: object) -> ProjectApp:
         events,
         email_templates,
         commands,
+        components,
     )
 
 

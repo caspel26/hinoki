@@ -1,8 +1,9 @@
 """``hinoki check``: run the project's rules and report diagnostics.
 
 Builds the application registry (importing the project's module, which is
-application code) without starting lifespans or touching a database or the
-network. Exit codes: 0 clean, 1 violations, 2 the check could not run.
+application code) and loads its ``ui.Component`` templates, without starting
+lifespans or touching a database or the network. Exit codes: 0 clean, 1
+violations, 2 the check could not run.
 """
 
 from __future__ import annotations
@@ -80,14 +81,15 @@ def default_packages(target: str) -> tuple[str, ...]:
 
 def import_project_models(target: str) -> None:
     """Import the models of the project that declares ``target``, so the model
-    rules see them. Another target, or no manifest, imports nothing."""
+    rules see them. Another target, or no manifest, imports nothing; an app
+    without models (only events or components, say) is skipped."""
     path = find_manifest_or_none()
     if path is None:
         return
     manifest = load_manifest(path)
     if manifest.application != target:
         return
-    for app in manifest.ordered_apps():
+    for app in manifest.persistent_apps():
         manifest.models(app)
 
 
@@ -301,6 +303,7 @@ def render(
 def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> int:
     try:
         app = build_app(args.target)
+        app.load_components()
         import_project_models(args.target)
         check_resolved()
         rules = build_rules(args.rules, app)

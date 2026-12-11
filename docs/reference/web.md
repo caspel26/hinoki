@@ -37,8 +37,20 @@
 
 ::: hinoki.project.manifest_commands
 
-`Hinoki()` loads the routes, events, middleware, rules, email templates and commands of `hinoki.toml` by
+::: hinoki.project.manifest_static
+
+`Hinoki()` loads the routes, static mounts, events, middleware, rules, email templates and commands of `hinoki.toml` by
 itself; call these functions only to pass the same lists by hand.
+
+### `hinoki.toml` keys for static files and components
+
+| Key | Where | Meaning |
+| --- | --- | --- |
+| `path` | each `[[static]]` table | the URL prefix of a public [`http.Static`](#static-files) mount: a literal ASCII path that starts with `/`, does not end with one and is not `/` |
+| `directory` | each `[[static]]` table | the directory it serves, relative to the directory of `hinoki.toml` (an absolute path is kept) |
+| `components` | each `[[apps]]` table | the dotted name of a module that defines the app's [`ui.Component`](ui.md#hinoki.ui.Component) classes; it is imported when the application starts and by `hinoki check` |
+
+A `[[static]]` table has exactly `path` and `directory`: another key, a missing key, a `path` declared twice or an `access` key is a `ProjectError`. The mounts are added to `[project] routes` unless `include=` is passed; see [Serve static files](../static-files.md#in-hinokitoml). The `components` value must be a dotted module name; see [Register components](../ui-components.md#register-components).
 For model-backed route generation, see [Generate CRUD routes](../crud.md) and
 the [CRUD API reference](crud.md).
 
@@ -85,6 +97,14 @@ The types are available from `hinoki.http`, from `hinoki`, or from their modules
       show_if_no_docstring: true
 
 ::: hinoki.http.File
+    options:
+      show_if_no_docstring: true
+
+## Static files
+
+Guide: [Serve static files](../static-files.md).
+
+::: hinoki.http.Static
     options:
       show_if_no_docstring: true
 

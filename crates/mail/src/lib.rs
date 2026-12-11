@@ -34,6 +34,7 @@ pub use message::{
 pub use observer::Observer;
 pub use retry::{RetryPolicy, MAX_RETRIES};
 pub use template::{
-    limits as template_limits, Layout, Map as TemplateMap, Part, Pos, Problem, Reason, Refusal,
-    Rendered as RenderedTemplate, Shape, Template, TemplateError, Value,
+    limits as template_limits, safe_address, HtmlEvent, HtmlScanner, Layout, Map as TemplateMap,
+    Part, Pos, Problem, Reason, Refusal, Rendered as RenderedTemplate, Shape, Template,
+    TemplateError, Value,
 };

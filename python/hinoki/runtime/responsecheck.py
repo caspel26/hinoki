@@ -26,6 +26,7 @@ from hinoki.orm.model import Model
 from hinoki.orm.projection import _ProjectedList, _ProjectedPage
 from hinoki.pagination import CursorPage, OffsetPage, Page
 from hinoki.schema import Schema
+from hinoki.ui.page import Page as UIPage
 
 Check = Callable[[object], bool]
 SCALARS = (
@@ -220,7 +221,7 @@ def simple_check(arm: object) -> Check | None:
 def class_check(arm: type) -> Check | None:
     if arm in SCALARS:
         return lambda value: type(value) is arm  # exact: True is not an int
-    if arm in {dict, list} or issubclass(arm, (Response, Schema)):
+    if arm in {dict, list} or issubclass(arm, (Response, Schema, UIPage)):
         return lambda value: isinstance(value, arm)
     return None
 

@@ -31,6 +31,7 @@ from hinoki.errors import (
 from hinoki.events import EventBus, Handlers
 from hinoki.fields import UNSET, Unset
 from hinoki.http.middleware import Middleware, check_middleware
+from hinoki.http.static import Static
 from hinoki.mail import EmailModule, TemplateBase
 from hinoki.management import Command, _normalize_commands
 from hinoki.modules import Module, order_modules
@@ -50,9 +51,10 @@ from hinoki.parsers import (
     check_parsers,
 )
 from hinoki.profiles import Profile, checked_profile
-from hinoki.project import ProjectManifest, manifest_declaring
+from hinoki.project import ProjectError, ProjectManifest, manifest_declaring
 from hinoki.renderers import DEFAULT_RENDERERS, Renderer, check_renderers
 from hinoki.routing import (
+    ASSET_ATTR,
     Found,
     Includable,
     MethodNotAllowed,
@@ -60,6 +62,8 @@ from hinoki.routing import (
     Route,
     RouteGroup,
     check_flag,
+    refuse_static_overlap,
+    refuse_tail_paths,
     route_of,
 )
 from hinoki.rules import Phase, Project, RuleSet, failing, qualified
@@ -84,6 +88,9 @@ from hinoki.settings import (
     ResponseSettings,
     Settings,
 )
+from hinoki.ui.components import load_components
+from hinoki.ui.page import PageRenderer
+from hinoki.ui.templates import TemplateError
 from hinoki.utils import Clock, _read_utc, utc_now, utc_today
 from hinoki.waivers import EXPIRED, WaiverError, apply_waivers, read_waivers
 from hinoki.websocket import WebSocketRoute, websocket_of
@@ -233,9 +240,16 @@ class Hinoki:
         profile: Profile | None = None,
         implicit_head: bool = True,
     ) -> None:
+        caller = sys._getframe(1)
+        # Where this application is built: hinoki.toml's ``components`` modules
+        # are looked up from there when it starts, never at import.
+        self._origin = (
+            caller.f_globals.get("__name__", ""),
+            caller.f_globals.get("__file__"),
+        )
         include, events, middleware, rules, email_templates, commands = (
             self._manifest_defaults(
-                sys._getframe(1),
+                caller,
                 include,
                 events,
                 middleware,
@@ -316,7 +330,8 @@ class Hinoki:
     ]:
         """Fill each of ``include=``, ``events=``, ``middleware=``, ``rules=``,
         ``email_templates=`` and ``commands=`` that was left out from
-        ``hinoki.toml``; an explicit value, even empty, is kept. ``rules``
+        ``hinoki.toml``; an explicit value, even empty, is kept. ``include``
+        takes the ``[project] routes`` and the ``[[static]]`` mounts. ``rules``
         stays ``None`` when the manifest lists none."""
         manifest = (
             cls._project_manifest(caller)
@@ -343,7 +358,11 @@ class Hinoki:
                 commands or (),
             )
         return (
-            manifest.route_items() if include is None else include,
+            (
+                [*manifest.route_items(), *manifest.static_mounts()]
+                if include is None
+                else include
+            ),
             manifest.event_handlers() if events is None else events,
             manifest.middleware_list() if middleware is None else middleware,
             manifest.rule_set() if rules is None and manifest.rules else rules,
@@ -489,6 +508,8 @@ class Hinoki:
         self._websockets: list[WebSocketRoute] = []
         self.has_admin = False  # an admin was included
         self._admins: list[object] = []
+        self._statics: list[Static] = []
+        self._page_renderers: list[PageRenderer] = []
         self._ws_router = Router()
         self._bindings: list[Binding] = []
         self._modules: list[Module] = []
@@ -638,6 +659,8 @@ class Hinoki:
         """
         self._check_mutable()
         pending, groups, sockets = self._collect_routes(items)
+        refuse_tail_paths([*pending, *sockets])
+        refuse_static_overlap([*self._routes, *pending], [*self._websockets, *sockets])
         refuse_shared_names([*self._routes, *pending])
         ws_router = self._stage_websockets(sockets, pending)
         refuse_duplicate_operation_ids([*self._routes, *pending])
@@ -655,9 +678,7 @@ class Hinoki:
             items, self._timezone, self.admin_settings(), self._env_prefix()
         )
         for item, _prefix in flatten(items):
-            admin = admin_of(item)
-            if admin is not None and admin not in self._admins:
-                self._admins.append(admin)
+            self._register_included(item)
         self.has_admin = bool(self._admins)
         self._router = staged
         self._ws_router = ws_router
@@ -667,6 +688,19 @@ class Hinoki:
         for group in groups:
             group._include()
         self._included_groups.update(groups)
+
+    def _register_included(self, item: object) -> None:
+        """Remember an included admin, static mount or page renderer. A page
+        renderer binds the app's timezone as an admin does, but is no admin."""
+        if isinstance(item, PageRenderer):
+            if item not in self._page_renderers:
+                self._page_renderers.append(item)
+            return
+        admin = admin_of(item)
+        if admin is not None and admin not in self._admins:
+            self._admins.append(admin)
+        if isinstance(item, Static) and item not in self._statics:
+            self._statics.append(item)
 
     def _stage_websockets(
         self, sockets: list[WebSocketRoute], pending: list[Route]
@@ -898,6 +932,7 @@ class Hinoki:
     def asgi(self) -> ASGIAdapter:
         """The ASGI adapter for this worker; builds and validates bindings once."""
         if self._adapter is None:
+            self.prepare()
             adapter = ASGIAdapter(self)  # bad signatures fail here
             self.enforce()
             if self.profile is not None:
@@ -908,6 +943,45 @@ class Hinoki:
                 )
             self._adapter = adapter
         return self._adapter
+
+    def prepare(self) -> None:
+        """Startup work that reads files, run once per process before the adapter
+        is built (never at import): each ``http.Static`` mount walks its
+        directory, and each included ``ui.PageRenderer`` reads its templates and
+        builds its stylesheet. Idempotent; a directory that cannot be served, or
+        a route rendering with a page renderer this application does not
+        include, stops startup with a ``RegistrationError``. Components are
+        loaded and checked too (``load_components``)."""
+        for static in self._statics:
+            static.prepare()
+        self.load_components()
+        for route in self._routes:
+            for renderer in route.renderers:
+                if (
+                    isinstance(renderer, PageRenderer)
+                    and renderer not in self._page_renderers
+                ):
+                    raise RegistrationError(
+                        f"{route.name} uses a ui.PageRenderer that this "
+                        "application does not include; add it to include=[...]"
+                    )
+        for renderer in self._page_renderers:
+            renderer.prepare()
+
+    def load_components(self) -> None:
+        """Import the ``components`` modules that ``hinoki.toml`` declares for
+        this application's apps, then load and check every ``ui.Component``
+        subclass reachable as a module-level class (``hinoki.ui.components``).
+        A class made inside a function is checked when it is first rendered.
+        A module that cannot be imported, or a bad template, raises
+        ``RegistrationError`` naming the class, the file and the position."""
+        try:
+            manifest = manifest_declaring(*self._origin)
+            if manifest is not None:
+                manifest.import_components()
+            load_components()
+        except (ProjectError, TemplateError) as exc:
+            raise RegistrationError(str(exc)) from exc
 
     def enforce(self) -> None:
         """Fail with every startup-rule violation when rules are enforced. With
@@ -1006,8 +1080,19 @@ def refuse_shared_names(routes: Sequence[Route]) -> None:
         if first[0] is not route.owner:
             raise RegistrationError(
                 f"{name} is declared by two classes ({first[1]} and {route.path}); "
-                "give one a distinct class name, or crud(..., name=...)"
+                + shared_name_hint(route)
             )
+
+
+def shared_name_hint(route: Route) -> str:
+    """How to tell two same-named actions apart: a ``ui.PageRenderer``'s
+    stylesheet is named after its path, so only another path does."""
+    if getattr(route.handler, ASSET_ATTR, False):
+        return (
+            f"two ui.PageRenderer serve {route.path}; include one renderer per "
+            "assets path and theme, or give one another assets="
+        )
+    return "give one a distinct class name, or crud(..., name=...)"
 
 
 def refuse_host_exemptions(

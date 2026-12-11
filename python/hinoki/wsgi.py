@@ -23,6 +23,8 @@ from collections.abc import Callable, Iterable
 from http import HTTPStatus
 from typing import Any
 
+from hinoki.routing import STATIC_ATTR
+
 
 class WSGIStartupError(RuntimeError):
     """The application did not start; every request answers 503."""
@@ -82,7 +84,9 @@ class WSGIAdapter:
         """Stream, EventStream and File answers need a transport that can send a
         body as it is produced; WSGI here collects the whole answer."""
         names = [
-            binding.route.name
+            static_name(binding.route)
+            if getattr(binding.route.handler, STATIC_ATTR, False)
+            else binding.route.name
             for binding in getattr(self.app, "bindings", ())
             if binding.streams
         ]
@@ -181,6 +185,11 @@ class WSGIAdapter:
 
         await self.app(scope, receive, send)
         return status, headers, b"".join(chunks)
+
+
+def static_name(route: Any) -> str:
+    """How the refusal names an ``http.Static`` mount: by its prefix."""
+    return f"http.Static at {route.path[: route.path.rindex('/')]}"
 
 
 def _port(value: object) -> int:

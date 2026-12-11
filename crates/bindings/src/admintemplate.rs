@@ -4,7 +4,7 @@ use pyo3::exceptions::{PyKeyError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-fn write_escaped(out: &mut String, text: &str) {
+pub(crate) fn write_escaped(out: &mut String, text: &str) {
     for ch in text.chars() {
         match ch {
             '&' => out.push_str("&amp;"),
@@ -25,7 +25,7 @@ pub fn html_escape(text: &str) -> String {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Segment {
+pub(crate) enum Segment {
     Literal(String),
     Escaped(String),
     Raw(String),
@@ -54,7 +54,9 @@ fn match_placeholder(s: &str, triple: bool) -> Option<(&str, usize)> {
     Some((name, consumed))
 }
 
-fn compile_segments(source: &str) -> Vec<Segment> {
+/// The segments of `source`, each with the byte offset where it starts. A
+/// `{{` that does not open a placeholder stays in the literal text.
+pub(crate) fn segments_at(source: &str) -> Vec<(Segment, usize)> {
     let mut out = Vec::new();
     let mut lit_start = 0;
     let mut pos = 0;
@@ -69,12 +71,13 @@ fn compile_segments(source: &str) -> Vec<Segment> {
             .or_else(|| match_placeholder(tail, false).map(|(n, len)| (n, len, false)));
         if let Some((name, len, is_raw)) = matched {
             if cand > lit_start {
-                out.push(Segment::Literal(source[lit_start..cand].to_owned()));
+                let literal = Segment::Literal(source[lit_start..cand].to_owned());
+                out.push((literal, lit_start));
             }
             if is_raw {
-                out.push(Segment::Raw(name.to_owned()));
+                out.push((Segment::Raw(name.to_owned()), cand));
             } else {
-                out.push(Segment::Escaped(name.to_owned()));
+                out.push((Segment::Escaped(name.to_owned()), cand));
             }
             pos = cand + len;
             lit_start = pos;
@@ -83,9 +86,16 @@ fn compile_segments(source: &str) -> Vec<Segment> {
         }
     }
     if lit_start < source.len() {
-        out.push(Segment::Literal(source[lit_start..].to_owned()));
+        out.push((Segment::Literal(source[lit_start..].to_owned()), lit_start));
     }
     out
+}
+
+fn compile_segments(source: &str) -> Vec<Segment> {
+    segments_at(source)
+        .into_iter()
+        .map(|(segment, _)| segment)
+        .collect()
 }
 
 #[pyfunction]

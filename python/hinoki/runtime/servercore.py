@@ -20,6 +20,7 @@ from hinoki.errors import ErrorFormatter, Forbidden, Unauthorized, is_wire_only
 from hinoki.events import AuthRejected, EventBus
 from hinoki.parsers import is_native_parser
 from hinoki.renderers import is_native_renderer
+from hinoki.routing import STATIC_ATTR
 from hinoki.runtime.binding import (
     BODY_METHODS,
     EMPTY,
@@ -336,6 +337,38 @@ def native_handler_eligible(binding: Binding) -> bool:
     return not native_handler_blockers(binding)
 
 
+def custom_error_formatter(pipeline: Pipeline) -> bool:
+    """Whether the application formats errors with code only Python runs."""
+    formatter = pipeline.app.errors.formatter
+    return formatter is not None and not is_wire_only(formatter)
+
+
+def static_blockers(binding: Binding, pipeline: Pipeline) -> list[tuple[str, str]]:
+    """Why a static mount's route needs Python; empty when Rust answers it.
+    Application middleware is folded into every route, so it is seen here."""
+    route = binding.route
+    gates = []
+    if route.access is not None:
+        gates.append(("static_access", ""))
+    if route.middleware:
+        gates.append(("middleware", ""))
+    if route.rate_limit is not None:
+        gates.append(("rate_limit", ""))
+    if custom_error_formatter(pipeline):
+        gates.append(("error_formatter", ""))
+    return gates
+
+
+def static_mounts_of(pipeline: Pipeline) -> list[tuple[int, core.StaticManifest]]:
+    """The manifest of each public static mount that Rust answers, by action."""
+    found = []
+    for action, binding in enumerate(pipeline.bindings):
+        static = getattr(binding.route.handler, STATIC_ATTR, None)
+        if static is not None and not static_blockers(binding, pipeline):
+            found.append((action, static.manifest))
+    return found
+
+
 def cors_of(
     pipeline: Pipeline,
 ) -> tuple[bool, list[bytes], bool, bytes, list[tuple[bytes, bytes]]] | None:
@@ -510,7 +543,6 @@ def build_server_core(
         ws_connections=runtime.max_websockets,
         trust_forwarded_host=pipeline.proxy_policy.trusts_forwarded_host(),
         read_forwarded=pipeline.proxy_policy.reads_forwarded(),
-        has_error_formatter=(
-            app.errors.formatter is not None and not is_wire_only(app.errors.formatter)
-        ),
+        has_error_formatter=custom_error_formatter(pipeline),
+        static_mounts=static_mounts_of(pipeline),
     )

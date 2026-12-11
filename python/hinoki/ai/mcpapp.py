@@ -35,7 +35,7 @@ from hinoki.errors import APIError, RegistrationError
 from hinoki.http.request import Request
 from hinoki.http.response import Response
 from hinoki.openapi import operation_key
-from hinoki.routing import Route
+from hinoki.routing import ASSET_ATTR, STATIC_ATTR, Route
 from hinoki.rules import qualified
 from hinoki.schema.base import schema_fields
 
@@ -205,6 +205,8 @@ def select(
     for route in app.routes:
         if (
             getattr(route.handler, MARKER, False)
+            or getattr(route.handler, STATIC_ATTR, False)  # files, not a tool
+            or getattr(route.handler, ASSET_ATTR, False)
             or route.path == mount
             or not any(
                 fnmatch.fnmatchcase(qualified(route), pattern) for pattern in patterns

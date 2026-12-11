@@ -7,9 +7,10 @@ import typing
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import ClassVar
 
-from hinoki.admin.pages import Block, Cell, Details, Page, PageRequest, Section
+from hinoki.admin.pages import Block, Details, Page, PageRequest, Section
 from hinoki.errors import RegistrationError
 from hinoki.orm import Model, QuerySet
+from hinoki.ui.blocks import Cell
 
 
 class DetailPage[M: Model]:

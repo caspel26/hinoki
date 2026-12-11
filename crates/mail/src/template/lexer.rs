@@ -1,6 +1,7 @@
 //! Splits template source into text, `{{ path }}` outputs and `{% tag %}`
 //! blocks, with the position of each tag.
 
+use super::context::Address;
 use super::error::{Part, Pos, Problem, Reason};
 use super::escape::refused_in_subject;
 use super::limits::{MAX_IDENT_BYTES, MAX_PATH_SEGMENTS};
@@ -29,8 +30,15 @@ pub(crate) enum Tag {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Token {
     Text(String),
-    Output { path: Path, at: Pos, url: bool },
-    Tag { tag: Tag, at: Pos },
+    Output {
+        path: Path,
+        at: Pos,
+        url: Option<Address>,
+    },
+    Tag {
+        tag: Tag,
+        at: Pos,
+    },
 }
 
 const KEYWORDS: [&str; 6] = ["if", "else", "endif", "for", "in", "endfor"];
@@ -264,7 +272,7 @@ impl Lexer<'_> {
             self.out.push(Token::Output {
                 path,
                 at,
-                url: false,
+                url: None,
             });
             self.text_from = end;
             return Ok(());
@@ -423,7 +431,7 @@ mod tests {
                 Token::Output {
                     path: path("a.b"),
                     at: Pos { line: 1, column: 8 },
-                    url: false
+                    url: None
                 },
                 Token::Text("\n".to_owned()),
                 Token::Tag {
@@ -573,7 +581,7 @@ mod tests {
             vec![Token::Output {
                 path: path("a"),
                 at: Pos { line: 3, column: 4 },
-                url: false,
+                url: None,
             }]
         );
         assert_eq!(
@@ -587,7 +595,7 @@ mod tests {
                         line: 1,
                         column: 18
                     },
-                    url: false,
+                    url: None,
                 },
             ]
         );

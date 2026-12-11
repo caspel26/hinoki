@@ -124,3 +124,21 @@ def test_a_non_string_target_is_rejected_even_when_falsy(
 
     with pytest.raises(ProjectError, match=f"{key} must be a module:attribute"):
         load_manifest()
+
+
+def test_check_runs_with_an_app_that_has_events_but_no_models(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (project / "sample" / "events.py").write_text(
+        'from hinoki import events\n\nhandlers = events.Handlers("notes")\n',
+        encoding="utf-8",
+    )
+    manifest = project / "hinoki.toml"
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8")
+        + '\n[[apps]]\nname = "notes"\nevents = "sample.events:handlers"\n',
+        encoding="utf-8",
+    )
+
+    assert main(["check"]) != 2
+    assert "no models or migrations" not in capsys.readouterr().err

@@ -2,7 +2,10 @@
 //!
 //! Pure Rust, no I/O and no Python types, so it is tested with plain
 //! `cargo test`. Templates use `{name}` segments; literal segments win over
-//! parameter segments, with backtracking when a literal branch dead-ends.
+//! parameter segments, with backtracking when a literal branch dead-ends. A
+//! last segment written `{*name}` is a tail: it matches one or more remaining
+//! non-empty segments, its value is that remainder joined with `/`, and it is
+//! tried only after the literal and parameter branches of its node.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -56,7 +59,17 @@ pub enum Match {
 struct Node {
     literals: HashMap<String, Node>,
     param: Option<(String, Box<Node>)>,
+    /// The `{*name}` tail of this node and the actions it serves by method.
+    tail: Option<(String, HashMap<String, u32>)>,
     actions: HashMap<String, u32>,
+}
+
+/// One segment of a route template.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Segment<'a> {
+    Literal(&'a str),
+    Param(&'a str),
+    Tail(&'a str),
 }
 
 #[derive(Default)]
@@ -73,14 +86,34 @@ fn segments(template: &str) -> Option<Vec<&str>> {
     parts.iter().all(|s| !s.is_empty()).then_some(parts)
 }
 
-fn param_name(seg: &str) -> Result<Option<&str>, ()> {
+fn segment(seg: &str) -> Result<Segment<'_>, ()> {
     match (seg.starts_with('{'), seg.ends_with('}')) {
         (true, true) if seg.len() > 2 && !seg[1..seg.len() - 1].contains(['{', '}']) => {
-            Ok(Some(&seg[1..seg.len() - 1]))
+            let inner = &seg[1..seg.len() - 1];
+            match inner.strip_prefix('*') {
+                Some(name) if !name.is_empty() && !name.contains('*') => Ok(Segment::Tail(name)),
+                Some(_) => Err(()),
+                None => Ok(Segment::Param(inner)),
+            }
         }
-        (false, false) if !seg.contains(['{', '}']) => Ok(None),
+        (false, false) if !seg.contains(['{', '}']) => Ok(Segment::Literal(seg)),
         _ => Err(()),
     }
+}
+
+/// The parsed segments of a template; a tail is allowed only last.
+fn parsed(template: &str) -> Option<Vec<Segment<'_>>> {
+    let parts = segments(template)?
+        .into_iter()
+        .map(segment)
+        .collect::<Result<Vec<_>, ()>>()
+        .ok()?;
+    let early_tail = parts
+        .iter()
+        .rev()
+        .skip(1)
+        .any(|part| matches!(part, Segment::Tail(_)));
+    (!early_tail).then_some(parts)
 }
 
 impl Router {
@@ -90,54 +123,106 @@ impl Router {
 
     /// The parameter names encoded in a route template, in path order.
     pub fn parameter_names(template: &str) -> Result<Vec<String>, RouteError> {
-        let invalid = || RouteError::InvalidTemplate(template.to_owned());
-        let parts = segments(template).ok_or_else(invalid)?;
-        let mut names = Vec::new();
-        for part in parts {
-            if let Some(name) = param_name(part).map_err(|()| invalid())? {
-                names.push(name.to_owned());
-            }
-        }
-        Ok(names)
+        let parts =
+            parsed(template).ok_or_else(|| RouteError::InvalidTemplate(template.to_owned()))?;
+        Ok(parts
+            .into_iter()
+            .filter_map(|part| match part {
+                Segment::Param(name) | Segment::Tail(name) => Some(name.to_owned()),
+                Segment::Literal(_) => None,
+            })
+            .collect())
     }
 
     pub fn add(&mut self, method: &str, template: &str, action: u32) -> Result<(), RouteError> {
-        let invalid = || RouteError::InvalidTemplate(template.to_owned());
-        let segs = segments(template).ok_or_else(invalid)?;
+        let parts =
+            parsed(template).ok_or_else(|| RouteError::InvalidTemplate(template.to_owned()))?;
         let method = method.to_ascii_uppercase();
         let mut node = &mut self.root;
         let mut seen: Vec<&str> = Vec::new();
-        for seg in segs {
-            node = match param_name(seg).map_err(|()| invalid())? {
-                None => node.literals.entry(seg.to_owned()).or_default(),
-                Some(name) => {
-                    if seen.contains(&name) {
-                        return Err(RouteError::RepeatedParam {
-                            template: template.to_owned(),
-                            name: name.to_owned(),
-                        });
-                    }
-                    seen.push(name);
-                    let (existing, child) = node
-                        .param
-                        .get_or_insert_with(|| (name.to_owned(), Box::default()));
-                    if existing != name {
-                        return Err(RouteError::ParamConflict {
-                            template: template.to_owned(),
-                            existing: existing.clone(),
-                        });
-                    }
-                    child
+        for part in parts {
+            if let Segment::Param(name) | Segment::Tail(name) = part {
+                if seen.contains(&name) {
+                    return Err(RouteError::RepeatedParam {
+                        template: template.to_owned(),
+                        name: name.to_owned(),
+                    });
                 }
+                seen.push(name);
+            }
+            let actions = match part {
+                Segment::Literal(seg) => {
+                    node = node.literals.entry(seg.to_owned()).or_default();
+                    continue;
+                }
+                Segment::Param(name) => {
+                    node = Self::param_child(node, name, template)?;
+                    continue;
+                }
+                Segment::Tail(name) => Self::tail_actions(node, name, template)?,
             };
+            return Self::insert(actions, method, template, action);
         }
-        if node.actions.contains_key(&method) {
+        Self::insert(&mut node.actions, method, template, action)
+    }
+
+    /// The `{name}` child of `node`, created when it is the first parameter
+    /// there. A parameter beside a tail, or under another name, is refused.
+    fn param_child<'n>(
+        node: &'n mut Node,
+        name: &str,
+        template: &str,
+    ) -> Result<&'n mut Node, RouteError> {
+        if node.tail.is_some() {
+            return Err(RouteError::InvalidTemplate(template.to_owned()));
+        }
+        let (existing, child) = node
+            .param
+            .get_or_insert_with(|| (name.to_owned(), Box::default()));
+        if existing != name {
+            return Err(RouteError::ParamConflict {
+                template: template.to_owned(),
+                existing: existing.clone(),
+            });
+        }
+        Ok(child)
+    }
+
+    /// The actions of the `{*name}` tail of `node`. A tail beside a parameter,
+    /// or under another name, is refused.
+    fn tail_actions<'n>(
+        node: &'n mut Node,
+        name: &str,
+        template: &str,
+    ) -> Result<&'n mut HashMap<String, u32>, RouteError> {
+        if node.param.is_some() {
+            return Err(RouteError::InvalidTemplate(template.to_owned()));
+        }
+        let (existing, actions) = node
+            .tail
+            .get_or_insert_with(|| (name.to_owned(), HashMap::new()));
+        if existing != name {
+            return Err(RouteError::ParamConflict {
+                template: template.to_owned(),
+                existing: existing.clone(),
+            });
+        }
+        Ok(actions)
+    }
+
+    fn insert(
+        actions: &mut HashMap<String, u32>,
+        method: String,
+        template: &str,
+        action: u32,
+    ) -> Result<(), RouteError> {
+        if actions.contains_key(&method) {
             return Err(RouteError::Duplicate {
                 method,
                 template: template.to_owned(),
             });
         }
-        node.actions.insert(method, action);
+        actions.insert(method, action);
         Ok(())
     }
 
@@ -177,13 +262,29 @@ impl Router {
         {
             return Some(action);
         }
-        let (name, child) = node.param.as_ref()?;
-        params.push((name.clone(), (*head).to_owned()));
-        let found = Self::walk(child, tail, method, params);
-        if found.is_none() {
+        if let Some((name, child)) = node.param.as_ref() {
+            params.push((name.clone(), (*head).to_owned()));
+            let found = Self::walk(child, tail, method, params);
+            if found.is_some() {
+                return found;
+            }
             params.pop();
         }
-        found
+        Self::tail_match(node, segs, method, params)
+    }
+
+    /// The tail of `node`, the last resort: it takes every remaining segment
+    /// (there is at least one), joined with `/` as they came.
+    fn tail_match(
+        node: &Node,
+        segs: &[&str],
+        method: &str,
+        params: &mut Vec<(String, String)>,
+    ) -> Option<u32> {
+        let (name, actions) = node.tail.as_ref()?;
+        let action = actions.get(method).copied()?;
+        params.push((name.clone(), segs.join("/")));
+        Some(action)
     }
 
     /// Methods of every route whose path shape matches, over all branches.
@@ -197,6 +298,9 @@ impl Router {
         }
         if let Some((_, child)) = node.param.as_ref() {
             Self::collect_methods(child, tail, out);
+        }
+        if let Some((_, actions)) = node.tail.as_ref() {
+            out.extend(actions.keys().cloned());
         }
     }
 }
@@ -306,6 +410,116 @@ mod tests {
         assert_eq!(r.find("GET", "posts"), Match::NotFound);
         // An intermediate node without handlers is not a route.
         assert_eq!(r.find("GET", "/posts/1/"), Match::NotFound);
+    }
+
+    fn tail_router() -> Router {
+        let mut r = Router::new();
+        r.add("GET", "/static/{*path}", 1).unwrap();
+        r.add("GET", "/static/app.css", 2).unwrap();
+        r.add("POST", "/static/upload", 3).unwrap();
+        r
+    }
+
+    #[test]
+    fn a_tail_takes_one_or_more_remaining_segments() {
+        let r = tail_router();
+        assert_eq!(r.find("GET", "/static/x.js"), found(1, &[("path", "x.js")]));
+        assert_eq!(
+            r.find("GET", "/static/sub/deep/x.js"),
+            found(1, &[("path", "sub/deep/x.js")])
+        );
+        // The raw text is kept: decoding is the caller's.
+        assert_eq!(
+            r.find("GET", "/static/sub%2Fx.js"),
+            found(1, &[("path", "sub%2Fx.js")])
+        );
+        assert_eq!(r.find("GET", "/static"), Match::NotFound);
+        assert_eq!(r.find("GET", "/static/"), Match::NotFound);
+        assert_eq!(r.find("GET", "/static//etc/passwd"), Match::NotFound);
+        assert_eq!(r.find("GET", "/static/sub//x.js"), Match::NotFound);
+        assert_eq!(
+            Router::parameter_names("/a/{id}/{*rest}").unwrap(),
+            ["id", "rest"]
+        );
+    }
+
+    #[test]
+    fn literal_routes_win_over_a_tail() {
+        let r = tail_router();
+        assert_eq!(r.find("GET", "/static/app.css"), found(2, &[]));
+        // The literal lacks GET, so the tail answers it.
+        assert_eq!(
+            r.find("GET", "/static/upload"),
+            found(1, &[("path", "upload")])
+        );
+        assert_eq!(
+            r.find("PUT", "/static/upload"),
+            Match::MethodNotAllowed {
+                allowed: vec!["GET".into(), "POST".into()]
+            }
+        );
+        assert_eq!(
+            r.find("DELETE", "/static/a/b"),
+            Match::MethodNotAllowed {
+                allowed: vec!["GET".into()]
+            }
+        );
+    }
+
+    #[test]
+    fn a_literal_branch_that_dead_ends_falls_back_to_the_tail() {
+        let mut r = tail_router();
+        r.add("GET", "/static/sub/{name}/raw", 4).unwrap();
+        assert_eq!(
+            r.find("GET", "/static/sub/x/raw"),
+            found(4, &[("name", "x")])
+        );
+        assert_eq!(
+            r.find("GET", "/static/sub/x"),
+            found(1, &[("path", "sub/x")])
+        );
+    }
+
+    #[test]
+    fn misplaced_or_conflicting_tails_are_refused() {
+        let mut r = tail_router();
+        for bad in [
+            "/a/{*rest}/b",
+            "/a/{*x}/{*y}",
+            "/a/{*}",
+            "/a/{**x}",
+            "/a/{*x*}",
+        ] {
+            assert!(
+                matches!(r.add("GET", bad, 9), Err(RouteError::InvalidTemplate(_))),
+                "{bad}"
+            );
+            assert!(Router::parameter_names(bad).is_err(), "{bad}");
+        }
+        // A tail beside a parameter at the same node, in either order.
+        assert!(matches!(
+            r.add("GET", "/static/{name}", 9),
+            Err(RouteError::InvalidTemplate(_))
+        ));
+        r.add("GET", "/posts/{post_id}", 5).unwrap();
+        assert!(matches!(
+            r.add("GET", "/posts/{*rest}", 9),
+            Err(RouteError::InvalidTemplate(_))
+        ));
+        assert!(matches!(
+            r.add("POST", "/static/{*other}", 9),
+            Err(RouteError::ParamConflict { .. })
+        ));
+        assert!(matches!(
+            r.add("GET", "/static/{*path}", 9),
+            Err(RouteError::Duplicate { .. })
+        ));
+        assert!(matches!(
+            r.add("GET", "/files/{path}/{*path}", 9),
+            Err(RouteError::RepeatedParam { .. })
+        ));
+        r.add("POST", "/static/{*path}", 6).unwrap();
+        assert_eq!(r.find("POST", "/static/a/b"), found(6, &[("path", "a/b")]));
     }
 
     #[test]

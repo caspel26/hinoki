@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from hinoki.idempotency import Idempotency
     from hinoki.ratelimit import RateLimitPolicy
     from hinoki.schema import Schema
+    from hinoki.websocket import WebSocketRoute
 
 __all__ = [
     "Includable",
@@ -49,6 +50,13 @@ P = ParamSpec("P")
 R = TypeVar("R")
 
 ROUTE_ATTR = "__hinoki_route__"
+# On the handler of an ``http.Static`` mount, the mount itself: the only route
+# whose path may end in a ``{*name}`` tail segment.
+STATIC_ATTR = "__hinoki_static__"
+# On the handler of a hidden framework route that serves a fixed asset (the
+# stylesheet of ui pages): never an MCP tool.
+ASSET_ATTR = "__hinoki_asset__"
+TAIL_MARK = "{*"
 MIN_STATUS = 200
 MAX_STATUS = 599
 MIN_ERROR_STATUS = 400
@@ -1081,6 +1089,60 @@ class MethodNotAllowed:
     """The path exists, but not for this method."""
 
     allowed: list[str]
+
+
+def refuse_tail_paths(routes: Iterable[Route | WebSocketRoute]) -> None:
+    """A ``{*name}`` tail segment is reserved for ``http.Static``. Checked where
+    routes reach the application, after every prefix has been joined."""
+    for route in routes:
+        if TAIL_MARK in route.path and not getattr(route.handler, STATIC_ATTR, False):
+            raise RegistrationError(
+                f"{route.name}: {route.path} uses a {{*...}} segment; tail "
+                "segments are reserved for http.Static"
+            )
+
+
+def refuse_static_overlap(
+    routes: Sequence[Route], websockets: Sequence[WebSocketRoute] = ()
+) -> None:
+    """The prefix of an ``http.Static`` mount belongs to it: no other route may
+    be the prefix itself or lie below it, whichever was included first."""
+    mounts = [
+        (route.path[: route.path.rindex("/")], route)
+        for route in routes
+        if getattr(route.handler, STATIC_ATTR, False)
+    ]
+    refuse_twice_declared_statics(mounts)
+    everything: list[Route | WebSocketRoute] = [*routes, *websockets]
+    for prefix, mount in mounts:
+        for other in everything:
+            if other is mount:
+                continue
+            if other.path == prefix or other.path.startswith(prefix + "/"):
+                raise RegistrationError(
+                    f"{other.name}: {other.path} is inside the http.Static mount "
+                    f"at {prefix}; that prefix belongs to the mount"
+                )
+
+
+def refuse_twice_declared_statics(mounts: Sequence[tuple[str, Route]]) -> None:
+    """Two ``http.Static`` mounts at one prefix, wherever each was declared."""
+    owners: dict[str, object] = {}
+    for prefix, mount in mounts:
+        static = getattr(mount.handler, STATIC_ATTR)
+        first = owners.setdefault(prefix, static)
+        if first is not static:
+            where = " and ".join(static_origin(found) for found in (first, static))
+            raise RegistrationError(
+                f"the http.Static prefix {prefix} is declared twice ({where}); "
+                "declare each prefix once"
+            )
+
+
+def static_origin(static: object) -> str:
+    """``http.Static(...)`` and where it was declared, for an error message."""
+    origin = getattr(static, "origin", "")
+    return f"{static!r} from {origin}" if origin else f"{static!r} in Python"
 
 
 def route_of(obj: object) -> Route | None:

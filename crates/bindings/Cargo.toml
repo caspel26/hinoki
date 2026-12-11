@@ -46,5 +46,6 @@ serde = "1"
 quick-xml = "0.42"
 mimalloc = { version = "0.1.52", default-features = false }
 
-[target.'cfg(target_os = "linux")'.dependencies]
+# The eventfd wake (Linux) and O_NOFOLLOW for static files (Unix).
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -324,6 +324,74 @@ fn a_value_in_an_address_attribute_needs_a_safe_scheme() {
 }
 
 #[test]
+fn an_address_is_checked_with_the_literal_text_that_follows_it() {
+    for suffix in [
+        ":alert(1)",
+        "&#58;alert(1)",
+        "&colon;alert(1)",
+        "\t:alert(1)",
+        "\n:alert(1)",
+    ] {
+        let template = compile("s", None, &format!("<a href=\"{{{{ u }}}}{suffix}\">x</a>"));
+        for value in ["javascript", "JavaScript", " javascript"] {
+            let error = template.render(&map(vec![("u", s(value))])).unwrap_err();
+            assert_eq!(
+                first(&error).reason,
+                Reason::UnsafeUrl,
+                "{suffix:?} {value:?}"
+            );
+            assert_eq!(first(&error).variable.as_deref(), Some("u"));
+        }
+    }
+    let scheme = compile("s", None, r#"<a href="{{ u }}://example.com/">x</a>"#);
+    assert_eq!(
+        scheme.render(&map(vec![("u", s("https"))])).unwrap().html,
+        r#"<a href="https://example.com/">x</a>"#
+    );
+    let query = compile("s", None, r#"<a href="{{ u }}&amp;utm=1">x</a>"#);
+    query
+        .render(&map(vec![("u", s("https://example.com/?a=1"))]))
+        .unwrap();
+    let path = compile("s", None, r#"<a href="{{ u }}/edit:x">x</a>"#);
+    path.render(&map(vec![("u", s("javascript"))])).unwrap();
+}
+
+#[test]
+fn an_address_followed_by_a_tag_or_a_value_must_close_its_own_scheme() {
+    for (html, name) in [
+        (
+            r#"<a href="{{ u }}{% if c %}:alert(1){% endif %}">x</a>"#,
+            "u",
+        ),
+        (r#"<a href="{{ u }}{{ v }}">x</a>"#, "u"),
+        (
+            r#"<a href="{% for w in us %}{% if c %}:{% endif %}{{ w }}{% endfor %}">x</a>"#,
+            "w",
+        ),
+    ] {
+        let template = compile("s", None, html);
+        let context = |u: &str| {
+            map(vec![
+                ("u", s(u)),
+                ("us", Value::List(vec![s(u), s(u)])),
+                ("v", s(":alert(1)")),
+                ("c", Value::Bool(true)),
+            ])
+        };
+        let error = template.render(&context("javascript")).unwrap_err();
+        assert_eq!(first(&error).reason, Reason::UnsafeUrl, "{html}");
+        assert_eq!(first(&error).variable.as_deref(), Some(name), "{html}");
+        for fine in ["https://example.com/", "/x", "", "a b"] {
+            let result = template.render(&context(fine));
+            assert!(
+                result.is_ok() || first(&result.unwrap_err()).variable.as_deref() == Some("v"),
+                "{html} {fine:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_value_where_escaping_is_not_enough_is_refused_when_compiling() {
     for html in [
         "<a title={{ v }}>",

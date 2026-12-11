@@ -263,7 +263,7 @@ def results(
     empty: str,
     limit: int,
 ) -> admin.Section:
-    """A component: the results card of a lookup page."""
+    """A block function: the results card of a lookup page."""
     return admin.Section(
         "Matches",
         admin.Table(columns, rows, empty=empty),
@@ -339,17 +339,19 @@ The handler takes a `PageRequest` (followed by any typed path parameters declare
 | `await rows(Model, narrow=None, action="view", slug=None)` | The rows the caller may view (and `action`). |
 | `button(label, handler, tone=Tone.NEUTRAL, **params)` | An `ActionButton` for an `@site.action`, returning to this page. See [Add a mutating action](#add-a-mutating-action). |
 
-`admin.Block` is the type of any one block.
+`admin.Block` is the base class of every block, and the type of any one block.
 
 | Block | Shows |
 | --- | --- |
 | `Page(*blocks, subtitle="")` | The page header, then the blocks in order. |
 | `Section(title, *blocks)` | A titled card. Sections do not nest (`TypeError`). |
 | `Text(text)`, `Notice(text, kind="info")` | A paragraph; a message box (`"info"`, `"ok"` or `"error"`). |
-| `Table(columns, rows, empty=..., caption="")` | A plain table. A cell is text, a number, a date, `None`, a `Badge`, `Avatar`, `Link` (an address that is not a same-site path or `http(s)` is shown as text), or `ActionButton`. A row of another length is a `ValueError`. |
+| `Table(columns, rows, empty=..., caption="")` | A plain table. A cell is text, a number, a date, `None`, a `Badge`, `Avatar`, `Link` (an address that is not a same-site path or `http(s)` is shown as text), a `ui.Component` or `ActionButton`. A row of another length is a `ValueError`. |
 | `Details(fields, empty=...)` | One record's labelled values, from a mapping of label to value; a value is any `Table` cell. Put it in a `Section` for a titled card. |
 | `Stats(*stats)` | Stat cards from `Stat`. With `href=` (a same-site path or `http(s)` address; any other is ignored) the whole card is a link. |
 | `Chart(kind, labels, series, title="", empty=...)` | A bar or line chart. See [Charts](#charts). |
+| `Link(label, href)` | A link as a block of its own, placed in a page or a `Section`. An address that is not a same-site path or `http(s)` is shown as text. |
+| A [`ui.Component`](ui-components.md) | A block you define, from a checked template. See [Use components in admin pages](#use-components-in-admin-pages). |
 | `Form(submit="Save", initial=None)` | The `form=` schema as a form; `initial` maps field names to the values a `GET` shows. At most one per page. |
 | `ActionButton(label, action, tone=Tone.NEUTRAL, return_to="", confirm="")` | A CSRF-protected POST button targeting an `@site.action` path inside the admin (unsafe paths render as plain text). |
 
@@ -409,7 +411,7 @@ drafts = await page.rows(Post, lambda posts: posts.filter(published=False).limit
 
 ### Reuse blocks across pages
 
-A component is a plain, typed function that takes values and returns blocks. There is nothing to register. Return one block when you can, usually a `Section` or a `Table`, as `results` above does. This second component shows one record, on the page the finder links to:
+A block function is a plain, typed function that takes values and returns blocks. There is nothing to register. Return one block when you can, usually a `Section` or a `Table`, as `results` above does. This second block function shows one record, on the page the finder links to. (A [`ui.Component`](ui-components.md) is something else: a block with a checked template, below.)
 
 ```python
 from uuid import UUID
@@ -420,7 +422,7 @@ from .models import Post
 
 
 def post_card(post: Post) -> admin.Section:
-    """A component: one post's labelled values."""
+    """A block function: one post's labelled values."""
     return admin.Section(
         "Post",
         admin.Details(
@@ -441,7 +443,7 @@ async def post_detail(page: admin.PageRequest[None], post_id: UUID) -> admin.Pag
 
 `post.author` is readable because `PostAdmin.queryset` loads it with `select_related("author")`. Prefer `Details` to a two-column `Table` for one record: a screen reader reads each label with its value.
 
-A component that needs several sibling blocks returns `tuple[admin.Block, ...]`, and the caller unpacks it with `*`. An empty tuple shows nothing:
+A block function that needs several sibling blocks returns `tuple[admin.Block, ...]`, and the caller unpacks it with `*`. An empty tuple shows nothing:
 
 ```python
 from collections.abc import Sequence
@@ -460,12 +462,12 @@ def actions(
 
 A handler places it as `admin.Page(post_card(post), *actions(buttons, note))`. Each button targets an `@site.action` ([Add a mutating action](#add-a-mutating-action)). `*` works inside `Section(title, ...)` too, when the tuple holds no `Section`.
 
-Keep components free of the request:
+Keep block functions free of the request:
 
 * Pass plain values: text, numbers, dates, rows, `(label, href)` pairs, ready-made `ActionButton`s. Do not pass the `PageRequest`, the request, the caller or the site.
 * Check permissions in the handler (`page.can(...)`, `page.row(...)`) and pass only what the caller may see or use.
 * Build every URL in the handler (`page.admin_url`, `page.url`, `page.path`) and pass it in.
-* Run no query and no other I/O: a component is not `async` and keeps no state.
+* Run no query and no other I/O: a block function is not `async` and keeps no state.
 * Return blocks, never HTML. Text is escaped as when the handler writes the blocks itself.
 * Leave CSRF to `ActionButton` and `Form`, and auditing to the `@site.action`.
 
@@ -473,11 +475,11 @@ These mistakes are a logged `TypeError` and a `500`, and on a `POST` the handler
 
 | Mistake | Note |
 | --- | --- |
-| A component's `Section` is placed inside a `Section` | A type checker does not catch it, because `Block` includes `Section`. |
-| Two components each return a `Form`, or a page without `form=` gets one | Let the handler place the `Form`. |
-| A component returns something that is not a block, such as a `str` | A type checker reports it when the result is unpacked into `Page` or `Section`. |
+| A block function's `Section` is placed inside a `Section` | A type checker does not catch it, because `Block` includes `Section`. |
+| Two block functions each return a `Form`, or a page without `form=` gets one | Let the handler place the `Form`. |
+| A block function returns something that is not a block, such as a `str` | A type checker reports it when the result is unpacked into `Page` or `Section`. |
 
-A component can also be a class, when you want to subclass it and change one part. It is plain Python, with no base class to inherit:
+A block function can also be a class, when you want to subclass it and change one part. It is plain Python, with no base class to inherit:
 
 ```python
 from collections.abc import Mapping
@@ -506,6 +508,39 @@ class DraftCard(PostCard):
 
 # in a handler: admin.Page(DraftCard()(post))
 ```
+
+### Use components in admin pages
+
+A [`ui.Component`](ui-components.md) is a block, so it goes wherever a block does on an admin page: directly in a `Page` or a `Section`, in a `Table` cell and as a `Details` value. Define it as described in [Build your own components](ui-components.md) and register it with the `components` key of its app in `hinoki.toml`; the admin renders it with the same checked template a ui page uses.
+
+```python
+# blog/components.py
+import dataclasses
+
+from hinoki import ui
+
+
+@dataclasses.dataclass(frozen=True)
+class Meter(ui.Component):
+    template = '<span class="meter">{{ label }}: <b>{{ value }}</b>%</span>'
+    label: str
+    value: int
+```
+
+```python
+# blog/apps/blog/adminsite.py (continued)
+from blog.components import Meter
+
+
+@site.page("/usage", title="Usage")
+async def usage(page: admin.PageRequest[None]) -> admin.Page:
+    return admin.Page(
+        admin.Section("Disk", Meter("Used", 40)),
+        admin.Link("Storage settings", page.admin_url("settings")),
+    )
+```
+
+The page shows `<span class="meter">Used: <b>40</b>%</span>` and a link under the section. The admin's `Content-Security-Policy` is unchanged, which is why a component cannot hold a `<script>`, a `<style>`, a `style=` attribute or an `on*=` handler. A slot holds `hinoki.ui` blocks and components; an `ActionButton`, a `Form` or an `ActionForm` in a slot is a logged error and a `500`.
 
 ### A detail page as a class
 
@@ -810,6 +845,17 @@ One invalid or refused row saves nothing, the parent included. An inline shows a
 ```
 
 Hinoki loads the stylesheet and JavaScript when it builds the admin theme and derives each asset's URL version from those bytes. Restart the app after editing `admin_ui/admin.css` to serve the new stylesheet under its new URL.
+
+### Style components in the admin
+
+A component names classes; it cannot carry CSS. Put the rules in `admin_ui/admin.css`, which `Admin(templates="admin_ui")` appends after the theme:
+
+```css
+/* admin_ui/admin.css */
+.meter b { color: #166534; }
+```
+
+Write the rules in that file. An `@import` there does nothing: the file is appended after the theme's own rules, and a browser ignores an `@import` that follows other rules, so a stylesheet you also serve with [`http.Static`](static-files.md) cannot be pulled in that way. A ui page, by contrast, lists its stylesheets in `stylesheets=`.
 
 ## Choose or build a theme
 

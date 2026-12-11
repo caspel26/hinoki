@@ -34,7 +34,14 @@ from hinoki.sourcenames import visible
 SCHEMA_VERSION = 1
 
 # From the worst mode to the best one.
-RANK = {"pipeline": 0, "rust_inputs": 1, "driven_in_task": 2, "driven": 3, "crud": 4}
+RANK = {
+    "pipeline": 0,
+    "static": 1,
+    "rust_inputs": 1,
+    "driven_in_task": 2,
+    "driven": 3,
+    "crud": 4,
+}
 
 
 class SnapshotError(Exception):

@@ -25,15 +25,15 @@ pyo3::create_exception!(
 /// Lookups that may run at once, in the whole process.
 pub(crate) const MAX_LOOKUPS: usize = 32;
 
-/// A bounded count of running lookups.
+/// A bounded count of running blocking file operations.
 #[derive(Debug)]
-struct Places {
-    limit: usize,
+pub(crate) struct Places {
+    limit: AtomicUsize,
     used: Arc<AtomicUsize>,
 }
 
-/// One running lookup; the place is given back when it is dropped.
-struct Place(Arc<AtomicUsize>);
+/// One running operation; the place is given back when it is dropped.
+pub(crate) struct Place(Arc<AtomicUsize>);
 
 impl Drop for Place {
     fn drop(&mut self) {
@@ -42,17 +42,24 @@ impl Drop for Place {
 }
 
 impl Places {
-    fn new(limit: usize) -> Self {
+    pub(crate) fn new(limit: usize) -> Self {
         Self {
-            limit,
+            limit: AtomicUsize::new(limit),
             used: Arc::new(AtomicUsize::new(0)),
         }
     }
 
-    fn take(&self) -> Option<Place> {
+    /// Change the limit (a test hook); returns the previous one. Places already
+    /// taken stay taken.
+    pub(crate) fn set_limit(&self, limit: usize) -> usize {
+        self.limit.swap(limit, Ordering::AcqRel)
+    }
+
+    pub(crate) fn take(&self) -> Option<Place> {
+        let limit = self.limit.load(Ordering::Acquire);
         let mut used = self.used.load(Ordering::Acquire);
         loop {
-            if used >= self.limit {
+            if used >= limit {
                 return None;
             }
             match self.used.compare_exchange_weak(

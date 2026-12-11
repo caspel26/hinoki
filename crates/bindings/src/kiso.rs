@@ -27,11 +27,13 @@ use tokio::sync::{watch, Semaphore};
 use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::crudplan::CrudPlan;
+use crate::filelocate::Place;
 use crate::nativecrud::{NativeRead, NativeWrite};
 use crate::server::{
     Asked, Core, FileReply, Head, NativeFailure, NativeRows, Outcome, PreparedRequest,
     RequestHeaders, RequestMethod, RequestUri, Sent, ServerCore,
 };
+use crate::staticfiles::{self, Ask as StaticAsk, Entry as StaticEntry, Served};
 use crate::wake::{self, WakeReceiver, WakeSender};
 use hinoki_orm::{Database, DbError, ErrorKind as DbErrorKind};
 
@@ -81,7 +83,48 @@ impl CoreBackend {
                 receiver,
                 asked,
             } => self.inline_delivery(*request, receiver, asked).await,
+            Outcome::NativeStatic {
+                asked,
+                entry,
+                ask,
+                place,
+            } => self.static_delivery(&asked, entry, ask, place).await,
             other => Delivery::Whole(self.reply_of(other).await),
+        }
+    }
+
+    /// Open a file of a public static mount on a blocking thread and answer
+    /// with that handle: its `fstat` gave the validators and gives the length.
+    /// A file gone since startup answers 404.
+    async fn static_delivery(
+        &self,
+        asked: &Asked,
+        entry: StaticEntry,
+        ask: StaticAsk,
+        place: Place,
+    ) -> Delivery {
+        let Some(served) = staticfiles::serve_blocking(place, entry, ask).await else {
+            return Delivery::Whole(internal_error());
+        };
+        match served {
+            Served::Missing => Delivery::Whole(
+                self.core
+                    .early_reply(asked, Early::NotFound, Vec::new())
+                    .unwrap_or_else(|_| internal_error()),
+            ),
+            Served::NotModified(own) => Delivery::Whole(Answer {
+                status: 304,
+                headers: self.core.static_head(asked, own, None),
+                body: bytes::Bytes::new(),
+            }),
+            Served::Body(mut own, file, meta) => {
+                own.push((b"accept-ranges".to_vec(), b"none".to_vec()));
+                Delivery::File(FileAnswer {
+                    status: 200,
+                    headers: self.core.static_head(asked, own, Some(meta.len())),
+                    file: FileBody::from_std(file, meta.len()),
+                })
+            }
         }
     }
 
@@ -212,7 +255,7 @@ impl CoreBackend {
             trace.set(match outcome {
                 Outcome::Early(_) => Lane::Early,
                 Outcome::Queued { .. } | Outcome::Inline { .. } => Lane::Python,
-                Outcome::NativeCrud { .. } => Lane::Native,
+                Outcome::NativeCrud { .. } | Outcome::NativeStatic { .. } => Lane::Native,
             });
         }
         Some(outcome)
@@ -255,6 +298,13 @@ impl CoreBackend {
             } => {
                 self.native_crud_reply(*request, receiver, asked, plan, database, params, query)
                     .await
+            }
+            // A whole answer was asked for: only a refusal or a 304 can be one.
+            static_answer @ Outcome::NativeStatic { .. } => {
+                match Box::pin(self.delivery_of(static_answer)).await {
+                    Delivery::Whole(answer) => answer,
+                    _ => internal_error(),
+                }
             }
         }
     }

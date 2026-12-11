@@ -562,10 +562,10 @@ $ curl -H 'X-Forwarded-For: 203.0.113.9' localhost:18765/whoami-ip
 Each item was checked against `docs/` and `python/hinoki` when this page was written.
 
 - **The Django admin and `ModelAdmin`.** Hinoki's admin ([admin](admin.md), [customize](admin-customize.md)) is a separate design with its own `ModelAdmin` class, users and per-model permissions. Django `ModelAdmin` classes, inlines, admin actions and admin templates do not port: re-declare what you need or drop it.
-- **A template engine for HTML pages.** `http.HTML` sends a string you build; only [email templates](email-templates.md) are templated.
+- **A template engine for HTML pages.** `http.HTML` sends a string you build and [email templates](email-templates.md) are templated; read-only pages built from blocks are [`ui.Page`](ui-pages.md), with [components](ui-components.md) for your own markup.
 - **Django forms and `ModelForm`.** Use a `Schema` with `Form[...]`.
 - **`contrib.auth` users, groups and permissions for your application.** The admin's users exist for the admin ([manage users](admin.md#manage-users)); an application defines its own providers and permissions.
-- **Static files.** No static-file serving is documented.
+- **`collectstatic` and `STATIC_ROOT`.** `http.Static` serves a directory at a prefix ([serve static files](static-files.md)); there is no step that gathers files from apps into one directory, so point each mount at the directory you ship.
 - **Request-level internationalisation** (gettext, a locale middleware, translated validation messages). The only locale support documented is per-locale email templates.
 - **Sessions.** Only `MemorySessionStore` and `DatabaseSessionStore` (a `hinoki_sessions` table) exist; there is no signed-cookie, cache or file backend. Reading existing Django session data is not documented, so plan for users to sign in again (not verified).
 - **Implicit signals.** `post_save` on any sender and third-party receivers have no counterpart: events and hooks are declared per model and handler.

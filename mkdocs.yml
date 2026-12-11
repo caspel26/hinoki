@@ -122,6 +122,9 @@ nav:
           - Generate CRUD routes: crud.md
           - Errors: errors.md
           - Stream a response: streaming.md
+          - Serve static files: static-files.md
+          - Build HTML pages from blocks: ui-pages.md
+          - Build your own components: ui-components.md
           - WebSockets: websockets.md
           - Compress responses: compression.md
           - Export Prometheus metrics: metrics.md
@@ -193,6 +196,7 @@ nav:
       - Rules: reference/rules.md
       - Modules and runtime: reference/runtime.md
       - MCP and scaffold: reference/tools.md
+      - UI pages and components: reference/ui.md
       - Admin: reference/admin.md
       - Testing: reference/testing.md
       - Utilities: reference/utilities.md

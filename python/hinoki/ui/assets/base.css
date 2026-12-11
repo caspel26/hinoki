@@ -240,6 +240,9 @@ input[type="checkbox"][aria-invalid="true"] { outline: 2px solid var(--hn-danger
 .hn-form-foot .hn-delete { margin-right: auto; }
 .hn-page-form { padding: 1.25rem; max-width: 46rem; }
 .hn-page-text { max-width: 68ch; line-height: 1.55; }
+.hn-page-link { margin: 0; }
+.hn-page-link a.hn-rowlink { color: var(--hn-accent-text); font-weight: 600; text-decoration: none; }
+.hn-page-link a.hn-rowlink:hover { text-decoration: underline; }
 .hn-details { display: grid; grid-template-columns: minmax(7rem, max-content) minmax(0, 1fr); margin: 0; }
 .hn-details dt, .hn-details dd { margin: 0; padding: var(--hn-cell-pad); border-bottom: 1px solid var(--hn-line); min-width: 0; overflow-wrap: anywhere; }
 .hn-details dt { font-weight: 600; color: var(--hn-muted); }

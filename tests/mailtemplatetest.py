@@ -294,6 +294,65 @@ def test_html_places_escaping_cannot_protect_are_refused() -> None:
     assert (error.line, error.column) == (1, 12)
 
 
+@pytest.mark.parametrize("separator", [" /", "\t/", " //", " / "])
+def test_a_slash_before_an_attribute_does_not_hide_an_address(separator: str) -> None:
+    html = f'<a x{separator}href="{{{{ u }}}}">x</a>'
+    link = mail.Template(name="l", subject="s", html=html)
+
+    error = refused(lambda: link.render({"u": "javascript:alert(1)"}))
+    assert (error.reason, error.variable) == (TemplateReason.UNSAFE_URL, "u")
+    handler = f'<a x{separator}onclick="{{{{ u }}}}">x</a>'
+    error = refused(lambda: mail.Template(name="o", subject="s", html=handler))
+    assert error.reason is TemplateReason.UNSAFE_CONTEXT
+
+
+@pytest.mark.parametrize("suffix", [":alert(1)", "&#58;alert(1)", "&colon;x", "\t:x"])
+def test_an_address_is_checked_with_the_literal_text_after_it(suffix: str) -> None:
+    link = mail.Template(
+        name="l", subject="s", html=f'<a href="{{{{ u }}}}{suffix}">x</a>'
+    )
+
+    error = refused(lambda: link.render({"u": "javascript"}))
+    assert (error.reason, error.variable) == (TemplateReason.UNSAFE_URL, "u")
+    scheme = mail.Template(name="h", subject="s", html='<a href="{{ u }}://e.x/">x</a>')
+    assert scheme.render({"u": "https"}).html == '<a href="https://e.x/">x</a>'
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        "<script>x</scriptx><a title='{{ u }}'>",
+        "<style>x</stylex><a title='{{ u }}'>",
+        "<xmp>{{ u }}</xmp>",
+        '<xmp><a title="</xmp><b {{ u }}">',
+        '<noscript><a title="</noscript><b {{ u }}">',
+        '<title><a title="</title><b {{ u }}">',
+        '<svg><style><a title="</style><b {{ u }}">',
+        '<svg><![CDATA[ > <a title="]]><b {{ u }}">',
+        '<math><![CDATA[ > <a title="]]><b {{ u }}">',
+        '<!-- > <a title="--><b {{ u }}">',
+        "</a title=\"> <p title='\"><b {{ u }}'>",
+    ],
+)
+def test_html_a_browser_reads_differently_is_followed(html: str) -> None:
+    error = refused(lambda: mail.Template(name="r", subject="s", html=html))
+
+    assert (error.reason, error.variable) == (TemplateReason.UNSAFE_CONTEXT, "u")
+
+
+def test_raw_text_and_conditional_comments_keep_their_values() -> None:
+    html = (
+        "<title>Order {{ u }}</title><style><!-- p > a {} --></style>"
+        '<!--[if mso]><v:roundrect href="{{ u }}"></v:roundrect><![endif]-->'
+        "<script>x</script ><p>{{ u }}</p>"
+    )
+    template = mail.Template(name="k", subject="s", html=html)
+
+    assert "Order 7" in template.render({"u": "7"}).html
+    error = refused(lambda: template.render({"u": "javascript:x"}))
+    assert error.reason is TemplateReason.UNSAFE_URL
+
+
 def test_a_file_description_is_kept_by_load(tmp_path: Path) -> None:
     path = tmp_path / "d.toml"
     path.write_text('description = "Sent once"\nsubject = "s"\ntemplate = "<p>x</p>"\n')

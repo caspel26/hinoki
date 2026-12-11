@@ -45,6 +45,11 @@ class Renderer:
     def render(self, value: object, request: Request) -> bytes:
         raise NotImplementedError
 
+    def response_headers(self, value: object) -> Sequence[tuple[str, str]]:  # noqa: ARG002
+        """Headers added to a successful answer this renderer wrote for
+        ``value`` (default: none)."""
+        return ()
+
 
 DATETIME_UTC = ("+00:00", "Z")
 DATETIME_PRECISION = ("us", "ms")

@@ -28,6 +28,7 @@ HTTP_TYPES = {
     "XML",
     "HTML",
     "Redirect",
+    "Static",
     "set_cookie",
 }
 WEBSOCKET = {"websocket", "WebSocket", "WebSocketClosed", "CloseCode"}

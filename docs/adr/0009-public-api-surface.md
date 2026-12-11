@@ -14,11 +14,12 @@ Status: Accepted · 2026-11-28
 
 All other public symbols live in their domain submodules, each of which declares an explicit `__all__` compatible with `mypy --strict` (`no_implicit_reexport`):
 
-- `hinoki.http`: HTTP verbs (`get`, `post`, `put`, `patch`, `delete`, `query`, `websocket`), `Request`, `Response`, `set_cookie`, `UploadedFile`, `Form`, `Query`, `XML`, streaming (`Stream`, `EventStream`, `Event`, `File`), `Cors`, `Middleware`, `MiddlewareRequest`, `Next`, and WebSocket types.
+- `hinoki.http`: HTTP verbs (`get`, `post`, `put`, `patch`, `delete`, `query`, `websocket`), `Request`, `Response`, `set_cookie`, `UploadedFile`, `Form`, `Query`, `XML`, streaming (`Stream`, `EventStream`, `Event`, `File`), static files (`Static`, [ADR 0011](0011-ui-pages-and-static-files.md)), `Cors`, `Middleware`, `MiddlewareRequest`, `Next`, and WebSocket types.
 - `hinoki.auth`: `Access`, `Caller`, `Permission`, `Credentials`, `BaseAuth`, `HeaderAuth`, `BearerAuth`, `APIKeyAuth`.
 - `hinoki.schema`: `Schema`, `Field`, `FieldSpec`, `Unset`, `UNSET`, `Invalid`, `SchemaConfig`, `SchemaExtra`, `before_validate`, `field_check`, `field_normalize`, `object_check`, `computed_field`, `derive`, `Email`, `Url`, `Slug`, `Secret`.
 - `hinoki.parsers`: `Parser`, `JSONParser`, `FormParser`, `MultiPartParser`, `TextParser`, `BytesParser`, `XMLParser`, `Parsed`, `MultiDict`, `QueryDict`, `UploadedFile`.
 - `hinoki.renderers`: `Renderer`, `JSONRenderer`, `HTMLRenderer`, `TextRenderer`, `XMLRenderer`.
+- `hinoki.ui` (added by [ADR 0011](0011-ui-pages-and-static-files.md)): the read-only blocks shared with the admin, `Page`, `PageRenderer`, `Component`, `Template` and themes, with an explicit `__all__`.
 - `hinoki.resources`: `crud`, `Crud`, `CrudAccess`, `CrudDeclaration`, `RowScope`, `all_rows`, `own_rows`, `from_user`.
 - `hinoki.routing`: `Route`, `RouteGroup`, `Mount`, `Includable` and the HTTP verb functions.
 - `hinoki.ratelimit`: `RateLimit`, `RateLimitContext`, `RateLimitPolicy`, `DatabaseLimits`, `MemoryLimits`.
