@@ -81,11 +81,17 @@ async def related_keys(
     text: str,
 ) -> list[Any]:
     """Keys of the related rows the caller may see whose ``column`` contains
-    ``text``."""
+    ``text``, both as stored and as shown to them: a masked value never matches."""
     target = related_admin(entry, principal, relation)
     if target is None or column in target.exclude:
         return []
     key = relation.model.__primary_key__
     query = target.active_scope(principal).filter(**{f"{column}__contains": text})
     found = await query.order_by(key).limit(RELATED_MATCHES)
-    return [getattr(each, key) for each in found if target.can(principal, "view", each)]
+    wanted = text.casefold()
+    return [
+        getattr(each, key)
+        for each in found
+        if target.can(principal, "view", each)
+        and wanted in str(target.display_for(principal, each, column)).casefold()
+    ]

@@ -385,9 +385,10 @@ class ModelAdmin[M: Model]:
                 )
 
     def _relation_path(self, name: str, option: str) -> bool:
-        """``name`` is a relation column ``option`` can use: search needs text."""
+        """``name`` is a relation column ``option`` can use: search needs text,
+        and an excluded key must not be followed."""
         found = relation_column(self.model, name)
-        if found is None:
+        if found is None or found[0].column in self.exclude:
             return False
         relation, column = found
         return (
