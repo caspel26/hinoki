@@ -533,7 +533,7 @@
           <h1 id="add-an-admin">Add an admin<a class="headerlink" href="#add-an-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 18:12:08 UTC">December 7, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 00:24:37 UTC">December 11, 2026</span></span>
             <span>14 min read</span>
           </p>
           
@@ -662,7 +662,7 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
 <li>A model without a grant is missing from the sidebar, and its pages answer <code>404</code>.</li>
 <li>Grants wrap each model admin's <code>can</code>: an override can narrow what a grant allows, never widen it.</li>
 <li>A <code>JsonValue</code> column is read-only and shown as JSON text.</li>
-<li>A foreign-key field is read-only when its target has no registered admin or the caller cannot view that target. Posted values for that field are ignored; reference checks also refuse a target they cannot authorize.</li>
+<li>A foreign-key field is read-only when its target has no registered admin or the caller cannot view that target. Posted values for that field are ignored; reference checks also refuse a target they cannot authorize. Creating a row whose such field is required and has no default is refused with a message on the form: register the target, or fill the column in <code>assign</code> or <code>save</code>.</li>
 <li>An inactive user cannot sign in.</li>
 </ul>
 <p>To use your own identity instead (single sign-on, an existing user table), pass an access policy: <code>Admin(access=Access(auth=..., permissions=[...]))</code>. The admin then has no sign-in pages and no tables, and your callers' permissions decide what <code>ModelAdmin.can</code> allows. See <a href="../authentication/">authentication and access</a>.</p>
@@ -978,7 +978,7 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 18:12:08 UTC">December 7, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 00:24:37 UTC">December 11, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
