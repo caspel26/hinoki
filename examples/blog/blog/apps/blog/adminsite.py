@@ -90,6 +90,7 @@ class PostAdmin(ModelAdmin[Post]):
     columns = ("title", "published", "author_id", "created_at")
     ordering = ("-created_at", "-id")
     readonly = ("created_at",)
+    exclude = ("publication_id",)  # save() takes it from the author
     modified_field = "created_at"
     modified_label = "Created"
     badges: ClassVar[dict[str, Any]] = {
@@ -109,6 +110,15 @@ class PostAdmin(ModelAdmin[Post]):
 
     def queryset(self, principal: Caller[Any]) -> Any:
         return Post.all().select_related("author")
+
+    async def save(
+        self, values: dict[str, Any], principal: Caller[Any], row: Post | None = None
+    ) -> Post:
+        """A new post belongs to its author's publication."""
+        if row is None:
+            author = await User.aget(id=values["author_id"])
+            values = {**values, "publication_id": author.publication_id}
+        return await super().save(values, principal, row)
 
     def display(self, row: Post, column: str) -> Any:
         if column == "author_id":
