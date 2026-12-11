@@ -31,6 +31,7 @@ PACKAGES = (
     "hinoki.sessions",
     "hinoki.storage",
     "hinoki.tracing",
+    "hinoki.ui",
 )
 TOP_LEVEL_EXPORTS = {
     "API",
