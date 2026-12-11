@@ -533,8 +533,8 @@
           <h1 id="cache-values">Cache values<a class="headerlink" href="#cache-values" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:07:03 UTC">December 3, 2026</span></span>
-            <span>11 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 01:44:59 UTC">December 11, 2026</span></span>
+            <span>13 min read</span>
           </p>
           
         </header>
@@ -724,12 +724,34 @@ TLS (<code>rediss://</code> or <code>tls=True</code>), a pool of at most <code>p
 opened lazily on first use, <code>MULTI</code>/<code>EXEC</code> for atomic <code>apop_hash</code> and
 <code>aset_hash</code>, and a timeout on every command. Replies are size-bounded, values
 are never unpickled, and connection errors never expose URLs or credentials.
-Cluster, Sentinel and pub/sub are not supported. A Redis outage raises
+Subscribing, Cluster and Sentinel are not supported. A Redis outage raises
 <code>CacheUnavailable</code> after the timeout. Call <code>await cache.aclose()</code> to close the
 pool yourself; <code>CacheModule</code> does it at shutdown.</p>
 <p>Use a positive <code>pool_size</code> within the native pool limit and a finite, positive
 <code>timeout</code> that the native clock can represent. For example,
 <code>RedisCache("redis://cache.internal", pool_size=0)</code> raises <code>ValueError</code>.</p>
+<h2 id="update-a-value-without-losing-a-concurrent-write">Update a value without losing a concurrent write<a class="headerlink" href="#update-a-value-without-losing-a-concurrent-write" title="Permanent link">&para;</a></h2>
+<p>A <code>get</code> followed by a <code>set</code> can overwrite what another worker stored in between. <code>aupdate_bytes(key, update, ttl=...)</code> (blocking: <code>update_bytes</code>) calls <code>update</code> with the stored bytes, or <code>None</code> when the key is missing, and stores the result only if the value is still the one <code>update</code> saw. Otherwise it calls <code>update</code> again with the newer value:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.cache</span><span class="w"> </span><span class="kn">import</span> <span class="n">Cache</span>
+
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">remember_reader</span><span class="p">(</span><span class="n">cache</span><span class="p">:</span> <span class="n">Cache</span><span class="p">,</span> <span class="n">reader</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">add</span><span class="p">(</span><span class="n">old</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span><span class="p">:</span>
+        <span class="n">names</span> <span class="o">=</span> <span class="nb">set</span><span class="p">((</span><span class="n">old</span> <span class="ow">or</span> <span class="sa">b</span><span class="s2">""</span><span class="p">)</span><span class="o">.</span><span class="n">decode</span><span class="p">()</span><span class="o">.</span><span class="n">split</span><span class="p">())</span> <span class="o">|</span> <span class="p">{</span><span class="n">reader</span><span class="p">}</span>
+        <span class="k">return</span> <span class="s2">" "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">names</span><span class="p">))</span><span class="o">.</span><span class="n">encode</span><span class="p">()</span>
+
+    <span class="k">return</span> <span class="k">await</span> <span class="n">cache</span><span class="o">.</span><span class="n">aupdate_bytes</span><span class="p">(</span><span class="s2">"readers"</span><span class="p">,</span> <span class="n">add</span><span class="p">,</span> <span class="n">ttl</span><span class="o">=</span><span class="mi">3600</span><span class="p">)</span>
+</code></pre></div>
+<p>It returns the stored value and sets the new <code>ttl</code>. After <code>attempts</code> tries (default 5, from 1 to 100) it raises <code>CacheConflict</code> (409) and leaves the other writer's value. <code>update</code> can run more than once, so it should only compute: no writes, no messages. An exception it raises reaches the caller and nothing is stored. No connection or lock is held while it runs. It works on <code>MemoryCache</code>, <code>DatabaseCache</code> and <code>RedisCache</code>.</p>
+<h2 id="publish-a-message-to-redis-subscribers">Publish a message to Redis subscribers<a class="headerlink" href="#publish-a-message-to-redis-subscribers" title="Permanent link">&para;</a></h2>
+<p><code>RedisCache.apublish(channel, message)</code> (blocking: <code>publish</code>) sends <code>PUBLISH</code> and returns the number of subscribers that received the message, so <code>0</code> means nobody was listening. <code>message</code> is <code>bytes</code> or <code>str</code> and is bounded by <code>max_value_bytes</code>. The channel name is sent exactly as written, also through <code>cache.namespace(...)</code>, which prefixes keys only:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.cache</span><span class="w"> </span><span class="kn">import</span> <span class="n">Cache</span>
+
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">notify</span><span class="p">(</span><span class="n">cache</span><span class="p">:</span> <span class="n">Cache</span><span class="p">,</span> <span class="n">user_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+    <span class="k">return</span> <span class="k">await</span> <span class="n">cache</span><span class="o">.</span><span class="n">apublish</span><span class="p">(</span><span class="sa">f</span><span class="s2">"notify:</span><span class="si">{</span><span class="n">user_id</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="sa">b</span><span class="s1">'{"kind": "refresh"}'</span><span class="p">)</span>
+</code></pre></div>
+<p>The other backends raise <code>NotImplementedError</code>. Hinoki does not subscribe to channels.</p>
 <h2 id="typed-records-hashrecord-and-valuerecord">Typed records (<code>HashRecord</code> and <code>ValueRecord</code>)<a class="headerlink" href="#typed-records-hashrecord-and-valuerecord" title="Permanent link">&para;</a></h2>
 <p><code>HashRecord</code> is a <code>Schema</code> subclass with <code>namespace</code> and <code>ttl</code> class attributes
 for storing typed records as hashes across Memory, Database, and Redis:</p>
@@ -846,7 +868,7 @@ tests or scripts, bind one with <code>with use_cache(cache):</code>. Schema deco
 never include stored field values in exception messages.</p>
 <h2 id="failures">Failures<a class="headerlink" href="#failures" title="Permanent link">&para;</a></h2>
 <p>Cache failures are visible by default. <code>CacheUnavailable</code> is 503,
-<code>InvalidCacheKey</code> is 400, <code>CacheValueTooLarge</code> is 413 and <code>CacheDecodeError</code> is
+<code>InvalidCacheKey</code> is 400, <code>CacheConflict</code> is 409, <code>CacheValueTooLarge</code> is 413 and <code>CacheDecodeError</code> is
 500. Invalid TTLs and non-JSON values raise <code>ValueError</code> or <code>TypeError</code> before
 the backend is called. Backend database errors become <code>CacheUnavailable</code>; a
 route that wants a best-effort fallback should catch <code>CacheError</code> explicitly.</p>
@@ -875,7 +897,7 @@ query caching, distributed invalidation, or security-sensitive rate limiting.</p
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#backends-and-ownership">Backends and ownership</a></li><li><a href="#configure-the-cache-from-settings">Configure the cache from settings</a></li><li><a href="#one-time-state-pop-hashes-ttl-and-health">One-time state: pop, hashes, TTL and health</a></li><li><a href="#typed-records-hashrecord-and-valuerecord">Typed records (HashRecord and ValueRecord)</a>
+            <ul><li><a href="#backends-and-ownership">Backends and ownership</a></li><li><a href="#configure-the-cache-from-settings">Configure the cache from settings</a></li><li><a href="#one-time-state-pop-hashes-ttl-and-health">One-time state: pop, hashes, TTL and health</a></li><li><a href="#update-a-value-without-losing-a-concurrent-write">Update a value without losing a concurrent write</a></li><li><a href="#publish-a-message-to-redis-subscribers">Publish a message to Redis subscribers</a></li><li><a href="#typed-records-hashrecord-and-valuerecord">Typed records (HashRecord and ValueRecord)</a>
             <ul><li><a href="#using-records">Using records</a></li></ul>
           </li><li><a href="#failures">Failures</a></li></ul>
           
@@ -883,7 +905,7 @@ query caching, distributed invalidation, or security-sensitive rate limiting.</p
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:07:03 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 01:44:59 UTC">December 11, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cache.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

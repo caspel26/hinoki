@@ -3271,20 +3271,23 @@ maps a field name to its message (<code>""</code> is a message for the whole for
 <a href="#hinoki.admin.PageRequest.button" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">button</span><span class="p">(</span>
     <span class="n">label</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-    <span class="n">handler</span><span class="p">:</span> <span class="n">ActionHandler</span><span class="p">,</span>
+    <span class="n">handler</span><span class="p">:</span> <span class="n">ActionHandler</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span>
     <span class="o">/</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">tone</span><span class="p">:</span> <span class="n">Tone</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Tone</span><span class="o">.</span><span class="n">NEUTRAL</span><span class="p">,</span>
+    <span class="n">return_to</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">**</span><span class="n">params</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">|</span> <span class="nb">int</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ActionButton</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
-        <p>A POST button for the <code>@site.action</code> <code>handler</code>, filled with its path
-<code>params</code>, that returns to this page. It checks no permission: show it only
-to callers who may use it. An unknown handler is a <code>LookupError</code>; a
-missing, unknown or malformed parameter is a <code>TypeError</code>.</p>
+        <p>A POST button for an <code>@site.action</code>, named by its <code>handler</code> or by the
+path it was registered with, filled with its path <code>params</code>. It returns to
+this page, or to <code>return_to</code>; <code>return_to=""</code> sends none, leaving the
+action's own redirect. It checks no permission: show it only to callers who
+may use it. An unknown action is a <code>LookupError</code>; a missing, unknown or
+malformed parameter is a <code>TypeError</code>.</p>
 
 
     </div>
@@ -3481,6 +3484,8 @@ query, so a <code>limit()</code> can return fewer.</p>
     <span class="n">action</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"view"</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">slug</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">narrow</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">QuerySet</span><span class="p">[</span><span class="n">M</span><span class="p">]],</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">M</span><span class="p">]]</span>
+    <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">M</span>
 </code></pre></div>
 
@@ -3488,8 +3493,9 @@ query, so a <code>limit()</code> can return fewer.</p>
 
         <p>The row of <code>model</code> with primary key <code>key</code>, if the registered
 <code>ModelAdmin</code> lets the caller <code>view</code> it and <code>action</code> it; otherwise
-<code>NotFound</code> (a <code>404</code>). See <code>PageRequest.row</code>. It reads and does not
-lock: write by key inside the action.</p>
+<code>NotFound</code> (a <code>404</code>). See <code>PageRequest.row</code>. <code>narrow</code> adds to the
+query. It does not lock unless <code>narrow</code> adds <code>for_update()</code>, in an
+action that holds a transaction.</p>
 
 
     </div>

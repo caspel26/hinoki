@@ -44,6 +44,7 @@ the referenced primary key.
 | `OnDelete.CASCADE` | referencing rows are deleted too |
 | `OnDelete.SET_NULL` | the column becomes `NULL`; the field must be `\| None` |
 | `OnDelete.NO_ACTION` | like `RESTRICT`, checked at the end of the statement |
+| `OnDelete.PROTECT` | the delete is refused while any reference exists, also one the same delete would remove; only with [`enforce="python"`](https://hinoki.caspel.dev/dev/relations.md#python-side-on_delete-for-adopted-schemas) |
 
 A refused delete raises `hinoki.db.DatabaseError` (`database request failed`),
 not `UniqueViolation`, so it is not translated to `409`: check for references
@@ -85,8 +86,9 @@ async def remove_user(user_id: int) -> None:
 ```
 
 * `QuerySet.adelete()`, `ahard_delete()` and their sync forms on the referenced model collect the affected rows first, then run, children before parents: `CASCADE` deletes the children (and theirs, up to `MAX_CASCADE_DEPTH = 8` levels), `SET_NULL` nulls the column, and `RESTRICT` or `NO_ACTION` raises `ProtectedError` (a `ModelError`) before anything is written unless every restricting row is itself deleted by the same cascade.
+* `PROTECT` drops that exception: `ProtectedError` whenever a referencing row exists. If `Seal.asset_id` is `PROTECT` and both `Seal` and `Asset` cascade from `Owner`, deleting the owner is refused while a seal points at one of its assets; with `RESTRICT` all three go. SQL has no such rule, so `PROTECT` without `enforce="python"` is a `RegistrationError`.
 * The delete must run in a transaction (`async with db.atomic()` or an atomic route); without one it raises `DatabaseError`. The cascade runs in a savepoint, so a failure part-way leaves no partial change.
-* One delete may touch at most `MAX_CASCADE_ROWS = 10_000` rows; more raises `CascadeTooLarge` and deletes nothing. By default both `ProtectedError` (code `"protected"`) and `CascadeTooLarge` (code `"cascade_too_large"`) translate to HTTP `409`; override them with `@app.error_handler(...)` if needed.
+* One delete may touch at most `MAX_CASCADE_ROWS = 10_000` rows; more raises `CascadeTooLarge` and deletes nothing. A model whose rows own more raises the bound with `__max_cascade_rows__ = 100_000` in its class body, which also covers generated CRUD and admin deletes, and one call can set its own with `await User.filter(id=user_id).adelete(max_cascade_rows=100_000)` (`ahard_delete` and the sync forms too). The bound is the one of the model being deleted, from 1 to 1,000,000; the collected keys are held in memory and the rows stay locked until the transaction ends. By default both `ProtectedError` (code `"protected"`) and `CascadeTooLarge` (code `"cascade_too_large"`) translate to HTTP `409`; override them with `@app.error_handler(...)` if needed.
 * A migration declares a python-enforced key as `NO ACTION`. The default, `enforce="database"`, is unchanged.
 * Soft-deleted models (`@soft_delete`) cannot take part in a python-enforced key: `RegistrationError`. Generated CRUD `delete` for a referenced model runs on the Python lane, not the native one.
 * Collection locks matched rows with `FOR UPDATE` where the backend supports it, and the root delete removes only the collected keys. Rows inserted by another transaction after collection are caught by the database's own `NO ACTION` constraint at commit; without a real foreign-key constraint on the table, a concurrent insert is not caught.
@@ -111,6 +113,12 @@ Reading a relation that was not loaded raises `RelationNotLoaded`. `acount()`
 and `apaginate()` drop a `select_related` join from their `COUNT` (a to-one
 join cannot change the count) but keep a join a filter needs, such as
 `customer__name=...`.
+
+A loaded forward relation reads as `None` when there is no row to return: the
+foreign key is `NULL`, the target is soft-deleted, or the key names a row that
+does not exist (possible only on a table without a database constraint).
+Changing the foreign key after loading raises `RelationNotLoaded` until you
+query again.
 
 ## One-to-one
 

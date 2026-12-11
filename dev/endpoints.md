@@ -18,24 +18,48 @@ def health() -> Health:
     return Health(status="ok")
 ```
 
-Use `@http.get`, `@http.post`, `@http.put`, `@http.patch`, `@http.delete` or `@http.query` (`from hinoki import http`), or the same methods on a `RouteGroup`. Hinoki also answers `HEAD` through each `GET` route: it runs the GET response path and returns the same status and representation headers without a body, so the GET handler runs for HEAD requests too. A `405` response's `Allow` header includes `HEAD` whenever `GET` is available.
+Use `@http.get`, `@http.post`, `@http.put`, `@http.patch`, `@http.delete` or `@http.query` (`from hinoki import http`), or the same methods on a `RouteGroup`. Hinoki also answers `HEAD` through each `GET` route: it runs the GET response path and returns the same status and representation headers without a body, so the GET handler runs for HEAD requests too ([turn it off](https://hinoki.caspel.dev/dev/endpoints.md#turn-off-head) for a handler that writes). A `405` response's `Allow` header includes `HEAD` whenever the path's `GET` answers it.
 
 | Option | Meaning |
 | --- | --- |
 | `status` | Success status (default `200`) |
 | `access` | `Access` policy; `None` is public |
-| `atomic` | `True` runs the action in a transaction ([transactions](https://hinoki.caspel.dev/dev/transactions.md)); there is no `transaction` option. Left out, the action takes the default of its class or `RouteGroup` (`False` otherwise); `atomic=None` is the same as leaving it out ("inherit") |
+| `atomic` | `True` runs the action in a transaction ([transactions](https://hinoki.caspel.dev/dev/transactions.md)); there is no `transaction` option. `db.NoTransaction("reason")` [opts out and says why](https://hinoki.caspel.dev/dev/transactions.md#hold-no-transaction-on-purpose). Left out, the action takes the default of its class or `RouteGroup` (`False` otherwise); `atomic=None` is the same as leaving it out ("inherit") |
 | `pagination` | Page-number policy ([pagination](https://hinoki.caspel.dev/dev/pagination.md)) |
 | `parsers`, `renderers` | Body formats in and out ([codecs](https://hinoki.caspel.dev/dev/codecs.md)) |
 | `errors` | `APIError` classes the action may raise ([errors](https://hinoki.caspel.dev/dev/errors.md)) |
 | `rate_limit` | A rate-limit policy ([below](https://hinoki.caspel.dev/dev/endpoints.md#rate-limit-an-action)) |
 | `cors` | `http.Cors(...)`: this action's own CORS policy, replacing the application's ([CORS](https://hinoki.caspel.dev/dev/web-security.md#cors-per-route)) |
+| `head` | `GET` only: `False` answers `HEAD` with `405` instead of running the handler ([turn off `HEAD`](https://hinoki.caspel.dev/dev/endpoints.md#turn-off-head)). Left out, the action takes the default of its class or `RouteGroup`, then of the application |
 | `check_host` | `GET` only: `False` answers a `Host` outside `allowed_hosts` on this literal path, for probes ([`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host)) |
 | `security_headers`, `request_id` | `GET` only: `False` answers without `X-Frame-Options` and `Referrer-Policy`, or without the request-id header, for probes ([opt out per route](https://hinoki.caspel.dev/dev/web-security.md#route-header-opt-out)) |
 | `include_in_schema`, `tags`, `deprecated`, `operation_id` | What the [OpenAPI document](https://hinoki.caspel.dev/dev/openapi.md#per-action-controls) says about the action; `include_in_schema=False` leaves it out without changing how it is served or protected (left out, the action takes its class or group default; `include_in_schema=None` is the same as leaving it out, "inherit"), and `deprecated` (`True` or a `date`) also adds a `Deprecation` header and a warning log ([deprecate an action](https://hinoki.caspel.dev/dev/openapi.md#deprecate-an-action)) |
 | `validate_response` | `False` skips the [response check](https://hinoki.caspel.dev/dev/endpoints.md#the-response-is-checked-against-the-annotation) |
 
 Each option is checked when the route is declared or registered.
+
+## Turn off `HEAD`
+
+A `HEAD` request runs the `GET` handler and drops the body. For a handler that writes, such as one that redeems an invitation or consumes a login state, a link checker or a scanner sending `HEAD` has the same effect as a real visit. `head=False` answers it with `405` before access checks and the handler:
+
+```python
+from hinoki import Hinoki, http
+
+
+@http.get("/invites/redeem/{code}", head=False)
+async def redeem(code: str) -> dict[str, str]:
+    return {"redeemed": code}
+```
+
+```text
+$ curl -I localhost:8000/invites/redeem/abc
+HTTP/1.1 405 Method Not Allowed
+allow: GET
+```
+
+`Hinoki(implicit_head=False)` does the same for every `GET` action that does not say otherwise, and `RouteGroup(prefix, head=False)` or `class Invites(API, head=False)` for the actions of one group or class. The nearest statement wins: the action's `head=`, then its group or class, then the application. `head=True` turns it back on for one action.
+
+The documentation pages, the OpenAPI document and the [startup probe](https://hinoki.caspel.dev/dev/serving.md) are not actions and keep answering `HEAD`. Actions generated by `crud(...)` follow the application setting only.
 
 The fragments below continue `notes/apps/billing/api.py` from [function APIs](https://hinoki.caspel.dev/dev/function-endpoints.md). Besides its imports they use these:
 

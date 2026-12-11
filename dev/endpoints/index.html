@@ -533,8 +533,8 @@
           <h1 id="requests-and-responses">Requests and responses<a class="headerlink" href="#requests-and-responses" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:53:28 UTC">December 4, 2026</span></span>
-            <span>20 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 02:35:20 UTC">December 11, 2026</span></span>
+            <span>21 min read</span>
           </p>
           
         </header>
@@ -553,7 +553,7 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">health</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Health</span><span class="p">:</span>
     <span class="k">return</span> <span class="n">Health</span><span class="p">(</span><span class="n">status</span><span class="o">=</span><span class="s2">"ok"</span><span class="p">)</span>
 </code></pre></div>
-<p>Use <code>@http.get</code>, <code>@http.post</code>, <code>@http.put</code>, <code>@http.patch</code>, <code>@http.delete</code> or <code>@http.query</code> (<code>from hinoki import http</code>), or the same methods on a <code>RouteGroup</code>. Hinoki also answers <code>HEAD</code> through each <code>GET</code> route: it runs the GET response path and returns the same status and representation headers without a body, so the GET handler runs for HEAD requests too. A <code>405</code> response's <code>Allow</code> header includes <code>HEAD</code> whenever <code>GET</code> is available.</p>
+<p>Use <code>@http.get</code>, <code>@http.post</code>, <code>@http.put</code>, <code>@http.patch</code>, <code>@http.delete</code> or <code>@http.query</code> (<code>from hinoki import http</code>), or the same methods on a <code>RouteGroup</code>. Hinoki also answers <code>HEAD</code> through each <code>GET</code> route: it runs the GET response path and returns the same status and representation headers without a body, so the GET handler runs for HEAD requests too (<a href="#turn-off-head">turn it off</a> for a handler that writes). A <code>405</code> response's <code>Allow</code> header includes <code>HEAD</code> whenever the path's <code>GET</code> answers it.</p>
 <table>
 <thead>
 <tr>
@@ -572,7 +572,7 @@
 </tr>
 <tr>
 <td><code>atomic</code></td>
-<td><code>True</code> runs the action in a transaction (<a href="../transactions/">transactions</a>); there is no <code>transaction</code> option. Left out, the action takes the default of its class or <code>RouteGroup</code> (<code>False</code> otherwise); <code>atomic=None</code> is the same as leaving it out ("inherit")</td>
+<td><code>True</code> runs the action in a transaction (<a href="../transactions/">transactions</a>); there is no <code>transaction</code> option. <code>db.NoTransaction("reason")</code> <a href="../transactions/#hold-no-transaction-on-purpose">opts out and says why</a>. Left out, the action takes the default of its class or <code>RouteGroup</code> (<code>False</code> otherwise); <code>atomic=None</code> is the same as leaving it out ("inherit")</td>
 </tr>
 <tr>
 <td><code>pagination</code></td>
@@ -595,6 +595,10 @@
 <td><code>http.Cors(...)</code>: this action's own CORS policy, replacing the application's (<a href="../web-security/#cors-per-route">CORS</a>)</td>
 </tr>
 <tr>
+<td><code>head</code></td>
+<td><code>GET</code> only: <code>False</code> answers <code>HEAD</code> with <code>405</code> instead of running the handler (<a href="#turn-off-head">turn off <code>HEAD</code></a>). Left out, the action takes the default of its class or <code>RouteGroup</code>, then of the application</td>
+</tr>
+<tr>
 <td><code>check_host</code></td>
 <td><code>GET</code> only: <code>False</code> answers a <code>Host</code> outside <code>allowed_hosts</code> on this literal path, for probes (<a href="../web-security/#check_host"><code>check_host=False</code></a>)</td>
 </tr>
@@ -613,6 +617,21 @@
 </tbody>
 </table>
 <p>Each option is checked when the route is declared or registered.</p>
+<h2 id="turn-off-head">Turn off <code>HEAD</code><a class="headerlink" href="#turn-off-head" title="Permanent link">&para;</a></h2>
+<p>A <code>HEAD</code> request runs the <code>GET</code> handler and drops the body. For a handler that writes, such as one that redeems an invitation or consumes a login state, a link checker or a scanner sending <code>HEAD</code> has the same effect as a real visit. <code>head=False</code> answers it with <code>405</code> before access checks and the handler:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">http</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/invites/redeem/</span><span class="si">{code}</span><span class="s2">"</span><span class="p">,</span> <span class="n">head</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">redeem</span><span class="p">(</span><span class="n">code</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"redeemed"</span><span class="p">:</span> <span class="n">code</span><span class="p">}</span>
+</code></pre></div>
+<div class="language-text highlight"><pre><span></span><code>$ curl -I localhost:8000/invites/redeem/abc
+HTTP/1.1 405 Method Not Allowed
+allow: GET
+</code></pre></div>
+<p><code>Hinoki(implicit_head=False)</code> does the same for every <code>GET</code> action that does not say otherwise, and <code>RouteGroup(prefix, head=False)</code> or <code>class Invites(API, head=False)</code> for the actions of one group or class. The nearest statement wins: the action's <code>head=</code>, then its group or class, then the application. <code>head=True</code> turns it back on for one action.</p>
+<p>The documentation pages, the OpenAPI document and the <a href="../serving/">startup probe</a> are not actions and keep answering <code>HEAD</code>. Actions generated by <code>crud(...)</code> follow the application setting only.</p>
 <p>The fragments below continue <code>notes/apps/billing/api.py</code> from <a href="../function-endpoints/">function APIs</a>. Besides its imports they use these:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
 
@@ -894,7 +913,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#declare-an-action">Declare an action</a></li><li><a href="#read-with-a-body-httpquery">Read with a body: @http.query</a></li><li><a href="#bind-request-values">Bind request values</a></li><li><a href="#query-strings-as-a-schema">Query strings as a Schema</a></li><li><a href="#optional-and-constrained-query-parameters">Optional and constrained query parameters</a></li><li><a href="#form-bodies">Form bodies</a></li><li><a href="#xml-bodies">XML bodies</a></li><li><a href="#upload-files">Upload files</a></li><li><a href="#responses">Responses</a>
+            <ul><li><a href="#declare-an-action">Declare an action</a></li><li><a href="#turn-off-head">Turn off HEAD</a></li><li><a href="#read-with-a-body-httpquery">Read with a body: @http.query</a></li><li><a href="#bind-request-values">Bind request values</a></li><li><a href="#query-strings-as-a-schema">Query strings as a Schema</a></li><li><a href="#optional-and-constrained-query-parameters">Optional and constrained query parameters</a></li><li><a href="#form-bodies">Form bodies</a></li><li><a href="#xml-bodies">XML bodies</a></li><li><a href="#upload-files">Upload files</a></li><li><a href="#responses">Responses</a>
             <ul><li><a href="#rate-limit-an-action">Rate limit an action</a></li><li><a href="#the-response-is-checked-against-the-annotation">The response is checked against the annotation</a></li></ul>
           </li><li><a href="#see-also">See also</a></li></ul>
           
@@ -902,7 +921,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:53:28 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 02:35:20 UTC">December 11, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/endpoints.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

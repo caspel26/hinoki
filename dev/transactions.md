@@ -43,9 +43,32 @@ Session persistence (`Session.commit()`) runs after the handler and its `atomic=
 `RouteGroup(..., atomic=True)` makes `POST`, `PUT`, `PATCH` and `DELETE` atomic
 by default; `GET` actions are not. An action opts out with `atomic=False`.
 
+### Hold no transaction on purpose
+
+An action that waits on a remote service should not keep a transaction, and with
+it a pool connection, open meanwhile. Say so on the route, with a reason, and
+wrap the writes in `db.atomic()`:
+
+```python
+from hinoki import db, http
+
+
+@http.post("/payments", atomic=db.NoTransaction("waits for the payment provider"))
+async def pay() -> None:
+    reference = await call_provider()  # no transaction is open here
+    async with db.atomic():
+        await record_payment(reference)
+```
+
+The action runs exactly as with `atomic=False`. The reason (one line, 8 to 200
+characters) satisfies `HNK-TXN-001`, and `hinoki check` lists these actions with
+their reasons, as it does for public ones. It is stated per action only, not as
+a class or group default.
+
 A project created with `hinoki new` enforces `rules.Transactions.require_atomic()`
 (`HNK-TXN-001`), so a write that opts out stops `hinoki check` and startup until
-you record the decision. List the action in `except_` in `notes/rules.py`:
+you record the decision, on the route as above or by listing the action in
+`except_` in `notes/rules.py`:
 
 ```python
 # notes/rules.py, listed in `rules` of hinoki.toml

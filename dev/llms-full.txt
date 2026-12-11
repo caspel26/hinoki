@@ -2742,6 +2742,7 @@ the referenced primary key.
 | `OnDelete.CASCADE` | referencing rows are deleted too |
 | `OnDelete.SET_NULL` | the column becomes `NULL`; the field must be `\| None` |
 | `OnDelete.NO_ACTION` | like `RESTRICT`, checked at the end of the statement |
+| `OnDelete.PROTECT` | the delete is refused while any reference exists, also one the same delete would remove; only with [`enforce="python"`](https://hinoki.caspel.dev/dev/relations.md#python-side-on_delete-for-adopted-schemas) |
 
 A refused delete raises `hinoki.db.DatabaseError` (`database request failed`),
 not `UniqueViolation`, so it is not translated to `409`: check for references
@@ -2783,8 +2784,9 @@ async def remove_user(user_id: int) -> None:
 ```
 
 * `QuerySet.adelete()`, `ahard_delete()` and their sync forms on the referenced model collect the affected rows first, then run, children before parents: `CASCADE` deletes the children (and theirs, up to `MAX_CASCADE_DEPTH = 8` levels), `SET_NULL` nulls the column, and `RESTRICT` or `NO_ACTION` raises `ProtectedError` (a `ModelError`) before anything is written unless every restricting row is itself deleted by the same cascade.
+* `PROTECT` drops that exception: `ProtectedError` whenever a referencing row exists. If `Seal.asset_id` is `PROTECT` and both `Seal` and `Asset` cascade from `Owner`, deleting the owner is refused while a seal points at one of its assets; with `RESTRICT` all three go. SQL has no such rule, so `PROTECT` without `enforce="python"` is a `RegistrationError`.
 * The delete must run in a transaction (`async with db.atomic()` or an atomic route); without one it raises `DatabaseError`. The cascade runs in a savepoint, so a failure part-way leaves no partial change.
-* One delete may touch at most `MAX_CASCADE_ROWS = 10_000` rows; more raises `CascadeTooLarge` and deletes nothing. By default both `ProtectedError` (code `"protected"`) and `CascadeTooLarge` (code `"cascade_too_large"`) translate to HTTP `409`; override them with `@app.error_handler(...)` if needed.
+* One delete may touch at most `MAX_CASCADE_ROWS = 10_000` rows; more raises `CascadeTooLarge` and deletes nothing. A model whose rows own more raises the bound with `__max_cascade_rows__ = 100_000` in its class body, which also covers generated CRUD and admin deletes, and one call can set its own with `await User.filter(id=user_id).adelete(max_cascade_rows=100_000)` (`ahard_delete` and the sync forms too). The bound is the one of the model being deleted, from 1 to 1,000,000; the collected keys are held in memory and the rows stay locked until the transaction ends. By default both `ProtectedError` (code `"protected"`) and `CascadeTooLarge` (code `"cascade_too_large"`) translate to HTTP `409`; override them with `@app.error_handler(...)` if needed.
 * A migration declares a python-enforced key as `NO ACTION`. The default, `enforce="database"`, is unchanged.
 * Soft-deleted models (`@soft_delete`) cannot take part in a python-enforced key: `RegistrationError`. Generated CRUD `delete` for a referenced model runs on the Python lane, not the native one.
 * Collection locks matched rows with `FOR UPDATE` where the backend supports it, and the root delete removes only the collected keys. Rows inserted by another transaction after collection are caught by the database's own `NO ACTION` constraint at commit; without a real foreign-key constraint on the table, a concurrent insert is not caught.
@@ -2809,6 +2811,12 @@ Reading a relation that was not loaded raises `RelationNotLoaded`. `acount()`
 and `apaginate()` drop a `select_related` join from their `COUNT` (a to-one
 join cannot change the count) but keep a join a filter needs, such as
 `customer__name=...`.
+
+A loaded forward relation reads as `None` when there is no row to return: the
+foreign key is `NULL`, the target is soft-deleted, or the key names a row that
+does not exist (possible only on a table without a database constraint).
+Changing the foreign key after loading raises `RelationNotLoaded` until you
+query again.
 
 ## One-to-one
 
@@ -5835,6 +5843,7 @@ async def summary() -> InvoiceSummary:
 | `errors=` | Added to every action | Merged with the group's, without repeats |
 | `tags=` | Placed before the action's own | Added to |
 | `cors=`, `include_in_schema=` | Default for every action | `cors=None`, `include_in_schema=True` override it |
+| `head=False` | No `GET` action answers `HEAD` ([turn off `HEAD`](https://hinoki.caspel.dev/dev/endpoints.md#turn-off-head)) | `head=True` puts one back |
 
 An `API` class takes the same keywords ([class defaults](https://hinoki.caspel.dev/dev/class-endpoints.md#class-defaults-and-overrides)).
 
@@ -6126,6 +6135,7 @@ class Invoices(
 | `errors=`, `tags=` | Placed before the action's own, without repeats | Added to; there is no removal |
 | `cors=` | Default `http.Cors` | `cors=None` keeps the application's policy |
 | `include_in_schema=False` | Leaves every action out of the OpenAPI document | `include_in_schema=True` puts one back |
+| `head=False` | No `GET` action answers `HEAD` ([turn off `HEAD`](https://hinoki.caspel.dev/dev/endpoints.md#turn-off-head)) | `head=True` puts one back |
 
 Rules:
 
@@ -6133,7 +6143,7 @@ Rules:
 - **Inheritance.** A subclass inherits the defaults of its base, and a keyword it passes replaces that one default (`errors=` and `tags=` replace the base's list; write `errors=(*Base.__action_defaults__.errors, Extra)` to extend it). A base without `path=` shares defaults between classes. Inherited actions take the defaults of the class that is mounted, like `path=`.
 - **Several bases.** With `class Both(Tagged, Secured)` the defaults of every `API` base apply, not only the first in the MRO. If two bases state the same option with different values, creating the class raises `RegistrationError` naming the option. A base reached by two paths counts once.
 - **`operationId`.** A class keyword never changes it. An action mounted by one class keeps the id derived from where its handler is defined (`Base_pay` for an action inherited from `Base`); only when more than one class mounts the same handler, each class gets its own (`One_pay`, `Two_pay`).
-- **`None` means inherit.** On the decorators, `atomic=None` and `include_in_schema=None` are the same as leaving the option out: the class or group default applies. `access=None` and `cors=None` are real values (public, and the application's CORS policy).
+- **`None` means inherit.** On the decorators, `atomic=None`, `include_in_schema=None` and `head=None` are the same as leaving the option out: the class or group default applies. `access=None` and `cors=None` are real values (public, and the application's CORS policy).
 - **No silent public.** `access=Public(...)` on a class raises `RegistrationError`, and so does `access=None` on a subclass whose base states an access default: public is written on each action with `Public("reason")`.
 - **WebSocket actions** take only the `access` default.
 - **`@crud` classes.** The defaults reach handwritten actions only. Generated actions keep what `crud(...)` states (`access=`, `tags=`, `cors=`, `include_in_schema=`), and a class `access=` counts as the explicit access that a handwritten action on a protected `@crud` class needs.
@@ -6352,24 +6362,48 @@ def health() -> Health:
     return Health(status="ok")
 ```
 
-Use `@http.get`, `@http.post`, `@http.put`, `@http.patch`, `@http.delete` or `@http.query` (`from hinoki import http`), or the same methods on a `RouteGroup`. Hinoki also answers `HEAD` through each `GET` route: it runs the GET response path and returns the same status and representation headers without a body, so the GET handler runs for HEAD requests too. A `405` response's `Allow` header includes `HEAD` whenever `GET` is available.
+Use `@http.get`, `@http.post`, `@http.put`, `@http.patch`, `@http.delete` or `@http.query` (`from hinoki import http`), or the same methods on a `RouteGroup`. Hinoki also answers `HEAD` through each `GET` route: it runs the GET response path and returns the same status and representation headers without a body, so the GET handler runs for HEAD requests too ([turn it off](https://hinoki.caspel.dev/dev/endpoints.md#turn-off-head) for a handler that writes). A `405` response's `Allow` header includes `HEAD` whenever the path's `GET` answers it.
 
 | Option | Meaning |
 | --- | --- |
 | `status` | Success status (default `200`) |
 | `access` | `Access` policy; `None` is public |
-| `atomic` | `True` runs the action in a transaction ([transactions](https://hinoki.caspel.dev/dev/transactions.md)); there is no `transaction` option. Left out, the action takes the default of its class or `RouteGroup` (`False` otherwise); `atomic=None` is the same as leaving it out ("inherit") |
+| `atomic` | `True` runs the action in a transaction ([transactions](https://hinoki.caspel.dev/dev/transactions.md)); there is no `transaction` option. `db.NoTransaction("reason")` [opts out and says why](https://hinoki.caspel.dev/dev/transactions.md#hold-no-transaction-on-purpose). Left out, the action takes the default of its class or `RouteGroup` (`False` otherwise); `atomic=None` is the same as leaving it out ("inherit") |
 | `pagination` | Page-number policy ([pagination](https://hinoki.caspel.dev/dev/pagination.md)) |
 | `parsers`, `renderers` | Body formats in and out ([codecs](https://hinoki.caspel.dev/dev/codecs.md)) |
 | `errors` | `APIError` classes the action may raise ([errors](https://hinoki.caspel.dev/dev/errors.md)) |
 | `rate_limit` | A rate-limit policy ([below](https://hinoki.caspel.dev/dev/endpoints.md#rate-limit-an-action)) |
 | `cors` | `http.Cors(...)`: this action's own CORS policy, replacing the application's ([CORS](https://hinoki.caspel.dev/dev/web-security.md#cors-per-route)) |
+| `head` | `GET` only: `False` answers `HEAD` with `405` instead of running the handler ([turn off `HEAD`](https://hinoki.caspel.dev/dev/endpoints.md#turn-off-head)). Left out, the action takes the default of its class or `RouteGroup`, then of the application |
 | `check_host` | `GET` only: `False` answers a `Host` outside `allowed_hosts` on this literal path, for probes ([`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host)) |
 | `security_headers`, `request_id` | `GET` only: `False` answers without `X-Frame-Options` and `Referrer-Policy`, or without the request-id header, for probes ([opt out per route](https://hinoki.caspel.dev/dev/web-security.md#route-header-opt-out)) |
 | `include_in_schema`, `tags`, `deprecated`, `operation_id` | What the [OpenAPI document](https://hinoki.caspel.dev/dev/openapi.md#per-action-controls) says about the action; `include_in_schema=False` leaves it out without changing how it is served or protected (left out, the action takes its class or group default; `include_in_schema=None` is the same as leaving it out, "inherit"), and `deprecated` (`True` or a `date`) also adds a `Deprecation` header and a warning log ([deprecate an action](https://hinoki.caspel.dev/dev/openapi.md#deprecate-an-action)) |
 | `validate_response` | `False` skips the [response check](https://hinoki.caspel.dev/dev/endpoints.md#the-response-is-checked-against-the-annotation) |
 
 Each option is checked when the route is declared or registered.
+
+## Turn off `HEAD`
+
+A `HEAD` request runs the `GET` handler and drops the body. For a handler that writes, such as one that redeems an invitation or consumes a login state, a link checker or a scanner sending `HEAD` has the same effect as a real visit. `head=False` answers it with `405` before access checks and the handler:
+
+```python
+from hinoki import Hinoki, http
+
+
+@http.get("/invites/redeem/{code}", head=False)
+async def redeem(code: str) -> dict[str, str]:
+    return {"redeemed": code}
+```
+
+```text
+$ curl -I localhost:8000/invites/redeem/abc
+HTTP/1.1 405 Method Not Allowed
+allow: GET
+```
+
+`Hinoki(implicit_head=False)` does the same for every `GET` action that does not say otherwise, and `RouteGroup(prefix, head=False)` or `class Invites(API, head=False)` for the actions of one group or class. The nearest statement wins: the action's `head=`, then its group or class, then the application. `head=True` turns it back on for one action.
+
+The documentation pages, the OpenAPI document and the [startup probe](https://hinoki.caspel.dev/dev/serving.md) are not actions and keep answering `HEAD`. Actions generated by `crud(...)` follow the application setting only.
 
 The fragments below continue `notes/apps/billing/api.py` from [function APIs](https://hinoki.caspel.dev/dev/function-endpoints.md). Besides its imports they use these:
 
@@ -7687,7 +7721,7 @@ On ASGI and WSGI the formatter runs for each request and receives its `method`, 
 
 For the second row, keep the formatter a function of the event: a timestamp or a counter in it is frozen at startup. `request_id` is a placeholder that Kiso replaces with each request's ID in the headers and in the body, so do not transform it (no truncation or case change). In the body Kiso escapes the ID for your `Content-Type`: as a JSON string for `application/json` and `+json` types, as HTML entities (`& < > \" '`) for any other; generated IDs are hexadecimal and read the same either way. A [trusted inbound ID](https://hinoki.caspel.dev/dev/web-security.md#reverse-proxies-and-request-ids) is client text: where your formatter runs per request it receives the ID as sent and must escape it itself (`html.escape` for HTML), and neither escaping makes it safe inside a script or style block; a body may repeat it up to 64 times, and a worker whose formatter repeats it more often does not start.
 
-The body of an unmatched `404` and of a `405` is the formatter's to shape on every server, and `Allow` lists the methods registered for the path (`HEAD` is added when `GET` is), unless the formatter returns its own. With a formatter that reads the event, Kiso sends each unmatched `404` and `405` through Python so the event has the real path and method, instead of answering natively from a pre-rendered body; a worker that is scanned for paths then pays that cost. These answers are given before an action is chosen, so they keep the application's security headers and request ID whatever a route's [header opt-outs](https://hinoki.caspel.dev/dev/web-security.md#route-header-opt-out) say.
+The body of an unmatched `404` and of a `405` is the formatter's to shape on every server, and `Allow` lists the methods registered for the path (`HEAD` is added when the path's `GET` [answers it](https://hinoki.caspel.dev/dev/endpoints.md#turn-off-head)), unless the formatter returns its own. With a formatter that reads the event, Kiso sends each unmatched `404` and `405` through Python so the event has the real path and method, instead of answering natively from a pre-rendered body; a worker that is scanned for paths then pays that cost. These answers are given before an action is chosen, so they keep the application's security headers and request ID whatever a route's [header opt-outs](https://hinoki.caspel.dev/dev/web-security.md#route-header-opt-out) say.
 
 None of the early answers, and no unmatched `404` or `405`, reaches a [middleware](https://hinoki.caspel.dev/dev/middleware.md#order-and-what-stays-outside) on any server. A malformed query string on a matched route does: its `400 invalid_query` is raised inside the action's middleware.
 
@@ -11764,7 +11798,7 @@ hinoki check
 | `HNK-API-002` | `rules.Actions.require_return_type(match="*", except_=())` | startup | every action annotates a concrete return type (not missing, `Any` or `object`; `None` is fine for a `204`) |
 | `HNK-API-003` | `rules.Actions.require_pagination(match="*", except_=())` | startup | a `GET` action never returns a plain `list[...]` (alone or in a union): it returns a `Page` |
 | `HNK-API-004` | `rules.Actions.require_consistent_errors()` | startup | every error code declared in `errors=(...)` across all actions has one status and one `details_schema`; the diagnostic names both classes and routes (opt-in, see [below](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-consistent-error-codes)) |
-| `HNK-TXN-001` | `rules.Transactions.require_atomic(methods=("POST", "PUT", "PATCH", "DELETE"), match="*", except_=())` | startup | state-changing actions are atomic: they declare `atomic=True`, or take it from their `RouteGroup` or `API` class (the effective value is checked) |
+| `HNK-TXN-001` | `rules.Transactions.require_atomic(methods=("POST", "PUT", "PATCH", "DELETE"), match="*", except_=())` | startup | state-changing actions are atomic: they declare `atomic=True`, or take it from their `RouteGroup` or `API` class (the effective value is checked), or state why not with [`atomic=db.NoTransaction("reason")`](https://hinoki.caspel.dev/dev/transactions.md#hold-no-transaction-on-purpose), which `hinoki check` lists |
 | `HNK-SCH-001` | `rules.Schemas.forbid_exposure(*fields)` | startup | the named fields never appear in a response `Schema`: nested, in a subclass, in a union variant, as a field, an alias or a computed field; an action returning a `dict` is reported as unverifiable |
 | `HNK-SCH-002` | `rules.Schemas.require_string_limits()` | startup | every text field a client sends (nested, in containers, `dict` values and union variants included) has `max_length` or `one_of`; `Enum` and `Literal` fields pass |
 | `HNK-DB-001` | `rules.Models.require_explicit_table(match="*")` | startup | matching models pin their table with `@db.table(...)` or `table=`, so renaming the class cannot rename the table |
@@ -11984,7 +12018,7 @@ The fix line each rule prints:
 | `HNK-API-002` | annotate the action's return type (a Schema, or None for status 204) |
 | `HNK-API-003` | return Page[Item] or CursorPage[Item] and paginate the action |
 | `HNK-API-004` | give the error classes that share a code the same status and the same details_schema, or give each its own code |
-| `HNK-TXN-001` | add atomic=True to the action, or declare it on its RouteGroup(..., atomic=True) or API class (except_ also exempts it) |
+| `HNK-TXN-001` | add atomic=True to the action, or declare it on its RouteGroup(..., atomic=True) or API class; an action that must not hold a transaction says why with atomic=db.NoTransaction("reason") (except_ also exempts it) |
 | `HNK-SCH-001` | remove the field from the response Schema, or return a Schema that does not carry it |
 | `HNK-SCH-002` | bound the field: Annotated[str, Field(max_length=...)] or one_of=... |
 | `HNK-DB-001` | name the table with @db.table(...) or table=... on the model |
@@ -12668,13 +12702,45 @@ TLS (`rediss://` or `tls=True`), a pool of at most `pool_size` connections
 opened lazily on first use, `MULTI`/`EXEC` for atomic `apop_hash` and
 `aset_hash`, and a timeout on every command. Replies are size-bounded, values
 are never unpickled, and connection errors never expose URLs or credentials.
-Cluster, Sentinel and pub/sub are not supported. A Redis outage raises
+Subscribing, Cluster and Sentinel are not supported. A Redis outage raises
 `CacheUnavailable` after the timeout. Call `await cache.aclose()` to close the
 pool yourself; `CacheModule` does it at shutdown.
 
 Use a positive `pool_size` within the native pool limit and a finite, positive
 `timeout` that the native clock can represent. For example,
 `RedisCache("redis://cache.internal", pool_size=0)` raises `ValueError`.
+
+## Update a value without losing a concurrent write
+
+A `get` followed by a `set` can overwrite what another worker stored in between. `aupdate_bytes(key, update, ttl=...)` (blocking: `update_bytes`) calls `update` with the stored bytes, or `None` when the key is missing, and stores the result only if the value is still the one `update` saw. Otherwise it calls `update` again with the newer value:
+
+```python
+from hinoki.cache import Cache
+
+
+async def remember_reader(cache: Cache, reader: str) -> bytes:
+    def add(old: bytes | None) -> bytes:
+        names = set((old or b"").decode().split()) | {reader}
+        return " ".join(sorted(names)).encode()
+
+    return await cache.aupdate_bytes("readers", add, ttl=3600)
+```
+
+It returns the stored value and sets the new `ttl`. After `attempts` tries (default 5, from 1 to 100) it raises `CacheConflict` (409) and leaves the other writer's value. `update` can run more than once, so it should only compute: no writes, no messages. An exception it raises reaches the caller and nothing is stored. No connection or lock is held while it runs. It works on `MemoryCache`, `DatabaseCache` and `RedisCache`.
+
+## Publish a message to Redis subscribers
+
+`RedisCache.apublish(channel, message)` (blocking: `publish`) sends `PUBLISH` and returns the number of subscribers that received the message, so `0` means nobody was listening. `message` is `bytes` or `str` and is bounded by `max_value_bytes`. The channel name is sent exactly as written, also through `cache.namespace(...)`, which prefixes keys only:
+
+```python
+from hinoki.cache import Cache
+
+
+async def notify(cache: Cache, user_id: str) -> int:
+    return await cache.apublish(f"notify:{user_id}", b'{"kind": "refresh"}')
+```
+
+The other backends raise `NotImplementedError`. Hinoki does not subscribe to channels.
 
 ## Typed records (`HashRecord` and `ValueRecord`)
 
@@ -12803,7 +12869,7 @@ never include stored field values in exception messages.
 ## Failures
 
 Cache failures are visible by default. `CacheUnavailable` is 503,
-`InvalidCacheKey` is 400, `CacheValueTooLarge` is 413 and `CacheDecodeError` is
+`InvalidCacheKey` is 400, `CacheConflict` is 409, `CacheValueTooLarge` is 413 and `CacheDecodeError` is
 500. Invalid TTLs and non-JSON values raise `ValueError` or `TypeError` before
 the backend is called. Backend database errors become `CacheUnavailable`; a
 route that wants a best-effort fallback should catch `CacheError` explicitly.
@@ -13167,9 +13233,32 @@ Session persistence (`Session.commit()`) runs after the handler and its `atomic=
 `RouteGroup(..., atomic=True)` makes `POST`, `PUT`, `PATCH` and `DELETE` atomic
 by default; `GET` actions are not. An action opts out with `atomic=False`.
 
+### Hold no transaction on purpose
+
+An action that waits on a remote service should not keep a transaction, and with
+it a pool connection, open meanwhile. Say so on the route, with a reason, and
+wrap the writes in `db.atomic()`:
+
+```python
+from hinoki import db, http
+
+
+@http.post("/payments", atomic=db.NoTransaction("waits for the payment provider"))
+async def pay() -> None:
+    reference = await call_provider()  # no transaction is open here
+    async with db.atomic():
+        await record_payment(reference)
+```
+
+The action runs exactly as with `atomic=False`. The reason (one line, 8 to 200
+characters) satisfies `HNK-TXN-001`, and `hinoki check` lists these actions with
+their reasons, as it does for public ones. It is stated per action only, not as
+a class or group default.
+
 A project created with `hinoki new` enforces `rules.Transactions.require_atomic()`
 (`HNK-TXN-001`), so a write that opts out stops `hinoki check` and startup until
-you record the decision. List the action in `except_` in `notes/rules.py`:
+you record the decision, on the route as above or by listing the action in
+`except_` in `notes/rules.py`:
 
 ```python
 # notes/rules.py, listed in `rules` of hinoki.toml
@@ -16426,9 +16515,9 @@ async def remove_member(
     return admin.Redirect(to=dest, notice="removed")
 ```
 
-* **Buttons**: `page.button(label, handler, **params)` builds an `ActionButton` for the handler's path, filled with its path parameters, that returns to the current page. It checks no permission, so show it only to callers who may use it; the action checks its own `permission` on every `POST`. A function that is not an action of this admin, or that serves several paths, is a `LookupError`; a missing, unknown or malformed parameter is a `TypeError`. A path parameter named `tone` cannot be passed this way; use `ActionButton`.
+* **Buttons**: `page.button(label, handler, **params)` builds an `ActionButton` for the handler's path, filled with its path parameters, that returns to the current page. Where the handler is not in scope, pass the path it was registered with: `page.button("Remove", "/teams-support/{team_id}/members/{account_id}/remove", team_id=team.id, account_id=account_id)`. `return_to="/admin/teams-support"` returns elsewhere, and `return_to=""` sends none, so `action.return_to(fallback)` takes the fallback. It checks no permission, so show it only to callers who may use it; the action checks its own `permission` on every `POST`. A function or path that is not an action of this admin, or a function that serves several paths, is a `LookupError`; a missing, unknown or malformed parameter is a `TypeError`. A path parameter named `tone` or `return_to` cannot be passed this way; use `ActionButton`.
 * **Permissions & CSRF**: The permission check runs before CSRF, parameter binding, and form parsing; an unauthorized `POST` receives `404` without touching the handler or the audit sink. A missing or invalid CSRF token receives `403`.
-* **Object scope**: `await action.row(Team, team_id, "change")` reads the target through the registered admin, as [`page.row`](https://hinoki.caspel.dev/dev/admin-customize.md#read-rows-on-a-page) does, and answers `404` otherwise. It reads without locking, so write by key. Lookups of your own (such as `TeamMember.filter(team_id=team.id, account_id=account_id)`) enforce relationship and tenant boundaries on the database write itself. Raise `NotFound` or `OutOfScope` for `404`, `FormError` for `422`, or `Refusal` for `409`.
+* **Object scope**: `await action.row(Team, team_id, "change")` reads the target through the registered admin, as [`page.row`](https://hinoki.caspel.dev/dev/admin-customize.md#read-rows-on-a-page) does, and answers `404` otherwise. `narrow=` adds to the query, as in `page.row`. The read takes no lock, so write by key, or lock the row until the transaction ends with `narrow=lambda teams: teams.for_update()` in an action that keeps the default `atomic=True`. Lookups of your own (such as `TeamMember.filter(team_id=team.id, account_id=account_id)`) enforce relationship and tenant boundaries on the database write itself. Raise `NotFound` or `OutOfScope` for `404`, `FormError` for `422`, or `Refusal` for `409`.
 * **Transactional audit**: When `audit="..."` is declared, the handler must call `action.audit(target_type=..., target_id=..., summary=..., metadata=...)` (otherwise the transaction rolls back with `500`). The `Admin(audit=...)` sink runs inside the same `atomic()` savepoint before commit, so any failure or `Refusal` rolls back both the domain write and the audit entry. `AuditEntry.metadata` accepts only scalar values (`str`, `int`, `float`, `bool`, `None`) and rejects `Secret` or nested structures.
 * **Open-redirect protection**: `Redirect(to=...)` and `action.return_to(fallback)` only accept relative paths inside the mounted admin prefix; external URLs, protocol-relative URLs, and path traversal are rejected.
 
@@ -17639,6 +17728,7 @@ The left column of every table names a Django or django-ninja concept as the por
 | `Header[...]`, `Cookie[...]` parameters | no binding: declare `request: Request` and read `request.headers` and `request.cookies` | [endpoints](https://hinoki.caspel.dev/dev/endpoints.md), [cookies](https://hinoki.caspel.dev/dev/cookies.md) |
 | `auth=` (`HttpBearer`, `APIKeyHeader`), `request.auth` | `Access(auth=..., permissions=...)`, `BearerAuth`, `HeaderAuth`, `AnyOf`, a `Caller` parameter | [authentication](https://hinoki.caspel.dev/dev/authentication.md) |
 | an endpoint without `auth=` | `access=Public("reason")`, listed by `hinoki check` | [authentication](https://hinoki.caspel.dev/dev/authentication.md#declare-a-public-action-with-a-reason) |
+| a `GET` operation, which answers `HEAD` with `405` | `Hinoki(implicit_head=False)`, or `head=False` on the actions that write; by default `HEAD` runs the `GET` handler | [turn off `HEAD`](https://hinoki.caspel.dev/dev/endpoints.md#turn-off-head) |
 | the application's own user object behind a token (`request.user`, `request.auth` turned into a user) | `Access(user=lookup_user(Model, "column"))` or your own resolver: one lookup per request, read as `Caller[User]` | [load your application's user](https://hinoki.caspel.dev/dev/user-resolution.md) |
 | options that several operations share, such as `auth=` and `tags=` | the same options once on an `API` class (keywords next to `path=`) or a `RouteGroup`; an action's own `access=` replaces the default, while its `tags=` and `errors=` are added to it | [class defaults](https://hinoki.caspel.dev/dev/class-endpoints.md#class-defaults-and-overrides), [group defaults](https://hinoki.caspel.dev/dev/function-endpoints.md#group-defaults-and-overrides) |
 | `Model.objects.filter(owner=request.user)` repeated in every list, detail, update and delete | `scope=owned_by(Model, "column")` on `crud(...)`: a foreign row answers `404`, like a missing one; on an integer column pass `key=from_user("id")` (the plain form raises `RegistrationError`) | [rows owned by the caller](https://hinoki.caspel.dev/dev/crud.md#rows-owned-by-the-caller) |

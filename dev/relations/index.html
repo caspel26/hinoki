@@ -533,8 +533,8 @@
           <h1 id="relations">Relations<a class="headerlink" href="#relations" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 19:23:50 UTC">December 1, 2026</span></span>
-            <span>10 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 02:05:22 UTC">December 11, 2026</span></span>
+            <span>11 min read</span>
           </p>
           
         </header>
@@ -595,6 +595,10 @@ the referenced primary key.</p>
 <td><code>OnDelete.NO_ACTION</code></td>
 <td>like <code>RESTRICT</code>, checked at the end of the statement</td>
 </tr>
+<tr>
+<td><code>OnDelete.PROTECT</code></td>
+<td>the delete is refused while any reference exists, also one the same delete would remove; only with <a href="#python-side-on_delete-for-adopted-schemas"><code>enforce="python"</code></a></td>
+</tr>
 </tbody>
 </table>
 <p>A refused delete raises <code>hinoki.db.DatabaseError</code> (<code>database request failed</code>),
@@ -629,8 +633,9 @@ database enforces it.</p>
 </code></pre></div>
 <ul>
 <li><code>QuerySet.adelete()</code>, <code>ahard_delete()</code> and their sync forms on the referenced model collect the affected rows first, then run, children before parents: <code>CASCADE</code> deletes the children (and theirs, up to <code>MAX_CASCADE_DEPTH = 8</code> levels), <code>SET_NULL</code> nulls the column, and <code>RESTRICT</code> or <code>NO_ACTION</code> raises <code>ProtectedError</code> (a <code>ModelError</code>) before anything is written unless every restricting row is itself deleted by the same cascade.</li>
+<li><code>PROTECT</code> drops that exception: <code>ProtectedError</code> whenever a referencing row exists. If <code>Seal.asset_id</code> is <code>PROTECT</code> and both <code>Seal</code> and <code>Asset</code> cascade from <code>Owner</code>, deleting the owner is refused while a seal points at one of its assets; with <code>RESTRICT</code> all three go. SQL has no such rule, so <code>PROTECT</code> without <code>enforce="python"</code> is a <code>RegistrationError</code>.</li>
 <li>The delete must run in a transaction (<code>async with db.atomic()</code> or an atomic route); without one it raises <code>DatabaseError</code>. The cascade runs in a savepoint, so a failure part-way leaves no partial change.</li>
-<li>One delete may touch at most <code>MAX_CASCADE_ROWS = 10_000</code> rows; more raises <code>CascadeTooLarge</code> and deletes nothing. By default both <code>ProtectedError</code> (code <code>"protected"</code>) and <code>CascadeTooLarge</code> (code <code>"cascade_too_large"</code>) translate to HTTP <code>409</code>; override them with <code>@app.error_handler(...)</code> if needed.</li>
+<li>One delete may touch at most <code>MAX_CASCADE_ROWS = 10_000</code> rows; more raises <code>CascadeTooLarge</code> and deletes nothing. A model whose rows own more raises the bound with <code>__max_cascade_rows__ = 100_000</code> in its class body, which also covers generated CRUD and admin deletes, and one call can set its own with <code>await User.filter(id=user_id).adelete(max_cascade_rows=100_000)</code> (<code>ahard_delete</code> and the sync forms too). The bound is the one of the model being deleted, from 1 to 1,000,000; the collected keys are held in memory and the rows stay locked until the transaction ends. By default both <code>ProtectedError</code> (code <code>"protected"</code>) and <code>CascadeTooLarge</code> (code <code>"cascade_too_large"</code>) translate to HTTP <code>409</code>; override them with <code>@app.error_handler(...)</code> if needed.</li>
 <li>A migration declares a python-enforced key as <code>NO ACTION</code>. The default, <code>enforce="database"</code>, is unchanged.</li>
 <li>Soft-deleted models (<code>@soft_delete</code>) cannot take part in a python-enforced key: <code>RegistrationError</code>. Generated CRUD <code>delete</code> for a referenced model runs on the Python lane, not the native one.</li>
 <li>Collection locks matched rows with <code>FOR UPDATE</code> where the backend supports it, and the root delete removes only the collected keys. Rows inserted by another transaction after collection are caught by the database's own <code>NO ACTION</code> constraint at commit; without a real foreign-key constraint on the table, a concurrent insert is not caught.</li>
@@ -668,6 +673,11 @@ database enforces it.</p>
 and <code>apaginate()</code> drop a <code>select_related</code> join from their <code>COUNT</code> (a to-one
 join cannot change the count) but keep a join a filter needs, such as
 <code>customer__name=...</code>.</p>
+<p>A loaded forward relation reads as <code>None</code> when there is no row to return: the
+foreign key is <code>NULL</code>, the target is soft-deleted, or the key names a row that
+does not exist (possible only on a table without a database constraint).
+Changing the foreign key after loading raises <code>RelationNotLoaded</code> until you
+query again.</p>
 <h2 id="one-to-one">One-to-one<a class="headerlink" href="#one-to-one" title="Permanent link">&para;</a></h2>
 <p>A one-to-one relation is a foreign key with <code>unique=True</code>:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/models.py (continued)</span>
@@ -847,7 +857,7 @@ abstract model. <code>{model}</code> is the only placeholder.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 19:23:50 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 02:05:22 UTC">December 11, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/relations.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
