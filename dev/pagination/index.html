@@ -533,7 +533,7 @@
           <h1 id="pagination">Pagination<a class="headerlink" href="#pagination" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:26:33 UTC">December 1, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 08:51:54 UTC">December 11, 2026</span></span>
             <span>8 min read</span>
           </p>
           
@@ -654,6 +654,7 @@
 <ul>
 <li><code>PageNumberPagination</code> also accepts <code>cap_page_size=True</code> (clamping <code>page_size</code> to <code>max_page_size</code> before computing <code>offset</code>) and <code>envelope=callable</code> (reshaping the page response).</li>
 <li>On <code>LimitOffsetPagination</code>, <code>cap_limit=True</code> clamps <code>limit</code> to <code>max_limit</code> instead of raising <code>422</code>.</li>
+<li>Both read only plain digits by default. <code>coerce=Coerce.LAX</code> (<code>from hinoki.schema import Coerce</code>), as in <code>LimitOffsetPagination(coerce=Coerce.LAX)</code>, also reads the integers a <a href="../schema-validation/#read-loose-input-coercelax">lax <code>Schema</code></a> reads: <code>?limit=%202%20</code> and <code>?limit=%2B2</code> are <code>2</code>, while <code>2.0</code> and <code>two</code> stay a <code>422</code>. The bounds are the same.</li>
 <li>In generated <code>crud(...)</code> routes, plain <code>PageNumberPagination</code> without <code>envelope=</code> or <code>cap_page_size=True</code> uses Kiso's native CRUD lane (<code>wire_list_rows</code>). Setting <code>envelope=</code>, <code>cap_page_size=True</code>, or <code>LimitOffsetPagination</code> opts the list route into the Python lane (<code>python_list_rows</code>) so the callable can shape the response.</li>
 <li>Page and offset lists end their order with the primary key so pages are stable. Generated <code>crud(..., stable_order=False)</code> skips that tie-break for tables that are ordered elsewhere or deliberately unordered; see <a href="../crud/#customizing-generated-paths-schemas-filters-and-responses">Customizing generated paths</a>.</li>
 </ul>
@@ -682,7 +683,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:26:33 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 08:51:54 UTC">December 11, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/pagination.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -612,7 +612,7 @@
 </blockquote>
 </li>
 <li>
-<p><strong>Pagination</strong>: <code>PageNumberPagination</code> (sizes from the <code>pagination</code> settings), <code>LimitOffsetPagination</code> and <code>QuerySet.apaginate_offset</code>, with <code>cap_page_size</code> and <code>cap_limit</code> to clamp a size instead of refusing it, and <code>CursorPagination</code> with signed, readable keyset cursors that run no <code>COUNT</code> and answer <code>422</code> when tampered with, foreign or expired (it needs <code>pagination.cursor_secret</code> of at least 32 bytes). <code>QuerySet.apaginate(..., concurrent=True)</code> runs the page and count queries together on a pool of at least two connections outside a transaction, and one after the other on SQLite.</p>
+<p><strong>Pagination</strong>: <code>PageNumberPagination</code> (sizes from the <code>pagination</code> settings), <code>LimitOffsetPagination</code> and <code>QuerySet.apaginate_offset</code>, with <code>cap_page_size</code> and <code>cap_limit</code> to clamp a size instead of refusing it, and <code>CursorPagination</code> with signed, readable keyset cursors that run no <code>COUNT</code> and answer <code>422</code> when tampered with, foreign or expired (it needs <code>pagination.cursor_secret</code> of at least 32 bytes). <code>QuerySet.apaginate(..., concurrent=True)</code> runs the page and count queries together on a pool of at least two connections outside a transaction, and one after the other on SQLite. <code>coerce=Coerce.LAX</code> on the page-number and limit/offset strategies reads padded and signed integers.</p>
 <blockquote>
 <p><code>python/hinoki/pagination.py</code>, <code>docs/pagination.md</code></p>
 </blockquote>

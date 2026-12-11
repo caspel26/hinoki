@@ -9553,6 +9553,7 @@ The envelope callable receives the page and must have a concrete return annotati
 
 * `PageNumberPagination` also accepts `cap_page_size=True` (clamping `page_size` to `max_page_size` before computing `offset`) and `envelope=callable` (reshaping the page response).
 * On `LimitOffsetPagination`, `cap_limit=True` clamps `limit` to `max_limit` instead of raising `422`.
+* Both read only plain digits by default. `coerce=Coerce.LAX` (`from hinoki.schema import Coerce`), as in `LimitOffsetPagination(coerce=Coerce.LAX)`, also reads the integers a [lax `Schema`](https://hinoki.caspel.dev/dev/schema-validation.md#read-loose-input-coercelax) reads: `?limit=%202%20` and `?limit=%2B2` are `2`, while `2.0` and `two` stay a `422`. The bounds are the same.
 * In generated `crud(...)` routes, plain `PageNumberPagination` without `envelope=` or `cap_page_size=True` uses Kiso's native CRUD lane (`wire_list_rows`). Setting `envelope=`, `cap_page_size=True`, or `LimitOffsetPagination` opts the list route into the Python lane (`python_list_rows`) so the callable can shape the response.
 * Page and offset lists end their order with the primary key so pages are stable. Generated `crud(..., stable_order=False)` skips that tie-break for tables that are ordered elsewhere or deliberately unordered; see [Customizing generated paths](https://hinoki.caspel.dev/dev/crud.md#customizing-generated-paths-schemas-filters-and-responses).
 

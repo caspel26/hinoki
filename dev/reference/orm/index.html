@@ -6338,6 +6338,7 @@ encoder writes them itself, so its wire options reach their datetimes.</p>
     <span class="n">max_page_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">cap_page_size</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">envelope</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Page</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">coerce</span><span class="p">:</span> <span class="n">Coerce</span> <span class="o">=</span> <span class="n">Coerce</span><span class="o">.</span><span class="n">STRICT</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -6348,7 +6349,8 @@ encoder writes them itself, so its wire options reach their datetimes.</p>
         <p>Strategy: <code>?page=N&amp;page_size=M</code> with a hard upper bound on the size.</p>
 <p>A size left out (<code>None</code>) comes from the application's <code>pagination</code>
 settings when the action is included, and from 20 / 100 without settings.
-A size given here always wins.</p>
+A size given here always wins. <code>coerce=Coerce.LAX</code> also reads the integers
+a lax <code>Schema</code> reads, such as <code>" 2 "</code> and <code>"+2"</code>.</p>
 
 
 
