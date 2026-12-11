@@ -9,16 +9,22 @@
 //! cannot carry the same way on every platform, and every symbolic link that
 //! leaves the root, names a directory or reaches a dotfile.
 //!
-//! Each answer opens the stored real path again (`O_NOFOLLOW` on Unix), takes
-//! the validators from the `fstat` of that open handle and applies the RFC 9110
-//! conditional rules. At most [`MAX_OPENS`] opens run at once in the process;
+//! Each answer opens the stored real path again, takes the validators from the
+//! `fstat` of that open handle and applies the RFC 9110 conditional rules. On
+//! Unix the open walks down from a descriptor of the root, taken when the
+//! manifest is built, one component at a time with `openat` and `O_NOFOLLOW`,
+//! so a file or a directory swapped for a link after startup is not followed. At most [`MAX_OPENS`] opens run at once in the process;
 //! beyond that the answer fails at once with `FileLookupBusy`.
 
 use std::collections::HashMap;
+#[cfg(unix)]
+use std::ffi::CString;
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{File, FileType, Metadata, OpenOptions};
 use std::io;
+#[cfg(unix)]
+use std::os::fd::OwnedFd;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::UNIX_EPOCH;
@@ -158,9 +164,38 @@ impl fmt::Display for WalkError {
     }
 }
 
+/// The served directory: its real path and, on Unix, a descriptor opened when
+/// the manifest is built, from which every file is opened.
+#[derive(Debug)]
+struct Root {
+    path: PathBuf,
+    #[cfg(unix)]
+    directory: OwnedFd,
+}
+
+impl Root {
+    #[cfg(unix)]
+    fn open(path: PathBuf) -> io::Result<Self> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let directory = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(&path)?
+            .into();
+        Ok(Self { path, directory })
+    }
+
+    #[cfg(not(unix))]
+    fn open(path: PathBuf) -> io::Result<Self> {
+        Ok(Self { path })
+    }
+}
+
 /// One served file.
 #[derive(Clone, Debug)]
 pub(crate) struct Entry {
+    /// The mount's root, which `real` lies under.
+    root: Arc<Root>,
     pub(crate) real: PathBuf,
     pub(crate) mime: &'static str,
     /// The validator token when the manifest was built.
@@ -170,7 +205,7 @@ pub(crate) struct Entry {
 /// The files of one directory, by key.
 #[derive(Debug)]
 pub(crate) struct Manifest {
-    root: PathBuf,
+    root: Arc<Root>,
     entries: HashMap<String, Entry>,
 }
 
@@ -223,11 +258,11 @@ impl Manifest {
         if root.parent().is_none() {
             return Err(WalkError::FilesystemRoot);
         }
+        let mut pending = vec![(root.clone(), String::new())];
         let mut manifest = Self {
-            root,
+            root: Arc::new(Root::open(root).map_err(WalkError::Io)?),
             entries: HashMap::new(),
         };
-        let mut pending = vec![(manifest.root.clone(), String::new())];
         while let Some((directory, prefix)) = pending.pop() {
             manifest.read(&directory, &prefix, limit, &mut pending)?;
         }
@@ -266,7 +301,14 @@ impl Manifest {
             }
             let mime = content_type(&key);
             let token = token_of(&meta);
-            self.entries.insert(key, Entry { real, mime, token });
+            let root = Arc::clone(&self.root);
+            let entry = Entry {
+                root,
+                real,
+                mime,
+                token,
+            };
+            self.entries.insert(key, entry);
         }
         Ok(())
     }
@@ -282,7 +324,7 @@ impl Manifest {
         }
         let real = path.canonicalize().ok()?;
         let meta = real.metadata().ok()?;
-        (meta.is_file() && inside(&self.root, &real)).then_some((real, meta))
+        (meta.is_file() && inside(&self.root.path, &real)).then_some((real, meta))
     }
 
     /// The entry a decoded tail names; `None` for anything that is not a key.
@@ -317,16 +359,56 @@ pub(crate) enum Served {
     Body(Vec<Header>, File, Metadata),
 }
 
-/// Open a stored real path without following a link in its last component.
-pub(crate) fn open(real: &Path) -> io::Result<(File, Metadata)> {
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW);
+/// Open `name` in the directory `parent`, following no link in it.
+#[cfg(unix)]
+#[allow(unsafe_code)] // see the SAFETY comments in the body
+fn open_at(parent: &OwnedFd, name: &OsStr, flags: libc::c_int) -> io::Result<OwnedFd> {
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::ffi::OsStrExt;
+    let name =
+        CString::new(name.as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let flags = flags | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    // SAFETY: `parent` is an open descriptor borrowed for the whole call and
+    // `name` a NUL-terminated string that outlives it; `openat` only reads
+    // them and keeps neither.
+    let raw = unsafe { libc::openat(parent.as_raw_fd(), name.as_ptr(), flags) };
+    if raw < 0 {
+        return Err(io::Error::last_os_error());
     }
-    let file = options.open(real)?;
+    // SAFETY: `openat` succeeded, so `raw` is a new descriptor that nothing
+    // else owns; the returned handle closes it.
+    Ok(unsafe { OwnedFd::from_raw_fd(raw) })
+}
+
+/// Open `real` from the root's descriptor down, one component at a time with
+/// `O_NOFOLLOW`: a directory or a file swapped for a link after startup is
+/// not followed.
+#[cfg(unix)]
+fn open_beneath(root: &Root, real: &Path) -> io::Result<File> {
+    let relative = real
+        .strip_prefix(&root.path)
+        .map_err(|_| io::Error::from(io::ErrorKind::NotFound))?;
+    let mut opened: Option<OwnedFd> = None;
+    let mut parts = relative.components().peekable();
+    while let Some(Component::Normal(name)) = parts.next() {
+        let parent = opened.as_ref().unwrap_or(&root.directory);
+        if parts.peek().is_none() {
+            return open_at(parent, name, libc::O_RDONLY).map(File::from);
+        }
+        let next = open_at(parent, name, libc::O_RDONLY | libc::O_DIRECTORY)?;
+        opened = Some(next);
+    }
+    Err(io::Error::from(io::ErrorKind::NotFound))
+}
+
+#[cfg(not(unix))]
+fn open_beneath(_root: &Root, real: &Path) -> io::Result<File> {
+    OpenOptions::new().read(true).open(real)
+}
+
+/// Open an entry's file; it must still be a regular file.
+pub(crate) fn open(entry: &Entry) -> io::Result<(File, Metadata)> {
+    let file = open_beneath(&entry.root, &entry.real)?;
     let meta = file.metadata()?;
     if !meta.is_file() {
         return Err(io::Error::new(
@@ -404,7 +486,7 @@ pub(crate) fn conditional(entry: &Entry, meta: &Metadata, ask: &Ask) -> (u16, Ve
 
 /// Open the entry and answer the request. Blocking: run it off the loop.
 pub(crate) fn serve(entry: &Entry, ask: &Ask) -> Served {
-    let Ok((file, meta)) = open(&entry.real) else {
+    let Ok((file, meta)) = open(entry) else {
         return Served::Missing;
     };
     match conditional(entry, &meta, ask) {
@@ -451,7 +533,7 @@ impl StaticManifest {
     /// The real path of the served directory.
     #[getter]
     fn root(&self) -> std::ffi::OsString {
-        self.inner.root.clone().into_os_string()
+        self.inner.root.path.clone().into_os_string()
     }
 
     /// The validator token of `name` when the manifest was built.
@@ -959,7 +1041,7 @@ mod tests {
         let tree = tree();
         let manifest = manifest(&tree);
         let entry = manifest.get("app.css").unwrap();
-        let (_, meta) = open(&entry.real).unwrap();
+        let (_, meta) = open(entry).unwrap();
         let now = String::from_utf8(http_date(modified_seconds(&meta))).unwrap();
         let before = String::from_utf8(http_date(modified_seconds(&meta) - 1)).unwrap();
         assert_eq!(status(entry, modified_since(&now)), 304);
