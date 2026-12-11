@@ -34,6 +34,9 @@ enum State {
     Quoted(char),
     Unquoted,
     Raw,
+    // After `</name` in a raw text element: an end tag only if a blank, `/`
+    // or `>` follows.
+    RawEnd,
     Skip,
     // Strict only: after `</`, after `<!` (with the dashes seen), in a comment.
     EndOpen,
@@ -136,9 +139,23 @@ impl HtmlScanner {
             self.tail.remove(0);
         }
         if self.tail == self.closing {
-            self.tag.clear();
-            self.end_tag = true;
-            self.state = Some(State::InTag);
+            self.state = Some(State::RawEnd);
+        }
+    }
+
+    /// After `</name`: a blank, `/` or `>` ends the element; anything else is
+    /// more raw text.
+    fn raw_end(&mut self, ch: char) {
+        if !(is_blank(ch) || matches!(ch, '/' | '>')) {
+            self.state = Some(State::Raw);
+            self.raw(ch);
+            return;
+        }
+        self.tag.clear();
+        self.end_tag = true;
+        self.state = Some(State::InTag);
+        if ch == '>' {
+            self.end_tag();
         }
     }
 
@@ -287,6 +304,7 @@ impl HtmlScanner {
             State::Unquoted if is_blank(ch) => self.state = Some(State::InTag),
             State::Unquoted => {}
             State::Raw => self.raw(ch),
+            State::RawEnd => self.raw_end(ch),
             State::Skip if ch == '>' => self.state = Some(State::Data),
             State::Skip => {}
             State::EndOpen => self.end_open(ch),
