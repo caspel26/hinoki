@@ -20,7 +20,8 @@ from hinoki.admin.formpages import (
 )
 from hinoki.admin.forms import FormField, Typed, collect, render_field
 from hinoki.admin.linkfields import lock_unviewable, save_row
-from hinoki.admin.modeladmin import Inline, ModelAdmin, inline_key
+from hinoki.admin.modeladmin import Inline, ModelAdmin, OutOfScope, inline_key
+from hinoki.admin.parts import Refusal
 from hinoki.admin.site import Site, parse_key, row_lock
 from hinoki.admin.templates import Raw, escape
 from hinoki.db import stored_rows
@@ -115,8 +116,14 @@ def blank_row(site: Site, form: InlineForm, index: int) -> RowForm:
     defaults = {
         item.name: item.default for item in dataclasses.fields(form.child.model)
     }
-    values = {f.name: defaults.get(f.name) is True for f in fields if is_check(f)}
+    values = {f.name: blank_value(f, defaults.get(f.name)) for f in fields}
     return RowForm(index, None, fields, values)
+
+
+def blank_value(field: FormField, default: Any) -> Any:
+    if is_check(field):
+        return default is True
+    return Typed("")  # without it a JSON input would show, and post, "null"
 
 
 def is_check(field: FormField) -> bool:
@@ -228,8 +235,8 @@ async def validate_row(
     changes, errors = collect(row.fields, sent, original, site.admin.timezone)
     row.values = shown_values(row, sent)
     errors = errors or await check_references(site, row.fields, changes)
-    if not errors and (changes or row.row is None):
-        if row.row is None and parent is not None:
+    if not errors and parent is not None and (changes or row.row is None):
+        if row.row is None:
             changes[form.column] = getattr(parent, parent.__primary_key__)
         errors = await form.child.check(changes, site.principal, row.row)
     row.errors, row.changes = errors, changes
@@ -269,7 +276,7 @@ async def parse_form(
     if len(set(wanted)) != len(keys):
         return GONE  # a key that cannot be one, or the same row sent twice
     stored = await locked_rows(site, form, parent, wanted)
-    if len(stored) != len(wanted):
+    if any(key not in stored for key in wanted):
         return GONE
     for index in indexes:
         if index in keys:
@@ -322,24 +329,45 @@ def invalid(forms: list[InlineForm]) -> bool:
     return any(row.errors for form in forms for row in form.rows)
 
 
-async def save_inlines(site: Site, forms: list[InlineForm], parent: Any) -> None:
+async def save_inlines(
+    site: Site, forms: list[InlineForm], parent: Any, *, created: bool
+) -> None:
     """Write the children of ``parent``. Run it in the savepoint that saved the
-    parent."""
+    parent; ``created`` says its new rows have not been checked yet, for lack of
+    a parent key."""
     key = getattr(parent, parent.__primary_key__)
     for form in forms:
-        await save_rows(site, form, key)
+        try:
+            await save_rows(site, form, key, created=created)
+        except form.child.model.NotFound:
+            raise OutOfScope from None
 
 
-async def save_rows(site: Site, form: InlineForm, parent_key: Any) -> None:
+async def save_rows(
+    site: Site, form: InlineForm, parent_key: Any, *, created: bool
+) -> None:
     """Deletions first, so a unique value they held is free again."""
     for row in [r for r in form.rows if r.delete]:
         await form.child.remove(row.row, site.principal)
     for row in [r for r in form.rows if not r.delete]:
         if row.row is None:
-            values = {**row.changes, form.column: parent_key}
-            await form.child.save(values, site.principal, None)
+            await add_child(site, form, row, parent_key, created=created)
         elif row.changes:
             await form.child.save(row.changes, site.principal, row.row)
+
+
+async def add_child(
+    site: Site, form: InlineForm, row: RowForm, parent_key: Any, *, created: bool
+) -> None:
+    values = {**row.changes, form.column: parent_key}
+    if created:
+        row.errors = await form.child.check(values, site.principal, None)
+        if row.errors:
+            raise Refusal("Please correct the highlighted fields.")
+    saved = await form.child.save(values, site.principal, None)
+    # ``assign`` or an overridden ``save`` must not move it to another parent.
+    if getattr(saved, form.column) != parent_key:
+        raise OutOfScope
 
 
 async def save_with_inlines(
@@ -352,7 +380,7 @@ async def save_with_inlines(
 ) -> None:
     """The parent, then its children: one refusal rolls everything back."""
     saved = await save_row(site, entry, values, links, row)
-    await save_inlines(site, forms, saved)
+    await save_inlines(site, forms, saved, created=row is None)
 
 
 async def render_row(site: Site, form: InlineForm, row: RowForm, number: int) -> str:
