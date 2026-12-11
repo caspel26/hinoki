@@ -68,6 +68,7 @@ if TYPE_CHECKING:
 OPERATORS = {"gt", "gte", "lt", "lte", "ne", "in", "not_in", "isnull", "contains"}
 MEMBERSHIP = frozenset({"in", "not_in"})
 SEPARATOR = "__"
+MAX_NAME = 63  # the shortest limit of the supported databases
 # One ``exclude`` call is the filter ``(NOT_GROUP, NOT_OP, [condition, ...])``.
 NOT_GROUP = ""
 NOT_OP = "not"
@@ -1689,6 +1690,11 @@ def _group_key(model: type[Model], key: str | TruncDay) -> _GroupKey:
     if day and target.__field_types__[column].kind != "datetime":
         raise FieldError(f"TruncDay({name!r}) requires a datetime column")
     alias = f"{name}{SEPARATOR}day" if day else name
+    if len(alias) > MAX_NAME:
+        raise FieldError(
+            f"group_by key {alias!r} is longer than the {MAX_NAME} characters a "
+            "database allows for a name"
+        )
     return _GroupKey(alias, target, column, relation_name, day)
 
 
@@ -1715,9 +1721,14 @@ def _validate_one_aggregate(model: type[Model], spec: Aggregate, dialect: str) -
             raise FieldError(f"{spec.func} requires a column name")
         return
     model.check_field(spec.column)
+    ft = model.__field_types__[spec.column]
+    if spec.distinct and dialect == "sqlite" and ft.kind == "decimal":
+        raise FieldError(
+            f"{spec.column} is a Decimal column stored as text on SQLite: a "
+            "distinct count would tell 1 from 1.0; use PostgreSQL or MySQL"
+        )
     if spec.func not in ("sum", "avg"):
         return
-    ft = model.__field_types__[spec.column]
     if ft.kind not in ("int", "float", "decimal") or ft.enum_class is not None:
         raise FieldError(
             f"{spec.func}({spec.column!r}) requires an int, float or Decimal column"
@@ -1736,14 +1747,17 @@ def _validate_aggregate_specs(
     order: tuple[tuple[str, bool], ...],
     dialect: str,
 ) -> None:
+    keys = {group.alias for group in groups}
     aliases: set[str] = set()
     for spec in specs:
         alias = spec.default_alias()
         if alias in aliases:
             raise FieldError(f"duplicate aggregate alias {alias!r}")
+        if alias in keys:
+            raise FieldError(f"aggregate alias {alias!r} is also a group_by key")
         aliases.add(alias)
         _validate_one_aggregate(model, spec, dialect)
-    allowed_order = {group.alias for group in groups} | aliases
+    allowed_order = keys | aliases
     for name, _ in order:
         if name not in allowed_order:
             model.check_field(name)

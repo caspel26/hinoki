@@ -250,6 +250,10 @@ class Aggregate:
     alias: str | None = None
     distinct: bool = False
 
+    def __post_init__(self) -> None:
+        if self.distinct and (self.func != "count" or self.column is None):
+            raise FieldError("distinct is only for Count of a column")
+
     def default_alias(self) -> str:
         if self.alias is not None:
             return self.alias
@@ -264,8 +268,6 @@ def Count(
 ) -> Aggregate:
     """Count rows (``column=None``) or non-null values of ``column``; with
     ``distinct=True``, each different value once."""
-    if distinct and column is None:
-        raise FieldError("Count(distinct=True) requires a column name")
     return Aggregate("count", column, alias, distinct)
 
 
