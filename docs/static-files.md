@@ -111,12 +111,12 @@ The page-level helpers take plain paths for the same reason: `ui.PageRenderer(st
 
 Every `200` carries a weak `ETag` and a `Last-Modified` date derived from the file's modification time and size, plus `accept-ranges: none`.
 
-| Request | `cache-control` |
-| --- | --- |
-| `?v=` equal to the file's current token (what `url()` returns) | `public, max-age=31536000, immutable` |
-| no `v`, or a `v` that no longer matches | `no-cache` |
+| Request | `cache-control`, public mount | `cache-control`, mount with `access=` |
+| --- | --- | --- |
+| `?v=` equal to the file's current token (what `url()` returns) | `public, max-age=31536000, immutable` | `private, max-age=31536000, immutable` |
+| no `v`, or a `v` that no longer matches | `no-cache` | `private, no-cache` |
 
-A browser may therefore keep a versioned URL for a year without asking, and a file edited after the page was built (so the page still names the old token) is revalidated and never served stale.
+A browser may therefore keep a versioned URL for a year without asking, and a file edited after the page was built (so the page still names the old token) is revalidated and never served stale. A [protected mount](#protect-a-mount) answers one caller, so its answers are `private`: a shared cache (a CDN or a proxy) does not keep them. A `304` carries the same `cache-control` as the `200` would.
 
 Conditional requests follow RFC 9110 for `GET` and `HEAD`:
 
@@ -135,7 +135,7 @@ cache-control: no-cache
 
 ## Content types
 
-The type comes from the extension, matched without case, from a fixed table. An extension that is not in it is sent as `application/octet-stream`. Text types carry `charset=utf-8`.
+The type comes from the extension, matched without case, from a fixed table. An extension that is not in it is sent as `application/octet-stream`. The `text/` types and `text/javascript` carry `charset=utf-8`; `application/xml` and the JSON types carry none, so an XML file declares its encoding in its own `<?xml ... ?>` line (UTF-8 when it has none).
 
 | Extension | Type |
 | --- | --- |
@@ -170,13 +170,13 @@ Left out of the list, and so answered `404` like any unknown name:
 
 Other answers: a method other than `GET` or `HEAD` is `405` with `allow: GET, HEAD`; a path that is not valid percent-encoding is `400` `bad_path_encoding`; a decoded path longer than 4,096 bytes is `404`.
 
-Adding a file needs a restart: the list is read at startup, like the admin's `admin.css`. A file that is edited or replaced afterwards is served as it is then, with its new `ETag`; one that is deleted answers `404`.
+Adding a file needs a restart: the list is read at startup, like the admin's `admin.css`. A file that is edited or replaced afterwards is served as it is then, with its new `ETag`; one that is deleted answers `404`. A file or a directory on the way to it that is replaced by a symlink after startup is not followed and answers `404`: on Unix each file is opened from the served directory down, one name at a time, without following a link, and the Python lane checks the real path against the directory again before it sends the file.
 
 ## Keep the directory yours
 
 **Point `Static` only at a directory that no one but the deployer can write to.** An HTML or SVG file served from the application's own origin can run script with the application's cookies, so a directory that holds user uploads is a stored-XSS hole. Uploads belong in [`hinoki.storage`](storage.md), not in a served directory.
 
-Two facts limit the damage of a mistake, and neither replaces the rule. An `.svg` is sent with `content-security-policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox`. An `.html` file is served as `text/html` with no policy of its own, because a built frontend needs it.
+Two facts limit the damage of a mistake, and neither replaces the rule. An `.svg` and an `.xml` file, which can both run script when they are opened directly, are sent with `content-security-policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox`. An `.html` file is served as `text/html` with no policy of its own, because a built frontend needs its scripts: it runs with the application's origin, which is why the directory must stay yours.
 
 ## Protect a mount
 

@@ -65,16 +65,19 @@ class Static:
     """Serve the files under ``directory`` at ``prefix``: GET and HEAD only, no
     listing.
 
-        static = http.Static("/static", HERE / "static")
-        app = Hinoki(include=[static, routes])
+    ```python
+    static = http.Static("/static", HERE / "static")
+    app = Hinoki(include=[static, routes])
+    ```
 
     ``directory`` is absolute or relative to the working directory; it is only
     recorded here and walked when each worker starts. New files need a restart;
     a file edited or removed after startup is served as it is then (or ``404``).
     Never point it at a directory that anyone other than the deployer can write
-    to: an HTML or SVG file served from the application's own origin can run
-    script with its cookies. ``access`` protects the mount like any action;
-    ``None`` makes it public.
+    to: an HTML file served from the application's own origin can run script
+    with its cookies (SVG and XML files are sent with a sandboxing policy).
+    ``access`` protects the mount like any action, and its answers are cached
+    ``private``; ``None`` makes it public.
     """
 
     def __init__(
