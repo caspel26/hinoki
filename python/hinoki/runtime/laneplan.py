@@ -14,6 +14,8 @@ mode                    meaning
 ``driven_in_task``      on the lane, but a guard hook starts each request in one
 ``rust_inputs``         Rust matches the route and binds its inputs, the
                         handler runs in an asyncio task
+``static``              an ``http.Static`` mount: Python runs the route and
+                        Rust looks the file up; the server sends the bytes
 ``pipeline``            the full Python request pipeline
 ======================  ====================================================
 """
@@ -24,6 +26,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from hinoki.resources import GENERATED
+from hinoki.routing import STATIC_ATTR
 from hinoki.runtime.crudplan import select_crud_plan
 from hinoki.runtime.nativelane import Blocker, lane_blockers, task_refusal
 from hinoki.runtime.servercore import native_handler_eligible
@@ -32,7 +35,7 @@ if TYPE_CHECKING:
     from hinoki.runtime.binding import Binding
     from hinoki.runtime.pipeline import Pipeline
 
-Mode = Literal["crud", "driven", "driven_in_task", "rust_inputs", "pipeline"]
+Mode = Literal["crud", "driven", "driven_in_task", "rust_inputs", "pipeline", "static"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +56,21 @@ def decide_lane(
     binding: Binding, pipeline: Pipeline, native_dispatch: bool = True
 ) -> LaneDecision:
     """The lane of one binding, as Kiso selects it at worker startup."""
+    if getattr(binding.route.handler, STATIC_ATTR, False):
+        return static_lane()
+    return routed_lane(binding, pipeline, native_dispatch)
+
+
+def static_lane() -> LaneDecision:
+    """An ``http.Static`` mount: Python runs the route, Rust finds the file."""
+    blocker = Blocker("static_python", "", None)
+    return LaneDecision("python", "static", blocker.code, (blocker,), "")
+
+
+def routed_lane(
+    binding: Binding, pipeline: Pipeline, native_dispatch: bool
+) -> LaneDecision:
+    """The lane of an ordinary route."""
     try:
         selection, crud_reason = select_crud_plan(binding, pipeline)
     except Exception:
@@ -96,6 +114,11 @@ LANE_HINTS: dict[str, tuple[str, str | None]] = {
     "native_dispatch_off": (
         "`server.native_dispatch` is false, so no handler is driven by the lane",
         "set it to true, or leave it unset",
+    ),
+    "static_python": (
+        "the static mount runs on the Python lane; Rust looks the file up and "
+        "the server sends it",
+        None,
     ),
     "streamed_response": (
         "a streamed answer is written by the Python pipeline",

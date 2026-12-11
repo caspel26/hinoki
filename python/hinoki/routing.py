@@ -1099,6 +1099,28 @@ def refuse_tail_paths(routes: Iterable[Route | WebSocketRoute]) -> None:
             )
 
 
+def refuse_static_overlap(
+    routes: Sequence[Route], websockets: Sequence[WebSocketRoute] = ()
+) -> None:
+    """The prefix of an ``http.Static`` mount belongs to it: no other route may
+    be the prefix itself or lie below it, whichever was included first."""
+    mounts = [
+        (route.path[: route.path.rindex("/")], route)
+        for route in routes
+        if getattr(route.handler, STATIC_ATTR, False)
+    ]
+    everything: list[Route | WebSocketRoute] = [*routes, *websockets]
+    for prefix, mount in mounts:
+        for other in everything:
+            if other is mount:
+                continue
+            if other.path == prefix or other.path.startswith(prefix + "/"):
+                raise RegistrationError(
+                    f"{other.name}: {other.path} is inside the http.Static mount "
+                    f"at {prefix}; that prefix belongs to the mount"
+                )
+
+
 def route_of(obj: object) -> Route | None:
     if not callable(obj):
         return None

@@ -31,6 +31,7 @@ from hinoki.errors import (
 from hinoki.events import EventBus, Handlers
 from hinoki.fields import UNSET, Unset
 from hinoki.http.middleware import Middleware, check_middleware
+from hinoki.http.static import Static
 from hinoki.mail import EmailModule, TemplateBase
 from hinoki.management import Command, _normalize_commands
 from hinoki.modules import Module, order_modules
@@ -60,6 +61,7 @@ from hinoki.routing import (
     Route,
     RouteGroup,
     check_flag,
+    refuse_static_overlap,
     refuse_tail_paths,
     route_of,
 )
@@ -490,6 +492,7 @@ class Hinoki:
         self._websockets: list[WebSocketRoute] = []
         self.has_admin = False  # an admin was included
         self._admins: list[object] = []
+        self._statics: list[Static] = []
         self._ws_router = Router()
         self._bindings: list[Binding] = []
         self._modules: list[Module] = []
@@ -640,6 +643,7 @@ class Hinoki:
         self._check_mutable()
         pending, groups, sockets = self._collect_routes(items)
         refuse_tail_paths([*pending, *sockets])
+        refuse_static_overlap([*self._routes, *pending], [*self._websockets, *sockets])
         refuse_shared_names([*self._routes, *pending])
         ws_router = self._stage_websockets(sockets, pending)
         refuse_duplicate_operation_ids([*self._routes, *pending])
@@ -660,6 +664,8 @@ class Hinoki:
             admin = admin_of(item)
             if admin is not None and admin not in self._admins:
                 self._admins.append(admin)
+            if isinstance(item, Static) and item not in self._statics:
+                self._statics.append(item)
         self.has_admin = bool(self._admins)
         self._router = staged
         self._ws_router = ws_router
@@ -900,6 +906,7 @@ class Hinoki:
     def asgi(self) -> ASGIAdapter:
         """The ASGI adapter for this worker; builds and validates bindings once."""
         if self._adapter is None:
+            self.prepare()
             adapter = ASGIAdapter(self)  # bad signatures fail here
             self.enforce()
             if self.profile is not None:
@@ -910,6 +917,19 @@ class Hinoki:
                 )
             self._adapter = adapter
         return self._adapter
+
+    def prepare(self) -> None:
+        """Startup work that reads files, run once per process before the adapter
+        is built (never at import): each ``http.Static`` mount walks its
+        directory. Idempotent; a directory that cannot be served stops startup
+        with a ``RegistrationError`` that names the mount."""
+        for static in self._statics:
+            static.prepare()
+
+    @property
+    def statics(self) -> tuple[Static, ...]:
+        """The ``http.Static`` mounts this application includes."""
+        return tuple(self._statics)
 
     def enforce(self) -> None:
         """Fail with every startup-rule violation when rules are enforced. With
