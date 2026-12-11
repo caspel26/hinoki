@@ -704,6 +704,8 @@ from typing import Annotated
 from hinoki import admin
 from hinoki.http import UploadedFile
 
+site.register(Voucher, slug="vouchers")  # the "vouchers:..." permissions are its grants
+
 
 @site.page("/vouchers-support", title="Vouchers", permission="vouchers:view")
 async def vouchers(page: admin.PageRequest[None]) -> admin.Page:
@@ -733,6 +735,7 @@ async def import_vouchers(
 * **File type**: `accept=(".csv", ".tsv")` checks the end of the file name, ignoring case. It says nothing about the content, so validate what you read. `file.filename` and `file.content_type` are whatever the client sent: never use the name as a path.
 * **One file per field**: two files under one name are refused.
 * **Access**: permission and CSRF are checked first, as for any action. A form shown again after an error asks for the file again.
+* **Buttons**: a button, with or without `confirm=`, sends no file, so use `page.action_form` for an action whose file is required.
 * **Custom templates**: a `form.html` of your own needs `{{{ enctype }}}` inside its `<form>` tag, as the built-in one has; the admin refuses to start without it when an action takes a file.
 
 ## Export files (`Download`)
