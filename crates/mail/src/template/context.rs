@@ -732,6 +732,69 @@ mod tests {
         }
     }
 
+    #[test]
+    fn every_element_the_tokenizer_reads_as_text_is_followed() {
+        // Raw text: a value inside is refused, and the element ends only at
+        // its own end tag.
+        for name in [
+            "xmp",
+            "iframe",
+            "noembed",
+            "noframes",
+            "noscript",
+            "plaintext",
+        ] {
+            let inside = format!("<{name}>{{{{ u }}}}</{name}>");
+            assert_eq!(outcome(&inside), Err(Reason::UnsafeContext), "{inside}");
+        }
+        for name in ["xmp", "iframe", "noembed", "noframes", "noscript"] {
+            let after = format!("<{name}>a <b> c</{name}><p>{{{{ u }}}}</p>");
+            assert_eq!(outcome(&after), Ok(vec![false]), "{after}");
+        }
+        // Escapable raw text: a value is text, the element ends at its own
+        // end tag.
+        for name in ["title", "textarea"] {
+            let inside = format!("<{name}>Order {{{{ u }}}}</{name}><p>{{{{ v }}}}</p>");
+            assert_eq!(outcome(&inside), Ok(vec![false, false]), "{inside}");
+            let early = format!("<{name}>x</{name}x>{{{{ u }}}}</{name}>");
+            assert_eq!(outcome(&early), Ok(vec![false]), "{early}");
+        }
+    }
+
+    #[test]
+    fn markup_inside_a_raw_text_element_must_end_where_the_element_ends() {
+        // A browser that does not honour the element (in svg or math, in a
+        // select, with scripting off for noscript) reads its content as
+        // markup; both readings must be back in text at its end tag.
+        for name in [
+            "script", "style", "xmp", "iframe", "noembed", "noframes", "noscript", "title",
+            "textarea",
+        ] {
+            let src = format!("<{name}><a title=\"</{name}><b {{{{ u }}}}\">");
+            assert_eq!(outcome(&src), Err(Reason::UnsafeContext), "{src}");
+            let svg = format!("<svg><{name}><a title=\"</{name}><b {{{{ u }}}}\">");
+            assert_eq!(outcome(&svg), Err(Reason::UnsafeContext), "{svg}");
+        }
+        assert_eq!(
+            outcome("<style><!-- p > a { } --></style><p>{{ u }}</p>"),
+            Ok(vec![false])
+        );
+    }
+
+    #[test]
+    fn a_script_that_nests_another_in_an_escaped_section_is_refused() {
+        for src in [
+            "<script><!--<script></script><p>{{ u }}</p>",
+            "<script><!--<script>x</script></script><p>{{ u }}</p>",
+        ] {
+            assert_eq!(outcome(src), Err(Reason::UnsafeContext), "{src}");
+        }
+        assert_eq!(
+            outcome("<script><!-- x --></script><p>{{ u }}</p>"),
+            Ok(vec![false])
+        );
+    }
+
     fn strict_events(src: &str) -> Vec<HtmlEvent> {
         let mut scanner = HtmlScanner::strict();
         scanner.feed(src);
