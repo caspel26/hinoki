@@ -336,7 +336,9 @@ class PageRequest[S]:
             raise RuntimeError("action_form() needs a request served by the admin")
         admin = self._site.admin
         spec = button_action(submit, admin.actions.values(), handler)
-        if spec.form is not form or (form is None and not spec.files):
+        if spec.form is None and form is None and not spec.files:
+            raise TypeError(f"admin action {spec.path} takes no form and no file")
+        if spec.form is not form:
             declared = "no form" if spec.form is None else f"form={spec.form.__name__}"
             wanted = "no form" if form is None else form.__name__
             raise TypeError(

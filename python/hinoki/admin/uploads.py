@@ -17,7 +17,7 @@ from typing import Annotated, Any
 
 from hinoki.admin.forms import FormField, label_of
 from hinoki.errors import RegistrationError
-from hinoki.handlerhints import hints_of, signature_of
+from hinoki.handlerhints import hints_of, module_scope_hints, signature_of
 from hinoki.http.request import Request
 from hinoki.parsers import UploadedFile
 from hinoki.settings import MAX_BODY_LIMIT
@@ -91,6 +91,35 @@ def file_param(refuse: str, name: str, annotation: Any) -> FileParam | None:
     return FileParam(name, markers[0], type(None) not in found)
 
 
+def parameter_hint(
+    refuse: str, target: Callable[..., Any], name: str, written: Any
+) -> Any:
+    """One parameter's type, resolved without the others."""
+    try:
+        found = module_scope_hints(target, {name: written}, include_extras=True)
+    except (NameError, TypeError):
+        if "File" in str(written):
+            raise RegistrationError(
+                f"{refuse}the annotation of parameter {name!r} cannot be resolved; "
+                "import what it names outside TYPE_CHECKING"
+            ) from None
+        return None
+    return found[name]
+
+
+def parameter_hints(refuse: str, target: Callable[..., Any]) -> dict[str, Any]:
+    """The types of the parameters. An annotation that cannot be resolved, such
+    as a return type imported only for type checkers, must not hide a file."""
+    try:
+        return hints_of(target, include_extras=True)
+    except (NameError, TypeError):
+        return {
+            name: parameter_hint(refuse, target, name, parameter.annotation)
+            for name, parameter in signature_of(target).parameters.items()
+            if parameter.annotation is not inspect.Parameter.empty
+        }
+
+
 def file_params(
     refuse: str, handler: Callable[..., Any], taken: Collection[str]
 ) -> tuple[FileParam, ...]:
@@ -101,17 +130,19 @@ def file_params(
         if inspect.isfunction(handler) or inspect.ismethod(handler)
         else getattr(handler, "__call__", handler)  # noqa: B004 - a callable instance
     )
-    try:
-        hints = hints_of(target, include_extras=True)
-    except (NameError, TypeError):
-        # Only file parameters need the hints; without them there are none to find
-        # and a call that expects one fails on the missing argument.
-        return ()
+    hints = parameter_hints(refuse, target)
     found = []
-    for name, parameter in signature_of(target).parameters.items():
+    for position, (name, parameter) in enumerate(
+        signature_of(target).parameters.items()
+    ):
         spec = file_param(refuse, name, hints.get(name))
         if spec is None:
             continue
+        if position == 0:
+            raise RegistrationError(
+                f"{refuse}the first parameter receives the ActionRequest, "
+                f"so {name!r} cannot be a file"
+            )
         if parameter.kind not in NAMED or name in taken:
             raise RegistrationError(
                 f"{refuse}file parameter {name!r} needs a name the form does not "
