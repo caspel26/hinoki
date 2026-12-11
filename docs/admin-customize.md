@@ -137,7 +137,26 @@ class PostAdmin(admin.ModelAdmin[Post]):
 * The default save applies that queryset to the database update, including on models with save hooks. For example, a queryset filtered by `owner_id=principal.id` confines updates to rows still owned by that caller when the write runs.
 * `save(values, principal, row=None)` and `remove(row, principal)` are the only places that write; run a domain operation there instead of a raw write. `Refusal` raised in either rolls the write back and shows its message.
 * `stats(principal)` returns the dashboard `Stat`s for the model.
+* `display_for(principal, row, column)` is `display` for one caller; override it to show a value only to those who may see it (below). A row's title, in checkboxes, search results, delete confirmations and relation lists, is its first listed column that holds text, as shown to the caller; override `title_of(row)` to build it yourself, or `title_for(principal, row)` when it depends on the caller.
 * Mass assignment, excluded columns and out-of-scope rows are refused by the framework.
+
+To mask a value by permission:
+
+```python
+# blog/admin.py (continued)
+from hinoki.admin.users import AdminUser
+
+
+class StaffAdmin(admin.ModelAdmin[AdminUser]):
+    columns = ("username",)
+
+    def display_for(self, principal: Caller[Any], row: AdminUser, column: str) -> Any:
+        if column == "username" and not principal.user.is_superuser:
+            return row.username[:1] + "***"
+        return super().display_for(principal, row, column)
+```
+
+`display_for` covers list cells, badges and titles. The edit form still holds the stored value, so also refuse `change` in `can`, or `exclude` the column, for a value the caller must never read.
 
 ## Add fields that are not columns
 
