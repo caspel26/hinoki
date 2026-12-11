@@ -868,6 +868,56 @@ mod tests {
         );
     }
 
+    #[test]
+    fn cdata_in_svg_and_math_ends_only_at_its_own_end() {
+        for src in [
+            "<svg><![CDATA[ > <a title=\"]]><b {{ u }}\">",
+            "<math><![CDATA[ > <a title=\"]]><b {{ u }}\">",
+            "<svg><desc><![CDATA[ > <a title='x]]><b {{ u }}'>",
+        ] {
+            assert_eq!(outcome(src), Err(Reason::UnsafeContext), "{src}");
+        }
+        assert_eq!(
+            outcome("<svg><![CDATA[ x ]]></svg><p>{{ u }}</p>"),
+            Ok(vec![false])
+        );
+    }
+
+    #[test]
+    fn a_comment_ends_where_a_browser_ends_it() {
+        // The default scanner reads a comment's content as markup (Outlook's
+        // conditional comments), but a browser ends it at `-->`: both
+        // readings must be in text there.
+        for src in [
+            "<!-- > <a title=\"--><b {{ u }}\">",
+            "<!-- > <a title='--!><b {{ u }}'>",
+            "<!--[if mso]><a title=\"<![endif]--><b {{ u }}\">",
+        ] {
+            assert_eq!(outcome(src), Err(Reason::UnsafeContext), "{src}");
+        }
+        for (src, slots) in [
+            (
+                "<!--[if mso]><v:roundrect href=\"{{ u }}\"></v:roundrect><![endif]-->",
+                vec![true],
+            ),
+            ("<!-- a > b -->{{ u }}", vec![false]),
+            ("<!-->{{ u }}", vec![false]),
+            ("<!--->{{ u }}", vec![false]),
+            ("<!-- --!>{{ u }}", vec![false]),
+        ] {
+            assert_eq!(outcome(src), Ok(slots), "{src}");
+        }
+    }
+
+    #[test]
+    fn an_end_tag_is_read_to_its_own_gt_past_quoted_values() {
+        assert_eq!(
+            outcome("</a title=\"> <p title='\"><b {{ u }}'>"),
+            Err(Reason::UnsafeContext)
+        );
+        assert_eq!(outcome("</a title='>'>{{ u }}"), Ok(vec![false]));
+    }
+
     fn strict_events(src: &str) -> Vec<HtmlEvent> {
         let mut scanner = HtmlScanner::strict();
         scanner.feed(src);

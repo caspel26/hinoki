@@ -328,6 +328,10 @@ def test_an_address_is_checked_with_the_literal_text_after_it(suffix: str) -> No
         '<noscript><a title="</noscript><b {{ u }}">',
         '<title><a title="</title><b {{ u }}">',
         '<svg><style><a title="</style><b {{ u }}">',
+        '<svg><![CDATA[ > <a title="]]><b {{ u }}">',
+        '<math><![CDATA[ > <a title="]]><b {{ u }}">',
+        '<!-- > <a title="--><b {{ u }}">',
+        "</a title=\"> <p title='\"><b {{ u }}'>",
     ],
 )
 def test_html_a_browser_reads_differently_is_followed(html: str) -> None:
