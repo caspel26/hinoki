@@ -108,7 +108,7 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 - **Lifecycle utilities**: compose `UUIDModel`, `TimestampedModel` and `SoftDeleteModel`; declare `uuid_pk()` (UUIDv4, or `version=7`) and `urlsafe_token()` columns; `hinoki.utils.uuid7` is `uuid.uuid7` on Python 3.14 and Rust-backed before. `@db.soft_delete()` hides deleted rows from default queries (`with_deleted()` and `only_deleted()` are explicit), `@db.track_status(...)` records status changes, and instances expose `previous()` and `changed_fields`.
 > `python/hinoki/orm/model.py`, `python/hinoki/utils.py`, `docs/models.md`, `docs/utilities.md`
 
-- **Relations**: foreign keys, one-to-one, and `foreign_key(..., enforce="python")` to apply `CASCADE`, `SET_NULL` and `RESTRICT` in the ORM inside a transaction, bounded in depth and rows (`ProtectedError` and `CascadeTooLarge` answer `409`).
+- **Relations**: foreign keys, one-to-one, and `foreign_key(..., enforce="python")` to apply `CASCADE`, `SET_NULL` and `RESTRICT` in the ORM inside a transaction, bounded in depth and rows (`ProtectedError` and `CascadeTooLarge` answer `409`). `OnDelete.PROTECT` refuses a delete even when the referencing row would be removed by it, and the row bound of a cascade is set per model (`__max_cascade_rows__`) or per call (`adelete(max_cascade_rows=...)`).
 > `python/hinoki/orm/cascade.py`, `docs/relations.md`
 
 - **Many-to-many**: `tags: ClassVar[ManyToMany[Tag]] = many_to_many(Tag)` generates and migrates a bridge table and gives the owner `aadd`, `aremove`, `aset`, `alist`, `acount` and `aexists`, bounded by `max_items` and scoped with `within=`, plus `tags__name` filters and `prefetch_related("tags")` in one query per chunk.
