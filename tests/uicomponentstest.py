@@ -343,6 +343,7 @@ def local_refusal(build: Callable[[], type]) -> str:
         ('<base href="{{ x }}">', "document-level"),
         ('<object data="{{ x }}"></object>', "embedding"),
         ("<form method=post>{{ x }}</form>", "read-only"),
+        ('<button form="f" formaction="/x">{{ x }}</button>', "form attribute"),
         ("<textarea>{{ x }}</textarea>", "not read as html"),
         ("<TITLE>{{ x }}</TITLE>", "not read as html"),
         ("<svg><![CDATA[{{ x }}]]></svg>", "CDATA"),

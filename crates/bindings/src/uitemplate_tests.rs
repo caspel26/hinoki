@@ -73,13 +73,7 @@ fn url_attributes_are_marked_whatever_their_case() {
         kinds("<A HREF=\"{{ u }}\">x</A><img src='{{ s }}' alt=\"\"><svg><a xlink:href=\"{{ x }}\"></a></svg>"),
         vec![url("u"), url("s"), url("x")]
     );
-    for attribute in [
-        "cite",
-        "data",
-        "poster",
-        "action",
-        "background",
-    ] {
+    for attribute in ["cite", "data", "poster", "action", "background"] {
         assert_eq!(
             kinds(&format!("<x {attribute}=\"{{{{ u }}}}\"></x>")),
             vec![url("u")]
@@ -376,4 +370,23 @@ fn a_character_reference_never_makes_a_fixed_start() {
         "<a href=\"java&Tab;script:{{ a }}\">",
         "<a href=\"java&NewLine;script:{{ a }}\">",
     ]);
+}
+
+#[test]
+fn attributes_that_submit_a_form_are_refused() {
+    // A button in a component could otherwise submit a form of the page.
+    for attribute in [
+        "form",
+        "formaction",
+        "FormMethod",
+        "formenctype",
+        "formtarget",
+        "formnovalidate",
+    ] {
+        let refusal = refused(&format!("<button {attribute}=\"x\">go</button>"));
+        assert_eq!(refusal.name, attribute.to_ascii_lowercase());
+        assert!(refusal.reason.contains("read-only"), "{}", refusal.reason);
+    }
+    refused("<button formaction=\"{{ u }}\">go</button>");
+    kinds("<button type=\"button\" formatted=\"x\">go</button>");
 }
