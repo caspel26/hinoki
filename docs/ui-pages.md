@@ -34,7 +34,11 @@ async def order(order_id: int) -> ui.Page | http.HTML:
         ui.Section(
             "Order",
             ui.Details(
-                {"Number": order_id, "Placed": placed, "Status": ui.Badge("Paid", ui.Tone.OK)}
+                {
+                    "Number": order_id,
+                    "Placed": placed,
+                    "Status": ui.Badge("Paid", ui.Tone.OK),
+                }
             ),
             ui.Table(
                 ["Item", "Qty"],
