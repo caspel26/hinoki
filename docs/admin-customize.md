@@ -681,7 +681,7 @@ async def change_plan(
     return admin.Redirect(to=action.return_to(action.admin_url("users-support")))
 ```
 
-`action_form(handler, schema, *, submit="Save", initial=None, return_to=None, **params)` takes the handler or its path, like `button`, and passing a schema the action does not declare is a `TypeError`. Permission, CSRF, the transaction and auditing are the action's own, and a caller who may not run the action does not see its form. A form schema cannot use the field names `csrf`, `_confirm`, `_form`, `_label` or `_tone`. Input that does not validate, or a `FormError` from the handler, shows the form again with what was typed.
+`action_form(handler, schema=None, *, submit="Save", initial=None, return_to=None, **params)` takes the handler or its path, like `button`. Leave `schema` out for an action that only [takes files](#upload-a-file); passing a schema the action does not declare is a `TypeError`. Permission, CSRF, the transaction and auditing are the action's own, and a caller who may not run the action does not see its form. A form schema cannot use the field names `csrf`, `_confirm`, `_form`, `_label` or `_tone`. Input that does not validate, or a `FormError` from the handler, shows the form again with what was typed.
 
 ### Choices from a loader
 
@@ -693,6 +693,50 @@ async def load_plans(principal: Caller[Any]) -> list[tuple[UUID, str]]:
 ```
 
 The loader runs each time the form is shown and again when it is submitted: a value it does not return for that caller is refused. It may return at most 500 pairs; more is an error. It works in page forms and action forms.
+
+## Upload a file
+
+An action takes a file as a parameter of its handler, annotated `Annotated[UploadedFile, admin.File(...)]`. The parameter's name is the name of the form field:
+
+```python
+from typing import Annotated
+
+from hinoki import admin
+from hinoki.http import UploadedFile
+
+site.register(Voucher, slug="vouchers")  # the "vouchers:..." permissions are its grants
+
+
+@site.page("/vouchers-support", title="Vouchers", permission="vouchers:view")
+async def vouchers(page: admin.PageRequest[None]) -> admin.Page:
+    return admin.Page(page.action_form(import_vouchers, submit="Import"))
+
+
+@site.action(
+    "/vouchers-support/import",
+    permission="vouchers:add",
+    notices={"imported": "Vouchers imported."},
+)
+async def import_vouchers(
+    action: admin.ActionRequest[None],
+    file: Annotated[UploadedFile, admin.File(max_bytes=500_000, accept=(".csv",))],
+) -> admin.Redirect:
+    try:
+        text = file.content.decode("utf-8")
+    except UnicodeDecodeError:
+        raise admin.FormError({"file": "The file is not UTF-8 text."}) from None
+    await create_vouchers(text.splitlines())
+    return admin.Redirect(to=action.admin_url("vouchers-support"), notice="imported")
+```
+
+* **Optional**: `Annotated[UploadedFile, admin.File()] | None = None` lets the form be sent without a file; the handler then receives `None`.
+* **With other fields**: declare them in `form=` and pass the schema as usual, `page.action_form(handler, Schema)`. A file cannot be a field of that schema, and a page's own `form=` takes no files.
+* **Limits**: `max_bytes` (1 MiB unless you set it) is checked for each file, and an oversize one is an error on its field. The whole request is also bounded by [`execution.max_body_bytes`](settings.md), 1 MiB by default, which answers `413`: raise it for larger files. The file is held in memory.
+* **File type**: `accept=(".csv", ".tsv")` checks the end of the file name, ignoring case. It says nothing about the content, so validate what you read. `file.filename` and `file.content_type` are whatever the client sent: never use the name as a path.
+* **One file per field**: two files under one name are refused.
+* **Access**: permission and CSRF are checked first, as for any action. A form shown again after an error asks for the file again.
+* **Buttons**: a button, with or without `confirm=`, sends no file, so use `page.action_form` for an action whose file is required.
+* **Custom templates**: a `form.html` of your own needs `{{{ enctype }}}` inside its `<form>` tag, as the built-in one has; the admin refuses to start without it when an action takes a file.
 
 ## Export files (`Download`)
 

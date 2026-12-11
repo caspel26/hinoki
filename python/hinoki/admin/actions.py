@@ -21,6 +21,7 @@ from hinoki.admin.modeladmin import OutOfScope
 from hinoki.admin.parts import Tone
 from hinoki.admin.site import INT_MAX, INT_MIN, REFUSALS, Site, refusal_message
 from hinoki.admin.templates import Raw, escape
+from hinoki.admin.uploads import FileParam, file_params, read_uploads
 from hinoki.admin.users.service import ACTIONS
 from hinoki.auth import Caller
 from hinoki.errors import NotFound, RegistrationError, ValidationError
@@ -866,6 +867,7 @@ class ActionSpec:
     atomic: bool
     audit: str | None
     handler: ActionHandler
+    files: tuple[FileParam, ...] = ()
 
 
 def build_action_spec(
@@ -898,6 +900,8 @@ def build_action_spec(
         raise RegistrationError(refuse + "form must be a Schema class")
     fields = fields_for_schema(refuse, form) if form is not None else ()
     param_types = check_handler_params(handler, parsed.params, refuse)
+    posted = {*RESERVED_FIELDS, "return_to", *(field.name for field in fields)}
+    files = file_params(refuse, handler, {*posted, *parsed.params})
     return ActionSpec(
         key=parsed.key,
         path=parsed.template,
@@ -913,6 +917,7 @@ def build_action_spec(
         atomic=atomic,
         audit=audit,
         handler=handler,
+        files=files,
     )
 
 
@@ -1000,7 +1005,8 @@ async def _execute_action(
 
 
 def shows_form(site: Site, spec: ActionSpec) -> bool:
-    return spec.form is not None and FORM_FIELD in site.request.POST
+    takes_input = spec.form is not None or bool(spec.files)
+    return takes_input and FORM_FIELD in site.request.POST
 
 
 async def refuse_input(
@@ -1062,7 +1068,6 @@ async def serve_action(
     problem: str | None = None
     status = 404
     bound: dict[str, Any] | None = None
-    data: Any = None
     if not site.may_open_action(spec):
         problem = "No such model."
     elif not site.csrf_ok():
@@ -1076,11 +1081,22 @@ async def serve_action(
     if problem is not None:
         return await site.problem(status, problem)
     assert bound is not None  # noqa: S101
+    data, files, errors = await read_input(site, spec)
+    if errors:
+        return await refuse_input(site, spec, raw_params, errors)
+    return await _execute_action(site, spec, {**bound, **files}, data, raw_params)
+
+
+async def read_input(
+    site: Site, spec: ActionSpec
+) -> tuple[Any, Mapping[str, Any], Mapping[str, str]]:
+    """The validated form, the files by parameter name, and every problem."""
+    data: Any = None
+    errors: dict[str, str] = {}
     if spec.form is not None:
         data, errors = await read_checked_form(spec.form, spec.fields, site)
-        if errors:
-            return await refuse_input(site, spec, raw_params, errors)
-    return await _execute_action(site, spec, bound, data, raw_params)
+    files, problems = read_uploads(spec.files, site.request)
+    return data, files, {**errors, **problems}
 
 
 def attach_path_signature(

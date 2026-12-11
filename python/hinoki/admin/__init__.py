@@ -43,6 +43,7 @@ from hinoki.admin.parts import (
     Tone,
 )
 from hinoki.admin.themes import THEMES, Theme
+from hinoki.admin.uploads import File
 
 __all__ = [
     "THEMES",
@@ -63,6 +64,7 @@ __all__ = [
     "Event",
     "Extra",
     "Fieldset",
+    "File",
     "Form",
     "FormError",
     "Inline",

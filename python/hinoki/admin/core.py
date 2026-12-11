@@ -27,7 +27,7 @@ from hinoki.admin.modeladmin import ModelAdmin
 from hinoki.admin.pages import PageSpec, build_spec, check_permission, page_view
 from hinoki.admin.parts import Event, Link
 from hinoki.admin.site import SECURITY_HEADERS, find_registration
-from hinoki.admin.templates import Templates
+from hinoki.admin.templates import Templates, placeholders
 from hinoki.admin.themes import Theme
 from hinoki.admin.users.auth import (
     BASE_PERMISSION,
@@ -53,11 +53,11 @@ from hinoki.errors import RegistrationError
 from hinoki.fields import SecretInput
 from hinoki.orm import Model
 from hinoki.orm.naming import table_names_conflict
-from hinoki.parsers import FormParser
+from hinoki.parsers import FormParser, MultiPartParser, Parser
 from hinoki.renderers import HTMLRenderer
 from hinoki.routing import Options, RouteDeclaration
 from hinoki.schema import Schema
-from hinoki.settings import AdminSettings
+from hinoki.settings import MAX_BODY_LIMIT, AdminSettings
 
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]*")
 RESERVED = frozenset({"static", "search", "login", "logout", "password"})
@@ -577,6 +577,14 @@ class Admin:
                 check_permission(spec, self.models, self.pages)
 
     def check_actions(self) -> None:
+        takes_files = any(spec.files for spec in self.actions.values())
+        if takes_files and ("enctype", True) not in placeholders(
+            self.templates.sources["form"]
+        ):
+            raise RegistrationError(
+                "admin: the custom form.html needs {{{ enctype }}} inside its "
+                "<form> tag for an action that takes a file"
+            )
         for spec in self.actions.values():
             if spec.audit is not None and self.audit is None:
                 raise RegistrationError(
@@ -626,10 +634,15 @@ class Admin:
         for index, spec in enumerate(self.actions.values()):
             suffix = re.sub(r"[^a-zA-Z0-9_]", "_", spec.root)
             name = f"action_{index}_{suffix}"
+            parsers: list[Parser] = [FormParser()]
+            if spec.files:
+                # The body limit bounds a part; ``File(max_bytes=)`` is checked
+                # afterwards, so an oversize file is an error on its field.
+                parsers.append(MultiPartParser(max_part_bytes=MAX_BODY_LIMIT))
             writing = Options(
                 access=self.access,
                 atomic=False,
-                parsers=[FormParser()],
+                parsers=parsers,
                 renderers=[HTMLRenderer()],
             )
             namespace[name] = RouteDeclaration("POST", spec.path, writing)(
