@@ -83,9 +83,9 @@ svg[hidden] { display: none; position: absolute; }
 @media (prefers-reduced-motion: no-preference) {
   .hn-pageheader { animation: hn-rise-in var(--hn-dur-2) var(--hn-ease) both; }
   .hn-stats .hn-stat { animation: hn-rise-in var(--hn-dur-3) var(--hn-ease) both; }
-  .hn-stats .hn-stat:nth-child(2) { animation-delay: 40ms; }
-  .hn-stats .hn-stat:nth-child(3) { animation-delay: 80ms; }
-  .hn-stats .hn-stat:nth-child(4) { animation-delay: 120ms; }
+  .hn-stats > :nth-child(2), .hn-stats > :nth-child(2) .hn-stat { animation-delay: 40ms; }
+  .hn-stats > :nth-child(3), .hn-stats > :nth-child(3) .hn-stat { animation-delay: 80ms; }
+  .hn-stats > :nth-child(4), .hn-stats > :nth-child(4) .hn-stat { animation-delay: 120ms; }
   .hn-main > .hn-panel, .hn-main > .hn-card, .hn-main > .hn-page-form { animation: hn-rise-in var(--hn-dur-3) var(--hn-ease) 50ms both; }
   .hn-drawer { animation: hn-drawer-in var(--hn-dur-2) var(--hn-ease) both; }
   .hn-drawer-backdrop { animation: hn-fade-in var(--hn-dur-2) var(--hn-ease) both; }
