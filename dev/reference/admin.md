@@ -32,13 +32,13 @@
 
 - `hinoki.admin.ActionRequest(...)`: What an ``@site.action`` handler receives. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.ActionRequest)
 
-- `hinoki.admin.ActionButton(label: 'str', action: 'str', tone: 'Tone | str' = <Tone.NEUTRAL: 'neutral'>, return_to: 'str' = '') -> None`: A POST button targeting an ``@site.action`` inside the admin, with CSRF. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.ActionButton)
+- `hinoki.admin.ActionButton(label: 'str', action: 'str', tone: 'Tone | str' = <Tone.NEUTRAL: 'neutral'>, return_to: 'str' = '', confirm: 'str' = '') -> None`: A POST button targeting an ``@site.action`` inside the admin, with CSRF. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.ActionButton)
 
 - `hinoki.admin.AuditEntry(...)`: A structured audit record staged by an ``@site.action`` handler and persisted by the admin's ``audit=`` sink inside the action's transaction. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.AuditEntry)
 
 - `hinoki.admin.Download(content: 'bytes | str', filename: 'str', media_type: 'str' = 'text/csv; charset=utf-8') -> None`: A safe file download returned by an admin page handler. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Download)
 
-- `hinoki.admin.Redirect(notice: 'str | None' = None, query: 'Mapping[str, str] | None' = None, to: 'str | None' = None) -> None`: Answer ``303`` back to the current page (or to ``to=`` inside the admin), optionally with a notice declared in ``notices=`` and extra query parameters. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Redirect)
+- `hinoki.admin.Redirect(notice: 'str | None' = None, query: 'Mapping[str, str] | None' = None, to: 'str | None' = None, tone: 'Tone | None' = None) -> None`: Answer ``303`` back to the current page (or to ``to=`` inside the admin), optionally with a notice declared in ``notices=`` and extra query parameters. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Redirect)
 
 `Block` is the type alias of one page block (`Section`, `Text`, `Notice`, `Table`, `Details`, `Stats`, `Form` or `ActionButton`); annotate a component that returns several blocks as `tuple[Block, ...]`.
 

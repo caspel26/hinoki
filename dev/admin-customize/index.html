@@ -533,8 +533,8 @@
           <h1 id="customize-the-admin">Customize the admin<a class="headerlink" href="#customize-the-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 09:03:11 UTC">December 11, 2026</span></span>
-            <span>32 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 10:08:58 UTC">December 11, 2026</span></span>
+            <span>36 min read</span>
           </p>
           
         </header>
@@ -714,6 +714,23 @@ purging is hidden and refused unless the model admin opts in with
         <span class="k">return</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">display_for</span><span class="p">(</span><span class="n">principal</span><span class="p">,</span> <span class="n">row</span><span class="p">,</span> <span class="n">column</span><span class="p">)</span>
 </code></pre></div>
 <p><code>display_for</code> covers list cells, badges and titles. The edit form still holds the stored value, so also refuse <code>change</code> in <code>can</code>, or <code>exclude</code> the column, for a value the caller must never read.</p>
+<h2 id="show-and-search-a-related-column">Show and search a related column<a class="headerlink" href="#show-and-search-a-related-column" title="Permanent link">&para;</a></h2>
+<p>Name <code>relation__column</code> in <code>columns</code> or <code>search</code> to read through a foreign key:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">ResellerAdmin</span><span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">ModelAdmin</span><span class="p">[</span><span class="n">Reseller</span><span class="p">]):</span>
+    <span class="n">columns</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"name"</span><span class="p">,)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">OrganizationAdmin</span><span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">ModelAdmin</span><span class="p">[</span><span class="n">Organization</span><span class="p">]):</span>
+    <span class="n">columns</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"name"</span><span class="p">,</span> <span class="s2">"reseller__name"</span><span class="p">)</span>
+    <span class="n">search</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"name"</span><span class="p">,</span> <span class="s2">"reseller__name"</span><span class="p">)</span>
+</code></pre></div>
+<p>The related row is read through the admin registered for its model, so that admin must be registered. Its <code>queryset</code>, <code>can(principal, "view", row)</code>, <code>exclude</code> and <code>display_for</code> apply: a row the caller may not see leaves the cell empty and never matches a search. A search matches only when the text is in both the stored value and the value <code>display_for</code> shows, so a masked value cannot be searched for.</p>
+<ul>
+<li>One forward relation per name: <code>reseller__name</code>, not reverse or many-to-many relations and not <code>reseller__owner__name</code>. <code>search</code> takes text columns only.</li>
+<li>A relation column cannot be sorted and cannot be used in <code>ordering</code>: the order alone would reveal the names of hidden rows.</li>
+<li>A relation whose key column is in <code>exclude</code> is refused.</li>
+<li>A search looks at the first 1000 related rows that match, per relation column, before <code>can</code> and <code>display_for</code> are applied. Past that, results can be missing.</li>
+</ul>
 <h2 id="save-empty-text-edit-json-add-buttons-to-a-row">Save empty text, edit JSON, add buttons to a row<a class="headerlink" href="#save-empty-text-edit-json-add-buttons-to-a-row" title="Permanent link">&para;</a></h2>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># blog/admin.py (continued)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">ArticleAdmin</span><span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">ModelAdmin</span><span class="p">[</span><span class="n">Article</span><span class="p">]):</span>
@@ -927,12 +944,12 @@ purging is hidden and refused unless the model admin opts in with
 <td>The <code>form=</code> schema as a form; <code>initial</code> maps field names to the values a <code>GET</code> shows. At most one per page.</td>
 </tr>
 <tr>
-<td><code>ActionButton(label, action, tone=Tone.NEUTRAL, return_to="")</code></td>
+<td><code>ActionButton(label, action, tone=Tone.NEUTRAL, return_to="", confirm="")</code></td>
 <td>A CSRF-protected POST button targeting an <code>@site.action</code> path inside the admin (unsafe paths render as plain text).</td>
 </tr>
 </tbody>
 </table>
-<p><code>Redirect(notice=None, query=None, to=None)</code> answers <code>303</code> back to the same page (or to <code>to=</code>, which must be a safe relative path inside the admin), with <code>?done=...</code>; the notice text is looked up in <code>notices</code>, so a URL can never carry text of its own.</p>
+<p><code>Redirect(notice=None, query=None, to=None, tone=None)</code> answers <code>303</code> back to the same page (or to <code>to=</code>, which must be a safe relative path inside the admin), with <code>?done=...</code>; the notice text is looked up in <code>notices</code>, so a URL can never carry text of its own. The notice is green; <code>tone=Tone.WARN</code> (or any other <code>Tone</code>) colours it differently.</p>
 <h3 id="read-rows-on-a-page">Read rows on a page<a class="headerlink" href="#read-rows-on-a-page" title="Permanent link">&para;</a></h3>
 <p><code>page.row</code> and <code>page.rows</code> read the way the model pages do. They start from the registered <code>ModelAdmin.queryset</code> for the caller, leave out soft-deleted rows, and ask <code>can</code> (with the admin's own users, that includes the model grants).</p>
 <div class="language-python highlight"><pre><span></span><code><span class="n">post</span> <span class="o">=</span> <span class="k">await</span> <span class="n">page</span><span class="o">.</span><span class="n">row</span><span class="p">(</span><span class="n">Post</span><span class="p">,</span> <span class="n">post_id</span><span class="p">)</span>  <span class="c1"># a Post, or a 404</span>
@@ -1230,12 +1247,42 @@ purging is hidden and refused unless the model admin opts in with
     <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Redirect</span><span class="p">(</span><span class="n">to</span><span class="o">=</span><span class="n">dest</span><span class="p">,</span> <span class="n">notice</span><span class="o">=</span><span class="s2">"removed"</span><span class="p">)</span>
 </code></pre></div>
 <ul>
-<li><strong>Buttons</strong>: <code>page.button(label, handler, **params)</code> builds an <code>ActionButton</code> for the handler's path, filled with its path parameters, that returns to the current page. Where the handler is not in scope, pass the path it was registered with: <code>page.button("Remove", "/teams-support/{team_id}/members/{account_id}/remove", team_id=team.id, account_id=account_id)</code>. <code>return_to="/admin/teams-support"</code> returns elsewhere, and <code>return_to=""</code> sends none, so <code>action.return_to(fallback)</code> takes the fallback. It checks no permission, so show it only to callers who may use it; the action checks its own <code>permission</code> on every <code>POST</code>. A function or path that is not an action of this admin, or a function that serves several paths, is a <code>LookupError</code>; a missing, unknown or malformed parameter is a <code>TypeError</code>. A path parameter named <code>tone</code> or <code>return_to</code> cannot be passed this way; use <code>ActionButton</code>.</li>
+<li><strong>Buttons</strong>: <code>page.button(label, handler, **params)</code> builds an <code>ActionButton</code> for the handler's path, filled with its path parameters, that returns to the current page. Where the handler is not in scope, pass the path it was registered with: <code>page.button("Remove", "/teams-support/{team_id}/members/{account_id}/remove", team_id=team.id, account_id=account_id)</code>. <code>return_to="/admin/teams-support"</code> returns elsewhere, and <code>return_to=""</code> sends none, so <code>action.return_to(fallback)</code> takes the fallback. It checks no permission, so show it only to callers who may use it; the action checks its own <code>permission</code> on every <code>POST</code>. A function or path that is not an action of this admin, or a function that serves several paths, is a <code>LookupError</code>; a missing, unknown or malformed parameter is a <code>TypeError</code>. A path parameter named <code>tone</code>, <code>return_to</code> or <code>confirm</code> cannot be passed this way; use <code>ActionButton</code>.</li>
 <li><strong>Permissions &amp; CSRF</strong>: The permission check runs before CSRF, parameter binding, and form parsing; an unauthorized <code>POST</code> receives <code>404</code> without touching the handler or the audit sink. A missing or invalid CSRF token receives <code>403</code>.</li>
 <li><strong>Object scope</strong>: <code>await action.row(Team, team_id, "change")</code> reads the target through the registered admin, as <a href="#read-rows-on-a-page"><code>page.row</code></a> does, and answers <code>404</code> otherwise. <code>narrow=</code> adds to the query, as in <code>page.row</code>. The read takes no lock, so write by key, or lock the row until the transaction ends with <code>narrow=lambda teams: teams.for_update()</code> in an action that keeps the default <code>atomic=True</code>. Lookups of your own (such as <code>TeamMember.filter(team_id=team.id, account_id=account_id)</code>) enforce relationship and tenant boundaries on the database write itself. Raise <code>NotFound</code> or <code>OutOfScope</code> for <code>404</code>, <code>FormError</code> for <code>422</code>, or <code>Refusal</code> for <code>409</code>.</li>
 <li><strong>Transactional audit</strong>: When <code>audit="..."</code> is declared, the handler must call <code>action.audit(target_type=..., target_id=..., summary=..., metadata=...)</code> (otherwise the transaction rolls back with <code>500</code>). The <code>Admin(audit=...)</code> sink runs inside the same <code>atomic()</code> savepoint before commit, so any failure or <code>Refusal</code> rolls back both the domain write and the audit entry. <code>AuditEntry.metadata</code> accepts only scalar values (<code>str</code>, <code>int</code>, <code>float</code>, <code>bool</code>, <code>None</code>) and rejects <code>Secret</code> or nested structures.</li>
+<li><strong>Confirmation</strong>: <code>page.button("Revoke", revoke, key=voucher.id, confirm="Revoke this voucher?")</code> opens a page with that question, and the action runs only from its button. It needs no JavaScript. It protects against a slip, not against a caller: the action still checks <code>permission</code> and the row itself.</li>
 <li><strong>Open-redirect protection</strong>: <code>Redirect(to=...)</code> and <code>action.return_to(fallback)</code> only accept relative paths inside the mounted admin prefix; external URLs, protocol-relative URLs, and path traversal are rejected.</li>
 </ul>
+<h2 id="several-forms-on-one-page">Several forms on one page<a class="headerlink" href="#several-forms-on-one-page" title="Permanent link">&para;</a></h2>
+<p>A page declares one <code>form=</code> of its own. <code>page.action_form</code> adds more, each posting to an <code>@site.action</code> that declares <code>form=</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">ChangePlan</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">plan_id</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">UUID</span><span class="p">,</span> <span class="n">admin</span><span class="o">.</span><span class="n">Choices</span><span class="p">(</span><span class="n">load_plans</span><span class="p">)]</span>
+
+
+<span class="nd">@site</span><span class="o">.</span><span class="n">page</span><span class="p">(</span><span class="s2">"/users-support/</span><span class="si">{user_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">title</span><span class="o">=</span><span class="s2">"User"</span><span class="p">,</span> <span class="n">permission</span><span class="o">=</span><span class="s2">"users:view"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">user_page</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">PageRequest</span><span class="p">[</span><span class="kc">None</span><span class="p">],</span> <span class="n">user_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span>
+        <span class="n">page</span><span class="o">.</span><span class="n">action_form</span><span class="p">(</span><span class="n">change_plan</span><span class="p">,</span> <span class="n">ChangePlan</span><span class="p">,</span> <span class="n">submit</span><span class="o">=</span><span class="s2">"Change"</span><span class="p">,</span> <span class="n">user_id</span><span class="o">=</span><span class="n">user_id</span><span class="p">)</span>
+    <span class="p">)</span>
+
+
+<span class="nd">@site</span><span class="o">.</span><span class="n">action</span><span class="p">(</span>
+    <span class="s2">"/users-support/</span><span class="si">{user_id}</span><span class="s2">/plan"</span><span class="p">,</span> <span class="n">form</span><span class="o">=</span><span class="n">ChangePlan</span><span class="p">,</span> <span class="n">permission</span><span class="o">=</span><span class="s2">"users:change"</span>
+<span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">change_plan</span><span class="p">(</span>
+    <span class="n">action</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">ActionRequest</span><span class="p">[</span><span class="n">ChangePlan</span><span class="p">],</span> <span class="n">user_id</span><span class="p">:</span> <span class="n">UUID</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Redirect</span><span class="p">:</span>
+    <span class="k">await</span> <span class="n">set_plan</span><span class="p">(</span><span class="n">user_id</span><span class="p">,</span> <span class="n">action</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">plan_id</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Redirect</span><span class="p">(</span><span class="n">to</span><span class="o">=</span><span class="n">action</span><span class="o">.</span><span class="n">return_to</span><span class="p">(</span><span class="n">action</span><span class="o">.</span><span class="n">admin_url</span><span class="p">(</span><span class="s2">"users-support"</span><span class="p">)))</span>
+</code></pre></div>
+<p><code>action_form(handler, schema, *, submit="Save", initial=None, return_to=None, **params)</code> takes the handler or its path, like <code>button</code>, and passing a schema the action does not declare is a <code>TypeError</code>. Permission, CSRF, the transaction and auditing are the action's own, and a caller who may not run the action does not see its form. A form schema cannot use the field names <code>csrf</code>, <code>_confirm</code>, <code>_form</code>, <code>_label</code> or <code>_tone</code>. Input that does not validate, or a <code>FormError</code> from the handler, shows the form again with what was typed.</p>
+<h3 id="choices-from-a-loader">Choices from a loader<a class="headerlink" href="#choices-from-a-loader" title="Permanent link">&para;</a></h3>
+<p><code>admin.Choices(loader)</code> turns a <code>str</code>, <code>int</code> or <code>UUID</code> field of a form schema into a select. <code>async loader(principal)</code> returns <code>(value, label)</code> pairs:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">load_plans</span><span class="p">(</span><span class="n">principal</span><span class="p">:</span> <span class="n">Caller</span><span class="p">[</span><span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="n">UUID</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]:</span>
+    <span class="k">return</span> <span class="p">[(</span><span class="n">plan</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">plan</span><span class="o">.</span><span class="n">name</span><span class="p">)</span> <span class="k">for</span> <span class="n">plan</span> <span class="ow">in</span> <span class="k">await</span> <span class="n">Plan</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">active</span><span class="o">=</span><span class="kc">True</span><span class="p">)]</span>
+</code></pre></div>
+<p>The loader runs each time the form is shown and again when it is submitted: a value it does not return for that caller is refused. It may return at most 500 pairs; more is an error. It works in page forms and action forms.</p>
 <h2 id="export-files-download">Export files (<code>Download</code>)<a class="headerlink" href="#export-files-download" title="Permanent link">&para;</a></h2>
 <p>A <code>GET</code> (or <code>POST</code>) page can return <code>Download(content, filename, media_type="text/csv; charset=utf-8")</code> to serve an attachment behind the same admin session, multi-permission checks, and security headers:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">csv</span>
@@ -1263,8 +1310,26 @@ purging is hidden and refused unless the model admin opts in with
     <span class="p">)</span>
 </code></pre></div>
 <p><code>Download</code> rejects active media types (<code>text/html</code>, <code>image/svg+xml</code>, <code>application/javascript</code>, <code>application/xml</code>), unsafe filenames (quotes, slashes, <code>..</code>, control characters), and custom headers; every download is sent with <code>Content-Disposition: attachment; filename="..."</code> and the admin's <code>SECURITY_HEADERS</code>.</p>
-<h2 id="next-step-model-inlines">Next step: model inlines<a class="headerlink" href="#next-step-model-inlines" title="Permanent link">&para;</a></h2>
-<p>Inline editing of child rows inside a <code>ModelAdmin</code> form is a separate feature not included in custom pages or <code>@site.action</code>. It requires inline formsets, child-model queryset and permission scoping, and per-row validation and save ordering within the parent form transaction. For targeted support workflows, use a nested <code>@site.page</code> with <code>Table</code> + <code>ActionButton</code> + <code>@site.action</code>.</p>
+<h2 id="edit-child-rows-on-the-parents-page-inlines">Edit child rows on the parent's page (inlines)<a class="headerlink" href="#edit-child-rows-on-the-parents-page-inlines" title="Permanent link">&para;</a></h2>
+<p><code>inlines</code> puts a model's child rows inside its form, saved in the same transaction:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">MembershipAdmin</span><span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">ModelAdmin</span><span class="p">[</span><span class="n">Membership</span><span class="p">]):</span>
+    <span class="n">columns</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"role"</span><span class="p">,)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">OrganizationAdmin</span><span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">ModelAdmin</span><span class="p">[</span><span class="n">Organization</span><span class="p">]):</span>
+    <span class="n">inlines</span> <span class="o">=</span> <span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">Inline</span><span class="p">(</span><span class="n">Membership</span><span class="p">,</span> <span class="n">fields</span><span class="o">=</span><span class="p">(</span><span class="s2">"user_id"</span><span class="p">,</span> <span class="s2">"role"</span><span class="p">)),)</span>
+</code></pre></div>
+<p>The page lists the organization's memberships, with three empty rows to add more and a delete box on each. A row left empty is ignored.</p>
+<p>The child model needs its own registered admin, and everything goes through it:</p>
+<ul>
+<li>its <code>queryset</code> decides which rows appear and can be saved;</li>
+<li><code>can(principal, "view" | "add" | "change" | "delete", row)</code> decides what is shown, editable or deletable;</li>
+<li>its <code>check</code> and <code>save</code> run for each row, and <code>assign</code>, <code>readonly</code> and <code>exclude</code> apply.</li>
+</ul>
+<p>The foreign key to the parent is set by the admin and is never read from the form; a row that <code>assign</code> or <code>save</code> would put under another parent is refused. On the add page, <code>check</code> runs for the new rows once the parent has its key, still in the same transaction. Pass <code>fk="column"</code> when the child has several foreign keys to the parent:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="n">admin</span><span class="o">.</span><span class="n">Inline</span><span class="p">(</span><span class="n">Review</span><span class="p">,</span> <span class="n">fields</span><span class="o">=</span><span class="p">(</span><span class="s2">"body"</span><span class="p">,),</span> <span class="n">fk</span><span class="o">=</span><span class="s2">"author_id"</span><span class="p">)</span>
+</code></pre></div>
+<p>One invalid or refused row saves nothing, the parent included. An inline shows and saves at most 50 rows; edit the others on the child model's own list. Inlines do not nest, and <code>fields</code> takes the child's own columns, without its primary key or many-to-many fields.</p>
 <h2 id="replace-the-html-or-the-stylesheet">Replace the HTML or the stylesheet<a class="headerlink" href="#replace-the-html-or-the-stylesheet" title="Permanent link">&para;</a></h2>
 <p><code>Admin(templates="admin_ui")</code> reads <code>admin_ui/components/NAME.html</code> before the built-in component of the same name (<code>shell</code>, <code>sidebar</code>, <code>table</code>, <code>form</code>, <code>field</code>, <code>auth</code> for the sign-in page, ...) and appends <code>admin_ui/admin.css</code> after the theme. Copy the built-in component from the package as a starting point; keep its <code>{{ value }}</code> (escaped) and <code>{{{ raw }}}</code> placeholders.</p>
 <div class="language-css highlight"><pre><span></span><code><span class="c">/* admin_ui/admin.css */</span>
@@ -1457,17 +1522,19 @@ purging is hidden and refused unless the model admin opts in with
           
             <ul><li><a href="#register-a-model">Register a model</a></li><li><a href="#shape-the-list-and-the-form">Shape the list and the form</a>
             <ul><li><a href="#soft-deleted-models">Soft-deleted models</a></li></ul>
-          </li><li><a href="#override-behaviour">Override behaviour</a></li><li><a href="#save-empty-text-edit-json-add-buttons-to-a-row">Save empty text, edit JSON, add buttons to a row</a></li><li><a href="#add-fields-that-are-not-columns">Add fields that are not columns</a>
+          </li><li><a href="#override-behaviour">Override behaviour</a></li><li><a href="#show-and-search-a-related-column">Show and search a related column</a></li><li><a href="#save-empty-text-edit-json-add-buttons-to-a-row">Save empty text, edit JSON, add buttons to a row</a></li><li><a href="#add-fields-that-are-not-columns">Add fields that are not columns</a>
             <ul><li><a href="#many-to-many-fields">Many-to-many fields</a></li></ul>
           </li><li><a href="#add-a-bulk-action">Add a bulk action</a></li><li><a href="#add-a-page">Add a page</a>
             <ul><li><a href="#what-a-handler-receives-and-returns">What a handler receives and returns</a></li><li><a href="#read-rows-on-a-page">Read rows on a page</a></li><li><a href="#reuse-blocks-across-pages">Reuse blocks across pages</a></li><li><a href="#a-detail-page-as-a-class">A detail page as a class</a></li><li><a href="#the-form">The form</a></li><li><a href="#who-may-open-a-page">Who may open a page</a></li></ul>
-          </li><li><a href="#add-a-mutating-action">Add a mutating action</a></li><li><a href="#export-files-download">Export files (Download)</a></li><li><a href="#next-step-model-inlines">Next step: model inlines</a></li><li><a href="#replace-the-html-or-the-stylesheet">Replace the HTML or the stylesheet</a></li><li><a href="#choose-or-build-a-theme">Choose or build a theme</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#add-a-mutating-action">Add a mutating action</a></li><li><a href="#several-forms-on-one-page">Several forms on one page</a>
+            <ul><li><a href="#choices-from-a-loader">Choices from a loader</a></li></ul>
+          </li><li><a href="#export-files-download">Export files (Download)</a></li><li><a href="#edit-child-rows-on-the-parents-page-inlines">Edit child rows on the parent's page (inlines)</a></li><li><a href="#replace-the-html-or-the-stylesheet">Replace the HTML or the stylesheet</a></li><li><a href="#choose-or-build-a-theme">Choose or build a theme</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 09:03:11 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 10:08:58 UTC">December 11, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin-customize.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

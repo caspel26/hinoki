@@ -16123,6 +16123,27 @@ class StaffAdmin(admin.ModelAdmin[AdminUser]):
 
 `display_for` covers list cells, badges and titles. The edit form still holds the stored value, so also refuse `change` in `can`, or `exclude` the column, for a value the caller must never read.
 
+## Show and search a related column
+
+Name `relation__column` in `columns` or `search` to read through a foreign key:
+
+```python
+class ResellerAdmin(admin.ModelAdmin[Reseller]):
+    columns = ("name",)
+
+
+class OrganizationAdmin(admin.ModelAdmin[Organization]):
+    columns = ("name", "reseller__name")
+    search = ("name", "reseller__name")
+```
+
+The related row is read through the admin registered for its model, so that admin must be registered. Its `queryset`, `can(principal, "view", row)`, `exclude` and `display_for` apply: a row the caller may not see leaves the cell empty and never matches a search. A search matches only when the text is in both the stored value and the value `display_for` shows, so a masked value cannot be searched for.
+
+* One forward relation per name: `reseller__name`, not reverse or many-to-many relations and not `reseller__owner__name`. `search` takes text columns only.
+* A relation column cannot be sorted and cannot be used in `ordering`: the order alone would reveal the names of hidden rows.
+* A relation whose key column is in `exclude` is refused.
+* A search looks at the first 1000 related rows that match, per relation column, before `can` and `display_for` are applied. Past that, results can be missing.
+
 ## Save empty text, edit JSON, add buttons to a row
 
 ```python
@@ -16294,9 +16315,9 @@ The handler takes a `PageRequest` (followed by any typed path parameters declare
 | `Details(fields, empty=...)` | One record's labelled values, from a mapping of label to value; a value is any `Table` cell. Put it in a `Section` for a titled card. |
 | `Stats(*stats)` | Stat cards from `Stat`. |
 | `Form(submit="Save", initial=None)` | The `form=` schema as a form; `initial` maps field names to the values a `GET` shows. At most one per page. |
-| `ActionButton(label, action, tone=Tone.NEUTRAL, return_to="")` | A CSRF-protected POST button targeting an `@site.action` path inside the admin (unsafe paths render as plain text). |
+| `ActionButton(label, action, tone=Tone.NEUTRAL, return_to="", confirm="")` | A CSRF-protected POST button targeting an `@site.action` path inside the admin (unsafe paths render as plain text). |
 
-`Redirect(notice=None, query=None, to=None)` answers `303` back to the same page (or to `to=`, which must be a safe relative path inside the admin), with `?done=...`; the notice text is looked up in `notices`, so a URL can never carry text of its own.
+`Redirect(notice=None, query=None, to=None, tone=None)` answers `303` back to the same page (or to `to=`, which must be a safe relative path inside the admin), with `?done=...`; the notice text is looked up in `notices`, so a URL can never carry text of its own. The notice is green; `tone=Tone.WARN` (or any other `Tone`) colours it differently.
 
 ### Read rows on a page
 
@@ -16554,11 +16575,51 @@ async def remove_member(
     return admin.Redirect(to=dest, notice="removed")
 ```
 
-* **Buttons**: `page.button(label, handler, **params)` builds an `ActionButton` for the handler's path, filled with its path parameters, that returns to the current page. Where the handler is not in scope, pass the path it was registered with: `page.button("Remove", "/teams-support/{team_id}/members/{account_id}/remove", team_id=team.id, account_id=account_id)`. `return_to="/admin/teams-support"` returns elsewhere, and `return_to=""` sends none, so `action.return_to(fallback)` takes the fallback. It checks no permission, so show it only to callers who may use it; the action checks its own `permission` on every `POST`. A function or path that is not an action of this admin, or a function that serves several paths, is a `LookupError`; a missing, unknown or malformed parameter is a `TypeError`. A path parameter named `tone` or `return_to` cannot be passed this way; use `ActionButton`.
+* **Buttons**: `page.button(label, handler, **params)` builds an `ActionButton` for the handler's path, filled with its path parameters, that returns to the current page. Where the handler is not in scope, pass the path it was registered with: `page.button("Remove", "/teams-support/{team_id}/members/{account_id}/remove", team_id=team.id, account_id=account_id)`. `return_to="/admin/teams-support"` returns elsewhere, and `return_to=""` sends none, so `action.return_to(fallback)` takes the fallback. It checks no permission, so show it only to callers who may use it; the action checks its own `permission` on every `POST`. A function or path that is not an action of this admin, or a function that serves several paths, is a `LookupError`; a missing, unknown or malformed parameter is a `TypeError`. A path parameter named `tone`, `return_to` or `confirm` cannot be passed this way; use `ActionButton`.
 * **Permissions & CSRF**: The permission check runs before CSRF, parameter binding, and form parsing; an unauthorized `POST` receives `404` without touching the handler or the audit sink. A missing or invalid CSRF token receives `403`.
 * **Object scope**: `await action.row(Team, team_id, "change")` reads the target through the registered admin, as [`page.row`](https://hinoki.caspel.dev/dev/admin-customize.md#read-rows-on-a-page) does, and answers `404` otherwise. `narrow=` adds to the query, as in `page.row`. The read takes no lock, so write by key, or lock the row until the transaction ends with `narrow=lambda teams: teams.for_update()` in an action that keeps the default `atomic=True`. Lookups of your own (such as `TeamMember.filter(team_id=team.id, account_id=account_id)`) enforce relationship and tenant boundaries on the database write itself. Raise `NotFound` or `OutOfScope` for `404`, `FormError` for `422`, or `Refusal` for `409`.
 * **Transactional audit**: When `audit="..."` is declared, the handler must call `action.audit(target_type=..., target_id=..., summary=..., metadata=...)` (otherwise the transaction rolls back with `500`). The `Admin(audit=...)` sink runs inside the same `atomic()` savepoint before commit, so any failure or `Refusal` rolls back both the domain write and the audit entry. `AuditEntry.metadata` accepts only scalar values (`str`, `int`, `float`, `bool`, `None`) and rejects `Secret` or nested structures.
+* **Confirmation**: `page.button("Revoke", revoke, key=voucher.id, confirm="Revoke this voucher?")` opens a page with that question, and the action runs only from its button. It needs no JavaScript. It protects against a slip, not against a caller: the action still checks `permission` and the row itself.
 * **Open-redirect protection**: `Redirect(to=...)` and `action.return_to(fallback)` only accept relative paths inside the mounted admin prefix; external URLs, protocol-relative URLs, and path traversal are rejected.
+
+## Several forms on one page
+
+A page declares one `form=` of its own. `page.action_form` adds more, each posting to an `@site.action` that declares `form=`:
+
+```python
+class ChangePlan(Schema):
+    plan_id: Annotated[UUID, admin.Choices(load_plans)]
+
+
+@site.page("/users-support/{user_id}", title="User", permission="users:view")
+async def user_page(page: admin.PageRequest[None], user_id: UUID) -> admin.Page:
+    return admin.Page(
+        page.action_form(change_plan, ChangePlan, submit="Change", user_id=user_id)
+    )
+
+
+@site.action(
+    "/users-support/{user_id}/plan", form=ChangePlan, permission="users:change"
+)
+async def change_plan(
+    action: admin.ActionRequest[ChangePlan], user_id: UUID
+) -> admin.Redirect:
+    await set_plan(user_id, action.data.plan_id)
+    return admin.Redirect(to=action.return_to(action.admin_url("users-support")))
+```
+
+`action_form(handler, schema, *, submit="Save", initial=None, return_to=None, **params)` takes the handler or its path, like `button`, and passing a schema the action does not declare is a `TypeError`. Permission, CSRF, the transaction and auditing are the action's own, and a caller who may not run the action does not see its form. A form schema cannot use the field names `csrf`, `_confirm`, `_form`, `_label` or `_tone`. Input that does not validate, or a `FormError` from the handler, shows the form again with what was typed.
+
+### Choices from a loader
+
+`admin.Choices(loader)` turns a `str`, `int` or `UUID` field of a form schema into a select. `async loader(principal)` returns `(value, label)` pairs:
+
+```python
+async def load_plans(principal: Caller[Any]) -> list[tuple[UUID, str]]:
+    return [(plan.id, plan.name) for plan in await Plan.filter(active=True)]
+```
+
+The loader runs each time the form is shown and again when it is submitted: a value it does not return for that caller is refused. It may return at most 500 pairs; more is an error. It works in page forms and action forms.
 
 ## Export files (`Download`)
 
@@ -16592,9 +16653,34 @@ async def export_reports(page: admin.PageRequest[None]) -> admin.Download:
 
 `Download` rejects active media types (`text/html`, `image/svg+xml`, `application/javascript`, `application/xml`), unsafe filenames (quotes, slashes, `..`, control characters), and custom headers; every download is sent with `Content-Disposition: attachment; filename="..."` and the admin's `SECURITY_HEADERS`.
 
-## Next step: model inlines
+## Edit child rows on the parent's page (inlines)
 
-Inline editing of child rows inside a `ModelAdmin` form is a separate feature not included in custom pages or `@site.action`. It requires inline formsets, child-model queryset and permission scoping, and per-row validation and save ordering within the parent form transaction. For targeted support workflows, use a nested `@site.page` with `Table` + `ActionButton` + `@site.action`.
+`inlines` puts a model's child rows inside its form, saved in the same transaction:
+
+```python
+class MembershipAdmin(admin.ModelAdmin[Membership]):
+    columns = ("role",)
+
+
+class OrganizationAdmin(admin.ModelAdmin[Organization]):
+    inlines = (admin.Inline(Membership, fields=("user_id", "role")),)
+```
+
+The page lists the organization's memberships, with three empty rows to add more and a delete box on each. A row left empty is ignored.
+
+The child model needs its own registered admin, and everything goes through it:
+
+* its `queryset` decides which rows appear and can be saved;
+* `can(principal, "view" | "add" | "change" | "delete", row)` decides what is shown, editable or deletable;
+* its `check` and `save` run for each row, and `assign`, `readonly` and `exclude` apply.
+
+The foreign key to the parent is set by the admin and is never read from the form; a row that `assign` or `save` would put under another parent is refused. On the add page, `check` runs for the new rows once the parent has its key, still in the same transaction. Pass `fk="column"` when the child has several foreign keys to the parent:
+
+```python
+admin.Inline(Review, fields=("body",), fk="author_id")
+```
+
+One invalid or refused row saves nothing, the parent included. An inline shows and saves at most 50 rows; edit the others on the child model's own list. Inlines do not nest, and `fields` takes the child's own columns, without its primary key or many-to-many fields.
 
 ## Replace the HTML or the stylesheet
 
