@@ -2,11 +2,11 @@
 //! text and in a quoted attribute; it is not inside `<script>` or `<style>`,
 //! in an unquoted attribute value, in the name of a tag or an attribute or in
 //! an event handler, so those are refused when the template is compiled. A
-//! quoted address attribute (`href`, `src`, ...) is allowed and its value is
-//! checked when the template is rendered.
+//! quoted address attribute (`href`, `src`, ...) is allowed and its value,
+//! with the literal text after it, is checked when the template is rendered.
 
-use super::error::{Part, Problem, Reason};
-use super::lexer::Token;
+use super::error::{Part, Pos, Problem, Reason};
+use super::lexer::{Path, Token};
 
 const ADDRESS_ATTRIBUTES: [&str; 6] = [
     "href",
@@ -346,22 +346,116 @@ impl HtmlScanner {
     }
 }
 
+/// How a value in an address attribute is checked when it is rendered.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Address {
+    /// The literal text after the value in its attribute, without tabs and
+    /// line breaks, up to its end or the first `/`, `?` or `#`.
+    suffix: String,
+    /// Whether a tag, another value or a character reference comes after the
+    /// value before its scheme is settled: the value must settle it itself.
+    open: bool,
+}
+
+impl Address {
+    /// Whether `value`, followed by the literal suffix, is a safe address.
+    pub(crate) fn allows(&self, value: &str) -> bool {
+        let full = format!("{value}{}", self.suffix);
+        safe_address(&full) && (!self.open || closes_scheme(&full))
+    }
+}
+
+/// Whether no text after `text` can make it part of a scheme: it is blank or
+/// holds a character a scheme cannot.
+fn closes_scheme(text: &str) -> bool {
+    let text = text.trim_start();
+    text.is_empty()
+        || text
+            .chars()
+            .any(|ch| !(ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.')))
+}
+
+/// The address value placed last, while the literal text after it is read.
+struct Follow {
+    index: usize,
+    value: u32,
+}
+
+impl Follow {
+    /// Reads the literal character after the value; `None` once the value's
+    /// attribute ends or its scheme is settled.
+    fn read(self, scanner: &HtmlScanner, found: &mut [Token], ch: char) -> Option<Self> {
+        let same = scanner
+            .quoted_value()
+            .is_some_and(|(_, value, _)| value == self.value);
+        let Some(Token::Output {
+            url: Some(address), ..
+        }) = found.get_mut(self.index).filter(|_| same)
+        else {
+            return None;
+        };
+        match ch {
+            '/' | '?' | '#' => address.suffix.push(ch),
+            // A character reference could be a colon (`&#58;`, `&colon;`).
+            '&' => address.open = true,
+            '\t' | '\n' | '\r' => return Some(self),
+            ch => {
+                address.suffix.push(ch);
+                return Some(self);
+            }
+        }
+        None
+    }
+
+    /// A tag or a value comes after the value: the scheme is not settled.
+    fn leave_open(self, found: &mut [Token]) {
+        if let Some(Token::Output {
+            url: Some(address), ..
+        }) = found.get_mut(self.index)
+        {
+            address.open = true;
+        }
+    }
+}
+
+fn place(scanner: &HtmlScanner, path: &Path, at: Pos) -> Result<Option<Address>, Problem> {
+    match scanner.slot() {
+        Some(url) => Ok(url.then(Address::default)),
+        None => {
+            let problem = Problem::new(Reason::UnsafeContext).within(Part::Html, Some(at));
+            Err(problem.named(path.text()))
+        }
+    }
+}
+
 /// Marks the outputs that sit in an address attribute and refuses those that
 /// sit where escaping is not enough.
 pub(crate) fn classify(tokens: Vec<Token>) -> Result<Vec<Token>, Problem> {
     let mut scanner = HtmlScanner::default();
     let mut found = Vec::with_capacity(tokens.len());
+    let mut follow: Option<Follow> = None;
     for token in tokens {
+        if !matches!(token, Token::Text(_)) {
+            if let Some(open) = follow.take() {
+                open.leave_open(&mut found);
+            }
+        }
         match token {
             Token::Text(text) => {
-                scanner.feed(&text);
+                for ch in text.chars() {
+                    scanner.step(ch);
+                    follow = follow.and_then(|next| next.read(&scanner, &mut found, ch));
+                }
                 found.push(Token::Text(text));
             }
             Token::Output { path, at, .. } => {
-                let Some(url) = scanner.slot() else {
-                    let problem = Problem::new(Reason::UnsafeContext).within(Part::Html, Some(at));
-                    return Err(problem.named(path.text()));
-                };
+                let url = place(&scanner, &path, at)?;
+                if url.is_some() {
+                    follow = scanner.quoted_value().map(|(_, value, _)| Follow {
+                        index: found.len(),
+                        value,
+                    });
+                }
                 found.push(Token::Output { path, at, url });
             }
             other => found.push(other),
@@ -400,7 +494,7 @@ mod tests {
         Ok(found
             .iter()
             .filter_map(|token| match token {
-                Token::Output { url, .. } => Some(*url),
+                Token::Output { url, .. } => Some(url.is_some()),
                 _ => None,
             })
             .collect())

@@ -1,7 +1,7 @@
 //! Renders a node tree against a context. Output is bounded on every append;
 //! recursion depth is bounded by the parser.
 
-use super::context::safe_address;
+use super::context::Address;
 use super::error::{Part, Pos, Problem, Reason};
 use super::escape::{escape_html_into, refused_in_subject};
 use super::lexer::Path;
@@ -94,13 +94,13 @@ impl<'a> Renderer<'a> {
         Ok(())
     }
 
-    fn output(&mut self, path: &Path, at: Pos, url: bool) -> Result<(), Problem> {
+    fn output(&mut self, path: &Path, at: Pos, url: Option<&Address>) -> Result<(), Problem> {
         let value = self.lookup(path, at)?;
         let mut buffer = String::new();
         let text = value
             .scalar_text(&mut buffer)
             .map_err(|reason| self.problem(reason, at, Some(path)))?;
-        if url && !safe_address(text) {
+        if url.is_some_and(|address| !address.allows(text)) {
             return Err(self.problem(Reason::UnsafeUrl, at, Some(path)));
         }
         self.insert(text)
@@ -152,7 +152,7 @@ impl<'a> Renderer<'a> {
                 Node::Text(text) => self
                     .literal(text)
                     .map_err(|reason| Problem::new(reason).within(self.part, None))?,
-                Node::Output { path, at, url } => self.output(path, *at, *url)?,
+                Node::Output { path, at, url } => self.output(path, *at, url.as_ref())?,
                 Node::If {
                     cond,
                     then,

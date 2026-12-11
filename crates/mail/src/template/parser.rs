@@ -1,6 +1,7 @@
 //! Builds the node tree from tokens with an explicit stack of open blocks, so
 //! nesting never recurses.
 
+use super::context::Address;
 use super::error::{Part, Pos, Problem, Reason};
 use super::lexer::{Path, Tag, Token};
 use super::limits::{MAX_DEPTH, MAX_NODES};
@@ -11,7 +12,7 @@ pub(crate) enum Node {
     Output {
         path: Path,
         at: Pos,
-        url: bool,
+        url: Option<Address>,
     },
     If {
         cond: Path,
