@@ -64,11 +64,18 @@ class FieldProblem(ValueError):
     """The submitted text cannot be this field's value."""
 
 
+class Typed(str):
+    """Text the user posted for a JSON field, shown again as it was written."""
+
+    __slots__ = ()
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class FormField:
     name: str
     label: str
-    kind: str  # text, textarea, number, checkbox, uuid, datetime, links or readonly
+    # text, textarea, number, checkbox, uuid, datetime, json, links or readonly
+    kind: str
     required: bool
     nullable: bool
     has_default: bool
@@ -106,16 +113,28 @@ def kind_of(python_type: Any, max_length: int | None) -> str:
     return SIMPLE_KINDS.get(python_type, "readonly")
 
 
+def json_shape(python_type: Any) -> type | None:
+    """``dict`` or ``list`` for a column that holds one, ``object`` for any JSON
+    value, ``None`` for a column that is not JSON."""
+    if python_type is JsonValue:
+        return object
+    origin = typing.get_origin(python_type) or python_type
+    return origin if origin in (dict, list) else None
+
+
 def fields_for(
     model: type[Model],
     skip: frozenset[str] = frozenset(),
     readonly: frozenset[str] = frozenset(),
     *,
     creating: bool,
+    blank: frozenset[str] = frozenset(),
+    json_fields: frozenset[str] = frozenset(),
 ) -> list[FormField]:
     """Form fields of ``model``. The primary key is a field only on creation and
     only when it has no default to supply it; ``skip`` fields do not appear and
-    ``readonly`` ones are shown but never accepted."""
+    ``readonly`` ones are shown but never accepted. ``blank`` fields accept empty
+    text and ``json_fields`` are edited as JSON."""
     hints = typing.get_type_hints(model)
     found = []
     for item in dataclasses.fields(model):  # type: ignore[arg-type]
@@ -129,13 +148,17 @@ def fields_for(
         ):
             continue
         python_type, nullable = unwrap(hints[item.name])
-        kind = kind_of(python_type, meta.max_length)
+        kind = (
+            "json"
+            if item.name in json_fields
+            else kind_of(python_type, meta.max_length)
+        )
         found.append(
             FormField(
                 item.name,
                 label_of(item.name),
                 kind,
-                not (has_default or nullable),
+                not (has_default or nullable or item.name in blank),
                 nullable,
                 has_default,
                 meta.max_length,
@@ -222,6 +245,20 @@ def to_enum(field: FormField, raw: str) -> enum.Enum:
         raise FieldProblem("choose one of the options shown") from None
 
 
+def to_json(field: FormField, raw: str) -> Any:
+    if len(raw) > MAX_TEXT:
+        raise FieldProblem(f"at most {MAX_TEXT} characters")
+    try:
+        value = jsontext.loads(raw)
+    except ValueError:
+        raise FieldProblem("enter valid JSON") from None
+    shape = json_shape(field.python_type)
+    if shape is not None and not isinstance(value, shape):
+        word = "object" if shape is dict else "array"
+        raise FieldProblem(f"enter a JSON {word}")
+    return value
+
+
 def to_text(field: FormField, raw: str) -> str:
     if "\x00" in raw:
         raise FieldProblem("remove the NUL character")
@@ -244,6 +281,8 @@ def convert_text(field: FormField, raw: str, zone: tzinfo) -> Any:
 def convert_other(field: FormField, raw: str) -> Any:
     if field.kind == "enum":
         return to_enum(field, raw)
+    if field.kind == "json":
+        return to_json(field, raw)
     convert_plain = {"date": to_date, "time": to_time, "decimal": to_decimal}
     if field.kind in convert_plain:
         return convert_plain[field.kind](raw)
@@ -293,7 +332,11 @@ def unchanged(
     """The submitted text is exactly what the form showed for the stored value."""
     if field.kind == "checkbox":
         return (raw is not None) == bool(original)
-    shown = input_text(original, zone)
+    shown = (
+        shown_text(field, original, zone)
+        if field.kind == "json"
+        else input_text(original, zone)
+    )
     sent = (
         (raw or "").replace("\r\n", "\n")
         if field.kind in TEXT_KINDS
@@ -304,13 +347,20 @@ def unchanged(
 
 def same_value(field: FormField, sent: str, original: Any) -> bool:
     """A time or decimal typed differently (``09:30`` for ``09:30:00``, ``12.5``
-    for ``12.50``) that still means the stored value."""
-    if field.kind not in {"time", "decimal"} or original is None:
+    for ``12.50``), or JSON laid out differently, that still means the stored
+    value."""
+    if field.kind not in {"time", "decimal", "json"} or original is None:
         return False
     try:
-        return bool(convert_other(field, sent) == original)
+        value = convert_other(field, sent)
     except FieldProblem:
         return False
+    if field.kind == "json":
+        # ``==`` would call ``1`` and ``true`` the same value.
+        return jsontext.dumps(value, sort_keys=True) == jsontext.dumps(
+            original, sort_keys=True
+        )
+    return bool(value == original)
 
 
 def collect(
@@ -480,10 +530,14 @@ def links_control(
 
 
 def shown_text(field: FormField, value: Any, zone: tzinfo) -> str:
-    """What a plain input shows. A ``JsonValue`` column is shown as JSON, so
-    that ``1``, ``"1"`` and JSON ``null`` read differently."""
-    if field.python_type is JsonValue and not (value is None and field.nullable):
-        return jsontext.dumps(value, ensure_ascii=False)
+    """What a plain input shows. A ``JsonValue`` or JSON field is shown as JSON,
+    so that ``1``, ``"1"`` and JSON ``null`` read differently."""
+    if isinstance(value, Typed):
+        return str(value)
+    is_json = field.kind == "json" or field.python_type is JsonValue
+    if is_json and not (value is None and field.nullable):
+        indent = 2 if field.kind == "json" else None
+        return jsontext.dumps(value, indent=indent, ensure_ascii=False)
     return input_text(value, zone)
 
 
@@ -496,7 +550,7 @@ def plain_control(field: FormField, value: Any, attrs: str, zone: tzinfo) -> Raw
         checked = " checked" if value else ""
         return Raw(f'<input type="checkbox" {attrs}{checked}>')
     multiline = isinstance(value, str) and ("\n" in value or "\r" in value)
-    if field.kind == "textarea" or multiline:
+    if field.kind in {"textarea", "json"} or multiline:
         # The HTML parser drops one leading newline inside <textarea>: add one so
         # a value that itself starts with a newline round-trips.
         return Raw(f"<textarea {attrs}>\n{text}</textarea>")

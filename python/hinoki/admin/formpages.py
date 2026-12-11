@@ -9,6 +9,7 @@ from typing import Any
 
 from hinoki.admin.forms import (
     FormField,
+    Typed,
     fields_for,
     input_text,
     render_field,
@@ -16,6 +17,7 @@ from hinoki.admin.forms import (
 from hinoki.admin.linkfields import link_form_fields, link_lists, lock_unviewable
 from hinoki.admin.lists import list_page
 from hinoki.admin.modeladmin import ModelAdmin
+from hinoki.admin.pages import action_button_html
 from hinoki.admin.parts import Badge
 from hinoki.admin.site import OPTION_LIMIT, Site
 from hinoki.admin.templates import Raw, escape
@@ -173,13 +175,14 @@ async def form_response(site: Site, view: FormView) -> Response:
         else f"New {entry.model.__name__.lower()}"
     )
     badge = status_badge(entry, site.principal, row) if row is not None else None
+    actions = row_buttons(site, entry, row)
     if site.admin.theme.edit == "drawer":
         drawer = t.render(
             "drawer",
             title=title,
             close=cancel,
             badge=site.parts.badge(badge) if badge else Raw(""),
-            actions=Raw(""),
+            actions=actions,
             form=form,
         )
         return await list_page(
@@ -191,7 +194,7 @@ async def form_response(site: Site, view: FormView) -> Response:
             status=view.status,
             notice=Raw(""),
         )
-    body = Raw(f'<div class="hn-card hn-page-form">{form}</div>')
+    body = Raw(f'{actions}<div class="hn-card hn-page-form">{form}</div>')
     crumbs = [
         (site.admin.workspace, site.url()),
         (entry.plural(), site.url(slug)),
@@ -207,6 +210,14 @@ async def form_response(site: Site, view: FormView) -> Response:
     )
 
 
+def row_buttons(site: Site, entry: ModelAdmin[Any], row: Any) -> Raw:
+    """``entry.buttons`` for the row being edited; a new row has none."""
+    if row is None:
+        return Raw("")
+    found = entry.buttons(site.principal, row)
+    return Raw("".join(action_button_html(site, button) for button in found))
+
+
 def form_fields(entry: ModelAdmin[Any], *, creating: bool) -> list[FormField]:
     """On creation the server-assigned columns are not shown; when editing they
     are shown read-only."""
@@ -214,7 +225,14 @@ def form_fields(entry: ModelAdmin[Any], *, creating: bool) -> list[FormField]:
         frozenset(entry.assign) if creating else frozenset()
     )
     readonly = frozenset(entry.readonly) | frozenset(entry.assign)
-    columns = fields_for(entry.model, skip, readonly, creating=creating)
+    columns = fields_for(
+        entry.model,
+        skip,
+        readonly,
+        creating=creating,
+        blank=frozenset(entry.blank),
+        json_fields=frozenset(entry.json_fields),
+    )
     extras = [
         FormField(
             extra.name,
@@ -267,6 +285,8 @@ def submitted(request: Request, fields: list[FormField]) -> dict[str, Any]:
     for field in fields:
         if field.kind in COLLECTIONS:
             shown[field.name] = frozenset(request.POST.getlist(field.name))
+        elif field.kind == "json" and field.name in shown:
+            shown[field.name] = Typed(shown[field.name])
     return shown
 
 
