@@ -632,7 +632,11 @@ per_day = await (
   relations, and paths through two relations, raise `FieldError`.
 - Where `None` sorts in `order_by` depends on the database: PostgreSQL puts it
   last in ascending order, SQLite, MySQL and MariaDB put it first.
-- Without an alias, a distinct count is named `<column>__count_distinct`.
+- Without an alias, a distinct count is named `<column>__count_distinct`. Only
+  `Count` takes `distinct`, and SQLite refuses it on a `Decimal` column, which
+  it stores as text.
+- An aggregate cannot be named like a key, and a key's result name is limited
+  to 63 characters. Both raise `FieldError`.
 
 ## See also
 

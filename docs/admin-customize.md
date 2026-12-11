@@ -378,7 +378,7 @@ async def ratings(page: admin.PageRequest[None]) -> admin.Page:
 ```
 
 `kind` is `"bar"` or `"line"`. `series` maps a name to one number per label:
-one to four series, at most 100 labels, finite numbers only (a missing value is
+one to four series, at most 100 labels, finite numbers up to 1e300 only (a missing value is
 yours to fill, usually with `0`). Anything else raises `ValueError` or
 `TypeError` when the chart is built. The value axis always includes zero.
 
