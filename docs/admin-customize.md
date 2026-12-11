@@ -172,11 +172,12 @@ class OrganizationAdmin(admin.ModelAdmin[Organization]):
     search = ("name", "reseller__name")
 ```
 
-The related row is read through the admin registered for its model, so that admin must be registered. Its `queryset`, `can(principal, "view", row)`, `exclude` and `display_for` apply: a row the caller may not see leaves the cell empty and never matches a search. Search compares the stored value, so do not search a column that `display_for` masks.
+The related row is read through the admin registered for its model, so that admin must be registered. Its `queryset`, `can(principal, "view", row)`, `exclude` and `display_for` apply: a row the caller may not see leaves the cell empty and never matches a search. A search matches only when the text is in both the stored value and the value `display_for` shows, so a masked value cannot be searched for.
 
 * One forward relation per name: `reseller__name`, not reverse or many-to-many relations and not `reseller__owner__name`. `search` takes text columns only.
 * A relation column cannot be sorted and cannot be used in `ordering`: the order alone would reveal the names of hidden rows.
-* A search follows at most 1000 matching related rows per relation column.
+* A relation whose key column is in `exclude` is refused.
+* A search looks at the first 1000 related rows that match, per relation column, before `can` and `display_for` are applied. Past that, results can be missing.
 
 ## Save empty text, edit JSON, add buttons to a row
 
