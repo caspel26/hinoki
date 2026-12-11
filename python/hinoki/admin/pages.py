@@ -27,7 +27,10 @@ from urllib.parse import quote, urlencode
 from uuid import UUID
 
 from hinoki.admin.actions import (
+    CONFIRM_FIELD,
     EXPIRED,
+    LABEL_FIELD,
+    TONE_FIELD,
     ActionHandler,
     ActionSpec,
     Download,
@@ -41,6 +44,7 @@ from hinoki.admin.actions import (
     check_handler_params,
     check_notices,
     check_permissions,
+    done_code,
     download_response,
     fields_for_schema,
     is_async,
@@ -172,12 +176,14 @@ class Section:
 @dataclasses.dataclass(frozen=True, slots=True)
 class ActionButton:
     """A POST button targeting an ``@site.action`` inside the admin, with CSRF.
-    May appear in a ``Table`` cell or as a block on a page or section."""
+    May appear in a ``Table`` cell or as a block on a page or section. With
+    ``confirm`` the action runs only after a page that asks that question."""
 
     label: str
     action: str
     tone: Tone | str = Tone.NEUTRAL
     return_to: str = ""
+    confirm: str = ""
 
 
 # The public type of what Page and Section hold, and of a component's blocks.
@@ -260,6 +266,7 @@ class PageRequest[S]:
         *,
         tone: Tone | str = Tone.NEUTRAL,
         return_to: str | None = None,
+        confirm: str = "",
         **params: UUID | int | str,
     ) -> ActionButton:
         """A POST button for an ``@site.action``, named by its ``handler`` or by the
@@ -274,7 +281,7 @@ class PageRequest[S]:
         spec = button_action(label, admin.actions.values(), handler)
         path = action_path(admin.base, spec, params)
         back = self.path if return_to is None else return_to
-        return ActionButton(label, path, tone, return_to=back)
+        return ActionButton(label, path, tone, return_to=back, confirm=confirm)
 
     async def row[M: Model](
         self,
@@ -512,11 +519,21 @@ def action_button_html(site: Site, button: ActionButton) -> Raw:
             hidden_return = (
                 f'<input type="hidden" name="return_to" value="{escape(safe_return)}">'
             )
+    asked = ""
+    if button.confirm:
+        asked = "".join(
+            f'<input type="hidden" name="{name}" value="{escape(value)}">'
+            for name, value in (
+                (CONFIRM_FIELD, button.confirm),
+                (LABEL_FIELD, button.label),
+                (TONE_FIELD, str(button.tone)),
+            )
+        )
     btn_class = action_button_class(button.tone)
     return Raw(
         f'<form method="post" action="{escape(action)}" class="hn-inline-form">'
         f'<input type="hidden" name="csrf" value="{escape(site.token)}">'
-        f"{hidden_return}"
+        f"{hidden_return}{asked}"
         f'<button class="{btn_class}" type="submit">{escape(button.label)}</button>'
         "</form>"
     )
@@ -692,7 +709,7 @@ def redirect(
                 f"admin page {spec.path}: Redirect(notice={target.notice!r}) is not "
                 "declared in the page's notices="
             )
-        done = f"page:{spec.key}:{target.notice}"
+        done = done_code("page", spec.key, target.notice, target.tone)
     destination = target.to if target.to is not None else concrete_path
     location = build_redirect_location(
         site.admin.base, destination, query=target.query, done=done

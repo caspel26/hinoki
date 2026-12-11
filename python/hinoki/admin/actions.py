@@ -17,7 +17,9 @@ from uuid import UUID
 from hinoki.admin.csrf import FIELD as CSRF_FIELD
 from hinoki.admin.forms import TEXT_KINDS, FormField, label_of
 from hinoki.admin.modeladmin import OutOfScope
+from hinoki.admin.parts import Tone
 from hinoki.admin.site import INT_MAX, INT_MIN, REFUSALS, Site, refusal_message
+from hinoki.admin.templates import Raw, escape
 from hinoki.admin.users.service import ACTIONS
 from hinoki.auth import Caller
 from hinoki.errors import NotFound, RegistrationError, ValidationError
@@ -62,6 +64,10 @@ SCHEMA_KINDS = {
 }
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 _MAX_ACTION_NAME = 120
+# Posted by a button that asks first; underscores keep them off schema fields.
+CONFIRM_FIELD = "_confirm"
+LABEL_FIELD = "_label"
+TONE_FIELD = "_tone"
 _MAX_ACTOR = 200
 _MAX_TARGET_TYPE = 80
 _MAX_TARGET_ID = 128
@@ -82,11 +88,19 @@ class FormError(Exception):
 @dataclasses.dataclass(frozen=True, slots=True)
 class Redirect:
     """Answer ``303`` back to the current page (or to ``to=`` inside the admin),
-    optionally with a notice declared in ``notices=`` and extra query parameters."""
+    optionally with a notice declared in ``notices=`` and extra query parameters.
+    ``tone`` colours the notice; it is green without one."""
 
     notice: str | None = None
     query: Mapping[str, str] | None = None
     to: str | None = None
+    tone: Tone | None = None
+
+
+def done_code(source: str, key: str, notice: str, tone: Tone | None) -> str:
+    """The ``done`` query value that names a declared notice and its tone."""
+    code = f"{source}:{key}:{notice}"
+    return code if tone is None else f"{code}:{Tone(tone)}"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -833,7 +847,7 @@ def _action_redirect(site: Site, spec: ActionSpec, target: Redirect) -> Response
                 f"admin action {spec.path}: Redirect(notice={target.notice!r}) "
                 "is not declared in the action's notices="
             )
-        done = f"act:{spec.key}:{target.notice}"
+        done = done_code("act", spec.key, target.notice, target.tone)
     location = build_redirect_location(
         site.admin.base, target.to, query=target.query, done=done
     )
@@ -902,6 +916,33 @@ async def _execute_action(
     return await site.problem(*problem)
 
 
+async def ask_first(
+    site: Site, spec: ActionSpec, raw_params: Mapping[str, str]
+) -> Response:
+    """The page an ``ActionButton(confirm=...)`` leads to: its question, and a
+    button that posts to the action for real. Nothing has run yet."""
+    # pages imports this module, so its button style is read here
+    from hinoki.admin.pages import action_button_class  # noqa: PLC0415
+
+    posted = site.request.POST
+    action = render_concrete_path(site.admin.base, spec.segments, raw_params)
+    back = safe_admin_path(site.admin.base, posted.get("return_to", ""))
+    hidden = (
+        f'<input type="hidden" name="return_to" value="{escape(back)}">' if back else ""
+    )
+    body = site.admin.templates.render(
+        "confirm",
+        action=action,
+        csrf=site.token,
+        hidden=Raw(hidden),
+        message=posted.get(CONFIRM_FIELD, ""),
+        button_class=action_button_class(posted.get(TONE_FIELD, "")),
+        button_label=posted.get(LABEL_FIELD, "") or "Confirm",
+        cancel=back or site.url(),
+    )
+    return await site.page("Confirm", body, active=spec.root)
+
+
 async def serve_action(
     site: Site, spec: ActionSpec, raw_params: Mapping[str, str]
 ) -> Response:
@@ -918,6 +959,8 @@ async def serve_action(
         bound = bind_path_params(spec.param_types, raw_params)
         if bound is None:
             problem = "Not found."
+        elif CONFIRM_FIELD in site.request.POST:
+            return await ask_first(site, spec, raw_params)
         elif spec.form is not None:
             data, errors = read_form(spec.form, spec.fields, site.request)
             if errors:

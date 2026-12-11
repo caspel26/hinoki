@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from datetime import tzinfo
 from typing import Any
 
-from hinoki.admin.parts import TONES, Avatar, Badge, Stat
+from hinoki.admin.parts import TONES, Avatar, Badge, Stat, Tone
 from hinoki.admin.templates import UI, Raw, Templates, escape
 
 CELL_LIMIT = 80
@@ -86,6 +86,16 @@ class Components:
         icon = {"error": "circle-alert", "ok": "circle-check"}.get(kind, "info")
         role = "alert" if kind == "error" else "status"
         return self.t.render("notice", tone=tone, icon=icon, role=role, message=message)
+
+    def toned_notice(self, tone: Tone, message: str) -> Raw:
+        """A notice in one of the ``Tone`` colours."""
+        icon = {Tone.OK: "circle-check", Tone.WARN: "circle-alert"}.get(tone, "info")
+        if tone is Tone.DANGER:
+            icon = "circle-alert"
+        role = "alert" if tone is Tone.DANGER else "status"
+        return self.t.render(
+            "notice", tone=tone.value, icon=icon, role=role, message=message
+        )
 
     def cell(self, value: Any) -> Raw:
         """A table cell's content for a value."""
