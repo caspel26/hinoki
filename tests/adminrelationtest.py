@@ -49,7 +49,7 @@ class ResellerAdmin(ModelAdmin[Reseller]):
 
     def display_for(self, principal: Caller[Any], row: Reseller, column: str) -> Any:
         if column == "name" and row.name == "Masked Co":
-            return "(masked)"
+            return "(hidden)"
         return super().display_for(principal, row, column)
 
 
@@ -129,7 +129,7 @@ async def test_a_column_shows_only_what_the_related_admin_shows(
     html = await page(application(database), "/admin/orgs")
 
     assert listed(html) == {"org-1", "org-2", "org-3", "org-4", "org-5"}
-    assert "Visible Co" in html and "(masked)" in html
+    assert "Visible Co" in html and "(hidden)" in html
     for hidden in ("Foreign Co", "Locked Co", "Masked Co", "code-"):
         assert hidden not in html
     assert "Reseller name" in html
@@ -144,7 +144,9 @@ async def test_a_column_shows_only_what_the_related_admin_shows(
         ("Foreign", set()),
         ("Locked", set()),
         ("code-", set()),
-        ("Co", {"org-1", "org-4"}),
+        ("Co", {"org-1"}),
+        ("Masked", set()),  # only the stored name has it; "(hidden)" is shown
+        ("visible co", {"org-1"}),
         ("nothing", set()),
     ],
 )
@@ -213,3 +215,15 @@ def test_a_reverse_relation_is_refused() -> None:
 
     with pytest.raises(RegistrationError, match="columns"):
         site.register(Reseller, admin_class)
+
+
+def test_a_relation_through_an_excluded_key_is_refused() -> None:
+    admin_class = type(
+        "Bad",
+        (ModelAdmin,),
+        {"model": Org, "columns": ("reseller__name",), "exclude": ("reseller_id",)},
+    )
+    site = Admin(access=Access(auth=Open(), permissions=[]), secret=SECRET)
+
+    with pytest.raises(RegistrationError, match="columns"):
+        site.register(Org, admin_class)
