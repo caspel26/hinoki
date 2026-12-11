@@ -294,6 +294,18 @@ def test_html_places_escaping_cannot_protect_are_refused() -> None:
     assert (error.line, error.column) == (1, 12)
 
 
+@pytest.mark.parametrize("separator", [" /", "\t/", " //", " / "])
+def test_a_slash_before_an_attribute_does_not_hide_an_address(separator: str) -> None:
+    html = f'<a x{separator}href="{{{{ u }}}}">x</a>'
+    link = mail.Template(name="l", subject="s", html=html)
+
+    error = refused(lambda: link.render({"u": "javascript:alert(1)"}))
+    assert (error.reason, error.variable) == (TemplateReason.UNSAFE_URL, "u")
+    handler = f'<a x{separator}onclick="{{{{ u }}}}">x</a>'
+    error = refused(lambda: mail.Template(name="o", subject="s", html=handler))
+    assert error.reason is TemplateReason.UNSAFE_CONTEXT
+
+
 def test_a_file_description_is_kept_by_load(tmp_path: Path) -> None:
     path = tmp_path / "d.toml"
     path.write_text('description = "Sent once"\nsubject = "s"\ntemplate = "<p>x</p>"\n')

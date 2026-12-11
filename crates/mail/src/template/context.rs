@@ -452,6 +452,38 @@ mod tests {
     }
 
     #[test]
+    fn a_slash_after_a_blank_in_a_tag_does_not_start_an_attribute_name() {
+        // A browser reads `/` there as a self-closing slash and starts the
+        // next attribute at the following character.
+        for src in [
+            "<a x /href=\"{{ u }}\">",
+            "<a x\t/href=\"{{ u }}\">",
+            "<a x //href=\"{{ u }}\">",
+            "<a x / href=\"{{ u }}\">",
+            "<img x /src=\"{{ u }}\">",
+        ] {
+            assert_eq!(outcome(src), Ok(vec![true]), "{src}");
+        }
+        for src in ["<a x /onclick=\"{{ u }}\">", "<a x /{{ u }}>"] {
+            assert_eq!(outcome(src), Err(Reason::UnsafeContext), "{src}");
+        }
+        assert_eq!(
+            strict_events("<a x /href='/'>"),
+            vec![
+                HtmlEvent::StartTag("a".to_owned()),
+                HtmlEvent::Attribute {
+                    tag: "a".to_owned(),
+                    name: "x".to_owned()
+                },
+                HtmlEvent::Attribute {
+                    tag: "a".to_owned(),
+                    name: "href".to_owned()
+                },
+            ]
+        );
+    }
+
+    #[test]
     fn a_script_ends_at_its_closing_tag() {
         assert_eq!(
             outcome("<script>a</SCRIPT ><p>{{ x }}</p>"),
