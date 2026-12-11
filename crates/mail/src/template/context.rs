@@ -6,10 +6,12 @@
 //! allowed and its value, with the literal text after it, is checked when the
 //! template is rendered.
 //!
-//! A browser that does not honour a raw text element (in svg, math or a
-//! select, or `<noscript>` with scripting off) reads its content as markup:
-//! the scanner follows both readings and requires them to be back in text at
-//! the element's end tag; when they are not, it refuses every later value.
+//! Where a browser may read the same text two ways (a comment that ends at
+//! `-->` while Outlook reads conditional comments as markup, a CDATA section
+//! that is real only in svg and math, a raw text element that a browser does
+//! not honour in svg, math or a select), the scanner follows both readings and
+//! requires them to be back in text at the same point; when they are not, it
+//! refuses every later value.
 
 use super::error::{Part, Pos, Problem, Reason};
 use super::lexer::{Path, Token};
@@ -47,8 +49,8 @@ enum State {
     // or `>` follows.
     RawEnd,
     Skip,
-    // Strict only: after `</`, after `<!` (with the dashes seen), in a comment.
     EndOpen,
+    // Strict only: after `<!` (with the dashes seen), in a comment.
     Bang(u8),
     Comment,
 }
@@ -82,6 +84,20 @@ fn is_blank(ch: char) -> bool {
     matches!(ch, ' ' | '\t' | '\r' | '\n' | '\x0c')
 }
 
+/// Reads one character of a comment into `tail`: whether the comment ends at
+/// `-->` or `--!>`, or at once with `<!-->` and `<!--->`.
+fn comment_ends(tail: &mut String, ch: char) -> bool {
+    tail.push(ch);
+    let text = tail.as_str();
+    if matches!(text, ">" | "->") || text.ends_with("-->") || text.ends_with("--!>") {
+        return true;
+    }
+    while tail.chars().count() > 4 {
+        tail.remove(0);
+    }
+    false
+}
+
 /// What a strict scanner reports while it reads literal html.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HtmlEvent {
@@ -97,10 +113,10 @@ pub enum HtmlEvent {
 /// between two pieces of literal text can be classified.
 ///
 /// The default scanner is the one email templates use. `strict()` follows the
-/// tokenizer more closely: comments end at `-->` (not at the first `>`), end
-/// tags are read like start tags, and it reports what it reads as
-/// `HtmlEvent`s, so a caller can refuse elements and attributes whose content
-/// a browser reads differently (raw text, CDATA, script attributes).
+/// tokenizer more closely: comments end at `-->` (not at the first `>`), and
+/// it reports what it reads as `HtmlEvent`s, so a caller can refuse elements
+/// and attributes whose content a browser reads differently (raw text, CDATA,
+/// script attributes).
 #[derive(Debug, Default)]
 pub struct HtmlScanner {
     state: Option<State>,
@@ -121,6 +137,11 @@ pub struct HtmlScanner {
     // text at the last `<`.
     markup: Option<Box<HtmlScanner>>,
     markup_in_text: bool,
+    // Default only: what follows `<!`, and the ends of a comment and of a
+    // CDATA section as a browser reads them.
+    mark: Option<String>,
+    comment: Option<String>,
+    cdata: Option<String>,
     // A reading of raw text content as markup: it cannot follow another
     // element of that kind or a declaration, and is lost when it meets one.
     nested: bool,
@@ -338,9 +359,13 @@ impl HtmlScanner {
     fn open(&mut self, ch: char) {
         match ch {
             ch if ch.is_ascii_alphabetic() => self.start_name(ch, false),
-            '/' if self.strict => self.state = Some(State::EndOpen),
+            '/' => self.state = Some(State::EndOpen),
             '!' if self.strict => self.state = Some(State::Bang(0)),
-            '!' | '?' | '/' => self.state = Some(State::Skip),
+            '!' => {
+                self.mark = self.comment.is_none().then(String::new);
+                self.state = Some(State::Skip);
+            }
+            '?' => self.state = Some(State::Skip),
             '<' => {}
             _ => self.state = Some(State::Data),
         }
@@ -352,6 +377,30 @@ impl HtmlScanner {
             ch if ch.is_ascii_alphabetic() => self.start_name(ch, true),
             '>' => self.state = Some(State::Data),
             _ => self.state = Some(State::Skip),
+        }
+    }
+
+    /// A bogus comment or, in the default scanner, a comment or a CDATA
+    /// section read to its first `>`; `<!--` and `<![CDATA[` also start
+    /// following where a browser ends them.
+    fn skip(&mut self, ch: char) {
+        if ch == '>' {
+            self.mark = None;
+            self.state = Some(State::Data);
+            return;
+        }
+        let Some(mark) = self.mark.as_mut() else {
+            return;
+        };
+        mark.push(ch);
+        if mark == "--" {
+            self.mark = None;
+            self.comment = Some(String::new());
+        } else if mark == "[CDATA[" {
+            self.mark = None;
+            self.cdata.get_or_insert_with(String::new);
+        } else if !"--".starts_with(mark.as_str()) && !"[CDATA[".starts_with(mark.as_str()) {
+            self.mark = None;
         }
     }
 
@@ -375,20 +424,43 @@ impl HtmlScanner {
         }
     }
 
-    /// A comment ends at `-->` or `--!>`, or at once with `<!-->` and `<!--->`.
     fn comment(&mut self, ch: char) {
-        self.tail.push(ch);
-        let tail = self.tail.as_str();
-        if matches!(tail, ">" | "->") || tail.ends_with("-->") || tail.ends_with("--!>") {
+        if comment_ends(&mut self.tail, ch) {
             self.state = Some(State::Data);
-            return;
-        }
-        while self.tail.chars().count() > 4 {
-            self.tail.remove(0);
         }
     }
 
+    /// Where a browser ends a comment or a CDATA section the default scanner
+    /// read to its first `>`, the scanner must be in text.
+    fn follow_endings(&mut self, ch: char, comment: bool, cdata: bool) {
+        let mut ended = false;
+        if let Some(tail) = self.comment.as_mut().filter(|_| comment) {
+            if comment_ends(tail, ch) {
+                self.comment = None;
+                ended = true;
+            }
+        }
+        if let Some(tail) = self.cdata.as_mut().filter(|_| cdata) {
+            tail.push(ch);
+            if tail.ends_with("]]>") {
+                self.cdata = None;
+                ended = true;
+            } else if tail.len() > 3 {
+                tail.remove(0);
+            }
+        }
+        self.lost |= ended && self.state != Some(State::Data);
+    }
+
     fn step(&mut self, ch: char) {
+        let (comment, cdata) = (self.comment.is_some(), self.cdata.is_some());
+        self.step_state(ch);
+        if comment || cdata {
+            self.follow_endings(ch, comment, cdata);
+        }
+    }
+
+    fn step_state(&mut self, ch: char) {
         match self.state.unwrap_or_default() {
             State::Data if ch == '<' => self.state = Some(State::Open),
             State::Data => {}
@@ -404,8 +476,7 @@ impl HtmlScanner {
             State::Unquoted => {}
             State::Raw => self.raw(ch),
             State::RawEnd => self.raw_end(ch),
-            State::Skip if ch == '>' => self.state = Some(State::Data),
-            State::Skip => {}
+            State::Skip => self.skip(ch),
             State::EndOpen => self.end_open(ch),
             State::Bang(dashes) => self.bang(dashes, ch),
             State::Comment => self.comment(ch),
@@ -438,6 +509,8 @@ impl HtmlScanner {
                 .as_ref()
                 .and_then(|markup| markup.slot())
                 .filter(|url| !url),
+            // The default scanner keeps refusing values in end tags.
+            State::Quoted(_) if self.end_tag && !self.strict => None,
             State::Quoted(_) if self.attr.starts_with("on") => None,
             State::Quoted(_) => Some(ADDRESS_ATTRIBUTES.contains(&self.attr.as_str())),
             _ => None,
