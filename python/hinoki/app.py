@@ -60,6 +60,7 @@ from hinoki.routing import (
     Route,
     RouteGroup,
     check_flag,
+    refuse_tail_paths,
     route_of,
 )
 from hinoki.rules import Phase, Project, RuleSet, failing, qualified
@@ -638,6 +639,7 @@ class Hinoki:
         """
         self._check_mutable()
         pending, groups, sockets = self._collect_routes(items)
+        refuse_tail_paths([*pending, *sockets])
         refuse_shared_names([*self._routes, *pending])
         ws_router = self._stage_websockets(sockets, pending)
         refuse_duplicate_operation_ids([*self._routes, *pending])

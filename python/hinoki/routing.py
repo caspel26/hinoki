@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from hinoki.idempotency import Idempotency
     from hinoki.ratelimit import RateLimitPolicy
     from hinoki.schema import Schema
+    from hinoki.websocket import WebSocketRoute
 
 __all__ = [
     "Includable",
@@ -49,6 +50,10 @@ P = ParamSpec("P")
 R = TypeVar("R")
 
 ROUTE_ATTR = "__hinoki_route__"
+# Marks the handler of an ``http.Static`` mount: the only route whose path may
+# end in a ``{*name}`` tail segment.
+STATIC_ATTR = "__hinoki_static__"
+TAIL_MARK = "{*"
 MIN_STATUS = 200
 MAX_STATUS = 599
 MIN_ERROR_STATUS = 400
@@ -1081,6 +1086,17 @@ class MethodNotAllowed:
     """The path exists, but not for this method."""
 
     allowed: list[str]
+
+
+def refuse_tail_paths(routes: Iterable[Route | WebSocketRoute]) -> None:
+    """A ``{*name}`` tail segment is reserved for ``http.Static``. Checked where
+    routes reach the application, after every prefix has been joined."""
+    for route in routes:
+        if TAIL_MARK in route.path and not getattr(route.handler, STATIC_ATTR, False):
+            raise RegistrationError(
+                f"{route.name}: {route.path} uses a {{*...}} segment; tail "
+                "segments are reserved for http.Static"
+            )
 
 
 def route_of(obj: object) -> Route | None:

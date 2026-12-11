@@ -81,7 +81,9 @@ from hinoki.sources import TextSource
 if typing.TYPE_CHECKING:
     from hinoki.runtime.rowplan import RowWireSelection
 
-PATH_PARAM = re.compile(r"\{([^{}]+)\}")
+# ``{name}``, or the ``{*name}`` tail that only ``http.Static`` declares: both
+# bind ``name``.
+PATH_PARAM = re.compile(r"\{\*?([^{}]+)\}")
 INTEGER = re.compile(r"-?[0-9]+")
 DECIMAL = re.compile(r"-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?")
 KEYWORD_KINDS = {
