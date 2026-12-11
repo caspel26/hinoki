@@ -259,6 +259,19 @@ async def test_an_svg_is_sandboxed(site: Path) -> None:
     assert answer.body == SVG
 
 
+async def test_xml_is_sandboxed_and_html_is_not(site: Path) -> None:
+    (site / "feed.xml").write_bytes(b"<feed/>")
+    (site / "page.html").write_bytes(b"<p>page</p>")
+    app, _ = static_app(site)
+    async with started(app):
+        xml = await call(app, "GET", "/static/feed.xml")
+        html = await call(app, "GET", "/static/page.html")
+    assert xml.headers["content-type"] == "application/xml"
+    assert xml.headers["content-security-policy"] == SVG_POLICY
+    assert html.headers["content-type"] == "text/html; charset=utf-8"
+    assert "content-security-policy" not in html.headers
+
+
 async def test_files_changed_after_startup_are_served_as_they_are(
     site: Path,
 ) -> None:

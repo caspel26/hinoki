@@ -834,6 +834,26 @@ mod tests {
     }
 
     #[test]
+    fn xml_is_sandboxed_like_svg_and_html_is_not() {
+        let tree = tree();
+        write(&tree.0.join("site"), "feed.xml", "<x/>");
+        write(&tree.0.join("site"), "page.html", "<p>");
+        let manifest = manifest(&tree);
+        let policy = |key: &str| {
+            let Served::Body(headers, ..) = serve(manifest.get(key).unwrap(), &get(Ask::default()))
+            else {
+                panic!("expected a body");
+            };
+            header(&headers, "content-security-policy").map(str::to_owned)
+        };
+        assert_eq!(policy("feed.xml").as_deref(), Some(SANDBOX_POLICY_TEXT));
+        assert_eq!(policy("page.html"), None);
+    }
+
+    const SANDBOX_POLICY_TEXT: &str =
+        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
+
+    #[test]
     fn the_version_token_decides_immutability() {
         let tree = tree();
         let manifest = manifest(&tree);

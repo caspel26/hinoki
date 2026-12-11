@@ -85,6 +85,14 @@ async def test_a_file_and_its_validators_on_a_real_server(site: Path) -> None:
     assert headers_of(svg)["content-security-policy"] == SVG_POLICY
 
 
+async def test_xml_is_sandboxed_on_the_native_lane(site: Path) -> None:
+    (site / "feed.xml").write_bytes(b"<feed/>")
+    async with serving(static_app(site)) as port:
+        xml = await fetch(port, "GET", "/static/feed.xml")
+    assert headers_of(xml)["content-type"] == "application/xml"
+    assert headers_of(xml)["content-security-policy"] == SVG_POLICY
+
+
 async def test_head_sends_no_body_and_keeps_the_length(site: Path) -> None:
     """A ``HEAD`` then a ``GET`` on one connection: a stray body after the
     ``HEAD`` head would be read as the start of the second answer."""
