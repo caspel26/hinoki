@@ -19,6 +19,7 @@ mod value;
 #[cfg(test)]
 mod tests;
 
+pub use context::{safe_address, HtmlEvent, HtmlScanner};
 pub use error::{Part, Pos, Problem, Reason, TemplateError};
 pub use shape::{Refusal, Shape};
 pub use value::{Map, Value};

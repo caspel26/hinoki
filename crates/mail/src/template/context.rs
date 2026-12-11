@@ -35,25 +35,68 @@ enum State {
     Unquoted,
     Raw,
     Skip,
+    // Strict only: after `</`, after `<!` (with the dashes seen), in a comment.
+    EndOpen,
+    Bang(u8),
+    Comment,
 }
 
 fn is_blank(ch: char) -> bool {
     matches!(ch, ' ' | '\t' | '\r' | '\n' | '\x0c')
 }
 
-#[derive(Default)]
-struct Scanner {
+/// What a strict scanner reports while it reads literal html.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HtmlEvent {
+    /// A start tag's name, lower-cased, once it is complete.
+    StartTag(String),
+    /// An attribute name, lower-cased, of a start or an end tag.
+    Attribute { tag: String, name: String },
+    /// `<!` that does not open a comment: a doctype or a CDATA section.
+    Declaration,
+}
+
+/// Follows where literal html leaves a browser's tokenizer, so a value placed
+/// between two pieces of literal text can be classified.
+///
+/// The default scanner is the one email templates use. `strict()` follows the
+/// tokenizer more closely: comments end at `-->` (not at the first `>`), end
+/// tags are read like start tags, and it reports what it reads as
+/// `HtmlEvent`s, so a caller can refuse elements and attributes whose content
+/// a browser reads differently (raw text, CDATA, script attributes).
+#[derive(Debug, Default)]
+pub struct HtmlScanner {
     state: Option<State>,
+    strict: bool,
+    end_tag: bool,
     tag: String,
     attr: String,
     closing: String,
     tail: String,
+    value: String,
+    values: u32,
+    events: Vec<HtmlEvent>,
 }
 
-impl Scanner {
-    fn start_name(&mut self, ch: char) {
+impl HtmlScanner {
+    /// The scanner of the html parts of templates, reporting events.
+    pub fn strict() -> Self {
+        Self {
+            strict: true,
+            ..Self::default()
+        }
+    }
+
+    fn report(&mut self, event: HtmlEvent) {
+        if self.strict {
+            self.events.push(event);
+        }
+    }
+
+    fn start_name(&mut self, ch: char, end_tag: bool) {
         self.tag.clear();
         self.tag.push(ch.to_ascii_lowercase());
+        self.end_tag = end_tag;
         self.state = Some(State::Name);
     }
 
@@ -63,8 +106,22 @@ impl Scanner {
         self.state = Some(State::Attr);
     }
 
+    fn end_name(&mut self) {
+        if !self.end_tag {
+            self.report(HtmlEvent::StartTag(self.tag.clone()));
+        }
+    }
+
+    fn end_attr(&mut self) {
+        let event = HtmlEvent::Attribute {
+            tag: self.tag.clone(),
+            name: self.attr.clone(),
+        };
+        self.report(event);
+    }
+
     fn end_tag(&mut self) {
-        if matches!(self.tag.as_str(), "script" | "style") {
+        if !self.end_tag && matches!(self.tag.as_str(), "script" | "style") {
             self.closing = format!("</{}", self.tag);
             self.tail.clear();
             self.state = Some(State::Raw);
@@ -80,15 +137,25 @@ impl Scanner {
         }
         if self.tail == self.closing {
             self.tag.clear();
+            self.end_tag = true;
             self.state = Some(State::InTag);
         }
     }
 
     fn name(&mut self, ch: char) {
         match ch {
-            '>' => self.end_tag(),
-            '/' => self.state = Some(State::InTag),
-            ch if is_blank(ch) => self.state = Some(State::InTag),
+            '>' => {
+                self.end_name();
+                self.end_tag();
+            }
+            '/' => {
+                self.end_name();
+                self.state = Some(State::InTag);
+            }
+            ch if is_blank(ch) => {
+                self.end_name();
+                self.state = Some(State::InTag);
+            }
             ch => self.tag.push(ch.to_ascii_lowercase()),
         }
     }
@@ -103,12 +170,20 @@ impl Scanner {
     }
 
     fn attr(&mut self, ch: char) {
-        match ch {
-            '>' => self.end_tag(),
-            '=' => self.state = Some(State::AfterEq),
-            '/' => self.state = Some(State::InTag),
-            ch if is_blank(ch) => self.state = Some(State::AfterAttr),
-            ch => self.attr.push(ch.to_ascii_lowercase()),
+        let next = match ch {
+            '>' => None,
+            '=' => Some(State::AfterEq),
+            '/' => Some(State::InTag),
+            ch if is_blank(ch) => Some(State::AfterAttr),
+            ch => {
+                self.attr.push(ch.to_ascii_lowercase());
+                return;
+            }
+        };
+        self.end_attr();
+        match next {
+            Some(state) => self.state = Some(state),
+            None => self.end_tag(),
         }
     }
 
@@ -124,18 +199,74 @@ impl Scanner {
     fn after_eq(&mut self, ch: char) {
         match ch {
             '>' => self.end_tag(),
-            '"' | '\'' => self.state = Some(State::Quoted(ch)),
+            '"' | '\'' => {
+                self.value.clear();
+                self.values = self.values.wrapping_add(1);
+                self.state = Some(State::Quoted(ch));
+            }
             ch if is_blank(ch) => {}
             _ => self.state = Some(State::Unquoted),
         }
     }
 
+    fn quoted(&mut self, quote: char, ch: char) {
+        if ch == quote {
+            self.state = Some(State::InTag);
+        } else {
+            self.value.push(ch);
+        }
+    }
+
     fn open(&mut self, ch: char) {
         match ch {
-            ch if ch.is_ascii_alphabetic() => self.start_name(ch),
+            ch if ch.is_ascii_alphabetic() => self.start_name(ch, false),
+            '/' if self.strict => self.state = Some(State::EndOpen),
+            '!' if self.strict => self.state = Some(State::Bang(0)),
             '!' | '?' | '/' => self.state = Some(State::Skip),
             '<' => {}
             _ => self.state = Some(State::Data),
+        }
+    }
+
+    /// After `</`: an end tag, `</>` (ignored) or a bogus comment.
+    fn end_open(&mut self, ch: char) {
+        match ch {
+            ch if ch.is_ascii_alphabetic() => self.start_name(ch, true),
+            '>' => self.state = Some(State::Data),
+            _ => self.state = Some(State::Skip),
+        }
+    }
+
+    /// After `<!` and `dashes` dashes: `<!--` opens a comment; anything else
+    /// is a declaration, skipped to the next `>` as a browser does in html.
+    fn bang(&mut self, dashes: u8, ch: char) {
+        match (dashes, ch) {
+            (0, '-') => self.state = Some(State::Bang(1)),
+            (1, '-') => {
+                self.tail.clear();
+                self.state = Some(State::Comment);
+            }
+            (_, '>') => {
+                self.report(HtmlEvent::Declaration);
+                self.state = Some(State::Data);
+            }
+            _ => {
+                self.report(HtmlEvent::Declaration);
+                self.state = Some(State::Skip);
+            }
+        }
+    }
+
+    /// A comment ends at `-->` or `--!>`, or at once with `<!-->` and `<!--->`.
+    fn comment(&mut self, ch: char) {
+        self.tail.push(ch);
+        let tail = self.tail.as_str();
+        if matches!(tail, ">" | "->") || tail.ends_with("-->") || tail.ends_with("--!>") {
+            self.state = Some(State::Data);
+            return;
+        }
+        while self.tail.chars().count() > 4 {
+            self.tail.remove(0);
         }
     }
 
@@ -149,30 +280,65 @@ impl Scanner {
             State::Attr => self.attr(ch),
             State::AfterAttr => self.after_attr(ch),
             State::AfterEq => self.after_eq(ch),
-            State::Quoted(quote) if ch == quote => self.state = Some(State::InTag),
-            State::Quoted(_) => {}
+            State::Quoted(quote) => self.quoted(quote, ch),
             State::Unquoted if ch == '>' => self.end_tag(),
             State::Unquoted if is_blank(ch) => self.state = Some(State::InTag),
             State::Unquoted => {}
             State::Raw => self.raw(ch),
             State::Skip if ch == '>' => self.state = Some(State::Data),
             State::Skip => {}
+            State::EndOpen => self.end_open(ch),
+            State::Bang(dashes) => self.bang(dashes, ch),
+            State::Comment => self.comment(ch),
         }
     }
 
-    fn feed(&mut self, text: &str) {
+    /// Reads literal html.
+    pub fn feed(&mut self, text: &str) {
         for ch in text.chars() {
             self.step(ch);
         }
     }
 
+    /// The events read since the last call (always empty unless strict).
+    pub fn take_events(&mut self) -> Vec<HtmlEvent> {
+        std::mem::take(&mut self.events)
+    }
+
     /// Whether an output here is an address (true) or plain escaped text
     /// (false); `None` when escaping cannot make it safe.
-    fn slot(&self) -> Option<bool> {
+    pub fn slot(&self) -> Option<bool> {
         match self.state.unwrap_or_default() {
+            State::Data | State::Comment if self.strict => Some(false),
             State::Data => Some(false),
             State::Quoted(_) if self.attr.starts_with("on") => None,
             State::Quoted(_) => Some(ADDRESS_ATTRIBUTES.contains(&self.attr.as_str())),
+            _ => None,
+        }
+    }
+
+    /// Whether the scanner stands in text, outside any tag, comment or raw
+    /// text element.
+    pub fn in_text(&self) -> bool {
+        self.state.unwrap_or_default() == State::Data
+    }
+
+    /// Whether the scanner stands inside a comment (strict only).
+    pub fn in_comment(&self) -> bool {
+        self.state == Some(State::Comment)
+    }
+
+    /// The current tag's name, lower-cased.
+    pub fn tag(&self) -> &str {
+        &self.tag
+    }
+
+    /// The attribute whose quoted value the scanner stands in, lower-cased,
+    /// with a number that changes with each quoted value and the literal text
+    /// of that value read so far.
+    pub fn quoted_value(&self) -> Option<(&str, u32, &str)> {
+        match self.state.unwrap_or_default() {
+            State::Quoted(_) => Some((&self.attr, self.values, &self.value)),
             _ => None,
         }
     }
@@ -181,7 +347,7 @@ impl Scanner {
 /// Marks the outputs that sit in an address attribute and refuses those that
 /// sit where escaping is not enough.
 pub(crate) fn classify(tokens: Vec<Token>) -> Result<Vec<Token>, Problem> {
-    let mut scanner = Scanner::default();
+    let mut scanner = HtmlScanner::default();
     let mut found = Vec::with_capacity(tokens.len());
     for token in tokens {
         match token {
@@ -204,7 +370,7 @@ pub(crate) fn classify(tokens: Vec<Token>) -> Result<Vec<Token>, Problem> {
 
 /// Whether `value` may be the value of an address attribute: no scheme, or one
 /// of `SCHEMES`.
-pub(crate) fn safe_address(value: &str) -> bool {
+pub fn safe_address(value: &str) -> bool {
     // A browser drops tabs and line breaks inside a scheme, so none is allowed.
     if value.chars().any(char::is_control) {
         return false;

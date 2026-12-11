@@ -57,6 +57,7 @@ mod storage;
 mod streamlimit;
 mod tally;
 mod tracing;
+mod uitemplate;
 mod waivers;
 mod wake;
 mod web;
@@ -302,6 +303,7 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(admintemplate::html_escape, m)?)?;
     m.add_function(wrap_pyfunction!(admintemplate::template_placeholders, m)?)?;
     m.add_class::<admintemplate::AdminTemplate>()?;
+    m.add_class::<uitemplate::UiTemplate>()?;
     m.add_function(wrap_pyfunction!(recent::append_recent, m)?)?;
     m.add_function(wrap_pyfunction!(recent::read_recent, m)?)?;
     m.add_function(wrap_pyfunction!(cache::validate_cache_key, m)?)?;
