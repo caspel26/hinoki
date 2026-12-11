@@ -446,9 +446,17 @@ def test_an_empty_directory_starts_and_serves_nothing(tmp_path: Path) -> None:
     assert len(static.manifest) == 0
 
 
-def test_the_mount_stays_out_of_the_documents(site: Path) -> None:
-    app = Hinoki(include=[http.Static("/static", site)], llms_url="/llms.txt")
-    assert all(not path.startswith("/static") for path in app.openapi()["paths"])
+async def test_the_mount_stays_out_of_the_documents(site: Path) -> None:
+    @http.get("/info")
+    async def info() -> dict[str, str]:
+        return {}
+
+    app = Hinoki(include=[http.Static("/static", site), info], llms_url="/llms.txt")
+    assert list(app.openapi()["paths"]) == ["/info"]
+    async with ASGIClient(app) as client:
+        llms = (await client.get("/llms.txt")).body
+    assert "/info" in llms
+    assert "static" not in llms.lower()
 
 
 def test_mcp_selection_skips_the_mount(site: Path) -> None:

@@ -22,7 +22,7 @@ from hinoki.ratelimit import RateLimitContext
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.runtime.pipeline import Pipeline
 from hinoki.runtime.servercore import static_blockers, static_mounts_of
-from hinoki.settings import AppSettings, CompressionSettings
+from hinoki.settings import AppSettings, CompressionSettings, CorsSettings
 from tests.kisoservertest import Received, fetch
 from tests.providers import TokenAuth
 from tests.statictest import CSS, HOSTILE, build_tree
@@ -143,6 +143,26 @@ async def test_the_lanes_answer_validators_alike(site: Path) -> None:
         assert native == python, (method, target, extra)
     statuses = [native[0] for native, _ in await both_lanes(site, rows[:9])]
     assert statuses == [200, 200, 200, 200, 304, 304, 304, 304, 200]
+
+
+async def test_the_lanes_send_the_same_cors_headers(site: Path) -> None:
+    cors = CorsSettings(origins=("https://app.example",), expose_headers=("etag",))
+    settings = AppSettings(cors=cors)
+    native_app = Hinoki(settings=settings, include=[http.Static("/static", site)])
+    python_app = Hinoki(
+        settings=settings,
+        middleware=[Passing()],
+        include=[http.Static("/static", site)],
+    )
+    origins = ("https://app.example", "https://evil.example")
+    async with serving(native_app) as native, serving(python_app) as python:
+        for origin in origins:
+            extra = f"origin: {origin}\r\n"
+            first = await fetch(native, "GET", "/static/app.css", extra)
+            second = await fetch(python, "GET", "/static/app.css", extra)
+            assert comparable(first) == comparable(second), origin
+            allowed = dict(first.headers).get("access-control-allow-origin")
+            assert allowed == (origin if origin == origins[0] else None)
 
 
 async def test_a_public_mount_never_reaches_python(
