@@ -850,6 +850,36 @@ mod tests {
         assert_eq!(answer(&format!("W/\"{}\"", entry.token)), "no-cache");
     }
 
+    #[test]
+    fn a_protected_mount_is_cached_privately_on_200_and_304() {
+        let tree = tree();
+        let manifest = manifest(&tree);
+        let entry = manifest.get("app.css").unwrap();
+        let cache = |version: &str, if_none_match: Option<&str>| {
+            let ask = get(Ask {
+                version: Some(version.as_bytes().to_vec()),
+                if_none_match: if_none_match.map(|tag| tag.as_bytes().to_vec()),
+                private: true,
+                ..Ask::default()
+            });
+            let (status, headers) = match serve(entry, &ask) {
+                Served::Body(headers, ..) => (200, headers),
+                Served::NotModified(headers) => (304, headers),
+                Served::Missing => panic!("expected an answer"),
+            };
+            (
+                status,
+                header(&headers, "cache-control").unwrap().to_owned(),
+            )
+        };
+        let immutable = "private, max-age=31536000, immutable".to_owned();
+        let revalidate = "private, no-cache".to_owned();
+        assert_eq!(cache(&entry.token, None), (200, immutable.clone()));
+        assert_eq!(cache("old", None), (200, revalidate.clone()));
+        assert_eq!(cache(&entry.token, Some("*")), (304, immutable));
+        assert_eq!(cache("old", Some("*")), (304, revalidate));
+    }
+
     fn status(entry: &Entry, ask: Ask) -> u16 {
         match serve(entry, &ask) {
             Served::Missing => 404,

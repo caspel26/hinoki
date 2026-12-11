@@ -125,3 +125,29 @@ async def test_access_and_the_host_policy_on_a_real_server(site: Path) -> None:
     assert (editor.status, editor.body) == (200, CSS)
     assert evil.status == 400
     assert evil.json()["error"] == "disallowed_host"
+
+
+def cache_controls(received: Received) -> list[str]:
+    return [
+        value for name, value in received.headers if name.lower() == "cache-control"
+    ]
+
+
+async def test_a_protected_mount_is_cached_privately_on_a_real_server(
+    site: Path,
+) -> None:
+    static = http.Static("/static", site, access=Access(auth=TokenAuth()))
+    editor = "authorization: Bearer editor-token\r\n"
+    async with serving(Hinoki(include=[static])) as port:
+        url = static.url("app.css")
+        versioned = await fetch(port, "GET", url, editor)
+        plain = await fetch(port, "GET", "/static/app.css", editor)
+        etag = f"{editor}if-none-match: {headers_of(plain)['etag']}\r\n"
+        kept = await fetch(port, "GET", url, etag)
+        revalidated = await fetch(port, "GET", "/static/app.css", etag)
+    immutable = ["private, max-age=31536000, immutable"]
+    assert (versioned.status, cache_controls(versioned)) == (200, immutable)
+    assert (plain.status, cache_controls(plain)) == (200, ["private, no-cache"])
+    assert (kept.status, cache_controls(kept)) == (304, immutable)
+    assert revalidated.status == 304
+    assert cache_controls(revalidated) == ["private, no-cache"]

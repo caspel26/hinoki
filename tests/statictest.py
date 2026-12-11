@@ -305,6 +305,25 @@ async def test_an_access_policy_protects_the_mount(site: Path) -> None:
     assert editor.body == CSS
 
 
+async def test_a_protected_mount_is_cached_privately(site: Path) -> None:
+    access = Access(auth=TokenAuth(), permissions=["posts:write"])
+    app, static = static_app(site, access=access)
+    editor = {"authorization": "Bearer editor-token"}
+    async with started(app):
+        url = static.url("app.css")
+        versioned = await call(app, "GET", url, editor)
+        plain = await call(app, "GET", "/static/app.css", editor)
+        etag = {**editor, "if-none-match": plain.headers["etag"]}
+        kept = await call(app, "GET", url, etag)
+        revalidated = await call(app, "GET", "/static/app.css", etag)
+    immutable = "private, max-age=31536000, immutable"
+    assert (versioned.status, versioned.headers["cache-control"]) == (200, immutable)
+    assert (plain.status, plain.headers["cache-control"]) == (200, "private, no-cache")
+    assert (kept.status, kept.headers["cache-control"]) == (304, immutable)
+    assert revalidated.status == 304
+    assert revalidated.headers["cache-control"] == "private, no-cache"
+
+
 async def test_a_mount_places_the_prefix_and_the_urls(site: Path) -> None:
     static = http.Static("/static", site)
     app = Hinoki(include=[Mount("/assets", static)])
