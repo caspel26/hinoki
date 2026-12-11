@@ -159,6 +159,7 @@ async def summary() -> InvoiceSummary:
 | `errors=` | Added to every action | Merged with the group's, without repeats |
 | `tags=` | Placed before the action's own | Added to |
 | `cors=`, `include_in_schema=` | Default for every action | `cors=None`, `include_in_schema=True` override it |
+| `head=False` | No `GET` action answers `HEAD` ([turn off `HEAD`](endpoints.md#turn-off-head)) | `head=True` puts one back |
 
 An `API` class takes the same keywords ([class defaults](class-endpoints.md#class-defaults-and-overrides)).
 
