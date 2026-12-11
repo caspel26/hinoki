@@ -191,6 +191,8 @@ impl HtmlScanner {
         match ch {
             '>' => self.end_tag(),
             '=' => self.state = Some(State::AfterEq),
+            // A self-closing slash: the next character starts an attribute.
+            '/' => self.state = Some(State::InTag),
             ch if is_blank(ch) => {}
             ch => self.start_attr(ch),
         }
