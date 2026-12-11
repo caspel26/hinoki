@@ -303,3 +303,18 @@ fn a_template_has_a_size_limit() {
     assert!(refused(&big).reason.contains("at most"));
     kinds(&"a".repeat(MAX_SOURCE_BYTES));
 }
+
+#[test]
+fn spacing_around_equals_and_entities_in_values_do_not_hide_a_url() {
+    assert_eq!(kinds("<a href = \"{{ u }}\">x</a>"), vec![url("u")]);
+    assert_eq!(kinds("<a\nHREF\t=\n'{{ u }}'>x</a>"), vec![url("u")]);
+    // An entity in a value is escaped, so the browser never decodes it.
+    // The browser reads `jav&#x61;script:x` literally: `&` and `#` are not
+    // scheme characters, so it is a relative address.
+    let (html, replaced) = rendered("<a href=\"{{ u }}\">", "jav&#x61;script:x");
+    assert_eq!(html, "<a href=\"jav&amp;#x61;script:x\">");
+    assert!(replaced.is_empty());
+    let (html, replaced) = rendered("<a href=\"{{ u }}\">", "javascript&colon;x");
+    assert_eq!(html, "<a href=\"javascript&amp;colon;x\">");
+    assert!(replaced.is_empty());
+}
