@@ -704,7 +704,9 @@ def action_form_html(
 
 
 def render_action_form(view: View, block: ActionForm) -> Raw:
-    spec = view.site.admin.actions[block.key]
+    spec = form_action_spec(view, block)
+    if not view.site.may_open_action(spec):
+        return Raw("")
     prefix = f"{next(view.ids)}-"
     fields = tuple(
         dataclasses.replace(field, id_prefix=prefix) for field in view.loaded[block.key]
@@ -714,6 +716,16 @@ def render_action_form(view: View, block: ActionForm) -> Raw:
     return (
         form if view.nested else Raw(f'<div class="hn-card hn-page-form">{form}</div>')
     )
+
+
+def form_action_spec(view: View, block: ActionForm) -> ActionSpec:
+    spec = view.site.admin.actions.get(block.key)
+    if spec is None:
+        raise TypeError(
+            f"admin page {view.spec.path}: ActionForm names no action "
+            f"{block.key!r}; build it with page.action_form()"
+        )
+    return spec
 
 
 async def refused_action_form(
@@ -754,14 +766,15 @@ async def load_page_choices(
     view: View, blocks: Sequence[object]
 ) -> dict[str, tuple[FormField, ...]]:
     """The loaded fields of every form on the page."""
-    admin, principal = view.site.admin, view.site.principal
+    principal = view.site.principal
     found = {}
     for block in blocks_in(blocks):
         if isinstance(block, Form):
             found[""] = await load_choices(view.spec.fields, principal)
         elif isinstance(block, ActionForm):
-            fields = admin.actions[block.key].fields
-            found[block.key] = await load_choices(fields, principal)
+            spec = form_action_spec(view, block)
+            if view.site.may_open_action(spec):
+                found[block.key] = await load_choices(spec.fields, principal)
     return found
 
 

@@ -72,6 +72,7 @@ FORM_FIELD = "_form"
 CONFIRM_FIELD = "_confirm"
 LABEL_FIELD = "_label"
 TONE_FIELD = "_tone"
+RESERVED_FIELDS = (CSRF_FIELD, CONFIRM_FIELD, LABEL_FIELD, TONE_FIELD, FORM_FIELD)
 _MAX_ACTOR = 200
 _MAX_TARGET_TYPE = 80
 _MAX_TARGET_ID = 128
@@ -640,9 +641,9 @@ def fields_for_schema(refuse: str, form: type[Schema]) -> tuple[FormField, ...]:
     """The form fields of a ``Schema``; a type no admin control exists for is
     refused now, not when the page is first opened."""
     for spec in form.specs().values():
-        if spec.wire_name == CSRF_FIELD:
+        if spec.wire_name in RESERVED_FIELDS:
             raise RegistrationError(
-                f"{refuse}: field {spec.name!r} is named {CSRF_FIELD!r}, "
+                f"{refuse}: field {spec.name!r} is named {spec.wire_name!r}, "
                 "which the form posts itself; give it another name or an alias"
             )
     hints = typing.get_type_hints(form, include_extras=True)
@@ -732,7 +733,9 @@ def form_input(fields: tuple[FormField, ...], request: Request) -> dict[str, lis
             data[field.name] = ["true" if field.name in request.POST else "false"]
             continue
         values = request.POST.getlist(field.name)
-        blank = values == [""] and (field.nullable or field.kind not in TEXT_KINDS)
+        # An empty select is no choice, even for a text field.
+        optional = field.nullable or field.loader is not None
+        blank = values == [""] and (optional or field.kind not in TEXT_KINDS)
         if values and not blank:
             data[field.name] = values
     return data
