@@ -5,14 +5,14 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
-import hinoki.admin.ui
 import hinoki.admin.users.migrations
 from hinoki import Hinoki, Mount
 from hinoki.admin import Admin
+from hinoki.ui.templates import ASSETS
 
 
 def test_admin_ui_assets_are_packaged() -> None:
-    ui_dir = Path(next(iter(hinoki.admin.ui.__path__)))
+    ui_dir = ASSETS  # the admin's assets ship in hinoki.ui
     for filename in (
         "admin.js",
         "base.css",
