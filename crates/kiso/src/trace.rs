@@ -143,6 +143,9 @@ pub fn format_traceparent(trace_id: &str, span_id: &str, flags: u8) -> String {
     format!("00-{trace_id}-{span_id}-{flags:02x}")
 }
 
+// ring is deprecated for lacking post-quantum key exchange; changing provider is
+// a separate decision.
+#[allow(deprecated)]
 fn secure_random() -> &'static dyn rustls::crypto::SecureRandom {
     static RANDOM: OnceLock<&'static dyn rustls::crypto::SecureRandom> = OnceLock::new();
     *RANDOM.get_or_init(|| rustls::crypto::ring::default_provider().secure_random)

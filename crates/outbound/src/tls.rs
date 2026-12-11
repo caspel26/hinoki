@@ -100,6 +100,9 @@ fn identity(settings: &TlsSettings) -> Result<Option<Identity>, TlsSettingsError
 }
 
 /// Build the configuration of one client from its settings.
+// ring is deprecated for lacking post-quantum key exchange; changing provider is
+// a separate decision.
+#[allow(deprecated)]
 pub fn build(settings: &TlsSettings) -> Result<Arc<ClientConfig>, TlsSettingsError> {
     let builder = if settings.verify {
         ClientConfig::builder().with_root_certificates(trusted_roots(settings.ca_pem.as_deref())?)
