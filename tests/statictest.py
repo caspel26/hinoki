@@ -20,9 +20,10 @@ import pytest
 
 from hinoki import Access, Hinoki, core, http
 from hinoki.ai.mcpapp import expose_as_mcp
+from hinoki.cli.doctor import _lane_check
 from hinoki.errors import RegistrationError
 from hinoki.routing import Mount
-from hinoki.runtime.laneplan import decide_lanes
+from hinoki.runtime.laneplan import decide_lanes, explain
 from hinoki.runtime.pipeline import Pipeline
 from hinoki.settings import AppSettings
 from hinoki.testing import ASGIClient
@@ -467,9 +468,29 @@ def test_wsgi_refuses_the_mount_by_name(site: Path) -> None:
 
 def test_the_lane_report_names_the_static_mode(site: Path) -> None:
     app = Hinoki(include=[http.Static("/static", site)])
-    app.prepare()
+    (decision,) = decide_lanes(Pipeline(app))
+    assert (decision.lane, decision.mode) == ("native", "static")
+    assert decision.blockers == ()
+
+
+def test_a_protected_mount_is_reported_on_the_python_lane(site: Path) -> None:
+    access = Access(auth=TokenAuth())
+    app = Hinoki(include=[http.Static("/static", site, access=access)])
     (decision,) = decide_lanes(Pipeline(app))
     assert (decision.lane, decision.mode) == ("python", "static")
+    assert decision.reason == "static_access"
+    assert explain(decision.blockers[0])[1] is None
+
+
+def test_preparing_twice_walks_the_directory_once(site: Path) -> None:
+    static = http.Static("/static", site)
+    app = Hinoki(include=[static])
+    app.prepare()
+    first = static.manifest
+    (site / "late.css").write_text("x")
+    app.prepare()
+    assert static.manifest is first
+    assert "late.css" not in first
 
 
 def test_the_route_is_public_on_purpose(site: Path) -> None:
@@ -521,3 +542,9 @@ async def test_opens_beyond_the_places_answer_503_and_none_hang(site: Path) -> N
     assert all("retry-after" in answer.headers for answer in crowd)
     assert [answer.status for answer in released] == [404, 404]
     assert after.status == 200
+
+
+def test_the_doctor_counts_a_public_mount_as_native(site: Path) -> None:
+    app = Hinoki(include=[http.Static("/static", site)])
+    check = _lane_check(app)
+    assert "1 native (0 CRUD, 0 driven, 0 start in a task, 1 static)" in check.message
