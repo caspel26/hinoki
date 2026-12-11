@@ -238,6 +238,24 @@ async def test_a_file_changed_after_startup_is_served_as_it_is(site: Path) -> No
     assert gone.json()["error"] == "not_found"
 
 
+@pytest.mark.skipif(not hasattr(os, "symlink"), reason="needs symbolic links")
+@pytest.mark.parametrize("lane", ["native", "python"])
+async def test_a_directory_swapped_for_a_link_after_startup_is_not_followed(
+    site: Path, lane: str
+) -> None:
+    elsewhere = site.parent / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "x.js").write_bytes(b"stolen()")
+    middleware = [Passing()] if lane == "python" else []
+    app = Hinoki(middleware=middleware, include=[http.Static("/static", site)])
+    async with serving(app) as port:
+        (site / "sub").rename(site.parent / "moved")
+        os.symlink(elsewhere, site / "sub")
+        swapped = await fetch(port, "GET", "/static/sub/x.js")
+    assert swapped.status == 404
+    assert swapped.json()["error"] == "not_found"
+
+
 async def test_compression_keeps_the_weak_etag_and_drops_the_length(
     tmp_path: Path,
 ) -> None:

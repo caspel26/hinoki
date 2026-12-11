@@ -1094,6 +1094,29 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_directory_swapped_for_a_link_after_startup_is_missing() {
+        let tree = tree();
+        let manifest = manifest(&tree);
+        let entry = manifest.get("sub/x.js").unwrap();
+        let site = tree.0.join("site");
+        write(&tree.0, "elsewhere/x.js", "stolen()");
+        std::fs::rename(site.join("sub"), tree.0.join("moved")).unwrap();
+        std::os::unix::fs::symlink(tree.0.join("elsewhere"), site.join("sub")).unwrap();
+        assert!(matches!(
+            serve(entry, &get(Ask::default())),
+            Served::Missing
+        ));
+        // A plain directory put back in its place is served again.
+        std::fs::remove_file(site.join("sub")).unwrap();
+        std::fs::rename(tree.0.join("moved"), site.join("sub")).unwrap();
+        assert!(matches!(
+            serve(entry, &get(Ask::default())),
+            Served::Body(..)
+        ));
+    }
+
     #[test]
     fn opens_beyond_the_limit_are_refused_until_one_ends() {
         let places = Places::new(2);
