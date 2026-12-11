@@ -13,7 +13,7 @@ from typing import Any, cast
 
 from hinoki import core
 from hinoki.admin.forms import LINK_REFUSAL, FormField, label_of
-from hinoki.admin.lists import matching
+from hinoki.admin.lists import search as find
 from hinoki.admin.modeladmin import ModelAdmin, OutOfScope
 from hinoki.admin.parts import Refusal
 from hinoki.admin.site import OPTION_LIMIT, Site
@@ -147,7 +147,7 @@ async def choices_of(
     )
     query = scope
     if search and related.search:
-        query = matching(related, scope, search)
+        query = await find(related, scope, search, site.principal)
     elif search:
         query = scope.filter(**{f"{key}__in": valid_keys(side, [search])})
     ordered = query.order_by(*(related.ordering or (key,)))

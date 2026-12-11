@@ -22,14 +22,15 @@ from hinoki.admin.forms import (
 )
 from hinoki.admin.linkfields import load_links, lock_unviewable, save_row, take_links
 from hinoki.admin.lists import (
-    apply_state,
     list_page,
-    matching,
+    listed,
     table_head,
     table_rows,
 )
+from hinoki.admin.lists import search as find
 from hinoki.admin.modeladmin import BulkAction, ModelAdmin
 from hinoki.admin.parts import Avatar, Badge, Event, Fieldset, Link, Stat, Tab
+from hinoki.admin.relatedcolumns import load_related
 from hinoki.admin.site import (
     DASHBOARD_STATS,
     MAX_QUERY,
@@ -96,9 +97,9 @@ async def index(self: API, request: Request, principal: Caller[Any]) -> Response
         entry = site.entry(slug)
         if entry is None:
             continue
-        rows = await apply_state(entry, entry.queryset(principal), ListState()).limit(
-            RECENT
-        )
+        recent = await listed(entry, entry.queryset(principal), ListState(), principal)
+        rows = await recent.limit(RECENT)
+        await load_related(entry, principal, rows)
         table = admin.templates.render(
             "table",
             bulk_action=site.url(slug, "bulk"),
@@ -153,7 +154,7 @@ async def search(self: API, request: Request, principal: Caller[Any]) -> Respons
         for slug, entry in site.admin.models.items():
             if not entry.search or not entry.can(principal, "view"):
                 continue
-            query = matching(entry, entry.queryset(principal), text)
+            query = await find(entry, entry.queryset(principal), text, principal)
             rows = await query.limit(SEARCH_HITS)
             links = "".join(
                 f'<li><a href="{escape(site.url(slug, str(getattr(r, entry.model.__primary_key__))))}">{escape(entry.title_for(principal, r))}</a></li>'
