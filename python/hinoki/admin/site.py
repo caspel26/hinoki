@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import dataclasses
 import typing
-from collections.abc import Awaitable, Sequence
-from typing import Any
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from typing import Any, cast
 from urllib.parse import quote, urlencode
 
 from hinoki.admin.components import initials
@@ -23,10 +23,16 @@ from hinoki.db import (
     NotNullViolation,
     UniqueViolation,
 )
-from hinoki.errors import CascadeTooLarge, ModelValidationError, ProtectedError
+from hinoki.errors import (
+    CascadeTooLarge,
+    ModelValidationError,
+    NotFound,
+    ProtectedError,
+)
 from hinoki.http.request import Request
 from hinoki.http.response import Response
-from hinoki.orm import current_database
+from hinoki.orm import Model, QuerySet, current_database
+from hinoki.orm.queryset import SubQuery
 from hinoki.runtime.binding import to_int
 
 if typing.TYPE_CHECKING:
@@ -136,6 +142,50 @@ class Site:
     def entry(self, slug: str) -> ModelAdmin[Any] | None:
         found = self.admin.models.get(slug)
         return found if found and found.can(self.principal, "view") else None
+
+    # -- rows for custom pages and actions ------------------------------------
+
+    def registered[M: Model](
+        self, model: type[M], slug: str | None = None
+    ) -> ModelAdmin[M]:
+        """The one ``ModelAdmin`` registered for exactly ``model`` (and ``slug``)."""
+        return find_registration(self.admin.models, model, slug)[1]
+
+    async def scoped_row[M: Model](
+        self,
+        model: type[M],
+        key: object,
+        action: str,
+        slug: str | None,
+        narrow: Callable[[QuerySet[M]], QuerySet[M]] | None = None,
+    ) -> M:
+        """The row ``key`` if the caller may ``action`` it, as the model pages
+        decide it; otherwise ``NotFound``, whatever the reason."""
+        entry = self.registered(model, slug)
+        needed = row_permission(entry, self.principal, action)
+        value = parse_key(entry, str(key))
+        if value is None:
+            raise NotFound("Not found.")
+        query = narrowed(entry.active_scope(self.principal), narrow)
+        row = await query.filter(**{model.__primary_key__: value}).afirst()
+        if row is None or not allows(entry, self.principal, row, needed):
+            raise NotFound("Not found.")
+        return row
+
+    async def scoped_rows[M: Model](
+        self,
+        model: type[M],
+        narrow: Callable[[QuerySet[M]], QuerySet[M]] | None,
+        action: str,
+        slug: str | None,
+    ) -> list[M]:
+        """The scope's rows (``narrow``ed) that the caller may ``action``."""
+        entry = self.registered(model, slug)
+        needed = row_permission(entry, self.principal, action)
+        query = narrowed(entry.active_scope(self.principal), narrow)
+        return [
+            row for row in await query if allows(entry, self.principal, row, needed)
+        ]
 
     # -- pieces of the page -------------------------------------------------
 
@@ -483,6 +533,111 @@ def parse_key(entry: ModelAdmin[Any], raw: str) -> Any:
         return kind(raw)
     except (ValueError, TypeError):
         return None
+
+
+def allows(
+    entry: ModelAdmin[Any], principal: Caller[Any], row: Any, action: str
+) -> bool:
+    """The row check every admin page applies: live, viewable, and ``action``
+    allowed."""
+    return (
+        row is not None
+        and not row.is_deleted
+        and entry.can(principal, "view", row)
+        and (action == "view" or entry.can(principal, action, row))
+    )
+
+
+def find_registration[M: Model](
+    models: Mapping[str, ModelAdmin[Any]], model: type[M], slug: str | None
+) -> tuple[str, ModelAdmin[M]]:
+    """The slug and ``ModelAdmin`` of the one registration of exactly ``model``
+    (under ``slug``, when given); ``LookupError`` for none or several."""
+    found = {
+        name: entry
+        for name, entry in models.items()
+        if entry.model is model and (slug is None or name == slug)
+    }
+    if len(found) != 1:
+        where = f" under the slug {slug!r}" if slug is not None else ""
+        problem = (
+            f"is registered as {', '.join(map(repr, found))}: pass slug="
+            if found
+            else f"is not registered in this admin{where}"
+        )
+        raise LookupError(f"admin: {model.__name__} {problem}")
+    name, entry = next(iter(found.items()))
+    return name, cast("ModelAdmin[M]", entry)
+
+
+def narrowed[M: Model](
+    scope: QuerySet[M], narrow: Callable[[QuerySet[M]], QuerySet[M]] | None
+) -> QuerySet[M]:
+    """``scope`` after ``narrow``, which may only add to it."""
+    if narrow is None:
+        return scope
+    query = narrow(private_copy(scope))
+    check_narrowed(scope, query)
+    return query
+
+
+def row_permission(entry: ModelAdmin[Any], principal: Caller[Any], action: str) -> str:
+    """The permission a row must grant for ``action``, after the model-level checks
+    the model pages make; ``NotFound`` when the model refuses. A bulk action also
+    needs the model's permission, and ``restore`` and ``hard-delete`` need
+    ``change`` and ``delete``, as on the list."""
+    if not entry.can(principal, "view"):
+        raise NotFound("Not found.")
+    if action in {"view", "add", "change", "delete"}:
+        return action
+    needed = {"restore": "change", "hard-delete": "delete"}.get(action, action)
+    if not entry.can(principal, needed):
+        raise NotFound("Not found.")
+    return needed
+
+
+def private_copy(scope: QuerySet[Any]) -> QuerySet[Any]:
+    """``scope`` with its own filter values, so that code which changes a query in
+    place cannot change the scope it is checked against."""
+    query = scope.derive(filters=copy_conditions(scope.filters))
+    if scope.subfilters:  # only a LinkedQuerySet has them, as its own attribute
+        cast("Any", query).subfilters = copy_conditions(scope.subfilters)
+    return query
+
+
+def copy_conditions(value: Any) -> Any:
+    """A copy of every list, tuple and subquery of a query's conditions. The
+    values in them are shared: some, such as a JSON parameter, cannot be copied
+    and are only equal to themselves."""
+    if isinstance(value, list):
+        return [copy_conditions(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(copy_conditions(item) for item in value)
+    if isinstance(value, SubQuery):
+        return dataclasses.replace(
+            value,
+            joins=copy_conditions(value.joins),
+            filters=copy_conditions(value.filters),
+            checks=copy_conditions(value.checks),
+            subfilters=copy_conditions(value.subfilters),
+        )
+    return value
+
+
+def check_narrowed(scope: QuerySet[Any], query: object) -> None:
+    """``narrow`` may only add to the scope: same model, and the scope's filters
+    and subfilters still first. A query built afresh, such as ``Post.all()``, is a
+    ``TypeError``, never a widening."""
+    if not (
+        isinstance(query, QuerySet)
+        and query.model is scope.model
+        and query.filters[: len(scope.filters)] == scope.filters
+        and query.subfilters[: len(scope.subfilters)] == scope.subfilters
+    ):
+        raise TypeError(
+            "admin: narrow must return the query it was given, narrowed with "
+            "filter(), exclude(), order_by(), limit() and the like"
+        )
 
 
 async def find_row(site: Site, entry: ModelAdmin[Any], raw: str) -> Any:
