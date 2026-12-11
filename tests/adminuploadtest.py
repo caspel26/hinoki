@@ -363,7 +363,7 @@ async def test_action_form_without_a_schema_needs_a_file(database: str) -> None:
 
     @site.page("/users", title="Users")
     async def users(page: admin.PageRequest[None]) -> admin.Page:
-        with pytest.raises(TypeError, match="declares no form, not no form"):
+        with pytest.raises(TypeError, match="takes no form and no file"):
             page.action_form(plain)
         return admin.Page(admin.Text("checked"))
 
@@ -386,3 +386,50 @@ def test_a_custom_form_template_needs_the_enctype(
 
     with pytest.raises(RegistrationError, match="enctype"):
         application(database, [], templates=tmp_path / "theme")
+
+
+def test_a_file_cannot_be_the_first_parameter() -> None:
+    site = admin.Admin(access=Access(auth=Open(), permissions=[]), secret=SECRET)
+
+    async def take(file: Csv, action: Any = None) -> admin.Redirect:
+        raise AssertionError
+
+    with pytest.raises(RegistrationError, match="first parameter"):
+        site.action("/take")(take)
+
+
+async def test_an_unresolved_return_type_does_not_hide_the_file(
+    database: str,
+) -> None:
+    calls: list[Any] = []
+    site = admin.Admin(access=Access(auth=Open(), permissions=[]), secret=SECRET)
+
+    async def take(action: Any, file: Any) -> Any:
+        calls.append(file.filename)
+        return admin.Redirect(to=action.admin_url())
+
+    take.__annotations__ = {"file": "Csv", "return": "OnlyForTypeCheckers"}
+    site.action("/users/take")(take)
+
+    @site.page("/users", title="Users")
+    async def users(page: admin.PageRequest[None]) -> admin.Page:
+        return admin.Page(page.action_form(take))
+
+    app = Hinoki(include=[site], modules=[DatabaseModule(database)])
+
+    reply = await post(app, "/admin/users/take", {}, [("file", "a.csv", b"x")])
+
+    assert reply.status == 303, reply.raw
+    assert calls == ["a.csv"]
+
+
+def test_an_unresolved_file_annotation_is_refused() -> None:
+    site = admin.Admin(access=Access(auth=Open(), permissions=[]), secret=SECRET)
+
+    async def take(action: Any, file: Any) -> Any:
+        raise AssertionError
+
+    take.__annotations__ = {"file": "Annotated[UploadedFile, Missing()]"}
+
+    with pytest.raises(RegistrationError, match="cannot be resolved"):
+        site.action("/take")(take)
