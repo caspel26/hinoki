@@ -158,6 +158,26 @@ class StaffAdmin(admin.ModelAdmin[AdminUser]):
 
 `display_for` covers list cells, badges and titles. The edit form still holds the stored value, so also refuse `change` in `can`, or `exclude` the column, for a value the caller must never read.
 
+## Show and search a related column
+
+Name `relation__column` in `columns` or `search` to read through a foreign key:
+
+```python
+class ResellerAdmin(admin.ModelAdmin[Reseller]):
+    columns = ("name",)
+
+
+class OrganizationAdmin(admin.ModelAdmin[Organization]):
+    columns = ("name", "reseller__name")
+    search = ("name", "reseller__name")
+```
+
+The related row is read through the admin registered for its model, so that admin must be registered. Its `queryset`, `can(principal, "view", row)`, `exclude` and `display_for` apply: a row the caller may not see leaves the cell empty and never matches a search. Search compares the stored value, so do not search a column that `display_for` masks.
+
+* One forward relation per name: `reseller__name`, not reverse or many-to-many relations and not `reseller__owner__name`. `search` takes text columns only.
+* A relation column cannot be sorted and cannot be used in `ordering`: the order alone would reveal the names of hidden rows.
+* A search follows at most 1000 matching related rows per relation column.
+
 ## Save empty text, edit JSON, add buttons to a row
 
 ```python
