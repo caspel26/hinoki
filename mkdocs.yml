@@ -122,6 +122,7 @@ nav:
           - Generate CRUD routes: crud.md
           - Errors: errors.md
           - Stream a response: streaming.md
+          - Serve static files: static-files.md
           - WebSockets: websockets.md
           - Compress responses: compression.md
           - Export Prometheus metrics: metrics.md
