@@ -348,11 +348,47 @@ The handler takes a `PageRequest` (followed by any typed path parameters declare
 | `Text(text)`, `Notice(text, kind="info")` | A paragraph; a message box (`"info"`, `"ok"` or `"error"`). |
 | `Table(columns, rows, empty=..., caption="")` | A plain table. A cell is text, a number, a date, `None`, a `Badge`, `Avatar`, `Link` (an address that is not a same-site path or `http(s)` is shown as text), or `ActionButton`. A row of another length is a `ValueError`. |
 | `Details(fields, empty=...)` | One record's labelled values, from a mapping of label to value; a value is any `Table` cell. Put it in a `Section` for a titled card. |
-| `Stats(*stats)` | Stat cards from `Stat`. |
+| `Stats(*stats)` | Stat cards from `Stat`. With `href=` (a same-site path or `http(s)` address; any other is ignored) the whole card is a link. |
+| `Chart(kind, labels, series, title="", empty=...)` | A bar or line chart. See [Charts](#charts). |
 | `Form(submit="Save", initial=None)` | The `form=` schema as a form; `initial` maps field names to the values a `GET` shows. At most one per page. |
 | `ActionButton(label, action, tone=Tone.NEUTRAL, return_to="", confirm="")` | A CSRF-protected POST button targeting an `@site.action` path inside the admin (unsafe paths render as plain text). |
 
 `Redirect(notice=None, query=None, to=None, tone=None)` answers `303` back to the same page (or to `to=`, which must be a safe relative path inside the admin), with `?done=...`; the notice text is looked up in `notices`, so a URL can never carry text of its own. The notice is green; `tone=Tone.WARN` (or any other `Tone`) colours it differently.
+
+### Charts
+
+```python
+@site.page("/ratings", title="Ratings", permission="ratings:view")
+async def ratings(page: admin.PageRequest[None]) -> admin.Page:
+    rows = await (
+        Rating.all()
+        .group_by(TruncDay("created_at"))
+        .order_by("created_at__day")
+        .aaggregate(Count())
+    )
+    return admin.Page(
+        admin.Stats(admin.Stat("Users", 42, href=page.admin_url("users"))),
+        admin.Chart(
+            "bar",
+            [row["created_at__day"] for row in rows],
+            {"Ratings": [row["count"] for row in rows]},
+            title="Ratings per day",
+        ),
+    )
+```
+
+`kind` is `"bar"` or `"line"`. `series` maps a name to one number per label:
+one to four series, at most 100 labels, finite numbers only (a missing value is
+yours to fill, usually with `0`). Anything else raises `ValueError` or
+`TypeError` when the chart is built. The value axis always includes zero.
+
+The server draws the chart as SVG, without scripts. Pointing at a column shows
+its values, and **Show data** under the chart opens the same numbers as a table.
+With two or more series a legend names the colours.
+
+[Typed aggregations](queries.md#typed-aggregations-and-group_by) covers
+`TruncDay` and `Count`. A query like this one reads every row: filter it to what
+the caller may see.
 
 ### Read rows on a page
 
