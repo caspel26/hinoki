@@ -133,6 +133,26 @@ fn elements_a_browser_reads_differently_are_refused() {
 }
 
 #[test]
+fn the_shapes_that_mislead_the_mail_scanner_stay_refused() {
+    // A misnamed raw-text end tag, raw-text elements, CDATA in foreign
+    // content and a comment that a browser ends later than at its first `>`.
+    assert_refused(&[
+        "<script>x</scriptx><a title='{{ x }}'>",
+        "<xmp><a title=\"</xmp><b {{ x }}\">",
+        "<svg><style><a title=\"</style><b {{ x }}\">",
+        "<math><![CDATA[ > <a title=\"]]><b {{ x }}\">",
+        "<!-- > <a title=\"--><b {{ x }}\">",
+    ]);
+    for suffix in [":alert(1)", "\t:alert(1)"] {
+        let source = format!("<a href=\"{{{{ u }}}}{suffix}\">");
+        let (html, replaced) = rendered(&source, "javascript");
+        assert!(html.starts_with("<a href=\"about:invalid"), "{source}");
+        assert_eq!(replaced, vec!["u".to_owned()]);
+    }
+    refused("<a href=\"{{ u }}&#58;alert(1)\">");
+}
+
+#[test]
 fn literal_script_and_style_attributes_are_refused() {
     assert_refused(&[
         "<div onclick=\"go()\"></div>",
