@@ -118,6 +118,14 @@ async def test_the_new_value_is_bounded() -> None:
         await cache.aupdate_bytes("n", lambda _: b"12345", ttl=60)
 
 
+@pytest.mark.parametrize("made", [5, "5", None])
+async def test_the_function_must_return_bytes(made: object) -> None:
+    cache = MemoryCache()
+    with pytest.raises(TypeError, match="must return bytes"):
+        await cache.aupdate_bytes("n", lambda _: made, ttl=60)  # type: ignore[arg-type,return-value]
+    assert await cache.aget_bytes("n") is None
+
+
 @pytest.mark.parametrize("attempts", [0, 101, True])
 async def test_attempts_are_bounded(attempts: int) -> None:
     with pytest.raises(ValueError, match="attempts"):
