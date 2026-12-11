@@ -143,6 +143,11 @@ def render_chart(_ctx: Context, block: Chart) -> Raw:
     return chart_html(block)
 
 
+def render_link(_ctx: Context, block: Link) -> Raw:
+    """A link as a block of its own, under the text it follows."""
+    return Raw(f'<p class="hn-page-link">{link_html(block)}</p>')
+
+
 RENDERERS: Mapping[type, BlockRenderer] = types.MappingProxyType(
     {
         Section: render_section,
@@ -152,6 +157,7 @@ RENDERERS: Mapping[type, BlockRenderer] = types.MappingProxyType(
         Details: render_details,
         Stats: render_stats,
         Chart: render_chart,
+        Link: render_link,
     }
 )
 

@@ -6,6 +6,8 @@ import dataclasses
 import enum
 import re
 
+from hinoki.ui.blocks import Block
+
 
 class Tone(enum.StrEnum):
     """The color role of a badge, stat or event."""
@@ -54,8 +56,10 @@ class Stat:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class Link:
-    """An extra sidebar link (settings, activity log, ...) supplied by the app."""
+class Link(Block):
+    """A link: a block of its own on a page or in a section, a table cell or a
+    detail value, or an extra admin sidebar link (``icon`` is used there). An
+    address that is not a same-site path or ``http(s)`` is shown as text."""
 
     label: str
     href: str

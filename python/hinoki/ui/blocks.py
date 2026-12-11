@@ -7,9 +7,10 @@ from __future__ import annotations
 import dataclasses
 import types
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from hinoki.ui.parts import Stat
+if TYPE_CHECKING:  # parts.Link is a Block: a runtime import would be circular
+    from hinoki.ui.parts import Stat
 
 NOTICE_KINDS = ("info", "ok", "error")
 

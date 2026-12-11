@@ -37,6 +37,7 @@ from hinoki.routing import ASSET_ATTR, Options, RouteDeclaration
 from hinoki.ui.blocks import Block, Details, Section, Table
 from hinoki.ui.components import Component
 from hinoki.ui.fragments import LOGO_PATH, Fragments
+from hinoki.ui.parts import Link
 from hinoki.ui.render import RENDERERS, Context, render_blocks
 from hinoki.ui.templates import ASSETS, Raw, Templates, escape
 from hinoki.ui.themes import Theme, resolve
@@ -78,7 +79,7 @@ def cells_of(block: object) -> Iterator[object]:
         yield from block.fields.values()
 
 
-CELL_BLOCKS: tuple[type, ...] = (Component,)  # blocks a cell may hold
+CELL_BLOCKS: tuple[type, ...] = (Component, Link)  # blocks a cell may hold
 
 
 def read_only(value: object) -> bool:
