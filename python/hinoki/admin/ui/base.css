@@ -67,7 +67,8 @@ svg[hidden] { display: none; position: absolute; }
 .hn-iconbtn:disabled, .hn-iconbtn[aria-disabled="true"] { opacity: .45; pointer-events: none; }
 
 /* Workspace: main content, with the edit drawer beside it when there is one */
-.hn-workspace { display: flex; align-items: flex-start; flex: 1; min-width: 0; max-width: 100%; }
+/* clip: the drawer slides in from past the edge, which must not scroll the page. */
+.hn-workspace { display: flex; align-items: flex-start; flex: 1; min-width: 0; max-width: 100%; overflow-x: clip; }
 .hn-main { flex: 1; min-width: 0; padding: 1.5rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; align-content: start; }
 .hn-main > * { min-width: 0; }
 .hn-main:focus { outline: none; }
