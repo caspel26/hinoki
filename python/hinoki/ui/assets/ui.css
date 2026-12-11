@@ -1,0 +1,11 @@
+/* ui pages: one centred column of blocks, without the admin's navigation. */
+.hn-ui { max-width: 72rem; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
+.hn-ui .hn-pageheader { padding-bottom: .25rem; }
+.hn-ui .hn-pageheader p:empty { display: none; }
+.hn-ui .hn-pageheader-actions:empty { display: none; }
+@media (max-width: 640px) {
+  .hn-ui { padding: 1.25rem 1rem 3rem; }
+}
+/* Break a cell between words; a table wider than the screen scrolls in its region. */
+.hn-ui .hn-datatable th, .hn-ui .hn-datatable td { overflow-wrap: break-word; }
+.hn-ui .hn-datatable th { white-space: nowrap; }

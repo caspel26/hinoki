@@ -2101,7 +2101,13 @@ class Pipeline:
             else:
                 body = renderer.render(shown, request)
             many = len(route.renderers) > 1
-            return Response.rendered(route.status, body, renderer.content_type, many)
+            return Response.rendered(
+                route.status,
+                body,
+                renderer.content_type,
+                many,
+                renderer.response_headers(shown),
+            )
         no_content = route.status == HTTPStatus.OK
         return Response(HTTPStatus.NO_CONTENT if no_content else route.status)
 

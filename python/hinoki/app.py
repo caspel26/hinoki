@@ -87,6 +87,7 @@ from hinoki.settings import (
     ResponseSettings,
     Settings,
 )
+from hinoki.ui.page import PageRenderer
 from hinoki.utils import Clock, _read_utc, utc_now, utc_today
 from hinoki.waivers import EXPIRED, WaiverError, apply_waivers, read_waivers
 from hinoki.websocket import WebSocketRoute, websocket_of
@@ -498,6 +499,7 @@ class Hinoki:
         self.has_admin = False  # an admin was included
         self._admins: list[object] = []
         self._statics: list[Static] = []
+        self._page_renderers: list[PageRenderer] = []
         self._ws_router = Router()
         self._bindings: list[Binding] = []
         self._modules: list[Module] = []
@@ -666,11 +668,7 @@ class Hinoki:
             items, self._timezone, self.admin_settings(), self._env_prefix()
         )
         for item, _prefix in flatten(items):
-            admin = admin_of(item)
-            if admin is not None and admin not in self._admins:
-                self._admins.append(admin)
-            if isinstance(item, Static) and item not in self._statics:
-                self._statics.append(item)
+            self._register_included(item)
         self.has_admin = bool(self._admins)
         self._router = staged
         self._ws_router = ws_router
@@ -680,6 +678,19 @@ class Hinoki:
         for group in groups:
             group._include()
         self._included_groups.update(groups)
+
+    def _register_included(self, item: object) -> None:
+        """Remember an included admin, static mount or page renderer. A page
+        renderer binds the app's timezone as an admin does, but is no admin."""
+        if isinstance(item, PageRenderer):
+            if item not in self._page_renderers:
+                self._page_renderers.append(item)
+            return
+        admin = admin_of(item)
+        if admin is not None and admin not in self._admins:
+            self._admins.append(admin)
+        if isinstance(item, Static) and item not in self._statics:
+            self._statics.append(item)
 
     def _stage_websockets(
         self, sockets: list[WebSocketRoute], pending: list[Route]
@@ -926,10 +937,24 @@ class Hinoki:
     def prepare(self) -> None:
         """Startup work that reads files, run once per process before the adapter
         is built (never at import): each ``http.Static`` mount walks its
-        directory. Idempotent; a directory that cannot be served stops startup
-        with a ``RegistrationError`` that names the mount."""
+        directory, and each included ``ui.PageRenderer`` reads its templates and
+        builds its stylesheet. Idempotent; a directory that cannot be served, or
+        a route rendering with a page renderer this application does not
+        include, stops startup with a ``RegistrationError``."""
         for static in self._statics:
             static.prepare()
+        for route in self._routes:
+            for renderer in route.renderers:
+                if (
+                    isinstance(renderer, PageRenderer)
+                    and renderer not in self._page_renderers
+                ):
+                    raise RegistrationError(
+                        f"{route.name} uses a ui.PageRenderer that this "
+                        "application does not include; add it to include=[...]"
+                    )
+        for renderer in self._page_renderers:
+            renderer.prepare()
 
     def enforce(self) -> None:
         """Fail with every startup-rule violation when rules are enforced. With

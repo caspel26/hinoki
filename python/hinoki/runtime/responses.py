@@ -22,6 +22,8 @@ from hinoki.errors import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from hinoki.http.request import Request
     from hinoki.http.stream import Streamed
     from hinoki.renderers import Renderer
@@ -88,11 +90,19 @@ class Response:
 
     @classmethod
     def rendered(
-        cls, status: int, body: bytes, media_type: str, vary: bool
+        cls,
+        status: int,
+        body: bytes,
+        media_type: str,
+        vary: bool,
+        extra: Sequence[tuple[str, str]] = (),
     ) -> Response:
         head: Headers = [(b"content-type", media_type.encode())]
         if vary:
             head.append((b"vary", b"accept"))
+        head.extend(
+            (name.encode("latin-1"), value.encode("latin-1")) for name, value in extra
+        )
         return cls(status, body, head)
 
     @classmethod
