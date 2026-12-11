@@ -617,6 +617,45 @@ async def remove_member(
 * **Confirmation**: `page.button("Revoke", revoke, key=voucher.id, confirm="Revoke this voucher?")` opens a page with that question, and the action runs only from its button. It needs no JavaScript. It protects against a slip, not against a caller: the action still checks `permission` and the row itself.
 * **Open-redirect protection**: `Redirect(to=...)` and `action.return_to(fallback)` only accept relative paths inside the mounted admin prefix; external URLs, protocol-relative URLs, and path traversal are rejected.
 
+## Several forms on one page
+
+A page declares one `form=` of its own. `page.action_form` adds more, each posting to an `@site.action` that declares `form=`:
+
+```python
+class ChangePlan(Schema):
+    plan_id: Annotated[UUID, admin.Choices(load_plans)]
+
+
+@site.page("/users-support/{user_id}", title="User", permission="users:view")
+async def user_page(page: admin.PageRequest[None], user_id: UUID) -> admin.Page:
+    return admin.Page(
+        page.action_form(change_plan, ChangePlan, submit="Change", user_id=user_id)
+    )
+
+
+@site.action(
+    "/users-support/{user_id}/plan", form=ChangePlan, permission="users:change"
+)
+async def change_plan(
+    action: admin.ActionRequest[ChangePlan], user_id: UUID
+) -> admin.Redirect:
+    await set_plan(user_id, action.data.plan_id)
+    return admin.Redirect(to=action.return_to(action.admin_url("users-support")))
+```
+
+`action_form(handler, schema, *, submit="Save", initial=None, return_to=None, **params)` takes the handler or its path, like `button`, and passing a schema the action does not declare is a `TypeError`. Permission, CSRF, the transaction and auditing are the action's own. Input that does not validate, or a `FormError` from the handler, shows the form again with what was typed.
+
+### Choices from a loader
+
+`admin.Choices(loader)` turns a `str`, `int` or `UUID` field of a form schema into a select. `async loader(principal)` returns `(value, label)` pairs:
+
+```python
+async def load_plans(principal: Caller[Any]) -> list[tuple[UUID, str]]:
+    return [(plan.id, plan.name) for plan in await Plan.filter(active=True)]
+```
+
+The loader runs each time the form is shown and again when it is submitted: a value it does not return for that caller is refused. It may return at most 500 pairs; more is an error. It works in page forms and action forms.
+
 ## Export files (`Download`)
 
 A `GET` (or `POST`) page can return `Download(content, filename, media_type="text/csv; charset=utf-8")` to serve an attachment behind the same admin session, multi-permission checks, and security headers:
