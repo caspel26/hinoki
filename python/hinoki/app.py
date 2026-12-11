@@ -54,6 +54,7 @@ from hinoki.profiles import Profile, checked_profile
 from hinoki.project import ProjectError, ProjectManifest, manifest_declaring
 from hinoki.renderers import DEFAULT_RENDERERS, Renderer, check_renderers
 from hinoki.routing import (
+    ASSET_ATTR,
     Found,
     Includable,
     MethodNotAllowed,
@@ -1079,8 +1080,19 @@ def refuse_shared_names(routes: Sequence[Route]) -> None:
         if first[0] is not route.owner:
             raise RegistrationError(
                 f"{name} is declared by two classes ({first[1]} and {route.path}); "
-                "give one a distinct class name, or crud(..., name=...)"
+                + shared_name_hint(route)
             )
+
+
+def shared_name_hint(route: Route) -> str:
+    """How to tell two same-named actions apart: a ``ui.PageRenderer``'s
+    stylesheet is named after its path, so only another path does."""
+    if getattr(route.handler, ASSET_ATTR, False):
+        return (
+            f"two ui.PageRenderer serve {route.path}; include one renderer per "
+            "assets path and theme, or give one another assets="
+        )
+    return "give one a distinct class name, or crud(..., name=...)"
 
 
 def refuse_host_exemptions(
