@@ -8,9 +8,18 @@ from pathlib import Path
 
 import pytest
 
-from hinoki.db import Database
+from hinoki import Hinoki, db
+from hinoki.blocking import run_sync
+from hinoki.db import Database, DatabaseModule
 from hinoki.errors import CascadeTooLarge, ProtectedError, RegistrationError
-from hinoki.orm import Model, OnDelete, field, foreign_key, use_database
+from hinoki.orm import (
+    Model,
+    OnDelete,
+    current_database,
+    field,
+    foreign_key,
+    use_database,
+)
 
 
 class Owner(Model, table="pr_owner"):
@@ -117,6 +126,30 @@ async def test_the_bound_stays_bounded(database: Database, limit: int) -> None:
             await Crowd.filter(id=1).adelete(max_cascade_rows=limit)
 
 
-def test_the_sync_twins_take_the_bound() -> None:
-    assert "max_cascade_rows" in Crowd.filter(id=1).delete.__code__.co_varnames
-    assert "max_cascade_rows" in Crowd.filter(id=1).hard_delete.__code__.co_varnames
+@pytest.mark.parametrize("method", ["delete", "hard_delete"])
+def test_the_sync_twins_take_the_bound(tmp_path: Path, method: str) -> None:
+    app = Hinoki(modules=[DatabaseModule(f"sqlite://{tmp_path}/s.sqlite3")])
+    with app.blocking():
+        for statement in DDL:
+            run_sync(current_database().execute(statement))
+        Crowd.create(id=1)
+        for number in range(3):
+            Guest.create(id=number + 1, crowd_id=1)
+        with db.atomic():
+            assert getattr(Crowd.filter(id=1), method)(max_cascade_rows=4) == 1
+        assert Guest.filter().count() == 0
+
+
+@pytest.mark.parametrize("limit", [0, True, 1_000_001, "10"])
+def test_a_bad_model_bound_is_refused_at_declaration(limit: object) -> None:
+    with pytest.raises(RegistrationError, match="__max_cascade_rows__"):
+        type(
+            "BadBound",
+            (Model,),
+            {
+                "__annotations__": {"id": int},
+                "id": field(primary_key=True),
+                "__max_cascade_rows__": limit,
+            },
+            table="pr_bad_bound",
+        )

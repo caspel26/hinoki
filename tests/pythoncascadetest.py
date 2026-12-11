@@ -458,6 +458,32 @@ async def test_protected_and_cascade_too_large_translate_to_409_by_default(
     assert too_large.body["error"] == "cascade_too_large"
 
 
+async def test_a_models_own_bound_covers_its_generated_delete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = f"sqlite://{tmp_path / 'crud-bound.sqlite3'}"
+    opened = await Database.connect(url)
+    for statement in DDL:
+        await opened.execute(statement)
+    await opened.execute("INSERT INTO pc_org (id, name) VALUES (1, 'a')")
+    await opened.execute("INSERT INTO pc_team (id, org_id) VALUES (10, 1)")
+    opened.close()
+    monkeypatch.setattr(Org, "__max_cascade_rows__", 1)
+
+    class OrgOut(Schema):
+        id: int
+        name: str
+
+    app = Hinoki(
+        include=[crud(Org, path="/orgs", read=OrgOut, delete=True, public_writes=True)],
+        modules=[DatabaseModule(url)],
+    )
+    async with ASGIClient(app) as client:
+        refused = await client.delete("/orgs/1")
+    assert refused.status == 409
+    assert refused.body["error"] == "cascade_too_large"
+
+
 async def test_set_null_updates_by_child_primary_key_not_fk_value(
     database: Database,
 ) -> None:
