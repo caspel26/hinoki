@@ -160,12 +160,14 @@ The check reads the HTML around every placeholder with a strict scanner (the one
 | embedding elements | `<object>`, `<embed>`, `<applet>`, `<frame>`, `<frameset>` | `an embedding element is refused in a component (object)` |
 | elements whose content is not read as HTML | `<iframe>`, `<textarea>`, `<title>`, `<noscript>`, `<xmp>`, `<noembed>`, `<noframes>`, `<plaintext>` | `an element whose content is not read as html is refused (iframe)` |
 | a `<form>` | `<form method="post">` | `a <form> is refused: ui components are read-only (form)` |
+| an attribute that ties a control to a form or submits one: `form`, `formaction`, `formmethod`, `formenctype`, `formtarget`, `formnovalidate` | `<button form="f">` | `a form attribute is refused: ui components are read-only (form)` |
 | SVG animation | `<animate>`, `<set>`, `<animatemotion>`, `<animatetransform>`, `<animatecolor>` | `an SVG animation element is refused: it can change a link's address (animate)` |
 | `<!` declarations and CDATA | `<![CDATA[x]]>` | `a <! declaration or CDATA section is refused; only <!-- comments --> are allowed` |
 | a value in an unquoted attribute, in a tag name or in an attribute name | `<a title={{ x }}>`, `<{{ x }}>`, `<p {{ x }}>` | `value placed where escaping is not enough: in a tag or attribute name, an unquoted attribute value or a bogus comment; quote the attribute (x)` |
 | a slot anywhere but in text | `<a title="{{{ body }}}">` | `a slot {{{ }}} must stand in text, between tags (body)` |
 | a value placed in the middle of a URL | `<a href="x{{ a }}">` | `a value in a URL attribute must start it or follow a fixed '/', '?', '#', 'http://', 'https://', 'mailto:' or 'tel:' (a)` |
 | two values in a URL with no fixed start | `<a href="{{ a }}{{ b }}">` | `a URL attribute holds more than one value only after a fixed start: '/', '?', '#', 'http://', 'https://', 'mailto:' or 'tel:' (b)` |
+| a character reference right after a value that starts a URL, before any `/`, `?` or `#` | `<a href="{{ a }}&#58;x">` | `a character reference (&) right after a URL value is refused: the browser decodes it and it could complete the scheme; put a literal '/', '?' or '#' before it (a)` |
 | a template that ends inside a tag or comment | `<p title="{{ x }}` | `the template ends inside a tag, a comment or a declaration` |
 | a stray `{{` | `<p>{{x</p>` | `{{ does not open a placeholder: write {{ name }} with a field name (letters, digits and _)` |
 
@@ -179,7 +181,7 @@ Allowed: `{{ value }}` in text, in a comment and in a quoted attribute such as `
 
 ### URLs
 
-A placeholder in a URL attribute (`href`, `src`, `action`, `formaction`, `poster`, `cite`, `xlink:href`, and the other attributes that hold an address) is handled by where it stands:
+A placeholder in a URL attribute (`href`, `src`, `action`, `poster`, `cite`, `xlink:href`, and the other attributes that hold an address) is handled by where it stands:
 
 * **It starts the attribute** (`href="{{ url }}"`, or `href="{{ url }}/edit"`): the value, with the literal text after it in the attribute, is checked when the component renders. An address with no scheme, or with `http`, `https`, `mailto` or `tel`, is kept and escaped. Any other value is replaced by `about:invalid`; no error is raised, so one bad record cannot turn a page into a `500`. The `hinoki.ui` logger then warns with the class and the field, never the value: `Link.url: an unsafe URL was replaced by about:invalid`.
 
@@ -188,6 +190,8 @@ A placeholder in a URL attribute (`href`, `src`, `action`, `formaction`, `poster
 | `/orders/1`, `orders/1`, `?q=a:b`, `#top`, `//host/x` | unchanged |
 | `https://example.com/a`, `mailto:a@b.c`, `tel:+39123` | unchanged |
 | `javascript:alert(1)`, ` JaVaScRiPt:x`, `java<TAB>script:x`, `data:text/html,x`, `vbscript:x`, `ftp://x/y` | `about:invalid` |
+
+The literal text after such a value may not hold a character reference (`&...;`) before its first `/`, `?` or `#`: the browser decodes `&#58;` or `&colon;` to `:`, so `href="{{ url }}&#58;alert(1)"` with `url` = `javascript` would build a scheme. `href="{{ url }}?a=1&amp;b=2"` is allowed.
 
 * **It follows a fixed start** (`href="/orders/{{ id }}?next={{ next }}"`, after `/`, `?`, `#`, `http://`, `https://`, `mailto:` or `tel:`): any number of values may follow and each is only escaped, because the start already fixes the scheme.
 * **Anywhere else** is refused at startup, because pieces such as `java` and `script:` could join into a scheme.
