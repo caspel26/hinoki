@@ -33,7 +33,7 @@ Use `@http.get`, `@http.post`, `@http.put`, `@http.patch`, `@http.delete` or `@h
 | --- | --- |
 | `status` | Success status (default `200`) |
 | `access` | `Access` policy; `None` is public |
-| `atomic` | `True` runs the action in a transaction ([transactions](transactions.md)); there is no `transaction` option. Left out, the action takes the default of its class or `RouteGroup` (`False` otherwise); `atomic=None` is the same as leaving it out ("inherit") |
+| `atomic` | `True` runs the action in a transaction ([transactions](transactions.md)); there is no `transaction` option. `db.NoTransaction("reason")` [opts out and says why](transactions.md#hold-no-transaction-on-purpose). Left out, the action takes the default of its class or `RouteGroup` (`False` otherwise); `atomic=None` is the same as leaving it out ("inherit") |
 | `pagination` | Page-number policy ([pagination](pagination.md)) |
 | `parsers`, `renderers` | Body formats in and out ([codecs](codecs.md)) |
 | `errors` | `APIError` classes the action may raise ([errors](errors.md)) |
