@@ -7,6 +7,7 @@ from typing import Annotated, Any
 import pytest
 
 from hinoki import Access, Hinoki, admin
+from hinoki.admin.uploads import size_text
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import RegistrationError
 from hinoki.http import UploadedFile
@@ -433,3 +434,23 @@ def test_an_unresolved_file_annotation_is_refused() -> None:
 
     with pytest.raises(RegistrationError, match="cannot be resolved"):
         site.action("/take")(take)
+
+
+def test_an_unresolved_annotation_that_names_no_file_is_ignored() -> None:
+    site = admin.Admin(access=Access(auth=Open(), permissions=[]), secret=SECRET)
+
+    async def take(action: Any, other: Any = None) -> Any:
+        raise AssertionError
+
+    take.__annotations__ = {"other": "OnlyForTypeCheckers"}
+    site.action("/take")(take)
+
+    assert site.actions["take"].files == ()
+
+
+@pytest.mark.parametrize(
+    ("size", "text"),
+    [(500, "500 bytes"), (2048, "2 KiB"), (3 * 1024 * 1024, "3 MiB")],
+)
+def test_a_size_limit_reads_in_its_unit(size: int, text: str) -> None:
+    assert size_text(size) == text
