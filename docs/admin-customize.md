@@ -158,6 +158,25 @@ class StaffAdmin(admin.ModelAdmin[AdminUser]):
 
 `display_for` covers list cells, badges and titles. The edit form still holds the stored value, so also refuse `change` in `can`, or `exclude` the column, for a value the caller must never read.
 
+## Save empty text, edit JSON, add buttons to a row
+
+```python
+# blog/admin.py (continued)
+class ArticleAdmin(admin.ModelAdmin[Article]):
+    blank = ("summary",)  # a `str` column that may be saved as ""
+    json_fields = ("settings",)  # a `dict`, `list` or `JsonValue` column
+
+    def buttons(self, principal: Caller[Any], row: Article) -> list[admin.ActionButton]:
+        if not principal.user.is_superuser:
+            return []
+        url = f"{self.site.base}/articles/{row.id}/archive"
+        return [admin.ActionButton("Archive", url, admin.Tone.DANGER)]
+```
+
+* A required text column refuses an empty input unless `blank` names it. `blank` takes `str` columns that are not `| None`; those already save empty input as `NULL`.
+* A column in `json_fields` is edited in a text area as indented JSON, up to 100,000 characters. Text that is not JSON, or is not an object for a `dict` column or an array for a `list` column, is refused. Only that outer shape is checked: check what is inside in `check()`. Without `json_fields` such a column is read-only.
+* `buttons(principal, row)` puts `POST` buttons on the row's edit page, each for an [`@site.action`](#add-a-mutating-action) that declares its own `permission`. The button checks none, so return it only to callers who may use it.
+
 ## Add fields that are not columns
 
 `extra_fields` (or an `extras()` method, when the choices depend on what is registered) adds form fields that are not columns:
