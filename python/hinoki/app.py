@@ -51,7 +51,7 @@ from hinoki.parsers import (
     check_parsers,
 )
 from hinoki.profiles import Profile, checked_profile
-from hinoki.project import ProjectManifest, manifest_declaring
+from hinoki.project import ProjectError, ProjectManifest, manifest_declaring
 from hinoki.renderers import DEFAULT_RENDERERS, Renderer, check_renderers
 from hinoki.routing import (
     Found,
@@ -87,7 +87,9 @@ from hinoki.settings import (
     ResponseSettings,
     Settings,
 )
+from hinoki.ui.components import load_components
 from hinoki.ui.page import PageRenderer
+from hinoki.ui.templates import TemplateError
 from hinoki.utils import Clock, _read_utc, utc_now, utc_today
 from hinoki.waivers import EXPIRED, WaiverError, apply_waivers, read_waivers
 from hinoki.websocket import WebSocketRoute, websocket_of
@@ -237,9 +239,16 @@ class Hinoki:
         profile: Profile | None = None,
         implicit_head: bool = True,
     ) -> None:
+        caller = sys._getframe(1)
+        # Where this application is built: hinoki.toml's ``components`` modules
+        # are looked up from there when it starts, never at import.
+        self._origin = (
+            caller.f_globals.get("__name__", ""),
+            caller.f_globals.get("__file__"),
+        )
         include, events, middleware, rules, email_templates, commands = (
             self._manifest_defaults(
-                sys._getframe(1),
+                caller,
                 include,
                 events,
                 middleware,
@@ -940,9 +949,11 @@ class Hinoki:
         directory, and each included ``ui.PageRenderer`` reads its templates and
         builds its stylesheet. Idempotent; a directory that cannot be served, or
         a route rendering with a page renderer this application does not
-        include, stops startup with a ``RegistrationError``."""
+        include, stops startup with a ``RegistrationError``. Components are
+        loaded and checked too (``load_components``)."""
         for static in self._statics:
             static.prepare()
+        self.load_components()
         for route in self._routes:
             for renderer in route.renderers:
                 if (
@@ -955,6 +966,21 @@ class Hinoki:
                     )
         for renderer in self._page_renderers:
             renderer.prepare()
+
+    def load_components(self) -> None:
+        """Import the ``components`` modules that ``hinoki.toml`` declares for
+        this application's apps, then load and check every ``ui.Component``
+        subclass reachable as a module-level class (``hinoki.ui.components``).
+        A class made inside a function is checked when it is first rendered.
+        A module that cannot be imported, or a bad template, raises
+        ``RegistrationError`` naming the class, the file and the position."""
+        try:
+            manifest = manifest_declaring(*self._origin)
+            if manifest is not None:
+                manifest.import_components()
+            load_components()
+        except (ProjectError, TemplateError) as exc:
+            raise RegistrationError(str(exc)) from exc
 
     def enforce(self) -> None:
         """Fail with every startup-rule violation when rules are enforced. With

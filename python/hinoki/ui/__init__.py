@@ -2,11 +2,12 @@
 ``from hinoki import ui``.
 
 Importing this package reads no file: templates and assets are loaded when
-something that renders is built.
+something that renders is built, and components when the application starts.
 """
 
 from hinoki.ui.blocks import Block, Details, Notice, Section, Stats, Table, Text
 from hinoki.ui.charts import Chart
+from hinoki.ui.components import Component, Template
 from hinoki.ui.page import Page, PageRenderer
 from hinoki.ui.parts import Avatar, Badge, Link, Stat, Tone
 from hinoki.ui.templates import TemplateError
@@ -18,6 +19,7 @@ __all__ = [
     "Badge",
     "Block",
     "Chart",
+    "Component",
     "Details",
     "Link",
     "Notice",
@@ -27,6 +29,7 @@ __all__ = [
     "Stat",
     "Stats",
     "Table",
+    "Template",
     "TemplateError",
     "Text",
     "Theme",

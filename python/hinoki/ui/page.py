@@ -35,6 +35,7 @@ from hinoki.http.static import class_name
 from hinoki.renderers import Renderer
 from hinoki.routing import ASSET_ATTR, Options, RouteDeclaration
 from hinoki.ui.blocks import Block, Details, Section, Table
+from hinoki.ui.components import Component
 from hinoki.ui.fragments import LOGO_PATH, Fragments
 from hinoki.ui.render import RENDERERS, Context, render_blocks
 from hinoki.ui.templates import ASSETS, Raw, Templates, escape
@@ -77,11 +78,20 @@ def cells_of(block: object) -> Iterator[object]:
         yield from block.fields.values()
 
 
+CELL_BLOCKS: tuple[type, ...] = (Component,)  # blocks a cell may hold
+
+
+def read_only(value: object) -> bool:
+    """Whether a ui page may hold ``value`` as a block: a ``hinoki.ui`` block
+    or a component, never a form or an action button."""
+    return type(value) in RENDERERS or isinstance(value, Component)
+
+
 def check_blocks(blocks: Sequence[object], where: str) -> None:
-    """Only the read-only blocks of ``hinoki.ui``, in sections or not; forms
-    and action buttons belong to admin pages."""
+    """Only the read-only blocks of ``hinoki.ui`` and components, in sections
+    or not; forms and action buttons belong to admin pages."""
     for block in blocks:
-        if type(block) not in RENDERERS:
+        if not read_only(block):
             kind = "an admin block" if isinstance(block, Block) else "not a block"
             raise TypeError(
                 f"{where} cannot hold {type(block).__name__}: it is {kind}; "
@@ -90,7 +100,7 @@ def check_blocks(blocks: Sequence[object], where: str) -> None:
         if isinstance(block, Section):
             check_blocks(block.blocks, where)
         for value in cells_of(block):
-            if isinstance(value, Block):
+            if isinstance(value, Block) and not isinstance(value, CELL_BLOCKS):
                 raise TypeError(
                     f"{where} cannot hold {type(value).__name__} in a cell: "
                     "ui pages are read-only"

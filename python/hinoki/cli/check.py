@@ -1,8 +1,9 @@
 """``hinoki check``: run the project's rules and report diagnostics.
 
 Builds the application registry (importing the project's module, which is
-application code) without starting lifespans or touching a database or the
-network. Exit codes: 0 clean, 1 violations, 2 the check could not run.
+application code) and loads its ``ui.Component`` templates, without starting
+lifespans or touching a database or the network. Exit codes: 0 clean, 1
+violations, 2 the check could not run.
 """
 
 from __future__ import annotations
@@ -302,6 +303,7 @@ def render(
 def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> int:
     try:
         app = build_app(args.target)
+        app.load_components()
         import_project_models(args.target)
         check_resolved()
         rules = build_rules(args.rules, app)

@@ -41,6 +41,7 @@ class ProjectApp:
     events: str = ""  # ``module:attribute`` of the app's ``Handlers``
     email_templates: str = ""  # ``module:attribute`` of the app's ``TemplateBase``(s)
     commands: str = ""  # ``module:attribute`` of the app's ``Command``(s)
+    components: str = ""  # dotted module defining the app's ``ui.Component``s
 
     @property
     def has_persistence(self) -> bool:
@@ -214,6 +215,26 @@ class ProjectManifest:
                 "hinoki.events.Handlers"
             )
         return handlers
+
+    def component_modules(self) -> list[tuple[str, str]]:
+        """``(app name, module)`` for each app that declares ``components``, in
+        dependency order. Nothing is imported."""
+        return [
+            (app.name, app.components) for app in self.ordered_apps() if app.components
+        ]
+
+    def import_components(self) -> None:
+        """Import each app's ``components`` module, in dependency order, so the
+        ``ui.Component`` classes it defines are loaded when the application
+        starts. Importing the modules is the only effect."""
+        add_project_root(self)
+        for name, module in self.component_modules():
+            try:
+                importlib.import_module(module)
+            except ImportError as error:
+                raise ProjectError(
+                    f"cannot import the components of app {name!r} ({module}): {error}"
+                ) from None
 
     def middleware_list(self) -> list[Middleware]:
         """The project's ``middleware`` targets in listed order, flattened: the
@@ -724,6 +745,11 @@ def _parse_app(value: object) -> ProjectApp:
     events = _parse_target(name, value, "events")
     email_templates = _parse_target(name, value, "email_templates")
     commands = _parse_target(name, value, "commands")
+    components = value.get("components", "")
+    if not isinstance(components, str) or (
+        components and not _MODULE.fullmatch(components)
+    ):
+        raise ProjectError(f"app {name!r} components must be a dotted module name")
     return ProjectApp(
         name,
         models,
@@ -732,6 +758,7 @@ def _parse_app(value: object) -> ProjectApp:
         events,
         email_templates,
         commands,
+        components,
     )
 
 
