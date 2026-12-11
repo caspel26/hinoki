@@ -318,6 +318,19 @@ def test_an_address_is_checked_with_the_literal_text_after_it(suffix: str) -> No
     assert scheme.render({"u": "https"}).html == '<a href="https://e.x/">x</a>'
 
 
+@pytest.mark.parametrize(
+    "html",
+    [
+        "<script>x</scriptx><a title='{{ u }}'>",
+        "<style>x</stylex><a title='{{ u }}'>",
+    ],
+)
+def test_html_a_browser_reads_differently_is_followed(html: str) -> None:
+    error = refused(lambda: mail.Template(name="r", subject="s", html=html))
+
+    assert (error.reason, error.variable) == (TemplateReason.UNSAFE_CONTEXT, "u")
+
+
 def test_a_file_description_is_kept_by_load(tmp_path: Path) -> None:
     path = tmp_path / "d.toml"
     path.write_text('description = "Sent once"\nsubject = "s"\ntemplate = "<p>x</p>"\n')

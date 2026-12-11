@@ -603,6 +603,28 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_raw_text_end_tag_needs_the_exact_name_then_a_blank_a_slash_or_gt() {
+        for src in [
+            "<script>x</scriptx><a title='{{ u }}'>",
+            "<style>x</stylex><a title='{{ u }}'>",
+            "<script>x</scripts>{{ u }}",
+            "<style>x</style-a>{{ u }}",
+        ] {
+            assert_eq!(outcome(src), Err(Reason::UnsafeContext), "{src}");
+        }
+        for src in [
+            "<script>x</script>{{ u }}",
+            "<script>x</script >{{ u }}",
+            "<script>x</script\n>{{ u }}",
+            "<script>x</script/>{{ u }}",
+            "<style>x</STYLE>{{ u }}",
+            "<script>x</scriptx></script>{{ u }}",
+        ] {
+            assert_eq!(outcome(src), Ok(vec![false]), "{src}");
+        }
+    }
+
     fn strict_events(src: &str) -> Vec<HtmlEvent> {
         let mut scanner = HtmlScanner::strict();
         scanner.feed(src);
