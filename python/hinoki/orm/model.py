@@ -75,7 +75,15 @@ from hinoki.orm.queryset import (
     write_transaction,
     written_rows,
 )
-from hinoki.orm.relations import LinkEnd, OnDelete, Referrer, Related, Relation
+from hinoki.orm.relations import (
+    CASCADE_ROWS_CEILING,
+    LinkEnd,
+    OnDelete,
+    Referrer,
+    Related,
+    Relation,
+    valid_cascade_bound,
+)
 from hinoki.utils import Clock, _read_utc, utc_now, uuid7
 
 if sys.version_info >= (3, 14):
@@ -1278,6 +1286,7 @@ class Model:
         cls.__soft_delete__ = deleted.__soft_delete__ if deleted else None
         cls.__soft_delete_clock__ = deleted.__soft_delete_clock__ if deleted else None
         cls.__referrers__ = ()  # python-enforced foreign keys belong to one table
+        cls.check_cascade_bound()
         cls.__status_tracks__ = cls.inherited_status_tracks(bases)
         cls.validate_inherited_managed_columns()
         inherited = {
@@ -1292,6 +1301,14 @@ class Model:
             cls.__unique__ = cls.check_unique(unique)
             inherited["unique"] = False
         cls.__inherited_options__ = frozenset(k for k, v in inherited.items() if v)
+
+    @classmethod
+    def check_cascade_bound(cls) -> None:
+        limit = cls.__max_cascade_rows__
+        if limit is not None and not valid_cascade_bound(limit):
+            raise RegistrationError(
+                f"{cls.__name__}: __max_cascade_rows__ must be 1-{CASCADE_ROWS_CEILING}"
+            )
 
     @classmethod
     def validate_inherited_managed_columns(cls) -> None:

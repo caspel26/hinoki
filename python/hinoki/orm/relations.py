@@ -53,6 +53,14 @@ ON_DELETE = {
     "no_action": "NO ACTION",
 }
 ALIAS_PREFIX = "rel_"
+CASCADE_ROWS_CEILING = 1_000_000
+"""Highest cascade bound a model or a call may ask for."""
+
+
+def valid_cascade_bound(limit: object) -> bool:
+    return type(limit) is int and 1 <= limit <= CASCADE_ROWS_CEILING
+
+
 STORE = "hinoki_related"
 
 

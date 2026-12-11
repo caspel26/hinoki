@@ -16,7 +16,11 @@ from hinoki import core
 from hinoki.errors import CascadeTooLarge, ProtectedError
 from hinoki.orm.context import current_database
 from hinoki.orm.queryset import IN_CHUNK, QuerySet
-from hinoki.orm.relations import OnDelete
+from hinoki.orm.relations import (
+    CASCADE_ROWS_CEILING,
+    OnDelete,
+    valid_cascade_bound,
+)
 
 if TYPE_CHECKING:
     from hinoki.orm.model import Model
@@ -24,8 +28,6 @@ if TYPE_CHECKING:
 MAX_CASCADE_ROWS = 10_000
 """Most rows one python-enforced delete may remove or null, unless the model
 sets ``__max_cascade_rows__`` or the call passes ``max_cascade_rows``."""
-CASCADE_ROWS_CEILING = 1_000_000
-"""Highest bound a model or a call may ask for."""
 MAX_CASCADE_DEPTH = 8
 """Deepest chain of python-enforced cascades one delete may follow."""
 
@@ -82,7 +84,7 @@ def row_bound(model: type[Model], asked: int | None) -> int:
     limit = model.__max_cascade_rows__ if asked is None else asked
     if limit is None:
         return MAX_CASCADE_ROWS
-    if isinstance(limit, bool) or not 1 <= limit <= CASCADE_ROWS_CEILING:
+    if not valid_cascade_bound(limit):
         raise ValueError(f"max_cascade_rows must be 1-{CASCADE_ROWS_CEILING}")
     return limit
 
