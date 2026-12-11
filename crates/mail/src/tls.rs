@@ -5,6 +5,9 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
+// ring is deprecated for lacking post-quantum key exchange; changing provider is
+// a separate decision.
+#[allow(deprecated)]
 use rustls::crypto::ring::default_provider;
 use rustls::{ClientConfig, RootCertStore};
 use rustls_pki_types::pem::PemObject;
@@ -43,6 +46,7 @@ fn add_ca(roots: &mut RootCertStore, pem: &[u8]) -> Result<(), ConfigError> {
 }
 
 /// A connector that trusts the bundled roots and the certificates in `ca_file`.
+#[allow(deprecated)]
 pub(crate) fn connector(ca_file: Option<&Path>) -> Result<TlsConnector, ConfigError> {
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());

@@ -14,6 +14,9 @@ use hinoki_mail::{
     mailboxes, Backend, Config, Credentials, Draft, Field, Kind, Limits, MailError, Mailer,
     Observer, PoolConfig, RetryPolicy, Security, Sent, SmtpConfig,
 };
+// ring is deprecated for lacking post-quantum key exchange; changing provider is
+// a separate decision.
+#[allow(deprecated)]
 use rustls::crypto::ring::default_provider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
@@ -114,6 +117,7 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
+#[allow(deprecated)]
 fn acceptor() -> TlsAcceptor {
     let certs = CertificateDer::pem_file_iter(fixture("localhost-cert.pem"))
         .unwrap()
