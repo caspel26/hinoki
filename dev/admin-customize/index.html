@@ -533,8 +533,8 @@
           <h1 id="customize-the-admin">Customize the admin<a class="headerlink" href="#customize-the-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 10:48:52 UTC">December 11, 2026</span></span>
-            <span>37 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 11:13:30 UTC">December 11, 2026</span></span>
+            <span>39 min read</span>
           </p>
           
         </header>
@@ -1311,13 +1311,54 @@ the caller may see.</p>
     <span class="k">await</span> <span class="n">set_plan</span><span class="p">(</span><span class="n">user_id</span><span class="p">,</span> <span class="n">action</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">plan_id</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Redirect</span><span class="p">(</span><span class="n">to</span><span class="o">=</span><span class="n">action</span><span class="o">.</span><span class="n">return_to</span><span class="p">(</span><span class="n">action</span><span class="o">.</span><span class="n">admin_url</span><span class="p">(</span><span class="s2">"users-support"</span><span class="p">)))</span>
 </code></pre></div>
-<p><code>action_form(handler, schema, *, submit="Save", initial=None, return_to=None, **params)</code> takes the handler or its path, like <code>button</code>, and passing a schema the action does not declare is a <code>TypeError</code>. Permission, CSRF, the transaction and auditing are the action's own, and a caller who may not run the action does not see its form. A form schema cannot use the field names <code>csrf</code>, <code>_confirm</code>, <code>_form</code>, <code>_label</code> or <code>_tone</code>. Input that does not validate, or a <code>FormError</code> from the handler, shows the form again with what was typed.</p>
+<p><code>action_form(handler, schema=None, *, submit="Save", initial=None, return_to=None, **params)</code> takes the handler or its path, like <code>button</code>. Leave <code>schema</code> out for an action that only <a href="#upload-a-file">takes files</a>; passing a schema the action does not declare is a <code>TypeError</code>. Permission, CSRF, the transaction and auditing are the action's own, and a caller who may not run the action does not see its form. A form schema cannot use the field names <code>csrf</code>, <code>_confirm</code>, <code>_form</code>, <code>_label</code> or <code>_tone</code>. Input that does not validate, or a <code>FormError</code> from the handler, shows the form again with what was typed.</p>
 <h3 id="choices-from-a-loader">Choices from a loader<a class="headerlink" href="#choices-from-a-loader" title="Permanent link">&para;</a></h3>
 <p><code>admin.Choices(loader)</code> turns a <code>str</code>, <code>int</code> or <code>UUID</code> field of a form schema into a select. <code>async loader(principal)</code> returns <code>(value, label)</code> pairs:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">load_plans</span><span class="p">(</span><span class="n">principal</span><span class="p">:</span> <span class="n">Caller</span><span class="p">[</span><span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="n">UUID</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]:</span>
     <span class="k">return</span> <span class="p">[(</span><span class="n">plan</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">plan</span><span class="o">.</span><span class="n">name</span><span class="p">)</span> <span class="k">for</span> <span class="n">plan</span> <span class="ow">in</span> <span class="k">await</span> <span class="n">Plan</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">active</span><span class="o">=</span><span class="kc">True</span><span class="p">)]</span>
 </code></pre></div>
 <p>The loader runs each time the form is shown and again when it is submitted: a value it does not return for that caller is refused. It may return at most 500 pairs; more is an error. It works in page forms and action forms.</p>
+<h2 id="upload-a-file">Upload a file<a class="headerlink" href="#upload-a-file" title="Permanent link">&para;</a></h2>
+<p>An action takes a file as a parameter of its handler, annotated <code>Annotated[UploadedFile, admin.File(...)]</code>. The parameter's name is the name of the form field:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.http</span><span class="w"> </span><span class="kn">import</span> <span class="n">UploadedFile</span>
+
+<span class="n">site</span><span class="o">.</span><span class="n">register</span><span class="p">(</span><span class="n">Voucher</span><span class="p">,</span> <span class="n">slug</span><span class="o">=</span><span class="s2">"vouchers"</span><span class="p">)</span>  <span class="c1"># the "vouchers:..." permissions are its grants</span>
+
+
+<span class="nd">@site</span><span class="o">.</span><span class="n">page</span><span class="p">(</span><span class="s2">"/vouchers-support"</span><span class="p">,</span> <span class="n">title</span><span class="o">=</span><span class="s2">"Vouchers"</span><span class="p">,</span> <span class="n">permission</span><span class="o">=</span><span class="s2">"vouchers:view"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">vouchers</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">PageRequest</span><span class="p">[</span><span class="kc">None</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span><span class="n">page</span><span class="o">.</span><span class="n">action_form</span><span class="p">(</span><span class="n">import_vouchers</span><span class="p">,</span> <span class="n">submit</span><span class="o">=</span><span class="s2">"Import"</span><span class="p">))</span>
+
+
+<span class="nd">@site</span><span class="o">.</span><span class="n">action</span><span class="p">(</span>
+    <span class="s2">"/vouchers-support/import"</span><span class="p">,</span>
+    <span class="n">permission</span><span class="o">=</span><span class="s2">"vouchers:add"</span><span class="p">,</span>
+    <span class="n">notices</span><span class="o">=</span><span class="p">{</span><span class="s2">"imported"</span><span class="p">:</span> <span class="s2">"Vouchers imported."</span><span class="p">},</span>
+<span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">import_vouchers</span><span class="p">(</span>
+    <span class="n">action</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">ActionRequest</span><span class="p">[</span><span class="kc">None</span><span class="p">],</span>
+    <span class="n">file</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">UploadedFile</span><span class="p">,</span> <span class="n">admin</span><span class="o">.</span><span class="n">File</span><span class="p">(</span><span class="n">max_bytes</span><span class="o">=</span><span class="mi">500_000</span><span class="p">,</span> <span class="n">accept</span><span class="o">=</span><span class="p">(</span><span class="s2">".csv"</span><span class="p">,))],</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Redirect</span><span class="p">:</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">text</span> <span class="o">=</span> <span class="n">file</span><span class="o">.</span><span class="n">content</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">)</span>
+    <span class="k">except</span> <span class="ne">UnicodeDecodeError</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">admin</span><span class="o">.</span><span class="n">FormError</span><span class="p">({</span><span class="s2">"file"</span><span class="p">:</span> <span class="s2">"The file is not UTF-8 text."</span><span class="p">})</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
+    <span class="k">await</span> <span class="n">create_vouchers</span><span class="p">(</span><span class="n">text</span><span class="o">.</span><span class="n">splitlines</span><span class="p">())</span>
+    <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Redirect</span><span class="p">(</span><span class="n">to</span><span class="o">=</span><span class="n">action</span><span class="o">.</span><span class="n">admin_url</span><span class="p">(</span><span class="s2">"vouchers-support"</span><span class="p">),</span> <span class="n">notice</span><span class="o">=</span><span class="s2">"imported"</span><span class="p">)</span>
+</code></pre></div>
+<ul>
+<li><strong>Optional</strong>: <code>Annotated[UploadedFile, admin.File()] | None = None</code> lets the form be sent without a file; the handler then receives <code>None</code>.</li>
+<li><strong>With other fields</strong>: declare them in <code>form=</code> and pass the schema as usual, <code>page.action_form(handler, Schema)</code>. A file cannot be a field of that schema, and a page's own <code>form=</code> takes no files.</li>
+<li><strong>Limits</strong>: <code>max_bytes</code> (1 MiB unless you set it) is checked for each file, and an oversize one is an error on its field. The whole request is also bounded by <a href="../settings/"><code>execution.max_body_bytes</code></a>, 1 MiB by default, which answers <code>413</code>: raise it for larger files. The file is held in memory.</li>
+<li><strong>File type</strong>: <code>accept=(".csv", ".tsv")</code> checks the end of the file name, ignoring case. It says nothing about the content, so validate what you read. <code>file.filename</code> and <code>file.content_type</code> are whatever the client sent: never use the name as a path.</li>
+<li><strong>One file per field</strong>: two files under one name are refused.</li>
+<li><strong>Access</strong>: permission and CSRF are checked first, as for any action. A form shown again after an error asks for the file again.</li>
+<li><strong>Buttons</strong>: a button, with or without <code>confirm=</code>, sends no file, so use <code>page.action_form</code> for an action whose file is required.</li>
+<li><strong>Custom templates</strong>: a <code>form.html</code> of your own needs <code>{{{ enctype }}}</code> inside its <code>&lt;form&gt;</code> tag, as the built-in one has; the admin refuses to start without it when an action takes a file.</li>
+</ul>
 <h2 id="export-files-download">Export files (<code>Download</code>)<a class="headerlink" href="#export-files-download" title="Permanent link">&para;</a></h2>
 <p>A <code>GET</code> (or <code>POST</code>) page can return <code>Download(content, filename, media_type="text/csv; charset=utf-8")</code> to serve an attachment behind the same admin session, multi-permission checks, and security headers:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">csv</span>
@@ -1563,13 +1604,13 @@ the caller may see.</p>
             <ul><li><a href="#what-a-handler-receives-and-returns">What a handler receives and returns</a></li><li><a href="#charts">Charts</a></li><li><a href="#read-rows-on-a-page">Read rows on a page</a></li><li><a href="#reuse-blocks-across-pages">Reuse blocks across pages</a></li><li><a href="#a-detail-page-as-a-class">A detail page as a class</a></li><li><a href="#the-form">The form</a></li><li><a href="#who-may-open-a-page">Who may open a page</a></li></ul>
           </li><li><a href="#add-a-mutating-action">Add a mutating action</a></li><li><a href="#several-forms-on-one-page">Several forms on one page</a>
             <ul><li><a href="#choices-from-a-loader">Choices from a loader</a></li></ul>
-          </li><li><a href="#export-files-download">Export files (Download)</a></li><li><a href="#edit-child-rows-on-the-parents-page-inlines">Edit child rows on the parent's page (inlines)</a></li><li><a href="#replace-the-html-or-the-stylesheet">Replace the HTML or the stylesheet</a></li><li><a href="#choose-or-build-a-theme">Choose or build a theme</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#upload-a-file">Upload a file</a></li><li><a href="#export-files-download">Export files (Download)</a></li><li><a href="#edit-child-rows-on-the-parents-page-inlines">Edit child rows on the parent's page (inlines)</a></li><li><a href="#replace-the-html-or-the-stylesheet">Replace the HTML or the stylesheet</a></li><li><a href="#choose-or-build-a-theme">Choose or build a theme</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 10:48:52 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 11:13:30 UTC">December 11, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin-customize.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

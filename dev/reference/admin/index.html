@@ -3466,7 +3466,7 @@ malformed parameter is a <code>TypeError</code>.</p>
 <a href="#hinoki.admin.PageRequest.action_form" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">action_form</span><span class="p">(</span>
     <span class="n">handler</span><span class="p">:</span> <span class="n">ActionHandler</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span>
-    <span class="n">form</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">Schema</span><span class="p">],</span>
+    <span class="n">form</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">Schema</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">/</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">submit</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Save"</span><span class="p">,</span>
@@ -3478,9 +3478,10 @@ malformed parameter is a <code>TypeError</code>.</p>
 
     <div class="doc doc-contents ">
 
-        <p>A form for an <code>@site.action</code> declared with <code>form=</code>, filled with its
-path <code>params</code>. Like <code>button</code>, it checks no permission and returns to
-this page unless <code>return_to</code> says otherwise.</p>
+        <p>A form for an <code>@site.action</code> declared with <code>form=</code> or taking files,
+filled with its path <code>params</code>. Pass the action's <code>form</code> schema, or none
+when it only takes files. Like <code>button</code>, it checks no permission and
+returns to this page unless <code>return_to</code> says otherwise.</p>
 
 
     </div>
