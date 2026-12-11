@@ -940,6 +940,49 @@ def locate_file(
     at once in the process and the next one raises `FileLookupBusy`.
     """
 
+class StaticDirectoryError(ValueError):
+    """The directory of a static mount cannot be served."""
+
+class StaticManifest:
+    """The files of a directory to serve, read once when it is built.
+
+    Keys are `/`-joined relative paths, byte for byte. Dotfiles, names that are
+    not portable (Windows names, `\\`, `:` and other reserved characters,
+    a trailing `.` or space, names that are not UTF-8) and links that leave the
+    directory, name a directory or reach a dotfile are not served. Raises
+    `StaticDirectoryError` for a missing directory, a path that is not one,
+    the file system root, or more than 20,000 files.
+    """
+
+    def __init__(self, directory: str | os.PathLike[str]) -> None: ...
+    @property
+    def root(self) -> str:
+        """The real path of the served directory."""
+
+    def token(self, name: str) -> str | None:
+        """The validator token of `name` when the manifest was built."""
+
+    def __len__(self) -> int: ...
+    def __contains__(self, name: str) -> bool: ...
+
+def static_answer(
+    manifest: StaticManifest,
+    tail: str,
+    method: str,
+    if_none_match: str | None = ...,
+    if_modified_since: str | None = ...,
+    version: str | None = ...,
+) -> Awaitable[tuple[int, list[tuple[str, str]], str | None]]:
+    """The answer for the file `tail` names: `(404, [], None)` when it is not
+    served or is gone, `(304, validators, None)`, or `(200, headers, real_path)`.
+
+    The file is opened on a blocking thread; at most 64 opens run at once in the
+    process and the next one raises `FileLookupBusy`.
+    """
+
+def _static_places(limit: int) -> int:
+    """Test hook: set the number of static file places; returns the old one."""
+
 def content_disposition(filename: str) -> str:
     """The `content-disposition: attachment` value for a download.
 

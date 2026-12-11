@@ -1,0 +1,559 @@
+//! Static files: the manifest of a served directory, built once when a worker
+//! starts, and the answer to one request for a file in it.
+//!
+//! The manifest maps each URL key (the `/`-joined path relative to the root,
+//! byte for byte) to the real path of a regular file. A request is an exact
+//! lookup in it, so no request path ever reaches the file system: `..`, a
+//! decoded `/`, a dotfile, a case variant or a Windows name is simply not a
+//! key. The walk skips every name that starts with `.`, every name a URL key
+//! cannot carry the same way on every platform, and every symbolic link that
+//! leaves the root, names a directory or reaches a dotfile.
+//!
+//! Each answer opens the stored real path again (`O_NOFOLLOW` on Unix), takes
+//! the validators from the `fstat` of that open handle and applies the RFC 9110
+//! conditional rules. At most [`MAX_OPENS`] opens run at once in the process;
+//! beyond that the answer fails at once with `FileLookupBusy`.
+
+use std::collections::HashMap;
+use std::ffi::OsStr;
+use std::fmt;
+use std::fs::{File, FileType, Metadata, OpenOptions};
+use std::io;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use std::time::UNIX_EPOCH;
+
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::prelude::*;
+use time::format_description::BorrowedFormatItem;
+use time::macros::format_description;
+use time::{OffsetDateTime, PrimitiveDateTime};
+
+use crate::completion;
+use crate::filelocate::{FileLookupBusy, Place, Places};
+
+/// The most files one mount serves; a larger tree stops startup.
+pub(crate) const MAX_STATIC_FILES: usize = 20_000;
+/// The longest decoded tail looked up; a longer one is not found.
+pub(crate) const MAX_TAIL_BYTES: usize = 4096;
+/// Opens that may run at once, in the whole process, over every mount.
+pub(crate) const MAX_OPENS: usize = 64;
+
+type Header = (Vec<u8>, Vec<u8>);
+
+const IMMUTABLE: &[u8] = b"public, max-age=31536000, immutable";
+const REVALIDATE: &[u8] = b"no-cache";
+const SVG: &str = "image/svg+xml";
+const SVG_POLICY: &[u8] = b"default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
+const UNKNOWN_TYPE: &str = "application/octet-stream";
+
+/// The type of each served extension, matched without case.
+const TYPES: &[(&str, &str)] = &[
+    ("css", "text/css; charset=utf-8"),
+    ("js", "text/javascript; charset=utf-8"),
+    ("mjs", "text/javascript; charset=utf-8"),
+    ("json", "application/json"),
+    ("map", "application/json"),
+    ("webmanifest", "application/manifest+json"),
+    ("html", "text/html; charset=utf-8"),
+    ("htm", "text/html; charset=utf-8"),
+    ("txt", "text/plain; charset=utf-8"),
+    ("csv", "text/csv; charset=utf-8"),
+    ("xml", "application/xml"),
+    ("svg", SVG),
+    ("png", "image/png"),
+    ("jpg", "image/jpeg"),
+    ("jpeg", "image/jpeg"),
+    ("gif", "image/gif"),
+    ("webp", "image/webp"),
+    ("avif", "image/avif"),
+    ("ico", "image/vnd.microsoft.icon"),
+    ("woff", "font/woff"),
+    ("woff2", "font/woff2"),
+    ("ttf", "font/ttf"),
+    ("otf", "font/otf"),
+    ("wasm", "application/wasm"),
+    ("pdf", "application/pdf"),
+    ("mp4", "video/mp4"),
+    ("webm", "video/webm"),
+    ("mp3", "audio/mpeg"),
+];
+
+/// Windows device names, refused with any extension on every platform.
+const DEVICES: &[&str] = &["CON", "PRN", "AUX", "NUL"];
+
+const HTTP_DATE: &[BorrowedFormatItem<'static>] = format_description!(
+    "[weekday repr:short], [day] [month repr:short] [year] [hour]:[minute]:[second] GMT"
+);
+
+pyo3::create_exception!(
+    core,
+    StaticDirectoryError,
+    pyo3::exceptions::PyValueError,
+    "The directory of a static mount cannot be served."
+);
+
+/// The content type of a key, from the extension of its last segment.
+pub(crate) fn content_type(key: &str) -> &'static str {
+    let name = key.rsplit('/').next().unwrap_or(key);
+    name.rsplit_once('.')
+        .and_then(|(_, extension)| {
+            TYPES
+                .iter()
+                .find(|(known, _)| known.eq_ignore_ascii_case(extension))
+        })
+        .map_or(UNKNOWN_TYPE, |(_, found)| found)
+}
+
+/// `COM1`-`COM9` and `LPT1`-`LPT9`, without case.
+fn numbered_device(stem: &str) -> bool {
+    let bytes = stem.as_bytes();
+    bytes.len() == 4
+        && (stem[..3].eq_ignore_ascii_case("COM") || stem[..3].eq_ignore_ascii_case("LPT"))
+        && (b'1'..=b'9').contains(&bytes[3])
+}
+
+/// The name as a key segment, or `None` when it is a dotfile or a name a URL
+/// key cannot carry the same way on every platform.
+fn portable_name(name: &OsStr) -> Option<&str> {
+    let name = name.to_str()?;
+    let refused = name.starts_with('.')
+        || name.ends_with(['.', ' '])
+        || name
+            .chars()
+            .any(|c| c.is_control() || "\\:*?\"<>|".contains(c));
+    if refused {
+        return None;
+    }
+    let stem = name.split('.').next().unwrap_or(name).trim_end();
+    let device = DEVICES.iter().any(|d| d.eq_ignore_ascii_case(stem)) || numbered_device(stem);
+    (!device).then_some(name)
+}
+
+/// Why a directory cannot be served.
+#[derive(Debug)]
+pub(crate) enum WalkError {
+    Missing,
+    NotDirectory,
+    FilesystemRoot,
+    TooMany(usize),
+    Io(io::Error),
+}
+
+impl fmt::Display for WalkError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Missing => write!(f, "the directory does not exist"),
+            Self::NotDirectory => write!(f, "the path is not a directory"),
+            Self::FilesystemRoot => write!(f, "the file system root cannot be served"),
+            Self::TooMany(limit) => write!(f, "the directory holds more than {limit} files"),
+            Self::Io(error) => write!(f, "the directory cannot be read ({error})"),
+        }
+    }
+}
+
+/// One served file.
+#[derive(Clone, Debug)]
+pub(crate) struct Entry {
+    pub(crate) real: PathBuf,
+    pub(crate) mime: &'static str,
+    /// The validator token when the manifest was built.
+    token: String,
+}
+
+/// The files of one directory, by key.
+#[derive(Debug)]
+pub(crate) struct Manifest {
+    root: PathBuf,
+    entries: HashMap<String, Entry>,
+}
+
+/// `<mtime in ns, hex>-<size, hex>`: URL-safe, and the opaque part of the ETag.
+fn token_of(meta: &Metadata) -> String {
+    let nanos = meta
+        .modified()
+        .ok()
+        .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |since| since.as_nanos());
+    format!("{nanos:x}-{:x}", meta.len())
+}
+
+/// Whole seconds since the epoch of the modification time (0 before it).
+fn modified_seconds(meta: &Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |since| {
+            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+        })
+}
+
+/// Whether a real path lies inside `root` without a component that starts
+/// with `.`.
+fn inside(root: &Path, real: &Path) -> bool {
+    real.strip_prefix(root).is_ok_and(|relative| {
+        relative.components().all(|part| match part {
+            Component::Normal(name) => !name.as_encoded_bytes().starts_with(b"."),
+            _ => false,
+        })
+    })
+}
+
+impl Manifest {
+    pub(crate) fn walk(directory: &Path) -> Result<Self, WalkError> {
+        Self::walk_limited(directory, MAX_STATIC_FILES)
+    }
+
+    fn walk_limited(directory: &Path, limit: usize) -> Result<Self, WalkError> {
+        let root = directory
+            .canonicalize()
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::NotFound => WalkError::Missing,
+                _ => WalkError::Io(error),
+            })?;
+        if !root.is_dir() {
+            return Err(WalkError::NotDirectory);
+        }
+        if root.parent().is_none() {
+            return Err(WalkError::FilesystemRoot);
+        }
+        let mut manifest = Self {
+            root,
+            entries: HashMap::new(),
+        };
+        let mut pending = vec![(manifest.root.clone(), String::new())];
+        while let Some((directory, prefix)) = pending.pop() {
+            manifest.read(&directory, &prefix, limit, &mut pending)?;
+        }
+        Ok(manifest)
+    }
+
+    /// Add the files of one directory and queue its plain subdirectories.
+    fn read(
+        &mut self,
+        directory: &Path,
+        prefix: &str,
+        limit: usize,
+        pending: &mut Vec<(PathBuf, String)>,
+    ) -> Result<(), WalkError> {
+        for item in std::fs::read_dir(directory).map_err(WalkError::Io)? {
+            let item = item.map_err(WalkError::Io)?;
+            let file_name = item.file_name();
+            let Some(name) = portable_name(&file_name) else {
+                continue;
+            };
+            let key = if prefix.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{prefix}/{name}")
+            };
+            let kind = item.file_type().map_err(WalkError::Io)?;
+            if kind.is_dir() {
+                pending.push((item.path(), key));
+                continue;
+            }
+            let Some((real, meta)) = self.served(&item.path(), kind) else {
+                continue;
+            };
+            if self.entries.len() >= limit {
+                return Err(WalkError::TooMany(limit));
+            }
+            let mime = content_type(&key);
+            let token = token_of(&meta);
+            self.entries.insert(key, Entry { real, mime, token });
+        }
+        Ok(())
+    }
+
+    /// The real path and metadata of a regular file, or of a link to one that
+    /// stays inside the root and reaches no dotfile.
+    fn served(&self, path: &Path, kind: FileType) -> Option<(PathBuf, Metadata)> {
+        if kind.is_file() {
+            return path.metadata().ok().map(|meta| (path.to_path_buf(), meta));
+        }
+        if !kind.is_symlink() {
+            return None;
+        }
+        let real = path.canonicalize().ok()?;
+        let meta = real.metadata().ok()?;
+        (meta.is_file() && inside(&self.root, &real)).then_some((real, meta))
+    }
+
+    /// The entry a decoded tail names; `None` for anything that is not a key.
+    pub(crate) fn get(&self, tail: &str) -> Option<&Entry> {
+        if tail.len() > MAX_TAIL_BYTES {
+            return None;
+        }
+        self.entries.get(tail)
+    }
+}
+
+/// What a request asks of a file, besides its key.
+#[derive(Debug, Default)]
+pub(crate) struct Ask {
+    /// `GET` or `HEAD`: the only methods a validator applies to.
+    pub(crate) safe: bool,
+    pub(crate) if_none_match: Option<Vec<u8>>,
+    pub(crate) if_modified_since: Option<Vec<u8>>,
+    /// The raw `v` query value.
+    pub(crate) version: Option<Vec<u8>>,
+}
+
+/// The answer for one entry.
+#[derive(Debug)]
+pub(crate) enum Served {
+    /// Gone, replaced by a link, or not a regular file any more.
+    Missing,
+    NotModified(Vec<Header>),
+    /// The open file and its `fstat`, with the answer's headers.
+    Body(Vec<Header>, File, Metadata),
+}
+
+/// Open a stored real path without following a link in its last component.
+pub(crate) fn open(real: &Path) -> io::Result<(File, Metadata)> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = options.open(real)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    Ok((file, meta))
+}
+
+/// A weak comparison of `If-None-Match` against the current token.
+fn etag_matches(value: &[u8], token: &str) -> bool {
+    let quoted = format!("\"{token}\"");
+    String::from_utf8_lossy(value)
+        .split(',')
+        .map(str::trim)
+        .any(|tag| tag == "*" || tag.strip_prefix("W/").unwrap_or(tag) == quoted)
+}
+
+/// Seconds since the epoch of an IMF-fixdate; `None` for anything else.
+fn parse_http_date(value: &[u8]) -> Option<i64> {
+    let text = std::str::from_utf8(value).ok()?;
+    let at = PrimitiveDateTime::parse(text.trim(), HTTP_DATE).ok()?;
+    Some(at.assume_utc().unix_timestamp())
+}
+
+fn http_date(seconds: i64) -> Vec<u8> {
+    OffsetDateTime::from_unix_timestamp(seconds)
+        .ok()
+        .and_then(|at| at.format(HTTP_DATE).ok())
+        .unwrap_or_default()
+        .into_bytes()
+}
+
+/// RFC 9110: `If-None-Match` decides when present; otherwise
+/// `If-Modified-Since`, when it parses.
+fn unchanged(ask: &Ask, token: &str, modified: i64) -> bool {
+    if !ask.safe {
+        return false;
+    }
+    match &ask.if_none_match {
+        Some(value) => etag_matches(value, token),
+        None => ask
+            .if_modified_since
+            .as_deref()
+            .and_then(parse_http_date)
+            .is_some_and(|since| modified <= since),
+    }
+}
+
+/// The status and headers for an entry whose open handle has `meta`.
+pub(crate) fn conditional(entry: &Entry, meta: &Metadata, ask: &Ask) -> (u16, Vec<Header>) {
+    let token = token_of(meta);
+    let modified = modified_seconds(meta);
+    let not_modified = unchanged(ask, &token, modified);
+    let cache = if ask.version.as_deref() == Some(token.as_bytes()) {
+        IMMUTABLE
+    } else {
+        REVALIDATE
+    };
+    let mut headers = Vec::with_capacity(5);
+    if !not_modified {
+        headers.push((b"content-type".to_vec(), entry.mime.as_bytes().to_vec()));
+    }
+    headers.push((b"etag".to_vec(), format!("W/\"{token}\"").into_bytes()));
+    headers.push((b"last-modified".to_vec(), http_date(modified)));
+    headers.push((b"cache-control".to_vec(), cache.to_vec()));
+    if !not_modified && entry.mime == SVG {
+        headers.push((b"content-security-policy".to_vec(), SVG_POLICY.to_vec()));
+    }
+    (if not_modified { 304 } else { 200 }, headers)
+}
+
+/// Open the entry and answer the request. Blocking: run it off the loop.
+pub(crate) fn serve(entry: &Entry, ask: &Ask) -> Served {
+    let Ok((file, meta)) = open(&entry.real) else {
+        return Served::Missing;
+    };
+    match conditional(entry, &meta, ask) {
+        (304, headers) => Served::NotModified(headers),
+        (_, headers) => Served::Body(headers, file, meta),
+    }
+}
+
+/// The process-wide places for static opens.
+pub(crate) fn places() -> &'static Places {
+    static PLACES: OnceLock<Places> = OnceLock::new();
+    PLACES.get_or_init(|| Places::new(MAX_OPENS))
+}
+
+/// Serve `entry` on a blocking thread, holding `place` until it is opened.
+pub(crate) async fn serve_blocking(place: Place, entry: Entry, ask: Ask) -> Option<Served> {
+    tokio::task::spawn_blocking(move || {
+        let _place = place;
+        serve(&entry, &ask)
+    })
+    .await
+    .ok()
+}
+
+/// The files of a directory to serve, read once when it is built.
+#[pyclass(name = "StaticManifest", module = "hinoki.core", frozen)]
+pub(crate) struct StaticManifest {
+    pub(crate) inner: Arc<Manifest>,
+}
+
+#[pymethods]
+impl StaticManifest {
+    /// Walk `directory`; `StaticDirectoryError` when it cannot be served.
+    #[new]
+    fn new(py: Python<'_>, directory: PathBuf) -> PyResult<Self> {
+        let manifest = py
+            .detach(|| Manifest::walk(&directory))
+            .map_err(|error| StaticDirectoryError::new_err(error.to_string()))?;
+        Ok(Self {
+            inner: Arc::new(manifest),
+        })
+    }
+
+    /// The real path of the served directory.
+    #[getter]
+    fn root(&self) -> std::ffi::OsString {
+        self.inner.root.clone().into_os_string()
+    }
+
+    /// The validator token of `name` when the manifest was built.
+    fn token(&self, name: &str) -> Option<String> {
+        self.inner.get(name).map(|entry| entry.token.clone())
+    }
+
+    fn __len__(&self) -> usize {
+        self.inner.entries.len()
+    }
+
+    fn __contains__(&self, name: &str) -> bool {
+        self.inner.get(name).is_some()
+    }
+}
+
+type PyAnswer = (u16, Vec<(String, String)>, Option<std::ffi::OsString>);
+
+fn text_headers(headers: Vec<Header>) -> Vec<(String, String)> {
+    headers
+        .into_iter()
+        .map(|(name, value)| {
+            (
+                String::from_utf8_lossy(&name).into_owned(),
+                String::from_utf8_lossy(&value).into_owned(),
+            )
+        })
+        .collect()
+}
+
+fn py_answer(served: Option<Served>) -> PyAnswer {
+    match served {
+        None | Some(Served::Missing) => (404, Vec::new(), None),
+        Some(Served::NotModified(headers)) => (304, text_headers(headers), None),
+        Some(Served::Body(headers, file, meta)) => {
+            // The Python lane sends the file by its path: close this handle now.
+            drop((file, meta));
+            (200, text_headers(headers), None)
+        }
+    }
+}
+
+/// Awaitable resolving to `(status, headers, real_path)`: `404` with no
+/// headers for a tail that is not a key or a file that is gone, `304` with the
+/// validators, or `200` with every header and the real path to send. Raises
+/// `FileLookupBusy` at once when every place is taken.
+#[pyfunction]
+#[pyo3(signature = (manifest, tail, method, if_none_match=None, if_modified_since=None, version=None))]
+pub(crate) fn static_answer<'py>(
+    py: Python<'py>,
+    manifest: &StaticManifest,
+    tail: &str,
+    method: &str,
+    if_none_match: Option<String>,
+    if_modified_since: Option<String>,
+    version: Option<String>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let entry = manifest.inner.get(tail).cloned();
+    let place = match &entry {
+        Some(_) => Some(
+            places()
+                .take()
+                .ok_or_else(|| FileLookupBusy::new_err("every static file place is taken"))?,
+        ),
+        None => None,
+    };
+    let ask = Ask {
+        safe: matches!(method, "GET" | "HEAD"),
+        if_none_match: if_none_match.map(String::into_bytes),
+        if_modified_since: if_modified_since.map(String::into_bytes),
+        version: version.map(String::into_bytes),
+    };
+    let answer = async move {
+        let (Some(entry), Some(place)) = (entry, place) else {
+            return Ok::<_, ()>(py_answer(None));
+        };
+        let real = entry.real.clone();
+        let served = serve_blocking(place, entry, ask).await;
+        let mut answer = py_answer(served);
+        if answer.0 == 200 {
+            answer.2 = Some(real.into_os_string());
+        }
+        Ok(answer)
+    };
+    completion::submit_with(
+        py,
+        answer,
+        |py, answer: PyAnswer| Ok(answer.into_pyobject(py)?.into_any().unbind()),
+        (
+            |_: Python<'_>, (): ()| PyRuntimeError::new_err("the static file answer failed"),
+            |_: Python<'_>| PyRuntimeError::new_err("the static file task failed"),
+        ),
+    )
+}
+
+/// Test hook: set the number of static file places; returns the previous one.
+#[pyfunction]
+pub(crate) fn _static_places(limit: usize) -> PyResult<usize> {
+    if limit == 0 {
+        return Err(PyValueError::new_err("at least one place is needed"));
+    }
+    Ok(places().set_limit(limit))
+}
+
+pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<StaticManifest>()?;
+    m.add_function(wrap_pyfunction!(static_answer, m)?)?;
+    m.add_function(wrap_pyfunction!(_static_places, m)?)?;
+    m.add(
+        "StaticDirectoryError",
+        m.py().get_type::<StaticDirectoryError>(),
+    )?;
+    Ok(())
+}
+

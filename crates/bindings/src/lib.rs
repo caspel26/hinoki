@@ -52,6 +52,7 @@ mod schema;
 mod server;
 mod sessions;
 mod sink;
+mod staticfiles;
 mod storage;
 mod streamlimit;
 mod tally;
@@ -177,6 +178,7 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     outbound::register(m)?;
     mailtemplate::register(m)?;
     wsgi::register(m)?;
+    staticfiles::register(m)?;
     m.add_class::<websocket::WebSocketSpec>()?;
     m.add_class::<websocket::WebSocket>()?;
     m.add_class::<sink::ResponseSink>()?;
