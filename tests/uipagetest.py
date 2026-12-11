@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 import pytest
 
 from hinoki import Hinoki, Mount, admin, http, ui
+from hinoki.ai.mcpapp import expose_as_mcp
 from hinoki.errors import Conflict, RegistrationError
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.settings import AppSettings
@@ -284,3 +285,19 @@ async def test_a_page_and_its_stylesheet_on_a_real_server() -> None:
     assert gone.status == 404
     css_headers = {name.lower(): value for name, value in css.headers}
     assert css_headers["cache-control"] == "public, max-age=31536000, immutable"
+
+
+def test_a_ui_route_is_html_in_the_openapi_document() -> None:
+    document = page_app(renderer()).openapi()
+    card = document["paths"]["/card"]["get"]["responses"]["200"]["content"]
+    assert card == {"text/html; charset=utf-8": {"schema": {}}}
+    assert "schemas" not in document.get("components", {})
+    gone = document["paths"]["/gone"]["get"]["responses"]["200"]["content"]
+    assert list(gone) == ["text/html"]  # an http.HTML arm describes itself
+
+
+def test_mcp_selection_skips_the_stylesheet_route() -> None:
+    app = page_app(renderer())
+    tools = expose_as_mcp(app, tools=["*"], access=None, public=True)
+    app.include(*tools)
+    assert "/_ui/studio.css" not in app.openapi()["paths"]
