@@ -53,6 +53,9 @@ ROUTE_ATTR = "__hinoki_route__"
 # On the handler of an ``http.Static`` mount, the mount itself: the only route
 # whose path may end in a ``{*name}`` tail segment.
 STATIC_ATTR = "__hinoki_static__"
+# On the handler of a hidden framework route that serves a fixed asset (the
+# stylesheet of ui pages): never an MCP tool.
+ASSET_ATTR = "__hinoki_asset__"
 TAIL_MARK = "{*"
 MIN_STATUS = 200
 MAX_STATUS = 599

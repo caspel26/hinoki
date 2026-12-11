@@ -33,7 +33,7 @@ from hinoki.http.request import Request
 from hinoki.http.response import HTML, Response
 from hinoki.http.static import class_name
 from hinoki.renderers import Renderer
-from hinoki.routing import Options, RouteDeclaration
+from hinoki.routing import ASSET_ATTR, Options, RouteDeclaration
 from hinoki.ui.blocks import Block, Details, Section, Table
 from hinoki.ui.fragments import LOGO_PATH, Fragments
 from hinoki.ui.render import RENDERERS, Context, render_blocks
@@ -250,6 +250,7 @@ class PageRenderer(Renderer):
                 """The theme stylesheet; ``immutable`` only for the current ``v``."""
                 return renderer.stylesheet_response(request.GET.get("v"))
 
+            setattr(stylesheet, ASSET_ATTR, True)  # never an MCP tool
             name = f"{self.theme.name}.css"
             namespace: dict[str, Any] = {
                 "hide_from_docs": True,
