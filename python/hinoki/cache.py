@@ -108,6 +108,13 @@ class CacheValueTooLarge(CacheError):
     message = "The cache value exceeds its size limit."
 
 
+def _updated_bytes(value: object) -> bytes:
+    # ``bytes(5)`` would silently store five zero bytes.
+    if not isinstance(value, (bytes, bytearray, memoryview)):
+        raise TypeError(f"update must return bytes, not {type(value).__name__}")
+    return bytes(value)
+
+
 class CacheConflict(CacheError):
     """Other writers kept changing a value for every ``aupdate_bytes`` attempt."""
 
@@ -366,7 +373,7 @@ class Cache(Resource):
         _check_attempts(attempts)
         for _ in range(attempts):
             old = await self.aget_bytes(key)
-            new = bytes(update(old))
+            new = _updated_bytes(update(old))
             if await self._areplace_bytes(key, old, new, ttl=ttl):
                 return new
         raise CacheConflict
