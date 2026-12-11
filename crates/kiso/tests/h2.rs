@@ -17,6 +17,9 @@ use kiso::{
     serve, Aborted, Answer, Backend, Closed, Delivery, FileAnswer, FileBody, Incoming, NativeJobs,
     Pace, ServerConfig, Streamed,
 };
+// ring is deprecated for lacking post-quantum key exchange; changing provider is
+// a separate decision.
+#[allow(deprecated)]
 use rustls::crypto::ring::default_provider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName};
@@ -298,6 +301,7 @@ fn quick() -> ServerConfig {
     }
 }
 
+#[allow(deprecated)]
 fn connector(alpn: &[&[u8]]) -> TlsConnector {
     let mut roots = RootCertStore::empty();
     for cert in CertificateDer::pem_file_iter(fixture("localhost-cert.pem")).unwrap() {

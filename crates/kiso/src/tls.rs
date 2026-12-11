@@ -10,6 +10,9 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
+// ring is deprecated for lacking post-quantum key exchange; changing provider is
+// a separate decision.
+#[allow(deprecated)]
 use rustls::crypto::ring::default_provider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
@@ -35,6 +38,7 @@ fn failure(what: &str, path: &Path, reason: impl fmt::Display) -> TlsError {
 /// An acceptor for the PEM certificate chain in `cert` and the PEM private key
 /// (PKCS#8, PKCS#1 or SEC1) in `key`. With `http2` the ALPN offer is `h2` then
 /// `http/1.1`; without it, `http/1.1` only.
+#[allow(deprecated)]
 pub fn acceptor(cert: &Path, key: &Path, http2: bool) -> Result<TlsAcceptor, TlsError> {
     let chain = CertificateDer::pem_file_iter(cert)
         .map_err(|e| failure("cannot read the certificate", cert, e))?

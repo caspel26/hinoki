@@ -8,6 +8,9 @@ use std::time::Duration;
 use kiso::framing::{Framing, Guarded, Signals};
 use kiso::tls::acceptor;
 use kiso::{serve, Answer, Backend, Closed, Incoming, ServerConfig};
+// ring is deprecated for lacking post-quantum key exchange; changing provider is
+// a separate decision.
+#[allow(deprecated)]
 use rustls::crypto::ring::default_provider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName};
@@ -64,6 +67,7 @@ async fn start(config: ServerConfig) -> Running {
     Running { addr, stop, task }
 }
 
+#[allow(deprecated)]
 fn client(versions: &[&'static rustls::SupportedProtocolVersion]) -> TlsConnector {
     let mut roots = RootCertStore::empty();
     for cert in CertificateDer::pem_file_iter(fixture("localhost-cert.pem")).unwrap() {
