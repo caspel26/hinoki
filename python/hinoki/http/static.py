@@ -88,6 +88,8 @@ class Static:
         self.directory = os.fspath(directory)
         self.access = access
         self.mount: str | None = None
+        # Where it was declared, for errors: "" in Python, else the manifest table.
+        self.origin = ""
         self._manifest: core.StaticManifest | None = None
         self._api: type[API] | None = None
         self._lock = threading.Lock()

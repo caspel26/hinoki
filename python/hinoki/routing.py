@@ -1109,6 +1109,7 @@ def refuse_static_overlap(
         for route in routes
         if getattr(route.handler, STATIC_ATTR, False)
     ]
+    refuse_twice_declared_statics(mounts)
     everything: list[Route | WebSocketRoute] = [*routes, *websockets]
     for prefix, mount in mounts:
         for other in everything:
@@ -1119,6 +1120,26 @@ def refuse_static_overlap(
                     f"{other.name}: {other.path} is inside the http.Static mount "
                     f"at {prefix}; that prefix belongs to the mount"
                 )
+
+
+def refuse_twice_declared_statics(mounts: Sequence[tuple[str, Route]]) -> None:
+    """Two ``http.Static`` mounts at one prefix, wherever each was declared."""
+    owners: dict[str, object] = {}
+    for prefix, mount in mounts:
+        static = getattr(mount.handler, STATIC_ATTR)
+        first = owners.setdefault(prefix, static)
+        if first is not static:
+            where = " and ".join(static_origin(found) for found in (first, static))
+            raise RegistrationError(
+                f"the http.Static prefix {prefix} is declared twice ({where}); "
+                "declare each prefix once"
+            )
+
+
+def static_origin(static: object) -> str:
+    """``http.Static(...)`` and where it was declared, for an error message."""
+    origin = getattr(static, "origin", "")
+    return f"{static!r} from {origin}" if origin else f"{static!r} in Python"
 
 
 def route_of(obj: object) -> Route | None:

@@ -15,6 +15,7 @@ from typing import cast
 from hinoki.errors import RegistrationError
 from hinoki.events import Handlers
 from hinoki.http.middleware import Middleware, check_middleware
+from hinoki.http.static import Static, check_prefix
 from hinoki.mail import TemplateBase
 from hinoki.management import Command, _normalize_commands
 from hinoki.orm import Model
@@ -48,6 +49,15 @@ class ProjectApp:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class ProjectStatic:
+    """One public ``[[static]]`` mount: URL ``path`` and its ``directory``,
+    relative to the manifest's directory unless absolute."""
+
+    path: str
+    directory: str
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class ProjectManifest:
     """Validated project metadata loaded from a local TOML manifest."""
 
@@ -59,10 +69,22 @@ class ProjectManifest:
     rules: tuple[str, ...] = ()  # ``module:attribute`` targets, each a ``RuleSet``
     email_templates: tuple[str, ...] = ()  # ``module:attribute`` targets
     commands: tuple[str, ...] = ()  # ``module:attribute`` targets
+    static: tuple[ProjectStatic, ...] = ()  # public ``[[static]]`` mounts
 
     @property
     def root(self) -> Path:
         return self.path.parent
+
+    def static_mounts(self) -> list[Static]:
+        """One public ``http.Static`` per ``[[static]]`` table, its directory
+        resolved against the manifest's directory. Nothing is read: each
+        directory is walked when a worker starts."""
+        mounts = []
+        for entry in self.static:
+            mount = Static(entry.path, self.root / entry.directory)
+            mount.origin = f"[[static]] in {self.path.name}"
+            mounts.append(mount)
+        return mounts
 
     def ordered_apps(self, selected: str | None = None) -> tuple[ProjectApp, ...]:
         """Return stable dependency order, optionally including prerequisites."""
@@ -498,6 +520,7 @@ def load_manifest(path: Path | None = None) -> ProjectManifest:
         rules,
         email_templates,
         commands,
+        _parse_statics(data.get("static", [])),
     )
     manifest.ordered_apps()
     return manifest
@@ -512,6 +535,60 @@ def _parse_target_list(project: dict[str, object], key: str) -> tuple[str, ...]:
     ):
         raise ProjectError(f"project.{key} must be a list of module:attribute targets")
     return tuple(found)
+
+
+STATIC_KEYS = ("path", "directory")
+
+
+def _parse_statics(raw: object) -> tuple[ProjectStatic, ...]:
+    """The ``[[static]]`` tables: each has exactly ``path`` and ``directory``,
+    and no path is declared twice."""
+    if not isinstance(raw, list):
+        raise ProjectError("static must be an array of [[static]] tables")
+    found = tuple(_parse_static(item) for item in raw)
+    seen: set[str] = set()
+    for entry in found:
+        if entry.path in seen:
+            raise ProjectError(f"[[static]] path {entry.path!r} is declared twice")
+        seen.add(entry.path)
+    return found
+
+
+def _parse_static(value: object) -> ProjectStatic:
+    if not isinstance(value, dict):
+        raise ProjectError("each static mount must be a [[static]] table")
+    if "access" in value:
+        raise ProjectError(
+            "[[static]] mounts are public; declare a protected mount in Python "
+            'with http.Static("/prefix", directory, access=...)'
+        )
+    unknown = sorted(set(value) - set(STATIC_KEYS))
+    if unknown:
+        raise ProjectError(
+            f"[[static]] has unknown key {unknown[0]!r}; "
+            "the keys are 'path' and 'directory'"
+        )
+    path, directory = value.get("path"), value.get("directory")
+    if not isinstance(path, str):
+        raise ProjectError('each [[static]] needs a path, such as path = "/static"')
+    if not isinstance(directory, str) or not directory:
+        raise ProjectError(
+            f"[[static]] path {path!r} needs a directory, relative to hinoki.toml"
+        )
+    try:
+        check_prefix(path)
+    except ValueError as error:
+        raise ProjectError(f"[[static]] path: {error}") from None
+    return ProjectStatic(path, directory)
+
+
+def manifest_static(start: Path | None = None) -> list[Static]:
+    """One public ``http.Static`` per ``[[static]]`` table of ``hinoki.toml``,
+    each directory relative to the manifest, for ``Hinoki(include=[...,
+    *manifest_static()])``. The manifest is found as for ``manifest_routes``;
+    outside a project this raises ``ProjectError``."""
+    directory = start if start is not None else _caller_directory(sys._getframe(1))
+    return _manifest_from(directory).static_mounts()
 
 
 def manifest_events(start: Path | None = None) -> list[Handlers]:

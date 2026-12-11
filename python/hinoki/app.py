@@ -319,7 +319,8 @@ class Hinoki:
     ]:
         """Fill each of ``include=``, ``events=``, ``middleware=``, ``rules=``,
         ``email_templates=`` and ``commands=`` that was left out from
-        ``hinoki.toml``; an explicit value, even empty, is kept. ``rules``
+        ``hinoki.toml``; an explicit value, even empty, is kept. ``include``
+        takes the ``[project] routes`` and the ``[[static]]`` mounts. ``rules``
         stays ``None`` when the manifest lists none."""
         manifest = (
             cls._project_manifest(caller)
@@ -346,7 +347,11 @@ class Hinoki:
                 commands or (),
             )
         return (
-            manifest.route_items() if include is None else include,
+            (
+                [*manifest.route_items(), *manifest.static_mounts()]
+                if include is None
+                else include
+            ),
             manifest.event_handlers() if events is None else events,
             manifest.middleware_list() if middleware is None else middleware,
             manifest.rule_set() if rules is None and manifest.rules else rules,
