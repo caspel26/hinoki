@@ -160,7 +160,7 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 
 #### 📮 Cache, events, email, storage and HTTP clients
 
-- **Cache**: `MemoryCache` (per worker), `DatabaseCache` (shared) and `RedisCache` (a Rust RESP2 client that never pickles values) behind one `Cache` API with `aget`/`get`, `aset`/`set`, `pop`, hash fields, `ttl` and `ping`; `HashRecord` and `ValueRecord` give typed records, `ValueRecord[Profile]` storing the `Schema` its type argument names (`HashRecord.update` on Redis is one atomic `EVAL`, so the Redis user needs that command), and a `cache: settings.CacheSettings` field installs `CacheModule`.
+- **Cache**: `MemoryCache` (per worker), `DatabaseCache` (shared) and `RedisCache` (a Rust RESP2 client that never pickles values) behind one `Cache` API with `aget`/`get`, `aset`/`set`, `pop`, hash fields, `ttl` and `ping`; `HashRecord` and `ValueRecord` give typed records, `ValueRecord[Profile]` storing the `Schema` its type argument names (`HashRecord.update` on Redis is one atomic `EVAL`, so the Redis user needs that command), and a `cache: settings.CacheSettings` field installs `CacheModule`. `aupdate_bytes` is an atomic read-modify-write with bounded retries on every backend, and `RedisCache.apublish` sends a message on a channel.
 > `python/hinoki/cache.py`, `docs/cache.md`
 
 - **File storage**: `MemoryFileStorage` and `LocalFileStorage` behind `FileStorage` (`asave`/`save`, `aread`/`read`, `aexists`/`exists`, `adelete`/`delete`), bounded, with opaque keys and streamed downloads.

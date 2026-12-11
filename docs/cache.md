@@ -193,13 +193,45 @@ TLS (`rediss://` or `tls=True`), a pool of at most `pool_size` connections
 opened lazily on first use, `MULTI`/`EXEC` for atomic `apop_hash` and
 `aset_hash`, and a timeout on every command. Replies are size-bounded, values
 are never unpickled, and connection errors never expose URLs or credentials.
-Cluster, Sentinel and pub/sub are not supported. A Redis outage raises
+Subscribing, Cluster and Sentinel are not supported. A Redis outage raises
 `CacheUnavailable` after the timeout. Call `await cache.aclose()` to close the
 pool yourself; `CacheModule` does it at shutdown.
 
 Use a positive `pool_size` within the native pool limit and a finite, positive
 `timeout` that the native clock can represent. For example,
 `RedisCache("redis://cache.internal", pool_size=0)` raises `ValueError`.
+
+## Update a value without losing a concurrent write
+
+A `get` followed by a `set` can overwrite what another worker stored in between. `aupdate_bytes(key, update, ttl=...)` (blocking: `update_bytes`) calls `update` with the stored bytes, or `None` when the key is missing, and stores the result only if the value is still the one `update` saw. Otherwise it calls `update` again with the newer value:
+
+```python
+from hinoki.cache import Cache
+
+
+async def remember_reader(cache: Cache, reader: str) -> bytes:
+    def add(old: bytes | None) -> bytes:
+        names = set((old or b"").decode().split()) | {reader}
+        return " ".join(sorted(names)).encode()
+
+    return await cache.aupdate_bytes("readers", add, ttl=3600)
+```
+
+It returns the stored value and sets the new `ttl`. After `attempts` tries (default 5, from 1 to 100) it raises `CacheConflict` (409) and leaves the other writer's value. `update` can run more than once, so it should only compute: no writes, no messages. An exception it raises reaches the caller and nothing is stored. No connection or lock is held while it runs. It works on `MemoryCache`, `DatabaseCache` and `RedisCache`.
+
+## Publish a message to Redis subscribers
+
+`RedisCache.apublish(channel, message)` (blocking: `publish`) sends `PUBLISH` and returns the number of subscribers that received the message, so `0` means nobody was listening. `message` is `bytes` or `str` and is bounded by `max_value_bytes`. The channel name is sent exactly as written, also through `cache.namespace(...)`, which prefixes keys only:
+
+```python
+from hinoki.cache import Cache
+
+
+async def notify(cache: Cache, user_id: str) -> int:
+    return await cache.apublish(f"notify:{user_id}", b'{"kind": "refresh"}')
+```
+
+The other backends raise `NotImplementedError`. Hinoki does not subscribe to channels.
 
 ## Typed records (`HashRecord` and `ValueRecord`)
 
@@ -328,7 +360,7 @@ never include stored field values in exception messages.
 ## Failures
 
 Cache failures are visible by default. `CacheUnavailable` is 503,
-`InvalidCacheKey` is 400, `CacheValueTooLarge` is 413 and `CacheDecodeError` is
+`InvalidCacheKey` is 400, `CacheConflict` is 409, `CacheValueTooLarge` is 413 and `CacheDecodeError` is
 500. Invalid TTLs and non-JSON values raise `ValueError` or `TypeError` before
 the backend is called. Backend database errors become `CacheUnavailable`; a
 route that wants a best-effort fallback should catch `CacheError` explicitly.
