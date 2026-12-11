@@ -47,7 +47,10 @@ const REVALIDATE: &[u8] = b"no-cache";
 const PRIVATE_IMMUTABLE: &[u8] = b"private, max-age=31536000, immutable";
 const PRIVATE_REVALIDATE: &[u8] = b"private, no-cache";
 const SVG: &str = "image/svg+xml";
-const SVG_POLICY: &[u8] = b"default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
+const XML: &str = "application/xml";
+/// Sent with SVG and XML, which can run script when opened on their own.
+const SANDBOX_POLICY: &[u8] =
+    b"default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
 const UNKNOWN_TYPE: &str = "application/octet-stream";
 
 /// The type of each served extension, matched without case.
@@ -62,7 +65,7 @@ const TYPES: &[(&str, &str)] = &[
     ("htm", "text/html; charset=utf-8"),
     ("txt", "text/plain; charset=utf-8"),
     ("csv", "text/csv; charset=utf-8"),
-    ("xml", "application/xml"),
+    ("xml", XML),
     ("svg", SVG),
     ("png", "image/png"),
     ("jpg", "image/jpeg"),
@@ -393,8 +396,8 @@ pub(crate) fn conditional(entry: &Entry, meta: &Metadata, ask: &Ask) -> (u16, Ve
     headers.push((b"etag".to_vec(), format!("W/\"{token}\"").into_bytes()));
     headers.push((b"last-modified".to_vec(), http_date(modified)));
     headers.push((b"cache-control".to_vec(), cache.to_vec()));
-    if !not_modified && entry.mime == SVG {
-        headers.push((b"content-security-policy".to_vec(), SVG_POLICY.to_vec()));
+    if !not_modified && matches!(entry.mime, SVG | XML) {
+        headers.push((b"content-security-policy".to_vec(), SANDBOX_POLICY.to_vec()));
     }
     (if not_modified { 304 } else { 200 }, headers)
 }
