@@ -1,6 +1,7 @@
 ---
 status: implemented
 related:
+  - ui-components.md
   - static-files.md
   - admin-customize.md
   - codecs.md
@@ -68,12 +69,12 @@ A page holds these blocks. They are the classes the admin uses (`admin.Table is 
 | `ui.Text(text)` | a paragraph |
 | `ui.Notice(text, kind)` | a message box; `kind` is `"info"`, `"ok"` or `"error"` |
 | `ui.Section(title, *blocks)` | a titled card holding other blocks; sections do not nest |
-| `ui.Table(columns, rows, empty=, caption=)` | a read-only table; a cell is text, a number, a date, `None`, a `ui.Badge`, `ui.Avatar`, `ui.Link` or a component |
+| `ui.Table(columns, rows, empty=, caption=)` | a read-only table; a cell is text, a number, a date, `None`, a `ui.Badge`, `ui.Avatar`, `ui.Link` or a [component](ui-components.md) |
 | `ui.Details(fields)` | a record's labelled values, one per line; a value is any table cell |
 | `ui.Stats(*stats)` | a row of `ui.Stat(label, value, icon=, tone=, series=, href=)` cards |
 | `ui.Chart(kind, labels, series)` | a bar or line chart drawn as SVG on the server, with its numbers in a table ([charts](admin-customize.md#charts)) |
 | `ui.Link(label, href)` | a link as a block of its own, in a section, or in a cell. An address that is not a same-site path or `http(s)` is shown as plain text |
-| a `ui.Component` | your own block, from a checked template |
+| a [`ui.Component`](ui-components.md) | your own block, from a checked template |
 
 `ui.Badge`, `ui.Avatar` and `ui.Tone` are cell values and colours; `ui.Stat` goes inside `ui.Stats`. Text, numbers, dates and `None` in a cell or a detail value are escaped as text; a `datetime` is shown as `YYYY-MM-DD HH:MM` in the application's timezone (`timezone` in the [settings](utilities.md#application-timezone)); the page above shows `2026-12-01 23:30` for 22:30 UTC under `Europe/Rome`. `Raw` is not special in a cell: it is escaped like any text.
 
@@ -131,7 +132,7 @@ Every page it renders carries:
 * `content-security-policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'`
 * `cache-control: no-store`
 
-The framework's own `x-content-type-options`, `x-frame-options` and `referrer-policy` apply as on every route. A page holds no inline script or style, so the policy blocks nothing the page needs; your own stylesheets and scripts must be files on this origin, for example from [`http.Static`](static-files.md). The same rule governs components.
+The framework's own `x-content-type-options`, `x-frame-options` and `referrer-policy` apply as on every route. A page holds no inline script or style, so the policy blocks nothing the page needs; your own stylesheets and scripts must be files on this origin, for example from [`http.Static`](static-files.md). The same rule governs [components](ui-components.md#under-the-content-security-policy).
 
 These headers come from `Renderer.response_headers(value)`, a method every renderer has. It returns the headers added to a successful answer the renderer wrote and is empty by default; see the [reference](reference/codecs.md).
 
@@ -159,10 +160,11 @@ A ui page shows data; it has no forms, no `POST` and no CSRF handling. Use the [
 
 ## Share blocks with the admin
 
-A function that builds blocks serves both: `ui.Section`, `ui.Table`, `ui.Details` and the other blocks are the very classes `hinoki.admin` exports, and a component renders in an admin page, a table cell and a ui page alike. Only `Form`, `ActionButton` and `ActionForm` are the admin's own. Build a "block function" once and call it from an admin page handler and from a ui route; see [reuse blocks across pages](admin-customize.md#reuse-blocks-across-pages).
+A function that builds blocks serves both: `ui.Section`, `ui.Table`, `ui.Details` and the other blocks are the very classes `hinoki.admin` exports, and a [component](ui-components.md) renders in an admin page, a table cell and a ui page alike. Only `Form`, `ActionButton` and `ActionForm` are the admin's own. Build a "block function" once and call it from an admin page handler and from a ui route; see [reuse blocks across pages](admin-customize.md#reuse-blocks-across-pages).
 
 ## See also
 
+* [Build components](ui-components.md)
 * [Serve static files](static-files.md)
 * [Customize the admin](admin-customize.md)
 * [Cookies, redirects and HTML pages](cookies.md)
