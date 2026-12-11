@@ -533,8 +533,8 @@
           <h1 id="customize-the-admin">Customize the admin<a class="headerlink" href="#customize-the-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 10:08:58 UTC">December 11, 2026</span></span>
-            <span>36 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 10:48:52 UTC">December 11, 2026</span></span>
+            <span>37 min read</span>
           </p>
           
         </header>
@@ -937,7 +937,11 @@ purging is hidden and refused unless the model admin opts in with
 </tr>
 <tr>
 <td><code>Stats(*stats)</code></td>
-<td>Stat cards from <code>Stat</code>.</td>
+<td>Stat cards from <code>Stat</code>. With <code>href=</code> (a same-site path or <code>http(s)</code> address; any other is ignored) the whole card is a link.</td>
+</tr>
+<tr>
+<td><code>Chart(kind, labels, series, title="", empty=...)</code></td>
+<td>A bar or line chart. See <a href="#charts">Charts</a>.</td>
 </tr>
 <tr>
 <td><code>Form(submit="Save", initial=None)</code></td>
@@ -950,6 +954,37 @@ purging is hidden and refused unless the model admin opts in with
 </tbody>
 </table>
 <p><code>Redirect(notice=None, query=None, to=None, tone=None)</code> answers <code>303</code> back to the same page (or to <code>to=</code>, which must be a safe relative path inside the admin), with <code>?done=...</code>; the notice text is looked up in <code>notices</code>, so a URL can never carry text of its own. The notice is green; <code>tone=Tone.WARN</code> (or any other <code>Tone</code>) colours it differently.</p>
+<h3 id="charts">Charts<a class="headerlink" href="#charts" title="Permanent link">&para;</a></h3>
+<div class="language-python highlight"><pre><span></span><code><span class="nd">@site</span><span class="o">.</span><span class="n">page</span><span class="p">(</span><span class="s2">"/ratings-per-day"</span><span class="p">,</span> <span class="n">title</span><span class="o">=</span><span class="s2">"Ratings per day"</span><span class="p">,</span> <span class="n">permission</span><span class="o">=</span><span class="s2">"ratings:view"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">ratings_per_day</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">PageRequest</span><span class="p">[</span><span class="kc">None</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">:</span>
+    <span class="n">newest</span> <span class="o">=</span> <span class="k">await</span> <span class="p">(</span>
+        <span class="n">Rating</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+        <span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="n">TruncDay</span><span class="p">(</span><span class="s2">"created_at"</span><span class="p">))</span>
+        <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="s2">"-created_at__day"</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">30</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">aaggregate</span><span class="p">(</span><span class="n">Count</span><span class="p">())</span>
+    <span class="p">)</span>
+    <span class="n">rows</span> <span class="o">=</span> <span class="n">newest</span><span class="p">[::</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>  <span class="c1"># the last 30 days that have ratings, oldest first</span>
+    <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span>
+        <span class="n">admin</span><span class="o">.</span><span class="n">Stats</span><span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">Stat</span><span class="p">(</span><span class="s2">"Users"</span><span class="p">,</span> <span class="mi">42</span><span class="p">,</span> <span class="n">href</span><span class="o">=</span><span class="n">page</span><span class="o">.</span><span class="n">admin_url</span><span class="p">(</span><span class="s2">"users"</span><span class="p">))),</span>
+        <span class="n">admin</span><span class="o">.</span><span class="n">Chart</span><span class="p">(</span>
+            <span class="s2">"bar"</span><span class="p">,</span>
+            <span class="p">[</span><span class="n">row</span><span class="p">[</span><span class="s2">"created_at__day"</span><span class="p">]</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">],</span>
+            <span class="p">{</span><span class="s2">"Ratings"</span><span class="p">:</span> <span class="p">[</span><span class="n">row</span><span class="p">[</span><span class="s2">"count"</span><span class="p">]</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">]},</span>
+            <span class="n">title</span><span class="o">=</span><span class="s2">"Ratings per day"</span><span class="p">,</span>
+        <span class="p">),</span>
+    <span class="p">)</span>
+</code></pre></div>
+<p><code>kind</code> is <code>"bar"</code> or <code>"line"</code>. <code>series</code> maps a name to one number per label:
+one to four series, at most 100 labels, finite numbers up to 1e300 only (a missing value is
+yours to fill, usually with <code>0</code>). Anything else raises <code>ValueError</code> or
+<code>TypeError</code> when the chart is built. The value axis always includes zero.</p>
+<p>The server draws the chart as SVG, without scripts. Pointing at a column shows
+its values, and <strong>Show data</strong> under the chart opens the same numbers as a table.
+With two or more series a legend names the colours.</p>
+<p><a href="../queries/#typed-aggregations-and-group_by">Typed aggregations</a> covers
+<code>TruncDay</code> and <code>Count</code>. A query like this one reads every row: filter it to what
+the caller may see.</p>
 <h3 id="read-rows-on-a-page">Read rows on a page<a class="headerlink" href="#read-rows-on-a-page" title="Permanent link">&para;</a></h3>
 <p><code>page.row</code> and <code>page.rows</code> read the way the model pages do. They start from the registered <code>ModelAdmin.queryset</code> for the caller, leave out soft-deleted rows, and ask <code>can</code> (with the admin's own users, that includes the model grants).</p>
 <div class="language-python highlight"><pre><span></span><code><span class="n">post</span> <span class="o">=</span> <span class="k">await</span> <span class="n">page</span><span class="o">.</span><span class="n">row</span><span class="p">(</span><span class="n">Post</span><span class="p">,</span> <span class="n">post_id</span><span class="p">)</span>  <span class="c1"># a Post, or a 404</span>
@@ -1525,7 +1560,7 @@ purging is hidden and refused unless the model admin opts in with
           </li><li><a href="#override-behaviour">Override behaviour</a></li><li><a href="#show-and-search-a-related-column">Show and search a related column</a></li><li><a href="#save-empty-text-edit-json-add-buttons-to-a-row">Save empty text, edit JSON, add buttons to a row</a></li><li><a href="#add-fields-that-are-not-columns">Add fields that are not columns</a>
             <ul><li><a href="#many-to-many-fields">Many-to-many fields</a></li></ul>
           </li><li><a href="#add-a-bulk-action">Add a bulk action</a></li><li><a href="#add-a-page">Add a page</a>
-            <ul><li><a href="#what-a-handler-receives-and-returns">What a handler receives and returns</a></li><li><a href="#read-rows-on-a-page">Read rows on a page</a></li><li><a href="#reuse-blocks-across-pages">Reuse blocks across pages</a></li><li><a href="#a-detail-page-as-a-class">A detail page as a class</a></li><li><a href="#the-form">The form</a></li><li><a href="#who-may-open-a-page">Who may open a page</a></li></ul>
+            <ul><li><a href="#what-a-handler-receives-and-returns">What a handler receives and returns</a></li><li><a href="#charts">Charts</a></li><li><a href="#read-rows-on-a-page">Read rows on a page</a></li><li><a href="#reuse-blocks-across-pages">Reuse blocks across pages</a></li><li><a href="#a-detail-page-as-a-class">A detail page as a class</a></li><li><a href="#the-form">The form</a></li><li><a href="#who-may-open-a-page">Who may open a page</a></li></ul>
           </li><li><a href="#add-a-mutating-action">Add a mutating action</a></li><li><a href="#several-forms-on-one-page">Several forms on one page</a>
             <ul><li><a href="#choices-from-a-loader">Choices from a loader</a></li></ul>
           </li><li><a href="#export-files-download">Export files (Download)</a></li><li><a href="#edit-child-rows-on-the-parents-page-inlines">Edit child rows on the parent's page (inlines)</a></li><li><a href="#replace-the-html-or-the-stylesheet">Replace the HTML or the stylesheet</a></li><li><a href="#choose-or-build-a-theme">Choose or build a theme</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
@@ -1534,7 +1569,7 @@ purging is hidden and refused unless the model admin opts in with
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 10:08:58 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 10:48:52 UTC">December 11, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin-customize.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

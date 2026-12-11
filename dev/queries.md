@@ -590,6 +590,44 @@ Results are coerced to typed Python values (`int`, `float`, `Decimal`,
 `datetime`, `None`) rather than partial `Model` instances. Soft-delete scopes
 still apply.
 
+### Distinct values, days and related columns
+
+`Count(column, distinct=True)` counts each different value once. A `group_by`
+key can also be a column across one forward relation, or `TruncDay(column)`,
+the calendar day of a `datetime` column:
+
+```python
+from hinoki.orm import Count, TruncDay
+
+by_plan = (
+    await Rating.all()
+    .group_by("user__plan")
+    .aaggregate(voters=Count("user_id", distinct=True))
+)
+# [{"user__plan": "free", "voters": 12}, {"user__plan": "pro", "voters": 4}]
+
+per_day = await (
+    Rating.all()
+    .group_by(TruncDay("created_at"))
+    .order_by("created_at__day")
+    .aaggregate(Count())
+)
+# [{"created_at__day": date(2026, 3, 1), "count": 3}, ...]
+```
+
+- A day is always the UTC day. It is returned as a `date` under
+  `<column>__day`, and only days that have rows appear.
+- A related key keeps the rows that have no related row, grouped under `None`.
+  A soft-deleted related row counts as absent. Reverse and many-to-many
+  relations, and paths through two relations, raise `FieldError`.
+- Where `None` sorts in `order_by` depends on the database: PostgreSQL puts it
+  last in ascending order, SQLite, MySQL and MariaDB put it first.
+- Without an alias, a distinct count is named `<column>__count_distinct`. Only
+  `Count` takes `distinct`, and SQLite refuses it on a `Decimal` column, which
+  it stores as text.
+- An aggregate cannot be named like a key, and a key's result name is limited
+  to 63 characters. Both raise `FieldError`.
+
 ## See also
 
 - [Relations](https://hinoki.caspel.dev/dev/relations.md): `select_related` and `prefetch_related`

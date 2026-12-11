@@ -533,8 +533,8 @@
           <h1 id="query-and-write-rows">Query and write rows<a class="headerlink" href="#query-and-write-rows" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 18:12:08 UTC">December 7, 2026</span></span>
-            <span>20 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 10:42:11 UTC">December 11, 2026</span></span>
+            <span>21 min read</span>
           </p>
           
         </header>
@@ -1424,6 +1424,41 @@ write validated rows in bounded batches inside a single transaction.</p>
 <p>Results are coerced to typed Python values (<code>int</code>, <code>float</code>, <code>Decimal</code>,
 <code>datetime</code>, <code>None</code>) rather than partial <code>Model</code> instances. Soft-delete scopes
 still apply.</p>
+<h3 id="distinct-values-days-and-related-columns">Distinct values, days and related columns<a class="headerlink" href="#distinct-values-days-and-related-columns" title="Permanent link">&para;</a></h3>
+<p><code>Count(column, distinct=True)</code> counts each different value once. A <code>group_by</code>
+key can also be a column across one forward relation, or <code>TruncDay(column)</code>,
+the calendar day of a <code>datetime</code> column:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Count</span><span class="p">,</span> <span class="n">TruncDay</span>
+
+<span class="n">by_plan</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="k">await</span> <span class="n">Rating</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="s2">"user__plan"</span><span class="p">)</span>
+    <span class="o">.</span><span class="n">aaggregate</span><span class="p">(</span><span class="n">voters</span><span class="o">=</span><span class="n">Count</span><span class="p">(</span><span class="s2">"user_id"</span><span class="p">,</span> <span class="n">distinct</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="p">)</span>
+<span class="c1"># [{"user__plan": "free", "voters": 12}, {"user__plan": "pro", "voters": 4}]</span>
+
+<span class="n">per_day</span> <span class="o">=</span> <span class="k">await</span> <span class="p">(</span>
+    <span class="n">Rating</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="n">TruncDay</span><span class="p">(</span><span class="s2">"created_at"</span><span class="p">))</span>
+    <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="s2">"created_at__day"</span><span class="p">)</span>
+    <span class="o">.</span><span class="n">aaggregate</span><span class="p">(</span><span class="n">Count</span><span class="p">())</span>
+<span class="p">)</span>
+<span class="c1"># [{"created_at__day": date(2026, 3, 1), "count": 3}, ...]</span>
+</code></pre></div>
+<ul>
+<li>A day is always the UTC day. It is returned as a <code>date</code> under
+  <code>&lt;column&gt;__day</code>, and only days that have rows appear.</li>
+<li>A related key keeps the rows that have no related row, grouped under <code>None</code>.
+  A soft-deleted related row counts as absent. Reverse and many-to-many
+  relations, and paths through two relations, raise <code>FieldError</code>.</li>
+<li>Where <code>None</code> sorts in <code>order_by</code> depends on the database: PostgreSQL puts it
+  last in ascending order, SQLite, MySQL and MariaDB put it first.</li>
+<li>Without an alias, a distinct count is named <code>&lt;column&gt;__count_distinct</code>. Only
+  <code>Count</code> takes <code>distinct</code>, and SQLite refuses it on a <code>Decimal</code> column, which
+  it stores as text.</li>
+<li>An aggregate cannot be named like a key, and a key's result name is limited
+  to 63 characters. Both raise <code>FieldError</code>.</li>
+</ul>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../relations/">Relations</a>: <code>select_related</code> and <code>prefetch_related</code></li>
@@ -1459,13 +1494,15 @@ still apply.</p>
             <ul><li><a href="#starting-a-query-on-model">Starting a query on Model</a></li><li><a href="#chainable-queryset-methods">Chainable QuerySet methods</a></li><li><a href="#evaluating-a-queryset-reads">Evaluating a QuerySet (reads)</a></li><li><a href="#write-and-soft-delete-methods">Write and soft-delete methods</a></li></ul>
           </li><li><a href="#filter-operators">Filter operators</a>
             <ul><li><a href="#filtering-across-relations">Filtering across relations</a></li><li><a href="#client-query-filters-filterset">Client query filters (FilterSet)</a></li></ul>
-          </li><li><a href="#reusable-queries">Reusable queries</a></li><li><a href="#exclude-rows">Exclude rows</a></li><li><a href="#lock-rows">Lock rows</a></li><li><a href="#update-with-f-expressions">Update with F expressions</a></li><li><a href="#create-and-update">Create and update</a></li><li><a href="#writing-many-rows-at-once">Writing many rows at once</a></li><li><a href="#writes-that-do-not-read-the-row-back">Writes that do not read the row back</a></li><li><a href="#boolean-filters-with-q">Boolean filters with Q</a></li><li><a href="#upserts-aupsert-abulk_upsert">Upserts (aupsert, abulk_upsert)</a></li><li><a href="#typed-aggregations-and-group_by">Typed aggregations and group_by</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#reusable-queries">Reusable queries</a></li><li><a href="#exclude-rows">Exclude rows</a></li><li><a href="#lock-rows">Lock rows</a></li><li><a href="#update-with-f-expressions">Update with F expressions</a></li><li><a href="#create-and-update">Create and update</a></li><li><a href="#writing-many-rows-at-once">Writing many rows at once</a></li><li><a href="#writes-that-do-not-read-the-row-back">Writes that do not read the row back</a></li><li><a href="#boolean-filters-with-q">Boolean filters with Q</a></li><li><a href="#upserts-aupsert-abulk_upsert">Upserts (aupsert, abulk_upsert)</a></li><li><a href="#typed-aggregations-and-group_by">Typed aggregations and group_by</a>
+            <ul><li><a href="#distinct-values-days-and-related-columns">Distinct values, days and related columns</a></li></ul>
+          </li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 18:12:08 UTC">December 7, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 10:42:11 UTC">December 11, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/queries.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

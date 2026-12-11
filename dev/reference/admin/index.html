@@ -3219,6 +3219,7 @@ reach <code>ModelAdmin.check</code> and <code>save</code> next to the model's ow
     <span class="n">icon</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"file-text"</span><span class="p">,</span>
     <span class="n">tone</span><span class="p">:</span> <span class="n">Tone</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Tone</span><span class="o">.</span><span class="n">ACCENT</span><span class="p">,</span>
     <span class="n">series</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
+    <span class="n">href</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -3227,7 +3228,8 @@ reach <code>ModelAdmin.check</code> and <code>save</code> next to the model's ow
 
 
         <p>A dashboard card. <code>series</code> (optional numbers, oldest first) draws a
-sparkline; without data there is no chart.</p>
+sparkline; without data there is no chart. With <code>href</code> (a same-site path or
+an <code>http(s)</code> address) the whole card is a link.</p>
 
 
 

@@ -24,7 +24,7 @@
 
 - `hinoki.admin.Link(label: 'str', href: 'str', icon: 'str' = 'settings') -> None`: An extra sidebar link (settings, activity log, ...) supplied by the app. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Link)
 
-- `hinoki.admin.Stat(label: 'str', value: 'int | str', icon: 'str' = 'file-text', tone: 'Tone | str' = <Tone.ACCENT: 'accent'>, series: 'tuple[float, ...]' = ()) -> None`: A dashboard card. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Stat)
+- `hinoki.admin.Stat(...)`: A dashboard card. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Stat)
 
 - `hinoki.admin.Page(*blocks: 'Block', subtitle: 'str' = '') -> 'None'`: What a handler returns to show a page: blocks under the page header. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Page)
 

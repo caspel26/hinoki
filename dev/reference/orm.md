@@ -33,9 +33,9 @@ Model write validation raises `ModelValidationError` from `hinoki.errors`, with 
 
 - `hinoki.orm.Q(*children: 'Q', connector: "Literal['AND', 'OR']" = 'AND', negated: 'bool' = False, **filters: 'Any') -> 'None'`: Composable boolean filter expression supporting ``&``, ``|``, and ``~``. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.Q)
 
-- `hinoki.orm.Aggregate(func: "Literal['count', 'sum', 'avg', 'min', 'max']", column: 'str | None', alias: 'str | None' = None) -> None`: Typed aggregate expression for ``QuerySet.aaggregate`` and ``group_by``. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.Aggregate)
+- `hinoki.orm.Aggregate(func: "Literal['count', 'sum', 'avg', 'min', 'max']", column: 'str | None', alias: 'str | None' = None, distinct: 'bool' = False) -> None`: Typed aggregate expression for ``QuerySet.aaggregate`` and ``group_by``. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.Aggregate)
 
-- `hinoki.orm.Count(column: 'str | None' = None, *, alias: 'str | None' = None) -> 'Aggregate'`: Count rows (``column=None``) or non-null values of ``column``. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.Count)
+- `hinoki.orm.Count(column: 'str | None' = None, *, alias: 'str | None' = None, distinct: 'bool' = False) -> 'Aggregate'`: Count rows (``column=None``) or non-null values of ``column``; with ``distinct=True``, each different value once. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.Count)
 
 - `hinoki.orm.Sum(column: 'str', *, alias: 'str | None' = None) -> 'Aggregate'`: Sum numeric values of ``column``. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.Sum)
 
