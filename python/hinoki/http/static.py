@@ -189,6 +189,7 @@ class Static:
                 request.headers.get("if-none-match"),
                 request.headers.get("if-modified-since"),
                 request.GET.get("v"),
+                private=self.access is not None,
             )
         except core.FileLookupBusy as exc:
             raise ExecutorSaturated("every static file place is taken") from exc

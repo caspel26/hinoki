@@ -43,6 +43,9 @@ type Header = (Vec<u8>, Vec<u8>);
 
 const IMMUTABLE: &[u8] = b"public, max-age=31536000, immutable";
 const REVALIDATE: &[u8] = b"no-cache";
+// A protected mount's answer depends on the caller: no shared cache keeps it.
+const PRIVATE_IMMUTABLE: &[u8] = b"private, max-age=31536000, immutable";
+const PRIVATE_REVALIDATE: &[u8] = b"private, no-cache";
 const SVG: &str = "image/svg+xml";
 const SVG_POLICY: &[u8] = b"default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
 const UNKNOWN_TYPE: &str = "application/octet-stream";
@@ -297,6 +300,8 @@ pub(crate) struct Ask {
     pub(crate) if_modified_since: Option<Vec<u8>>,
     /// The raw `v` query value.
     pub(crate) version: Option<Vec<u8>>,
+    /// The mount has an access policy: the answer is for one caller only.
+    pub(crate) private: bool,
 }
 
 /// The answer for one entry.
@@ -374,10 +379,12 @@ pub(crate) fn conditional(entry: &Entry, meta: &Metadata, ask: &Ask) -> (u16, Ve
     let token = token_of(meta);
     let modified = modified_seconds(meta);
     let not_modified = unchanged(ask, &token, modified);
-    let cache = if ask.version.as_deref() == Some(token.as_bytes()) {
-        IMMUTABLE
-    } else {
-        REVALIDATE
+    let fresh = ask.version.as_deref() == Some(token.as_bytes());
+    let cache = match (fresh, ask.private) {
+        (true, false) => IMMUTABLE,
+        (true, true) => PRIVATE_IMMUTABLE,
+        (false, false) => REVALIDATE,
+        (false, true) => PRIVATE_REVALIDATE,
     };
     let mut headers = Vec::with_capacity(5);
     if !not_modified {
@@ -487,9 +494,11 @@ fn py_answer(served: Option<Served>) -> PyAnswer {
 /// Awaitable resolving to `(status, headers, real_path)`: `404` with no
 /// headers for a tail that is not a key or a file that is gone, `304` with the
 /// validators, or `200` with every header and the real path to send. Raises
-/// `FileLookupBusy` at once when every place is taken.
+/// `FileLookupBusy` at once when every place is taken. `private` (the mount
+/// has an access policy) makes `cache-control` private.
 #[pyfunction]
-#[pyo3(signature = (manifest, tail, method, if_none_match=None, if_modified_since=None, version=None))]
+#[pyo3(signature = (manifest, tail, method, if_none_match=None, if_modified_since=None, version=None, *, private))]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn static_answer<'py>(
     py: Python<'py>,
     manifest: &StaticManifest,
@@ -498,6 +507,7 @@ pub(crate) fn static_answer<'py>(
     if_none_match: Option<String>,
     if_modified_since: Option<String>,
     version: Option<String>,
+    private: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let entry = manifest.inner.get(tail).cloned();
     let place = match &entry {
@@ -513,6 +523,7 @@ pub(crate) fn static_answer<'py>(
         if_none_match: if_none_match.map(String::into_bytes),
         if_modified_since: if_modified_since.map(String::into_bytes),
         version: version.map(String::into_bytes),
+        private,
     };
     let answer = async move {
         let (Some(entry), Some(place)) = (entry, place) else {

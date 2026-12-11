@@ -972,9 +972,12 @@ def static_answer(
     if_none_match: str | None = ...,
     if_modified_since: str | None = ...,
     version: str | None = ...,
+    *,
+    private: bool,
 ) -> Awaitable[tuple[int, list[tuple[str, str]], str | None]]:
     """The answer for the file `tail` names: `(404, [], None)` when it is not
     served or is gone, `(304, validators, None)`, or `(200, headers, real_path)`.
+    `private` (the mount has an access policy) sends `private` caching.
 
     The file is opened on a blocking thread; at most 64 opens run at once in the
     process and the next one raises `FileLookupBusy`.

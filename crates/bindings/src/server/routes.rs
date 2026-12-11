@@ -1224,6 +1224,8 @@ fn static_ask(head: &Head) -> Option<StaticAsk> {
         if_none_match: header("if-none-match"),
         if_modified_since: header("if-modified-since"),
         version,
+        // Only public mounts run here: a protected one keeps the Python lane.
+        private: false,
     })
 }
 
