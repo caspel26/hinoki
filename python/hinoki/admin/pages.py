@@ -496,8 +496,12 @@ def action_button_class(tone: Tone | str) -> str:
 
 
 def render_action_button(view: View, button: ActionButton) -> Raw:
+    return action_button_html(view.site, button)
+
+
+def action_button_html(site: Site, button: ActionButton) -> Raw:
     """Render a CSRF-protected POST button targeting an admin action."""
-    base = view.site.admin.base
+    base = site.admin.base
     action = safe_admin_path(base, button.action)
     if action is None:
         return escape(button.label)
@@ -511,7 +515,7 @@ def render_action_button(view: View, button: ActionButton) -> Raw:
     btn_class = action_button_class(button.tone)
     return Raw(
         f'<form method="post" action="{escape(action)}" class="hn-inline-form">'
-        f'<input type="hidden" name="csrf" value="{escape(view.site.token)}">'
+        f'<input type="hidden" name="csrf" value="{escape(site.token)}">'
         f"{hidden_return}"
         f'<button class="{btn_class}" type="submit">{escape(button.label)}</button>'
         "</form>"

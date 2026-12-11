@@ -99,10 +99,10 @@ def table_rows(
             cells.append(
                 '<td class="hn-check"><input type="checkbox" name="ids" '
                 f'value="{escape(key)}" data-hn-select-row '
-                f'aria-label="Select {escape(entry.title_of(row))}"></td>'
+                f'aria-label="Select {escape(entry.title_for(site.principal, row))}"></td>'
             )
         for index, name in enumerate(columns):
-            content = site.parts.cell(entry.display(row, name))
+            content = site.parts.cell(entry.display_for(site.principal, row, name))
             if (
                 index == 0
                 and not row.is_deleted

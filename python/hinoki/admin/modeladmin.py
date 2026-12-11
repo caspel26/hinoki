@@ -5,14 +5,19 @@ from __future__ import annotations
 import inspect
 import re
 import typing
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import MISSING, dataclass, fields
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
+from hinoki.admin.forms import TEXT_KINDS, fields_for, json_shape
 from hinoki.admin.parts import Badge, Extra, Fieldset, Refusal, Stat, Tab
 from hinoki.auth import Caller
 from hinoki.errors import RegistrationError
 from hinoki.orm import Model, QuerySet
+
+if TYPE_CHECKING:
+    # pages imports this module
+    from hinoki.admin.pages import ActionButton
 
 _ACTION_NAME = re.compile(r"[a-z][a-z0-9-]{0,47}\Z")
 # The names the permission model uses; a bulk action cannot take one.
@@ -83,6 +88,8 @@ class ModelAdmin[M: Model]:
     ordering: ClassVar[tuple[str, ...]] = ()
     exclude: ClassVar[tuple[str, ...]] = ()
     readonly: ClassVar[tuple[str, ...]] = ()
+    blank: ClassVar[tuple[str, ...]] = ()  # text columns that may be saved empty
+    json_fields: ClassVar[tuple[str, ...]] = ()  # JSON columns edited as text
     assign: ClassVar[Mapping[str, Callable[[Any], Any]]] = {}
     badges: ClassVar[Mapping[str, Mapping[Any, Badge | tuple[Any, ...]]]] = {}
     tabs: ClassVar[tuple[Tab | str, ...]] = ()
@@ -171,10 +178,36 @@ class ModelAdmin[M: Model]:
     def can(self, principal: Caller[Any], action: str, row: M | None = None) -> bool:
         return True
 
+    def buttons(self, principal: Caller[Any], row: M) -> Sequence[ActionButton]:
+        """Buttons on a row's edit page, each a ``POST`` to an ``@site.action``.
+        A button checks no permission: return it only to callers who may use
+        it."""
+        return ()
+
     def title_of(self, row: M) -> str:
-        """A row's name: the first listed column that holds text."""
+        """A row's name: the first listed column that holds text, as ``display``
+        shows it."""
+        return self.first_text(row, lambda column: self.display(row, column))
+
+    def title_for(self, principal: Caller[Any], row: M) -> str:
+        """The name ``principal`` sees for a row: ``title_of`` when the class
+        overrides it, else the first listed column that holds text as
+        ``display_for`` shows it."""
+        if type(self).title_of is not ModelAdmin.title_of:
+            return self.title_of(row)
+        return self.first_text(
+            row, lambda column: self.display_for(principal, row, column)
+        )
+
+    def first_text(self, row: M, shown: Callable[[str], Any]) -> str:
+        """The first listed column whose stored value and shown value make a text
+        title. A cell shown as ``""`` or ``None`` is skipped; one shown as a
+        component, such as a ``Badge``, gives its stored text."""
         for column in self.shown_columns():
-            value = getattr(row, column, None)
+            stored = getattr(row, column, None)
+            value = shown(column)
+            if value is not None and not isinstance(value, str):
+                value = stored
             if isinstance(value, str) and value:
                 return value
         return f"{type(row).__name__} {getattr(row, self.model.__primary_key__)}"
@@ -187,6 +220,12 @@ class ModelAdmin[M: Model]:
         if mapping is not None and value in mapping:
             return mapping[value]
         return value
+
+    def display_for(self, principal: Caller[Any], row: M, column: str) -> Any:
+        """``display`` for one caller: override it to show a value only to those
+        who may see it. It covers list cells, badges and row titles, not the
+        edit form (``exclude`` keeps a column off it)."""
+        return self.display(row, column)
 
     async def stats(self, principal: Caller[Any]) -> list[Stat]:
         total = await self.active_scope(principal).acount()
@@ -327,6 +366,7 @@ class ModelAdmin[M: Model]:
                 f"admin {slug!r}: search names excluded columns {hidden}"
             )
         self._validate_bulk_actions(slug)
+        self._validate_field_options(slug)
         for tab in self.tab_list:
             for column in tab.filters:
                 self.model.check_field(column.partition("__")[0])
@@ -335,6 +375,23 @@ class ModelAdmin[M: Model]:
             if unknown:
                 raise RegistrationError(
                     f"admin {slug!r}: fieldset {fieldset.title!r} names {unknown}"
+                )
+
+    def _validate_field_options(self, slug: str) -> None:
+        columns = {f.name: f for f in fields_for(self.model, creating=True)}
+        for name in self.blank:
+            field = columns.get(name)
+            if field is None or field.kind not in TEXT_KINDS or field.nullable:
+                raise RegistrationError(
+                    f"admin {slug!r}: blank takes text columns that are not "
+                    f"nullable, not {name!r}"
+                )
+        for name in self.json_fields:
+            field = columns.get(name)
+            if field is None or json_shape(field.python_type) is None:
+                raise RegistrationError(
+                    f"admin {slug!r}: json_fields takes JsonValue, dict or list "
+                    f"columns, not {name!r}"
                 )
 
     def _validate_bulk_actions(self, slug: str) -> None:

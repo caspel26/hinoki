@@ -153,7 +153,9 @@ async def choices_of(
     ordered = query.order_by(*(related.ordering or (key,)))
     more = await ordered.limit(OPTION_LIMIT + 1)
     shown = {getattr(item, key): item for item in [*rows, *more[:OPTION_LIMIT]]}
-    options = [(str(k), related.title_of(item)) for k, item in shown.items()]
+    options = [
+        (str(k), related.title_for(site.principal, item)) for k, item in shown.items()
+    ]
     return options, len(more) > OPTION_LIMIT
 
 
