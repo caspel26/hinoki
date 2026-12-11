@@ -1008,18 +1008,19 @@ impl Core {
     }
 
     /// Route lookup with the Python `Hinoki.lookup` rules: HEAD borrows a GET
-    /// route, and a wrong method advertises HEAD whenever GET is allowed.
+    /// route that serves it, and a wrong method advertises HEAD when it would.
     fn resolve(&self, method: &str, path: &str) -> Resolved {
         match self.router.find(method, path) {
             Match::Found { action, params } => Resolved::Route(action, params),
             Match::NotFound => Resolved::Missing(Early::NotFound, Vec::new()),
             Match::MethodNotAllowed { allowed } => {
                 let has_get = allowed.iter().any(|m| m == "GET");
-                if method == "HEAD" && has_get {
+                let serves_head = has_get && self.serves_head(path);
+                if method == "HEAD" && serves_head {
                     return self.resolve("GET", path);
                 }
                 let mut allowed = allowed;
-                if has_get && !allowed.iter().any(|m| m == "HEAD") {
+                if serves_head && !allowed.iter().any(|m| m == "HEAD") {
                     allowed.push("HEAD".to_owned());
                     allowed.sort();
                 }
@@ -1027,6 +1028,14 @@ impl Core {
                 Resolved::Missing(Early::MethodNotAllowed, vec![allow])
             }
         }
+    }
+
+    /// Whether the GET route of this path also answers `HEAD`.
+    fn serves_head(&self, path: &str) -> bool {
+        matches!(
+            self.router.find("GET", path),
+            Match::Found { action, .. } if !self.headless.contains(&action)
+        )
     }
 
     /// An answer without Python: final headers (policy for the effective

@@ -496,6 +496,11 @@ def build_server_core(
         hosts=hosts_of(pipeline),
         host_exempt=sorted(pipeline.host_exempt),
         route_answers=route_answers_of(pipeline),
+        headless=[
+            index
+            for index, binding in enumerate(pipeline.bindings)
+            if binding.route.head is False
+        ],
         bare_policies=(pipeline.bare_policy[False], pipeline.bare_policy[True]),
         redirect_https=pipeline.security.redirect_https,
         static_pages=static_pages_of(pipeline),

@@ -84,6 +84,9 @@ class Route:
     security_headers: bool = True
     request_id: bool = True
     idempotent: Idempotency | None = None
+    # Whether a GET also answers HEAD, by running its handler. ``None`` until
+    # the application fills in its own default (and on every other method).
+    head: bool | None = None
     # Option names the action stated itself (a class or group default never
     # replaces them) and those that came from the class or group default.
     explicit: frozenset[str] = frozenset()
@@ -129,6 +132,7 @@ class Options:
     request_id: bool = True
     validation_mapped: bool = False
     idempotent: Idempotency | Unset | None = UNSET
+    head: bool | Unset = UNSET
 
     @property
     def explicit(self) -> frozenset[str]:
@@ -139,6 +143,7 @@ class Options:
             "cors": self.cors,
             "idempotent": self.idempotent,
             "include_in_schema": self.include_in_schema,
+            "head": self.head,
         }
         return frozenset(k for k, v in named.items() if not isinstance(v, Unset))
 
@@ -155,6 +160,7 @@ class ActionDefaults:
     cors: Cors | Unset | None = UNSET
     include_in_schema: bool | Unset = UNSET
     idempotent: Idempotency | Unset | None = UNSET
+    head: bool | Unset = UNSET
 
     def stated(self) -> dict[str, object]:
         """The fields that are set, as the class keywords that would state them."""
@@ -176,6 +182,7 @@ class ActionDefaults:
         cors: Cors | Unset | None = UNSET,
         include_in_schema: bool | Unset = UNSET,
         idempotent: Idempotency | Unset | None = UNSET,
+        head: bool | Unset = UNSET,
     ) -> ActionDefaults:
         """These defaults with the given options replaced (``label`` names the
         class or group in refusals)."""
@@ -194,6 +201,7 @@ class ActionDefaults:
             changes["access"] = access
         self._apply_flag(changes, "atomic", atomic)
         self._apply_flag(changes, "include_in_schema", include_in_schema)
+        self._apply_flag(changes, "head", head)
         if not isinstance(errors, Unset):
             changes["errors"] = check_errors(errors)
         if not isinstance(tags, Unset):
@@ -231,6 +239,18 @@ def merge_defaults(label: str, bases: Iterable[ActionDefaults]) -> ActionDefault
     return merged
 
 
+def _plain_changes(route: Route, defaults: ActionDefaults) -> dict[str, object]:
+    """The defaults taken as they are by an action that did not state them."""
+    names = ["cors", "include_in_schema"]
+    if route.method == "GET":
+        names.append("head")  # only a GET has a HEAD to turn off
+    return {
+        name: getattr(defaults, name)
+        for name in names
+        if name not in route.explicit and not isinstance(getattr(defaults, name), Unset)
+    }
+
+
 def _default_changes(route: Route, defaults: ActionDefaults) -> dict[str, object]:
     changes: dict[str, object] = {}
     stated = route.explicit
@@ -238,12 +258,7 @@ def _default_changes(route: Route, defaults: ActionDefaults) -> dict[str, object
         changes["access"] = defaults.access
     if not isinstance(defaults.atomic, Unset) and "atomic" not in stated:
         changes["atomic"] = defaults.atomic and route.method in WRITE_METHODS
-    if not isinstance(defaults.cors, Unset) and "cors" not in stated:
-        changes["cors"] = defaults.cors
-    if not isinstance(defaults.include_in_schema, Unset) and (
-        "include_in_schema" not in stated
-    ):
-        changes["include_in_schema"] = defaults.include_in_schema
+    changes.update(_plain_changes(route, defaults))
     if not isinstance(defaults.idempotent, Unset) and "idempotent" not in stated:
         changes["idempotent"] = (
             defaults.idempotent if route.method in WRITE_METHODS else None
@@ -265,7 +280,7 @@ def apply_defaults(route: Route, defaults: ActionDefaults) -> Route:
     unset = ActionDefaults()
     overrode = tuple(
         k
-        for k in ("access", "atomic", "cors", "idempotent", "include_in_schema")
+        for k in ("access", "atomic", "cors", "idempotent", "include_in_schema", "head")
         if k in route.explicit
         and getattr(defaults, k) != getattr(unset, k)
         and getattr(defaults, k) != getattr(route, k)
@@ -311,6 +326,8 @@ class RouteDeclaration:
         for name in ("security_headers", "request_id"):
             if not check_flag(name, getattr(options, name)) and method != "GET":
                 raise ValueError(f"{name}=False is only for GET actions")
+        if not isinstance(options.head, Unset) and method != "GET":
+            raise ValueError("head=... is only for GET actions")
         self.method = method
         self.path = path
         self.options = options
@@ -361,6 +378,11 @@ class RouteDeclaration:
             ),
             explicit=options.explicit,
             validation_mapped=options.validation_mapped,
+            head=(
+                None
+                if isinstance(options.head, Unset)
+                else check_flag("head", options.head)
+            ),
         )
         if self.defaults is not None:
             route = apply_defaults(route, self.defaults)
@@ -467,6 +489,7 @@ def get(
     check_host: bool = True,
     security_headers: bool = True,
     request_id: bool = True,
+    head: bool | None = None,
 ) -> RouteDeclaration:
     """Declare a GET action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
@@ -476,7 +499,9 @@ def get(
     ``security_headers=False`` drops ``X-Frame-Options`` and ``Referrer-Policy``
     from this action's answers (``X-Content-Type-Options`` and HSTS stay) and
     ``request_id=False`` drops the request-id header; both are for machine-read
-    probes and apply only once the action is chosen."""
+    probes and apply only once the action is chosen. A GET also answers ``HEAD``
+    by running the handler; ``head=False`` answers ``HEAD`` 405 instead, for a
+    handler that writes or spends something."""
     resolved_access, access_explicit, public_reason = _resolve_access(access)
     options = Options(
         status,
@@ -499,6 +524,7 @@ def get(
         check_host,
         security_headers,
         request_id,
+        head=UNSET if head is None else head,
     )
     return RouteDeclaration("GET", path, options)
 
@@ -784,6 +810,7 @@ class GroupActionOptions(TypedDict, total=False):
     security_headers: bool  # GET actions only
     request_id: bool  # GET actions only
     idempotent: Idempotency | None
+    head: bool | None  # GET actions only
 
 
 class RouteGroup:
@@ -810,7 +837,8 @@ class RouteGroup:
     ``cors`` is the default ``http.Cors`` (``cors=None`` on an action keeps the
     application's policy). ``include_in_schema=False`` leaves every action out of
     the OpenAPI document unless it says ``include_in_schema=True``, and ``tags`` come
-    before the tags of each action.
+    before the tags of each action. ``head=False`` stops every GET of the group
+    from answering ``HEAD`` unless it says ``head=True``.
     The result is an ordinary action: rules, OpenAPI and the MCP see no difference.
     """
 
@@ -825,6 +853,7 @@ class RouteGroup:
         include_in_schema: bool = True,
         tags: Sequence[str] = (),
         idempotent: Idempotency | Unset | None = UNSET,
+        head: bool | None = None,
     ) -> None:
         if prefix and (not prefix.startswith("/") or prefix.endswith("/")):
             raise ValueError("a prefix starts with '/' and does not end with one")
@@ -838,6 +867,7 @@ class RouteGroup:
             cors=cors,
             include_in_schema=include_in_schema,
             idempotent=idempotent,
+            head=UNSET if head is None else head,
         )
         self.access = access
         self.atomic = atomic
@@ -879,6 +909,7 @@ class RouteGroup:
         full = (self.prefix or "/") if path == "/" else self.prefix + path
         access = options.pop("access", UNSET)
         atomic = options.pop("atomic", None)
+        head = options.pop("head", None)
         resolved, _, public_reason = _resolve_access(access)
         chosen = Options(
             status=options.pop("status", 200),
@@ -902,6 +933,7 @@ class RouteGroup:
             security_headers=options.pop("security_headers", True),
             request_id=options.pop("request_id", True),
             idempotent=options.pop("idempotent", UNSET),
+            head=UNSET if head is None else head,
         )
         if options:
             raise TypeError(f"unknown action options {sorted(options)}")
