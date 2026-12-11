@@ -119,7 +119,9 @@ def docs(browser: Browser, base: str, shots: Path | None, name: str) -> None:
         page.screenshot(path=str(shots / "swagger.png"))
     page.goto(f"{base}/redoc")
     expect(page.locator("h1").first).to_contain_text("Blog", timeout=20000)
-    check(page.locator("text=/posts").count() > 0, "ReDoc shows the paths")
+    paths = page.locator("text=/posts")
+    paths.first.wait_for(state="attached", timeout=20000)  # drawn after the title
+    check(paths.count() > 0, "ReDoc shows the paths")
     if shots:
         page.screenshot(path=str(shots / "redoc.png"))
 
@@ -163,9 +165,11 @@ def flow(browser: Browser, base: str, shots: Path | None, name: str) -> None:
     check(page.locator("tbody tr").count() == 1, "search narrows the list to one row")
     page.locator("#hn-q").fill("")
     page.get_by_role("button", name="Search").click()
-    page.get_by_role("tab", name="Drafts").click()
-    check(page.locator("tbody tr").count() == 2, "the Drafts tab filters the list")
-    page.get_by_role("tab", name="All").click()
+    views = page.get_by_role("navigation", name="Views")
+    views.get_by_role("link", name="Draft", exact=True).click()
+    page.wait_for_url("**view=*")
+    check(page.locator("tbody tr").count() == 2, "the Draft view filters the list")
+    views.get_by_role("link", name="All", exact=True).click()
     page.get_by_role("link", name="Next").click()
     check("9" in page.locator(".hn-summary").inner_text(), "next page works")
 
@@ -190,6 +194,7 @@ def flow(browser: Browser, base: str, shots: Path | None, name: str) -> None:
     stamp = str(int(time.time()))
     page.get_by_label("Title").fill(f"Browser post {stamp}")
     page.get_by_label("Slug").fill(f"browser-{stamp}")
+    page.get_by_label("Author").select_option(index=1)  # 0 is the empty choice
     page.get_by_role("button", name="Create").click()
     expect(page.locator(".hn-notice")).to_have_text("Created.")
 
@@ -229,7 +234,7 @@ def flow(browser: Browser, base: str, shots: Path | None, name: str) -> None:
         "expired or is invalid" in page.locator("[role=alert]").inner_text(),
         "a forged CSRF token is refused",
     )
-    page.goto(f"{base}/admin/users/add")
+    page.goto(f"{base}/admin/authors/add")
     check(
         page.locator("h1").inner_text() == "404",
         "authors cannot be added (can() denies it)",

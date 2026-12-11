@@ -178,3 +178,44 @@ async def test_publishing_a_post_that_does_not_exist_is_404(world: World) -> Non
     reply = await publish(world, await sign_in(world, "editor"), str(uuid4()))
 
     assert reply.status == 404
+
+
+async def test_a_post_created_in_the_admin_joins_its_authors_publication(
+    world: World,
+) -> None:
+    database = await Database.connect(world.url, max_size=1)
+    hasher = PasswordHasher(memory_kib=64, time_cost=1, allow_weak=True)
+    try:
+        with use_database(database):
+            await AdminAccounts(hasher=hasher).create_user(
+                "root", PASSWORD, superuser=True
+            )
+            live = await Post.aget(slug="live")
+    finally:
+        hasher.close()
+        database.close()
+    cookie = await sign_in(world, "root")
+    page = await world.client.get("/admin/posts/add", headers={"cookie": cookie})
+    csrf = csrf_of(page.raw.decode())
+    sent = {
+        "csrf": csrf,
+        "title": "New",
+        "slug": "new-from-admin",
+        "body": "Text.",
+        "author_id": str(live.author_id),
+    }
+
+    reply = await world.client.post(
+        "/admin/posts/add",
+        body=urlencode(sent).encode(),
+        headers={**FORM, "cookie": f"{cookie}; hinoki_csrf={csrf}"},
+    )
+
+    assert reply.status == 303
+    database = await Database.connect(world.url, max_size=1)
+    try:
+        with use_database(database):
+            made = await Post.aget(slug="new-from-admin")
+    finally:
+        database.close()
+    assert made.publication_id == live.publication_id

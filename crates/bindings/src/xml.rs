@@ -307,6 +307,9 @@ mod tests {
             let value = parse_xml_body(py, &deep(200_000, ""), ROOMY, ROOMY);
             let tree = value.expect("deep XML parses");
             assert!(tree.bind(py).is_instance_of::<PyDict>());
+            // Leaked on purpose: freeing it tests CPython, not this module, and
+            // CPython 3.14.0 on macOS overflows a small thread stack doing so.
+            std::mem::forget(tree);
             let error = parse_xml_body(py, &deep(200_000, "<b/>"), ROOMY, ROOMY);
             assert!(error.is_err(), "a second root after a deep one is refused");
         });
