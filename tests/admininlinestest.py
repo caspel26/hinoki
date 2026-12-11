@@ -7,7 +7,7 @@ import re
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from urllib.parse import urlencode
 
 import pytest
@@ -16,7 +16,15 @@ from hinoki import Access, Caller, Hinoki
 from hinoki.admin import Admin, Inline, ModelAdmin
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import RegistrationError
-from hinoki.orm import Model, OnDelete, QuerySet, field, foreign_key, use_database
+from hinoki.orm import (
+    Model,
+    OnDelete,
+    QuerySet,
+    current_database,
+    field,
+    foreign_key,
+    use_database,
+)
 from hinoki.testing import ASGIClient
 from tests.adminpagestest import SECRET, Open
 
@@ -407,3 +415,101 @@ def test_an_inline_that_cannot_work_is_refused(
 
     with pytest.raises(RegistrationError, match="inlines"):
         site.register(parent, admin_class)
+
+
+class Shift(Model, table="ai_shifts"):
+    id: str = field(primary_key=True, default_factory=new_id)
+    team_id: int = foreign_key(Team, on_delete=OnDelete.CASCADE, related_name="shifts")
+    label: str
+    data: dict[str, int] = field(default_factory=dict)
+
+
+class ShiftAdmin(ModelAdmin[Shift]):
+    slug = "shifts"
+    columns = ("label",)
+    json_fields = ("data",)
+    seen: ClassVar[list[dict[str, Any]]] = []
+
+    async def check(
+        self, values: dict[str, Any], principal: Caller[Any], row: Any = None
+    ) -> dict[str, str]:
+        self.seen.append(dict(values))
+        if values.get("label") == "night" and values.get("team_id") == 7:
+            return {"label": "Team 7 has no night shift."}
+        return {}
+
+
+def another_team(_principal: Caller[Any]) -> int:
+    return 2
+
+
+class AssigningShiftAdmin(ShiftAdmin):
+    assign: ClassVar = {"team_id": another_team}
+
+
+class ShiftTeamAdmin(ModelAdmin[Team]):
+    slug = "teams"
+    columns = ("title",)
+    inlines = (Inline(Shift, fields=("label", "data")),)
+
+
+async def shifts(url: str, child: type[ModelAdmin[Shift]] = ShiftAdmin) -> Hinoki:
+    await current_database().execute(
+        "CREATE TABLE ai_shifts (id text PRIMARY KEY, team_id integer NOT NULL, "
+        "label text NOT NULL, data text NOT NULL)"
+    )
+    site = Admin(access=Access(auth=Open(), permissions=[]), secret=SECRET)
+    site.register(Team, ShiftTeamAdmin, slug="teams")
+    site.register(Shift, child, slug="shifts")
+    return Hinoki(include=[site], modules=[DatabaseModule(url)])
+
+
+async def test_an_untouched_json_row_is_ignored(database: str) -> None:
+    app = await shifts(database)
+    html = await page(app)
+    shown = re.findall(r'name="inline0-\d-data"[^>]*>\n(.*?)</textarea>', html)
+
+    assert shown == ["", "", ""]
+    reply = await post(app, sent(0, label="", data=""))
+    assert reply.status == 303, reply.raw
+    assert await Shift.all().acount() == 0
+
+
+async def test_check_sees_the_parent_key_of_a_new_parent(database: str) -> None:
+    app = await shifts(database)
+    data = {"id": "7", "title": "New", **sent(0, label="night", data="")}
+
+    reply = await post(app, data, "/admin/teams/add")
+
+    assert reply.status == 422
+    assert "Team 7 has no night shift." in reply.raw.decode()
+    assert ShiftAdmin.seen[-1]["team_id"] == 7
+    assert await Team.filter(id=7).aexists() is False
+
+
+async def test_assign_cannot_move_a_row_to_another_parent(database: str) -> None:
+    app = await shifts(database, AssigningShiftAdmin)
+
+    reply = await post(app, {"title": "Renamed", **sent(0, label="day", data="")})
+
+    assert reply.status == 422
+    assert await Shift.all().acount() == 0
+    assert (await Team.aget(id=1)).title == "Core"
+
+
+class Vanishing(MemberAdmin):
+    async def save(
+        self, values: dict[str, Any], principal: Caller[Any], row: Any = None
+    ) -> Member:
+        raise Member.NotFound("gone")
+
+
+async def test_a_row_that_vanishes_while_saving_keeps_the_form(database: str) -> None:
+    data = {"title": "Renamed", **sent(0, key="1", person_id="2", role="dev")}
+
+    reply = await post(application(database, Vanishing), data)
+
+    assert reply.status == 422
+    assert "<form" in reply.raw.decode()
+    assert await members() == BEFORE
+    assert (await Team.aget(id=1)).title == "Core"
