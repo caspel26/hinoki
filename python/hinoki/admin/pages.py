@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import dataclasses
 import enum
+import functools
 import itertools
-import types
 from collections.abc import (
     Awaitable,
     Callable,
@@ -56,19 +56,9 @@ from hinoki.admin.actions import (
     schema_defaults,
 )
 from hinoki.admin.actions import read_form as read_schema_form
-from hinoki.admin.charts import Chart, chart_html
-from hinoki.admin.components import icon_name, plain_text
 from hinoki.admin.forms import FormField, render_field
 from hinoki.admin.modeladmin import OutOfScope
-from hinoki.admin.parts import (
-    SAFE_HREF,
-    Avatar,
-    Badge,
-    Link,
-    Refusal,
-    Stat,
-    Tone,
-)
+from hinoki.admin.parts import Refusal, Tone
 from hinoki.admin.site import REFUSALS, Site, refusal_message
 from hinoki.admin.templates import Raw, escape
 from hinoki.admin.uploads import upload_fields
@@ -79,91 +69,30 @@ from hinoki.http.request import Request
 from hinoki.http.response import Response
 from hinoki.orm import Model, QuerySet, current_database
 from hinoki.schema import Schema
+from hinoki.ui import render as ui_render
+from hinoki.ui.blocks import (
+    Block,
+    Details,
+    Notice,
+    Section,
+    Stats,
+    Table,
+    Text,
+)
+from hinoki.ui.charts import Chart, chart_html
+from hinoki.ui.fragments import icon_name
+from hinoki.ui.render import Context
 
-NOTICE_KINDS = ("info", "ok", "error")
-
-type Cell = Any
 type Handler = Callable[..., Awaitable[Page | Redirect | Download]]
 
 
 # -- content blocks ----------------------------------------------------------
+# The read-only blocks (``Text``, ``Notice``, ``Table``, ``Details``, ``Stats``,
+# ``Section``, ``Chart``) live in ``hinoki.ui``; these three belong to the admin.
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class Text:
-    """A paragraph."""
-
-    text: str
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class Notice:
-    """A message box; ``kind`` is ``"info"``, ``"ok"`` or ``"error"``."""
-
-    text: str
-    kind: str = "info"
-
-    def __post_init__(self) -> None:
-        if self.kind not in NOTICE_KINDS:
-            raise ValueError(
-                f"Notice kind must be one of {NOTICE_KINDS}, not {self.kind!r}"
-            )
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class Table:
-    """A plain read-only table. A cell is text, a number, a date, ``None``, a
-    ``Badge``, ``Avatar`` or ``Link``; anything else is shown as escaped text.
-    ``caption`` names the table for assistive technology (default: the title of
-    its section or page)."""
-
-    columns: Sequence[str]
-    rows: Sequence[Sequence[Cell]]
-    empty: str = "Nothing to show."
-    caption: str = ""
-
-    def __post_init__(self) -> None:
-        rows = tuple(tuple(row) for row in self.rows)
-        for row in rows:
-            if len(row) != len(self.columns):
-                raise ValueError(
-                    f"a Table row has {len(row)} cells for {len(self.columns)} columns"
-                )
-        object.__setattr__(self, "columns", tuple(self.columns))
-        object.__setattr__(self, "rows", rows)
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class Details:
-    """A record's labelled values, one per line: ``Details({"Title": post.title})``.
-    A value is any ``Table`` cell (text, number, date, ``None``, ``Badge``,
-    ``Avatar``, ``Link``, ``ActionButton``); labels and values are escaped.
-    Place it in a ``Section`` for a titled card."""
-
-    fields: Mapping[str, Cell]
-    empty: str = "Nothing to show."
-
-    def __post_init__(self) -> None:
-        fields = dict(self.fields)
-        for label in fields:
-            if not isinstance(label, str):
-                raise TypeError(
-                    f"a Details label must be text, not {type(label).__name__}"
-                )
-        object.__setattr__(self, "fields", types.MappingProxyType(fields))
-
-
-class Stats:
-    """A row of stat cards."""
-
-    __slots__ = ("stats",)
-
-    def __init__(self, *stats: Stat) -> None:
-        self.stats = stats
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class Form:
+class Form(Block):
     """The page's ``form=`` schema as a form. ``initial`` maps field names to the
     values shown on a GET. A page holds at most one."""
 
@@ -171,21 +100,8 @@ class Form:
     initial: Mapping[str, Any] = dataclasses.field(default_factory=dict)
 
 
-class Section:
-    """A titled card holding other blocks; sections do not nest."""
-
-    __slots__ = ("blocks", "title")
-
-    def __init__(self, title: str, *blocks: Block) -> None:
-        for block in blocks:
-            if isinstance(block, Section):
-                raise TypeError("a Section cannot contain a Section")
-        self.title = title
-        self.blocks = blocks
-
-
 @dataclasses.dataclass(frozen=True, slots=True)
-class ActionButton:
+class ActionButton(Block):
     """A POST button targeting an ``@site.action`` inside the admin, with CSRF.
     May appear in a ``Table`` cell or as a block on a page or section. With
     ``confirm`` the action runs only after a page that asks that question."""
@@ -198,7 +114,7 @@ class ActionButton:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class ActionForm:
+class ActionForm(Block):
     """A form that posts to one ``@site.action``; build it with
     ``page.action_form``. A page may hold several."""
 
@@ -207,21 +123,6 @@ class ActionForm:
     submit: str = "Save"
     initial: Mapping[str, Any] = dataclasses.field(default_factory=dict)
     return_to: str = ""
-
-
-# The public type of what Page and Section hold, and of a component's blocks.
-type Block = (
-    Section
-    | Text
-    | Notice
-    | Table
-    | Details
-    | Stats
-    | Chart
-    | Form
-    | ActionButton
-    | ActionForm
-)
 
 
 class Page:
@@ -547,23 +448,36 @@ class View:
     )
 
 
-def page_cell(view: View, value: Cell) -> Raw:
-    """A cell. ``Raw`` is not special: it is escaped like any text."""
-    parts = view.site.parts
-    rendered: Raw | None = None
-    if isinstance(value, Badge):
-        rendered = parts.badge(value)
-    elif isinstance(value, Avatar):
-        rendered = parts.avatar(value.name)
-    elif isinstance(value, Link):
-        rendered = link_html(value)
-    elif isinstance(value, ActionButton):
-        rendered = render_action_button(view, value)
-    if rendered is not None:
-        return rendered
-    return escape(
-        plain_text(str(value) if isinstance(value, Raw) else value, parts.timezone)
+def context_of(view: View) -> Context:
+    """The ``hinoki.ui`` context of one admin render: the admin's templates
+    (with its overrides) and fragments, plus its own blocks."""
+    site = view.site
+    return Context(
+        templates=site.admin.templates,
+        fragments=site.parts,
+        owner=f"admin page {view.spec.path}",
+        label=view.label,
+        nested=view.nested,
+        ids=view.ids,
+        extra={
+            Form: functools.partial(in_view, view, render_form),
+            ActionButton: functools.partial(in_view, view, render_action_button),
+            ActionForm: functools.partial(in_view, view, render_action_form),
+        },
+        cell_hook=functools.partial(button_cell, site),
     )
+
+
+def in_view[B](
+    view: View, render: Callable[[View, B], Raw], ctx: Context, block: B
+) -> Raw:
+    """An admin block rendered where ``ctx`` stands (inside a section or not)."""
+    return render(dataclasses.replace(view, label=ctx.label, nested=ctx.nested), block)
+
+
+def button_cell(site: Site, _ctx: Context, value: object) -> Raw | None:
+    """An ``ActionButton`` in a table cell or a detail value."""
+    return action_button_html(site, value) if isinstance(value, ActionButton) else None
 
 
 def action_button_class(tone: Tone | str) -> str:
@@ -609,47 +523,6 @@ def action_button_html(site: Site, button: ActionButton) -> Raw:
         f'<button class="{btn_class}" type="submit">{escape(button.label)}</button>'
         "</form>"
     )
-
-
-def link_html(link: Link) -> Raw:
-    """A link; an address that is not a same-site path or http(s) is shown as text."""
-    if not SAFE_HREF.fullmatch(link.href):
-        return escape(link.label)
-    rel = "" if link.href.startswith("/") else ' rel="noopener noreferrer"'
-    href, label = escape(link.href), escape(link.label)
-    return Raw(f'<a class="hn-rowlink" href="{href}"{rel}>{label}</a>')
-
-
-def render_table(view: View, table: Table) -> Raw:
-    templates = view.site.admin.templates
-    if not table.rows:
-        return templates.render("empty", message=table.empty)
-    head = "".join(
-        f'<th scope="col">{escape(name)}</th>'
-        if name
-        else '<th scope="col"><span class="hn-visually-hidden">Actions</span></th>'
-        for name in table.columns
-    )
-    body = "".join(
-        "<tr>" + "".join(f"<td>{page_cell(view, cell)}</td>" for cell in row) + "</tr>"
-        for row in table.rows
-    )
-    return templates.render(
-        "datatable",
-        caption=table.caption or view.label,
-        head=Raw(head),
-        rows=Raw(body),
-    )
-
-
-def render_details(view: View, block: Details) -> Raw:
-    if not block.fields:
-        return view.site.admin.templates.render("empty", message=block.empty)
-    pairs = "".join(
-        f"<dt>{escape(label)}</dt><dd>{page_cell(view, value)}</dd>"
-        for label, value in block.fields.items()
-    )
-    return Raw(f'<dl class="hn-details">{pairs}</dl>')
 
 
 def render_inputs(
@@ -808,56 +681,15 @@ async def load_page_choices(
     return found
 
 
-def render_section(view: View, section: Section) -> Raw:
-    inner = dataclasses.replace(view, label=section.title, nested=True)
-    ident = f"hn-section-{next(view.ids)}"  # one counter per render: ids never repeat
-    return view.site.parts.panel(
-        ident, section.title, render_blocks(inner, section.blocks)
-    )
-
-
-def render_text(view: View, block: Text) -> Raw:  # noqa: ARG001
-    return Raw(f'<p class="hn-page-text">{escape(block.text)}</p>')
-
-
-def render_notice(view: View, block: Notice) -> Raw:
-    return view.site.parts.notice(block.kind, block.text)
-
-
-def render_stats(view: View, block: Stats) -> Raw:
-    cards = Raw("".join(view.site.parts.stat(each) for each in block.stats))
-    return view.site.admin.templates.render("stats", cards=cards)
-
-
-def render_chart(_view: View, block: Chart) -> Raw:
-    return chart_html(block)
-
-
-RENDERERS: dict[type, Callable[[Any, Any], Raw]] = {
-    Section: render_section,
-    Text: render_text,
-    Notice: render_notice,
-    Table: render_table,
-    Details: render_details,
-    Stats: render_stats,
-    Chart: render_chart,
-    Form: render_form,
-    ActionButton: render_action_button,
-    ActionForm: render_action_form,
-}
-
-
 def render_block(view: View, block: object) -> Raw:
-    render = RENDERERS.get(type(block))
-    if render is None:
-        raise TypeError(
-            f"admin page {view.spec.path}: {type(block).__name__} is not a block"
-        )
-    return render(view, block)
+    """One block of an admin page; a ``Chart`` needs nothing from the page."""
+    if isinstance(block, Chart):
+        return chart_html(block)
+    return ui_render.render_block(context_of(view), block)
 
 
 def render_blocks(view: View, blocks: Sequence[object]) -> Raw:
-    return Raw("".join(render_block(view, block) for block in blocks))
+    return ui_render.render_blocks(context_of(view), blocks)
 
 
 def count_forms(blocks: Sequence[object]) -> int:
