@@ -7,10 +7,10 @@
 //! compiled: values in script, style, event handler, CSS or URL-list
 //! attributes, in tag or attribute names and in unquoted values; literal
 //! elements whose content a browser does not read as html (`<script>`,
-//! `<textarea>`, ...), document-level and embedding elements, forms, SVG
-//! animation, `<!` declarations, inline styles and event handlers. A value
-//! that starts a URL attribute is checked when it is rendered; one that is not
-//! safe is replaced by `about:invalid`.
+//! `<textarea>`, ...), document-level and embedding elements, forms and the
+//! attributes that submit one, SVG animation, `<!` declarations, inline
+//! styles and event handlers. A value that starts a URL attribute is checked
+//! when it is rendered; one that is not safe is replaced by `about:invalid`.
 
 use hinoki_mail::{safe_address, HtmlEvent, HtmlScanner};
 use pyo3::exceptions::{PyKeyError, PyTypeError, PyValueError};
@@ -61,6 +61,16 @@ const VALUE_REFUSED: [&str; 6] = [
     "srcdoc",
     "ping",
     "xml:base",
+];
+
+/// Attributes that tie a control to a form of the page or submit it.
+const FORM_ATTRIBUTES: [&str; 6] = [
+    "form",
+    "formaction",
+    "formmethod",
+    "formenctype",
+    "formtarget",
+    "formnovalidate",
 ];
 
 /// Elements a template may not hold, with why.
@@ -181,6 +191,10 @@ fn event_refusal(event: &HtmlEvent) -> Option<(String, String)> {
         )),
         HtmlEvent::Attribute { name, .. } if name == "srcdoc" => Some((
             "a srcdoc attribute is refused: it holds a whole document".to_owned(),
+            name.clone(),
+        )),
+        HtmlEvent::Attribute { name, .. } if FORM_ATTRIBUTES.contains(&name.as_str()) => Some((
+            "a form attribute is refused: ui components are read-only".to_owned(),
             name.clone(),
         )),
         HtmlEvent::Attribute { .. } => None,

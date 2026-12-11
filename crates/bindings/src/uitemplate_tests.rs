@@ -77,7 +77,6 @@ fn url_attributes_are_marked_whatever_their_case() {
         "cite",
         "data",
         "poster",
-        "formaction",
         "action",
         "background",
     ] {
