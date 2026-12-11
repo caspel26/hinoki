@@ -41,6 +41,45 @@ class BulkAction[M: Model]:
     handler: Callable[[tuple[M, ...], Caller[Any]], Awaitable[None]]
 
 
+@dataclass(frozen=True, slots=True)
+class Inline:
+    """Child rows edited on their parent's page: ``fields`` of ``model``, whose
+    foreign key ``fk`` points at the parent. ``fk`` is needed only when ``model``
+    has several such keys."""
+
+    model: type[Model]
+    fields: tuple[str, ...]
+    fk: str = ""
+
+
+def parent_keys(parent: type[Model], child: type[Model]) -> list[str]:
+    """The columns of ``child`` that are foreign keys to ``parent``."""
+    return [
+        relation.column
+        for relation in child.__relations__.values()
+        if relation.forward and relation.model is parent
+    ]
+
+
+def inline_key(parent: type[Model], inline: Inline) -> str:
+    return inline.fk or parent_keys(parent, inline.model)[0]
+
+
+def inline_problem(parent: type[Model], inline: Inline) -> str:
+    """Why ``inline`` cannot be edited under ``parent``, or ``""``."""
+    name = inline.model.__name__
+    found = parent_keys(parent, inline.model)
+    if inline.fk and inline.fk not in found:
+        return f"{name}.{inline.fk} is not a foreign key to {parent.__name__}"
+    if not inline.fk and len(found) != 1:
+        return f"{name} needs exactly one foreign key to {parent.__name__}, or fk="
+    if not inline.fields:
+        return f"{name} names no fields"
+    fixed = {inline_key(parent, inline), inline.model.__primary_key__}
+    wrong = sorted(set(inline.fields) - (set(inline.model.__columns__) - fixed))
+    return f"{name} cannot edit {wrong}" if wrong else ""
+
+
 ACTION_MARK = "__admin_action__"
 
 
@@ -92,6 +131,7 @@ class ModelAdmin[M: Model]:
     exclude: ClassVar[tuple[str, ...]] = ()
     readonly: ClassVar[tuple[str, ...]] = ()
     blank: ClassVar[tuple[str, ...]] = ()  # text columns that may be saved empty
+    inlines: ClassVar[Sequence[Inline]] = ()
     json_fields: ClassVar[tuple[str, ...]] = ()  # JSON columns edited as text
     assign: ClassVar[Mapping[str, Callable[[Any], Any]]] = {}
     badges: ClassVar[Mapping[str, Mapping[Any, Badge | tuple[Any, ...]]]] = {}
@@ -374,6 +414,7 @@ class ModelAdmin[M: Model]:
             )
         self._validate_bulk_actions(slug)
         self._validate_field_options(slug)
+        self._validate_inlines(slug)
         for tab in self.tab_list:
             for column in tab.filters:
                 self.model.check_field(column.partition("__")[0])
@@ -394,6 +435,11 @@ class ModelAdmin[M: Model]:
         return (
             option != "search" or relation.model.__field_types__[column].kind == "str"
         )
+
+    def _validate_inlines(self, slug: str) -> None:
+        for inline in self.inlines:
+            if problem := inline_problem(self.model, inline):
+                raise RegistrationError(f"admin {slug!r}: inlines: {problem}")
 
     def _validate_field_options(self, slug: str) -> None:
         columns = {f.name: f for f in fields_for(self.model, creating=True)}

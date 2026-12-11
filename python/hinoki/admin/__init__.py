@@ -13,7 +13,7 @@ from hinoki.admin.actions import (
 )
 from hinoki.admin.core import Admin
 from hinoki.admin.detail import DetailPage
-from hinoki.admin.modeladmin import BulkAction, ModelAdmin, action
+from hinoki.admin.modeladmin import BulkAction, Inline, ModelAdmin, action
 from hinoki.admin.pages import (
     ActionButton,
     Block,
@@ -59,6 +59,7 @@ __all__ = [
     "Fieldset",
     "Form",
     "FormError",
+    "Inline",
     "Link",
     "ModelAdmin",
     "Notice",

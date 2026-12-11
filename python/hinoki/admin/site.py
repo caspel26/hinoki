@@ -640,6 +640,15 @@ def check_narrowed(scope: QuerySet[Any], query: object) -> None:
         )
 
 
+def row_lock(table: str, dialect: str) -> str:
+    """The ``FOR UPDATE`` clause the database understands, if any."""
+    if dialect == "sqlite":
+        return ""
+    if dialect in {"mysql", "mariadb"}:
+        return " FOR UPDATE"
+    return f' FOR UPDATE OF "{table}"'
+
+
 async def find_row(site: Site, entry: ModelAdmin[Any], raw: str) -> Any:
     key = parse_key(entry, raw)
     if key is None:

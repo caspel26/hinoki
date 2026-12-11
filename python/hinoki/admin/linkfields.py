@@ -212,7 +212,7 @@ async def save_row(
     values: dict[str, Any],
     links: Mapping[str, frozenset[str]],
     row: Any,
-) -> None:
+) -> Any:
     """Save the row, then replace the links inside the caller's scope. Run it
     in the form's savepoint: a refused link rolls the row back too."""
     saved = await entry.save(values, site.principal, row)
@@ -230,3 +230,4 @@ async def save_row(
             raise Refusal(LINK_REFUSAL) from None
         except saved.NotFound:
             raise OutOfScope from None
+    return saved
