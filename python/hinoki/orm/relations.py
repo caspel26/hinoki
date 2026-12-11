@@ -118,16 +118,16 @@ class LinkEnd(Protocol):
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Hidden:
-    """A loaded forward relation whose row is soft-deleted: it reads as
-    ``None`` while the foreign key still holds ``key``."""
+    """A loaded forward relation that found no row, because it is soft-deleted
+    or missing: it reads as ``None`` while the foreign key still holds ``key``."""
 
     key: Any
 
 
-def forward_value(model: type[Model], key: Any, found: Any) -> Any:
-    """What a loaded forward relation stores: ``found``, or ``Hidden`` when a
-    soft-deleting target was not found although the foreign key names one."""
-    if found is None and key is not None and model.__soft_delete__ is not None:
+def forward_value(key: Any, found: Any) -> Any:
+    """What a loaded forward relation stores: ``found``, or ``Hidden`` when
+    nothing was found although the foreign key names a row."""
+    if found is None and key is not None:
         return Hidden(key)
     return found
 

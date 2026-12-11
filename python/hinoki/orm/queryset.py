@@ -41,6 +41,7 @@ from hinoki.orm.keyset import fetch_page
 from hinoki.orm.relations import (
     ALIAS_PREFIX,
     STORE,
+    Hidden,
     Relation,
     forward_value,
     store,
@@ -774,7 +775,7 @@ class QuerySet[M: Model]:
             key = related_model.__primary_key__
             found = None if values[key] is None else related_model.from_row(values)
             foreign = getattr(instance, relation.column)
-            store(instance, name, forward_value(related_model, foreign, found))
+            store(instance, name, forward_value(foreign, found))
         return instance
 
     async def load(self, instances: list[M]) -> None:
@@ -800,9 +801,7 @@ class QuerySet[M: Model]:
         for instance in instances:
             foreign = getattr(instance, relation.column)
             found = by_key.get(foreign)
-            store(
-                instance, relation.name, forward_value(relation.model, foreign, found)
-            )
+            store(instance, relation.name, forward_value(foreign, found))
 
     async def prefetch_reverse(self, relation: Relation, instances: list[M]) -> None:
         key = self.model.__primary_key__
@@ -860,13 +859,14 @@ class QuerySet[M: Model]:
                 return None
             related_plans.append(related_plan)
             key = list(related.__columns__).index(related.__primary_key__)
-            joins.append((name, related_plan, f"{ALIAS_PREFIX}{name}{SEPARATOR}", key))
+            prefix = f"{ALIAS_PREFIX}{name}{SEPARATOR}"
+            joins.append((name, related_plan, prefix, key, self.forward(name).column))
         related_tuple = tuple(related_plans)
         if per_model is not None:
             cached = per_model.get(selected)
             if cached is not None and cached[0] is plan and cached[1] == related_tuple:
                 return cached[2]
-        built = plan.joined(joins, STORE)
+        built = plan.joined(joins, STORE, Hidden)
         if per_model is None:
             per_model = {}
             _JOINED_PLAN_CACHE[self.model] = per_model

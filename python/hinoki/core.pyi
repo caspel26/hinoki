@@ -219,8 +219,9 @@ class _ModelRows:
     ) -> None: ...
     def joined(
         self,
-        joins: list[tuple[str, _ModelRows, str, int]],
+        joins: list[tuple[str, _ModelRows, str, int, str]],
         store_key: str,
+        missing: Callable[[Any], object],
     ) -> _ModelRows: ...
     def linked(self, alias: str, max_items: int) -> _ModelRows: ...
 

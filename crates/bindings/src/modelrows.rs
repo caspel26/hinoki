@@ -27,6 +27,8 @@ pub(crate) struct ModelRows {
     /// the instance `__dict__` key their instances are stored under.
     joins: Arc<[Join]>,
     store_key: Option<Py<PyString>>,
+    /// Wraps the foreign key of a join that found no row although it names one.
+    missing: Option<Py<PyAny>>,
     linked: Option<Linked>,
 }
 
@@ -37,9 +39,11 @@ struct Linked {
 }
 
 /// One joined relation: its model's plan, the aliased column names it is read
-/// from and the position of its primary key (a NULL key means no related row).
+/// from, the position of its primary key (a NULL key means no related row) and
+/// the model column that holds the foreign key.
 struct Join {
     name: Py<PyString>,
+    column: Py<PyString>,
     plan: Arc<ModelRows>,
     aliases: Vec<String>,
     key: usize,
@@ -82,23 +86,26 @@ impl PyModelRows {
                 snapshot_key: PyString::intern(py, &snapshot_key).unbind(),
                 joins: Arc::from([]),
                 store_key: None,
+                missing: None,
                 linked: None,
             }),
         })
     }
 
     /// This plan followed by joined relations: `(name, plan, alias prefix,
-    /// primary key position)` each, in the order the query selects them. The
-    /// related instances are stored in a dict under `store_key`.
+    /// primary key position, foreign key column)` each, in the order the query
+    /// selects them. The related instances are stored in a dict under
+    /// `store_key`; `missing(key)` is stored for a key that matched no row.
     fn joined(
         &self,
         py: Python<'_>,
-        joins: Vec<(String, PyRef<'_, PyModelRows>, String, usize)>,
+        joins: Vec<(String, PyRef<'_, PyModelRows>, String, usize, String)>,
         store_key: String,
+        missing: Py<PyAny>,
     ) -> PyResult<Self> {
         let joins = joins
             .into_iter()
-            .map(|(name, plan, prefix, key)| {
+            .map(|(name, plan, prefix, key, column)| {
                 let plan = plan.inner.clone();
                 if key >= plan.columns.len() {
                     return Err(PyValueError::new_err("joined primary key out of range"));
@@ -108,6 +115,7 @@ impl PyModelRows {
                     .collect();
                 Ok(Join {
                     name: PyString::intern(py, &name).unbind(),
+                    column: PyString::intern(py, &column).unbind(),
                     plan,
                     aliases,
                     key,
@@ -126,6 +134,7 @@ impl PyModelRows {
                 snapshot_key: base.snapshot_key.clone_ref(py),
                 joins: Arc::from(joins),
                 store_key: Some(PyString::intern(py, &store_key).unbind()),
+                missing: Some(missing),
                 linked: None,
             }),
         })
@@ -151,6 +160,7 @@ impl PyModelRows {
                 snapshot_key: base.snapshot_key.clone_ref(py),
                 joins: Arc::clone(&base.joins),
                 store_key: base.store_key.as_ref().map(|key| key.clone_ref(py)),
+                missing: base.missing.as_ref().map(|made| made.clone_ref(py)),
                 linked: Some(Linked {
                     alias,
                     key,
@@ -306,14 +316,29 @@ fn build_row<'py>(
         for join in plan.joins.iter() {
             let cells = &row[at..at + join.aliases.len()];
             at += join.aliases.len();
-            related.set_item(
-                join.name.bind(py),
-                build_related(py, join, cells, new, deepcopy)?,
-            )?;
+            let mut found = build_related(py, join, cells, new, deepcopy)?;
+            if found.is_none() {
+                found = unmatched(py, plan, join, &stored)?;
+            }
+            related.set_item(join.name.bind(py), found)?;
         }
         stored.set_item(store_key.bind(py), related)?;
     }
     Ok(instance)
+}
+
+/// What a join without a related row stores: `None` for a NULL foreign key,
+/// else `missing(key)`.
+fn unmatched<'py>(
+    py: Python<'py>,
+    plan: &ModelRows,
+    join: &Join,
+    stored: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyAny>> {
+    match (&plan.missing, stored.get_item(join.column.bind(py))?) {
+        (Some(missing), Some(key)) if !key.is_none() => missing.bind(py).call1((key,)),
+        _ => Ok(py.None().into_bound(py)),
+    }
 }
 
 /// The related instance of one join, or `None` when its primary key is NULL
@@ -581,8 +606,13 @@ mod tests {
                 post_plan
                     .joined(
                         py,
-                        vec![("author".into(), author_ref, "a__".into(), 0)],
+                        vec![("author".into(), author_ref, "a__".into(), 0, "id".into())],
                         "_rel".into(),
+                        py.import("builtins")
+                            .unwrap()
+                            .getattr("str")
+                            .unwrap()
+                            .unbind(),
                     )
                     .unwrap()
             };
@@ -642,7 +672,9 @@ mod tests {
                 .unwrap()
                 .cast_into::<PyDict>()
                 .unwrap();
-            assert!(second_rel.get_item("author").unwrap().unwrap().is_none());
+            // the post's "id" stands in for the foreign key: 11 matched no row
+            let unmatched = second_rel.get_item("author").unwrap().unwrap();
+            assert_eq!(unmatched.extract::<String>().unwrap(), "11");
         });
     }
 
