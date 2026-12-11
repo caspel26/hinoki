@@ -317,6 +317,18 @@
               
             
               
+                <li><a class="side__link" href="../static-files/"><span>Serve static files</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ui-pages/"><span>Build HTML pages from blocks</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ui-components/"><span>Build your own components</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../websockets/"><span>WebSockets</span></a></li>
               
             
@@ -534,7 +546,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 01:02:17 UTC">December 3, 2026</span></span>
-            <span>27 min read</span>
+            <span>29 min read</span>
           </p>
           
         </header>
@@ -621,6 +633,12 @@
 <p><strong>Streamed responses</strong>: an action annotated <code>-&gt; Stream</code>, <code>-&gt; EventStream</code> (server-sent events with <code>Event</code>) or <code>-&gt; File</code> is sent while it is produced, on Kiso and Granian; a slow client slows the producer, a client that leaves closes the source, and Kiso sends a <code>File</code> without its bytes entering Python. <code>execution.max_streams</code>, <code>execution.stream_idle_timeout</code> and <code>execution.sse_keepalive</code> bound them; <code>atomic=True</code>, MCP and <code>WSGIAdapter</code> refuse streamed actions.</p>
 <blockquote>
 <p><code>python/hinoki/http/stream.py</code>, <code>docs/streaming.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Static files</strong>: <code>http.Static("/static", directory)</code> serves a directory under a prefix (<code>GET</code> and <code>HEAD</code>, optional <code>access=</code>), from a list of files built when each worker starts, so no request path reaches the file system: dotfiles, links that leave the directory, unportable names and listings are never served. Files answer with a content type from a fixed table, a weak <code>ETag</code>, <code>Last-Modified</code>, <code>304</code> for <code>If-None-Match</code> and <code>If-Modified-Since</code>, and <code>immutable</code> caching for the versioned URL that <code>static.url(name)</code> returns (<code>private</code> on a mount with <code>access=</code>); SVG and XML files carry a sandboxing policy; <code>Range</code> is not supported. Public mounts can also be declared as <code>[[static]]</code> tables in <code>hinoki.toml</code>. On Kiso a public mount without middleware, rate limit or custom error formatter is answered in Rust without Python; a directory over 20,000 files or a missing one stops startup, and <code>WSGIAdapter</code> refuses a mount.</p>
+<blockquote>
+<p><code>python/hinoki/http/static.py</code>, <code>python/hinoki/project.py</code>, <code>crates/bindings/src/staticfiles.rs</code>, <code>docs/static-files.md</code></p>
 </blockquote>
 </li>
 <li>
@@ -942,6 +960,12 @@
 </ul>
 <h4>🛠️ Admin</h4>
 <ul>
+<li>
+<p><strong>UI pages and components</strong>: <code>hinoki.ui</code> holds the read-only blocks the admin uses (<code>Section</code>, <code>Text</code>, <code>Notice</code>, <code>Table</code>, <code>Details</code>, <code>Stats</code>, <code>Chart</code>, <code>Link</code>) and renders whole pages: a handler returns a <code>ui.Page</code> and a <code>ui.PageRenderer</code> included in the application sends a themed HTML document with a strict <code>Content-Security-Policy</code> and <code>Cache-Control: no-store</code>, serves its own stylesheet, and answers other statuses through <code>respond(page, status=...)</code>; errors keep the JSON contract. A renderer can add response headers with <code>Renderer.response_headers</code>. <code>ui.Component</code> defines your own block from a dataclass and an inline or file <code>ui.Template</code>; <code>hinoki.toml</code> <code>[[apps]] components</code>, module-level discovery and <code>hinoki check</code> load it, and its template is refused at startup wherever escaping cannot protect a value (script, style, event handlers, unquoted or name positions, unsafe URL layouts), with URL values checked when rendered. Components render in ui pages and admin pages alike.</p>
+<blockquote>
+<p><code>python/hinoki/ui/</code>, <code>python/hinoki/renderers.py</code>, <code>crates/bindings/src/uitemplate.rs</code>, <code>docs/ui-pages.md</code>, <code>docs/ui-components.md</code></p>
+</blockquote>
+</li>
 <li>
 <p><strong>Admin pages</strong>: <code>hinoki.admin</code> ships in <code>hinoki-api</code> and is mounted explicitly (<code>Mount("/admin", site)</code>) with its own users, migrations, sign-in page and per-model permissions. Forms cover <code>date</code>, <code>time</code>, <code>Decimal</code>, <code>Enum</code>, foreign keys and many-to-many fields, lists have search, sorting, tabs and bulk actions, soft-deleted rows can be restored, and related-row fields respect the target admin's scope and the user's permissions. <code>AdminAccounts(hasher=...)</code> takes a <code>PasswordHasher</code> subclass that verifies legacy hashes and upgrades them to Argon2id at sign-in (<code>needs_rehash</code>). <code>columns</code> and <code>search</code> can name a column across a foreign key (<code>reseller__name</code>), read through the related model's admin. <code>ModelAdmin.display_for</code> shows a list cell by caller, and a row's title follows what <code>display</code> shows. Model forms save empty text for the columns in <code>blank</code>, edit the JSON columns in <code>json_fields</code>, and <code>buttons()</code> adds action buttons to a row's page. <code>inlines</code> edits child rows on the parent's page, saved in the same transaction through the child model's admin. A button can ask before its action runs (<code>confirm=</code>), and <code>Redirect(tone=)</code> colours the notice that follows. <code>page.action_form</code> puts several forms on a page, each posting to its own action, and <code>admin.Choices(loader)</code> fills a form select per caller. An action takes uploaded files as parameters, <code>Annotated[UploadedFile, admin.File(max_bytes=..., accept=(".csv",))]</code>, with the size and extension checked before it runs.</p>
 <blockquote>

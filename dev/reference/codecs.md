@@ -20,6 +20,8 @@
 
 - `hinoki.http.UploadedFile(name: 'str', filename: 'str', content_type: 'str', content: 'bytes') -> None`: A multipart file. [reference](https://hinoki.caspel.dev/dev/reference/codecs/#hinoki.http.UploadedFile)
 
+A renderer may also add headers to the successful answer it wrote: override `Renderer.response_headers(value)`, which receives the value the handler returned and returns `(name, value)` pairs; the default adds none. [`ui.PageRenderer`](https://hinoki.caspel.dev/dev/reference/ui.md#hinoki.ui.PageRenderer) uses it to send its `Content-Security-Policy` and `Cache-Control: no-store`.
+
 - `hinoki.renderers.Renderer()`: Base class of response renderers. [reference](https://hinoki.caspel.dev/dev/reference/codecs/#hinoki.renderers.Renderer)
 
 - `hinoki.renderers.JSONRenderer(...)`: JSON, written by the Rust encoder. [reference](https://hinoki.caspel.dev/dev/reference/codecs/#hinoki.renderers.JSONRenderer)

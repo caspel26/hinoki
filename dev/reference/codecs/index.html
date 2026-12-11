@@ -273,6 +273,10 @@
               
             
               
+                <li><a class="side__link" href="../ui/"><span>UI pages and components</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../admin/"><span>Admin</span></a></li>
               
             
@@ -297,7 +301,7 @@
           <h1 id="parsers-and-renderers">Parsers and renderers<a class="headerlink" href="#parsers-and-renderers" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></span>
             <span>4 min read</span>
           </p>
           
@@ -840,7 +844,8 @@ use it as a path.</p>
 
     </div>
 
-</div>
+</div><p>A renderer may also add headers to the successful answer it wrote: override <code>Renderer.response_headers(value)</code>, which receives the value the handler returned and returns <code>(name, value)</code> pairs; the default adds none. <a href="../ui/#hinoki.ui.PageRenderer"><code>ui.PageRenderer</code></a> uses it to send its <code>Content-Security-Policy</code> and <code>Cache-Control: no-store</code>.</p>
+
 
 <div class="doc doc-object doc-class">
 
@@ -881,6 +886,50 @@ use it as a path.</p>
 
 
 
+<h3 id="hinoki.renderers.Renderer.media_type" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">media_type</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+  </span>
+
+<a href="#hinoki.renderers.Renderer.media_type" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">media_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.renderers.Renderer.consumes_objects" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">consumes_objects</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+  </span>
+
+<a href="#hinoki.renderers.Renderer.consumes_objects" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">consumes_objects</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
 <h3 id="hinoki.renderers.Renderer.content_type" class="doc doc-heading">
             <span class="doc doc-object-name doc-attribute-name">content_type</span>
 
@@ -904,6 +953,47 @@ type). Negotiation and the OpenAPI document use <code>media_type</code>.</p>
 
 
 
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.renderers.Renderer.render" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">render</span>
+
+
+<a href="#hinoki.renderers.Renderer.render" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">render</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.renderers.Renderer.response_headers" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">response_headers</span>
+
+
+<a href="#hinoki.renderers.Renderer.response_headers" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">response_headers</span><span class="p">(</span>
+    <span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Headers added to a successful answer this renderer wrote for
+<code>value</code> (default: none).</p>
+
+
+    </div>
+
+</div>
 
 
 
@@ -1182,7 +1272,7 @@ the root element and the list item.</p>
             <ul><li><a href="#hinoki.parsers.Parser">Parser</a></li><li><a href="#hinoki.parsers.JSONParser">JSONParser</a>
             <ul><li><a href="#hinoki.parsers.JSONParser.prepare">prepare</a></li></ul>
           </li><li><a href="#hinoki.parsers.FormParser">FormParser</a></li><li><a href="#hinoki.parsers.MultiPartParser">MultiPartParser</a></li><li><a href="#hinoki.parsers.TextParser">TextParser</a></li><li><a href="#hinoki.parsers.BytesParser">BytesParser</a></li><li><a href="#hinoki.parsers.XMLParser">XMLParser</a></li><li><a href="#hinoki.parsers.Parsed">Parsed</a></li><li><a href="#hinoki.errors.InvalidBody">InvalidBody</a></li><li><a href="#hinoki.http.UploadedFile">UploadedFile</a></li><li><a href="#hinoki.renderers.Renderer">Renderer</a>
-            <ul><li><a href="#hinoki.renderers.Renderer.content_type">content_type</a></li></ul>
+            <ul><li><a href="#hinoki.renderers.Renderer.media_type">media_type</a></li><li><a href="#hinoki.renderers.Renderer.consumes_objects">consumes_objects</a></li><li><a href="#hinoki.renderers.Renderer.content_type">content_type</a></li><li><a href="#hinoki.renderers.Renderer.render">render</a></li><li><a href="#hinoki.renderers.Renderer.response_headers">response_headers</a></li></ul>
           </li><li><a href="#hinoki.renderers.JSONRenderer">JSONRenderer</a>
             <ul><li><a href="#hinoki.renderers.JSONRenderer.prepare">prepare</a></li></ul>
           </li><li><a href="#hinoki.renderers.HTMLRenderer">HTMLRenderer</a></li><li><a href="#hinoki.renderers.TextRenderer">TextRenderer</a></li><li><a href="#hinoki.renderers.XMLRenderer">XMLRenderer</a></li></ul>
@@ -1191,7 +1281,7 @@ the root element and the list item.</p>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/codecs.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

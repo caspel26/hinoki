@@ -249,7 +249,7 @@
           <h1 id="glossary">Glossary<a class="headerlink" href="#glossary" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:52:48 UTC">November 28, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></span>
             <span>2 min read</span>
           </p>
           
@@ -321,7 +321,7 @@
 <tbody>
 <tr>
 <td>manifest</td>
-<td><code>hinoki.toml</code>: the project's application, its <code>[project] routes</code> map, middleware, rules, <code>email_templates</code> and <code>commands</code>, and its registered <code>[[apps]]</code> with their optional persistence, events, <code>email_templates</code>, <code>commands</code> and dependencies.</td>
+<td><code>hinoki.toml</code>: the project's application, its <code>[project] routes</code> map, middleware, rules, <code>email_templates</code> and <code>commands</code>, its public <code>[[static]]</code> mounts, and its registered <code>[[apps]]</code> with their optional persistence, events, <code>email_templates</code>, <code>commands</code>, <code>components</code> and dependencies.</td>
 </tr>
 <tr>
 <td>project application</td>
@@ -329,7 +329,7 @@
 </tr>
 <tr>
 <td>app</td>
-<td>A package listed under <code>[[apps]]</code> (with optional <code>models</code>/<code>migrations</code>, <code>events</code>, <code>email_templates</code>, <code>commands</code>, <code>requires</code>, and reusable <code>routes.py</code>). Not a second <code>Hinoki</code> object.</td>
+<td>A package listed under <code>[[apps]]</code> (with optional <code>models</code>/<code>migrations</code>, <code>events</code>, <code>email_templates</code>, <code>commands</code>, <code>components</code>, <code>requires</code>, and reusable <code>routes.py</code>). Not a second <code>Hinoki</code> object.</td>
 </tr>
 <tr>
 <td>app mount</td>
@@ -338,6 +338,33 @@
 <tr>
 <td>target</td>
 <td><code>module:attribute</code> naming an app, such as <code>notes.main:app</code>. Commands use <code>project.application</code> from <code>hinoki.toml</code> when it is omitted.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="pages-and-static-files">Pages and static files<a class="headerlink" href="#pages-and-static-files" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>block</td>
+<td>A <code>hinoki.ui</code> class that renders a piece of a page: <code>Section</code>, <code>Text</code>, <code>Notice</code>, <code>Table</code>, <code>Details</code>, <code>Stats</code>, <code>Chart</code>, <code>Link</code>, or a component. Shared by <a href="../ui-pages/">ui pages</a> and the admin.</td>
+</tr>
+<tr>
+<td>component</td>
+<td>A <code>ui.Component</code>: a block you define as a dataclass with a checked template (<a href="../ui-components/">build your own components</a>). Not a built-in admin template file, and not a block function.</td>
+</tr>
+<tr>
+<td>block function</td>
+<td>A plain function that returns blocks, to reuse them across admin pages (<a href="../admin-customize/#reuse-blocks-across-pages">reuse blocks</a>). It is not registered and has no template.</td>
+</tr>
+<tr>
+<td>static mount</td>
+<td>An <code>http.Static(prefix, directory)</code>: the files of a directory served under a prefix (<a href="../static-files/">serve static files</a>).</td>
 </tr>
 </tbody>
 </table>
@@ -394,13 +421,13 @@
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#the-four-schemas">The four schemas</a></li><li><a href="#names">Names</a></li><li><a href="#projects-and-apps">Projects and apps</a></li><li><a href="#code">Code</a></li></ul>
+            <ul><li><a href="#the-four-schemas">The four schemas</a></li><li><a href="#names">Names</a></li><li><a href="#projects-and-apps">Projects and apps</a></li><li><a href="#pages-and-static-files">Pages and static files</a></li><li><a href="#code">Code</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:52:48 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/glossary.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

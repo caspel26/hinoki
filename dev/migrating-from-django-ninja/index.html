@@ -249,7 +249,7 @@
           <h1 id="migrate-from-django-and-django-ninja">Migrate from Django and django-ninja<a class="headerlink" href="#migrate-from-django-and-django-ninja" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 01:28:38 UTC">December 11, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></span>
             <span>26 min read</span>
           </p>
           
@@ -1015,10 +1015,10 @@ $ curl -H 'X-Forwarded-For: 203.0.113.9' localhost:18765/whoami-ip
 <p>Each item was checked against <code>docs/</code> and <code>python/hinoki</code> when this page was written.</p>
 <ul>
 <li><strong>The Django admin and <code>ModelAdmin</code>.</strong> Hinoki's admin (<a href="../admin/">admin</a>, <a href="../admin-customize/">customize</a>) is a separate design with its own <code>ModelAdmin</code> class, users and per-model permissions. Django <code>ModelAdmin</code> classes, inlines, admin actions and admin templates do not port: re-declare what you need or drop it.</li>
-<li><strong>A template engine for HTML pages.</strong> <code>http.HTML</code> sends a string you build; only <a href="../email-templates/">email templates</a> are templated.</li>
+<li><strong>A template engine for HTML pages.</strong> <code>http.HTML</code> sends a string you build and <a href="../email-templates/">email templates</a> are templated; read-only pages built from blocks are <a href="../ui-pages/"><code>ui.Page</code></a>, with <a href="../ui-components/">components</a> for your own markup.</li>
 <li><strong>Django forms and <code>ModelForm</code>.</strong> Use a <code>Schema</code> with <code>Form[...]</code>.</li>
 <li><strong><code>contrib.auth</code> users, groups and permissions for your application.</strong> The admin's users exist for the admin (<a href="../admin/#manage-users">manage users</a>); an application defines its own providers and permissions.</li>
-<li><strong>Static files.</strong> No static-file serving is documented.</li>
+<li><strong><code>collectstatic</code> and <code>STATIC_ROOT</code>.</strong> <code>http.Static</code> serves a directory at a prefix (<a href="../static-files/">serve static files</a>); there is no step that gathers files from apps into one directory, so point each mount at the directory you ship.</li>
 <li><strong>Request-level internationalisation</strong> (gettext, a locale middleware, translated validation messages). The only locale support documented is per-locale email templates.</li>
 <li><strong>Sessions.</strong> Only <code>MemorySessionStore</code> and <code>DatabaseSessionStore</code> (a <code>hinoki_sessions</code> table) exist; there is no signed-cookie, cache or file backend. Reading existing Django session data is not documented, so plan for users to sign in again (not verified).</li>
 <li><strong>Implicit signals.</strong> <code>post_save</code> on any sender and third-party receivers have no counterpart: events and hooks are declared per model and handler.</li>
@@ -1117,7 +1117,7 @@ $ curl -H 'X-Forwarded-For: 203.0.113.9' localhost:18765/whoami-ip
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 01:28:38 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/migrating-from-django-ninja.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

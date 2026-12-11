@@ -218,8 +218,10 @@ plan for it. JSON always has `method`, `path`, `handler`, `access`,
 for a handler the lane drives, `eligible` for a generated CRUD plan), and
 `lane_mode` is one of `crud` (Rust runs the SQL), `driven` (the handler runs
 without an asyncio task), `driven_in_task` (on the lane, started in a task),
-`rust_inputs` (Rust binds the inputs, the handler runs in a task) and `pipeline`
-(the full Python pipeline). Each `lane_blockers` entry has `code`, `detail`,
+`rust_inputs` (Rust binds the inputs, the handler runs in a task), `static` (an
+[`http.Static`](https://hinoki.caspel.dev/dev/static-files.md) mount: Rust answers a public one whole, and
+looks the file up when Python runs the route) and `pipeline` (the full Python
+pipeline). Each `lane_blockers` entry has `code`, `detail`,
 `location` (`path:line` for a handler the lane could not prove, relative to the
 working directory), `text` and `fix`; the proof lists at most five. `inherited` lists the options the action took from the default of
 its [class](https://hinoki.caspel.dev/dev/class-endpoints.md#class-defaults-and-overrides) or

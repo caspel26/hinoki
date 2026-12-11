@@ -31,6 +31,9 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Generate CRUD routes](https://hinoki.caspel.dev/dev/crud.md): list, retrieve and write actions from a model, with access and ownership rules.
 - [Errors](https://hinoki.caspel.dev/dev/errors.md): malformed requests, authentication failures and declared application errors.
 - [Stream a response](https://hinoki.caspel.dev/dev/streaming.md): `Stream`, `EventStream` and `File` answers sent while they are produced, on Kiso and Granian.
+- [Serve static files](https://hinoki.caspel.dev/dev/static-files.md): `http.Static` serves a directory from a list built at startup, with `ETag`, `304`, versioned URLs and a native lane on Kiso; the single-page-app recipe.
+- [Build HTML pages from blocks](https://hinoki.caspel.dev/dev/ui-pages.md): `ui.Page` and `ui.PageRenderer` render read-only pages from the admin's blocks, with a theme, a strict content-security-policy and JSON errors.
+- [Build your own components](https://hinoki.caspel.dev/dev/ui-components.md): `ui.Component` with a template that is checked when the application starts, refused placements and the URL rule.
 - [WebSockets](https://hinoki.caspel.dev/dev/websockets.md): `@http.websocket` actions with `Access`, typed JSON messages, limits and back-pressure, on Kiso and Granian.
 - [Compress responses](https://hinoki.caspel.dev/dev/compression.md): optional brotli and gzip compression of bodies, on Kiso only.
 - [Export Prometheus metrics](https://hinoki.caspel.dev/dev/metrics.md): request counters and histograms on a dedicated listener, on Kiso only.

@@ -317,6 +317,18 @@
               
             
               
+                <li><a class="side__link" href="../static-files/"><span>Serve static files</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ui-pages/"><span>Build HTML pages from blocks</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ui-components/"><span>Build your own components</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../websockets/"><span>WebSockets</span></a></li>
               
             
@@ -533,8 +545,8 @@
           <h1 id="email-templates">Email templates<a class="headerlink" href="#email-templates" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 23:05:55 UTC">November 28, 2026</span></span>
-            <span>14 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 19:12:05 UTC">December 11, 2026</span></span>
+            <span>16 min read</span>
           </p>
           
         </header>
@@ -708,7 +720,9 @@
 <p>An object or a list cannot be inserted with <code>{{ }}</code> (<code>not_text</code>); a <code>for</code> over a value that is not a list is <code>not_a_list</code>; a path through a non-object is <code>not_an_object</code>.</p>
 <p><strong>Truthiness.</strong> <code>None</code>, <code>false</code>, <code>0</code>, <code>0.0</code>, empty text, an empty list and an empty object are false; everything else is true.</p>
 <p><strong>Escaping.</strong> In <code>html</code> every inserted value is escaped (<code>&amp;</code> <code>&lt;</code> <code>&gt;</code> <code>"</code> <code>'</code> become <code>&amp;amp;</code>, <code>&amp;lt;</code>, <code>&amp;gt;</code>, <code>&amp;quot;</code>, <code>&amp;#x27;</code>); the literal text of the template is not touched. <code>subject</code> and <code>text</code> insert values as they are. A value inserted into the subject that has a line break, a NUL or another control character other than a tab (including <code>U+0085</code>, <code>U+2028</code> and <code>U+2029</code>) is refused (<code>header_injection</code>), so a value cannot add a header. A NUL in a value inserted into <code>text</code> or <code>html</code> is refused (<code>control_character</code>).</p>
-<p>Escaping is enough in text and inside a quoted attribute, so the template is also checked for where each <code>{{ }}</code> sits in the HTML. A <code>{{ }}</code> inside <code>&lt;script&gt;</code> or <code>&lt;style&gt;</code>, in an unquoted attribute value, in a tag or attribute name, or in an event handler attribute (<code>onclick</code>, ...) is refused when the template is compiled (<code>unsafe_context</code>). A value inside a quoted <code>href</code>, <code>src</code>, <code>action</code>, <code>formaction</code>, <code>background</code> or <code>poster</code> is checked when the template is rendered: with a scheme it must be <code>http</code>, <code>https</code>, <code>mailto</code> or <code>tel</code>, otherwise the render fails (<code>unsafe_url</code>); an address without a scheme is relative and passes. The check also covers the dict shortcut. A <code>Schema</code> context is not allowed <code>Unset</code> fields (<code>str | Unset</code>), a <code>dump()</code> override, or a computed field that returns a secret: the first two are <code>unsupported_field</code> when the template is built, the last is <code>secret_value</code> when it is rendered.</p>
+<p>Escaping is enough in text and inside a quoted attribute, so the template is also checked for where each <code>{{ }}</code> sits in the HTML. A <code>{{ }}</code> inside <code>&lt;script&gt;</code>, <code>&lt;style&gt;</code>, <code>&lt;xmp&gt;</code>, <code>&lt;iframe&gt;</code>, <code>&lt;noembed&gt;</code>, <code>&lt;noframes&gt;</code>, <code>&lt;noscript&gt;</code> or after <code>&lt;plaintext&gt;</code>, in an unquoted attribute value, in a tag or attribute name, in an end tag, or in an event handler attribute (<code>onclick</code>, ...) is refused when the template is compiled (<code>unsafe_context</code>). A value inside <code>&lt;title&gt;</code> or <code>&lt;textarea&gt;</code> is text. These elements end only at their own end tag followed by a blank, <code>/</code> or <code>&gt;</code>, as in a browser: <code>&lt;/scriptx&gt;</code> does not end a script.</p>
+<p>Some HTML is read two ways: a comment ends at <code>--&gt;</code> for a browser, while Outlook reads <code>&lt;!--[if mso]&gt;...&lt;![endif]--&gt;</code> as markup (so a link inside it is checked); <code>&lt;![CDATA[ ... ]]&gt;</code> is text up to <code>]]&gt;</code> inside <code>&lt;svg&gt;</code> and <code>&lt;math&gt;</code> and a comment up to the first <code>&gt;</code> elsewhere; and a raw text element such as <code>&lt;style&gt;</code> is read as markup in svg, in math or where a browser ignores it. The check follows both readings, and when they are not back in text at the same point (for example <code>&lt;!-- &gt; &lt;a title="--&gt;</code> or <code>&lt;svg&gt;&lt;![CDATA[ &gt; &lt;a title="]]&gt;</code>), or when a script's <code>&lt;!--</code> section holds another <code>&lt;script&gt;</code>, every later <code>{{ }}</code> is refused (<code>unsafe_context</code>). Templates whose comments, CDATA sections and raw text elements hold well-formed text and markup are not affected.</p>
+<p>A value inside a quoted <code>href</code>, <code>src</code>, <code>action</code>, <code>formaction</code>, <code>background</code> or <code>poster</code> is checked when the template is rendered, together with the literal text that follows it in the attribute up to its first <code>/</code>, <code>?</code> or <code>#</code>: with a scheme the result must be <code>http</code>, <code>https</code>, <code>mailto</code> or <code>tel</code>, otherwise the render fails (<code>unsafe_url</code>); an address without a scheme is relative and passes. So <code>&lt;a href="{{ u }}://example.com/"&gt;</code> renders with <code>u = "https"</code>, and <code>&lt;a href="{{ u }}:alert(1)"&gt;</code> fails with <code>u = "javascript"</code>. When a character reference (<code>&amp;...</code>), a <code>{% %}</code> tag or another <code>{{ }}</code> comes after the value before such a <code>/</code>, <code>?</code> or <code>#</code>, the value must settle its scheme itself: it must be empty or hold a character a scheme cannot (<code>:</code>, <code>/</code>, a space, ...), so <code>&lt;a href="{{ u }}&amp;amp;utm=1"&gt;</code> renders <code>https://example.com/?a=1</code> but refuses <code>page</code> or <code>javascript</code>. The check also covers the dict shortcut. A <code>Schema</code> context is not allowed <code>Unset</code> fields (<code>str | Unset</code>), a <code>dump()</code> override, or a computed field that returns a secret: the first two are <code>unsupported_field</code> when the template is built, the last is <code>secret_value</code> when it is rendered.</p>
 <p><strong>Limits.</strong> These are fixed in <code>crates/mail/src/template/limits.rs</code>; they are not settings:</p>
 <table>
 <thead>
@@ -963,7 +977,7 @@ Your trial lasts 14 days.
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 23:05:55 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 19:12:05 UTC">December 11, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/email-templates.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -317,6 +317,18 @@
               
             
               
+                <li><a class="side__link" href="../static-files/"><span>Serve static files</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ui-pages/"><span>Build HTML pages from blocks</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ui-components/"><span>Build your own components</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../websockets/"><span>WebSockets</span></a></li>
               
             
@@ -533,7 +545,7 @@
           <h1 id="inspect-an-application">Inspect an application<a class="headerlink" href="#inspect-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:31:46 UTC">December 11, 2026</span></span>
             <span>13 min read</span>
           </p>
           
@@ -756,8 +768,10 @@ plan for it. JSON always has <code>method</code>, <code>path</code>, <code>handl
 for a handler the lane drives, <code>eligible</code> for a generated CRUD plan), and
 <code>lane_mode</code> is one of <code>crud</code> (Rust runs the SQL), <code>driven</code> (the handler runs
 without an asyncio task), <code>driven_in_task</code> (on the lane, started in a task),
-<code>rust_inputs</code> (Rust binds the inputs, the handler runs in a task) and <code>pipeline</code>
-(the full Python pipeline). Each <code>lane_blockers</code> entry has <code>code</code>, <code>detail</code>,
+<code>rust_inputs</code> (Rust binds the inputs, the handler runs in a task), <code>static</code> (an
+<a href="../static-files/"><code>http.Static</code></a> mount: Rust answers a public one whole, and
+looks the file up when Python runs the route) and <code>pipeline</code> (the full Python
+pipeline). Each <code>lane_blockers</code> entry has <code>code</code>, <code>detail</code>,
 <code>location</code> (<code>path:line</code> for a handler the lane could not prove, relative to the
 working directory), <code>text</code> and <code>fix</code>; the proof lists at most five. <code>inherited</code> lists the options the action took from the default of
 its <a href="../class-endpoints/#class-defaults-and-overrides">class</a> or
@@ -899,7 +913,7 @@ values with no printable default (secrets, unset values). See
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:31:46 UTC">December 11, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/inspect.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

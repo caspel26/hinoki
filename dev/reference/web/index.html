@@ -273,6 +273,10 @@
               
             
               
+                <li><a class="side__link" href="../ui/"><span>UI pages and components</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../admin/"><span>Admin</span></a></li>
               
             
@@ -297,8 +301,8 @@
           <h1 id="core-api-application-routing-and-http">Core API: application, routing and HTTP<a class="headerlink" href="#core-api-application-routing-and-http" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:28:04 UTC">December 6, 2026</span></span>
-            <span>42 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></span>
+            <span>45 min read</span>
           </p>
           
         </header>
@@ -1102,6 +1106,57 @@ method is not allowed (use <code>lookup</code> to tell them apart).</p>
     <div class="doc doc-contents ">
 
         <p>The ASGI adapter for this worker; builds and validates bindings once.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.app.Hinoki.prepare" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">prepare</span>
+
+
+<a href="#hinoki.app.Hinoki.prepare" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">prepare</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Startup work that reads files, run once per process before the adapter
+is built (never at import): each <code>http.Static</code> mount walks its
+directory, and each included <code>ui.PageRenderer</code> reads its templates and
+builds its stylesheet. Idempotent; a directory that cannot be served, or
+a route rendering with a page renderer this application does not
+include, stops startup with a <code>RegistrationError</code>. Components are
+loaded and checked too (<code>load_components</code>).</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.app.Hinoki.load_components" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">load_components</span>
+
+
+<a href="#hinoki.app.Hinoki.load_components" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">load_components</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Import the <code>components</code> modules that <code>hinoki.toml</code> declares for
+this application's apps, then load and check every <code>ui.Component</code>
+subclass reachable as a module-level class (<code>hinoki.ui.components</code>).
+A class made inside a function is checked when it is first rendered.
+A module that cannot be imported, or a bad template, raises
+<code>RegistrationError</code> naming the class, the file and the position.</p>
 
 
     </div>
@@ -3004,8 +3059,59 @@ manifest is found as for <code>manifest_routes</code>; outside a project this ra
 
     </div>
 
-</div><p><code>Hinoki()</code> loads the routes, events, middleware, rules, email templates and commands of <code>hinoki.toml</code> by
-itself; call these functions only to pass the same lists by hand.
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="hinoki.project.manifest_static" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.project.manifest_static</span>
+
+
+<a href="#hinoki.project.manifest_static" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">manifest_static</span><span class="p">(</span><span class="n">start</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Static</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>One public <code>http.Static</code> per <code>[[static]]</code> table of <code>hinoki.toml</code>,
+each directory relative to the manifest, for <code>Hinoki(include=[...,
+*manifest_static()])</code>. The manifest is found as for <code>manifest_routes</code>;
+outside a project this raises <code>ProjectError</code>.</p>
+
+
+    </div>
+
+</div><p><code>Hinoki()</code> loads the routes, static mounts, events, middleware, rules, email templates and commands of <code>hinoki.toml</code> by
+itself; call these functions only to pass the same lists by hand.</p>
+<h3 id="hinokitoml-keys-for-static-files-and-components"><code>hinoki.toml</code> keys for static files and components<a class="headerlink" href="#hinokitoml-keys-for-static-files-and-components" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Where</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>path</code></td>
+<td>each <code>[[static]]</code> table</td>
+<td>the URL prefix of a public <a href="#static-files"><code>http.Static</code></a> mount: a literal ASCII path that starts with <code>/</code>, does not end with one and is not <code>/</code></td>
+</tr>
+<tr>
+<td><code>directory</code></td>
+<td>each <code>[[static]]</code> table</td>
+<td>the directory it serves, relative to the directory of <code>hinoki.toml</code> (an absolute path is kept)</td>
+</tr>
+<tr>
+<td><code>components</code></td>
+<td>each <code>[[apps]]</code> table</td>
+<td>the dotted name of a module that defines the app's <a href="../ui/#hinoki.ui.Component"><code>ui.Component</code></a> classes; it is imported when the application starts and by <code>hinoki check</code></td>
+</tr>
+</tbody>
+</table>
+<p>A <code>[[static]]</code> table has exactly <code>path</code> and <code>directory</code>: another key, a missing key, a <code>path</code> declared twice or an <code>access</code> key is a <code>ProjectError</code>. The mounts are added to <code>[project] routes</code> unless <code>include=</code> is passed; see <a href="../../static-files/#in-hinokitoml">Serve static files</a>. The <code>components</code> value must be a dotted module name; see <a href="../../ui-components/#register-components">Register components</a>.
 For model-backed route generation, see <a href="../../crud/">Generate CRUD routes</a> and
 the <a href="../crud/">CRUD API reference</a>.</p>
 <h2 id="http-method-decorators">HTTP method decorators<a class="headerlink" href="#http-method-decorators" title="Permanent link">&para;</a></h2>
@@ -4522,6 +4628,337 @@ from the name unless given. The whole file is sent with its size as
 </code></pre></div>
 
     <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div><h2 id="static-files">Static files<a class="headerlink" href="#static-files" title="Permanent link">&para;</a></h2>
+<p>Guide: <a href="../../static-files/">Serve static files</a>.</p>
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.http.Static" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.http.Static</span>
+
+
+<a href="#hinoki.http.Static" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">Static</span><span class="p">(</span>
+    <span class="n">prefix</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">directory</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">PathLike</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">access</span><span class="p">:</span> <span class="n">Access</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Serve the files under <code>directory</code> at <code>prefix</code>: GET and HEAD only, no
+listing.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="n">static</span> <span class="o">=</span> <span class="n">http</span><span class="o">.</span><span class="n">Static</span><span class="p">(</span><span class="s2">"/static"</span><span class="p">,</span> <span class="n">HERE</span> <span class="o">/</span> <span class="s2">"static"</span><span class="p">)</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">Hinoki</span><span class="p">(</span><span class="n">include</span><span class="o">=</span><span class="p">[</span><span class="n">static</span><span class="p">,</span> <span class="n">routes</span><span class="p">])</span>
+</code></pre></div>
+<p><code>directory</code> is absolute or relative to the working directory; it is only
+recorded here and walked when each worker starts. New files need a restart;
+a file edited or removed after startup is served as it is then (or <code>404</code>).
+Never point it at a directory that anyone other than the deployer can write
+to: an HTML file served from the application's own origin can run script
+with its cookies (SVG and XML files are sent with a sandboxing policy).
+<code>access</code> protects the mount like any action, and its answers are cached
+<code>private</code>; <code>None</code> makes it public.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.http.Static.prefix" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">prefix</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.http.Static.prefix" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">prefix</span> <span class="o">=</span> <span class="n">check_prefix</span><span class="p">(</span><span class="n">prefix</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.http.Static.directory" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">directory</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.http.Static.directory" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">directory</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">fspath</span><span class="p">(</span><span class="n">directory</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.http.Static.access" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">access</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.http.Static.access" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">access</span> <span class="o">=</span> <span class="n">access</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.http.Static.mount" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">mount</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.http.Static.mount" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">mount</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.http.Static.origin" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">origin</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.http.Static.origin" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">origin</span> <span class="o">=</span> <span class="s1">''</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.http.Static.served" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">served</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#hinoki.http.Static.served" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">served</span><span class="p">:</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The mounted prefix: the <code>Mount</code> around it, then its own.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.http.Static.manifest" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">manifest</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#hinoki.http.Static.manifest" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">manifest</span><span class="p">:</span> <span class="n">StaticManifest</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.http.Static.bind_mount" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">bind_mount</span>
+
+
+<a href="#hinoki.http.Static.bind_mount" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">bind_mount</span><span class="p">(</span><span class="n">mount</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Called by <code>Hinoki.include</code> with the prefix of the <code>Mount</code> around it.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.http.Static.api" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">api</span>
+
+
+<a href="#hinoki.http.Static.api" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">api</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">type</span><span class="p">[</span><span class="n">API</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The hidden <code>API</code> class with the mount's one action.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.http.Static.prepare" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">prepare</span>
+
+
+<a href="#hinoki.http.Static.prepare" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">prepare</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Walk the directory once per process; a directory that cannot be served
+stops startup with an error naming the mount.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.http.Static.url" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">url</span>
+
+
+<a href="#hinoki.http.Static.url" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">url</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p><code>"/static/app.css?v=&lt;token&gt;"</code>: the mounted URL of a served file.</p>
+<p><code>LookupError</code> for a name that is not served, <code>RuntimeError</code> before
+the application has started. The token is the file's validator when
+the application started; a request whose <code>v</code> no longer matches is
+revalidated, never served stale.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.http.Static.answer" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">answer</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.http.Static.answer" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">answer</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">File</span> <span class="o">|</span> <span class="n">Response</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The answer for one request, from Rust's lookup and conditional rules.</p>
 
 
     </div>
@@ -7568,7 +8005,7 @@ first request, so routes given the same instance and the same <code>scope</code>
           
           
             <ul><li><a href="#hinoki.app.Hinoki">Hinoki</a>
-            <ul><li><a href="#hinoki.app.Hinoki.settings">settings</a></li><li><a href="#hinoki.app.Hinoki.middleware">middleware</a></li><li><a href="#hinoki.app.Hinoki.implicit_head">implicit_head</a></li><li><a href="#hinoki.app.Hinoki.waiver_file">waiver_file</a></li><li><a href="#hinoki.app.Hinoki.routes">routes</a></li><li><a href="#hinoki.app.Hinoki.websockets">websockets</a></li><li><a href="#hinoki.app.Hinoki.startup_url">startup_url</a></li><li><a href="#hinoki.app.Hinoki.bindings">bindings</a></li><li><a href="#hinoki.app.Hinoki.modules">modules</a></li><li><a href="#hinoki.app.Hinoki.commands">commands</a></li><li><a href="#hinoki.app.Hinoki.events">events</a></li><li><a href="#hinoki.app.Hinoki.on_startup">on_startup</a></li><li><a href="#hinoki.app.Hinoki.on_shutdown">on_shutdown</a></li><li><a href="#hinoki.app.Hinoki.admin_settings">admin_settings</a></li><li><a href="#hinoki.app.Hinoki.profile_report">profile_report</a></li><li><a href="#hinoki.app.Hinoki.now">now</a></li><li><a href="#hinoki.app.Hinoki.settings_database">settings_database</a></li><li><a href="#hinoki.app.Hinoki.settings_email">settings_email</a></li><li><a href="#hinoki.app.Hinoki.settings_cache">settings_cache</a></li><li><a href="#hinoki.app.Hinoki.module_of">module_of</a></li><li><a href="#hinoki.app.Hinoki.blocking">blocking</a></li><li><a href="#hinoki.app.Hinoki.include">include</a></li><li><a href="#hinoki.app.Hinoki.lookup_websocket">lookup_websocket</a></li><li><a href="#hinoki.app.Hinoki.routes_of">routes_of</a></li><li><a href="#hinoki.app.Hinoki.inherited_parsers">inherited_parsers</a></li><li><a href="#hinoki.app.Hinoki.with_defaults">with_defaults</a></li><li><a href="#hinoki.app.Hinoki.resolved_pagination">resolved_pagination</a></li><li><a href="#hinoki.app.Hinoki.install">install</a></li><li><a href="#hinoki.app.Hinoki.lookup">lookup</a></li><li><a href="#hinoki.app.Hinoki.resolve">resolve</a></li><li><a href="#hinoki.app.Hinoki.openapi">openapi</a></li><li><a href="#hinoki.app.Hinoki.asgi">asgi</a></li><li><a href="#hinoki.app.Hinoki.enforce">enforce</a></li><li><a href="#hinoki.app.Hinoki.error_handler">error_handler</a></li></ul>
+            <ul><li><a href="#hinoki.app.Hinoki.settings">settings</a></li><li><a href="#hinoki.app.Hinoki.middleware">middleware</a></li><li><a href="#hinoki.app.Hinoki.implicit_head">implicit_head</a></li><li><a href="#hinoki.app.Hinoki.waiver_file">waiver_file</a></li><li><a href="#hinoki.app.Hinoki.routes">routes</a></li><li><a href="#hinoki.app.Hinoki.websockets">websockets</a></li><li><a href="#hinoki.app.Hinoki.startup_url">startup_url</a></li><li><a href="#hinoki.app.Hinoki.bindings">bindings</a></li><li><a href="#hinoki.app.Hinoki.modules">modules</a></li><li><a href="#hinoki.app.Hinoki.commands">commands</a></li><li><a href="#hinoki.app.Hinoki.events">events</a></li><li><a href="#hinoki.app.Hinoki.on_startup">on_startup</a></li><li><a href="#hinoki.app.Hinoki.on_shutdown">on_shutdown</a></li><li><a href="#hinoki.app.Hinoki.admin_settings">admin_settings</a></li><li><a href="#hinoki.app.Hinoki.profile_report">profile_report</a></li><li><a href="#hinoki.app.Hinoki.now">now</a></li><li><a href="#hinoki.app.Hinoki.settings_database">settings_database</a></li><li><a href="#hinoki.app.Hinoki.settings_email">settings_email</a></li><li><a href="#hinoki.app.Hinoki.settings_cache">settings_cache</a></li><li><a href="#hinoki.app.Hinoki.module_of">module_of</a></li><li><a href="#hinoki.app.Hinoki.blocking">blocking</a></li><li><a href="#hinoki.app.Hinoki.include">include</a></li><li><a href="#hinoki.app.Hinoki.lookup_websocket">lookup_websocket</a></li><li><a href="#hinoki.app.Hinoki.routes_of">routes_of</a></li><li><a href="#hinoki.app.Hinoki.inherited_parsers">inherited_parsers</a></li><li><a href="#hinoki.app.Hinoki.with_defaults">with_defaults</a></li><li><a href="#hinoki.app.Hinoki.resolved_pagination">resolved_pagination</a></li><li><a href="#hinoki.app.Hinoki.install">install</a></li><li><a href="#hinoki.app.Hinoki.lookup">lookup</a></li><li><a href="#hinoki.app.Hinoki.resolve">resolve</a></li><li><a href="#hinoki.app.Hinoki.openapi">openapi</a></li><li><a href="#hinoki.app.Hinoki.asgi">asgi</a></li><li><a href="#hinoki.app.Hinoki.prepare">prepare</a></li><li><a href="#hinoki.app.Hinoki.load_components">load_components</a></li><li><a href="#hinoki.app.Hinoki.enforce">enforce</a></li><li><a href="#hinoki.app.Hinoki.error_handler">error_handler</a></li></ul>
           </li><li><a href="#hinoki.api.API">API</a>
             <ul><li><a href="#hinoki.api.API.prefix">prefix</a></li><li><a href="#hinoki.api.API.routes">routes</a></li><li><a href="#hinoki.api.API.websockets">websockets</a></li><li><a href="#hinoki.api.API.member_names">member_names</a></li><li><a href="#hinoki.api.API.declared_route">declared_route</a></li><li><a href="#hinoki.api.API.mount">mount</a></li><li><a href="#hinoki.api.API.place">place</a></li><li><a href="#hinoki.api.API.mounted_path">mounted_path</a></li></ul>
           </li><li><a href="#hinoki.routing.RouteGroup">RouteGroup</a>
@@ -7577,7 +8014,9 @@ first request, so routes given the same instance and the same <code>scope</code>
             <ul><li><a href="#hinoki.routing.Mount.prefix">prefix</a></li><li><a href="#hinoki.routing.Mount.items">items</a></li></ul>
           </li><li><a href="#hinoki.routing.Route">Route</a>
             <ul><li><a href="#hinoki.routing.Route.method">method</a></li><li><a href="#hinoki.routing.Route.path">path</a></li><li><a href="#hinoki.routing.Route.handler">handler</a></li><li><a href="#hinoki.routing.Route.status">status</a></li><li><a href="#hinoki.routing.Route.access">access</a></li><li><a href="#hinoki.routing.Route.atomic">atomic</a></li><li><a href="#hinoki.routing.Route.owner">owner</a></li><li><a href="#hinoki.routing.Route.pagination">pagination</a></li><li><a href="#hinoki.routing.Route.parsers">parsers</a></li><li><a href="#hinoki.routing.Route.renderers">renderers</a></li><li><a href="#hinoki.routing.Route.errors">errors</a></li><li><a href="#hinoki.routing.Route.validate_response">validate_response</a></li><li><a href="#hinoki.routing.Route.rate_limit">rate_limit</a></li><li><a href="#hinoki.routing.Route.middleware">middleware</a></li><li><a href="#hinoki.routing.Route.cors">cors</a></li><li><a href="#hinoki.routing.Route.include_in_schema">include_in_schema</a></li><li><a href="#hinoki.routing.Route.tags">tags</a></li><li><a href="#hinoki.routing.Route.deprecated">deprecated</a></li><li><a href="#hinoki.routing.Route.operation_id">operation_id</a></li><li><a href="#hinoki.routing.Route.access_explicit">access_explicit</a></li><li><a href="#hinoki.routing.Route.public_reason">public_reason</a></li><li><a href="#hinoki.routing.Route.check_host">check_host</a></li><li><a href="#hinoki.routing.Route.security_headers">security_headers</a></li><li><a href="#hinoki.routing.Route.request_id">request_id</a></li><li><a href="#hinoki.routing.Route.idempotent">idempotent</a></li><li><a href="#hinoki.routing.Route.head">head</a></li><li><a href="#hinoki.routing.Route.no_transaction_reason">no_transaction_reason</a></li><li><a href="#hinoki.routing.Route.explicit">explicit</a></li><li><a href="#hinoki.routing.Route.inherited">inherited</a></li><li><a href="#hinoki.routing.Route.overrode">overrode</a></li><li><a href="#hinoki.routing.Route.validation_mapped">validation_mapped</a></li><li><a href="#hinoki.routing.Route.is_async">is_async</a></li><li><a href="#hinoki.routing.Route.name">name</a></li></ul>
-          </li><li><a href="#hinoki.project.manifest_routes">manifest_routes</a></li><li><a href="#hinoki.project.manifest_events">manifest_events</a></li><li><a href="#hinoki.project.manifest_middleware">manifest_middleware</a></li><li><a href="#hinoki.project.manifest_rules">manifest_rules</a></li><li><a href="#hinoki.project.manifest_email_templates">manifest_email_templates</a></li><li><a href="#hinoki.project.manifest_commands">manifest_commands</a></li><li><a href="#http-method-decorators">HTTP method decorators</a></li><li><a href="#hinoki.http.get">get</a></li><li><a href="#hinoki.http.post">post</a></li><li><a href="#hinoki.http.put">put</a></li><li><a href="#hinoki.http.patch">patch</a></li><li><a href="#hinoki.http.delete">delete</a></li><li><a href="#hinoki.http.query">query</a></li><li><a href="#request-response-and-errors">Request, response and errors</a></li><li><a href="#hinoki.http.request.Request">Request</a>
+          </li><li><a href="#hinoki.project.manifest_routes">manifest_routes</a></li><li><a href="#hinoki.project.manifest_events">manifest_events</a></li><li><a href="#hinoki.project.manifest_middleware">manifest_middleware</a></li><li><a href="#hinoki.project.manifest_rules">manifest_rules</a></li><li><a href="#hinoki.project.manifest_email_templates">manifest_email_templates</a></li><li><a href="#hinoki.project.manifest_commands">manifest_commands</a></li><li><a href="#hinoki.project.manifest_static">manifest_static</a>
+            <ul><li><a href="#hinokitoml-keys-for-static-files-and-components">hinoki.toml keys for static files and components</a></li></ul>
+          </li><li><a href="#http-method-decorators">HTTP method decorators</a></li><li><a href="#hinoki.http.get">get</a></li><li><a href="#hinoki.http.post">post</a></li><li><a href="#hinoki.http.put">put</a></li><li><a href="#hinoki.http.patch">patch</a></li><li><a href="#hinoki.http.delete">delete</a></li><li><a href="#hinoki.http.query">query</a></li><li><a href="#request-response-and-errors">Request, response and errors</a></li><li><a href="#hinoki.http.request.Request">Request</a>
             <ul><li><a href="#hinoki.http.request.Request.method">method</a></li><li><a href="#hinoki.http.request.Request.path">path</a></li><li><a href="#hinoki.http.request.Request.scheme">scheme</a></li><li><a href="#hinoki.http.request.Request.host">host</a></li><li><a href="#hinoki.http.request.Request.client">client</a></li><li><a href="#hinoki.http.request.Request.headers">headers</a></li><li><a href="#hinoki.http.request.Request.GET">GET</a></li><li><a href="#hinoki.http.request.Request.body">body</a></li><li><a href="#hinoki.http.request.Request.path_params">path_params</a></li><li><a href="#hinoki.http.request.Request.user">user</a></li><li><a href="#hinoki.http.request.Request.request_id">request_id</a></li><li><a href="#hinoki.http.request.Request.parsers">parsers</a></li><li><a href="#hinoki.http.request.Request.cached">cached</a></li><li><a href="#hinoki.http.request.Request.COOKIES">COOKIES</a></li><li><a href="#hinoki.http.request.Request.cookies">cookies</a></li><li><a href="#hinoki.http.request.Request.content_type">content_type</a></li><li><a href="#hinoki.http.request.Request.data">data</a></li><li><a href="#hinoki.http.request.Request.POST">POST</a></li><li><a href="#hinoki.http.request.Request.FILES">FILES</a></li><li><a href="#hinoki.http.request.Request.parsed">parsed</a></li><li><a href="#hinoki.http.request.Request.accepts_form">accepts_form</a></li></ul>
           </li><li><a href="#hinoki.http.response.Response">Response</a>
             <ul><li><a href="#hinoki.http.response.Response.status">status</a></li><li><a href="#hinoki.http.response.Response.body">body</a></li><li><a href="#hinoki.http.response.Response.cookies">cookies</a></li><li><a href="#hinoki.http.response.Response.headers">headers</a></li><li><a href="#hinoki.http.response.Response.raw">raw</a></li><li><a href="#hinoki.http.response.Response.with_header">with_header</a></li><li><a href="#hinoki.http.response.Response.set_cookie">set_cookie</a></li><li><a href="#hinoki.http.response.Response.delete_cookie">delete_cookie</a></li><li><a href="#hinoki.http.response.Response.headers_in">headers_in</a></li></ul>
@@ -7587,6 +8026,8 @@ first request, so routes given the same instance and the same <code>scope</code>
             <ul><li><a href="#hinoki.http.Event.wire">wire</a></li></ul>
           </li><li><a href="#hinoki.http.File">File</a>
             <ul><li><a href="#hinoki.http.File.path">path</a></li><li><a href="#hinoki.http.File.root">root</a></li><li><a href="#hinoki.http.File.same_body">same_body</a></li></ul>
+          </li><li><a href="#static-files">Static files</a></li><li><a href="#hinoki.http.Static">Static</a>
+            <ul><li><a href="#hinoki.http.Static.prefix">prefix</a></li><li><a href="#hinoki.http.Static.directory">directory</a></li><li><a href="#hinoki.http.Static.access">access</a></li><li><a href="#hinoki.http.Static.mount">mount</a></li><li><a href="#hinoki.http.Static.origin">origin</a></li><li><a href="#hinoki.http.Static.served">served</a></li><li><a href="#hinoki.http.Static.manifest">manifest</a></li><li><a href="#hinoki.http.Static.bind_mount">bind_mount</a></li><li><a href="#hinoki.http.Static.api">api</a></li><li><a href="#hinoki.http.Static.prepare">prepare</a></li><li><a href="#hinoki.http.Static.url">url</a></li><li><a href="#hinoki.http.Static.answer">answer</a></li></ul>
           </li><li><a href="#hinoki.access.Access">Access</a>
             <ul><li><a href="#hinoki.access.Access.auth">auth</a></li><li><a href="#hinoki.access.Access.permissions">permissions</a></li><li><a href="#hinoki.access.Access.user">user</a></li><li><a href="#hinoki.access.Access.user_timing">user_timing</a></li></ul>
           </li><li><a href="#hinoki.errors.APIError">APIError</a></li><li><a href="#hinoki.errors.BadRequest">BadRequest</a></li><li><a href="#hinoki.errors.Unauthorized">Unauthorized</a></li><li><a href="#hinoki.errors.Forbidden">Forbidden</a></li><li><a href="#hinoki.errors.NotFound">NotFound</a></li><li><a href="#hinoki.errors.Conflict">Conflict</a></li><li><a href="#hinoki.errors.TooManyRequests">TooManyRequests</a></li><li><a href="#hinoki.errors.UniqueConflict">UniqueConflict</a></li><li><a href="#hinoki.errors.ObjectNotFound">ObjectNotFound</a></li><li><a href="#hinoki.errors.ErrorRegistry">ErrorRegistry</a>
@@ -7609,7 +8050,7 @@ first request, so routes given the same instance and the same <code>scope</code>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:28:04 UTC">December 6, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/web.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

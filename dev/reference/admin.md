@@ -22,7 +22,7 @@
 
 - `hinoki.admin.Event(text: 'str', when: 'str', icon: 'str' = 'pencil', tone: 'Tone | str' = <Tone.ACCENT: 'accent'>) -> None`: One line of the recent-activity panel. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Event)
 
-- `hinoki.admin.Link(label: 'str', href: 'str', icon: 'str' = 'settings') -> None`: An extra sidebar link (settings, activity log, ...) supplied by the app. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Link)
+- `hinoki.admin.Link(label: 'str', href: 'str', icon: 'str' = 'settings') -> None`: A link: a block of its own on a page or in a section, a table cell or a detail value, or an extra admin sidebar link (``icon`` is used there). [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Link)
 
 - `hinoki.admin.Stat(...)`: A dashboard card. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Stat)
 
@@ -40,7 +40,7 @@
 
 - `hinoki.admin.Redirect(notice: 'str | None' = None, query: 'Mapping[str, str] | None' = None, to: 'str | None' = None, tone: 'Tone | None' = None) -> None`: Answer ``303`` back to the current page (or to ``to=`` inside the admin), optionally with a notice declared in ``notices=`` and extra query parameters. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Redirect)
 
-`Block` is the type alias of one page block (`Section`, `Text`, `Notice`, `Table`, `Details`, `Stats`, `Form` or `ActionButton`); annotate a component that returns several blocks as `tuple[Block, ...]`.
+`Block` is the base class of every page block (`Section`, `Text`, `Notice`, `Table`, `Details`, `Stats`, `Chart`, `Link`, `Form`, `ActionButton` and any [`ui.Component`](https://hinoki.caspel.dev/dev/reference/ui.md#hinoki.ui.Component)); annotate a block function that returns several blocks as `tuple[Block, ...]`. It is the class `hinoki.ui.Block`, and the read-only blocks are the classes of [`hinoki.ui`](https://hinoki.caspel.dev/dev/reference/ui.md).
 
 - `hinoki.admin.Section(title: 'str', *blocks: 'Block') -> 'None'`: A titled card holding other blocks; sections do not nest. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Section)
 

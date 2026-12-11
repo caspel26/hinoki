@@ -26,8 +26,20 @@
 
 - `hinoki.project.manifest_commands(start: 'Path | None' = None) -> 'list[Command | type[Command]]'`: ``[project] commands`` followed by each app's ``commands`` in dependency order, for ``Hinoki(commands=manifest_commands())``. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.project.manifest_commands)
 
-`Hinoki()` loads the routes, events, middleware, rules, email templates and commands of `hinoki.toml` by
+- `hinoki.project.manifest_static(start: 'Path | None' = None) -> 'list[Static]'`: One public ``http.Static`` per ``[[static]]`` table of ``hinoki.toml``, each directory relative to the manifest, for ``Hinoki(include=[...,…. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.project.manifest_static)
+
+`Hinoki()` loads the routes, static mounts, events, middleware, rules, email templates and commands of `hinoki.toml` by
 itself; call these functions only to pass the same lists by hand.
+
+### `hinoki.toml` keys for static files and components
+
+| Key | Where | Meaning |
+| --- | --- | --- |
+| `path` | each `[[static]]` table | the URL prefix of a public [`http.Static`](https://hinoki.caspel.dev/dev/reference/web.md#static-files) mount: a literal ASCII path that starts with `/`, does not end with one and is not `/` |
+| `directory` | each `[[static]]` table | the directory it serves, relative to the directory of `hinoki.toml` (an absolute path is kept) |
+| `components` | each `[[apps]]` table | the dotted name of a module that defines the app's [`ui.Component`](https://hinoki.caspel.dev/dev/reference/ui.md#hinoki.ui.Component) classes; it is imported when the application starts and by `hinoki check` |
+
+A `[[static]]` table has exactly `path` and `directory`: another key, a missing key, a `path` declared twice or an `access` key is a `ProjectError`. The mounts are added to `[project] routes` unless `include=` is passed; see [Serve static files](https://hinoki.caspel.dev/dev/static-files.md#in-hinokitoml). The `components` value must be a dotted module name; see [Register components](https://hinoki.caspel.dev/dev/ui-components.md#register-components).
 For model-backed route generation, see [Generate CRUD routes](https://hinoki.caspel.dev/dev/crud.md) and
 the [CRUD API reference](https://hinoki.caspel.dev/dev/reference/crud.md).
 
@@ -64,6 +76,12 @@ The types are available from `hinoki.http`, from `hinoki`, or from their modules
 - `hinoki.http.Event(data: 'object' = None, *, event: 'str | None' = None, id: 'str | None' = None, retry: 'int | None' = None, comment: 'str | None' = None) -> 'None'`: One server-sent event. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.http.Event)
 
 - `hinoki.http.File(...)`: A file sent by the server: ``File("reports/q3.pdf", root=REPORTS)``. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.http.File)
+
+## Static files
+
+Guide: [Serve static files](https://hinoki.caspel.dev/dev/static-files.md).
+
+- `hinoki.http.Static(prefix: 'str', directory: 'str | os.PathLike[str]', *, access: 'Access | None' = None) -> 'None'`: Serve the files under ``directory`` at ``prefix``: GET and HEAD only, no listing. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.http.Static)
 
 - `hinoki.access.Access(...)`: Which provider authenticates an action and which permissions it requires. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.access.Access)
 

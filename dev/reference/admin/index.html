@@ -273,6 +273,10 @@
               
             
               
+                <li><a class="side__link" href="../ui/"><span>UI pages and components</span></a></li>
+              
+            
+              
                 <li><a class="side__link is-active" href="./" aria-current="page"><span>Admin</span></a></li>
               
             
@@ -297,7 +301,7 @@
           <h1 id="admin-api">Admin API<a class="headerlink" href="#admin-api" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 10, 2026 19:15:47 UTC">December 10, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></span>
             <span>24 min read</span>
           </p>
           
@@ -3166,10 +3170,14 @@ reach <code>ModelAdmin.check</code> and <code>save</code> next to the model's ow
 </code></pre></div>
 
     <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.ui.Block (hinoki.ui.blocks.Block)" href="../ui/#hinoki.ui.Block">Block</a></code></p>
 
 
 
-        <p>An extra sidebar link (settings, activity log, ...) supplied by the app.</p>
+        <p>A link: a block of its own on a page or in a section, a table cell or a
+detail value, or an extra admin sidebar link (<code>icon</code> is used there). An
+address that is not a same-site path or <code>http(s)</code> is shown as text.</p>
 
 
 
@@ -3776,6 +3784,8 @@ database transaction before commit.</p>
 </code></pre></div>
 
     <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.ui.Block (hinoki.ui.blocks.Block)" href="../ui/#hinoki.ui.Block">Block</a></code></p>
 
 
 
@@ -3987,7 +3997,7 @@ optionally with a notice declared in <code>notices=</code> and extra query param
 
     </div>
 
-</div><p><code>Block</code> is the type alias of one page block (<code>Section</code>, <code>Text</code>, <code>Notice</code>, <code>Table</code>, <code>Details</code>, <code>Stats</code>, <code>Form</code> or <code>ActionButton</code>); annotate a component that returns several blocks as <code>tuple[Block, ...]</code>.</p>
+</div><p><code>Block</code> is the base class of every page block (<code>Section</code>, <code>Text</code>, <code>Notice</code>, <code>Table</code>, <code>Details</code>, <code>Stats</code>, <code>Chart</code>, <code>Link</code>, <code>Form</code>, <code>ActionButton</code> and any <a href="../ui/#hinoki.ui.Component"><code>ui.Component</code></a>); annotate a block function that returns several blocks as <code>tuple[Block, ...]</code>. It is the class <code>hinoki.ui.Block</code>, and the read-only blocks are the classes of <a href="../ui/"><code>hinoki.ui</code></a>.</p>
 
 
 <div class="doc doc-object doc-class">
@@ -4003,6 +4013,8 @@ optionally with a notice declared in <code>notices=</code> and extra query param
 </code></pre></div>
 
     <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.ui.Block (hinoki.ui.blocks.Block)" href="../ui/#hinoki.ui.Block">Block</a></code></p>
 
 
 
@@ -4054,6 +4066,8 @@ optionally with a notice declared in <code>notices=</code> and extra query param
 </code></pre></div>
 
     <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.ui.Block (hinoki.ui.blocks.Block)" href="../ui/#hinoki.ui.Block">Block</a></code></p>
 
 
 
@@ -4105,6 +4119,8 @@ optionally with a notice declared in <code>notices=</code> and extra query param
 </code></pre></div>
 
     <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.ui.Block (hinoki.ui.blocks.Block)" href="../ui/#hinoki.ui.Block">Block</a></code></p>
 
 
 
@@ -4161,6 +4177,8 @@ optionally with a notice declared in <code>notices=</code> and extra query param
 </code></pre></div>
 
     <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.ui.Block (hinoki.ui.blocks.Block)" href="../ui/#hinoki.ui.Block">Block</a></code></p>
 
 
 
@@ -4218,6 +4236,8 @@ its section or page).</p>
 </code></pre></div>
 
     <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.ui.Block (hinoki.ui.blocks.Block)" href="../ui/#hinoki.ui.Block">Block</a></code></p>
 
 
 
@@ -4479,6 +4499,8 @@ callers who may use it.</p>
 </code></pre></div>
 
     <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.ui.Block (hinoki.ui.blocks.Block)" href="../ui/#hinoki.ui.Block">Block</a></code></p>
 
 
 
@@ -4533,6 +4555,8 @@ callers who may use it.</p>
 </code></pre></div>
 
     <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.ui.Block (hinoki.ui.blocks.Block)" href="../ui/#hinoki.ui.Block">Block</a></code></p>
 
 
 
@@ -4981,7 +5005,7 @@ failure refuses the attempt (503).</p>
       </article>
 
       <nav class="pager" aria-label="Previous and next page">
-        <a class="pager__link pager__link--prev" href="../tools/"><small>Previous</small><span>MCP and scaffold</span></a>
+        <a class="pager__link pager__link--prev" href="../ui/"><small>Previous</small><span>UI pages and components</span></a>
         <a class="pager__link pager__link--next" href="../testing/"><small>Next</small><span>Testing</span></a>
       </nav>
     </main>
@@ -5014,7 +5038,7 @@ failure refuses the attempt (503).</p>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 10, 2026 19:15:47 UTC">December 10, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/admin.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

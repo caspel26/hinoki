@@ -269,6 +269,10 @@
          <lastmod>2026-12-11</lastmod>
     </url>
     <url>
+         <loc>https://hinoki.caspel.dev/dev/static-files/</loc>
+         <lastmod>2026-12-11</lastmod>
+    </url>
+    <url>
          <loc>https://hinoki.caspel.dev/dev/status/</loc>
          <lastmod>2026-12-11</lastmod>
     </url>
@@ -306,6 +310,14 @@
     </url>
     <url>
          <loc>https://hinoki.caspel.dev/dev/typing/</loc>
+         <lastmod>2026-12-11</lastmod>
+    </url>
+    <url>
+         <loc>https://hinoki.caspel.dev/dev/ui-components/</loc>
+         <lastmod>2026-12-11</lastmod>
+    </url>
+    <url>
+         <loc>https://hinoki.caspel.dev/dev/ui-pages/</loc>
          <lastmod>2026-12-11</lastmod>
     </url>
     <url>
@@ -390,6 +402,10 @@
     </url>
     <url>
          <loc>https://hinoki.caspel.dev/dev/reference/tools/</loc>
+         <lastmod>2026-12-11</lastmod>
+    </url>
+    <url>
+         <loc>https://hinoki.caspel.dev/dev/reference/ui/</loc>
          <lastmod>2026-12-11</lastmod>
     </url>
     <url>

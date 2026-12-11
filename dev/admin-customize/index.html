@@ -317,6 +317,18 @@
               
             
               
+                <li><a class="side__link" href="../static-files/"><span>Serve static files</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ui-pages/"><span>Build HTML pages from blocks</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ui-components/"><span>Build your own components</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../websockets/"><span>WebSockets</span></a></li>
               
             
@@ -533,8 +545,8 @@
           <h1 id="customize-the-admin">Customize the admin<a class="headerlink" href="#customize-the-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 11:13:30 UTC">December 11, 2026</span></span>
-            <span>39 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></span>
+            <span>41 min read</span>
           </p>
           
         </header>
@@ -802,7 +814,7 @@ purging is hidden and refused unless the model admin opts in with
     <span class="n">empty</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""A component: the results card of a lookup page."""</span>
+<span class="w">    </span><span class="sd">"""A block function: the results card of a lookup page."""</span>
     <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">(</span>
         <span class="s2">"Matches"</span><span class="p">,</span>
         <span class="n">admin</span><span class="o">.</span><span class="n">Table</span><span class="p">(</span><span class="n">columns</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">empty</span><span class="o">=</span><span class="n">empty</span><span class="p">),</span>
@@ -906,7 +918,7 @@ purging is hidden and refused unless the model admin opts in with
 </tr>
 </tbody>
 </table>
-<p><code>admin.Block</code> is the type of any one block.</p>
+<p><code>admin.Block</code> is the base class of every block, and the type of any one block.</p>
 <table>
 <thead>
 <tr>
@@ -929,7 +941,7 @@ purging is hidden and refused unless the model admin opts in with
 </tr>
 <tr>
 <td><code>Table(columns, rows, empty=..., caption="")</code></td>
-<td>A plain table. A cell is text, a number, a date, <code>None</code>, a <code>Badge</code>, <code>Avatar</code>, <code>Link</code> (an address that is not a same-site path or <code>http(s)</code> is shown as text), or <code>ActionButton</code>. A row of another length is a <code>ValueError</code>.</td>
+<td>A plain table. A cell is text, a number, a date, <code>None</code>, a <code>Badge</code>, <code>Avatar</code>, <code>Link</code> (an address that is not a same-site path or <code>http(s)</code> is shown as text), a <code>ui.Component</code> or <code>ActionButton</code>. A row of another length is a <code>ValueError</code>.</td>
 </tr>
 <tr>
 <td><code>Details(fields, empty=...)</code></td>
@@ -942,6 +954,14 @@ purging is hidden and refused unless the model admin opts in with
 <tr>
 <td><code>Chart(kind, labels, series, title="", empty=...)</code></td>
 <td>A bar or line chart. See <a href="#charts">Charts</a>.</td>
+</tr>
+<tr>
+<td><code>Link(label, href)</code></td>
+<td>A link as a block of its own, placed in a page or a <code>Section</code>. An address that is not a same-site path or <code>http(s)</code> is shown as text.</td>
+</tr>
+<tr>
+<td>A <a href="../ui-components/"><code>ui.Component</code></a></td>
+<td>A block you define, from a checked template. See <a href="#use-components-in-admin-pages">Use components in admin pages</a>.</td>
 </tr>
 <tr>
 <td><code>Form(submit="Save", initial=None)</code></td>
@@ -998,7 +1018,7 @@ the caller may see.</p>
 <li>A model registered twice needs <code>slug="..."</code> to say which registration to use. An unregistered model is a <code>LookupError</code> and a <code>500</code>.</li>
 </ul>
 <h3 id="reuse-blocks-across-pages">Reuse blocks across pages<a class="headerlink" href="#reuse-blocks-across-pages" title="Permanent link">&para;</a></h3>
-<p>A component is a plain, typed function that takes values and returns blocks. There is nothing to register. Return one block when you can, usually a <code>Section</code> or a <code>Table</code>, as <code>results</code> above does. This second component shows one record, on the page the finder links to:</p>
+<p>A block function is a plain, typed function that takes values and returns blocks. There is nothing to register. Return one block when you can, usually a <code>Section</code> or a <code>Table</code>, as <code>results</code> above does. This second block function shows one record, on the page the finder links to. (A <a href="../ui-components/"><code>ui.Component</code></a> is something else: a block with a checked template, below.)</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
@@ -1007,7 +1027,7 @@ the caller may see.</p>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">post_card</span><span class="p">(</span><span class="n">post</span><span class="p">:</span> <span class="n">Post</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""A component: one post's labelled values."""</span>
+<span class="w">    </span><span class="sd">"""A block function: one post's labelled values."""</span>
     <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">(</span>
         <span class="s2">"Post"</span><span class="p">,</span>
         <span class="n">admin</span><span class="o">.</span><span class="n">Details</span><span class="p">(</span>
@@ -1026,7 +1046,7 @@ the caller may see.</p>
     <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span><span class="n">post_card</span><span class="p">(</span><span class="n">post</span><span class="p">))</span>
 </code></pre></div>
 <p><code>post.author</code> is readable because <code>PostAdmin.queryset</code> loads it with <code>select_related("author")</code>. Prefer <code>Details</code> to a two-column <code>Table</code> for one record: a screen reader reads each label with its value.</p>
-<p>A component that needs several sibling blocks returns <code>tuple[admin.Block, ...]</code>, and the caller unpacks it with <code>*</code>. An empty tuple shows nothing:</p>
+<p>A block function that needs several sibling blocks returns <code>tuple[admin.Block, ...]</code>, and the caller unpacks it with <code>*</code>. An empty tuple shows nothing:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
@@ -1041,12 +1061,12 @@ the caller may see.</p>
     <span class="k">return</span> <span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">(</span><span class="s2">"Actions"</span><span class="p">,</span> <span class="o">*</span><span class="n">buttons</span><span class="p">),</span> <span class="n">admin</span><span class="o">.</span><span class="n">Text</span><span class="p">(</span><span class="n">note</span><span class="p">))</span>
 </code></pre></div>
 <p>A handler places it as <code>admin.Page(post_card(post), *actions(buttons, note))</code>. Each button targets an <code>@site.action</code> (<a href="#add-a-mutating-action">Add a mutating action</a>). <code>*</code> works inside <code>Section(title, ...)</code> too, when the tuple holds no <code>Section</code>.</p>
-<p>Keep components free of the request:</p>
+<p>Keep block functions free of the request:</p>
 <ul>
 <li>Pass plain values: text, numbers, dates, rows, <code>(label, href)</code> pairs, ready-made <code>ActionButton</code>s. Do not pass the <code>PageRequest</code>, the request, the caller or the site.</li>
 <li>Check permissions in the handler (<code>page.can(...)</code>, <code>page.row(...)</code>) and pass only what the caller may see or use.</li>
 <li>Build every URL in the handler (<code>page.admin_url</code>, <code>page.url</code>, <code>page.path</code>) and pass it in.</li>
-<li>Run no query and no other I/O: a component is not <code>async</code> and keeps no state.</li>
+<li>Run no query and no other I/O: a block function is not <code>async</code> and keeps no state.</li>
 <li>Return blocks, never HTML. Text is escaped as when the handler writes the blocks itself.</li>
 <li>Leave CSRF to <code>ActionButton</code> and <code>Form</code>, and auditing to the <code>@site.action</code>.</li>
 </ul>
@@ -1060,20 +1080,20 @@ the caller may see.</p>
 </thead>
 <tbody>
 <tr>
-<td>A component's <code>Section</code> is placed inside a <code>Section</code></td>
+<td>A block function's <code>Section</code> is placed inside a <code>Section</code></td>
 <td>A type checker does not catch it, because <code>Block</code> includes <code>Section</code>.</td>
 </tr>
 <tr>
-<td>Two components each return a <code>Form</code>, or a page without <code>form=</code> gets one</td>
+<td>Two block functions each return a <code>Form</code>, or a page without <code>form=</code> gets one</td>
 <td>Let the handler place the <code>Form</code>.</td>
 </tr>
 <tr>
-<td>A component returns something that is not a block, such as a <code>str</code></td>
+<td>A block function returns something that is not a block, such as a <code>str</code></td>
 <td>A type checker reports it when the result is unpacked into <code>Page</code> or <code>Section</code>.</td>
 </tr>
 </tbody>
 </table>
-<p>A component can also be a class, when you want to subclass it and change one part. It is plain Python, with no base class to inherit:</p>
+<p>A block function can also be a class, when you want to subclass it and change one part. It is plain Python, with no base class to inherit:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapping</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
@@ -1100,6 +1120,32 @@ the caller may see.</p>
 
 <span class="c1"># in a handler: admin.Page(DraftCard()(post))</span>
 </code></pre></div>
+<h3 id="use-components-in-admin-pages">Use components in admin pages<a class="headerlink" href="#use-components-in-admin-pages" title="Permanent link">&para;</a></h3>
+<p>A <a href="../ui-components/"><code>ui.Component</code></a> is a block, so it goes wherever a block does on an admin page: directly in a <code>Page</code> or a <code>Section</code>, in a <code>Table</code> cell and as a <code>Details</code> value. Define it as described in <a href="../ui-components/">Build your own components</a> and register it with the <code>components</code> key of its app in <code>hinoki.toml</code>; the admin renders it with the same checked template a ui page uses.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># blog/components.py</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">dataclasses</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">ui</span>
+
+
+<span class="nd">@dataclasses</span><span class="o">.</span><span class="n">dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Meter</span><span class="p">(</span><span class="n">ui</span><span class="o">.</span><span class="n">Component</span><span class="p">):</span>
+    <span class="n">template</span> <span class="o">=</span> <span class="s1">'&lt;span class="meter"&gt;{{ label }}: &lt;b&gt;{{ value }}&lt;/b&gt;%&lt;/span&gt;'</span>
+    <span class="n">label</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">value</span><span class="p">:</span> <span class="nb">int</span>
+</code></pre></div>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># blog/apps/blog/adminsite.py (continued)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">blog.components</span><span class="w"> </span><span class="kn">import</span> <span class="n">Meter</span>
+
+
+<span class="nd">@site</span><span class="o">.</span><span class="n">page</span><span class="p">(</span><span class="s2">"/usage"</span><span class="p">,</span> <span class="n">title</span><span class="o">=</span><span class="s2">"Usage"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">usage</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">PageRequest</span><span class="p">[</span><span class="kc">None</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span>
+        <span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">(</span><span class="s2">"Disk"</span><span class="p">,</span> <span class="n">Meter</span><span class="p">(</span><span class="s2">"Used"</span><span class="p">,</span> <span class="mi">40</span><span class="p">)),</span>
+        <span class="n">admin</span><span class="o">.</span><span class="n">Link</span><span class="p">(</span><span class="s2">"Storage settings"</span><span class="p">,</span> <span class="n">page</span><span class="o">.</span><span class="n">admin_url</span><span class="p">(</span><span class="s2">"settings"</span><span class="p">)),</span>
+    <span class="p">)</span>
+</code></pre></div>
+<p>The page shows <code>&lt;span class="meter"&gt;Used: &lt;b&gt;40&lt;/b&gt;%&lt;/span&gt;</code> and a link under the section. The admin's <code>Content-Security-Policy</code> is unchanged, which is why a component cannot hold a <code>&lt;script&gt;</code>, a <code>&lt;style&gt;</code>, a <code>style=</code> attribute or an <code>on*=</code> handler. A slot holds <code>hinoki.ui</code> blocks and components; an <code>ActionButton</code>, a <code>Form</code> or an <code>ActionForm</code> in a slot is a logged error and a <code>500</code>.</p>
 <h3 id="a-detail-page-as-a-class">A detail page as a class<a class="headerlink" href="#a-detail-page-as-a-class" title="Permanent link">&para;</a></h3>
 <p>A page that shows one row needs no handler. Decorate a <code>DetailPage</code> subclass with <code>@site.detail(Model)</code> and say which fields to show; Hinoki reads the row with <a href="#read-rows-on-a-page"><code>page.row</code></a> and builds the page.</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapping</span><span class="p">,</span> <span class="n">Sequence</span>
@@ -1413,6 +1459,12 @@ the caller may see.</p>
 <span class="p">.</span><span class="nc">hn-nav-item</span><span class="o">[</span><span class="nt">aria-current</span><span class="o">=</span><span class="s2">"page"</span><span class="o">]</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">font-weight</span><span class="p">:</span><span class="w"> </span><span class="mi">800</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
 </code></pre></div>
 <p>Hinoki loads the stylesheet and JavaScript when it builds the admin theme and derives each asset's URL version from those bytes. Restart the app after editing <code>admin_ui/admin.css</code> to serve the new stylesheet under its new URL.</p>
+<h3 id="style-components-in-the-admin">Style components in the admin<a class="headerlink" href="#style-components-in-the-admin" title="Permanent link">&para;</a></h3>
+<p>A component names classes; it cannot carry CSS. Put the rules in <code>admin_ui/admin.css</code>, which <code>Admin(templates="admin_ui")</code> appends after the theme:</p>
+<div class="language-css highlight"><pre><span></span><code><span class="c">/* admin_ui/admin.css */</span>
+<span class="p">.</span><span class="nc">meter</span><span class="w"> </span><span class="nt">b</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">color</span><span class="p">:</span><span class="w"> </span><span class="mh">#166534</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+</code></pre></div>
+<p>Write the rules in that file. An <code>@import</code> there does nothing: the file is appended after the theme's own rules, and a browser ignores an <code>@import</code> that follows other rules, so a stylesheet you also serve with <a href="../static-files/"><code>http.Static</code></a> cannot be pulled in that way. A ui page, by contrast, lists its stylesheets in <code>stylesheets=</code>.</p>
 <h2 id="choose-or-build-a-theme">Choose or build a theme<a class="headerlink" href="#choose-or-build-a-theme" title="Permanent link">&para;</a></h2>
 <p>Four built-in styles, each with light and dark modes; the system preference picks the initial mode and the toggle overrides it. Pick one with <code>Admin(theme="bento")</code>.</p>
 <table>
@@ -1601,16 +1653,18 @@ the caller may see.</p>
           </li><li><a href="#override-behaviour">Override behaviour</a></li><li><a href="#show-and-search-a-related-column">Show and search a related column</a></li><li><a href="#save-empty-text-edit-json-add-buttons-to-a-row">Save empty text, edit JSON, add buttons to a row</a></li><li><a href="#add-fields-that-are-not-columns">Add fields that are not columns</a>
             <ul><li><a href="#many-to-many-fields">Many-to-many fields</a></li></ul>
           </li><li><a href="#add-a-bulk-action">Add a bulk action</a></li><li><a href="#add-a-page">Add a page</a>
-            <ul><li><a href="#what-a-handler-receives-and-returns">What a handler receives and returns</a></li><li><a href="#charts">Charts</a></li><li><a href="#read-rows-on-a-page">Read rows on a page</a></li><li><a href="#reuse-blocks-across-pages">Reuse blocks across pages</a></li><li><a href="#a-detail-page-as-a-class">A detail page as a class</a></li><li><a href="#the-form">The form</a></li><li><a href="#who-may-open-a-page">Who may open a page</a></li></ul>
+            <ul><li><a href="#what-a-handler-receives-and-returns">What a handler receives and returns</a></li><li><a href="#charts">Charts</a></li><li><a href="#read-rows-on-a-page">Read rows on a page</a></li><li><a href="#reuse-blocks-across-pages">Reuse blocks across pages</a></li><li><a href="#use-components-in-admin-pages">Use components in admin pages</a></li><li><a href="#a-detail-page-as-a-class">A detail page as a class</a></li><li><a href="#the-form">The form</a></li><li><a href="#who-may-open-a-page">Who may open a page</a></li></ul>
           </li><li><a href="#add-a-mutating-action">Add a mutating action</a></li><li><a href="#several-forms-on-one-page">Several forms on one page</a>
             <ul><li><a href="#choices-from-a-loader">Choices from a loader</a></li></ul>
-          </li><li><a href="#upload-a-file">Upload a file</a></li><li><a href="#export-files-download">Export files (Download)</a></li><li><a href="#edit-child-rows-on-the-parents-page-inlines">Edit child rows on the parent's page (inlines)</a></li><li><a href="#replace-the-html-or-the-stylesheet">Replace the HTML or the stylesheet</a></li><li><a href="#choose-or-build-a-theme">Choose or build a theme</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#upload-a-file">Upload a file</a></li><li><a href="#export-files-download">Export files (Download)</a></li><li><a href="#edit-child-rows-on-the-parents-page-inlines">Edit child rows on the parent's page (inlines)</a></li><li><a href="#replace-the-html-or-the-stylesheet">Replace the HTML or the stylesheet</a>
+            <ul><li><a href="#style-components-in-the-admin">Style components in the admin</a></li></ul>
+          </li><li><a href="#choose-or-build-a-theme">Choose or build a theme</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 11:13:30 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin-customize.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
