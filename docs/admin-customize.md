@@ -648,9 +648,34 @@ async def export_reports(page: admin.PageRequest[None]) -> admin.Download:
 
 `Download` rejects active media types (`text/html`, `image/svg+xml`, `application/javascript`, `application/xml`), unsafe filenames (quotes, slashes, `..`, control characters), and custom headers; every download is sent with `Content-Disposition: attachment; filename="..."` and the admin's `SECURITY_HEADERS`.
 
-## Next step: model inlines
+## Edit child rows on the parent's page (inlines)
 
-Inline editing of child rows inside a `ModelAdmin` form is a separate feature not included in custom pages or `@site.action`. It requires inline formsets, child-model queryset and permission scoping, and per-row validation and save ordering within the parent form transaction. For targeted support workflows, use a nested `@site.page` with `Table` + `ActionButton` + `@site.action`.
+`inlines` puts a model's child rows inside its form, saved in the same transaction:
+
+```python
+class MembershipAdmin(admin.ModelAdmin[Membership]):
+    columns = ("role",)
+
+
+class OrganizationAdmin(admin.ModelAdmin[Organization]):
+    inlines = (admin.Inline(Membership, fields=("user_id", "role")),)
+```
+
+The page lists the organization's memberships, with three empty rows to add more and a delete box on each. A row left empty is ignored.
+
+The child model needs its own registered admin, and everything goes through it:
+
+* its `queryset` decides which rows appear and can be saved;
+* `can(principal, "view" | "add" | "change" | "delete", row)` decides what is shown, editable or deletable;
+* its `check` and `save` run for each row, and `assign`, `readonly` and `exclude` apply.
+
+The foreign key to the parent is set by the admin and is never read from the form. Pass `fk="column"` when the child has several foreign keys to the parent:
+
+```python
+admin.Inline(Review, fields=("body",), fk="author_id")
+```
+
+One invalid or refused row saves nothing, the parent included. An inline shows and saves at most 50 rows; edit the others on the child model's own list. Inlines do not nest, and `fields` takes the child's own columns, without its primary key or many-to-many fields.
 
 ## Replace the HTML or the stylesheet
 
