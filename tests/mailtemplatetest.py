@@ -306,6 +306,18 @@ def test_a_slash_before_an_attribute_does_not_hide_an_address(separator: str) ->
     assert error.reason is TemplateReason.UNSAFE_CONTEXT
 
 
+@pytest.mark.parametrize("suffix", [":alert(1)", "&#58;alert(1)", "&colon;x", "\t:x"])
+def test_an_address_is_checked_with_the_literal_text_after_it(suffix: str) -> None:
+    link = mail.Template(
+        name="l", subject="s", html=f'<a href="{{{{ u }}}}{suffix}">x</a>'
+    )
+
+    error = refused(lambda: link.render({"u": "javascript"}))
+    assert (error.reason, error.variable) == (TemplateReason.UNSAFE_URL, "u")
+    scheme = mail.Template(name="h", subject="s", html='<a href="{{ u }}://e.x/">x</a>')
+    assert scheme.render({"u": "https"}).html == '<a href="https://e.x/">x</a>'
+
+
 def test_a_file_description_is_kept_by_load(tmp_path: Path) -> None:
     path = tmp_path / "d.toml"
     path.write_text('description = "Sent once"\nsubject = "s"\ntemplate = "<p>x</p>"\n')
