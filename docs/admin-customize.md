@@ -669,7 +669,7 @@ The child model needs its own registered admin, and everything goes through it:
 * `can(principal, "view" | "add" | "change" | "delete", row)` decides what is shown, editable or deletable;
 * its `check` and `save` run for each row, and `assign`, `readonly` and `exclude` apply.
 
-The foreign key to the parent is set by the admin and is never read from the form. Pass `fk="column"` when the child has several foreign keys to the parent:
+The foreign key to the parent is set by the admin and is never read from the form; a row that `assign` or `save` would put under another parent is refused. On the add page, `check` runs for the new rows once the parent has its key, still in the same transaction. Pass `fk="column"` when the child has several foreign keys to the parent:
 
 ```python
 admin.Inline(Review, fields=("body",), fk="author_id")
