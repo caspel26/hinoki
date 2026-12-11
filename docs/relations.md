@@ -122,6 +122,12 @@ and `apaginate()` drop a `select_related` join from their `COUNT` (a to-one
 join cannot change the count) but keep a join a filter needs, such as
 `customer__name=...`.
 
+A loaded forward relation reads as `None` when there is no row to return: the
+foreign key is `NULL`, the target is soft-deleted, or the key names a row that
+does not exist (possible only on a table without a database constraint).
+Changing the foreign key after loading raises `RelationNotLoaded` until you
+query again.
+
 ## One-to-one
 
 A one-to-one relation is a foreign key with `unique=True`:
