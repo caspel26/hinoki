@@ -152,20 +152,23 @@ def _load_failure(exc: BaseException, limit: int = 300) -> tuple[str, str]:
 
 def _lane_check(app: Hinoki) -> Check:
     try:
-        counts = Counter(decision.mode for decision in decisions_of(app).values())
+        decisions = list(decisions_of(app).values())
     except Exception as exc:  # inspection can invoke application schema hooks
         return Check(
             "application.lanes",
             "skipped",
             f"lane inspection failed ({type(exc).__name__})",
         )
-    native = counts["crud"] + counts["driven"] + counts["driven_in_task"]
+    counts = Counter(decision.mode for decision in decisions)
+    native = sum(decision.lane == "native" for decision in decisions)
+    static = native - counts["crud"] - counts["driven"] - counts["driven_in_task"]
+    files = f", {static} static" if static else ""
     return Check(
         "application.lanes",
         "ok",
         f"{len(app.routes)} route(s): {native} native ({counts['crud']} CRUD, "
-        f"{counts['driven']} driven, {counts['driven_in_task']} start in a task), "
-        f"{len(app.routes) - native} Python; see hinoki routes --lanes",
+        f"{counts['driven']} driven, {counts['driven_in_task']} start in a task"
+        f"{files}), {len(app.routes) - native} Python; see hinoki routes --lanes",
     )
 
 

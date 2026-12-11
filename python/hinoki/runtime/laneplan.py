@@ -14,8 +14,9 @@ mode                    meaning
 ``driven_in_task``      on the lane, but a guard hook starts each request in one
 ``rust_inputs``         Rust matches the route and binds its inputs, the
                         handler runs in an asyncio task
-``static``              an ``http.Static`` mount: Python runs the route and
-                        Rust looks the file up; the server sends the bytes
+``static``              an ``http.Static`` mount: on the native lane Rust
+                        answers it whole; on the Python lane Python runs the
+                        route and Rust looks the file up
 ``pipeline``            the full Python request pipeline
 ======================  ====================================================
 """
@@ -29,7 +30,7 @@ from hinoki.resources import GENERATED
 from hinoki.routing import STATIC_ATTR
 from hinoki.runtime.crudplan import select_crud_plan
 from hinoki.runtime.nativelane import Blocker, lane_blockers, task_refusal
-from hinoki.runtime.servercore import native_handler_eligible
+from hinoki.runtime.servercore import native_handler_eligible, static_blockers
 
 if TYPE_CHECKING:
     from hinoki.runtime.binding import Binding
@@ -57,14 +58,20 @@ def decide_lane(
 ) -> LaneDecision:
     """The lane of one binding, as Kiso selects it at worker startup."""
     if getattr(binding.route.handler, STATIC_ATTR, False):
-        return static_lane()
+        return static_lane(binding, pipeline)
     return routed_lane(binding, pipeline, native_dispatch)
 
 
-def static_lane() -> LaneDecision:
-    """An ``http.Static`` mount: Python runs the route, Rust finds the file."""
-    blocker = Blocker("static_python", "", None)
-    return LaneDecision("python", "static", blocker.code, (blocker,), "")
+def static_lane(binding: Binding, pipeline: Pipeline) -> LaneDecision:
+    """An ``http.Static`` mount: Rust answers a public one whole; with a gate
+    closed, Python runs the route and Rust still looks the file up."""
+    found = tuple(
+        Blocker(code, detail, None)
+        for code, detail in static_blockers(binding, pipeline)
+    )
+    if not found:
+        return LaneDecision("native", "static", "native_static", (), "")
+    return LaneDecision("python", "static", found[0].code, found, "")
 
 
 def routed_lane(
@@ -115,9 +122,13 @@ LANE_HINTS: dict[str, tuple[str, str | None]] = {
         "`server.native_dispatch` is false, so no handler is driven by the lane",
         "set it to true, or leave it unset",
     ),
-    "static_python": (
-        "the static mount runs on the Python lane; Rust looks the file up and "
-        "the server sends it",
+    "static_access": (
+        "`access=` on a static mount: Python checks the caller, then Rust looks "
+        "the file up and the server sends it",
+        None,
+    ),
+    "rate_limit": (
+        "the rate limit runs in the Python pipeline",
         None,
     ),
     "streamed_response": (

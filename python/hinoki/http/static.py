@@ -129,7 +129,7 @@ class Static:
                 """The file ``path`` names in the manifest, or the normal ``404``."""
                 return await static.answer(request, path)
 
-            setattr(serve, STATIC_ATTR, True)
+            setattr(serve, STATIC_ATTR, self)  # the marker names the mount
             namespace: dict[str, Any] = {
                 "hide_from_docs": True,
                 "serve": RouteDeclaration("GET", f"/{{*{TAIL}}}", options)(serve),

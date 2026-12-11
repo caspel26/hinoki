@@ -27,6 +27,7 @@ use crate::crudplan::CrudPlan;
 use crate::jwt::Admission;
 use crate::request;
 use crate::router::{Match, Router};
+use crate::staticfiles::{self, Ask as StaticAsk, Entry as StaticEntry};
 use crate::web::websocket_origin_allowed;
 use crate::websocket::{WsHandshake, WsPlan};
 
@@ -273,6 +274,14 @@ pub(crate) enum Outcome {
         receiver: oneshot::Receiver<Sent>,
         asked: Asked,
     },
+    /// A file of a public `http.Static` mount, found in its manifest; the
+    /// connection opens it on a blocking thread holding `place`.
+    NativeStatic {
+        asked: Asked,
+        entry: StaticEntry,
+        ask: StaticAsk,
+        place: crate::filelocate::Place,
+    },
     /// Eligible read request whose database work runs on the Rust worker.
     NativeCrud {
         request: Box<PreparedRequest>,
@@ -421,6 +430,9 @@ impl Core {
             self.record_route_trace(trace, &head.headers, action);
         }
         asked.action = action;
+        if let Some(outcome) = self.native_static(&head, &asked, native_execution, &params)? {
+            return Ok(outcome);
+        }
         let plan = match action {
             Some(number) => self
                 .plan
@@ -459,6 +471,77 @@ impl Core {
             prepared_path_params,
             (native_input, native_execution, None),
         )
+    }
+
+    /// A public static mount answered without Python: the decoded tail is
+    /// looked up in the manifest. `None` leaves the request to the pipeline,
+    /// which gives the same answer for what Rust does not read the same way: a
+    /// tail that is not valid percent-encoded UTF-8 (`400`) and a malformed
+    /// query string.
+    fn native_static(
+        &self,
+        head: &Head,
+        asked: &Asked,
+        native_execution: bool,
+        params: &[(String, String)],
+    ) -> Result<Option<Outcome>, String> {
+        let Some(manifest) = asked
+            .action
+            .filter(|_| native_execution)
+            .and_then(|action| self.static_mounts.get(&action))
+        else {
+            return Ok(None);
+        };
+        let Some(ask) = static_ask(head) else {
+            return Ok(None);
+        };
+        let Some(tail) = params
+            .first()
+            .and_then(|(_, raw)| request::decode_path_parameter(raw))
+        else {
+            return Ok(None);
+        };
+        let Some(entry) = manifest.get(&tail) else {
+            return self.answer(asked, Early::NotFound, Vec::new()).map(Some);
+        };
+        let Some(place) = staticfiles::places().take() else {
+            return self.answer(asked, Early::Overloaded, Vec::new()).map(Some);
+        };
+        Ok(Some(Outcome::NativeStatic {
+            asked: asked.clone(),
+            entry: entry.clone(),
+            ask,
+            place,
+        }))
+    }
+
+    /// The final head of a natively served file: the route's policy, request id
+    /// and CORS headers, plus the length of a body.
+    pub(crate) fn static_head(
+        &self,
+        asked: &Asked,
+        own: Vec<Header>,
+        length: Option<u64>,
+    ) -> Vec<Header> {
+        if asked.id_ignored {
+            self.ignored_ids.fetch_add(1, Ordering::Relaxed);
+        }
+        let cors = self.cors_headers(asked);
+        let policy = self.request_policy(asked.action, asked.https);
+        let mut headers = kiso::headers::head_headers(
+            own,
+            &policy.native_policy,
+            &[],
+            (
+                &policy.request_id_name,
+                policy.send_request_id.then(|| asked.request_id.as_bytes()),
+            ),
+            &cors,
+        );
+        if let Some(length) = length {
+            headers.push((b"content-length".to_vec(), length.to_string().into_bytes()));
+        }
+        headers
     }
 
     fn record_route_trace(&self, trace: &Trace, headers: &RequestHeaders, action: Option<u32>) {
@@ -1124,6 +1207,24 @@ impl Core {
             body: final_body,
         })
     }
+}
+
+/// The validators and version a static request sends, read as the pipeline
+/// reads them: repeated headers joined with ", ", the last `v` of the query.
+/// `None` for a query string the pipeline would refuse.
+fn static_ask(head: &Head) -> Option<StaticAsk> {
+    let query = request::parse_query(head.uri.query(), 1000).ok()?;
+    let version = query
+        .into_iter()
+        .rfind(|(name, _)| name == "v")
+        .map(|(_, value)| value.into_bytes());
+    let header = |name: &str| head.headers.joined(name).map(Cow::into_owned);
+    Some(StaticAsk {
+        safe: matches!(head.method.as_str(), "GET" | "HEAD"),
+        if_none_match: header("if-none-match"),
+        if_modified_since: header("if-modified-since"),
+        version,
+    })
 }
 
 /// What `answer` needs to know about the request it refuses.

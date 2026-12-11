@@ -926,11 +926,6 @@ class Hinoki:
         for static in self._statics:
             static.prepare()
 
-    @property
-    def statics(self) -> tuple[Static, ...]:
-        """The ``http.Static`` mounts this application includes."""
-        return tuple(self._statics)
-
     def enforce(self) -> None:
         """Fail with every startup-rule violation when rules are enforced. With
         ``enforce_rules=False`` the diagnostics are only logged. The owner's

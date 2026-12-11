@@ -354,6 +354,19 @@ impl FileBody {
         })
     }
 
+    /// A file the caller already opened and checked to be regular, sent as
+    /// `length` bytes, the size from the same handle's metadata. The answer's
+    /// validators and its body then describe one and the same file.
+    pub fn from_std(file: std::fs::File, length: u64) -> Self {
+        Self {
+            file: tokio::fs::File::from_std(file),
+            length,
+            remaining: length,
+            failed: false,
+            scratch: Vec::new(),
+        }
+    }
+
     /// The size of the file when it was opened: the `content-length` to declare.
     pub fn len(&self) -> u64 {
         self.length

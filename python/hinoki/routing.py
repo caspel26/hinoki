@@ -50,8 +50,8 @@ P = ParamSpec("P")
 R = TypeVar("R")
 
 ROUTE_ATTR = "__hinoki_route__"
-# Marks the handler of an ``http.Static`` mount: the only route whose path may
-# end in a ``{*name}`` tail segment.
+# On the handler of an ``http.Static`` mount, the mount itself: the only route
+# whose path may end in a ``{*name}`` tail segment.
 STATIC_ATTR = "__hinoki_static__"
 TAIL_MARK = "{*"
 MIN_STATUS = 200

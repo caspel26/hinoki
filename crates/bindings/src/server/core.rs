@@ -32,6 +32,7 @@ use crate::db::PyDatabase;
 use crate::jwt::{ClaimsAuth, PyClaimsAuth};
 use crate::request;
 use crate::router::Router;
+use crate::staticfiles::{Manifest, StaticManifest};
 use crate::websocket::{WebSocketSpec, WsPlan};
 
 type HostsSpec = (Vec<Vec<u8>>, Vec<Vec<u8>>);
@@ -427,6 +428,8 @@ pub struct Core {
     /// dispatch from the Tokio thread (eliminates socketpair ping-pong).
     pub(super) inline_lane: RwLock<Option<(Py<PyAny>, HashSet<u32>)>>,
     pub(super) has_error_formatter: bool,
+    /// The manifests of the public static mounts Rust answers, by action.
+    pub(super) static_mounts: HashMap<u32, Arc<Manifest>>,
 }
 
 impl Core {
@@ -578,7 +581,7 @@ impl ServerCore {
         has_error_formatter=false, trust_forwarded_host=false, host_exempt=Vec::new(),
         read_forwarded=false,
         route_answers=Vec::new(), bare_policies=(Vec::new(), Vec::new()),
-        headless=Vec::new()
+        headless=Vec::new(), static_mounts=Vec::new()
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -611,6 +614,7 @@ impl ServerCore {
         route_answers: Vec<(u32, bool, bool)>,
         bare_policies: (Vec<Header>, Vec<Header>),
         headless: Vec<u32>,
+        static_mounts: Vec<(u32, Py<StaticManifest>)>,
     ) -> PyResult<Self> {
         if redirect_https && hosts.is_none() {
             return Err(PyValueError::new_err(
@@ -729,6 +733,10 @@ impl ServerCore {
                 ws_slots: Arc::new(Semaphore::new(ws_connections)),
                 inline_lane: RwLock::new(None),
                 has_error_formatter,
+                static_mounts: static_mounts
+                    .into_iter()
+                    .map(|(action, manifest)| (action, Arc::clone(&manifest.get().inner)))
+                    .collect(),
             }),
         })
     }
@@ -941,6 +949,11 @@ impl ServerCore {
                 receiver: Mutex::new(Some(receiver)),
                 delivered: Mutex::new(None),
             },
+            Outcome::NativeStatic { .. } => {
+                return Err(PyRuntimeError::new_err(
+                    "a native static answer cannot be submitted",
+                ))
+            }
             Outcome::NativeCrud {
                 request,
                 receiver,
