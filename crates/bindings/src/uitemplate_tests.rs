@@ -339,3 +339,42 @@ fn a_slash_after_a_blank_does_not_hide_the_next_attribute() {
         "<a x /{{ u }}>",
     ]);
 }
+
+#[test]
+fn a_character_reference_after_a_checked_url_value_is_refused_before_a_path() {
+    // The browser decodes these in an attribute: `javascript` followed by
+    // `&#58;` would be `javascript:`.
+    for reference in ["&#58;", "&#x3A;", "&colon;", "&Tab;", "&NewLine;", "&amp;"] {
+        let source = format!("<a href=\"{{{{ u }}}}{reference}alert(1)\">x</a>");
+        let refusal = refused(&source);
+        assert_eq!(refusal.name, "u", "{source}");
+        assert!(refusal.reason.contains("character reference"), "{source}");
+    }
+    refused("<a href=\"{{ u }}x&#58;\">x</a>");
+    // After a literal `/`, `?` or `#` no reference can reach the scheme.
+    for source in [
+        "<a href=\"{{ u }}?a=1&amp;b=2\">x</a>",
+        "<a href=\"{{ u }}/x&#58;y\">x</a>",
+        "<a href=\"{{ u }}#a&amp;b\">x</a>",
+    ] {
+        assert_eq!(kinds(source), vec![url("u")], "{source}");
+    }
+    let (html, replaced) = rendered("<a href=\"{{ u }}?a&amp;b\">", "javascript:x");
+    assert_eq!(html, "<a href=\"about:invalid?a&amp;b\">");
+    assert_eq!(replaced, vec!["u".to_owned()]);
+}
+
+#[test]
+fn a_character_reference_never_makes_a_fixed_start() {
+    assert_refused(&[
+        "<a href=\"&#47;{{ a }}\">",
+        "<a href=\"&sol;{{ a }}\">",
+        "<a href=\"&quest;{{ a }}\">",
+        "<a href=\"&num;{{ a }}\">",
+        "<a href=\"http&colon;//{{ a }}\">",
+        "<a href=\"http&#58;//{{ a }}\">",
+        "<a href=\"&#106;avascript:{{ a }}\">",
+        "<a href=\"java&Tab;script:{{ a }}\">",
+        "<a href=\"java&NewLine;script:{{ a }}\">",
+    ]);
+}

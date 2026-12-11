@@ -324,6 +324,7 @@ def local_refusal(build: Callable[[], type]) -> str:
     ("template", "message"),
     [
         ('<a href="{{ x }}{{ x }}">', "more than one value"),
+        ('<a href="{{ x }}&#58;alert(1)">', "character reference"),
         ("<a href={{ x }}>", "quote the attribute"),
         ("<a title=x{{ x }}>", "quote the attribute"),
         ("<{{ x }}>", "tag or attribute name"),
