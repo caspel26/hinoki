@@ -671,7 +671,7 @@ def compile_upsert(
 ) -> tuple[str, list[Any]]: ...
 def compile_aggregate(
     table: str,
-    group_by: list[str],
+    group_by: list[tuple[str, str, bool]],  # (column, alias, truncate to day)
     aggregates: list[tuple[str, str | None, str]],
     *,
     filters: list[tuple[str, str, list[Any]]] | None = None,

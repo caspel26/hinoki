@@ -192,6 +192,7 @@ pub struct Upsert<V> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AggFunc {
     Count,
+    CountDistinct,
     Sum,
     Avg,
     Min,
@@ -202,6 +203,7 @@ impl AggFunc {
     pub fn parse(name: &str) -> Option<Self> {
         Some(match name {
             "count" => Self::Count,
+            "count_distinct" => Self::CountDistinct,
             "sum" => Self::Sum,
             "avg" => Self::Avg,
             "min" => Self::Min,
@@ -212,7 +214,7 @@ impl AggFunc {
 
     fn sql_name(self) -> &'static str {
         match self {
-            Self::Count => "COUNT",
+            Self::Count | Self::CountDistinct => "COUNT",
             Self::Sum => "SUM",
             Self::Avg => "AVG",
             Self::Min => "MIN",
@@ -228,10 +230,19 @@ pub struct AggregateSpec {
     pub alias: String,
 }
 
+/// One grouping key. `alias` is its name in the result rows and in the order;
+/// with `day` the key is the UTC calendar day of a timestamp, as `YYYY-MM-DD`.
+#[derive(Debug, Clone)]
+pub struct Group {
+    pub column: String,
+    pub alias: String,
+    pub day: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct AggregateSelect<V> {
     pub table: String,
-    pub group_by: Vec<String>,
+    pub group_by: Vec<Group>,
     pub aggregates: Vec<AggregateSpec>,
     pub joins: Vec<Join>,
     pub filters: Vec<Filter<V>>,
@@ -1209,7 +1220,30 @@ fn aggregate_expr(
         }
         (Some(col), _) => column_ref(col, base, dialect)?,
     };
-    Ok(format!("{}({target}) AS {alias}", spec.func.sql_name()))
+    let distinct = if spec.func == AggFunc::CountDistinct {
+        "DISTINCT "
+    } else {
+        ""
+    };
+    Ok(format!(
+        "{}({distinct}{target}) AS {alias}",
+        spec.func.sql_name()
+    ))
+}
+
+/// The expression a key groups on. Its literals are written into the statement:
+/// as parameters, PostgreSQL would not see the selected and the grouped
+/// expression as the same one. Timestamps are stored in UTC on every database.
+fn group_expr(group: &Group, base: Option<&str>, dialect: Dialect) -> Result<String, QueryError> {
+    let column = column_ref(&group.column, base, dialect)?;
+    if !group.day {
+        return Ok(column);
+    }
+    Ok(match dialect {
+        Dialect::Postgres => format!("to_char({column} AT TIME ZONE 'UTC', 'YYYY-MM-DD')"),
+        Dialect::Sqlite => format!("strftime('%Y-%m-%d', {column})"),
+        Dialect::Mysql => format!("DATE_FORMAT({column}, '%Y-%m-%d')"),
+    })
 }
 
 fn aggregate_select_list<V>(
@@ -1221,8 +1255,9 @@ fn aggregate_select_list<V>(
         return Err(QueryError::Empty("aggregates"));
     }
     let mut parts = Vec::with_capacity(q.group_by.len() + q.aggregates.len());
-    for col in &q.group_by {
-        parts.push(column_ref(col, base, dialect)?);
+    for group in &q.group_by {
+        let alias = quote_with(&group.alias, dialect)?;
+        parts.push(format!("{} AS {alias}", group_expr(group, base, dialect)?));
     }
     for spec in &q.aggregates {
         parts.push(aggregate_expr(spec, base, dialect)?);
@@ -1273,12 +1308,17 @@ pub fn compile_aggregate_with<V: Clone>(
         let groups = q
             .group_by
             .iter()
-            .map(|c| column_ref(c, base, dialect))
+            .map(|group| group_expr(group, base, dialect))
             .collect::<Result<Vec<_>, _>>()?;
         b.sql.push_str(&format!(" GROUP BY {}", groups.join(", ")));
     }
     if !q.order.is_empty() {
-        let aliases: Vec<&str> = q.aggregates.iter().map(|a| a.alias.as_str()).collect();
+        let aliases: Vec<&str> = q
+            .aggregates
+            .iter()
+            .map(|a| a.alias.as_str())
+            .chain(q.group_by.iter().map(|g| g.alias.as_str()))
+            .collect();
         b.sql
             .push_str(&aggregate_order_clause(&q.order, &aliases, base, dialect)?);
     }
@@ -2184,7 +2224,11 @@ mod tests {
     fn aggregate_compiles_with_group_by_and_order() {
         let agg = AggregateSelect {
             table: "orders".into(),
-            group_by: vec!["status".into()],
+            group_by: vec![Group {
+                column: "status".into(),
+                alias: "status".into(),
+                day: false,
+            }],
             aggregates: vec![
                 AggregateSpec {
                     func: AggFunc::Count,
@@ -2208,9 +2252,45 @@ mod tests {
             compile_aggregate_with(&agg, Dialect::Postgres, &mut i32::from_count).unwrap();
         assert_eq!(
             sql,
-            "SELECT \"status\", COUNT(*) AS \"n\", SUM(\"total\") AS \"sum_total\" FROM \"orders\" WHERE \"tenant_id\" = $1 GROUP BY \"status\" ORDER BY \"sum_total\" DESC LIMIT $2"
+            "SELECT \"status\" AS \"status\", COUNT(*) AS \"n\", SUM(\"total\") AS \"sum_total\" FROM \"orders\" WHERE \"tenant_id\" = $1 GROUP BY \"status\" ORDER BY \"sum_total\" DESC LIMIT $2"
         );
         assert_eq!(params, vec![7, 10]);
+    }
+
+    #[test]
+    fn aggregate_groups_by_utc_day_and_counts_distinct_values() {
+        let agg: AggregateSelect<i32> = AggregateSelect {
+            table: "votes".into(),
+            group_by: vec![Group {
+                column: "cast_at".into(),
+                alias: "cast_at__day".into(),
+                day: true,
+            }],
+            aggregates: vec![AggregateSpec {
+                func: AggFunc::CountDistinct,
+                column: Some("voter_id".into()),
+                alias: "voters".into(),
+            }],
+            joins: vec![],
+            filters: vec![],
+            subfilters: vec![],
+            order: vec![("cast_at__day".into(), false)],
+            limit: None,
+            offset: None,
+        };
+        for (dialect, day) in [
+            (
+                Dialect::Postgres,
+                "to_char(\"cast_at\" AT TIME ZONE 'UTC', 'YYYY-MM-DD')",
+            ),
+            (Dialect::Sqlite, "strftime('%Y-%m-%d', \"cast_at\")"),
+            (Dialect::Mysql, "DATE_FORMAT(`cast_at`, '%Y-%m-%d')"),
+        ] {
+            let (sql, _) = compile_aggregate_with(&agg, dialect, &mut i32::from_count).unwrap();
+            assert!(sql.starts_with(&format!("SELECT {day} AS ")), "{sql}");
+            assert!(sql.contains(&format!(" GROUP BY {day} ORDER BY ")), "{sql}");
+            assert!(sql.contains("COUNT(DISTINCT "), "{sql}");
+        }
     }
 
     #[test]

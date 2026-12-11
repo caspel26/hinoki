@@ -11,6 +11,7 @@ import weakref
 from collections import OrderedDict
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from contextlib import AbstractAsyncContextManager, AbstractContextManager
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any, Literal, cast, overload
 
@@ -33,6 +34,7 @@ from hinoki.orm.expressions import (
     Min,
     Q,
     Sum,
+    TruncDay,
     has_expressions,
     needs_row_check,
     split_deltas,
@@ -1363,13 +1365,18 @@ class QuerySet[M: Model]:
     def paginate_cursor(self, params: CursorParams) -> CursorPage[M]:
         return run_sync(self.apaginate_cursor(params))
 
-    def group_by(self, *columns: str) -> GroupedQuerySet[M]:
-        """Group matching rows by ``columns`` for ``aaggregate(...)``."""
-        if not columns:
+    def group_by(self, *keys: str | TruncDay) -> GroupedQuerySet[M]:
+        """Group matching rows for ``aaggregate(...)``. A key is a column, a
+        column across one forward relation (``author__plan``) or ``TruncDay``
+        of a ``datetime`` column."""
+        if not keys:
             raise FieldError("group_by requires at least one column")
-        for col in columns:
-            self.model.check_field(col)
-        return GroupedQuerySet(self, columns)
+        groups = tuple(_group_key(self.model, key) for key in keys)
+        cur = self.loading
+        relations = (group.relation for group in groups if group.relation)
+        joined = tuple(dict.fromkeys((*cur.joined, *relations)))
+        loading = Loading(joined, cur.selected, cur.prefetched, cur.scoped)
+        return GroupedQuerySet(self.derive(loading=loading), groups)
 
     async def aaggregate(
         self, *exprs: Aggregate, **named_exprs: Aggregate
@@ -1423,18 +1430,18 @@ class QuerySet[M: Model]:
 class GroupedQuerySet[M: Model]:
     """A grouped query built with ``QuerySet.group_by(...)``."""
 
-    __slots__ = ("limit_to", "offset_by", "order", "query", "summary_cols")
+    __slots__ = ("groups", "limit_to", "offset_by", "order", "query")
 
     def __init__(
         self,
         query: QuerySet[M],
-        summary_cols: tuple[str, ...],
+        groups: tuple[_GroupKey, ...],
         order: tuple[tuple[str, bool], ...] = (),
         limit_to: int | None = None,
         offset_by: int | None = None,
     ) -> None:
         self.query = query
-        self.summary_cols = summary_cols
+        self.groups = groups
         self.order = order
         self.limit_to = limit_to
         self.offset_by = offset_by
@@ -1444,17 +1451,17 @@ class GroupedQuerySet[M: Model]:
             (f[1:], True) if f.startswith("-") else (f, False) for f in fields
         )
         return GroupedQuerySet(
-            self.query, self.summary_cols, order, self.limit_to, self.offset_by
+            self.query, self.groups, order, self.limit_to, self.offset_by
         )
 
     def limit(self, count: int) -> GroupedQuerySet[M]:
         return GroupedQuerySet(
-            self.query, self.summary_cols, self.order, count, self.offset_by
+            self.query, self.groups, self.order, count, self.offset_by
         )
 
     def offset(self, count: int) -> GroupedQuerySet[M]:
         return GroupedQuerySet(
-            self.query, self.summary_cols, self.order, self.limit_to, count
+            self.query, self.groups, self.order, self.limit_to, count
         )
 
     async def aaggregate(
@@ -1463,7 +1470,7 @@ class GroupedQuerySet[M: Model]:
         specs = _collect_aggregate_specs(exprs, named_exprs)
         database = current_database()
         _validate_aggregate_specs(
-            self.query.model, self.summary_cols, specs, self.order, database.dialect
+            self.query.model, self.groups, specs, self.order, database.dialect
         )
         refuse_unsupported_columns(
             self.query.model, self.query.filters, (), database.dialect
@@ -1475,8 +1482,15 @@ class GroupedQuerySet[M: Model]:
         )
         sql, params = core.compile_aggregate(
             self.query.model.__table__,
-            list(self.summary_cols),
-            [(s.func, s.column, s.default_alias()) for s in specs],
+            [(g.source, g.alias, g.day) for g in self.groups],
+            [
+                (
+                    "count_distinct" if s.distinct else s.func,
+                    s.column,
+                    s.default_alias(),
+                )
+                for s in specs
+            ],
             filters=list(self.query.filters),
             joins=self.query.joins(counting=True),
             subfilters=subfilters,
@@ -1487,7 +1501,7 @@ class GroupedQuerySet[M: Model]:
         )
         rows = await stored_rows(database, sql, params)
         return [
-            _coerce_aggregate_row(self.query.model, self.summary_cols, specs, row)
+            _coerce_aggregate_row(self.query.model, self.groups, specs, row)
             for row in rows
         ]
 
@@ -1640,6 +1654,44 @@ def _compile_q_node(model: type[Model], q_obj: Q, joined: list[str]) -> Filter |
     return (NOT_GROUP, NOT_OP, [node])
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class _GroupKey:
+    """A checked ``group_by`` key: ``column`` of ``model``, read through
+    ``relation`` when that is not the queried model."""
+
+    alias: str
+    model: type[Model]
+    column: str
+    relation: str | None
+    day: bool
+
+    @property
+    def source(self) -> str:
+        """The column as the statement names it."""
+        if self.relation is None:
+            return self.column
+        return f"{ALIAS_PREFIX}{self.relation}.{self.column}"
+
+
+def _group_key(model: type[Model], key: str | TruncDay) -> _GroupKey:
+    day = isinstance(key, TruncDay)
+    name = key.column if isinstance(key, TruncDay) else key
+    if not isinstance(name, str):
+        raise FieldError(f"cannot group by {type(key).__name__}")
+    target, column, relation_name = model, name, None
+    head, separator, rest = name.partition(SEPARATOR)
+    if separator and head in model.__relations__:
+        relation = model.__relations__[head]
+        if not relation.forward:
+            raise FieldError(f"cannot group across the reverse relation {head!r}")
+        target, column, relation_name = relation.model, rest, head
+    target.check_field(column)
+    if day and target.__field_types__[column].kind != "datetime":
+        raise FieldError(f"TruncDay({name!r}) requires a datetime column")
+    alias = f"{name}{SEPARATOR}day" if day else name
+    return _GroupKey(alias, target, column, relation_name, day)
+
+
 def _collect_aggregate_specs(
     exprs: tuple[Aggregate, ...], named_exprs: dict[str, Aggregate]
 ) -> list[Aggregate]:
@@ -1651,7 +1703,7 @@ def _collect_aggregate_specs(
     for alias, expr in named_exprs.items():
         if not isinstance(expr, Aggregate):
             raise TypeError(f"expected Aggregate, got {type(expr).__name__}")
-        specs.append(Aggregate(expr.func, expr.column, alias))
+        specs.append(dataclasses.replace(expr, alias=alias))
     if not specs:
         raise FieldError("aggregate requires at least one Aggregate expression")
     return specs
@@ -1679,7 +1731,7 @@ def _validate_one_aggregate(model: type[Model], spec: Aggregate, dialect: str) -
 
 def _validate_aggregate_specs(
     model: type[Model],
-    group_by: tuple[str, ...],
+    groups: tuple[_GroupKey, ...],
     specs: list[Aggregate],
     order: tuple[tuple[str, bool], ...],
     dialect: str,
@@ -1691,7 +1743,7 @@ def _validate_aggregate_specs(
             raise FieldError(f"duplicate aggregate alias {alias!r}")
         aliases.add(alias)
         _validate_one_aggregate(model, spec, dialect)
-    allowed_order = set(group_by) | aliases
+    allowed_order = {group.alias for group in groups} | aliases
     for name, _ in order:
         if name not in allowed_order:
             model.check_field(name)
@@ -1705,6 +1757,12 @@ def _coerce_column_value(model: type[Model], column: str, value: Any) -> Any:
     if (reader_entry := model.__column_readers__.get(column)) is not None:
         return reader_entry[1](value)
     return value
+
+
+def _coerce_group_value(group: _GroupKey, value: Any) -> Any:
+    if group.day:
+        return None if value is None else date.fromisoformat(value)
+    return _coerce_column_value(group.model, group.column, value)
 
 
 def _coerce_sum(kind: str, value: Any) -> int | float | Decimal:
@@ -1734,12 +1792,12 @@ def _coerce_aggregate_value(model: type[Model], spec: Aggregate, value: Any) -> 
 
 def _coerce_aggregate_row(
     model: type[Model],
-    group_by: tuple[str, ...],
+    groups: tuple[_GroupKey, ...],
     specs: list[Aggregate],
     row: Row,
 ) -> dict[str, Any]:
     out: dict[str, Any] = {
-        col: _coerce_column_value(model, col, row[col]) for col in group_by
+        group.alias: _coerce_group_value(group, row[group.alias]) for group in groups
     }
     for spec in specs:
         alias = spec.default_alias()
