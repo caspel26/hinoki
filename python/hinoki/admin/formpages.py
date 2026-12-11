@@ -101,6 +101,9 @@ def render_fields(
     return Raw("".join(rendered))
 
 
+INVALID = 422
+
+
 @dataclasses.dataclass(slots=True)
 class FormView:
     """What one form page shows."""
@@ -113,6 +116,7 @@ class FormView:
     errors: dict[str, str] = dataclasses.field(default_factory=dict)
     message: str = ""
     status: int = 200
+    inlines: Raw = dataclasses.field(default_factory=lambda: Raw(""))
 
 
 def status_badge(
@@ -123,6 +127,15 @@ def status_badge(
         if isinstance(shown, Badge):
             return shown
     return None
+
+
+def error_summary(site: Site, view: FormView) -> Raw:
+    """The notice above a form shown again; an inline row's errors count too."""
+    if view.message:
+        return site.parts.notice("error", view.message)
+    if view.errors or view.status == INVALID:
+        return site.parts.notice("error", "Please correct the highlighted fields.")
+    return Raw("")
 
 
 async def form_response(site: Site, view: FormView) -> Response:
@@ -139,11 +152,7 @@ async def form_response(site: Site, view: FormView) -> Response:
         else site.url(slug, "add", **site.state.query(done=""))
     )
     cancel = site.url(slug, **site.state.query(done=""))
-    summary = Raw("")
-    if view.message:
-        summary = site.parts.notice("error", view.message)
-    elif view.errors:
-        summary = site.parts.notice("error", "Please correct the highlighted fields.")
+    summary = error_summary(site, view)
     meta = Raw("")
     stamp = getattr(row, entry.modified_field, None) if entry.modified_field else None
     if row is not None and stamp is not None:
@@ -163,7 +172,10 @@ async def form_response(site: Site, view: FormView) -> Response:
         action=action,
         csrf=site.token,
         summary=summary,
-        fields=render_fields(site, entry, fields, view.values, view.errors, options),
+        fields=Raw(
+            render_fields(site, entry, fields, view.values, view.errors, options)
+            + view.inlines
+        ),
         meta=meta,
         delete=delete,
         cancel=cancel,

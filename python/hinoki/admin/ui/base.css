@@ -209,6 +209,9 @@ input[type="checkbox"][aria-invalid="true"] { outline: 2px solid var(--hn-danger
 .hn-fieldset .hn-chevron { margin-left: auto; transition: transform .15s; }
 .hn-fieldset[open] .hn-chevron { transform: rotate(180deg); }
 .hn-fieldset-body { padding: 0 .9rem .25rem; }
+.hn-inline-row { padding: .75rem 0 .25rem; }
+.hn-inline-row + .hn-inline-row { border-top: 1px solid var(--hn-line); }
+.hn-inline-delete { display: flex; align-items: center; gap: .5rem; margin: 0 0 .75rem; }
 .hn-form-foot { display: flex; gap: .5rem; justify-content: flex-end; align-items: center; margin-top: .5rem; }
 .hn-form-foot .hn-delete { margin-right: auto; }
 .hn-page-form { padding: 1.25rem; max-width: 46rem; }

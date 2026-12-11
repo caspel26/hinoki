@@ -13,7 +13,7 @@ from typing import Any, cast
 
 from hinoki import core
 from hinoki.admin.forms import LINK_REFUSAL, FormField, label_of
-from hinoki.admin.lists import matching
+from hinoki.admin.lists import search as find
 from hinoki.admin.modeladmin import ModelAdmin, OutOfScope
 from hinoki.admin.parts import Refusal
 from hinoki.admin.site import OPTION_LIMIT, Site
@@ -147,7 +147,7 @@ async def choices_of(
     )
     query = scope
     if search and related.search:
-        query = matching(related, scope, search)
+        query = await find(related, scope, search, site.principal)
     elif search:
         query = scope.filter(**{f"{key}__in": valid_keys(side, [search])})
     ordered = query.order_by(*(related.ordering or (key,)))
@@ -212,7 +212,7 @@ async def save_row(
     values: dict[str, Any],
     links: Mapping[str, frozenset[str]],
     row: Any,
-) -> None:
+) -> Any:
     """Save the row, then replace the links inside the caller's scope. Run it
     in the form's savepoint: a refused link rolls the row back too."""
     saved = await entry.save(values, site.principal, row)
@@ -230,3 +230,4 @@ async def save_row(
             raise Refusal(LINK_REFUSAL) from None
         except saved.NotFound:
             raise OutOfScope from None
+    return saved

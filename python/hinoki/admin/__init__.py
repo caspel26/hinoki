@@ -7,15 +7,17 @@ package registers nothing and touches no database.
 from hinoki.admin.actions import (
     ActionRequest,
     AuditEntry,
+    Choices,
     Download,
     FormError,
     Redirect,
 )
 from hinoki.admin.core import Admin
 from hinoki.admin.detail import DetailPage
-from hinoki.admin.modeladmin import BulkAction, ModelAdmin, action
+from hinoki.admin.modeladmin import BulkAction, Inline, ModelAdmin, action
 from hinoki.admin.pages import (
     ActionButton,
+    ActionForm,
     Block,
     Details,
     Form,
@@ -44,6 +46,7 @@ from hinoki.admin.themes import THEMES, Theme
 __all__ = [
     "THEMES",
     "ActionButton",
+    "ActionForm",
     "ActionRequest",
     "Admin",
     "AuditEntry",
@@ -51,6 +54,7 @@ __all__ = [
     "Badge",
     "Block",
     "BulkAction",
+    "Choices",
     "DetailPage",
     "Details",
     "Download",
@@ -59,6 +63,7 @@ __all__ = [
     "Fieldset",
     "Form",
     "FormError",
+    "Inline",
     "Link",
     "ModelAdmin",
     "Notice",
