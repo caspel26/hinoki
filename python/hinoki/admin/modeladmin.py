@@ -6,10 +6,10 @@ import inspect
 import re
 import typing
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import MISSING, dataclass, fields
 from typing import Any, ClassVar
 
-from hinoki.admin.parts import Badge, Extra, Fieldset, Stat, Tab
+from hinoki.admin.parts import Badge, Extra, Fieldset, Refusal, Stat, Tab
 from hinoki.auth import Caller
 from hinoki.errors import RegistrationError
 from hinoki.orm import Model, QuerySet
@@ -204,6 +204,7 @@ class ModelAdmin[M: Model]:
         key = self.model.__primary_key__
         if row is None:
             made = {**values, **{c: f(principal) for c, f in self.assign.items()}}
+            refuse_missing(self.model, made)
             created = await self.model.acreate(**made)
             await self.ensure_visible(created, principal)
             return created
@@ -346,6 +347,21 @@ class ModelAdmin[M: Model]:
                     f"admin {slug!r}: bulk_actions must contain BulkAction values"
                 )
             _validate_bulk_action(action, slug, action_names)
+
+
+def refuse_missing(model: type[Model], values: Mapping[str, Any]) -> None:
+    """Refuse a new row that lacks a required column, such as a foreign key the
+    form shows read-only: the model could not be built from these values."""
+    missing = [
+        item.name
+        for item in fields(model)  # type: ignore[arg-type]
+        if item.init
+        and item.default is MISSING
+        and item.default_factory is MISSING
+        and item.name not in values
+    ]
+    if missing:
+        raise Refusal(f"Cannot create: no value for {', '.join(missing)}.")
 
 
 def generic_model(cls: type) -> type[Model] | None:
