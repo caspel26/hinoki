@@ -123,6 +123,7 @@ nav:
           - Errors: errors.md
           - Stream a response: streaming.md
           - Serve static files: static-files.md
+          - Build HTML pages from blocks: ui-pages.md
           - WebSockets: websockets.md
           - Compress responses: compression.md
           - Export Prometheus metrics: metrics.md
