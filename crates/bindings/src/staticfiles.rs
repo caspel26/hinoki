@@ -557,3 +557,405 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A fresh directory holding the hostile tree of the design's table.
+    struct Tree(PathBuf);
+
+    impl Drop for Tree {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn write(root: &Path, name: &str, body: &str) {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+    }
+
+    fn tree() -> Tree {
+        let base = std::env::temp_dir().join(format!("hinoki_static_{}", uuid::Uuid::new_v4()));
+        let root = base.join("site");
+        write(&root, "app.css", "body{}");
+        write(&root, "sub/x.js", "x()");
+        write(&root, ".env", "SECRET=1");
+        write(&root, ".git/config", "[core]");
+        write(&root, "img.svg", "<svg/>");
+        write(&root, "deep/.hidden/inner.css", "a{}");
+        write(&base, "outside.txt", "outside");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink(base.join("outside.txt"), root.join("leak")).unwrap();
+            symlink("..", root.join("up")).unwrap();
+            symlink(".env", root.join("alias.css")).unwrap();
+            symlink("app.css", root.join("same.css")).unwrap();
+            symlink("sub", root.join("linked")).unwrap();
+            symlink("deep/.hidden/inner.css", root.join("hidden.css")).unwrap();
+        }
+        Tree(base)
+    }
+
+    fn manifest(tree: &Tree) -> Manifest {
+        Manifest::walk(&tree.0.join("site")).unwrap()
+    }
+
+    fn keys(manifest: &Manifest) -> Vec<&str> {
+        let mut found: Vec<&str> = manifest.entries.keys().map(String::as_str).collect();
+        found.sort_unstable();
+        found
+    }
+
+    #[test]
+    fn the_walk_keeps_regular_files_and_links_that_stay_inside() {
+        let tree = tree();
+        let manifest = manifest(&tree);
+        let expected: &[&str] = if cfg!(unix) {
+            &["app.css", "img.svg", "same.css", "sub/x.js"]
+        } else {
+            &["app.css", "img.svg", "sub/x.js"]
+        };
+        assert_eq!(keys(&manifest), expected);
+        let root = tree.0.join("site").canonicalize().unwrap();
+        assert_eq!(
+            manifest.get("sub/x.js").unwrap().real,
+            root.join("sub/x.js")
+        );
+        if cfg!(unix) {
+            // A link is stored as the real path it resolves to.
+            assert_eq!(manifest.get("same.css").unwrap().real, root.join("app.css"));
+        }
+    }
+
+    #[test]
+    fn hostile_tails_are_not_keys() {
+        let tree = tree();
+        let manifest = manifest(&tree);
+        for tail in [
+            "../app.py",
+            "..",
+            "sub/../app.css",
+            "./app.css",
+            "/app.css",
+            "sub//x.js",
+            "sub\\x.js",
+            "app.css\0.png",
+            "%2e%2e/app.css",
+            ".env",
+            ".ENV",
+            ".git/config",
+            "alias.css",
+            "leak",
+            "up/app.css",
+            "linked/x.js",
+            "hidden.css",
+            "APP.CSS",
+            "app.css::$DATA",
+            "app.css.",
+            "sub",
+            "sub/",
+            "",
+        ] {
+            assert!(manifest.get(tail).is_none(), "{tail:?}");
+        }
+        assert!(manifest.get(&"a/".repeat(2049)).is_none());
+    }
+
+    #[test]
+    fn unportable_names_are_skipped() {
+        for name in [
+            "CON",
+            "con.txt",
+            "Aux.css",
+            "nul",
+            "COM1",
+            "lpt9.js",
+            "a:b",
+            "a*b",
+            "a?b",
+            "a\"b",
+            "a<b",
+            "a>b",
+            "a|b",
+            "a\\b",
+            "tab\there",
+            "dot.",
+            "space ",
+            ".dot",
+        ] {
+            assert!(portable_name(OsStr::new(name)).is_none(), "{name:?}");
+        }
+        for name in [
+            "app.css",
+            "COM0",
+            "COM10",
+            "console.js",
+            "auxiliary",
+            "café.css",
+        ] {
+            assert_eq!(portable_name(OsStr::new(name)), Some(name));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_name_that_is_not_utf8_is_skipped_when_the_file_system_allows_it() {
+        use std::os::unix::ffi::OsStrExt;
+        let tree = tree();
+        let site = tree.0.join("site");
+        let made = std::fs::write(site.join(OsStr::from_bytes(b"bad\xff.css")), "x").is_ok();
+        assert!(portable_name(OsStr::from_bytes(b"bad\xff.css")).is_none());
+        let manifest = Manifest::walk(&site).unwrap();
+        assert_eq!(manifest.entries.len(), 4, "made: {made}");
+    }
+
+    #[test]
+    fn directories_that_cannot_be_served_are_refused() {
+        let tree = tree();
+        let missing = Manifest::walk(&tree.0.join("nothing"));
+        assert!(matches!(missing, Err(WalkError::Missing)));
+        let file = Manifest::walk(&tree.0.join("outside.txt"));
+        assert!(matches!(file, Err(WalkError::NotDirectory)));
+        let root = Manifest::walk(Path::new("/"));
+        assert!(matches!(root, Err(WalkError::FilesystemRoot)));
+        let many = Manifest::walk_limited(&tree.0.join("site"), 2);
+        assert!(matches!(many, Err(WalkError::TooMany(2))));
+        assert!(Manifest::walk_limited(&tree.0.join("site"), 4).is_ok());
+        assert_eq!(
+            WalkError::TooMany(MAX_STATIC_FILES).to_string(),
+            "the directory holds more than 20000 files"
+        );
+    }
+
+    #[test]
+    fn an_empty_directory_serves_nothing() {
+        let tree = tree();
+        let empty = tree.0.join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        assert!(Manifest::walk(&empty).unwrap().entries.is_empty());
+    }
+
+    #[test]
+    fn the_type_comes_from_the_fixed_table() {
+        assert_eq!(content_type("app.css"), "text/css; charset=utf-8");
+        assert_eq!(content_type("sub/APP.JS"), "text/javascript; charset=utf-8");
+        assert_eq!(content_type("m.mjs"), "text/javascript; charset=utf-8");
+        assert_eq!(content_type("a.json"), "application/json");
+        assert_eq!(content_type("a.js.map"), "application/json");
+        assert_eq!(
+            content_type("site.webmanifest"),
+            "application/manifest+json"
+        );
+        assert_eq!(content_type("i.HTM"), "text/html; charset=utf-8");
+        assert_eq!(content_type("i.svg"), "image/svg+xml");
+        assert_eq!(content_type("f.woff2"), "font/woff2");
+        assert_eq!(content_type("favicon.ico"), "image/vnd.microsoft.icon");
+        assert_eq!(content_type("w.wasm"), "application/wasm");
+        assert_eq!(content_type("archive.tar.gz"), UNKNOWN_TYPE);
+        assert_eq!(content_type("README"), UNKNOWN_TYPE);
+        assert_eq!(content_type("dir.css/file"), UNKNOWN_TYPE);
+        for (extension, _) in TYPES {
+            assert_ne!(content_type(&format!("x.{extension}")), UNKNOWN_TYPE);
+        }
+    }
+
+    fn header<'a>(headers: &'a [Header], name: &str) -> Option<&'a str> {
+        headers
+            .iter()
+            .find(|(n, _)| n == name.as_bytes())
+            .map(|(_, v)| std::str::from_utf8(v).unwrap())
+    }
+
+    fn get(ask: Ask) -> Ask {
+        Ask { safe: true, ..ask }
+    }
+
+    #[test]
+    fn a_full_answer_carries_the_validators_and_the_type() {
+        let tree = tree();
+        let manifest = manifest(&tree);
+        let entry = manifest.get("app.css").unwrap();
+        let Served::Body(headers, _, meta) = serve(entry, &get(Ask::default())) else {
+            panic!("expected a body");
+        };
+        assert_eq!(meta.len(), 6);
+        let token = token_of(&meta);
+        assert_eq!(token, entry.token);
+        assert!(token.ends_with("-6"), "{token}");
+        assert_eq!(
+            header(&headers, "etag"),
+            Some(format!("W/\"{token}\"").as_str())
+        );
+        assert_eq!(
+            header(&headers, "content-type"),
+            Some("text/css; charset=utf-8")
+        );
+        assert_eq!(header(&headers, "cache-control"), Some("no-cache"));
+        let date = header(&headers, "last-modified").unwrap();
+        assert!(date.ends_with(" GMT"), "{date}");
+        assert_eq!(
+            parse_http_date(date.as_bytes()),
+            Some(modified_seconds(&meta))
+        );
+        assert_eq!(header(&headers, "content-security-policy"), None);
+    }
+
+    #[test]
+    fn an_svg_is_sandboxed() {
+        let tree = tree();
+        let manifest = manifest(&tree);
+        let Served::Body(headers, ..) =
+            serve(manifest.get("img.svg").unwrap(), &get(Ask::default()))
+        else {
+            panic!("expected a body");
+        };
+        assert_eq!(header(&headers, "content-type"), Some("image/svg+xml"));
+        assert_eq!(
+            header(&headers, "content-security-policy"),
+            Some("default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")
+        );
+    }
+
+    #[test]
+    fn the_version_token_decides_immutability() {
+        let tree = tree();
+        let manifest = manifest(&tree);
+        let entry = manifest.get("app.css").unwrap();
+        let answer = |version: &str| {
+            let ask = get(Ask {
+                version: Some(version.as_bytes().to_vec()),
+                ..Ask::default()
+            });
+            let Served::Body(headers, ..) = serve(entry, &ask) else {
+                panic!("expected a body");
+            };
+            header(&headers, "cache-control").unwrap().to_owned()
+        };
+        assert_eq!(answer(&entry.token), "public, max-age=31536000, immutable");
+        assert_eq!(answer("old"), "no-cache");
+        assert_eq!(answer(&format!("W/\"{}\"", entry.token)), "no-cache");
+    }
+
+    fn status(entry: &Entry, ask: Ask) -> u16 {
+        match serve(entry, &ask) {
+            Served::Missing => 404,
+            Served::NotModified(headers) => {
+                assert!(header(&headers, "etag").is_some());
+                assert!(header(&headers, "cache-control").is_some());
+                assert!(header(&headers, "last-modified").is_some());
+                assert!(header(&headers, "content-type").is_none());
+                304
+            }
+            Served::Body(..) => 200,
+        }
+    }
+
+    fn none_match(value: &str) -> Ask {
+        get(Ask {
+            if_none_match: Some(value.as_bytes().to_vec()),
+            ..Ask::default()
+        })
+    }
+
+    fn modified_since(value: &str) -> Ask {
+        get(Ask {
+            if_modified_since: Some(value.as_bytes().to_vec()),
+            ..Ask::default()
+        })
+    }
+
+    #[test]
+    fn if_none_match_is_a_weak_comparison() {
+        let tree = tree();
+        let manifest = manifest(&tree);
+        let entry = manifest.get("app.css").unwrap();
+        let token = &entry.token;
+        assert_eq!(status(entry, none_match(&format!("W/\"{token}\""))), 304);
+        assert_eq!(status(entry, none_match(&format!("\"{token}\""))), 304);
+        assert_eq!(status(entry, none_match("*")), 304);
+        assert_eq!(
+            status(entry, none_match(&format!("W/\"x\", W/\"{token}\""))),
+            304
+        );
+        assert_eq!(status(entry, none_match("W/\"x\"")), 200);
+        assert_eq!(status(entry, none_match(token)), 200);
+        // Only GET and HEAD are answered 304.
+        let unsafe_ask = Ask {
+            safe: false,
+            ..none_match("*")
+        };
+        assert_eq!(status(entry, unsafe_ask), 200);
+    }
+
+    #[test]
+    fn if_modified_since_applies_only_without_if_none_match() {
+        let tree = tree();
+        let manifest = manifest(&tree);
+        let entry = manifest.get("app.css").unwrap();
+        let (_, meta) = open(&entry.real).unwrap();
+        let now = String::from_utf8(http_date(modified_seconds(&meta))).unwrap();
+        let before = String::from_utf8(http_date(modified_seconds(&meta) - 1)).unwrap();
+        assert_eq!(status(entry, modified_since(&now)), 304);
+        assert_eq!(
+            status(entry, modified_since("Fri, 31 Dec 9999 23:59:59 GMT")),
+            304
+        );
+        assert_eq!(status(entry, modified_since(&before)), 200);
+        assert_eq!(status(entry, modified_since("garbage")), 200);
+        assert_eq!(
+            status(entry, modified_since("Sunday, 06-Nov-94 08:49:37 GMT")),
+            200
+        );
+        let both = Ask {
+            if_modified_since: Some(now.into_bytes()),
+            ..none_match("W/\"x\"")
+        };
+        assert_eq!(status(entry, both), 200);
+    }
+
+    #[test]
+    fn a_file_changed_after_startup_is_served_as_it_is_now() {
+        let tree = tree();
+        let manifest = manifest(&tree);
+        let entry = manifest.get("app.css").unwrap();
+        std::fs::write(&entry.real, "body{color:red}").unwrap();
+        let Served::Body(headers, _, meta) = serve(entry, &get(Ask::default())) else {
+            panic!("expected a body");
+        };
+        assert_eq!(meta.len(), 15);
+        assert!(header(&headers, "etag").unwrap().ends_with("-f\""));
+        std::fs::remove_file(&entry.real).unwrap();
+        assert!(matches!(
+            serve(entry, &get(Ask::default())),
+            Served::Missing
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_swapped_for_a_link_after_startup_is_missing() {
+        let tree = tree();
+        let manifest = manifest(&tree);
+        let entry = manifest.get("app.css").unwrap();
+        std::fs::remove_file(&entry.real).unwrap();
+        std::os::unix::fs::symlink(tree.0.join("outside.txt"), &entry.real).unwrap();
+        assert!(matches!(
+            serve(entry, &get(Ask::default())),
+            Served::Missing
+        ));
+    }
+
+    #[test]
+    fn opens_beyond_the_limit_are_refused_until_one_ends() {
+        let places = Places::new(2);
+        let first = places.take().unwrap();
+        let _second = places.take().unwrap();
+        assert!(places.take().is_none());
+        drop(first);
+        assert!(places.take().is_some());
+        assert_eq!(places.set_limit(5), 2);
+    }
+}
