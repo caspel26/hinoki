@@ -166,6 +166,15 @@ async def test_a_renderer_the_app_does_not_include_stops_startup() -> None:
             pass
 
 
+def test_two_renderers_at_one_stylesheet_path_are_refused_by_name() -> None:
+    with pytest.raises(RegistrationError) as refused:
+        Hinoki(include=[ui.PageRenderer(), ui.PageRenderer()])
+    message = str(refused.value)
+    assert "two ui.PageRenderer serve /_ui/studio.css" in message
+    assert "assets=" in message
+    assert "crud(" not in message
+
+
 def test_the_renderer_reads_nothing_before_startup() -> None:
     pages = renderer()
     with pytest.raises(RuntimeError, match="has not started"):
