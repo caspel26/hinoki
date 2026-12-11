@@ -99,6 +99,9 @@ const RAW_TEXT: &str = "an element whose content is not read as html is refused"
 const DOCUMENT: &str = "a document-level element is refused in a component";
 const EMBEDDING: &str = "an embedding element is refused in a component";
 const FORM: &str = "a <form> is refused: ui components are read-only";
+const REFERENCE_IN_SUFFIX: &str = "a character reference (&) right after a URL value is refused: \
+                                   the browser decodes it and it could complete the scheme; \
+                                   put a literal '/', '?' or '#' before it";
 const ANIMATION: &str = "an SVG animation element is refused: it can change a link's address";
 
 /// One compiled part of a template.
@@ -233,7 +236,9 @@ impl Compiler {
                 ));
             }
             self.scanner.feed(ch.encode_utf8(&mut [0; 4]));
-            self.follow_pending(ch);
+            if let Err(name) = self.follow_pending(ch) {
+                return Err(Refusal::new(REFERENCE_IN_SUFFIX, at + offset, &name));
+            }
             if let Some((reason, name)) = self.scanner.take_events().iter().find_map(event_refusal)
             {
                 return Err(Refusal::new(reason, at + offset, &name));
@@ -244,10 +249,13 @@ impl Compiler {
     }
 
     /// Keeps the literal text that follows a checked URL value in its
-    /// attribute: it is checked with the value.
-    fn follow_pending(&mut self, ch: char) {
+    /// attribute: it is checked with the value. A `&` before the suffix's
+    /// first `/`, `?` or `#` is refused with the value's name: the browser
+    /// decodes a character reference there, and `&#58;` or `&colon;` could end
+    /// the scheme the check reads as having none.
+    fn follow_pending(&mut self, ch: char) -> Result<(), String> {
         let Some(pending) = &self.pending else {
-            return;
+            return Ok(());
         };
         let same = self
             .scanner
@@ -255,11 +263,15 @@ impl Compiler {
             .is_some_and(|(_, value, _)| value == pending.value);
         if !same {
             self.pending = None;
-            return;
+            return Ok(());
         }
-        if let Some(Piece::Url { suffix, .. }) = self.pieces.get_mut(pending.piece) {
+        if let Some(Piece::Url { name, suffix, .. }) = self.pieces.get_mut(pending.piece) {
+            if ch == '&' && !suffix.contains(['/', '?', '#']) {
+                return Err(name.clone());
+            }
             suffix.push(ch);
         }
+        Ok(())
     }
 
     fn place_slot(&mut self, name: &str, at: usize) -> Result<(), Refusal> {
