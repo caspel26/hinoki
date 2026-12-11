@@ -12,7 +12,7 @@ import pytest
 from hinoki import Access, Caller, Hinoki, admin
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import RegistrationError
-from hinoki.schema import Schema
+from hinoki.schema import Field, Schema
 from hinoki.testing import ASGIClient
 from tests.adminpagestest import SECRET, Open
 
@@ -244,3 +244,100 @@ async def test_a_form_for_another_schema_is_refused(database: str) -> None:
     app = Hinoki(include=[site], modules=[DatabaseModule(database)])
 
     await get(app, "/admin/wrong")
+
+
+async def load_roles(principal: Caller[Any]) -> list[tuple[str, str]]:
+    return [("viewer", "Viewer"), ("editor", "Editor")]
+
+
+class Role(Schema):
+    role: Annotated[str, admin.Choices(load_roles)]
+
+
+class DefaultRole(Schema):
+    role: Annotated[str, admin.Choices(load_roles)] = "viewer"
+
+
+@pytest.mark.parametrize(
+    ("form", "status", "received"),
+    [(Role, 422, []), (DefaultRole, 303, ["viewer"])],
+)
+async def test_an_empty_text_choice_is_not_a_value(
+    database: str, form: type[Schema], status: int, received: list[str]
+) -> None:
+    calls: list[str] = []
+    site = admin.Admin(access=Access(auth=Open(), permissions=[]), secret=SECRET)
+
+    @site.action("/role", form=form)
+    async def role(action: admin.ActionRequest[Any]) -> admin.Redirect:
+        assert action.data is not None
+        calls.append(action.data.role)
+        return admin.Redirect(to="/admin")
+
+    @site.page("/signup", title="Sign up")
+    async def signup(page: admin.PageRequest[None]) -> admin.Page:
+        return admin.Page(page.action_form(role, form))
+
+    app = Hinoki(include=[site], modules=[DatabaseModule(database)])
+
+    reply = await post(app, "/admin/role", {"role": ""})
+
+    assert reply.status == status, reply.raw
+    assert calls == received
+
+
+@pytest.mark.parametrize("name", ["_confirm", "_form", "_label", "_tone"])
+def test_a_field_with_a_name_the_admin_posts_is_refused(name: str) -> None:
+    class Taken(Schema):
+        value: Annotated[str, Field(alias=name)]
+
+    site = admin.Admin(access=Access(auth=Open(), permissions=[]), secret=SECRET)
+
+    with pytest.raises(RegistrationError, match=name):
+
+        @site.action("/taken", form=Taken)
+        async def taken(action: admin.ActionRequest[Any]) -> admin.Redirect:
+            return admin.Redirect(to="/admin")
+
+
+async def test_a_caller_who_may_not_run_the_action_sees_no_form(
+    database: str,
+) -> None:
+    loaded: list[str] = []
+
+    async def secret_plans(principal: Caller[Any]) -> list[tuple[int, str]]:
+        loaded.append("yes")
+        return [(1, "Secret plan")]
+
+    class Pick(Schema):
+        plan: Annotated[int, admin.Choices(secret_plans)]
+
+    site = admin.Admin(access=Access(auth=Open(), permissions=[]), secret=SECRET)
+
+    @site.action("/pick", form=Pick, permission="plans:change")
+    async def pick(action: admin.ActionRequest[Pick]) -> admin.Redirect:
+        return admin.Redirect(to="/admin")
+
+    @site.page("/open", title="Open")
+    async def open_page(page: admin.PageRequest[None]) -> admin.Page:
+        return admin.Page(page.action_form(pick, Pick, submit="Pick it"))
+
+    app = Hinoki(include=[site], modules=[DatabaseModule(database)])
+
+    html = await get(app, "/admin/open")
+
+    assert "Secret plan" not in html and "Pick it" not in html
+    assert loaded == []
+
+
+async def test_a_form_for_an_unknown_action_says_so(database: str) -> None:
+    site = admin.Admin(access=Access(auth=Open(), permissions=[]), secret=SECRET)
+
+    @site.page("/broken", title="Broken")
+    async def broken(page: admin.PageRequest[None]) -> admin.Page:
+        return admin.Page(admin.ActionForm("nope", "/admin/nope"))
+
+    async with ASGIClient(
+        Hinoki(include=[site], modules=[DatabaseModule(database)])
+    ) as client:
+        assert (await client.get("/admin/broken")).status == 500
