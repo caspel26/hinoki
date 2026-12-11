@@ -8,9 +8,43 @@ from typing import Any, ClassVar
 
 from hinoki import core
 from hinoki.errors import ErrorDetail, ValidationError
-from hinoki.schema import encode
+from hinoki.schema import Coerce, Schema, SchemaConfig, encode
 
 MIN_SECRET = 32  # bytes; the Rust codec enforces the same floor
+MAX_LOOSE = 64  # characters; a longer value is never converted
+
+
+class _LooseInteger(Schema, config=SchemaConfig(coerce=Coerce.LAX)):
+    value: int
+
+
+def loose_integer(raw: str) -> str:
+    """``raw`` as plain digits when a lax ``Schema`` reads an integer in it,
+    else unchanged, for the strict checks to refuse."""
+    if len(raw) > MAX_LOOSE:
+        return raw
+    try:
+        return str(_LooseInteger.validate({"value": raw}).value)
+    except ValidationError:
+        return raw
+
+
+def read_query(
+    query: dict[str, list[str]], names: tuple[str, ...], coerce: Coerce
+) -> dict[str, list[str]]:
+    if coerce is Coerce.STRICT:
+        return query
+    loose = {
+        name: [loose_integer(raw) for raw in query[name]]
+        for name in names
+        if name in query
+    }
+    return {**query, **loose}
+
+
+def check_coerce(coerce: object) -> None:
+    if type(coerce) is not Coerce:
+        raise TypeError("coerce must be a Coerce member")
 
 
 def query_problem(
@@ -51,16 +85,19 @@ class PageNumberPagination:
 
     A size left out (``None``) comes from the application's ``pagination``
     settings when the action is included, and from 20 / 100 without settings.
-    A size given here always wins.
+    A size given here always wins. ``coerce=Coerce.LAX`` also reads the integers
+    a lax ``Schema`` reads, such as ``" 2 "`` and ``"+2"``.
     """
 
     page_size: int | None = None
     max_page_size: int | None = None
     cap_page_size: bool = False
     envelope: Callable[[Page[Any]], object] | None = None
+    coerce: Coerce = Coerce.STRICT
     names: ClassVar[tuple[str, ...]] = ("page", "page_size")
 
     def __post_init__(self) -> None:
+        check_coerce(self.coerce)
         if self.page_size is not None and self.max_page_size is not None:
             self.check(self.page_size, self.max_page_size)
 
@@ -92,13 +129,18 @@ class PageNumberPagination:
         upper = max_page_size if self.max_page_size is None else self.max_page_size
         self.check(size, upper)
         return PageNumberPagination(
-            size, upper, cap_page_size=self.cap_page_size, envelope=self.envelope
+            size,
+            upper,
+            cap_page_size=self.cap_page_size,
+            envelope=self.envelope,
+            coerce=self.coerce,
         )
 
     def parse(self, query: dict[str, list[str]]) -> PageParams:
         """Read and validate the query; every problem is reported at once."""
         default_size, upper = self.sizes()
         parse_upper = MAX_NUMBER if self.cap_page_size else upper
+        query = read_query(query, self.names, self.coerce)
         page, size, errors = core.parse_page_params(query, default_size, parse_upper)
         if errors:
             raise ValidationError(
@@ -322,15 +364,18 @@ class OffsetPage[T]:
 
 @dataclass(frozen=True, slots=True)
 class LimitOffsetPagination:
-    """Strategy: ``?limit=N&offset=M`` with an upper bound on ``limit``."""
+    """Strategy: ``?limit=N&offset=M`` with an upper bound on ``limit``.
+    ``coerce=Coerce.LAX`` as in ``PageNumberPagination``."""
 
     limit: int | None = None
     max_limit: int | None = None
     cap_limit: bool = False
     envelope: Callable[[OffsetPage[Any]], object] | None = None
+    coerce: Coerce = Coerce.STRICT
     names: ClassVar[tuple[str, ...]] = ("limit", "offset")
 
     def __post_init__(self) -> None:
+        check_coerce(self.coerce)
         if self.limit is not None and self.max_limit is not None:
             PageNumberPagination.check(self.limit, self.max_limit)
 
@@ -352,13 +397,18 @@ class LimitOffsetPagination:
         upper = max_page_size if self.max_limit is None else self.max_limit
         PageNumberPagination.check(size, upper)
         return LimitOffsetPagination(
-            size, upper, cap_limit=self.cap_limit, envelope=self.envelope
+            size,
+            upper,
+            cap_limit=self.cap_limit,
+            envelope=self.envelope,
+            coerce=self.coerce,
         )
 
     def parse(self, query: dict[str, list[str]]) -> OffsetParams:
         default_size, upper = self.sizes()
         errors: list[ErrorDetail] = []
         limit_upper = MAX_NUMBER if self.cap_limit else upper
+        query = read_query(query, self.names, self.coerce)
         limit = PageNumberPagination.number(
             query, "limit", default_size, limit_upper, errors
         )
