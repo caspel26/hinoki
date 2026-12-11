@@ -11,7 +11,7 @@ from urllib.parse import quote, urlencode
 from hinoki.admin.components import initials
 from hinoki.admin.csrf import cookie_header
 from hinoki.admin.modeladmin import ModelAdmin, OutOfScope
-from hinoki.admin.parts import Refusal
+from hinoki.admin.parts import TONES, Refusal, Tone
 from hinoki.admin.templates import Raw, escape
 from hinoki.admin.users.auth import EVERYTHING
 from hinoki.admin.users.service import ACTIONS
@@ -64,6 +64,14 @@ RECENT = 5
 SEARCH_HITS = 5
 DASHBOARD_STATS = 6
 ACTION_NOTICE_PARTS = 3
+
+
+def split_tone(done: str) -> tuple[str, Tone]:
+    """``done`` without the tone a ``Redirect`` appended, and that tone."""
+    code, _, last = done.rpartition(":")
+    if code.count(":") == ACTION_NOTICE_PARTS - 1 and last in TONES:
+        return code, Tone(last)
+    return done, Tone.OK
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -405,18 +413,19 @@ class Site:
         return self.admin.csrf.valid(self.request, self.principal.id)
 
     def done_notice(self) -> Raw:
+        code, tone = split_tone(self.state.done)
         text = (
             NOTICES.get(self.state.done)
             or self.action_done_notice()
-            or self.page_done_notice()
-            or self.custom_action_done_notice()
+            or self.page_done_notice(code)
+            or self.custom_action_done_notice(code)
         )
-        return self.parts.notice("ok", text) if text else Raw("")
+        return self.parts.toned_notice(tone, text) if text else Raw("")
 
-    def page_done_notice(self) -> str:
+    def page_done_notice(self, done: str) -> str:
         """The text of ``?done=page:<key>:<code>``, only when the page exists, the
         caller may open it and it declares the code."""
-        parts = self.state.done.split(":")
+        parts = done.split(":")
         if len(parts) != ACTION_NOTICE_PARTS or parts[0] != "page":
             return ""
         spec = self.admin.pages.get(parts[1])
@@ -424,10 +433,10 @@ class Site:
             return ""
         return spec.notices.get(parts[2], "")
 
-    def custom_action_done_notice(self) -> str:
+    def custom_action_done_notice(self, done: str) -> str:
         """The text of ``?done=act:<key>:<code>``, only when the action exists,
         the caller may invoke it and it declares the code."""
-        parts = self.state.done.split(":")
+        parts = done.split(":")
         if len(parts) != ACTION_NOTICE_PARTS or parts[0] != "act":
             return ""
         spec = self.admin.actions.get(parts[1])
@@ -638,6 +647,15 @@ def check_narrowed(scope: QuerySet[Any], query: object) -> None:
             "admin: narrow must return the query it was given, narrowed with "
             "filter(), exclude(), order_by(), limit() and the like"
         )
+
+
+def row_lock(table: str, dialect: str) -> str:
+    """The ``FOR UPDATE`` clause the database understands, if any."""
+    if dialect == "sqlite":
+        return ""
+    if dialect in {"mysql", "mariadb"}:
+        return " FOR UPDATE"
+    return f' FOR UPDATE OF "{table}"'
 
 
 async def find_row(site: Site, entry: ModelAdmin[Any], raw: str) -> Any:

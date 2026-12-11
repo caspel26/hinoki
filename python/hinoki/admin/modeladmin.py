@@ -14,6 +14,7 @@ from hinoki.admin.parts import Badge, Extra, Fieldset, Refusal, Stat, Tab
 from hinoki.auth import Caller
 from hinoki.errors import RegistrationError
 from hinoki.orm import Model, QuerySet
+from hinoki.orm.relations import Relation
 
 if TYPE_CHECKING:
     # pages imports this module
@@ -26,6 +27,8 @@ RESERVED_ACTIONS = frozenset(
 )
 _MAX_ACTION_LABEL = 80
 _MAX_ACTION_CONFIRMATION = 240
+# Where a listed row holds the values of its ``relation__column`` columns.
+RELATED_VALUES = "hinoki_admin_related"
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +39,45 @@ class BulkAction[M: Model]:
     label: str
     confirm: str
     handler: Callable[[tuple[M, ...], Caller[Any]], Awaitable[None]]
+
+
+@dataclass(frozen=True, slots=True)
+class Inline:
+    """Child rows edited on their parent's page: ``fields`` of ``model``, whose
+    foreign key ``fk`` points at the parent. ``fk`` is needed only when ``model``
+    has several such keys."""
+
+    model: type[Model]
+    fields: tuple[str, ...]
+    fk: str = ""
+
+
+def parent_keys(parent: type[Model], child: type[Model]) -> list[str]:
+    """The columns of ``child`` that are foreign keys to ``parent``."""
+    return [
+        relation.column
+        for relation in child.__relations__.values()
+        if relation.forward and relation.model is parent
+    ]
+
+
+def inline_key(parent: type[Model], inline: Inline) -> str:
+    return inline.fk or parent_keys(parent, inline.model)[0]
+
+
+def inline_problem(parent: type[Model], inline: Inline) -> str:
+    """Why ``inline`` cannot be edited under ``parent``, or ``""``."""
+    name = inline.model.__name__
+    found = parent_keys(parent, inline.model)
+    if inline.fk and inline.fk not in found:
+        return f"{name}.{inline.fk} is not a foreign key to {parent.__name__}"
+    if not inline.fk and len(found) != 1:
+        return f"{name} needs exactly one foreign key to {parent.__name__}, or fk="
+    if not inline.fields:
+        return f"{name} names no fields"
+    fixed = {inline_key(parent, inline), inline.model.__primary_key__}
+    wrong = sorted(set(inline.fields) - (set(inline.model.__columns__) - fixed))
+    return f"{name} cannot edit {wrong}" if wrong else ""
 
 
 ACTION_MARK = "__admin_action__"
@@ -89,6 +131,7 @@ class ModelAdmin[M: Model]:
     exclude: ClassVar[tuple[str, ...]] = ()
     readonly: ClassVar[tuple[str, ...]] = ()
     blank: ClassVar[tuple[str, ...]] = ()  # text columns that may be saved empty
+    inlines: ClassVar[Sequence[Inline]] = ()
     json_fields: ClassVar[tuple[str, ...]] = ()  # JSON columns edited as text
     assign: ClassVar[Mapping[str, Callable[[Any], Any]]] = {}
     badges: ClassVar[Mapping[str, Mapping[Any, Badge | tuple[Any, ...]]]] = {}
@@ -215,6 +258,8 @@ class ModelAdmin[M: Model]:
     def display(self, row: M, column: str) -> Any:
         """The value shown in a list column (return a ``Badge`` or ``Avatar`` for
         richer cells)."""
+        if "__" in column:  # a relation column; absent until a list loads it
+            return row.__dict__.get(RELATED_VALUES, {}).get(column)
         value = getattr(row, column)
         mapping = self.badges.get(column)
         if mapping is not None and value in mapping:
@@ -356,6 +401,8 @@ class ModelAdmin[M: Model]:
             ("modified_field", [self.modified_field] if self.modified_field else []),
         ):
             unknown = sorted(set(used) - names)
+            if label in ("columns", "search"):
+                unknown = [n for n in unknown if not self._relation_path(n, label)]
             if unknown:
                 raise RegistrationError(
                     f"admin {slug!r}: {label} names unknown columns {unknown}"
@@ -367,6 +414,7 @@ class ModelAdmin[M: Model]:
             )
         self._validate_bulk_actions(slug)
         self._validate_field_options(slug)
+        self._validate_inlines(slug)
         for tab in self.tab_list:
             for column in tab.filters:
                 self.model.check_field(column.partition("__")[0])
@@ -376,6 +424,22 @@ class ModelAdmin[M: Model]:
                 raise RegistrationError(
                     f"admin {slug!r}: fieldset {fieldset.title!r} names {unknown}"
                 )
+
+    def _relation_path(self, name: str, option: str) -> bool:
+        """``name`` is a relation column ``option`` can use: search needs text,
+        and an excluded key must not be followed."""
+        found = relation_column(self.model, name)
+        if found is None or found[0].column in self.exclude:
+            return False
+        relation, column = found
+        return (
+            option != "search" or relation.model.__field_types__[column].kind == "str"
+        )
+
+    def _validate_inlines(self, slug: str) -> None:
+        for inline in self.inlines:
+            if problem := inline_problem(self.model, inline):
+                raise RegistrationError(f"admin {slug!r}: inlines: {problem}")
 
     def _validate_field_options(self, slug: str) -> None:
         columns = {f.name: f for f in fields_for(self.model, creating=True)}
@@ -404,6 +468,18 @@ class ModelAdmin[M: Model]:
                     f"admin {slug!r}: bulk_actions must contain BulkAction values"
                 )
             _validate_bulk_action(action, slug, action_names)
+
+
+def relation_column(model: type[Model], name: str) -> tuple[Relation, str] | None:
+    """The forward relation and its target's column that ``relation__column``
+    names, one level deep."""
+    head, separator, column = name.partition("__")
+    relation = model.__relations__.get(head) if separator else None
+    if relation is None or not relation.forward:
+        return None
+    if column not in relation.model.__columns__:
+        return None
+    return relation, column
 
 
 def refuse_missing(model: type[Model], values: Mapping[str, Any]) -> None:

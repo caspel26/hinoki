@@ -8,6 +8,7 @@ import keyword
 import math
 import re
 import types
+import typing
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
@@ -17,7 +18,9 @@ from uuid import UUID
 from hinoki.admin.csrf import FIELD as CSRF_FIELD
 from hinoki.admin.forms import TEXT_KINDS, FormField, label_of
 from hinoki.admin.modeladmin import OutOfScope
+from hinoki.admin.parts import Tone
 from hinoki.admin.site import INT_MAX, INT_MIN, REFUSALS, Site, refusal_message
+from hinoki.admin.templates import Raw, escape
 from hinoki.admin.users.service import ACTIONS
 from hinoki.auth import Caller
 from hinoki.errors import NotFound, RegistrationError, ValidationError
@@ -62,6 +65,14 @@ SCHEMA_KINDS = {
 }
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 _MAX_ACTION_NAME = 120
+CHOOSABLE = ("str", "int", "uuid")
+# Posted by ``page.action_form``: a refused submission is shown as the form again.
+FORM_FIELD = "_form"
+# Posted by a button that asks first; underscores keep them off schema fields.
+CONFIRM_FIELD = "_confirm"
+LABEL_FIELD = "_label"
+TONE_FIELD = "_tone"
+RESERVED_FIELDS = (CSRF_FIELD, CONFIRM_FIELD, LABEL_FIELD, TONE_FIELD, FORM_FIELD)
 _MAX_ACTOR = 200
 _MAX_TARGET_TYPE = 80
 _MAX_TARGET_ID = 128
@@ -82,11 +93,31 @@ class FormError(Exception):
 @dataclasses.dataclass(frozen=True, slots=True)
 class Redirect:
     """Answer ``303`` back to the current page (or to ``to=`` inside the admin),
-    optionally with a notice declared in ``notices=`` and extra query parameters."""
+    optionally with a notice declared in ``notices=`` and extra query parameters.
+    ``tone`` colours the notice; it is green without one."""
 
     notice: str | None = None
     query: Mapping[str, str] | None = None
     to: str | None = None
+    tone: Tone | None = None
+
+
+MAX_CHOICES = 500
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Choices:
+    """Fills a form field's select: ``Annotated[UUID, admin.Choices(loader)]``,
+    where ``async loader(principal)`` returns ``(value, label)`` pairs. A posted
+    value the loader does not return is refused."""
+
+    load: Callable[[Caller[Any]], Awaitable[Sequence[tuple[object, str]]]]
+
+
+def done_code(source: str, key: str, notice: str, tone: Tone | None) -> str:
+    """The ``done`` query value that names a declared notice and its tone."""
+    code = f"{source}:{key}:{notice}"
+    return code if tone is None else f"{code}:{Tone(tone)}"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -610,12 +641,74 @@ def fields_for_schema(refuse: str, form: type[Schema]) -> tuple[FormField, ...]:
     """The form fields of a ``Schema``; a type no admin control exists for is
     refused now, not when the page is first opened."""
     for spec in form.specs().values():
-        if spec.wire_name == CSRF_FIELD:
+        if spec.wire_name in RESERVED_FIELDS:
             raise RegistrationError(
-                f"{refuse}: field {spec.name!r} is named {CSRF_FIELD!r}, "
+                f"{refuse}: field {spec.name!r} is named {spec.wire_name!r}, "
                 "which the form posts itself; give it another name or an alias"
             )
-    return tuple(field_for(refuse, spec) for spec in form.specs().values())
+    hints = typing.get_type_hints(form, include_extras=True)
+    return tuple(
+        with_loader(refuse, spec, field_for(refuse, spec), hints.get(spec.name))
+        for spec in form.specs().values()
+    )
+
+
+def choices_marker(annotation: Any) -> Choices | None:
+    """The ``Choices`` inside ``Annotated[...]``, also under ``| None``."""
+    for item in getattr(annotation, "__metadata__", ()):
+        if isinstance(item, Choices):
+            return item
+    found = (choices_marker(arg) for arg in typing.get_args(annotation))
+    return next((marker for marker in found if marker is not None), None)
+
+
+def with_loader(
+    refuse: str, spec: FieldSpec, field: FormField, annotation: Any
+) -> FormField:
+    marker = choices_marker(annotation)
+    if marker is None:
+        return field
+    refused = f"{refuse}: field {spec.name!r}: Choices "
+    if spec.ftype.kind not in CHOOSABLE or spec.ftype.enum_class is not None:
+        raise RegistrationError(refused + "needs a str, int or UUID field")
+    if not is_async(marker.load):
+        raise RegistrationError(refused + "needs an async loader")
+    return dataclasses.replace(field, select=True, loader=marker.load)
+
+
+async def load_choices(
+    fields: tuple[FormField, ...], principal: Caller[Any]
+) -> tuple[FormField, ...]:
+    """``fields`` with the options of each loaded select."""
+    loaded = []
+    for field in fields:
+        if field.loader is not None:
+            found = await field.loader(principal)
+            if len(found) > MAX_CHOICES:
+                raise ValueError(
+                    f"admin Choices for {field.name!r} returned {len(found)} "
+                    f"options; the limit is {MAX_CHOICES}"
+                )
+            options = tuple((str(value), label) for value, label in found)
+            field = dataclasses.replace(field, choices=options)  # noqa: PLW2901
+        loaded.append(field)
+    return tuple(loaded)
+
+
+async def read_checked_form(
+    form: type[Schema], fields: tuple[FormField, ...], site: Site
+) -> tuple[Any, dict[str, str]]:
+    """``read_form``, then every loaded select against what its loader offers
+    this caller now."""
+    data, errors = read_form(form, fields, site.request)
+    if errors:
+        return data, errors
+    loaded = tuple(field for field in fields if field.loader is not None)
+    for field in await load_choices(loaded, site.principal):
+        sent = site.request.POST.get(field.name, "")
+        if sent and sent not in {value for value, _ in field.choices}:
+            errors[field.name] = "That choice is not available."
+    return (None, errors) if errors else (data, errors)
 
 
 def schema_defaults(form: type[Schema] | None) -> dict[str, Any]:
@@ -640,7 +733,9 @@ def form_input(fields: tuple[FormField, ...], request: Request) -> dict[str, lis
             data[field.name] = ["true" if field.name in request.POST else "false"]
             continue
         values = request.POST.getlist(field.name)
-        blank = values == [""] and (field.nullable or field.kind not in TEXT_KINDS)
+        # An empty select is no choice, even for a text field.
+        optional = field.nullable or field.loader is not None
+        blank = values == [""] and (optional or field.kind not in TEXT_KINDS)
         if values and not blank:
             data[field.name] = values
     return data
@@ -833,7 +928,7 @@ def _action_redirect(site: Site, spec: ActionSpec, target: Redirect) -> Response
                 f"admin action {spec.path}: Redirect(notice={target.notice!r}) "
                 "is not declared in the action's notices="
             )
-        done = f"act:{spec.key}:{target.notice}"
+        done = done_code("act", spec.key, target.notice, target.tone)
     location = build_redirect_location(
         site.admin.base, target.to, query=target.query, done=done
     )
@@ -896,10 +991,68 @@ async def _execute_action(
     except (NotFound, OutOfScope) as exc:
         problem = (404, str(exc) or "Not found.")
     except FormError as exc:
+        if shows_form(site, spec):
+            return await show_refused(site, spec, raw_params, exc.errors)
         problem = (422, str(exc) or "Invalid input.")
     except REFUSALS as exc:
         problem = (409, refusal_message(exc))
     return await site.problem(*problem)
+
+
+def shows_form(site: Site, spec: ActionSpec) -> bool:
+    return spec.form is not None and FORM_FIELD in site.request.POST
+
+
+async def refuse_input(
+    site: Site,
+    spec: ActionSpec,
+    raw_params: Mapping[str, str],
+    errors: Mapping[str, str],
+) -> Response:
+    """The answer to input that does not validate."""
+    if shows_form(site, spec):
+        return await show_refused(site, spec, raw_params, errors)
+    return await site.problem(422, "; ".join(errors.values()))
+
+
+async def show_refused(
+    site: Site,
+    spec: ActionSpec,
+    raw_params: Mapping[str, str],
+    errors: Mapping[str, str],
+) -> Response:
+    # pages imports this module, so its form rendering is read here
+    from hinoki.admin.pages import refused_action_form  # noqa: PLC0415
+
+    path = render_concrete_path(site.admin.base, spec.segments, raw_params)
+    return await refused_action_form(site, spec, path, errors)
+
+
+async def ask_first(
+    site: Site, spec: ActionSpec, raw_params: Mapping[str, str]
+) -> Response:
+    """The page an ``ActionButton(confirm=...)`` leads to: its question, and a
+    button that posts to the action for real. Nothing has run yet."""
+    # pages imports this module, so its button style is read here
+    from hinoki.admin.pages import action_button_class  # noqa: PLC0415
+
+    posted = site.request.POST
+    action = render_concrete_path(site.admin.base, spec.segments, raw_params)
+    back = safe_admin_path(site.admin.base, posted.get("return_to", ""))
+    hidden = (
+        f'<input type="hidden" name="return_to" value="{escape(back)}">' if back else ""
+    )
+    body = site.admin.templates.render(
+        "confirm",
+        action=action,
+        csrf=site.token,
+        hidden=Raw(hidden),
+        message=posted.get(CONFIRM_FIELD, ""),
+        button_class=action_button_class(posted.get(TONE_FIELD, "")),
+        button_label=posted.get(LABEL_FIELD, "") or "Confirm",
+        cancel=back or site.url(),
+    )
+    return await site.page("Confirm", body, active=spec.root)
 
 
 async def serve_action(
@@ -918,13 +1071,15 @@ async def serve_action(
         bound = bind_path_params(spec.param_types, raw_params)
         if bound is None:
             problem = "Not found."
-        elif spec.form is not None:
-            data, errors = read_form(spec.form, spec.fields, site.request)
-            if errors:
-                status, problem = 422, "; ".join(errors.values())
+        elif CONFIRM_FIELD in site.request.POST:
+            return await ask_first(site, spec, raw_params)
     if problem is not None:
         return await site.problem(status, problem)
     assert bound is not None  # noqa: S101
+    if spec.form is not None:
+        data, errors = await read_checked_form(spec.form, spec.fields, site)
+        if errors:
+            return await refuse_input(site, spec, raw_params, errors)
     return await _execute_action(site, spec, bound, data, raw_params)
 
 

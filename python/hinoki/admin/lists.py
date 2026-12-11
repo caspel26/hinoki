@@ -2,28 +2,65 @@
 
 from __future__ import annotations
 
+import dataclasses
+import functools
+import operator
 from typing import Any, cast
 
 from hinoki.admin.components import page_window
 from hinoki.admin.forms import (
     label_of,
 )
-from hinoki.admin.modeladmin import ModelAdmin
+from hinoki.admin.modeladmin import ModelAdmin, relation_column
+from hinoki.admin.relatedcolumns import load_related, related_keys
 from hinoki.admin.site import MAX_PAGE, ListState, Site  # noqa: F401
 from hinoki.admin.templates import Raw, escape
+from hinoki.auth import Caller
 from hinoki.http.response import Response
-from hinoki.orm import QuerySet
+from hinoki.orm import Q, QuerySet
 
 NO_HTML = Raw("")
 
 
 def matching(entry: ModelAdmin[Any], query: QuerySet[Any], text: str) -> QuerySet[Any]:
-    """Rows where any ``search`` column contains ``text`` (case-insensitive)."""
+    """Rows where any ``search`` column contains ``text`` (case-insensitive).
+    ``search`` runs this, or its own query when it names relation columns."""
     if len(entry.search) == 1:
         return query.filter(**{f"{entry.search[0]}__contains": text})
     # The queryset has no public OR; the compiler takes the columns as one filter.
     added = (",".join(entry.search), "containsany", [text])
     return query.derive(filters=(*query.filters, added))
+
+
+async def search(
+    entry: ModelAdmin[Any], query: QuerySet[Any], text: str, principal: Caller[Any]
+) -> QuerySet[Any]:
+    """``matching``, with a related column matched by the keys of the related
+    rows the caller may see."""
+    if not any("__" in name for name in entry.search):
+        return matching(entry, query, text)
+    terms: list[Q] = []
+    for name in entry.search:
+        found = relation_column(entry.model, name)
+        if found is None:
+            terms.append(text_contains(name, text))
+            continue
+        keys = await related_keys(entry, principal, found[0], found[1], text)
+        if keys:
+            terms.append(key_in(found[0].column, keys))
+    if not terms:
+        return query.filter(key_in(entry.model.__primary_key__, []))
+    return query.filter(functools.reduce(operator.or_, terms))
+
+
+def text_contains(column: str, text: str) -> Q:
+    conditions: dict[str, Any] = {f"{column}__contains": text}
+    return Q(**conditions)
+
+
+def key_in(column: str, keys: list[Any]) -> Q:
+    conditions: dict[str, Any] = {f"{column}__in": keys}
+    return Q(**conditions)
 
 
 def apply_state(
@@ -41,8 +78,21 @@ def apply_state(
     return query
 
 
+async def listed(
+    entry: ModelAdmin[Any],
+    query: QuerySet[Any],
+    state: ListState,
+    principal: Caller[Any],
+) -> QuerySet[Any]:
+    """``apply_state`` for a caller, who decides what a relation search matches."""
+    if state.q and entry.search:
+        query = await search(entry, query, state.q, principal)
+        state = dataclasses.replace(state, q="")
+    return apply_state(entry, query, state)
+
+
 def column_label(name: str) -> str:
-    return label_of(name)
+    return label_of(name.replace("__", "_"))
 
 
 def _heading_for_column(site: Site, slug: str, name: str, label: str) -> str:
@@ -213,10 +263,11 @@ async def list_panel(
 ) -> Raw:
     """Toolbar, table and pagination of one model's list."""
     state = site.state
-    query = apply_state(entry, list_scope(site, entry), state)
+    query = await listed(entry, list_scope(site, entry), state, site.principal)
     from hinoki.pagination import PageParams  # noqa: PLC0415 - only here
 
     found = await query.apaginate(PageParams(state.page, cast(int, entry.per_page)))
+    await load_related(entry, site.principal, found.items)
     bulk_delete, actions = bulk_controls(site, entry)
     bulk = bulk_delete or bool(actions)
     toolbar = render_toolbar(site, slug, entry)

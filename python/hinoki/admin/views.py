@@ -20,16 +20,24 @@ from hinoki.admin.formpages import (
 from hinoki.admin.forms import (
     collect,
 )
-from hinoki.admin.linkfields import load_links, lock_unviewable, save_row, take_links
+from hinoki.admin.inlines import (
+    invalid,
+    load_inlines,
+    parse_inlines,
+    render_inlines,
+    save_with_inlines,
+)
+from hinoki.admin.linkfields import load_links, lock_unviewable, take_links
 from hinoki.admin.lists import (
-    apply_state,
     list_page,
-    matching,
+    listed,
     table_head,
     table_rows,
 )
+from hinoki.admin.lists import search as find
 from hinoki.admin.modeladmin import BulkAction, ModelAdmin
 from hinoki.admin.parts import Avatar, Badge, Event, Fieldset, Link, Stat, Tab
+from hinoki.admin.relatedcolumns import load_related
 from hinoki.admin.site import (
     DASHBOARD_STATS,
     MAX_QUERY,
@@ -42,6 +50,7 @@ from hinoki.admin.site import (
     find_row,
     guarded,
     parse_key,
+    row_lock,
 )
 from hinoki.admin.templates import Raw, escape
 from hinoki.api import API
@@ -96,9 +105,9 @@ async def index(self: API, request: Request, principal: Caller[Any]) -> Response
         entry = site.entry(slug)
         if entry is None:
             continue
-        rows = await apply_state(entry, entry.queryset(principal), ListState()).limit(
-            RECENT
-        )
+        recent = await listed(entry, entry.queryset(principal), ListState(), principal)
+        rows = await recent.limit(RECENT)
+        await load_related(entry, principal, rows)
         table = admin.templates.render(
             "table",
             bulk_action=site.url(slug, "bulk"),
@@ -153,7 +162,7 @@ async def search(self: API, request: Request, principal: Caller[Any]) -> Respons
         for slug, entry in site.admin.models.items():
             if not entry.search or not entry.can(principal, "view"):
                 continue
-            query = matching(entry, entry.queryset(principal), text)
+            query = await find(entry, entry.queryset(principal), text, principal)
             rows = await query.limit(SEARCH_HITS)
             links = "".join(
                 f'<li><a href="{escape(site.url(slug, str(getattr(r, entry.model.__primary_key__))))}">{escape(entry.title_for(principal, r))}</a></li>'
@@ -200,7 +209,9 @@ async def add_form(
         return await site.problem(404, "No such model.")
     fields = form_fields(entry, creating=True)
     values = initial_values(entry, fields)
-    return await form_response(site, FormView(model, entry, None, fields, values))
+    view = FormView(model, entry, None, fields, values)
+    view.inlines = await render_inlines(site, await load_inlines(site, entry, None))
+    return await form_response(site, view)
 
 
 async def add_submit(
@@ -219,13 +230,16 @@ async def add_submit(
     links = take_links(fields, values)
     errors = errors or await check_references(site, fields, values)
     errors = errors or await entry.check(values, principal, None)
-    message = (
-        "" if errors else await guarded(save_row(site, entry, values, links, None))
-    )
-    if errors or message:
+    forms, message = await parse_inlines(site, entry, None, request.POST)
+    blocked = bool(errors or message) or invalid(forms)
+    if not blocked:
+        write = save_with_inlines(site, entry, values, links, None, forms)
+        message = await guarded(write)
+    if blocked or message:
         view = FormView(
             model, entry, None, fields, submitted(request, fields), errors, message, 422
         )
+        view.inlines = await render_inlines(site, forms)
         return await form_response(site, view)
     return Response(
         303, headers=[("location", site.url(model, **site.state.query(done="created")))]
@@ -251,7 +265,9 @@ async def edit_form(
     fields = form_fields(entry, creating=False)
     values = await current_values(entry, row, fields)
     await load_links(site, entry, row, fields, values)
-    return await form_response(site, FormView(model, entry, row, fields, values))
+    view = FormView(model, entry, row, fields, values)
+    view.inlines = await render_inlines(site, await load_inlines(site, entry, row))
+    return await form_response(site, view)
 
 
 async def edit_submit(
@@ -272,11 +288,16 @@ async def edit_submit(
     links = take_links(fields, values)
     errors = errors or await check_references(site, fields, values)
     errors = errors or await entry.check(values, principal, row)
-    message = "" if errors else await guarded(save_row(site, entry, values, links, row))
-    if errors or message:
+    forms, message = await parse_inlines(site, entry, row, request.POST)
+    blocked = bool(errors or message) or invalid(forms)
+    if not blocked:
+        write = save_with_inlines(site, entry, values, links, row, forms)
+        message = await guarded(write)
+    if blocked or message:
         view = FormView(
             model, entry, row, fields, submitted(request, fields), errors, message, 422
         )
+        view.inlines = await render_inlines(site, forms)
         return await form_response(site, view)
     return Response(
         303, headers=[("location", site.url(model, **site.state.query(done="saved")))]
@@ -386,15 +407,6 @@ def authorize_bulk_rows(
             continue
         rows.append(row)
     return rows
-
-
-def row_lock(table: str, dialect: str) -> str:
-    """The ``FOR UPDATE`` clause the database understands, if any."""
-    if dialect == "sqlite":
-        return ""
-    if dialect in {"mysql", "mariadb"}:
-        return " FOR UPDATE"
-    return f' FOR UPDATE OF "{table}"'
 
 
 async def bulk_rows(

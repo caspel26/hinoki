@@ -87,6 +87,8 @@ class FormField:
     virtual: bool = False  # not a column: an ``Extra`` of the model admin
     choices: tuple[tuple[str, str], ...] = ()  # the options of a ``choices`` extra
     note: str = ""  # help shown under the field
+    loader: Any = None  # fills ``choices`` for each request (``admin.Choices``)
+    id_prefix: str = ""  # keeps element ids apart when a page has several forms
 
 
 def label_of(name: str) -> str:
@@ -444,7 +446,7 @@ def collect_links(
 
 
 def described_by(field: FormField, error: str | None) -> str:
-    name = escape(field.name)
+    name = escape(field.id_prefix + field.name)
     ids = []
     if error:
         ids.append(f"e-{name}")
@@ -454,8 +456,8 @@ def described_by(field: FormField, error: str | None) -> str:
 
 
 def attributes(field: FormField, error: str | None) -> str:
-    name = escape(field.name)
-    parts = [f'id="f-{name}"', f'name="{name}"']
+    ident = escape(field.id_prefix + field.name)
+    parts = [f'id="f-{ident}"', f'name="{escape(field.name)}"']
     if field.required and field.kind != "checkbox" and not field.shown_only:
         parts.append("required")
     if field.max_length is not None:
@@ -596,7 +598,7 @@ def render_field(
     zone: tzinfo = UTC_ZONE,
 ) -> Raw:
     notes = []
-    name = escape(field.name)
+    name = escape(field.id_prefix + field.name)
     if error:
         notes.append(f'<p class="hn-error" id="e-{name}">{escape(error)}</p>')
     help_parts = []
@@ -608,7 +610,7 @@ def render_field(
         notes.append(f'<p class="hn-help" id="h-{name}">{" ".join(help_parts)}</p>')
     return templates.render(
         "field",
-        name=field.name,
+        name=field.id_prefix + field.name,
         label=field.label,
         control=control(field, value, error, options, zone),
         help=Raw("".join(notes)),
