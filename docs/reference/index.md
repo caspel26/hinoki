@@ -19,6 +19,7 @@ Reference for Hinoki's public Python surface. Public names are imported from `hi
 | Cache | `hinoki.cache` | [Cache](cache.md) |
 | Uploaded file storage | `hinoki.storage` | [File storage](storage.md) |
 | MCP and project scaffold | `hinoki.ai.mcpapp` / `hinoki.ai.mcp` | [Tools](tools.md) |
+| UI pages and components | `hinoki.ui` | [UI](ui.md) |
 | Admin | `hinoki.admin` | [Admin](admin.md) |
 | Tests | `hinoki.testing` | [Testing](testing.md) |
 | Developer helpers | `hinoki.utils` | [Utilities](utilities.md) |

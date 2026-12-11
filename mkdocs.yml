@@ -196,6 +196,7 @@ nav:
       - Rules: reference/rules.md
       - Modules and runtime: reference/runtime.md
       - MCP and scaffold: reference/tools.md
+      - UI pages and components: reference/ui.md
       - Admin: reference/admin.md
       - Testing: reference/testing.md
       - Utilities: reference/utilities.md

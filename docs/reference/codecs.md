@@ -24,7 +24,11 @@ description: API reference for request parsers and response renderers.
 
 ::: hinoki.http.UploadedFile
 
+A renderer may also add headers to the successful answer it wrote: override `Renderer.response_headers(value)`, which receives the value the handler returned and returns `(name, value)` pairs; the default adds none. [`ui.PageRenderer`](ui.md#hinoki.ui.PageRenderer) uses it to send its `Content-Security-Policy` and `Cache-Control: no-store`.
+
 ::: hinoki.renderers.Renderer
+    options:
+      show_if_no_docstring: true
 
 ::: hinoki.renderers.JSONRenderer
 

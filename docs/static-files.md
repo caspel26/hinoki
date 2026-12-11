@@ -5,6 +5,8 @@ related:
   - kiso.md
   - web-security.md
   - routes.md
+  - ui-pages.md
+  - reference/web.md
 ---
 
 # Serve static files
@@ -259,3 +261,5 @@ app = Hinoki(include=[assets, index])
 * [Stream a response](streaming.md)
 * [Kiso server](kiso.md)
 * [Hosts, CORS and HTTPS](web-security.md)
+* [Build HTML pages from blocks](ui-pages.md)
+* [Core API reference](reference/web.md#static-files)
