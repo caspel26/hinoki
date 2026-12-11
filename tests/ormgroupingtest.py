@@ -6,13 +6,16 @@ from __future__ import annotations
 import os
 from collections.abc import AsyncIterator
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from hinoki.db import Database
 from hinoki.errors import FieldError
 from hinoki.orm import (
+    Aggregate,
     Count,
     Model,
     OnDelete,
@@ -197,3 +200,44 @@ def test_a_group_that_cannot_work_is_refused(group: object) -> None:
 def test_distinct_needs_a_column() -> None:
     with pytest.raises(FieldError):
         Count(distinct=True)
+
+
+@pytest.mark.parametrize("func", ["sum", "avg", "min", "max"])
+def test_distinct_is_only_for_count(func: Any) -> None:
+    with pytest.raises(FieldError):
+        Aggregate(func, "score", distinct=True)
+
+
+@pytest.mark.parametrize(
+    ("key", "name"), [("score", "score"), (TruncDay("cast_at"), "cast_at__day")]
+)
+async def test_an_aggregate_cannot_take_the_name_of_a_key(
+    database: str, key: Any, name: str
+) -> None:
+    with pytest.raises(FieldError, match="also a group_by key"):
+        await Vote.all().group_by(key).aaggregate(**{name: Count()})
+
+
+class Priced(Model, table="og_priced"):
+    id: int = field(primary_key=True)
+    amount: Decimal
+
+
+async def test_distinct_decimal_is_refused_on_sqlite(tmp_path: Path) -> None:
+    opened = await Database.connect(f"sqlite://{tmp_path / 'priced.sqlite3'}")
+    try:
+        with use_database(opened), pytest.raises(FieldError, match="stored as text"):
+            await Priced.all().aaggregate(Count("amount", distinct=True))
+    finally:
+        opened.close()
+
+
+class LongName(Model, table="og_long"):
+    id: int = field(primary_key=True)
+    a_column_name_that_goes_on_and_on_until_it_is_far_too_long_to_use: datetime
+
+
+def test_a_key_too_long_for_a_database_is_refused() -> None:
+    column = "a_column_name_that_goes_on_and_on_until_it_is_far_too_long_to_use"
+    with pytest.raises(FieldError, match="longer than"):
+        LongName.all().group_by(TruncDay(column))
