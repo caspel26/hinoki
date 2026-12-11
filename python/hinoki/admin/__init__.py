@@ -12,6 +12,7 @@ from hinoki.admin.actions import (
     FormError,
     Redirect,
 )
+from hinoki.admin.charts import Chart
 from hinoki.admin.core import Admin
 from hinoki.admin.detail import DetailPage
 from hinoki.admin.modeladmin import BulkAction, Inline, ModelAdmin, action
@@ -54,6 +55,7 @@ __all__ = [
     "Badge",
     "Block",
     "BulkAction",
+    "Chart",
     "Choices",
     "DetailPage",
     "Details",

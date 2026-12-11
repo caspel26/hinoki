@@ -110,6 +110,30 @@ svg[hidden] { display: none; position: absolute; }
 .hn-panel-head h2 { font-size: 1.15rem; }
 .hn-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; }
 .hn-stat { padding: .9rem 1.1rem; }
+.hn-statlink { display: grid; color: inherit; text-decoration: none; border-radius: var(--hn-radius-lg); }
+.hn-statlink .hn-stat { transition: border-color .15s ease; }
+.hn-statlink:hover .hn-stat, .hn-statlink:focus-visible .hn-stat { border-color: var(--hn-accent-text); }
+.hn-series-1 { color: light-dark(#257de0, #338ced); }
+.hn-series-2 { color: light-dark(#f47230, #e76624); }
+.hn-series-3 { color: light-dark(#00b894, #00a888); }
+.hn-series-4 { color: light-dark(#f2a600, #d28e05); }
+.hn-chart { margin: 0; min-width: 0; }
+.hn-chart-title { margin-bottom: .5rem; font-weight: 600; }
+.hn-chart-legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: 0 0 .5rem; padding: 0; list-style: none; }
+.hn-chart-legend li { display: flex; align-items: center; gap: .4rem; }
+.hn-chart-key { width: .7rem; height: .7rem; flex: none; }
+.hn-chart-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .25rem .5rem; }
+.hn-chart-scale { display: flex; flex-direction: column; justify-content: space-between; text-align: right; font-size: .75rem; color: var(--hn-muted); }
+.hn-chart-svg { display: block; width: 100%; height: 12rem; overflow: visible; }
+.hn-chart-zero { stroke: var(--hn-line-strong); stroke-width: 1; }
+.hn-chart-line { stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hn-chart-dot { stroke-width: 8; }
+.hn-chart-hover { fill: transparent; }
+.hn-chart-hover:hover { fill: color-mix(in srgb, var(--hn-text) 7%, transparent); }
+.hn-chart-x { grid-column: 2; display: flex; justify-content: space-between; gap: 1rem; font-size: .75rem; color: var(--hn-muted); }
+.hn-chart-data { margin-top: .5rem; }
+.hn-chart-data summary { cursor: pointer; color: var(--hn-muted); }
+.hn-table.hn-chart-table { min-width: 0; margin-top: .5rem; }
 .hn-stat-label { display: flex; align-items: center; gap: .5rem; color: var(--hn-text); }
 .hn-stat-label .hn-icon { color: var(--hn-tone-ink, var(--hn-accent-text)); }
 .hn-stat-body { display: flex; justify-content: space-between; align-items: flex-end; gap: .75rem; margin-top: .35rem; }

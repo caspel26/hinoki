@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import enum
+import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -20,6 +21,8 @@ class Tone(enum.StrEnum):
 
 
 TONES = tuple(tone.value for tone in Tone)
+# A link the admin renders: a same-site path or an http(s) address.
+SAFE_HREF = re.compile(r"(?:/(?![/\\])|https?://)[^\x00-\x20\x7f]*")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -41,13 +44,15 @@ class Avatar:
 @dataclasses.dataclass(frozen=True, slots=True)
 class Stat:
     """A dashboard card. ``series`` (optional numbers, oldest first) draws a
-    sparkline; without data there is no chart."""
+    sparkline; without data there is no chart. With ``href`` (a same-site path or
+    an ``http(s)`` address) the whole card is a link."""
 
     label: str
     value: int | str
     icon: str = "file-text"
     tone: Tone | str = Tone.ACCENT
     series: tuple[float, ...] = ()
+    href: str = ""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
