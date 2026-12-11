@@ -46,6 +46,7 @@ from hinoki.core import (
 )
 from hinoki.errors import APIError
 from hinoki.modules import Module, ModuleContext, Resource
+from hinoki.routing import NoTransaction
 from hinoki.runtime.hookthreads import HookThreads
 
 if TYPE_CHECKING:
@@ -76,6 +77,7 @@ __all__ = [
     "DatabaseModule",
     "ForeignKeyViolation",
     "LockNotAvailable",
+    "NoTransaction",
     "NotNullViolation",
     "UniqueViolation",
     "atomic",

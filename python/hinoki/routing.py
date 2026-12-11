@@ -53,6 +53,41 @@ MIN_STATUS = 200
 MAX_STATUS = 599
 MIN_ERROR_STATUS = 400
 WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+MIN_NO_TRANSACTION_REASON = 8
+MAX_NO_TRANSACTION_REASON = 200
+
+
+@dataclass(frozen=True, slots=True)
+class NoTransaction:
+    """An action that holds no transaction on purpose:
+    ``atomic=db.NoTransaction("why")``.
+
+    The action runs as with ``atomic=False``. The reason (8-200 characters, one
+    line) is kept on the route, shown by ``hinoki check`` and ``hinoki routes``,
+    and satisfies ``HNK-TXN-001``.
+    """
+
+    reason: str
+
+    def __post_init__(self) -> None:
+        reason = self.reason
+        low, high = MIN_NO_TRANSACTION_REASON, MAX_NO_TRANSACTION_REASON
+        if (
+            not isinstance(reason, str)
+            or not low <= len(reason.strip()) <= high
+            or len(reason.splitlines()) != 1
+        ):
+            raise ValueError(
+                f"NoTransaction(reason) needs a one-line reason of {low}-{high} "
+                "characters"
+            )
+
+
+def _transaction(atomic: bool | Unset | NoTransaction) -> tuple[bool, str | None]:
+    """Whether the action is atomic, and the stated reason when it is not."""
+    if isinstance(atomic, NoTransaction):
+        return False, atomic.reason
+    return (False if isinstance(atomic, Unset) else atomic), None
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +122,8 @@ class Route:
     # Whether a GET also answers HEAD, by running its handler. ``None`` until
     # the application fills in its own default (and on every other method).
     head: bool | None = None
+    # Why the action holds no transaction: ``atomic=db.NoTransaction(...)``.
+    no_transaction_reason: str | None = None
     # Option names the action stated itself (a class or group default never
     # replaces them) and those that came from the class or group default.
     explicit: frozenset[str] = frozenset()
@@ -112,7 +149,7 @@ class Options:
 
     status: int = 200
     access: Access | Unset | None = UNSET
-    atomic: bool | Unset = UNSET
+    atomic: bool | Unset | NoTransaction = UNSET
     pagination: Pagination | None = None
     parsers: Sequence[Parser] | None = None
     renderers: Sequence[Renderer] | None = None
@@ -337,13 +374,14 @@ class RouteDeclaration:
         if hasattr(fn, ROUTE_ATTR):
             raise ValueError(f"{fn.__qualname__} already declares an HTTP route")
         options = self.options
+        atomic, no_transaction_reason = _transaction(options.atomic)
         route = Route(
             self.method,
             self.path,
             fn,
             options.status,
             None if isinstance(options.access, Unset) else options.access,
-            False if isinstance(options.atomic, Unset) else options.atomic,
+            atomic,
             pagination=options.pagination,
             parsers=(
                 DEFAULT_PARSERS
@@ -378,6 +416,7 @@ class RouteDeclaration:
             ),
             explicit=options.explicit,
             validation_mapped=options.validation_mapped,
+            no_transaction_reason=no_transaction_reason,
             head=(
                 None
                 if isinstance(options.head, Unset)
@@ -473,7 +512,7 @@ def get(
     *,
     status: int = 200,
     access: Access | Public | Unset | None = UNSET,
-    atomic: bool | None = None,
+    atomic: bool | NoTransaction | None = None,
     pagination: Pagination | None = None,
     parsers: Sequence[Parser] | None = None,
     renderers: Sequence[Renderer] | None = None,
@@ -534,7 +573,7 @@ def post(
     *,
     status: int = 200,
     access: Access | Public | Unset | None = UNSET,
-    atomic: bool | None = None,
+    atomic: bool | NoTransaction | None = None,
     pagination: Pagination | None = None,
     parsers: Sequence[Parser] | None = None,
     renderers: Sequence[Renderer] | None = None,
@@ -581,7 +620,7 @@ def put(
     *,
     status: int = 200,
     access: Access | Public | Unset | None = UNSET,
-    atomic: bool | None = None,
+    atomic: bool | NoTransaction | None = None,
     pagination: Pagination | None = None,
     parsers: Sequence[Parser] | None = None,
     renderers: Sequence[Renderer] | None = None,
@@ -628,7 +667,7 @@ def patch(
     *,
     status: int = 200,
     access: Access | Public | Unset | None = UNSET,
-    atomic: bool | None = None,
+    atomic: bool | NoTransaction | None = None,
     pagination: Pagination | None = None,
     parsers: Sequence[Parser] | None = None,
     renderers: Sequence[Renderer] | None = None,
@@ -675,7 +714,7 @@ def delete(
     *,
     status: int = 200,
     access: Access | Public | Unset | None = UNSET,
-    atomic: bool | None = None,
+    atomic: bool | NoTransaction | None = None,
     pagination: Pagination | None = None,
     parsers: Sequence[Parser] | None = None,
     renderers: Sequence[Renderer] | None = None,
@@ -722,7 +761,7 @@ def query(
     *,
     status: int = 200,
     access: Access | Public | Unset | None = UNSET,
-    atomic: bool | None = None,
+    atomic: bool | NoTransaction | None = None,
     pagination: Pagination | None = None,
     parsers: Sequence[Parser] | None = None,
     renderers: Sequence[Renderer] | None = None,
@@ -793,7 +832,7 @@ class GroupActionOptions(TypedDict, total=False):
 
     status: int
     access: Access | Public | None
-    atomic: bool | None
+    atomic: bool | NoTransaction | None
     pagination: Pagination | None
     parsers: Sequence[Parser] | None
     renderers: Sequence[Renderer] | None

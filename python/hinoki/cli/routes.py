@@ -210,6 +210,7 @@ def list_routes(app: Hinoki, args: argparse.Namespace) -> int:
                         "public_reason": route.public_reason,
                         "status": route.status,
                         "atomic": route.atomic,
+                        "no_transaction_reason": route.no_transaction_reason,
                         "tags": list(route.tags),
                         "inherited": list(route.inherited),
                         "check_host": route.check_host,
