@@ -358,14 +358,16 @@ The handler takes a `PageRequest` (followed by any typed path parameters declare
 ### Charts
 
 ```python
-@site.page("/ratings", title="Ratings", permission="ratings:view")
-async def ratings(page: admin.PageRequest[None]) -> admin.Page:
-    rows = await (
+@site.page("/ratings-per-day", title="Ratings per day", permission="ratings:view")
+async def ratings_per_day(page: admin.PageRequest[None]) -> admin.Page:
+    newest = await (
         Rating.all()
         .group_by(TruncDay("created_at"))
-        .order_by("created_at__day")
+        .order_by("-created_at__day")
+        .limit(30)
         .aaggregate(Count())
     )
+    rows = newest[::-1]  # the last 30 days that have ratings, oldest first
     return admin.Page(
         admin.Stats(admin.Stat("Users", 42, href=page.admin_url("users"))),
         admin.Chart(
