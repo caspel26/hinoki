@@ -643,7 +643,7 @@ async def change_plan(
     return admin.Redirect(to=action.return_to(action.admin_url("users-support")))
 ```
 
-`action_form(handler, schema, *, submit="Save", initial=None, return_to=None, **params)` takes the handler or its path, like `button`, and passing a schema the action does not declare is a `TypeError`. Permission, CSRF, the transaction and auditing are the action's own. Input that does not validate, or a `FormError` from the handler, shows the form again with what was typed.
+`action_form(handler, schema, *, submit="Save", initial=None, return_to=None, **params)` takes the handler or its path, like `button`, and passing a schema the action does not declare is a `TypeError`. Permission, CSRF, the transaction and auditing are the action's own, and a caller who may not run the action does not see its form. A form schema cannot use the field names `csrf`, `_confirm`, `_form`, `_label` or `_tone`. Input that does not validate, or a `FormError` from the handler, shows the form again with what was typed.
 
 ### Choices from a loader
 
