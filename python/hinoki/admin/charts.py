@@ -18,6 +18,7 @@ MAX_SERIES = 4  # one fixed color each
 WIDTH, HEIGHT = 600, 200
 BAR_SHARE = 0.7  # how much of a label's slot its bars fill
 BAR_LIMIT = 40.0
+VALUE_LIMIT = 1e300  # beyond it the axis arithmetic overflows
 
 type Number = int | float | Decimal
 
@@ -66,9 +67,18 @@ def checked_series(
             raise TypeError(
                 f"Chart series {name!r} holds {type(value).__name__}, not a number"
             )
-        if not math.isfinite(value):
-            raise ValueError(f"Chart series {name!r} holds a value that is not finite")
+        if not drawable(value):
+            raise ValueError(
+                f"Chart series {name!r} holds a value that is not finite or too large"
+            )
     return found
+
+
+def drawable(value: Number) -> bool:
+    try:
+        return math.isfinite(value) and abs(float(value)) <= VALUE_LIMIT
+    except OverflowError:  # an int too large for a float
+        return False
 
 
 def number_text(value: Number) -> str:
