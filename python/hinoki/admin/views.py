@@ -156,7 +156,7 @@ async def search(self: API, request: Request, principal: Caller[Any]) -> Respons
             query = matching(entry, entry.queryset(principal), text)
             rows = await query.limit(SEARCH_HITS)
             links = "".join(
-                f'<li><a href="{escape(site.url(slug, str(getattr(r, entry.model.__primary_key__))))}">{escape(entry.title_of(r))}</a></li>'
+                f'<li><a href="{escape(site.url(slug, str(getattr(r, entry.model.__primary_key__))))}">{escape(entry.title_for(principal, r))}</a></li>'
                 for r in rows
                 if entry.can(principal, "view", r) and entry.can(principal, "change", r)
             )
@@ -295,7 +295,7 @@ async def delete_form(
         action=site.url(model, key, "delete", **site.state.query(done="")),
         csrf=site.token,
         hidden=Raw(""),
-        message=f"Delete {entry.title_of(row)}? This cannot be undone.",
+        message=f"Delete {entry.title_for(principal, row)}? This cannot be undone.",
         button_class="hn-btn hn-danger",
         button_label="Delete",
         cancel=site.url(model, **site.state.query(done="")),

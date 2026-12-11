@@ -19,6 +19,7 @@ from hinoki.admin.modeladmin import ModelAdmin
 from hinoki.admin.parts import Badge
 from hinoki.admin.site import OPTION_LIMIT, Site
 from hinoki.admin.templates import Raw, escape
+from hinoki.auth import Caller
 from hinoki.http.request import Request
 from hinoki.http.response import Response
 
@@ -50,7 +51,11 @@ async def option_lists(
             updated.append(field)
             continue
         lists[field.name] = [
-            (str(getattr(r, target.__primary_key__)), related.title_of(r)) for r in rows
+            (
+                str(getattr(r, target.__primary_key__)),
+                related.title_for(site.principal, r),
+            )
+            for r in rows
         ]
         updated.append(dataclasses.replace(field, select=True))
     return updated, lists
@@ -108,9 +113,11 @@ class FormView:
     status: int = 200
 
 
-def status_badge(entry: ModelAdmin[Any], row: Any) -> Badge | None:
+def status_badge(
+    entry: ModelAdmin[Any], principal: Caller[Any], row: Any
+) -> Badge | None:
     for column in entry.badges:
-        shown = entry.display(row, column)
+        shown = entry.display_for(principal, row, column)
         if isinstance(shown, Badge):
             return shown
     return None
@@ -161,11 +168,11 @@ async def form_response(site: Site, view: FormView) -> Response:
         submit="Save changes" if row is not None else "Create",
     )
     title = (
-        entry.title_of(row)
+        entry.title_for(site.principal, row)
         if row is not None
         else f"New {entry.model.__name__.lower()}"
     )
-    badge = status_badge(entry, row) if row is not None else None
+    badge = status_badge(entry, site.principal, row) if row is not None else None
     if site.admin.theme.edit == "drawer":
         drawer = t.render(
             "drawer",

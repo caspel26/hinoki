@@ -172,9 +172,29 @@ class ModelAdmin[M: Model]:
         return True
 
     def title_of(self, row: M) -> str:
-        """A row's name: the first listed column that holds text."""
+        """A row's name: the first listed column that holds text, as ``display``
+        shows it."""
+        return self.first_text(row, lambda column: self.display(row, column))
+
+    def title_for(self, principal: Caller[Any], row: M) -> str:
+        """The name ``principal`` sees for a row: ``title_of`` when the class
+        overrides it, else the first listed column that holds text as
+        ``display_for`` shows it."""
+        if type(self).title_of is not ModelAdmin.title_of:
+            return self.title_of(row)
+        return self.first_text(
+            row, lambda column: self.display_for(principal, row, column)
+        )
+
+    def first_text(self, row: M, shown: Callable[[str], Any]) -> str:
+        """The first listed column whose stored value and shown value make a text
+        title. A cell shown as ``""`` or ``None`` is skipped; one shown as a
+        component, such as a ``Badge``, gives its stored text."""
         for column in self.shown_columns():
-            value = getattr(row, column, None)
+            stored = getattr(row, column, None)
+            value = shown(column)
+            if value is not None and not isinstance(value, str):
+                value = stored
             if isinstance(value, str) and value:
                 return value
         return f"{type(row).__name__} {getattr(row, self.model.__primary_key__)}"
@@ -187,6 +207,12 @@ class ModelAdmin[M: Model]:
         if mapping is not None and value in mapping:
             return mapping[value]
         return value
+
+    def display_for(self, principal: Caller[Any], row: M, column: str) -> Any:
+        """``display`` for one caller: override it to show a value only to those
+        who may see it. It covers list cells, badges and row titles, not the
+        edit form (``exclude`` keeps a column off it)."""
+        return self.display(row, column)
 
     async def stats(self, principal: Caller[Any]) -> list[Stat]:
         total = await self.active_scope(principal).acount()
