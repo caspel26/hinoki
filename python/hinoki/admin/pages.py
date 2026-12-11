@@ -29,6 +29,7 @@ from uuid import UUID
 from hinoki.admin.actions import (
     CONFIRM_FIELD,
     EXPIRED,
+    FORM_FIELD,
     LABEL_FIELD,
     TONE_FIELD,
     ActionHandler,
@@ -48,7 +49,9 @@ from hinoki.admin.actions import (
     download_response,
     fields_for_schema,
     is_async,
+    load_choices,
     normalize_permissions,
+    read_checked_form,
     render_concrete_path,
     safe_admin_path,
     schema_defaults,
@@ -186,8 +189,22 @@ class ActionButton:
     confirm: str = ""
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class ActionForm:
+    """A form that posts to one ``@site.action``; build it with
+    ``page.action_form``. A page may hold several."""
+
+    key: str
+    action: str
+    submit: str = "Save"
+    initial: Mapping[str, Any] = dataclasses.field(default_factory=dict)
+    return_to: str = ""
+
+
 # The public type of what Page and Section hold, and of a component's blocks.
-type Block = Section | Text | Notice | Table | Details | Stats | Form | ActionButton
+type Block = (
+    Section | Text | Notice | Table | Details | Stats | Form | ActionButton | ActionForm
+)
 
 
 class Page:
@@ -282,6 +299,33 @@ class PageRequest[S]:
         path = action_path(admin.base, spec, params)
         back = self.path if return_to is None else return_to
         return ActionButton(label, path, tone, return_to=back, confirm=confirm)
+
+    def action_form(
+        self,
+        handler: ActionHandler | str,
+        form: type[Schema],
+        /,
+        *,
+        submit: str = "Save",
+        initial: Mapping[str, Any] | None = None,
+        return_to: str | None = None,
+        **params: UUID | int | str,
+    ) -> ActionForm:
+        """A form for an ``@site.action`` declared with ``form=``, filled with its
+        path ``params``. Like ``button``, it checks no permission and returns to
+        this page unless ``return_to`` says otherwise."""
+        if self._site is None:
+            raise RuntimeError("action_form() needs a request served by the admin")
+        admin = self._site.admin
+        spec = button_action(submit, admin.actions.values(), handler)
+        if spec.form is not form:
+            declared = "no form" if spec.form is None else f"form={spec.form.__name__}"
+            raise TypeError(
+                f"admin action {spec.path} declares {declared}, not {form.__name__}"
+            )
+        back = self.path if return_to is None else return_to
+        path = action_path(admin.base, spec, params)
+        return ActionForm(spec.key, path, submit, initial or {}, back)
 
     async def row[M: Model](
         self,
@@ -433,7 +477,7 @@ def merge_unknown(spec: PageSpec, errors: Mapping[str, str]) -> dict[str, str]:
     return merged
 
 
-def submitted(spec: PageSpec, request: Request) -> dict[str, Any]:
+def submitted(spec: PageSpec | ActionSpec, request: Request) -> dict[str, Any]:
     """The posted values, shown again; a password is never put back."""
     shown: dict[str, Any] = {}
     for field in spec.fields:
@@ -447,13 +491,16 @@ def submitted(spec: PageSpec, request: Request) -> dict[str, Any]:
     return shown
 
 
-def initial_values(spec: PageSpec, initial: Mapping[str, Any]) -> dict[str, Any]:
+def initial_values(
+    spec: PageSpec | ActionSpec, initial: Mapping[str, Any]
+) -> dict[str, Any]:
     """What a GET shows: ``initial``, else the schema's default; an enum member is
     shown by its value, as it is posted."""
     names = {field.name for field in spec.fields}
+    defaults = schema_defaults(spec.form)
     return {
         name: value.value if isinstance(value, enum.Enum) else value
-        for name, value in {**spec.defaults, **initial}.items()
+        for name, value in {**defaults, **initial}.items()
         if name in names
     }
 
@@ -473,6 +520,10 @@ class View:
     label: str = ""
     nested: bool = False
     ids: Iterator[int] = dataclasses.field(default_factory=itertools.count)
+    # Fields with their loaded choices: "" for the page's form, else an action key.
+    loaded: Mapping[str, tuple[FormField, ...]] = dataclasses.field(
+        default_factory=dict
+    )
 
 
 def page_cell(view: View, value: Cell) -> Raw:
@@ -580,35 +631,44 @@ def render_details(view: View, block: Details) -> Raw:
     return Raw(f'<dl class="hn-details">{pairs}</dl>')
 
 
+def render_inputs(
+    site: Site,
+    fields: tuple[FormField, ...],
+    values: Mapping[str, Any],
+    errors: Mapping[str, str],
+) -> str:
+    return "".join(
+        render_field(
+            site.admin.templates,
+            field,
+            values.get(field.name),
+            errors.get(field.name),
+            field.choices if field.select else None,
+            site.admin.timezone,
+        )
+        for field in fields
+    )
+
+
+def error_notice(site: Site, errors: Mapping[str, str]) -> Raw:
+    if not errors:
+        return Raw("")
+    return site.parts.notice("error", errors.get("") or "Check the highlighted fields.")
+
+
 def render_form(view: View, block: Form) -> Raw:
     site, spec = view.site, view.spec
-    templates = site.admin.templates
     values = (
         view.values if view.values is not None else initial_values(spec, block.initial)
     )
-    fields = "".join(
-        render_field(
-            templates,
-            field,
-            values.get(field.name),
-            view.errors.get(field.name),
-            field.choices or None,
-            site.admin.timezone,
-        )
-        for field in spec.fields
-    )
-    summary = Raw("")
-    if view.errors:
-        summary = site.parts.notice(
-            "error", view.errors.get("") or "Check the highlighted fields."
-        )
+    fields = view.loaded.get("", spec.fields)
     form_action = view.path or site.url(spec.root)
-    form = templates.render(
+    form = site.admin.templates.render(
         "form",
         action=form_action,
         csrf=site.token,
-        summary=summary,
-        fields=Raw(fields),
+        summary=error_notice(site, view.errors),
+        fields=Raw(render_inputs(site, fields, values, view.errors)),
         meta=Raw(""),
         delete=Raw(""),
         cancel=form_action,
@@ -617,6 +677,92 @@ def render_form(view: View, block: Form) -> Raw:
     return (
         form if view.nested else Raw(f'<div class="hn-card hn-page-form">{form}</div>')
     )
+
+
+def action_form_html(
+    site: Site,
+    block: ActionForm,
+    fields: tuple[FormField, ...],
+    values: Mapping[str, Any],
+    errors: Mapping[str, str],
+) -> Raw:
+    hidden = f'<input type="hidden" name="{FORM_FIELD}" value="{escape(block.submit)}">'
+    back = safe_admin_path(site.admin.base, block.return_to)
+    if back is not None:
+        hidden += f'<input type="hidden" name="return_to" value="{escape(back)}">'
+    return site.admin.templates.render(
+        "form",
+        action=block.action,
+        csrf=site.token,
+        summary=error_notice(site, errors),
+        fields=Raw(hidden + render_inputs(site, fields, values, errors)),
+        meta=Raw(""),
+        delete=Raw(""),
+        cancel=back or site.url(),
+        submit=block.submit,
+    )
+
+
+def render_action_form(view: View, block: ActionForm) -> Raw:
+    spec = view.site.admin.actions[block.key]
+    prefix = f"{next(view.ids)}-"
+    fields = tuple(
+        dataclasses.replace(field, id_prefix=prefix) for field in view.loaded[block.key]
+    )
+    values = initial_values(spec, block.initial)
+    form = action_form_html(view.site, block, fields, values, {})
+    return (
+        form if view.nested else Raw(f'<div class="hn-card hn-page-form">{form}</div>')
+    )
+
+
+async def refused_action_form(
+    site: Site, spec: ActionSpec, path: str, errors: Mapping[str, str]
+) -> Response:
+    """A refused ``action_form`` submission, shown again with what was typed."""
+    posted = site.request.POST
+    block = ActionForm(
+        spec.key,
+        path,
+        posted.get(FORM_FIELD, "") or "Save",
+        return_to=posted.get("return_to", ""),
+    )
+    fields = await load_choices(spec.fields, site.principal)
+    known = {field.name for field in fields}
+    placed = {name: text for name, text in errors.items() if name in known}
+    other = " ".join(text for name, text in errors.items() if name not in known)
+    if other:
+        placed[""] = other
+    form = action_form_html(site, block, fields, submitted(spec, site.request), placed)
+    return await site.page(
+        "Check the form",
+        Raw(f'<div class="hn-card hn-page-form">{form}</div>'),
+        active=spec.root,
+        status=422,
+    )
+
+
+def blocks_in(blocks: Sequence[object]) -> Iterator[object]:
+    """Every block, with those inside sections."""
+    for block in blocks:
+        yield block
+        if isinstance(block, Section):
+            yield from block.blocks
+
+
+async def load_page_choices(
+    view: View, blocks: Sequence[object]
+) -> dict[str, tuple[FormField, ...]]:
+    """The loaded fields of every form on the page."""
+    admin, principal = view.site.admin, view.site.principal
+    found = {}
+    for block in blocks_in(blocks):
+        if isinstance(block, Form):
+            found[""] = await load_choices(view.spec.fields, principal)
+        elif isinstance(block, ActionForm):
+            fields = admin.actions[block.key].fields
+            found[block.key] = await load_choices(fields, principal)
+    return found
 
 
 def render_section(view: View, section: Section) -> Raw:
@@ -649,6 +795,7 @@ RENDERERS: dict[type, Callable[[Any, Any], Raw]] = {
     Stats: render_stats,
     Form: render_form,
     ActionButton: render_action_button,
+    ActionForm: render_action_form,
 }
 
 
@@ -687,7 +834,8 @@ async def show(
             f"admin page {spec.path}: a page holds at most one Form, "
             "and only when it declares form="
         )
-    view = dataclasses.replace(view, label=spec.title)
+    loaded = await load_page_choices(view, page.blocks)
+    view = dataclasses.replace(view, label=spec.title, loaded=loaded)
     return await site.page(
         spec.title,
         render_blocks(view, page.blocks),
@@ -822,7 +970,8 @@ async def refuse_form(
 async def serve_post(
     site: Site, spec: PageSpec, bound: Mapping[str, Any], concrete_path: str
 ) -> Response:
-    data, errors = read_form(spec, site.request)
+    assert spec.form is not None  # noqa: S101 - a form page has its schema
+    data, errors = await read_checked_form(spec.form, spec.fields, site)
     values = submitted(spec, site.request)
     if errors:
         return await refuse_form(site, spec, values, errors, 422, bound, concrete_path)
