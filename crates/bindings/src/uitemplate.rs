@@ -481,3 +481,7 @@ impl UiTemplate {
         Ok((out, replaced))
     }
 }
+
+#[cfg(test)]
+#[path = "uitemplate_tests.rs"]
+mod tests;

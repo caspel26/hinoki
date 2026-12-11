@@ -457,6 +457,77 @@ mod tests {
         );
     }
 
+    fn strict_events(src: &str) -> Vec<HtmlEvent> {
+        let mut scanner = HtmlScanner::strict();
+        scanner.feed(src);
+        scanner.take_events()
+    }
+
+    #[test]
+    fn the_default_scanner_reports_nothing_and_skips_comments_to_the_first_gt() {
+        let mut scanner = HtmlScanner::default();
+        scanner.feed("<p class=x><!-- a > ");
+        assert!(scanner.take_events().is_empty());
+        assert_eq!(scanner.slot(), Some(false));
+        assert_eq!(outcome("<!-- {{ x }} -->"), Err(Reason::UnsafeContext));
+    }
+
+    #[test]
+    fn a_strict_scanner_reports_start_tags_attributes_and_declarations() {
+        assert_eq!(
+            strict_events("<A HREF='/x' data-y>t</a title=z><!DOCTYPE html>"),
+            vec![
+                HtmlEvent::StartTag("a".to_owned()),
+                HtmlEvent::Attribute {
+                    tag: "a".to_owned(),
+                    name: "href".to_owned()
+                },
+                HtmlEvent::Attribute {
+                    tag: "a".to_owned(),
+                    name: "data-y".to_owned()
+                },
+                HtmlEvent::Attribute {
+                    tag: "a".to_owned(),
+                    name: "title".to_owned()
+                },
+                HtmlEvent::Declaration,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_strict_scanner_reads_comments_to_their_end() {
+        let mut scanner = HtmlScanner::strict();
+        scanner.feed("<!-- a > <b c=\"");
+        assert!(scanner.in_comment());
+        assert_eq!(scanner.slot(), Some(false));
+        assert!(scanner.take_events().is_empty());
+        scanner.feed(" --!><i>");
+        assert!(scanner.in_text());
+        assert_eq!(
+            scanner.take_events(),
+            vec![HtmlEvent::StartTag("i".to_owned())]
+        );
+        for closed in ["<!-->", "<!--->", "<!---->", "<!-- x -- y -->"] {
+            let mut scanner = HtmlScanner::strict();
+            scanner.feed(closed);
+            assert!(scanner.in_text(), "{closed}");
+        }
+    }
+
+    #[test]
+    fn a_strict_scanner_follows_quoted_values() {
+        let mut scanner = HtmlScanner::strict();
+        scanner.feed("<a href=\"/u/");
+        let (attr, first, literal) = scanner.quoted_value().unwrap();
+        assert_eq!((attr, literal), ("href", "/u/"));
+        scanner.feed("\" title='");
+        let (attr, second, literal) = scanner.quoted_value().unwrap();
+        assert_eq!((attr, literal), ("title", ""));
+        assert_ne!(first, second);
+        assert_eq!(scanner.tag(), "a");
+    }
+
     #[test]
     fn addresses_without_a_scheme_or_with_a_safe_one_pass() {
         for ok in [
