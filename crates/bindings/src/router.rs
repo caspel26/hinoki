@@ -412,6 +412,116 @@ mod tests {
         assert_eq!(r.find("GET", "/posts/1/"), Match::NotFound);
     }
 
+    fn tail_router() -> Router {
+        let mut r = Router::new();
+        r.add("GET", "/static/{*path}", 1).unwrap();
+        r.add("GET", "/static/app.css", 2).unwrap();
+        r.add("POST", "/static/upload", 3).unwrap();
+        r
+    }
+
+    #[test]
+    fn a_tail_takes_one_or_more_remaining_segments() {
+        let r = tail_router();
+        assert_eq!(r.find("GET", "/static/x.js"), found(1, &[("path", "x.js")]));
+        assert_eq!(
+            r.find("GET", "/static/sub/deep/x.js"),
+            found(1, &[("path", "sub/deep/x.js")])
+        );
+        // The raw text is kept: decoding is the caller's.
+        assert_eq!(
+            r.find("GET", "/static/sub%2Fx.js"),
+            found(1, &[("path", "sub%2Fx.js")])
+        );
+        assert_eq!(r.find("GET", "/static"), Match::NotFound);
+        assert_eq!(r.find("GET", "/static/"), Match::NotFound);
+        assert_eq!(r.find("GET", "/static//etc/passwd"), Match::NotFound);
+        assert_eq!(r.find("GET", "/static/sub//x.js"), Match::NotFound);
+        assert_eq!(
+            Router::parameter_names("/a/{id}/{*rest}").unwrap(),
+            ["id", "rest"]
+        );
+    }
+
+    #[test]
+    fn literal_routes_win_over_a_tail() {
+        let r = tail_router();
+        assert_eq!(r.find("GET", "/static/app.css"), found(2, &[]));
+        // The literal lacks GET, so the tail answers it.
+        assert_eq!(
+            r.find("GET", "/static/upload"),
+            found(1, &[("path", "upload")])
+        );
+        assert_eq!(
+            r.find("PUT", "/static/upload"),
+            Match::MethodNotAllowed {
+                allowed: vec!["GET".into(), "POST".into()]
+            }
+        );
+        assert_eq!(
+            r.find("DELETE", "/static/a/b"),
+            Match::MethodNotAllowed {
+                allowed: vec!["GET".into()]
+            }
+        );
+    }
+
+    #[test]
+    fn a_literal_branch_that_dead_ends_falls_back_to_the_tail() {
+        let mut r = tail_router();
+        r.add("GET", "/static/sub/{name}/raw", 4).unwrap();
+        assert_eq!(
+            r.find("GET", "/static/sub/x/raw"),
+            found(4, &[("name", "x")])
+        );
+        assert_eq!(
+            r.find("GET", "/static/sub/x"),
+            found(1, &[("path", "sub/x")])
+        );
+    }
+
+    #[test]
+    fn misplaced_or_conflicting_tails_are_refused() {
+        let mut r = tail_router();
+        for bad in [
+            "/a/{*rest}/b",
+            "/a/{*x}/{*y}",
+            "/a/{*}",
+            "/a/{**x}",
+            "/a/{*x*}",
+        ] {
+            assert!(
+                matches!(r.add("GET", bad, 9), Err(RouteError::InvalidTemplate(_))),
+                "{bad}"
+            );
+            assert!(Router::parameter_names(bad).is_err(), "{bad}");
+        }
+        // A tail beside a parameter at the same node, in either order.
+        assert!(matches!(
+            r.add("GET", "/static/{name}", 9),
+            Err(RouteError::InvalidTemplate(_))
+        ));
+        r.add("GET", "/posts/{post_id}", 5).unwrap();
+        assert!(matches!(
+            r.add("GET", "/posts/{*rest}", 9),
+            Err(RouteError::InvalidTemplate(_))
+        ));
+        assert!(matches!(
+            r.add("POST", "/static/{*other}", 9),
+            Err(RouteError::ParamConflict { .. })
+        ));
+        assert!(matches!(
+            r.add("GET", "/static/{*path}", 9),
+            Err(RouteError::Duplicate { .. })
+        ));
+        assert!(matches!(
+            r.add("GET", "/files/{path}/{*path}", 9),
+            Err(RouteError::RepeatedParam { .. })
+        ));
+        r.add("POST", "/static/{*path}", 6).unwrap();
+        assert_eq!(r.find("POST", "/static/a/b"), found(6, &[("path", "a/b")]));
+    }
+
     #[test]
     fn rejects_duplicates_conflicts_and_bad_templates() {
         let mut r = router();
