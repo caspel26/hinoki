@@ -135,6 +135,32 @@ def public_text(public: list[dict[str, str]]) -> list[str]:
     ]
 
 
+def untransacted_actions(app: Hinoki) -> list[dict[str, str]]:
+    """The actions declared ``atomic=db.NoTransaction(reason)``, for the report."""
+    return [
+        {
+            "method": route.method,
+            "path": route.path,
+            "handler": qualified(route),
+            "reason": route.no_transaction_reason,
+        }
+        for route in app.routes
+        if route.no_transaction_reason
+    ]
+
+
+def untransacted_text(actions: list[dict[str, str]]) -> list[str]:
+    if not actions:
+        return []
+    return [
+        "Actions without a transaction:",
+        *(
+            f"  {item['method']} {item['path']} ({item['handler']}): {item['reason']}"
+            for item in actions
+        ),
+    ]
+
+
 def host_exempt_actions(app: Hinoki) -> list[dict[str, str]]:
     """The actions declared ``check_host=False``, for the report."""
     return [
@@ -153,9 +179,15 @@ def host_exempt_text(exempt: list[dict[str, str]]) -> list[str]:
     ]
 
 
-# The actions a report lists on their own: ``check_host=False`` ones, then
-# those with ``security_headers=False`` or ``request_id=False``.
-RouteNotes = tuple[list[dict[str, str]], list[dict[str, Any]], list[dict[str, str]]]
+# The actions a report lists on their own: ``check_host=False`` ones, those with
+# ``security_headers=False`` or ``request_id=False``, the lane changes and those
+# with ``atomic=db.NoTransaction(...)``.
+RouteNotes = tuple[
+    list[dict[str, str]],
+    list[dict[str, Any]],
+    list[dict[str, str]],
+    list[dict[str, str]],
+]
 
 
 def header_optout_actions(app: Hinoki) -> list[dict[str, Any]]:
@@ -228,7 +260,7 @@ def render(
 ) -> str:
     totals = summary(diagnostics)
     public = public or []
-    host_exempt, header_optouts, lanes = routes or ([], [], [])
+    host_exempt, header_optouts, lanes, untransacted = routes or ([], [], [], [])
     if fmt == "json":
         report: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
@@ -242,11 +274,13 @@ def render(
             "host_exempt": host_exempt,
             "header_optouts": header_optouts,
             "lane_changes": lanes,
+            "without_transaction": untransacted,
         }
         report.update({key: found for key, found in optional.items() if found})
         return jsontext.dumps(report, indent=2)
     extra = [
         *public_text(public),
+        *untransacted_text(untransacted),
         *host_exempt_text(host_exempt),
         *header_optout_text(header_optouts),
         *profile_text(profile),
@@ -293,7 +327,12 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
             Style.detect(sys.stdout),
             public_actions(app),
             app.profile_report(),
-            (host_exempt_actions(app), header_optout_actions(app), lanes),
+            (
+                host_exempt_actions(app),
+                header_optout_actions(app),
+                lanes,
+                untransacted_actions(app),
+            ),
         )
     )
     for extra in unused_live_columns(project):

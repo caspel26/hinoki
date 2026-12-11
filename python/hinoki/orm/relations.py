@@ -29,6 +29,9 @@ class OnDelete(enum.Enum):
     """Set the column to NULL; the field must be annotated ``| None``."""
     NO_ACTION = "no_action"
     """Like ``RESTRICT``, checked by the database at the end of the statement."""
+    PROTECT = "protect"
+    """Refuse the delete while any row references it, even a row the same delete
+    would remove. Only with ``enforce="python"``: SQL has no such rule."""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -50,6 +53,14 @@ ON_DELETE = {
     "no_action": "NO ACTION",
 }
 ALIAS_PREFIX = "rel_"
+CASCADE_ROWS_CEILING = 1_000_000
+"""Highest cascade bound a model or a call may ask for."""
+
+
+def valid_cascade_bound(limit: object) -> bool:
+    return type(limit) is int and 1 <= limit <= CASCADE_ROWS_CEILING
+
+
 STORE = "hinoki_related"
 
 
@@ -107,16 +118,16 @@ class LinkEnd(Protocol):
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Hidden:
-    """A loaded forward relation whose row is soft-deleted: it reads as
-    ``None`` while the foreign key still holds ``key``."""
+    """A loaded forward relation that found no row, because it is soft-deleted
+    or missing: it reads as ``None`` while the foreign key still holds ``key``."""
 
     key: Any
 
 
-def forward_value(model: type[Model], key: Any, found: Any) -> Any:
-    """What a loaded forward relation stores: ``found``, or ``Hidden`` when a
-    soft-deleting target was not found although the foreign key names one."""
-    if found is None and key is not None and model.__soft_delete__ is not None:
+def forward_value(key: Any, found: Any) -> Any:
+    """What a loaded forward relation stores: ``found``, or ``Hidden`` when
+    nothing was found although the foreign key names a row."""
+    if found is None and key is not None:
         return Hidden(key)
     return found
 

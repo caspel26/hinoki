@@ -14,7 +14,14 @@ import enum
 import itertools
 import re
 import types
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import (
+    Awaitable,
+    Callable,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from typing import Any
 from urllib.parse import quote, urlencode
 from uuid import UUID
@@ -22,6 +29,7 @@ from uuid import UUID
 from hinoki.admin.actions import (
     EXPIRED,
     ActionHandler,
+    ActionSpec,
     Download,
     FormError,
     ParsedPath,
@@ -186,6 +194,26 @@ class Page:
         self.subtitle = subtitle
 
 
+def button_action(
+    label: str, actions: Iterable[ActionSpec], handler: ActionHandler | str
+) -> ActionSpec:
+    """The one action ``handler`` names, as a function or as a registered path."""
+    if isinstance(handler, str):
+        name = repr(handler)
+        found = [spec for spec in actions if spec.path == handler]
+    else:
+        name = getattr(handler, "__name__", type(handler).__name__)
+        found = [spec for spec in actions if spec.handler is handler]
+    if len(found) == 1:
+        return found[0]
+    problem = (
+        "serves several paths; pass the path of the one you mean"
+        if found
+        else "is not an @site.action of this admin"
+    )
+    raise LookupError(f"admin: button({label!r}): {name} {problem}")
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class PageRequest[S]:
     """What a page handler receives.
@@ -227,30 +255,26 @@ class PageRequest[S]:
     def button(
         self,
         label: str,
-        handler: ActionHandler,
+        handler: ActionHandler | str,
         /,
         *,
         tone: Tone | str = Tone.NEUTRAL,
+        return_to: str | None = None,
         **params: UUID | int | str,
     ) -> ActionButton:
-        """A POST button for the ``@site.action`` ``handler``, filled with its path
-        ``params``, that returns to this page. It checks no permission: show it only
-        to callers who may use it. An unknown handler is a ``LookupError``; a
-        missing, unknown or malformed parameter is a ``TypeError``."""
+        """A POST button for an ``@site.action``, named by its ``handler`` or by the
+        path it was registered with, filled with its path ``params``. It returns to
+        this page, or to ``return_to``; ``return_to=""`` sends none, leaving the
+        action's own redirect. It checks no permission: show it only to callers who
+        may use it. An unknown action is a ``LookupError``; a missing, unknown or
+        malformed parameter is a ``TypeError``."""
         if self._site is None:
             raise RuntimeError("button() needs a request served by the admin")
         admin = self._site.admin
-        found = [spec for spec in admin.actions.values() if spec.handler is handler]
-        if len(found) != 1:
-            name = getattr(handler, "__name__", type(handler).__name__)
-            problem = (
-                "serves several paths; build an ActionButton with admin_url()"
-                if found
-                else "is not an @site.action of this admin"
-            )
-            raise LookupError(f"admin: button({label!r}): {name} {problem}")
-        path = action_path(admin.base, found[0], params)
-        return ActionButton(label, path, tone, return_to=self.path)
+        spec = button_action(label, admin.actions.values(), handler)
+        path = action_path(admin.base, spec, params)
+        back = self.path if return_to is None else return_to
+        return ActionButton(label, path, tone, return_to=back)
 
     async def row[M: Model](
         self,

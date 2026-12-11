@@ -75,7 +75,15 @@ from hinoki.orm.queryset import (
     write_transaction,
     written_rows,
 )
-from hinoki.orm.relations import LinkEnd, OnDelete, Referrer, Related, Relation
+from hinoki.orm.relations import (
+    CASCADE_ROWS_CEILING,
+    LinkEnd,
+    OnDelete,
+    Referrer,
+    Related,
+    Relation,
+    valid_cascade_bound,
+)
 from hinoki.utils import Clock, _read_utc, utc_now, uuid7
 
 if sys.version_info >= (3, 14):
@@ -784,7 +792,8 @@ def foreign_key(
     ``author_id: UUID = foreign_key(User, on_delete=OnDelete.RESTRICT)``
 
     ``on_delete`` is required and is an ``OnDelete`` member (``RESTRICT``,
-    ``CASCADE``, ``SET_NULL`` or ``NO_ACTION``), so a deletion rule is always a
+    ``CASCADE``, ``SET_NULL``, ``NO_ACTION`` or, with ``enforce="python"``,
+    ``PROTECT``), so a deletion rule is always a
     decision; text such as ``"cascade"`` is refused. ``SET_NULL`` needs a
     column annotated ``| None``. The relation is
     named after the column without ``_id`` and is loaded only by
@@ -801,6 +810,11 @@ def foreign_key(
         raise RegistrationError(
             "on_delete takes an OnDelete member, such as OnDelete.RESTRICT "
             "(from hinoki.orm import OnDelete)"
+        )
+    if on_delete is OnDelete.PROTECT and enforce != "python":
+        raise RegistrationError(
+            'OnDelete.PROTECT needs enforce="python": the database has no such '
+            "rule (RESTRICT is the closest one)"
         )
     if getattr(model, "__abstract__", False):
         raise RegistrationError(
@@ -989,6 +1003,9 @@ class Model:
     __soft_delete__: ClassVar[str | None] = None
     __soft_delete_clock__: ClassVar[Clock | None] = None
     __referrers__: ClassVar[tuple[Referrer, ...]] = ()
+    # Most rows one delete of this model may remove or null through python
+    # ``on_delete`` rules; ``None`` is ``cascade.MAX_CASCADE_ROWS``.
+    __max_cascade_rows__: ClassVar[int | None] = None
     __status_tracks__: ClassVar[tuple[StatusTrack, ...]] = ()
     __abstract__: ClassVar[bool] = False
     __inherited_options__: ClassVar[frozenset[str]] = frozenset()
@@ -1269,6 +1286,7 @@ class Model:
         cls.__soft_delete__ = deleted.__soft_delete__ if deleted else None
         cls.__soft_delete_clock__ = deleted.__soft_delete_clock__ if deleted else None
         cls.__referrers__ = ()  # python-enforced foreign keys belong to one table
+        cls.check_cascade_bound()
         cls.__status_tracks__ = cls.inherited_status_tracks(bases)
         cls.validate_inherited_managed_columns()
         inherited = {
@@ -1283,6 +1301,14 @@ class Model:
             cls.__unique__ = cls.check_unique(unique)
             inherited["unique"] = False
         cls.__inherited_options__ = frozenset(k for k, v in inherited.items() if v)
+
+    @classmethod
+    def check_cascade_bound(cls) -> None:
+        limit = cls.__max_cascade_rows__
+        if limit is not None and not valid_cascade_bound(limit):
+            raise RegistrationError(
+                f"{cls.__name__}: __max_cascade_rows__ must be 1-{CASCADE_ROWS_CEILING}"
+            )
 
     @classmethod
     def validate_inherited_managed_columns(cls) -> None:

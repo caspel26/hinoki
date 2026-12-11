@@ -32,7 +32,12 @@ from typing import (
 
 from hinoki import core
 from hinoki.blocking import run_sync
-from hinoki.db import Database, DatabaseModule
+from hinoki.db import (
+    Database,
+    DatabaseModule,
+    UniqueViolation,
+    numbered_placeholders,
+)
 from hinoki.errors import APIError, ValidationError
 from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.schema import Schema
@@ -48,13 +53,14 @@ from hinoki.settings import (
 from hinoki.utils import utc_now
 
 if TYPE_CHECKING:
-    from hinoki.core import Row
+    from hinoki.core import Param, Row
     from hinoki.fieldtypes import FieldType
 
 S = TypeVar("S", bound=Schema)
 log = logging.getLogger("hinoki.cache")
 MAX_KEY_BYTES = 256
 DEFAULT_MAX_VALUE_BYTES = 1024 * 1024
+MAX_UPDATE_ATTEMPTS = 100
 MAX_ARRAY_ITEMS = 10_000
 MAX_SCAN_LIMIT = 10_000
 MAX_TTL_SECONDS = 366 * 24 * 60 * 60
@@ -100,6 +106,21 @@ class CacheValueTooLarge(CacheError):
     status = 413
     code = "cache_value_too_large"
     message = "The cache value exceeds its size limit."
+
+
+def _updated_bytes(value: object) -> bytes:
+    # ``bytes(5)`` would silently store five zero bytes.
+    if not isinstance(value, (bytes, bytearray, memoryview)):
+        raise TypeError(f"update must return bytes, not {type(value).__name__}")
+    return bytes(value)
+
+
+class CacheConflict(CacheError):
+    """Other writers kept changing a value for every ``aupdate_bytes`` attempt."""
+
+    status = 409
+    code = "cache_conflict"
+    message = "The cached value kept changing; try again."
 
 
 class CacheDecodeError(CacheError):
@@ -336,6 +357,50 @@ class Cache(Resource):
     def update_hash(self, key: str, fields: Mapping[str, str]) -> bool:
         return run_sync(self.aupdate_hash(key, fields))
 
+    async def aupdate_bytes(
+        self,
+        key: str,
+        update: Callable[[bytes | None], bytes],
+        *,
+        ttl: float | timedelta,
+        attempts: int = 5,
+    ) -> bytes:
+        """Replace a value with ``update(old)`` (``None`` for a missing key)
+        and return it, without losing a concurrent write: the new value is
+        stored only if ``old`` is still there, else ``update`` runs again on the
+        newer value, ``attempts`` times (1-100) before ``CacheConflict``.
+        ``update`` may therefore run more than once and should only compute."""
+        _check_attempts(attempts)
+        for _ in range(attempts):
+            old = await self.aget_bytes(key)
+            new = _updated_bytes(update(old))
+            if await self._areplace_bytes(key, old, new, ttl=ttl):
+                return new
+        raise CacheConflict
+
+    def update_bytes(
+        self,
+        key: str,
+        update: Callable[[bytes | None], bytes],
+        *,
+        ttl: float | timedelta,
+        attempts: int = 5,
+    ) -> bytes:
+        return run_sync(self.aupdate_bytes(key, update, ttl=ttl, attempts=attempts))
+
+    async def _areplace_bytes(
+        self, key: str, old: bytes | None, new: bytes, *, ttl: float | timedelta
+    ) -> bool:
+        """Store ``new`` only if ``key`` still holds ``old`` (``None``: nothing)."""
+        raise NotImplementedError
+
+    async def apublish(self, channel: str, message: bytes | str) -> int:
+        """Send ``message`` on a channel and return how many subscribers got it."""
+        raise NotImplementedError("only RedisCache can publish a message")
+
+    def publish(self, channel: str, message: bytes | str) -> int:
+        return run_sync(self.apublish(channel, message))
+
     async def ascan(self, prefix: str = "", *, limit: int = 100) -> list[str]:
         raise NotImplementedError
 
@@ -547,6 +612,22 @@ class _NamespacedCache(Cache):
     def scan(self, prefix: str = "", *, limit: int = 100) -> list[str]:
         return run_sync(self.ascan(prefix, limit=limit))
 
+    async def aupdate_bytes(
+        self,
+        key: str,
+        update: Callable[[bytes | None], bytes],
+        *,
+        ttl: float | timedelta,
+        attempts: int = 5,
+    ) -> bytes:
+        return await self._backend.aupdate_bytes(
+            self._name(key), update, ttl=ttl, attempts=attempts
+        )
+
+    async def apublish(self, channel: str, message: bytes | str) -> int:
+        # A channel is not a key: subscribers need the name exactly as written.
+        return await self._backend.apublish(channel, message)
+
 
 class MemoryCache(Cache):
     """Rust-backed bounded cache; state belongs to this worker process."""
@@ -684,6 +765,22 @@ class MemoryCache(Cache):
                 self._sweep_deadlines()
             return True
 
+    async def _areplace_bytes(
+        self, key: str, old: bytes | None, new: bytes, *, ttl: float | timedelta
+    ) -> bool:
+        if len(new) > self.max_value_bytes:
+            raise CacheValueTooLarge
+        full_key = self._name(key)
+        seconds = _ttl_seconds(ttl)
+        with self._lock:
+            if self._native.get(full_key) != old:
+                return False
+            self._native.set(full_key, new, seconds)
+            self._deadlines[full_key] = time.monotonic() + seconds
+            if len(self._deadlines) > 2 * self._max_entries:
+                self._sweep_deadlines()
+            return True
+
     async def aupdate_hash(self, key: str, fields: Mapping[str, str]) -> bool:
         return self.update_hash(key, fields)
 
@@ -741,6 +838,18 @@ class DatabaseCache(Cache):
             raise CacheUnavailable("DatabaseCache has no Database")
         return self._database
 
+    def _sql(self, sql: str) -> str:
+        return numbered_placeholders(self.database.dialect, sql)
+
+    async def _execute(self, sql: str, *params: Param) -> int:
+        return await self.database.execute(self._sql(sql), *params)
+
+    async def _fetch(self, sql: str, *params: Param) -> list[Row]:
+        return await self.database.fetch(self._sql(sql), *params)
+
+    async def _fetch_one(self, sql: str, *params: Param) -> Row | None:
+        return await self.database.fetch_one(self._sql(sql), *params)
+
     def bind(self, database: Database) -> None:
         if not self._configured_database:
             self._database = database
@@ -755,7 +864,7 @@ class DatabaseCache(Cache):
 
     async def _live_row(self, full_key: str) -> tuple[Row, bytes] | None:
         row = await _cache_db(
-            self.database.fetch_one(
+            self._fetch_one(
                 "SELECT value_hex, expires_at FROM hinoki_cache WHERE cache_key = ?",
                 full_key,
             )
@@ -782,7 +891,7 @@ class DatabaseCache(Cache):
                 return None
             row, value = found
             removed = await _cache_db(
-                self.database.execute(
+                self._execute(
                     "DELETE FROM hinoki_cache WHERE cache_key = ? "
                     "AND value_hex = ? AND expires_at = ? AND expires_at > ?",
                     full_key,
@@ -809,7 +918,7 @@ class DatabaseCache(Cache):
 
     async def aping(self) -> bool:
         try:
-            await self.database.fetch_one("SELECT 1 AS ok")
+            await self._fetch_one("SELECT 1 AS ok")
         except Exception:
             return False
         return True
@@ -819,7 +928,7 @@ class DatabaseCache(Cache):
 
     async def _delete_observed(self, key: str, row: Row) -> None:
         await _cache_db(
-            self.database.execute(
+            self._execute(
                 "DELETE FROM hinoki_cache WHERE cache_key = ? "
                 "AND value_hex = ? AND expires_at = ?",
                 key,
@@ -843,9 +952,7 @@ class DatabaseCache(Cache):
             if self.database.dialect in {"mysql", "mariadb"}
             else SQLITE_UPSERT
         )
-        await _cache_db(
-            self.database.execute(sql, full_key, bytes(value).hex(), expiry)
-        )
+        await _cache_db(self._execute(sql, full_key, bytes(value).hex(), expiry))
 
     def set_bytes(self, key: str, value: bytes, *, ttl: float | timedelta) -> None:
         run_sync(self.aset_bytes(key, value, ttl=ttl))
@@ -853,7 +960,7 @@ class DatabaseCache(Cache):
     async def adelete(self, key: str) -> bool:
         return bool(
             await _cache_db(
-                self.database.execute(
+                self._execute(
                     "DELETE FROM hinoki_cache WHERE cache_key = ?", self._name(key)
                 )
             )
@@ -864,7 +971,7 @@ class DatabaseCache(Cache):
 
     async def purge_expired(self, now: datetime | None = None) -> int:
         return await _cache_db(
-            self.database.execute(
+            self._execute(
                 "DELETE FROM hinoki_cache WHERE expires_at <= ?",
                 (now or utc_now()).isoformat(),
             )
@@ -878,7 +985,7 @@ class DatabaseCache(Cache):
         now = utc_now()
         expiry = (now + timedelta(seconds=_ttl_seconds(ttl))).isoformat()
         updated = await _cache_db(
-            self.database.execute(
+            self._execute(
                 "UPDATE hinoki_cache SET expires_at = ? "
                 "WHERE cache_key = ? AND expires_at > ?",
                 expiry,
@@ -926,7 +1033,7 @@ class DatabaseCache(Cache):
             if len(encoded) > self.max_value_bytes:
                 raise CacheValueTooLarge
             updated = await _cache_db(
-                self.database.execute(
+                self._execute(
                     "UPDATE hinoki_cache SET value_hex = ? "
                     "WHERE cache_key = ? AND expires_at = ? AND value_hex = ? "
                     "AND expires_at > ?",
@@ -940,6 +1047,51 @@ class DatabaseCache(Cache):
             if updated:
                 return True
         raise CacheUnavailable("cache update contention")
+
+    async def _areplace_bytes(
+        self, key: str, old: bytes | None, new: bytes, *, ttl: float | timedelta
+    ) -> bool:
+        if len(new) > self.max_value_bytes:
+            raise CacheValueTooLarge
+        full_key = self._name(key)
+        now = utc_now()
+        expiry = (now + timedelta(seconds=_ttl_seconds(ttl))).isoformat()
+        if old is None:
+            return await self._insert_absent(full_key, new.hex(), expiry)
+        return bool(
+            await _cache_db(
+                self._execute(
+                    "UPDATE hinoki_cache SET value_hex = ?, expires_at = ? "
+                    "WHERE cache_key = ? AND value_hex = ? AND expires_at > ?",
+                    new.hex(),
+                    expiry,
+                    full_key,
+                    old.hex(),
+                    now.isoformat(),
+                )
+            )
+        )
+
+    async def _insert_absent(self, full_key: str, value: str, expiry: str) -> bool:
+        """Insert a row; ``False`` when another writer created the key first."""
+        await self._live_row(full_key)  # removes an expired row
+        try:
+            # A savepoint inside a caller's transaction: the refused insert
+            # must not abort the rest of it.
+            async with self.database.atomic():
+                await self._execute(
+                    "INSERT INTO hinoki_cache (cache_key, value_hex, expires_at) "
+                    "VALUES (?, ?, ?)",
+                    full_key,
+                    value,
+                    expiry,
+                )
+        except UniqueViolation:
+            return False
+        except Exception as exc:
+            log.warning("cache database operation failed: %s", type(exc).__name__)
+            raise CacheUnavailable from None
+        return True
 
     def _scan_prefix(self, prefix: str) -> str:
         if prefix:
@@ -956,7 +1108,7 @@ class DatabaseCache(Cache):
         else:
             predicate = "substr(cache_key, 1, ?) COLLATE BINARY = ?"
         rows = await _cache_db(
-            self.database.fetch(
+            self._fetch(
                 "SELECT cache_key FROM hinoki_cache WHERE "  # noqa: S608 - fixed dialect predicate
                 f"{predicate} AND expires_at > ? ORDER BY cache_key LIMIT ?",
                 len(full_prefix),
@@ -973,8 +1125,8 @@ class RedisCache(Cache):
 
     Connections are opened lazily on the event loop that first uses the cache
     and closed by ``aclose`` (``CacheModule`` calls it at shutdown). Hashes are
-    native Redis hashes, so another service can read the same keys. Cluster,
-    Sentinel and pub/sub are not supported.
+    native Redis hashes, so another service can read the same keys. ``apublish``
+    sends on a channel; subscribing, Cluster and Sentinel are not supported.
     """
 
     def __init__(
@@ -1147,6 +1299,23 @@ class RedisCache(Cache):
             flat.extend((name, value))
         return await self._run(self._native.update_hash(full_key, flat))
 
+    async def _areplace_bytes(
+        self, key: str, old: bytes | None, new: bytes, *, ttl: float | timedelta
+    ) -> bool:
+        if len(new) > self.max_value_bytes:
+            raise CacheValueTooLarge
+        return await self._run(
+            self._native.replace_bytes(self._name(key), old, new, _ttl_millis(ttl))
+        )
+
+    async def apublish(self, channel: str, message: bytes | str) -> int:
+        if not channel:
+            raise ValueError("a channel name cannot be empty")
+        payload = message.encode() if isinstance(message, str) else bytes(message)
+        if len(payload) > self.max_value_bytes:
+            raise CacheValueTooLarge
+        return await self._run(self._native.publish(channel, payload))
+
     def _scan_prefix(self, prefix: str) -> str:
         if prefix:
             return self._name(prefix)
@@ -1156,6 +1325,11 @@ class RedisCache(Cache):
         bounded = _checked_scan_limit(limit)
         full_prefix = self._scan_prefix(prefix)
         return await self._run(self._native.scan_keys(full_prefix, bounded))
+
+
+def _check_attempts(attempts: int) -> None:
+    if isinstance(attempts, bool) or not 1 <= attempts <= MAX_UPDATE_ATTEMPTS:
+        raise ValueError(f"attempts must be 1-{MAX_UPDATE_ATTEMPTS}")
 
 
 def _error_kind(error: Exception) -> str:
@@ -1684,6 +1858,7 @@ def migrations_path() -> Path:
 
 __all__ = [
     "Cache",
+    "CacheConflict",
     "CacheDecodeError",
     "CacheError",
     "CacheModule",

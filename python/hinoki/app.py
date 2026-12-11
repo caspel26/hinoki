@@ -59,6 +59,7 @@ from hinoki.routing import (
     Mount,
     Route,
     RouteGroup,
+    check_flag,
     route_of,
 )
 from hinoki.rules import Phase, Project, RuleSet, failing, qualified
@@ -230,6 +231,7 @@ class Hinoki:
         error_formatter: ErrorFormatter | None = None,
         error_contract: ErrorContract | None = None,
         profile: Profile | None = None,
+        implicit_head: bool = True,
     ) -> None:
         include, events, middleware, rules, email_templates, commands = (
             self._manifest_defaults(
@@ -255,6 +257,8 @@ class Hinoki:
         docs = built_in.docs if built_in else DocsSettings()
         self.settings = settings
         self.middleware = check_middleware(middleware)
+        # What a GET action that does not say ``head=`` does with ``HEAD``.
+        self.implicit_head = check_flag("implicit_head", implicit_head)
         self._configure_runtime(built_in, runtime)
         self._configure_docs(
             docs,
@@ -811,6 +815,8 @@ class Hinoki:
                 raise RegistrationError(f"{route.name}: pagination {exc}") from exc
         if self.middleware:
             changes["middleware"] = (*self.middleware, *route.middleware)
+        if route.method == "GET" and route.head is None:
+            changes["head"] = self.implicit_head
         return dataclasses.replace(route, **changes) if changes else route
 
     def resolved_pagination(self, strategy: Pagination) -> Pagination:
@@ -852,8 +858,9 @@ class Hinoki:
     def lookup(self, method: str, path: str) -> Found | MethodNotAllowed | None:
         """Distinguish a match, a wrong method and an unknown path.
 
-        HEAD resolves through a matching GET route. Method-not-allowed results
-        advertise HEAD whenever GET is available for the path.
+        HEAD resolves through a matching GET route, unless that action has
+        ``head=False``. Method-not-allowed results advertise HEAD whenever it
+        resolves for the path.
         """
         raw = self._router.find(method, path)
         if raw is None:
@@ -864,9 +871,13 @@ class Hinoki:
         if isinstance(head, str) and isinstance(tail, list):
             # Method names are case-sensitive: only an exact HEAD borrows GET,
             # which is also the only spelling the adapter strips the body for.
-            if method == "HEAD" and "GET" in tail:
-                return self.lookup("GET", path)
-            allowed = [*tail, "HEAD"] if "GET" in tail else tail
+            get = self.lookup("GET", path) if "GET" in tail else None
+            serves_head = (
+                isinstance(get, Found) and self._routes[get.action].head is not False
+            )
+            if method == "HEAD" and serves_head:
+                return get
+            allowed = [*tail, "HEAD"] if serves_head else tail
             return MethodNotAllowed(sorted(allowed))
         raise RuntimeError("unexpected router answer")
 

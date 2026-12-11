@@ -399,6 +399,8 @@ pub struct Core {
     pub(super) hosts: Option<Hosts>,
     /// The raw paths of the `check_host=False` GET actions.
     pub(super) host_exempt: HashSet<String>,
+    /// The GET actions that do not answer `HEAD`, by action number.
+    pub(super) headless: HashSet<u32>,
     pub(super) redirect_https: bool,
     pub(super) id_name: Arc<[u8]>,
     pub(super) prefix: String,
@@ -575,7 +577,8 @@ impl ServerCore {
         route_cors=Vec::new(), websockets=Vec::new(), ws_connections=1000,
         has_error_formatter=false, trust_forwarded_host=false, host_exempt=Vec::new(),
         read_forwarded=false,
-        route_answers=Vec::new(), bare_policies=(Vec::new(), Vec::new())
+        route_answers=Vec::new(), bare_policies=(Vec::new(), Vec::new()),
+        headless=Vec::new()
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -607,6 +610,7 @@ impl ServerCore {
         read_forwarded: bool,
         route_answers: Vec<(u32, bool, bool)>,
         bare_policies: (Vec<Header>, Vec<Header>),
+        headless: Vec<u32>,
     ) -> PyResult<Self> {
         if redirect_https && hosts.is_none() {
             return Err(PyValueError::new_err(
@@ -695,6 +699,7 @@ impl ServerCore {
                 trust_forwarded_host,
                 read_forwarded,
                 host_exempt: host_exempt.into_iter().collect(),
+                headless: headless.into_iter().collect(),
                 python_paths,
                 static_pages: static_pages
                     .into_iter()

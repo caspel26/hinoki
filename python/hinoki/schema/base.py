@@ -369,13 +369,17 @@ class Schema(metaclass=_SchemaMeta):
         skip_fields: set[str] | None = None,
         use_aliases: bool = False,
         path_prefix: str = "",
+        convert: bool = True,
     ) -> None:
-        """Validate final Python values on a manually constructed instance."""
+        """Validate final Python values on a manually constructed instance.
+        ``convert=False`` is for the constructor a conversion itself calls:
+        converting there again would call it once more, without end."""
         values = schema_instance_values(
             cls, instance, use_aliases=use_aliases, path=path_prefix
         )
         skipped = skip_fields or set()
-        construct = cls.__schema_config__.coerce is Coerce.LAX and not skipped
+        lax = cls.__schema_config__.coerce is Coerce.LAX
+        construct = convert and lax and not skipped
         built, problems = cls.native_schema().validate(
             values,
             construct=construct,

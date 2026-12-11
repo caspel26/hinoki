@@ -89,7 +89,7 @@ def install_generated_init(cls: type[Schema], generated_init: Any) -> None:
         generated_init(instance, **values)
         if hasattr(schema_cls, "__post_init__"):
             schema_cls._validate_instance(
-                instance, use_aliases=True, path_prefix=path_prefix
+                instance, use_aliases=True, path_prefix=path_prefix, convert=False
             )
         else:
             schema_cls._validate_instance(
@@ -97,6 +97,7 @@ def install_generated_init(cls: type[Schema], generated_init: Any) -> None:
                 skip_fields=set(values),
                 use_aliases=True,
                 path_prefix=path_prefix,
+                convert=False,
             )
         defer_or_normalize(instance, use_aliases=True, path_prefix=path_prefix)
         return instance
@@ -154,7 +155,7 @@ def install_custom_init(cls: type[Schema], original_init: Any) -> None:
         instance = allocate_schema_instance(schema_cls, values)
         original_init(instance, **values)
         schema_cls._validate_instance(
-            instance, use_aliases=True, path_prefix=path_prefix
+            instance, use_aliases=True, path_prefix=path_prefix, convert=False
         )
         defer_or_normalize(instance, use_aliases=True, path_prefix=path_prefix)
         return instance

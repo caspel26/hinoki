@@ -583,6 +583,11 @@ impl RedisClient {
     }
 }
 
+const REPLACE_SCRIPT: &[u8] = b"local current = redis.call('GET', KEYS[1]) \
+if ARGV[1] == '0' then if current then return 0 end \
+elseif current ~= ARGV[2] then return 0 end \
+redis.call('SET', KEYS[1], ARGV[3], 'PX', ARGV[4]) return 1";
+
 #[pymethods]
 impl RedisClient {
     #[new]
@@ -739,6 +744,58 @@ impl RedisClient {
                 let refs: Vec<&[u8]> = args.iter().map(Vec::as_slice).collect();
                 match conn.command(&refs).await? {
                     RespValue::Integer(n) if n == 0 || n == 1 => Ok(n == 1),
+                    _ => Err(RespErr::Protocol("unexpected Redis reply")),
+                }
+            })
+        })
+    }
+
+    /// Store `value` only while the key still holds `expected` (`None`: no
+    /// key). One script, so no connection is held between the read and the write.
+    #[pyo3(signature = (key, expected, value, ttl_ms))]
+    fn replace_bytes<'py>(
+        &self,
+        py: Python<'py>,
+        key: String,
+        expected: Option<Vec<u8>>,
+        value: Vec<u8>,
+        ttl_ms: u64,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        self.future_run(py, move |conn| {
+            Box::pin(async move {
+                let ttl = ttl_ms.to_string();
+                let present: &[u8] = if expected.is_some() { b"1" } else { b"0" };
+                let args: [&[u8]; 8] = [
+                    b"EVAL",
+                    REPLACE_SCRIPT,
+                    b"1",
+                    key.as_bytes(),
+                    present,
+                    expected.as_deref().unwrap_or_default(),
+                    &value,
+                    ttl.as_bytes(),
+                ];
+                match conn.command(&args).await? {
+                    RespValue::Integer(n) if n == 0 || n == 1 => Ok(n == 1),
+                    _ => Err(RespErr::Protocol("unexpected Redis reply")),
+                }
+            })
+        })
+    }
+
+    fn publish<'py>(
+        &self,
+        py: Python<'py>,
+        channel: String,
+        message: Vec<u8>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        self.future_run(py, move |conn| {
+            Box::pin(async move {
+                match conn
+                    .command(&[b"PUBLISH", channel.as_bytes(), &message])
+                    .await?
+                {
+                    RespValue::Integer(n) => Ok(n),
                     _ => Err(RespErr::Protocol("unexpected Redis reply")),
                 }
             })

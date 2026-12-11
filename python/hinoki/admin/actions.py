@@ -24,7 +24,7 @@ from hinoki.errors import NotFound, RegistrationError, ValidationError
 from hinoki.handlerhints import hints_of, signature_of
 from hinoki.http.request import Request
 from hinoki.http.response import Response
-from hinoki.orm import Model, current_database
+from hinoki.orm import Model, QuerySet, current_database
 from hinoki.runtime.binding import to_int, to_uuid
 from hinoki.schema import Schema
 from hinoki.schema.spec import FieldSpec
@@ -703,14 +703,16 @@ class ActionRequest[S]:
         action: str = "view",
         *,
         slug: str | None = None,
+        narrow: Callable[[QuerySet[M]], QuerySet[M]] | None = None,
     ) -> M:
         """The row of ``model`` with primary key ``key``, if the registered
         ``ModelAdmin`` lets the caller ``view`` it and ``action`` it; otherwise
-        ``NotFound`` (a ``404``). See ``PageRequest.row``. It reads and does not
-        lock: write by key inside the action."""
+        ``NotFound`` (a ``404``). See ``PageRequest.row``. ``narrow`` adds to the
+        query. It does not lock unless ``narrow`` adds ``for_update()``, in an
+        action that holds a transaction."""
         if self._site is None:
             raise NotFound("Not found.")
-        return await self._site.scoped_row(model, key, action, slug)
+        return await self._site.scoped_row(model, key, action, slug, narrow)
 
     def return_to(self, fallback: str) -> str:
         """Return the posted ``return_to`` path if it is safe inside the admin,

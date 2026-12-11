@@ -213,13 +213,15 @@ class RelationNotLoaded(ModelError, AttributeError):
 
 
 class ProtectedError(ModelError):
-    """A row still references the one being deleted through a ``RESTRICT`` or
-    ``NO_ACTION`` python-enforced foreign key. Nothing was deleted."""
+    """A row still references the one being deleted through a ``RESTRICT``,
+    ``NO_ACTION`` or ``PROTECT`` python-enforced foreign key. Nothing was
+    deleted."""
 
 
 class CascadeTooLarge(ModelError):
-    """A python-enforced delete would touch more than ``MAX_CASCADE_ROWS`` rows or
-    follow more than ``MAX_CASCADE_DEPTH`` levels. Nothing was deleted."""
+    """A python-enforced delete would touch more rows than its bound
+    (``__max_cascade_rows__``, ``MAX_CASCADE_ROWS`` by default) or follow more
+    than ``MAX_CASCADE_DEPTH`` levels. Nothing was deleted."""
 
 
 class MigrationError(Exception):

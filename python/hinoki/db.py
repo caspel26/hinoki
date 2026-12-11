@@ -46,6 +46,7 @@ from hinoki.core import (
 )
 from hinoki.errors import APIError
 from hinoki.modules import Module, ModuleContext, Resource
+from hinoki.routing import NoTransaction
 from hinoki.runtime.hookthreads import HookThreads
 
 if TYPE_CHECKING:
@@ -76,6 +77,7 @@ __all__ = [
     "DatabaseModule",
     "ForeignKeyViolation",
     "LockNotAvailable",
+    "NoTransaction",
     "NotNullViolation",
     "UniqueViolation",
     "atomic",
@@ -765,6 +767,15 @@ class DatabaseModule(Module):
 _SAFE_DB_OPS = frozenset(
     {"SELECT", "INSERT", "UPDATE", "DELETE", "BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT"}
 )
+
+
+def numbered_placeholders(dialect: str, sql: str) -> str:
+    """``sql`` written with ``?``, in the placeholder style of ``dialect``:
+    PostgreSQL numbers them. Only for fixed statements with no ``?`` in a string."""
+    if dialect != "postgres":
+        return sql
+    first, *rest = sql.split("?")
+    return first + "".join(f"${n}{part}" for n, part in enumerate(rest, 1))
 
 
 def _sql_operation(sql: str) -> str:

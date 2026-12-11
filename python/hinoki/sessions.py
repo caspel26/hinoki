@@ -12,17 +12,20 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
-from typing import TypeVar, cast
+from typing import TYPE_CHECKING, TypeVar, cast
 
 from hinoki import core
 from hinoki.auth import BaseAuth, Caller, Credentials
 from hinoki.blocking import call_hook
-from hinoki.db import Database, DatabaseModule
+from hinoki.db import Database, DatabaseModule, numbered_placeholders
 from hinoki.errors import APIError, Unauthorized
 from hinoki.fields import Secret, SecretInput, secret_keys
 from hinoki.http.response import set_cookie
 from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.utils import utc_now
+
+if TYPE_CHECKING:
+    from hinoki.core import Param, Row
 
 T = TypeVar("T")
 log = logging.getLogger("hinoki.sessions")
@@ -272,6 +275,18 @@ class DatabaseSessionStore(SessionStore):
             raise SessionUnavailable("DatabaseSessionStore has no Database")
         return self._database
 
+    async def _execute(self, sql: str, *params: Param) -> int:
+        database = self.database
+        return await database.execute(
+            numbered_placeholders(database.dialect, sql), *params
+        )
+
+    async def _fetch_one(self, sql: str, *params: Param) -> Row | None:
+        database = self.database
+        return await database.fetch_one(
+            numbered_placeholders(database.dialect, sql), *params
+        )
+
     def bind(self, database: Database) -> None:
         if not self._configured_database:
             self._database = database
@@ -282,7 +297,7 @@ class DatabaseSessionStore(SessionStore):
 
     async def load(self, token_hash: str) -> SessionRecord | None:
         row = await _session_db(
-            self.database.fetch_one(
+            self._fetch_one(
                 "SELECT data, created_at, expires_at, idle_expires_at, last_seen_at, "
                 "subject "
                 "FROM hinoki_sessions WHERE token_hash = ? AND revoked = 0",
@@ -317,11 +332,10 @@ class DatabaseSessionStore(SessionStore):
             record.subject,
         )
         sql = _session_upsert(self.database.dialect)
-        database = self.database
-        affected = await _session_db(database.execute(sql, *values))
+        affected = await _session_db(self._execute(sql, *values))
         if affected == 0:
             current = await _session_db(
-                database.fetch_one(
+                self._fetch_one(
                     "SELECT revoked FROM hinoki_sessions WHERE token_hash = ?",
                     token_hash,
                 )
@@ -331,7 +345,7 @@ class DatabaseSessionStore(SessionStore):
 
     async def delete(self, token_hash: str) -> None:
         await _session_db(
-            self.database.execute(
+            self._execute(
                 "UPDATE hinoki_sessions SET revoked = 1 WHERE token_hash = ?",
                 token_hash,
             )
@@ -339,7 +353,7 @@ class DatabaseSessionStore(SessionStore):
 
     async def delete_by_subject(self, subject: str) -> int:
         return await _session_db(
-            self.database.execute(
+            self._execute(
                 "UPDATE hinoki_sessions SET revoked = 1 "
                 "WHERE subject = ? AND revoked = 0",
                 subject,
@@ -349,7 +363,7 @@ class DatabaseSessionStore(SessionStore):
     async def purge_expired(self, now: datetime | None = None) -> int:
         instant = (now or utc_now()).isoformat()
         return await _session_db(
-            self.database.execute(
+            self._execute(
                 "DELETE FROM hinoki_sessions WHERE expires_at <= ?",
                 instant,
             )

@@ -307,7 +307,9 @@ class RequireAtomic(Rule):
     id = "HNK-TXN-001"
     fix = (
         "add atomic=True to the action, or declare it on its "
-        "RouteGroup(..., atomic=True) or API class (except_ also exempts it)"
+        "RouteGroup(..., atomic=True) or API class; an action that must not hold "
+        'a transaction says why with atomic=db.NoTransaction("reason") (except_ '
+        "also exempts it)"
     )
     explanation = (
         "Actions that change state must run in a transaction so a failure rolls "
@@ -337,7 +339,7 @@ class RequireAtomic(Rule):
             if route.method not in self.methods or not matches(route, [self.match]):
                 continue
             hit += 1
-            if matches(route, self.exceptions):
+            if matches(route, self.exceptions) or route.no_transaction_reason:
                 continue
             if route.handler.__module__.startswith(OWN_TRANSACTIONS):
                 continue  # the admin's writes open their own short transactions

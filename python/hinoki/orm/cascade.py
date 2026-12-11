@@ -16,13 +16,18 @@ from hinoki import core
 from hinoki.errors import CascadeTooLarge, ProtectedError
 from hinoki.orm.context import current_database
 from hinoki.orm.queryset import IN_CHUNK, QuerySet
-from hinoki.orm.relations import OnDelete
+from hinoki.orm.relations import (
+    CASCADE_ROWS_CEILING,
+    OnDelete,
+    valid_cascade_bound,
+)
 
 if TYPE_CHECKING:
     from hinoki.orm.model import Model
 
 MAX_CASCADE_ROWS = 10_000
-"""Most rows one python-enforced delete may remove or null."""
+"""Most rows one python-enforced delete may remove or null, unless the model
+sets ``__max_cascade_rows__`` or the call passes ``max_cascade_rows``."""
 MAX_CASCADE_DEPTH = 8
 """Deepest chain of python-enforced cascades one delete may follow."""
 
@@ -51,6 +56,7 @@ class Plan:
     )
     seen: dict[type[Model], set[Any]] = dataclasses.field(default_factory=dict)
     rows: int = 0
+    limit: int = dataclasses.field(default_factory=lambda: MAX_CASCADE_ROWS)
 
     def take(self, model: type[Model], keys: list[Any]) -> list[Any]:
         """The ``keys`` not planned for deletion yet, counted against the bound."""
@@ -62,9 +68,9 @@ class Plan:
 
     def charge(self, rows: int) -> None:
         self.rows += rows
-        if self.rows > MAX_CASCADE_ROWS:
+        if self.rows > self.limit:
             raise CascadeTooLarge(
-                f"a python on_delete cascade may touch at most {MAX_CASCADE_ROWS} rows"
+                f"a python on_delete cascade may touch at most {self.limit} rows"
             )
 
 
@@ -73,8 +79,21 @@ def lock_clause(dialect: str) -> str:
     return " FOR UPDATE" if dialect != "sqlite" else ""
 
 
-async def keys_where(model: type[Model], column: str, values: list[Any]) -> list[Any]:
-    """Primary keys of the ``model`` rows whose ``column`` is one of ``values``."""
+def row_bound(model: type[Model], asked: int | None) -> int:
+    """The bound of one delete: the call's, else the model's, else the default."""
+    limit = model.__max_cascade_rows__ if asked is None else asked
+    if limit is None:
+        return MAX_CASCADE_ROWS
+    if not valid_cascade_bound(limit):
+        raise ValueError(f"max_cascade_rows must be 1-{CASCADE_ROWS_CEILING}")
+    return limit
+
+
+async def keys_where(
+    model: type[Model], column: str, values: list[Any], limit: int | None = None
+) -> list[Any]:
+    """Primary keys of the ``model`` rows whose ``column`` is one of ``values``,
+    at most ``limit + 1`` of them per batch."""
     key = model.__primary_key__
     database = current_database()
     suffix = lock_clause(database.dialect)
@@ -86,7 +105,7 @@ async def keys_where(model: type[Model], column: str, values: list[Any]) -> list
             columns=[key],
             filters=[(column, "in", values[start : start + IN_CHUNK])],
             order=[(key, False)],
-            limit=MAX_CASCADE_ROWS + 1,
+            limit=(MAX_CASCADE_ROWS if limit is None else limit) + 1,
             dialect=database.dialect,
         )
         found.extend(row[key] for row in await database.fetch(sql + suffix, *params))
@@ -102,9 +121,11 @@ async def collect(
             f"a python on_delete cascade may follow at most {MAX_CASCADE_DEPTH} levels"
         )
     for ref in model.__referrers__:
-        found = await keys_where(ref.model, ref.column, keys)
+        found = await keys_where(ref.model, ref.column, keys, plan.limit)
         if not found:
             continue
+        if ref.rule == OnDelete.PROTECT.value:
+            refuse(model, ref.model, ref.column)
         if ref.rule in (OnDelete.RESTRICT.value, OnDelete.NO_ACTION.value):
             plan.restrictions.append((model, ref.model, ref.column, found))
             continue
@@ -118,16 +139,20 @@ async def collect(
             plan.steps.append(("delete", ref.model, "", fresh))
 
 
+def refuse(parent: type[Model], child: type[Model], column: str) -> None:
+    raise ProtectedError(
+        f"cannot delete {parent.__name__}: {child.__name__}.{column} "
+        "still references it"
+    )
+
+
 def check_restrictions(plan: Plan) -> None:
     """Refuse ``RESTRICT`` / ``NO_ACTION`` referrers unless every restricting row
     is itself deleted by this cascade."""
     for parent, child, column, found in plan.restrictions:
         deleted = plan.seen.get(child, set())
         if any(key not in deleted for key in found):
-            raise ProtectedError(
-                f"cannot delete {parent.__name__}: {child.__name__}.{column} "
-                "still references it"
-            )
+            refuse(parent, child, column)
 
 
 def ordered_steps(
@@ -181,7 +206,9 @@ async def delete_root_keys(model: type[Model], roots: list[Any], *, hard: bool) 
     return deleted
 
 
-async def cascade_delete(query: QuerySet[Any], *, hard: bool = False) -> int:
+async def cascade_delete(
+    query: QuerySet[Any], *, hard: bool = False, max_rows: int | None = None
+) -> int:
     """Delete the rows ``query`` selects after applying the python-enforced
     ``on_delete`` rules of the models that reference them."""
     database = current_database()
@@ -192,20 +219,21 @@ async def cascade_delete(query: QuerySet[Any], *, hard: bool = False) -> int:
         )
     model = query.model
     key = model.__primary_key__
+    limit = row_bound(model, max_rows)
     sql, params = core.compile_query(
         "select",
         model.__table__,
         columns=[key],
         filters=list(query.filters),
         order=[(key, False)],
-        limit=MAX_CASCADE_ROWS + 1,
+        limit=limit + 1,
         dialect=database.dialect,
     )
     rows = await database.fetch(sql + lock_clause(database.dialect), *params)
     roots = [row[key] for row in rows]
     if not roots:
         return 0
-    plan = Plan()
+    plan = Plan(limit=limit)
     plan.take(model, roots)
     await collect(plan, model, roots)
     check_restrictions(plan)

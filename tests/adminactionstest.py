@@ -341,6 +341,18 @@ def register_row_routes(site: Admin) -> None:
         action.audit(target_type="team", target_id=str(team.id), summary="Renamed")
         return Redirect(to=action.admin_url("teams-support"), notice="renamed")
 
+    @site.action("/teams-support/{team_id}/rename-named", permission="teams:view")
+    async def rename_named(action: ActionRequest[None], team_id: UUID) -> Redirect:
+        wanted = action.request.POST.get("only", "")
+        team = await action.row(
+            Team,
+            team_id,
+            "change",
+            narrow=lambda teams: teams.filter(name=wanted).for_update(),
+        )
+        await Team.filter(id=team.id).aupdate({"name": "Renamed"}, returning=False)
+        return Redirect(to=action.admin_url("teams-support"))
+
     _register_button_routes(site)
 
 
@@ -1369,6 +1381,85 @@ async def test_button_uses_the_mounted_prefix(tmp_path: Path) -> None:
     assert reply.status == 200
     assert 'action="/back/office/touch/3"' in text(reply)
     assert 'name="return_to" value="/back/office/touch-page"' in text(reply)
+
+
+@pytest.mark.parametrize(("only", "status"), [("Alpha", 303), ("Other", 404)])
+async def test_action_row_narrows_and_locks_the_lookup(
+    world: tuple[ASGIClient, Database, Admin], only: str, status: int
+) -> None:
+    client, _db, site = world
+    t1, _t2, _a1, _a2 = await seed_teams()
+    headers = await login_with_grants(
+        client, site, "editor9", [("teams", "view"), ("teams", "change")]
+    )
+    detail = await client.get(f"/admin/teams-support/{t1.id}", headers=headers)
+    csrf = token_of(detail)
+
+    reply = await submit_form(
+        client,
+        f"/admin/teams-support/{t1.id}/rename-named",
+        {"csrf": csrf, "only": only},
+        headers,
+        csrf_cookie=csrf,
+    )
+
+    assert reply.status == status
+    expected = "Renamed" if status == 303 else "Alpha"
+    assert (await Team.aget(id=t1.id)).name == expected
+
+
+def touch_app(tmp_path: Path, **button: Any) -> Hinoki:
+    """An admin whose page shows one button built from ``button``."""
+    site = Admin(
+        access=Access(auth=_Bearer(frozenset()), permissions=[]), secret=SECRET
+    )
+
+    @site.action("/touch/{number}")
+    async def touch(action: ActionRequest[None], number: int) -> Redirect:
+        return Redirect(to=action.admin_url("touch-page"))
+
+    @site.page("/touch-page", title="Touch")
+    async def touch_page(page: PageRequest[None]) -> Page:
+        params = dict(button)
+        return Page(page.button("Touch", params.pop("target"), **params))
+
+    return Hinoki(
+        include=[site],
+        modules=[DatabaseModule(f"sqlite://{tmp_path / 'touch.sqlite3'}")],
+    )
+
+
+@pytest.mark.parametrize(
+    ("return_to", "field"),
+    [
+        (None, 'name="return_to" value="/admin/touch-page"'),
+        ("/admin/elsewhere", 'name="return_to" value="/admin/elsewhere"'),
+        ("", None),
+    ],
+)
+async def test_a_button_names_its_action_by_path_and_picks_where_to_return(
+    tmp_path: Path, return_to: str | None, field: str | None
+) -> None:
+    app = touch_app(tmp_path, target="/touch/{number}", number=3, return_to=return_to)
+    async with ASGIClient(app) as client:
+        shown = text(await client.get("/admin/touch-page"))
+
+    assert 'action="/admin/touch/3"' in shown
+    if field is None:
+        assert 'name="return_to"' not in shown
+    else:
+        assert field in shown
+
+
+async def test_a_button_for_an_unknown_path_is_a_lookup_error(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.ERROR)
+    async with ASGIClient(touch_app(tmp_path, target="/nowhere")) as client:
+        reply = await client.get("/admin/touch-page")
+
+    assert reply.status == 500
+    assert "'/nowhere' is not an @site.action of this admin" in caplog.text
 
 
 # -- Kiso parity test --------------------------------------------------------

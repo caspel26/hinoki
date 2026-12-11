@@ -112,7 +112,8 @@ def test_relations_are_never_loaded_by_attribute_access() -> None:
 def test_declaration_errors() -> None:
     with pytest.raises(RegistrationError, match=r"OnDelete\.RESTRICT"):
         foreign_key(Writer, on_delete="cascade")  # type: ignore[arg-type]
-    assert [rule.value for rule in OnDelete] == list(ON_DELETE)
+    # PROTECT is enforced in Python, so it has no SQL keyword.
+    assert [r.value for r in OnDelete if r is not OnDelete.PROTECT] == list(ON_DELETE)
     for annotation in (UUID, "UUID"):
         with pytest.raises(RegistrationError, match=r"Bad\.writer_id.*SET_NULL"):
             type(
