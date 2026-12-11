@@ -318,3 +318,24 @@ fn spacing_around_equals_and_entities_in_values_do_not_hide_a_url() {
     assert_eq!(html, "<a href=\"javascript&amp;colon;x\">");
     assert!(replaced.is_empty());
 }
+
+#[test]
+fn a_slash_after_a_blank_does_not_hide_the_next_attribute() {
+    // A browser reads that `/` as a self-closing slash: `href` is an attribute.
+    for source in [
+        "<a x /href=\"{{ u }}\">x</a>",
+        "<a x\t/href=\"{{ u }}\">x</a>",
+    ] {
+        assert_eq!(kinds(source), vec![url("u")], "{source}");
+        let (html, replaced) = rendered(source, "javascript:alert(1)");
+        assert!(html.contains("href=\"about:invalid\""), "{html}");
+        assert_eq!(replaced, vec!["u".to_owned()]);
+    }
+    assert_refused(&[
+        "<a x /onclick=\"go()\">",
+        "<a x /style=\"color:red\">",
+        "<a x /srcdoc=\"<p>\">",
+        "<img x /srcset=\"{{ u }}\">",
+        "<a x /{{ u }}>",
+    ]);
+}
