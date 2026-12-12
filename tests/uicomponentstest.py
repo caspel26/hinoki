@@ -148,19 +148,21 @@ def test_values_are_escaped_and_rendered_by_type(templates: Templates) -> None:
 
 
 def test_raw_and_markup_in_values_are_escaped(templates: Templates) -> None:
-    found = render(templates, Progress(Raw("<img src=x onerror=alert(1)>"), 1))
+    found = render(
+        templates, Progress(label=Raw("<img src=x onerror=alert(1)>"), value=1)
+    )
     assert "&lt;img src=x onerror=alert(1)&gt;" in found
     assert "<img" not in found
 
 
 def test_a_slot_holds_blocks_and_components(templates: Templates) -> None:
     card = Card(
-        "Usage",
-        "/users/1",
-        (
+        title="Usage",
+        link="/users/1",
+        body=(
             ui.Text("a <b>"),
-            Progress("Quota", 40),
-            ui.Table(("A",), [(Progress("x", 1),)]),
+            Progress(label="Quota", value=40),
+            ui.Table(("A",), [(Progress(label="x", value=1),)]),
         ),
     )
     found = render(templates, ui.Section("S", card))
@@ -168,14 +170,17 @@ def test_a_slot_holds_blocks_and_components(templates: Templates) -> None:
     assert '<p class="hn-page-text">a &lt;b&gt;</p>' in found
     assert found.count('<p class="progress">') == 2
     assert '<td><p class="progress">x <b>1</b></p></td>' in found
-    assert render(templates, Card("T", "/", ui.Text("one"))).count("one") == 1
+    assert (
+        render(templates, Card(title="T", link="/", body=ui.Text("one"))).count("one")
+        == 1
+    )
 
 
 def test_a_component_in_a_cell_and_in_details(templates: Templates) -> None:
     found = render(
         templates,
-        ui.Details({"Quota": Progress("q", 5)}),
-        ui.Table(("P",), [(Progress("r", 6),)]),
+        ui.Details({"Quota": Progress(label="q", value=5)}),
+        ui.Table(("P",), [(Progress(label="r", value=6),)]),
     )
     assert '<dd><p class="progress">q <b>5</b></p></dd>' in found
     assert '<td><p class="progress">r <b>6</b></p></td>' in found
@@ -195,7 +200,7 @@ def test_an_unsafe_url_becomes_about_invalid_and_is_logged_without_it(
     templates: Templates, address: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level(logging.WARNING, logger="hinoki.ui"):
-        found = render(templates, Card("T", address, ()))
+        found = render(templates, Card(title="T", link=address, body=()))
     assert '<a href="about:invalid">' in found
     assert "Card.link" in caplog.text
     assert "script" not in caplog.text.lower().replace("javascript", "")
@@ -204,7 +209,7 @@ def test_an_unsafe_url_becomes_about_invalid_and_is_logged_without_it(
 
 @pytest.mark.parametrize("address", ["/users/1", "https://e.x", "mailto:a@b", "?q=a:b"])
 def test_a_safe_url_is_kept_and_escaped(templates: Templates, address: str) -> None:
-    found = render(templates, Card("T", address + '"<', ()))
+    found = render(templates, Card(title="T", link=address + '"<', body=()))
     assert "about:invalid" not in found
     assert "&quot;&lt;" in found
 
@@ -215,7 +220,7 @@ def test_a_value_after_a_fixed_start_is_only_escaped(templates: Templates) -> No
         template = '<a href="/u/{{ id }}">user</a>'
         id: str
 
-    found = render(templates, UserLink('"><script>'))
+    found = render(templates, UserLink(id='"><script>'))
     assert found == '<a href="/u/&quot;&gt;&lt;script&gt;">user</a>'
 
 
@@ -225,7 +230,7 @@ def test_an_svg_link_is_checked(templates: Templates) -> None:
         template = '<svg><a xlink:href="{{ u }}"><text>x</text></a></svg>'
         u: str
 
-    assert 'xlink:href="about:invalid"' in render(templates, Icon("javascript:x"))
+    assert 'xlink:href="about:invalid"' in render(templates, Icon(u="javascript:x"))
 
 
 def test_a_comment_value_cannot_close_the_comment(templates: Templates) -> None:
@@ -234,7 +239,7 @@ def test_a_comment_value_cannot_close_the_comment(templates: Templates) -> None:
         template = "<!-- {{ x }} --><p>ok</p>"
         x: str
 
-    assert render(templates, Note("-->")) == "<!-- --&gt; --><p>ok</p>"
+    assert render(templates, Note(x="-->")) == "<!-- --&gt; --><p>ok</p>"
 
 
 def test_a_value_of_the_wrong_type_names_the_field_not_the_value(
@@ -243,21 +248,21 @@ def test_a_value_of_the_wrong_type_names_the_field_not_the_value(
     with pytest.raises(
         TemplateError, match=r"Progress\.value must be int, not str"
     ) as e:
-        render(templates, Progress("x", "secret-3"))  # type: ignore[arg-type]
+        render(templates, Progress(label="x", value="secret-3"))  # type: ignore[arg-type]
     assert "secret" not in str(e.value)
     with pytest.raises(TemplateError, match="must be int, not bool"):
-        render(templates, Progress("x", True))
+        render(templates, Progress(label="x", value=True))
     with pytest.raises(TemplateError, match="must hold ui blocks"):
-        render(templates, Card("x", "/", "text"))  # type: ignore[arg-type]
+        render(templates, Card(title="x", link="/", body="text"))  # type: ignore[arg-type]
     with pytest.raises(TemplateError, match="must be str"):
-        render(templates, Progress(None, 1))  # type: ignore[arg-type]
+        render(templates, Progress(label=None, value=1))  # type: ignore[arg-type]
 
 
 def test_components_nest_at_most_sixteen_levels(templates: Templates) -> None:
     def chain(levels: int) -> ui.Block:
         block: ui.Block = ui.Text("leaf")
         for _ in range(levels):
-            block = Nest((block,))
+            block = Nest(inner=(block,))
         return block
 
     assert "leaf" in render(templates, chain(16))
@@ -274,7 +279,7 @@ def test_a_slot_refuses_the_admin_blocks(templates: Templates) -> None:
     from hinoki.admin.pages import ActionButton  # noqa: PLC0415 - one test
 
     with pytest.raises(TypeError, match="ActionButton is not a block"):
-        render(templates, Card("T", "/", ActionButton("Go", "go")))
+        render(templates, Card(title="T", link="/", body=ActionButton("Go", "go")))
 
 
 # -- loading and checks ---------------------------------------------------------
@@ -302,7 +307,7 @@ def test_a_component_is_loaded_once_per_class(
 
     def one() -> None:
         start.wait()
-        results.append(render(templates, Late("v")))
+        results.append(render(templates, Late(x="v")))
 
     threads = [threading.Thread(target=one) for _ in range(8)]
     for thread in threads:
@@ -444,7 +449,7 @@ def test_a_file_template_is_read_when_loaded(
         template = ui.Template.file(tmp_path / "card.html")
         x: str
 
-    assert render(templates, FromFile("<")) == "<p>\n  <i>&lt;</i></p>"
+    assert render(templates, FromFile(x="<")) == "<p>\n  <i>&lt;</i></p>"
 
 
 @pytest.mark.parametrize(
@@ -719,15 +724,19 @@ async def test_a_ui_page_renders_components_and_a_bad_one_is_a_500() -> None:
     @http.get("/good", renderers=[pages])
     async def good() -> ui.Page:
         return ui.Page(
-            ui.Section("Usage", Progress("Quota", 40)),
-            ui.Table(("Who", "Quota"), [("ann", Progress("q", 1))]),
-            Card("C", "javascript:x", ui.Details({"k": Progress("d", 2)})),
+            ui.Section("Usage", Progress(label="Quota", value=40)),
+            ui.Table(("Who", "Quota"), [("ann", Progress(label="q", value=1))]),
+            Card(
+                title="C",
+                link="javascript:x",
+                body=ui.Details({"k": Progress(label="d", value=2)}),
+            ),
             title="Components",
         )
 
     @http.get("/bad", renderers=[pages])
     async def bad() -> ui.Page:
-        return ui.Page(Bad("/"), title="Bad")
+        return ui.Page(Bad(u="/"), title="Bad")
 
     app = Hinoki(include=[pages, good, bad])
     async with ASGIClient(app, strict_errors=False) as client:
@@ -742,6 +751,6 @@ async def test_a_ui_page_renders_components_and_a_bad_one_is_a_500() -> None:
 def test_a_ui_page_accepts_components_in_cells_but_not_admin_blocks() -> None:
     from hinoki.admin.pages import ActionButton  # noqa: PLC0415 - one test
 
-    ui.Page(ui.Table(("P",), [(Progress("x", 1),)]), title="ok")
+    ui.Page(ui.Table(("P",), [(Progress(label="x", value=1),)]), title="ok")
     with pytest.raises(TypeError, match="ActionButton in a cell"):
         ui.Page(ui.Table(("P",), [(ActionButton("Go", "go"),)]), title="no")
