@@ -18,7 +18,7 @@ from hinoki.admin.templates import Raw, escape
 from hinoki.auth import Caller
 from hinoki.http.response import Response
 from hinoki.orm import Q, QuerySet
-from hinoki.ui.contexts import Heading, Html, Row
+from hinoki.ui.contexts import BulkAction, Heading, Html, Row
 
 NO_HTML = Raw("")
 
@@ -254,7 +254,7 @@ async def list_panel(
     bulk_delete, actions = bulk_controls(site, entry)
     bulk = bulk_delete or bool(actions)
     toolbar = render_toolbar(site, slug, entry)
-    bulkbar = render_bulkbar(bulk_delete, actions, bulk)
+    bulkbar = render_bulkbar(site, bulk_delete, actions, bulk)
     table = site.admin.templates.render(
         "table",
         bulk_action=site.url(slug, "bulk", **state.query(done="")),
@@ -320,27 +320,15 @@ def render_toolbar(site: Site, slug: str, entry: ModelAdmin[Any]) -> Raw:
 
 
 def render_bulkbar(
-    bulk_delete: bool, actions: list[tuple[str, str]], visible: bool
+    site: Site, bulk_delete: bool, actions: list[tuple[str, str]], visible: bool
 ) -> Raw:
     """The buttons for delete, restore and registered bulk actions."""
     if not visible:
         return Raw("")
-    buttons = []
-    if bulk_delete:
-        buttons.append(
-            '<button class="hn-btn hn-danger-soft" type="submit" '
-            'name="action" value="delete">Delete selected</button>'
-        )
-    for name, label in actions:
-        buttons.append(
-            '<button class="hn-btn" type="submit" name="action" '
-            f'value="{escape(name)}">{escape(label)}</button>'
-        )
-    return Raw(
-        '<div class="hn-bulkbar" data-hn-bulkbar>'
-        "<span><strong data-hn-selected-count>0</strong> selected</span>"
-        + "".join(buttons)
-        + "</div>"
+    return site.admin.templates.component(
+        "AdminBulkBar",
+        delete=bulk_delete,
+        actions=tuple(BulkAction(name=name, label=label) for name, label in actions),
     )
 
 

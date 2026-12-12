@@ -608,6 +608,24 @@ class AdminTableRows(Context):
     nothing: Html
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class BulkAction:
+    """A bulk action of an admin list: the value it posts and its label."""
+
+    name: str
+    label: str
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminBulkBar(Context):
+    """The bar of an admin list's bulk actions, shown while rows are
+    selected: delete, then each bulk action."""
+
+    inline = True
+    delete: bool
+    actions: tuple[BulkAction, ...]
+
+
 CONTEXTS: Final[tuple[type[Context], ...]] = (
     AdminPage,
     AdminAuth,
@@ -654,6 +672,7 @@ CONTEXTS: Final[tuple[type[Context], ...]] = (
     StatLink,
     AdminTableHead,
     AdminTableRows,
+    AdminBulkBar,
 )
 """Every context class of contract 1."""
 
@@ -697,6 +716,7 @@ __all__ = [
     "CONTEXTS",
     "CONTRACT",
     "LEGACY",
+    "BulkAction",
     "Crumb",
     "Detail",
     "Heading",
