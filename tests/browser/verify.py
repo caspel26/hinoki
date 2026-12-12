@@ -247,7 +247,9 @@ def keyboard(browser: Browser, base: str, shots: Path | None, name: str) -> None
     print(f"  [{name}] keyboard")
     page = context(browser, base, VIEWPORTS["desktop"]).new_page()
     page.goto(f"{base}/admin/posts")
-    page.keyboard.press("Tab")
+    # WebKit on macOS skips links on Tab unless Option is held, as Safari does.
+    tab = "Alt+Tab" if name == "webkit" else "Tab"
+    page.keyboard.press(tab)
     check(
         page.evaluate("document.activeElement.className") == "hn-skip",
         "first Tab reaches the skip link",
@@ -259,7 +261,7 @@ def keyboard(browser: Browser, base: str, shots: Path | None, name: str) -> None
     )
     reached = False
     for _ in range(15):
-        page.keyboard.press("Tab")
+        page.keyboard.press(tab)
         if page.evaluate("document.activeElement.id") == "hn-q":
             reached = True
             break
