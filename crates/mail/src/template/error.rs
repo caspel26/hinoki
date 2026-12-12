@@ -157,7 +157,9 @@ impl Reason {
         match self {
             Reason::Syntax => "invalid syntax",
             Reason::UnclosedTag => "unclosed tag",
-            Reason::UnexpectedTag => "unexpected tag",
+            Reason::UnexpectedTag => {
+                "unexpected tag (blocks must nest, and must wrap text, whole tags or whole attributes)"
+            }
             Reason::UnclosedBlock => "unclosed block",
             Reason::InvalidPath => "invalid variable name",
             Reason::ShadowedName => "loop variable shadows",

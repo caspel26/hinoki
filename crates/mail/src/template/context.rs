@@ -12,9 +12,19 @@
 //! not honour in svg, math or a select), the scanner follows both readings and
 //! requires them to be back in text at the same point; when they are not, it
 //! refuses every later value.
+//!
+//! Each branch of a `{% if %}` and the body of a `{% for %}` are read from
+//! where the block opens, and every way through the block must end where the
+//! others do, so the scanner never reads a mix of branches that no browser
+//! sees. A block tag sits in text, in a comment or raw text, or in a start tag
+//! between whole attributes (`<td{% if a %} class="x"{% endif %}>`); anywhere
+//! else (in a name, a value, between a name and `=`, or with branches that
+//! open or close a tag differently) it is refused when the template is
+//! compiled.
 
 use super::error::{Part, Pos, Problem, Reason};
-use super::lexer::{Path, Token};
+use super::lexer::{Path, Tag, Token};
+use super::limits::MAX_DEPTH;
 
 const ADDRESS_ATTRIBUTES: [&str; 6] = [
     "href",
@@ -117,7 +127,7 @@ pub enum HtmlEvent {
 /// it reports what it reads as `HtmlEvent`s, so a caller can refuse elements
 /// and attributes whose content a browser reads differently (raw text, CDATA,
 /// script attributes).
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct HtmlScanner {
     state: Option<State>,
     strict: bool,
@@ -533,6 +543,74 @@ impl HtmlScanner {
         &self.tag
     }
 
+    /// Where a block tag may sit: in text, a comment or raw text, or in a
+    /// start tag between attributes. In a start tag right after a name, the
+    /// name ends at the block tag, and what must follow for a browser to end
+    /// it there too is returned: a blank, `/` or `>` after a tag or attribute
+    /// name, and no `=` after an attribute name. `None` refuses the place.
+    fn at_block(&mut self) -> Option<(bool, bool)> {
+        let start_tag = !self.end_tag;
+        let need = match self.state.unwrap_or_default() {
+            State::Data | State::Raw | State::Skip | State::Comment => return Some((false, false)),
+            State::InTag if start_tag => (false, false),
+            State::Name if start_tag => {
+                self.end_name();
+                (true, false)
+            }
+            State::Attr if start_tag => {
+                self.end_attr();
+                (true, true)
+            }
+            State::AfterAttr if start_tag => (false, true),
+            _ => return None,
+        };
+        self.state = Some(State::InTag);
+        Some(need)
+    }
+
+    /// All that the rest of the html can depend on: two scanners with the
+    /// same spot read any text the same way.
+    fn spot(&self) -> Spot {
+        let state = self.state.unwrap_or_default();
+        let named = matches!(
+            state,
+            State::Attr | State::AfterAttr | State::AfterEq | State::Quoted(_) | State::Unquoted
+        );
+        let tagged = named || matches!(state, State::Name | State::InTag);
+        let raw = matches!(state, State::Raw | State::RawEnd).then(|| self.raw_spot());
+        Spot {
+            state,
+            tag: tagged.then(|| (self.tag.clone(), self.end_tag)),
+            attr: named.then(|| self.attr.clone()),
+            raw: raw.map(Box::new),
+            tail: (state == State::Comment).then(|| comment_spot(&self.tail)),
+            mark: self.mark.clone(),
+            comment: self.comment.as_deref().map(comment_spot),
+            cdata: self
+                .cdata
+                .as_deref()
+                .map(|tail| partial(tail, &["]]>"]).to_owned()),
+        }
+    }
+
+    fn raw_spot(&self) -> RawSpot {
+        let mut needles = vec![self.closing.as_str()];
+        if self.content == Content::Script {
+            needles.extend(["<!--", "-->", "<script"]);
+        }
+        RawSpot {
+            content: self.content,
+            closing: self.closing.clone(),
+            escaped: self.escaped,
+            tail: partial(&self.tail, &needles).to_owned(),
+            markup: self
+                .markup
+                .as_ref()
+                .map(|markup| (markup.spot(), markup.lost)),
+            markup_in_text: self.markup_in_text,
+        }
+    }
+
     /// The attribute whose quoted value the scanner stands in, lower-cased,
     /// with a number that changes with each quoted value and the literal text
     /// of that value read so far.
@@ -542,6 +620,149 @@ impl HtmlScanner {
             _ => None,
         }
     }
+}
+
+/// What of a scanner the rest of the html depends on (`HtmlScanner::spot`):
+/// of the text read to find an end (`tail`, `comment`, `cdata`), only the part
+/// that may still become one.
+#[derive(Debug, PartialEq, Eq)]
+struct Spot {
+    state: State,
+    tag: Option<(String, bool)>,
+    attr: Option<String>,
+    raw: Option<Box<RawSpot>>,
+    tail: Option<String>,
+    mark: Option<String>,
+    comment: Option<String>,
+    cdata: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct RawSpot {
+    content: Content,
+    closing: String,
+    escaped: bool,
+    tail: String,
+    markup: Option<(Spot, bool)>,
+    markup_in_text: bool,
+}
+
+/// The longest end of `tail` that begins one of `needles`.
+fn partial<'a>(tail: &'a str, needles: &[&str]) -> &'a str {
+    tail.char_indices()
+        .map(|(at, _)| &tail[at..])
+        .find(|end| {
+            needles
+                .iter()
+                .any(|needle| !needle.is_empty() && needle.starts_with(end))
+        })
+        .unwrap_or_default()
+}
+
+/// The part of a comment's text that may still end it: right after `<!--`,
+/// `>` and `->` end it too (`comment_ends`).
+fn comment_spot(tail: &str) -> String {
+    match tail {
+        "" | "-" => format!("^{tail}"),
+        _ => partial(tail, &["-->", "--!>"]).to_owned(),
+    }
+}
+
+/// What the next literal characters must be after a block tag that ends a
+/// tag or attribute name (`HtmlScanner::at_block`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Need {
+    /// The next character is a blank, `/` or `>`.
+    blank: bool,
+    /// The next character that is not a blank is not `=`.
+    no_eq: bool,
+    /// The block tag that set the need.
+    at: Pos,
+}
+
+impl Need {
+    fn join(first: Option<Need>, second: Option<Need>) -> Option<Need> {
+        match (first, second) {
+            (Some(one), Some(two)) => Some(Need {
+                blank: one.blank || two.blank,
+                no_eq: one.no_eq || two.no_eq,
+                at: one.at,
+            }),
+            (one, two) => one.or(two),
+        }
+    }
+
+    /// Whether `start` asks at least what `end` asks.
+    fn covers(start: Option<Need>, end: Option<Need>) -> bool {
+        let asks = |need: Option<Need>| need.map_or((false, false), |n| (n.blank, n.no_eq));
+        let (start, end) = (asks(start), asks(end));
+        (start.0 || !end.0) && (start.1 || !end.1)
+    }
+
+    /// Reads the next character: what is still needed after it, or the
+    /// position of the block tag whose boundary it breaks.
+    fn read(self, ch: char) -> Result<Option<Need>, Pos> {
+        let ends = is_blank(ch) || matches!(ch, '/' | '>');
+        if self.blank && !ends {
+            return Err(self.at);
+        }
+        match ch {
+            '=' if self.no_eq => Err(self.at),
+            ch if self.no_eq && is_blank(ch) => Ok(Some(Need {
+                blank: false,
+                ..self
+            })),
+            _ => Ok(None),
+        }
+    }
+}
+
+fn split(at: Pos) -> Problem {
+    Problem::new(Reason::UnexpectedTag).within(Part::Html, Some(at))
+}
+
+/// One way through the template: the scanner and what the next characters
+/// must be.
+#[derive(Clone, Debug, Default)]
+struct Reader {
+    scanner: HtmlScanner,
+    need: Option<Need>,
+}
+
+impl Reader {
+    fn read(&mut self, ch: char) -> Result<(), Problem> {
+        if let Some(need) = self.need {
+            self.need = need.read(ch).map_err(split)?;
+        }
+        self.scanner.step(ch);
+        Ok(())
+    }
+
+    fn at_block(&mut self, at: Pos) -> Result<(), Problem> {
+        let (blank, no_eq) = self.scanner.at_block().ok_or_else(|| split(at))?;
+        let need = (blank || no_eq).then_some(Need { blank, no_eq, at });
+        self.need = Need::join(self.need, need);
+        Ok(())
+    }
+
+    /// Joins two ways through a block, refused at `at` unless they end in the
+    /// same spot.
+    fn merge(mut self, other: Reader, at: Pos) -> Result<Reader, Problem> {
+        if self.scanner.spot() != other.scanner.spot() {
+            return Err(split(at));
+        }
+        self.scanner.lost |= other.scanner.lost;
+        self.need = Need::join(self.need, other.need);
+        Ok(self)
+    }
+}
+
+/// An open `if` (with its first branch once past `else`) or `for`, and the
+/// reader where it opened.
+struct Block {
+    start: Reader,
+    then: Option<Reader>,
+    looped: bool,
 }
 
 /// How a value in an address attribute is checked when it is rendered.
@@ -693,41 +914,133 @@ fn place(
 /// Marks the outputs that sit in an address attribute and refuses those that
 /// sit where escaping is not enough.
 pub(crate) fn classify(tokens: Vec<Token>) -> Result<Vec<Token>, Problem> {
-    let mut scanner = HtmlScanner::default();
-    let mut found = Vec::with_capacity(tokens.len());
-    let mut follow: Option<Follow> = None;
-    let mut last: Option<(u32, usize)> = None;
+    let mut walk = Walk {
+        found: Vec::with_capacity(tokens.len()),
+        ..Walk::default()
+    };
     for token in tokens {
+        walk.token(token)?;
+    }
+    Ok(walk.found)
+}
+
+/// The classification under way: the reader of the current way through the
+/// template, the blocks open around it and the tokens classified so far.
+#[derive(Default)]
+struct Walk {
+    reader: Reader,
+    blocks: Vec<Block>,
+    found: Vec<Token>,
+    // The address value placed last, while the literal text after it is read.
+    follow: Option<Follow>,
+    // The quoted value that held the last value and how much of its literal
+    // text was read then.
+    last: Option<(u32, usize)>,
+}
+
+impl Walk {
+    fn token(&mut self, token: Token) -> Result<(), Problem> {
         if !matches!(token, Token::Text(_)) {
-            if let Some(open) = follow.take() {
-                open.leave_open(&mut found);
+            if let Some(open) = self.follow.take() {
+                open.leave_open(&mut self.found);
             }
         }
         match token {
             Token::Text(text) => {
-                for ch in text.chars() {
-                    scanner.step(ch);
-                    follow = follow.and_then(|next| next.read(&scanner, &mut found, ch));
-                }
-                found.push(Token::Text(text));
+                self.text(&text)?;
+                self.found.push(Token::Text(text));
             }
-            Token::Output { path, at, .. } => {
-                let url = place(&scanner, last, &path, at)?;
-                last = scanner
-                    .quoted_value()
-                    .map(|(_, value, literal)| (value, literal.len()));
-                if url.is_some() {
-                    follow = scanner.quoted_value().map(|(_, value, _)| Follow {
-                        index: found.len(),
-                        value,
-                    });
-                }
-                found.push(Token::Output { path, at, url });
+            Token::Output { path, at, .. } => self.output(path, at)?,
+            Token::Tag { tag, at } => {
+                self.block(&tag, at)?;
+                self.found.push(Token::Tag { tag, at });
             }
-            other => found.push(other),
+        }
+        Ok(())
+    }
+
+    fn text(&mut self, text: &str) -> Result<(), Problem> {
+        for ch in text.chars() {
+            self.reader.read(ch)?;
+            let scanner = &self.reader.scanner;
+            self.follow = self
+                .follow
+                .take()
+                .and_then(|next| next.read(scanner, &mut self.found, ch));
+        }
+        Ok(())
+    }
+
+    fn output(&mut self, path: Path, at: Pos) -> Result<(), Problem> {
+        let scanner = &self.reader.scanner;
+        let url = place(scanner, self.last, &path, at)?;
+        self.last = scanner
+            .quoted_value()
+            .map(|(_, value, literal)| (value, literal.len()));
+        if url.is_some() {
+            self.follow = scanner.quoted_value().map(|(_, value, _)| Follow {
+                index: self.found.len(),
+                value,
+            });
+        }
+        self.found.push(Token::Output { path, at, url });
+        Ok(())
+    }
+
+    /// A block tag: checked where it sits, then the way through the
+    /// template forks at `if` and `for` and joins at `endif` and `endfor`.
+    /// Misplaced tags are refused as the parser refuses them.
+    fn block(&mut self, tag: &Tag, at: Pos) -> Result<(), Problem> {
+        // No value is placed across a block tag.
+        self.last = None;
+        self.reader.at_block(at)?;
+        match tag {
+            Tag::If(_) => self.open(false, at),
+            Tag::For { .. } => self.open(true, at),
+            Tag::Else => self.otherwise(at),
+            Tag::EndIf => self.close(false, at),
+            Tag::EndFor => self.close(true, at),
         }
     }
-    Ok(found)
+
+    fn open(&mut self, looped: bool, at: Pos) -> Result<(), Problem> {
+        if self.blocks.len() >= MAX_DEPTH {
+            return Err(Problem::new(Reason::TooDeep).within(Part::Html, Some(at)));
+        }
+        self.blocks.push(Block {
+            start: self.reader.clone(),
+            then: None,
+            looped,
+        });
+        Ok(())
+    }
+
+    fn otherwise(&mut self, at: Pos) -> Result<(), Problem> {
+        match self.blocks.last_mut() {
+            Some(block) if !block.looped && block.then.is_none() => {
+                let start = block.start.clone();
+                block.then = Some(std::mem::replace(&mut self.reader, start));
+                Ok(())
+            }
+            _ => Err(split(at)),
+        }
+    }
+
+    /// Joins the ways through the block: both branches of an `if` (the
+    /// missing `else` is the way that skips it), or a `for` run zero or more
+    /// times, whose body must then need nothing more than its start did.
+    fn close(&mut self, looped: bool, at: Pos) -> Result<(), Problem> {
+        let Some(block) = self.blocks.pop().filter(|block| block.looped == looped) else {
+            return Err(split(at));
+        };
+        let end = std::mem::take(&mut self.reader);
+        if looped && !Need::covers(block.start.need, end.need) {
+            return Err(split(at));
+        }
+        let other = block.then.unwrap_or(block.start);
+        self.reader = other.merge(end, at)?;
+        Ok(())
+    }
 }
 
 /// Whether `value` may be the value of an address attribute: no scheme, or one
