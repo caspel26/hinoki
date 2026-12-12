@@ -54,10 +54,18 @@ pub enum Code {
     SplitName,
     /// A template that does not end in text.
     EndsOutsideText,
+    /// An attribute or a section given twice.
+    DuplicateName,
+    /// A component tag or a section tag outside text.
+    MisplacedComponent,
+    /// A block of html (`children`) placed outside text.
+    BlockNotInText,
+    /// A component body or a section that does not end in text.
+    BodyNotInText,
 }
 
 impl Code {
-    pub const ALL: [Code; 19] = [
+    pub const ALL: [Code; 23] = [
         Code::Syntax,
         Code::UnknownTag,
         Code::UnclosedTag,
@@ -77,6 +85,10 @@ impl Code {
         Code::SplitBranch,
         Code::SplitName,
         Code::EndsOutsideText,
+        Code::DuplicateName,
+        Code::MisplacedComponent,
+        Code::BlockNotInText,
+        Code::BodyNotInText,
     ];
 
     /// The stable snake_case id.
@@ -101,6 +113,10 @@ impl Code {
             Code::SplitBranch => "split_branch",
             Code::SplitName => "split_name",
             Code::EndsOutsideText => "ends_outside_text",
+            Code::DuplicateName => "duplicate_name",
+            Code::MisplacedComponent => "misplaced_component",
+            Code::BlockNotInText => "block_not_in_text",
+            Code::BodyNotInText => "body_not_in_text",
         }
     }
 }

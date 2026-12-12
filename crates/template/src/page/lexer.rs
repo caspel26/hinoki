@@ -14,6 +14,7 @@ use crate::lexer::{
 };
 use crate::limits::{MAX_IDENT_BYTES, MAX_PATH_SEGMENTS};
 use crate::page::error::{suggest, Code, Issue, Issues};
+use crate::page::usetag::{parse_section, parse_use, UseTag};
 
 /// The words of the page dialect. None of them can name a loop variable, a
 /// parameter or a section. `loop` and `children` are read as values: `loop`
@@ -43,7 +44,19 @@ pub const RESERVED: [&str; 18] = [
 pub const LOOP_FIELDS: [&str; 3] = ["index", "first", "last"];
 
 /// The tag words, for "did you mean".
-const TAG_WORDS: [&str; 7] = ["if", "elif", "else", "endif", "for", "empty", "endfor"];
+const TAG_WORDS: [&str; 11] = [
+    "if",
+    "elif",
+    "else",
+    "endif",
+    "for",
+    "empty",
+    "endfor",
+    "use",
+    "enduse",
+    "section",
+    "endsection",
+];
 
 /// The test of an `if` or `elif`: a path, or `not` and a path.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,6 +74,10 @@ pub enum Tag {
     For { var: String, iter: Path },
     Empty,
     EndFor,
+    Use(UseTag),
+    EndUse,
+    Section(String),
+    EndSection,
 }
 
 impl Tag {
@@ -74,6 +91,10 @@ impl Tag {
             Tag::For { .. } => "{% for %}",
             Tag::Empty => "{% empty %}",
             Tag::EndFor => "{% endfor %}",
+            Tag::Use(_) => "{% use %}",
+            Tag::EndUse => "{% enduse %}",
+            Tag::Section(_) => "{% section %}",
+            Tag::EndSection => "{% endsection %}",
         }
     }
 }
@@ -152,8 +173,8 @@ fn check_loop(path: &Path, written: &str) -> Result<(), (Code, String)> {
     ))
 }
 
-/// A path that a value, a test or a loop reads.
-fn read_path(text: &str, written: &str) -> Result<Path, (Code, String)> {
+/// A path that a value, a test, a loop or a component attribute reads.
+pub(crate) fn read_path(text: &str, written: &str) -> Result<Path, (Code, String)> {
     let path = parse_path(text).map_err(|reason| path_problem(reason, written))?;
     check_start(&path, written)?;
     Ok(path)
@@ -236,6 +257,12 @@ fn bare(tag: Tag, rest: &[&str], written: &str) -> Result<Tag, (Code, String)> {
 }
 
 fn unknown(word: &str, written: &str) -> (Code, String) {
+    if word.starts_with(|c: char| c.is_ascii_uppercase()) {
+        return (
+            Code::UnknownTag,
+            format!("unknown tag {written}; a component is used with {{% use {word} %}}"),
+        );
+    }
     let hint = match suggest(word, TAG_WORDS) {
         Some(tag) => format!("; did you mean {{% {tag} %}}?"),
         None => String::from("."),
@@ -249,15 +276,57 @@ fn unknown(word: &str, written: &str) -> (Code, String) {
     )
 }
 
+/// The words of a tag, split at blanks outside double quotes.
+fn words<'a>(inner: &'a str, written: &str) -> Result<Vec<&'a str>, (Code, String)> {
+    let mut found = Vec::new();
+    let mut start = None;
+    let mut quoted = false;
+    for (at, ch) in inner.char_indices() {
+        match ch {
+            '"' => quoted = !quoted,
+            ' ' | '\t' if !quoted => {
+                if let Some(from) = start.take() {
+                    found.push(&inner[from..at]);
+                }
+                continue;
+            }
+            _ => {}
+        }
+        start.get_or_insert(at);
+    }
+    if quoted {
+        return Err((
+            Code::Syntax,
+            format!("{written}: a \" opens a literal that is never closed"),
+        ));
+    }
+    found.extend(start.map(|from| &inner[from..]));
+    Ok(found)
+}
+
 fn parse_tag(inner: &str) -> Result<Tag, (Code, String)> {
-    let written = format!("{{% {} %}}", shown(inner));
-    let words: Vec<&str> = inner.split([' ', '\t']).filter(|w| !w.is_empty()).collect();
+    let (body, bodiless) = match inner.strip_suffix('/') {
+        Some(rest) => (rest.trim_end_matches([' ', '\t']), true),
+        None => (inner, false),
+    };
+    let close = if bodiless { "/%}" } else { "%}" };
+    let written = format!("{{% {} {close}", shown(body));
+    let words = words(body, &written)?;
     let Some((first, rest)) = words.split_first() else {
         return Err((
             Code::Syntax,
             String::from("{% %} is an empty tag; the blocks are if and for"),
         ));
     };
+    if *first == "use" {
+        return Ok(Tag::Use(parse_use(rest, &written, bodiless)?));
+    }
+    if bodiless && TAG_WORDS.contains(first) {
+        return Err((
+            Code::Syntax,
+            format!("{written}: only {{% use %}} ends with /%}}"),
+        ));
+    }
     match *first {
         "if" => Ok(Tag::If(parse_test(rest, &written)?)),
         "elif" => Ok(Tag::Elif(parse_test(rest, &written)?)),
@@ -266,6 +335,9 @@ fn parse_tag(inner: &str) -> Result<Tag, (Code, String)> {
         "for" => parse_for(&words, &written),
         "empty" => bare(Tag::Empty, rest, &written),
         "endfor" => bare(Tag::EndFor, rest, &written),
+        "enduse" => bare(Tag::EndUse, rest, &written),
+        "section" => Ok(Tag::Section(parse_section(rest, &written)?)),
+        "endsection" => bare(Tag::EndSection, rest, &written),
         word => Err(unknown(word, &written)),
     }
 }
@@ -273,6 +345,21 @@ fn parse_tag(inner: &str) -> Result<Tag, (Code, String)> {
 fn parse_output(inner: &str) -> Result<Path, (Code, String)> {
     let written = format!("{{{{ {} }}}}", shown(inner));
     read_path(inner, &written)
+}
+
+/// Where `%}` closes a tag, skipping double-quoted literals, so that
+/// `label="50%}"` stays inside its tag.
+fn find_tag_close(rest: &str) -> Option<usize> {
+    let bytes = rest.as_bytes();
+    let mut quoted = false;
+    for (at, byte) in bytes.iter().enumerate() {
+        match byte {
+            b'"' => quoted = !quoted,
+            b'%' if !quoted && bytes.get(at + 1) == Some(&b'}') => return Some(at),
+            _ => {}
+        }
+    }
+    None
 }
 
 struct Lexer<'a> {
@@ -365,13 +452,27 @@ impl Lexer<'_> {
     }
 
     fn tag(&mut self, open: usize) -> bool {
-        let Some(found) = self.src[open + 2..].find("%}") else {
-            self.issue(
-                Code::UnclosedTag,
-                open,
-                "{% opened here is never closed; close it with %}",
-            );
-            return false;
+        let rest = &self.src[open + 2..];
+        let found = match (find_tag_close(rest), rest.find("%}")) {
+            (Some(found), _) => found,
+            (None, Some(plain)) => {
+                // A quote that never closes: the tag ends at its first `%}`.
+                self.issue(
+                    Code::Syntax,
+                    open,
+                    "a \" in this tag opens a literal that is never closed",
+                );
+                self.skip_tag(open, open + 2 + plain + 2);
+                return true;
+            }
+            (None, None) => {
+                self.issue(
+                    Code::UnclosedTag,
+                    open,
+                    "{% opened here is never closed; close it with %}",
+                );
+                return false;
+            }
         };
         let close = open + 2 + found;
         let (range, at) = trim_inner(self.src, &mut self.cursor, open + 2, close);

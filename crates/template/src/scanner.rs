@@ -680,6 +680,20 @@ impl HtmlScanner {
         self.spot() == other.spot()
     }
 
+    /// Whether the scanner stands inside a tag: in its name, between its
+    /// attributes or in one of them.
+    pub(crate) fn within_tag(&self) -> bool {
+        !matches!(
+            self.state.unwrap_or_default(),
+            State::Data
+                | State::Raw
+                | State::RawEnd
+                | State::Skip
+                | State::Bang(_)
+                | State::Comment
+        )
+    }
+
     /// Where the scanner stands, for a message: "in text", "inside the title
     /// attribute of <a>", ...
     pub(crate) fn describe(&self) -> String {

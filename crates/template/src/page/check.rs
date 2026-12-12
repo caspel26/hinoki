@@ -21,11 +21,17 @@
 //!   `srcset`, `imagesrcset`, `srcdoc`, `ping` and `xml:base`, whose value no
 //!   check reads (the attributes `UiTemplate` refuses values in).
 //! - A template ends in text.
+//! - Component tags (`use`, `enduse`, `section`, `endsection`) sit only in
+//!   text, never in a tag, an attribute, a comment or raw text. A component
+//!   body and each section are read from text, apart from the template around
+//!   them (they are placed inside the component), and must end in text.
+//! - `children` is a block of html: it may only be placed in text.
 
 use crate::context::{literal_prefix, literal_prefix_allowed, Address, Follow};
 use crate::error::Pos;
 use crate::page::error::{Code, Issue, Issues};
-use crate::page::parser::{Branch, Node, Read, Slot};
+use crate::page::parser::{Body, Branch, Node, Read, Slot};
+use crate::page::usetag::Target;
 use crate::scanner::{HtmlScanner, Need, Reader};
 
 /// What an address value that is not safe is replaced by.
@@ -135,6 +141,17 @@ impl Check<'_> {
                     run.last = None;
                     self.looped(body, empty, (*at, *end), reader)
                 }
+                Node::Use {
+                    target, body, at, ..
+                } => {
+                    run.last = None;
+                    let shown = use_shown(target, body.is_none());
+                    self.in_text(&reader, &shown, *at);
+                    if let Some(body) = body {
+                        self.body(body, &shown);
+                    }
+                    reader
+                }
             };
         }
         reader
@@ -182,6 +199,15 @@ impl Check<'_> {
     fn output(&mut self, read: &mut Read, reader: &Reader, run: &mut Run, index: usize) {
         let scanner = &reader.scanner;
         let slot = self.slot(read, scanner, run);
+        let block = !read.local && read.path.segments == ["children"];
+        if block && slot.as_ref().is_some_and(|slot| *slot != Slot::Text) {
+            let message = format!(
+                "{{{{ children }}}} is refused {}: children is a block of html; it goes in \
+                 text, between tags",
+                scanner.describe()
+            );
+            self.issue(Code::BlockNotInText, read.at, message);
+        }
         let quoted = scanner.quoted_value();
         run.last = quoted.map(|(_, value, literal)| (value, literal.len()));
         if matches!(slot, Some(Slot::Url(_))) {
@@ -329,6 +355,67 @@ impl Check<'_> {
             }
         }
         joined
+    }
+}
+
+fn use_shown(target: &Target, bodiless: bool) -> String {
+    let close = if bodiless { "/%}" } else { "%}" };
+    format!("{{% use {} {close}", target.text())
+}
+
+/// Whether a way through the template stands in text as it does at the
+/// start: where a component and its body begin and end.
+fn at_text(reader: &Reader) -> bool {
+    reader.need.is_none()
+        && reader.scanner.in_text()
+        && reader.scanner.same_spot(&HtmlScanner::page())
+}
+
+impl Check<'_> {
+    /// A component tag must sit in text; false (with a problem) when not.
+    fn in_text(&mut self, reader: &Reader, shown: &str, at: Pos) -> bool {
+        if at_text(reader) {
+            return true;
+        }
+        let place = if reader.scanner.within_tag() {
+            "inside a tag".to_owned()
+        } else {
+            reader.scanner.describe()
+        };
+        let message =
+            format!("{shown} is refused {place}: components and sections go in text, between tags");
+        self.issue(Code::MisplacedComponent, at, message);
+        false
+    }
+
+    /// A body or a section, read from text, must end in text.
+    fn ends_in_text(&mut self, reader: &Reader, what: &str, at: Pos) {
+        if at_text(reader) {
+            return;
+        }
+        let message = format!(
+            "this {what} ends {}; it must end in text, where it started",
+            reader.scanner.describe()
+        );
+        self.issue(Code::BodyNotInText, at, message);
+    }
+
+    /// The children of a body, read in order around its sections, and each
+    /// section on its own.
+    fn body(&mut self, body: &mut Body, shown: &str) {
+        let mut reader = Reader::page();
+        let mut from = 0;
+        for section in &mut body.sections {
+            let until = section.after.clamp(from, body.children.len());
+            reader = self.list(&mut body.children[from..until], reader);
+            from = until;
+            let tag = format!("{{% section {} %}}", section.name);
+            self.in_text(&reader, &tag, section.at);
+            let end = self.list(&mut section.nodes, Reader::page());
+            self.ends_in_text(&end, &tag, section.end);
+        }
+        reader = self.list(&mut body.children[from..], reader);
+        self.ends_in_text(&reader, &format!("{shown} body"), body.end);
     }
 }
 

@@ -16,6 +16,7 @@ pub mod check;
 pub mod error;
 pub mod lexer;
 pub mod parser;
+pub mod usetag;
 
 pub use check::{url_or_invalid, INVALID_URL};
 pub use error::{Code, Issue, Issues, PageError};

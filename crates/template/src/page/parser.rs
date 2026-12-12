@@ -13,6 +13,7 @@ use crate::lexer::Path;
 use crate::limits::{MAX_DEPTH, MAX_NODES};
 use crate::page::error::{Code, Issue, Issues};
 use crate::page::lexer::{Tag, Test, Token};
+use crate::page::usetag::{ArgValue, Target, UseTag};
 
 /// Where a value sits in the html, as the html check (`check`) finds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,6 +50,41 @@ pub struct Branch {
     pub at: Pos,
 }
 
+/// A value given to a component on its `use` tag.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Given {
+    Read(Read),
+    Text(String),
+    Bool(bool),
+    Int(i64),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attr {
+    pub name: String,
+    pub value: Given,
+}
+
+/// A `{% section name %}` of a component body. `after` is how many nodes of
+/// the body's children come before it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Section {
+    pub name: String,
+    pub nodes: Vec<Node>,
+    pub at: Pos,
+    pub end: Pos,
+    pub after: usize,
+}
+
+/// The body of a `use`: `children` (everything outside a section) and the
+/// named sections; `end` is the `enduse`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Body {
+    pub children: Vec<Node>,
+    pub sections: Vec<Section>,
+    pub end: Pos,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Node {
     Text(String),
@@ -67,6 +103,13 @@ pub enum Node {
         at: Pos,
         end: Pos,
     },
+    /// A component: `body` is `None` for `{% use X /%}`.
+    Use {
+        target: Target,
+        attrs: Vec<Attr>,
+        body: Option<Body>,
+        at: Pos,
+    },
 }
 
 enum Open {
@@ -82,6 +125,17 @@ enum Open {
         body: Option<Vec<Node>>,
         empty_at: Option<Pos>,
     },
+    Use {
+        target: Target,
+        attrs: Vec<Attr>,
+        sections: Vec<Section>,
+    },
+    Section {
+        name: String,
+        after: usize,
+        // Given twice, or not directly in a body: reported, then dropped.
+        dropped: bool,
+    },
 }
 
 struct Frame {
@@ -91,10 +145,12 @@ struct Frame {
 }
 
 impl Frame {
-    fn shown(&self) -> &'static str {
-        match self.open {
-            Open::If { .. } => "{% if %}",
-            Open::For { .. } => "{% for %}",
+    fn shown(&self) -> String {
+        match &self.open {
+            Open::If { .. } => "{% if %}".to_owned(),
+            Open::For { .. } => "{% for %}".to_owned(),
+            Open::Use { target, .. } => format!("{{% use {} %}}", target.text()),
+            Open::Section { name, .. } => format!("{{% section {name} %}}"),
         }
     }
 
@@ -102,6 +158,8 @@ impl Frame {
         match self.open {
             Open::If { .. } => "{% endif %}",
             Open::For { .. } => "{% endfor %}",
+            Open::Use { .. } => "{% enduse %}, or end the tag with /%} if it has no body",
+            Open::Section { .. } => "{% endsection %}",
         }
     }
 }
@@ -324,7 +382,7 @@ impl Parser {
                     "{% empty %} is given twice in one {% for %}",
                 );
             }
-            Open::If { .. } => self.misplaced(tag, at),
+            _ => self.misplaced(tag, at),
         }
     }
 
@@ -367,6 +425,158 @@ impl Parser {
         self.current().push(node);
     }
 
+    fn given(&mut self, value: ArgValue, at: Pos) -> Given {
+        match value {
+            ArgValue::Path(path) => Given::Read(self.read(path, at)),
+            ArgValue::Text(text) => Given::Text(text),
+            ArgValue::Bool(value) => Given::Bool(value),
+            ArgValue::Int(value) => Given::Int(value),
+        }
+    }
+
+    fn open_use(&mut self, tag: UseTag, at: Pos) {
+        let attrs = tag
+            .args
+            .into_iter()
+            .map(|arg| Attr {
+                name: arg.name,
+                value: self.given(arg.value, at),
+            })
+            .collect();
+        let target = tag.target;
+        if tag.bodiless {
+            let node = Node::Use {
+                target,
+                attrs,
+                body: None,
+                at,
+            };
+            return self.current().push(node);
+        }
+        let sections = Vec::new();
+        self.open(
+            Open::Use {
+                target,
+                attrs,
+                sections,
+            },
+            at,
+        );
+    }
+
+    /// A section opens directly in a `use` body, once per name.
+    fn open_section(&mut self, name: String, at: Pos) {
+        let problem = match self.stack.last() {
+            Some(Frame {
+                open: Open::Use { sections, .. },
+                ..
+            }) => sections
+                .iter()
+                .any(|s| s.name == name)
+                .then(|| format!("{{% section {name} %}} is given twice in this {{% use %}}")),
+            Some(_) => Some(format!(
+                "{{% section {name} %}} sits directly in a {{% use %}} body, outside any \
+                 other block"
+            )),
+            None => Some(format!(
+                "{{% section {name} %}} is outside any {{% use %}} body"
+            )),
+        };
+        let dropped = problem.is_some();
+        if let Some(message) = problem {
+            let code = if message.contains("twice") {
+                Code::DuplicateName
+            } else {
+                Code::UnexpectedTag
+            };
+            self.issue(code, at, message);
+        }
+        let after = self.stack.last().map_or(0, |frame| frame.nodes.len());
+        self.open(
+            Open::Section {
+                name,
+                after,
+                dropped,
+            },
+            at,
+        );
+    }
+
+    fn close_section(&mut self, tag: &Tag, at: Pos) {
+        if !matches!(
+            self.stack.last(),
+            Some(Frame {
+                open: Open::Section { .. },
+                ..
+            })
+        ) {
+            return self.misplaced(tag, at);
+        }
+        let Some(Frame {
+            open:
+                Open::Section {
+                    name,
+                    after,
+                    dropped,
+                },
+            nodes,
+            at: open_at,
+        }) = self.stack.pop()
+        else {
+            return;
+        };
+        if let Some(Frame {
+            open: Open::Use { sections, .. },
+            ..
+        }) = self.stack.last_mut().filter(|_| !dropped)
+        {
+            sections.push(Section {
+                name,
+                nodes,
+                at: open_at,
+                end: at,
+                after,
+            });
+        }
+    }
+
+    fn close_use(&mut self, tag: &Tag, at: Pos) {
+        if !matches!(
+            self.stack.last(),
+            Some(Frame {
+                open: Open::Use { .. },
+                ..
+            })
+        ) {
+            return self.misplaced(tag, at);
+        }
+        let Some(Frame {
+            open:
+                Open::Use {
+                    target,
+                    attrs,
+                    sections,
+                },
+            nodes,
+            at: open_at,
+        }) = self.stack.pop()
+        else {
+            return;
+        };
+        let body = Body {
+            children: nodes,
+            sections,
+            end: at,
+        };
+        let node = Node::Use {
+            target,
+            attrs,
+            body: Some(body),
+            at: open_at,
+        };
+        self.current().push(node);
+    }
+
     fn tag(&mut self, tag: Tag, at: Pos) {
         match tag {
             Tag::If(test) => self.open_if(test, at),
@@ -376,6 +586,10 @@ impl Parser {
             Tag::For { var, iter } => self.open_for(var, iter, at),
             Tag::Empty => self.empty(&tag, at),
             Tag::EndFor => self.close_for(&tag, at),
+            Tag::Use(tag) => self.open_use(tag, at),
+            Tag::EndUse => self.close_use(&tag, at),
+            Tag::Section(name) => self.open_section(name, at),
+            Tag::EndSection => self.close_section(&tag, at),
         }
     }
 
@@ -395,7 +609,10 @@ impl Parser {
                 self.current().push(Node::Output(read));
             }
             Token::Tag { tag, at } => {
-                let opens = matches!(tag, Tag::If(_) | Tag::For { .. });
+                let opens = matches!(
+                    tag,
+                    Tag::If(_) | Tag::For { .. } | Tag::Use(_) | Tag::Section(_)
+                );
                 if opens && !self.charge(Some(at)) {
                     return false;
                 }
