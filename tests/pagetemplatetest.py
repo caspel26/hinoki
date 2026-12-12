@@ -439,7 +439,9 @@ def test_an_override_keeps_the_legacy_script_line_a_theme_does_not() -> None:
     assert any(problem[1] == "refused_element" for problem in error.problems)
 
 
-def test_the_built_in_level_holds_documents_and_forms_without_required_elements() -> None:
+def test_the_built_in_level_holds_documents_and_forms_without_required_elements() -> (
+    None
+):
     sign_in = (
         '<!doctype html><html lang="en"><head><link rel="stylesheet" href="{{ css }}">'
         '</head><body><form method="post" action="{{ action }}">'
