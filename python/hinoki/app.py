@@ -951,9 +951,14 @@ class Hinoki:
         builds its stylesheet. Idempotent; a directory that cannot be served, or
         a route rendering with a page renderer this application does not
         include, stops startup with a ``RegistrationError``. Components are
-        loaded and checked too (``load_components``)."""
+        loaded and checked too (``load_components``), and each included admin
+        reads its built-in components, stylesheet, script and icons."""
         for static in self._statics:
             static.prepare()
+        for admin in self._admins:
+            prepare = getattr(admin, "prepare", None)
+            if callable(prepare):
+                prepare()
         self.load_components()
         for route in self._routes:
             for renderer in route.renderers:

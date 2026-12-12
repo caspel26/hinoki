@@ -169,13 +169,28 @@ class Admin:
         self.use_theme(theme or "studio")
 
     def use_theme(self, theme: str | Theme) -> None:
+        """Use ``theme``: the override directory is checked now, the built-in
+        components and assets are read when the application starts
+        (``prepare``) or on first use."""
         self.templates = Templates(self._templates_directory, theme)
         self.theme = self.templates.theme
         self.parts = Components(self.templates, self.timezone)
-        self.digests = {
-            "admin.css": digest(self.templates.stylesheet()),
-            "admin.js": digest(self.templates.script()),
-        }
+        self._digests: dict[str, str] | None = None
+
+    def prepare(self) -> None:
+        """Read the built-in components, stylesheet, script and icons, once
+        per process; ``Hinoki.prepare()`` calls it when a worker starts."""
+        self.templates.prepare()
+
+    @property
+    def digests(self) -> dict[str, str]:
+        """The version of ``admin.css`` and ``admin.js`` in their links."""
+        if self._digests is None:
+            self._digests = {
+                "admin.css": digest(self.templates.stylesheet()),
+                "admin.js": digest(self.templates.script()),
+            }
+        return self._digests
 
     def cookie_name(self, name: str) -> str:
         """``__Secure-`` before the name when the admin is told its cookies are
