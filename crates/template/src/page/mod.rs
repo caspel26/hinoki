@@ -21,12 +21,16 @@ pub mod check;
 pub mod compose;
 pub mod error;
 pub mod lexer;
+pub mod names;
 pub mod params;
 pub mod parser;
 pub mod usetag;
 
 pub use check::{url_or_invalid, INVALID_URL};
-pub use compose::{Call, Composition, Library, MAX_COMPOSED_NODES, MAX_COMPOSED_TREE_NODES};
+pub use compose::{
+    compose, Call, Composition, Library, Loader, MAX_COMPONENTS, MAX_COMPOSED_NODES,
+    MAX_COMPOSED_TREE_NODES,
+};
 pub use error::{Code, Issue, Issues, PageError};
 pub use params::{Inferred, Param};
 pub use parser::{Branch, Node, Read, Slot};

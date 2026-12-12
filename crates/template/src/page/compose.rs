@@ -3,12 +3,14 @@
 //! Every `use` names its component literally, so the whole call graph is
 //! known when a worker starts, and is checked once:
 //!
-//! - **Resolution.** The library holds component templates by (name, level);
+//! - **Resolution.** A `Loader` gives component templates by (name, level);
 //!   level 0 is the top of the chain (the override directory), the last
 //!   level the built-ins. `{% use X %}` resolves `X` at the first level that
 //!   has it; `{% use parent %}` in the file of `X` at level `n` resolves `X`
-//!   at the first level below `n`. A name nothing resolves, and a
-//!   `use parent` with nothing below, are problems at the tag.
+//!   at the first level below `n`. Each (name, level) is loaded at most
+//!   once, and at most `MAX_COMPONENTS` are. A name nothing resolves, and a
+//!   `use parent` with nothing below, are problems at the tag; they do not
+//!   stop the checks below, which cover every component outside a cycle.
 //! - **Cycles.** The graph is keyed on (name, level), so a theme `Panel`
 //!   that uses its parent, which uses `Panel` again, is a cycle; it is
 //!   refused with the chain.
@@ -49,6 +51,37 @@ pub const MAX_COMPOSED_TREE_NODES: u64 = 100_000;
 /// The most use sites a message's chain keeps.
 const MAX_CHAIN: usize = 64;
 
+/// The most components one composition loads.
+pub const MAX_COMPONENTS: usize = 10_000;
+
+/// Where component templates come from: levels, top first (the app
+/// override directory, the theme, its parent themes, the app templates, the
+/// built-ins), each holding templates by component name. The bindings
+/// implement it over directories; `Library` over templates in memory.
+pub trait Loader {
+    /// The levels, top first, as messages name them.
+    fn levels(&self) -> Vec<String>;
+    /// Every component a level holds, each checked even when nothing uses it.
+    fn listed(&self) -> Vec<(String, usize)>;
+    /// The compiled template of `name` at `level`; `Ok(None)` when the
+    /// level has no such component, `Err` when it has one that does not
+    /// compile.
+    fn load(&self, name: &str, level: usize) -> Result<Option<PageTemplate>, PageError>;
+}
+
+/// Composes every component the loader lists, and every component they
+/// reach: resolves each use through the levels (loading each (name, level)
+/// at most once), refuses cycles, checks depth, sizes and call sites. A name
+/// that resolves nothing is reported, and the rest is checked all the same.
+/// The problems are grouped by the template that holds them.
+pub fn compose(loader: &dyn Loader) -> Result<Composition, Vec<PageError>> {
+    let mut composer = Composer::new(loader);
+    for (name, level) in loader.listed() {
+        composer.entry(&name, level);
+    }
+    composer.compose()
+}
+
 /// A component and the template found for it at one level of the chain.
 #[derive(Clone, Debug)]
 pub struct Component {
@@ -76,12 +109,34 @@ pub struct Composition {
     pub depths: BTreeMap<(String, usize), u64>,
 }
 
-/// The component templates of an application, by name and level.
+/// Component templates in memory, by name and level: a `Loader` that lists
+/// every template it holds, in the order they were added.
 #[derive(Clone, Debug, Default)]
 pub struct Library {
     labels: Vec<String>,
+    templates: BTreeMap<(String, usize), PageTemplate>,
+    listed: Vec<(String, usize)>,
+}
+
+/// What a (name, level) holds once asked for.
+#[derive(Clone, Copy, Debug)]
+enum Entry {
+    Found(usize),
+    Missing,
+    /// It exists and does not compile, or it was not loaded: past
+    /// `MAX_COMPONENTS`.
+    Unusable,
+}
+
+/// The components of one composition, loaded from a `Loader` on demand.
+struct Composer<'a> {
+    loader: &'a dyn Loader,
+    labels: Vec<String>,
     components: Vec<Component>,
-    index: BTreeMap<(String, usize), usize>,
+    index: BTreeMap<(String, usize), Entry>,
+    known: BTreeSet<String>,
+    broken: Vec<PageError>,
+    overflow: bool,
 }
 
 /// A resolved use site.
@@ -97,6 +152,23 @@ struct Graph {
     sites: Vec<Site>,
     by_tag: HashMap<(usize, u32, u32), usize>,
     callees: Vec<BTreeSet<usize>>,
+}
+
+impl Graph {
+    fn add(&mut self, caller: usize, at: Pos, callee: usize, parent: bool) {
+        self.by_tag
+            .insert((caller, at.line, at.column), self.sites.len());
+        self.sites.push(Site {
+            caller,
+            at,
+            callee,
+            parent,
+        });
+        if self.callees.len() <= caller {
+            self.callees.resize(caller + 1, BTreeSet::new());
+        }
+        self.callees[caller].insert(callee);
+    }
 }
 
 /// A count and the use sites that lead to it, outermost first.
@@ -378,22 +450,94 @@ impl Library {
     /// the level does not exist or already has a template of that name.
     pub fn add(&mut self, name: &str, level: usize, template: PageTemplate) -> bool {
         let key = (name.to_owned(), level);
-        if level >= self.labels.len() || self.index.contains_key(&key) {
+        if level >= self.labels.len() || self.templates.contains_key(&key) {
             return false;
         }
-        self.index.insert(key, self.components.len());
-        self.components.push(Component {
-            name: name.to_owned(),
-            level,
-            template,
-        });
+        self.listed.push(key.clone());
+        self.templates.insert(key, template);
         true
     }
 
-    /// The component `name` at the first level from `from` down that has it.
-    fn resolve(&self, name: &str, from: usize) -> Option<usize> {
-        (from..self.labels.len())
-            .find_map(|level| self.index.get(&(name.to_owned(), level)).copied())
+    /// Composes every template of the library (`compose`).
+    pub fn compose(&self) -> Result<Composition, Vec<PageError>> {
+        compose(self)
+    }
+}
+
+impl Loader for Library {
+    fn levels(&self) -> Vec<String> {
+        self.labels.clone()
+    }
+
+    fn listed(&self) -> Vec<(String, usize)> {
+        self.listed.clone()
+    }
+
+    fn load(&self, name: &str, level: usize) -> Result<Option<PageTemplate>, PageError> {
+        Ok(self.templates.get(&(name.to_owned(), level)).cloned())
+    }
+}
+
+impl<'a> Composer<'a> {
+    fn new(loader: &'a dyn Loader) -> Self {
+        let known = loader.listed().into_iter().map(|(name, _)| name).collect();
+        Self {
+            loader,
+            labels: loader.levels(),
+            components: Vec::new(),
+            index: BTreeMap::new(),
+            known,
+            broken: Vec::new(),
+            overflow: false,
+        }
+    }
+
+    /// What `name` at `level` holds, loading it the first time.
+    fn entry(&mut self, name: &str, level: usize) -> Entry {
+        let key = (name.to_owned(), level);
+        if let Some(&entry) = self.index.get(&key) {
+            return entry;
+        }
+        let entry = self.load(name, level);
+        self.index.insert(key, entry);
+        entry
+    }
+
+    fn load(&mut self, name: &str, level: usize) -> Entry {
+        if self.components.len() >= MAX_COMPONENTS {
+            self.overflow = true;
+            return Entry::Unusable;
+        }
+        match self.loader.load(name, level) {
+            Ok(None) => Entry::Missing,
+            Ok(Some(template)) => {
+                self.known.insert(name.to_owned());
+                self.components.push(Component {
+                    name: name.to_owned(),
+                    level,
+                    template,
+                });
+                Entry::Found(self.components.len() - 1)
+            }
+            Err(error) => {
+                self.broken.push(error);
+                Entry::Unusable
+            }
+        }
+    }
+
+    /// The component `name` at the first level from `from` down that has
+    /// it: `Ok(None)` when none has it, `Err(())` when the first that has it
+    /// is unusable (already reported).
+    fn resolve(&mut self, name: &str, from: usize) -> Result<Option<usize>, ()> {
+        for level in from..self.labels.len() {
+            match self.entry(name, level) {
+                Entry::Found(index) => return Ok(Some(index)),
+                Entry::Missing => continue,
+                Entry::Unusable => return Err(()),
+            }
+        }
+        Ok(None)
     }
 
     fn key(&self, index: usize) -> (String, usize) {
@@ -414,8 +558,7 @@ impl Library {
                 component.name, self.labels[component.level]
             );
         };
-        let names: BTreeSet<&str> = self.components.iter().map(|c| c.name.as_str()).collect();
-        let hint = suggest(name, names)
+        let hint = suggest(name, self.known.iter().map(String::as_str))
             .map(|found| format!(" did you mean {found}?"))
             .unwrap_or_default();
         let close = if bodiless { "/%}" } else { "%}" };
@@ -425,48 +568,49 @@ impl Library {
         )
     }
 
-    /// Resolves every use site; a site that resolves nothing is a problem.
-    fn graph(&self, issues: &mut BTreeMap<usize, Issues>) -> Graph {
-        let mut graph = Graph {
-            callees: vec![BTreeSet::new(); self.components.len()],
-            ..Graph::default()
-        };
-        for (caller, component) in self.components.iter().enumerate() {
-            let mut sites = Vec::new();
-            use_sites(&component.template.nodes, &mut sites);
-            for (target, at, bodiless) in sites {
-                let (callee, parent) = match target {
-                    Target::Name(name) => (self.resolve(name, 0), false),
-                    Target::Parent => (self.resolve(&component.name, component.level + 1), true),
+    /// The use sites of a component, owned, since resolving loads more.
+    fn sites_of(&self, caller: usize) -> Vec<(Target, Pos, bool)> {
+        let mut sites = Vec::new();
+        use_sites(&self.components[caller].template.nodes, &mut sites);
+        sites
+            .into_iter()
+            .map(|(target, at, bodiless)| (target.clone(), at, bodiless))
+            .collect()
+    }
+
+    /// Resolves every use site, loading what they reach; a site that
+    /// resolves nothing is a problem.
+    fn graph(&mut self, issues: &mut BTreeMap<usize, Issues>) -> Graph {
+        let mut graph = Graph::default();
+        let mut caller = 0;
+        while caller < self.components.len() {
+            for (target, at, bodiless) in self.sites_of(caller) {
+                let (name, from) = {
+                    let component = &self.components[caller];
+                    match &target {
+                        Target::Name(name) => (name.clone(), 0),
+                        Target::Parent => (component.name.clone(), component.level + 1),
+                    }
                 };
-                let Some(callee) = callee else {
-                    let (code, message) = match target {
-                        Target::Name(_) => (
-                            Code::UnknownComponent,
-                            self.unresolved(caller, target, bodiless),
-                        ),
-                        Target::Parent => {
-                            (Code::NoParent, self.unresolved(caller, target, bodiless))
-                        }
-                    };
-                    issues
-                        .entry(caller)
-                        .or_default()
-                        .push(Issue::new(code, Some(at), message));
-                    continue;
+                let callee = match self.resolve(&name, from) {
+                    Ok(Some(callee)) => callee,
+                    Ok(None) => {
+                        let code = match target {
+                            Target::Name(_) => Code::UnknownComponent,
+                            Target::Parent => Code::NoParent,
+                        };
+                        let message = self.unresolved(caller, &target, bodiless);
+                        let issue = Issue::new(code, Some(at), message);
+                        issues.entry(caller).or_default().push(issue);
+                        continue;
+                    }
+                    Err(()) => continue,
                 };
-                graph
-                    .by_tag
-                    .insert((caller, at.line, at.column), graph.sites.len());
-                graph.sites.push(Site {
-                    caller,
-                    at,
-                    callee,
-                    parent,
-                });
-                graph.callees[caller].insert(callee);
+                graph.add(caller, at, callee, matches!(target, Target::Parent));
             }
+            caller += 1;
         }
+        graph.callees.resize(self.components.len(), BTreeSet::new());
         graph
     }
 
@@ -713,36 +857,39 @@ impl Library {
         composition
     }
 
-    fn errors(&self, issues: BTreeMap<usize, Issues>) -> Vec<PageError> {
-        issues
-            .into_iter()
-            .filter_map(|(component, issues)| {
-                issues
-                    .finish(&self.components[component].template.name)
-                    .err()
-            })
-            .collect()
+    fn errors(&mut self, issues: BTreeMap<usize, Issues>) -> Vec<PageError> {
+        let mut errors = std::mem::take(&mut self.broken);
+        errors.extend(issues.into_iter().filter_map(|(component, issues)| {
+            issues
+                .finish(&self.components[component].template.name)
+                .err()
+        }));
+        errors
     }
 
-    /// Resolves every use, refuses cycles, and checks the depth and the
-    /// expanded size of every component rendered as a page. The problems are
-    /// grouped by the template that holds them.
-    pub fn compose(&self) -> Result<Composition, Vec<PageError>> {
+    /// Resolves every use, refuses cycles, and checks the depth, the sizes
+    /// and the call sites of every component outside a cycle. A name that
+    /// resolves nothing does not stop the other checks.
+    fn compose(mut self) -> Result<Composition, Vec<PageError>> {
         let mut issues = BTreeMap::new();
         let graph = self.graph(&mut issues);
-        if !issues.is_empty() {
-            return Err(self.errors(issues));
+        if self.overflow {
+            let message = format!(
+                "more than {MAX_COMPONENTS} components are reached from the listed ones; a page \
+                 is composed of fewer"
+            );
+            let issue = Issue::new(Code::TooManyComponents, None, message);
+            issues.entry(0).or_default().push(issue);
         }
         let (order, left) = self.order(&graph);
         if !left.is_empty() {
             self.cycles(&graph, left, &mut issues);
-            return Err(self.errors(issues));
         }
         let composition = self.limits(&graph, &order, &mut issues);
-        if !issues.is_empty() {
-            return Err(self.errors(issues));
+        if issues.is_empty() && self.broken.is_empty() {
+            return Ok(composition);
         }
-        Ok(composition)
+        Err(self.errors(issues))
     }
 }
 

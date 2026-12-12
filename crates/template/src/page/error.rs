@@ -82,10 +82,14 @@ pub enum Code {
     UnknownSection,
     /// A page whose composed tree holds more than `MAX_COMPOSED_TREE_NODES`.
     TooManyComposedNodes,
+    /// A file name outside the name grammar, or a refused file type.
+    InvalidName,
+    /// More components than `MAX_COMPONENTS` in one composition.
+    TooManyComponents,
 }
 
 impl Code {
-    pub const ALL: [Code; 33] = [
+    pub const ALL: [Code; 35] = [
         Code::Syntax,
         Code::UnknownTag,
         Code::UnclosedTag,
@@ -119,6 +123,8 @@ impl Code {
         Code::MissingParameter,
         Code::UnknownSection,
         Code::TooManyComposedNodes,
+        Code::InvalidName,
+        Code::TooManyComponents,
     ];
 
     /// The stable snake_case id.
@@ -157,6 +163,8 @@ impl Code {
             Code::MissingParameter => "missing_parameter",
             Code::UnknownSection => "unknown_section",
             Code::TooManyComposedNodes => "too_many_composed_nodes",
+            Code::InvalidName => "invalid_name",
+            Code::TooManyComponents => "too_many_components",
         }
     }
 }
