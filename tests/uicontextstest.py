@@ -8,23 +8,50 @@ bytes from the same values, so nothing a page shows changes."""
 
 from __future__ import annotations
 
+import datetime
 from pathlib import Path
 
 import pytest
 
+from hinoki import core
 from hinoki.ui import contexts
-from hinoki.ui.templates import placeholders
+from hinoki.ui.templates import ASSETS, Raw, TemplateError, Templates, placeholders
 
 LEGACY = Path(__file__).parent / "fixtures" / "legacy-components"
+BUILT_IN = ASSETS / "components"
+HOSTILE = "<b \"q\" 'a' & x>"
+
+
+def built_in() -> core.PageTemplate:
+    files = [
+        (path.stem, f"components/{path.name}", path.read_text(encoding="utf-8"))
+        for path in sorted(BUILT_IN.glob("*.html"))
+    ]
+    return core.PageTemplate([("built-in", "builtin", files)])
+
+
+def test_every_built_in_component_file_has_a_published_context() -> None:
+    files = {path.stem for path in BUILT_IN.glob("*.html")}
+    assert files == set(contexts.SHAPES)
+    assert contexts.CONTRACT == 1
 
 
 def test_every_legacy_name_maps_to_a_component() -> None:
     legacy = {path.stem for path in LEGACY.glob("*.html")}
     assert set(contexts.LEGACY) == legacy
     assert {contexts.LEGACY[name] for name in legacy} == set(contexts.SHAPES)
-    assert contexts.CONTRACT == 1
     for name, component in contexts.LEGACY.items():
         assert contexts.SHAPES[component].legacy == name
+
+
+@pytest.mark.parametrize("component", sorted(contexts.SHAPES))
+def test_a_built_in_component_reads_exactly_its_context(component: str) -> None:
+    shape = contexts.SHAPES[component]
+    parameters = dict(built_in().parameters(component))
+    assert set(parameters) == set(shape.names)
+    # Every name is required, except a flag, which is only tested.
+    optional = {name for name, required in parameters.items() if not required}
+    assert optional == {flag.name for flag in shape.flags}
 
 
 @pytest.mark.parametrize("name", sorted(contexts.LEGACY))
@@ -45,3 +72,93 @@ def test_the_four_in_tag_blocks_became_flags() -> None:
         ("AdminFieldset", "is_open", "open"),
         ("AdminForm", "multipart", "enctype"),
     }
+
+
+def values(
+    shape: contexts.Shape, *, on: bool
+) -> tuple[dict[str, object], dict[str, object]]:
+    """The same synthetic values for the component and its legacy template."""
+    new: dict[str, object] = {name: HOSTILE + name for name in shape.text}
+    new.update({name: Raw(f"<i>{name}</i>") for name in shape.blocks})
+    old = dict(new)
+    for flag in shape.flags:
+        new[flag.name] = on
+        old[flag.legacy] = Raw(flag.markup if on else "")
+    return new, old
+
+
+@pytest.mark.parametrize("on", [True, False])
+@pytest.mark.parametrize("component", sorted(contexts.SHAPES))
+def test_a_built_in_component_renders_the_bytes_of_its_legacy_template(
+    component: str, on: bool
+) -> None:
+    shape = contexts.SHAPES[component]
+    legacy = (LEGACY / f"{shape.legacy}.html").read_text(encoding="utf-8")
+    new, old = values(shape, on=on)
+    rendered, replaced = built_in().render(component, new, Raw, datetime.UTC)
+    assert replaced == []
+    assert rendered == core.AdminTemplate(legacy).render(old, Raw)
+
+
+# -- Templates: the built-ins through PageTemplate, legacy overrides as before --
+
+
+def test_a_text_value_is_escaped_even_when_it_is_raw_html() -> None:
+    rendered = Templates().render("empty", message=Raw("<b>x</b>"))
+    assert rendered == '<p class="hn-empty">&lt;b&gt;x&lt;/b&gt;</p>\n'
+
+
+def test_a_text_value_is_shown_as_python_shows_it() -> None:
+    rendered = Templates().render("empty", message=True)
+    assert rendered == '<p class="hn-empty">True</p>\n'
+
+
+def test_an_html_value_must_be_raw() -> None:
+    with pytest.raises(TemplateError, match="'items' is raw but not a Raw value"):
+        Templates().render("cards", items="<li>x</li>")
+
+
+def test_a_missing_value_names_the_component_and_the_value() -> None:
+    with pytest.raises(TemplateError, match="empty: no value for 'message'"):
+        Templates().render("empty")
+
+
+def test_an_unknown_component_is_refused() -> None:
+    with pytest.raises(TemplateError, match="unknown component 'tabel'"):
+        Templates().render("tabel")
+
+
+def test_the_built_in_flags_take_the_legacy_markup_values() -> None:
+    current = Templates().render(
+        "tab", href="/a", current=Raw(' aria-current="page"'), label="A"
+    )
+    plain = Templates().render("tab", href="/a", current=Raw(""), label="A")
+    assert current == '<a class="hn-tab" href="/a" aria-current="page">A</a>\n'
+    assert plain == '<a class="hn-tab" href="/a">A</a>\n'
+
+
+def test_a_legacy_override_renders_in_the_legacy_syntax(tmp_path: Path) -> None:
+    (tmp_path / "components").mkdir()
+    (tmp_path / "components" / "tab.html").write_text(
+        '<a class="mine" href="{{ href }}"{{{ current }}}>{{ label }}</a>',
+        encoding="utf-8",
+    )
+    rendered = Templates(tmp_path).render(
+        "tab", href="/a", current=Raw(' aria-current="page"'), label="A"
+    )
+    assert rendered == '<a class="mine" href="/a" aria-current="page">A</a>'
+
+
+def test_the_built_in_components_are_read_when_the_templates_are_prepared(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(*_args: object, **_kwargs: object) -> str:
+        raise AssertionError("a file was read")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "read_text", refuse)
+        patched.setattr(Path, "read_bytes", refuse)
+        templates = Templates(theme="paper")
+    templates.prepare()
+    assert templates.stylesheet().startswith(b"")
+    assert "i-search" in templates.sprite
