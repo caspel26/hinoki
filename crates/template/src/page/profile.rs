@@ -78,7 +78,8 @@ impl Profile {
     /// elements and keep the skip link, `id="main"` (which `AdminPage` gets
     /// from `AdminShell`), `lang`, `{{ scripts }}` and the stylesheet; the
     /// components that hold a form today keep it, posting the csrf value
-    /// unless it is a search form.
+    /// unless it is a search form. `AdminSignOut` is the sign-out form of the
+    /// user card.
     pub fn of(kind: Kind, name: &str) -> Self {
         let all = Required {
             lang: true,
@@ -107,7 +108,9 @@ impl Profile {
                 profile.required = all;
             }
             "AdminShell" => profile.required.main = true,
-            "AdminForm" | "AdminConfirm" | "AdminTable" => profile.form = FormUse::Post,
+            "AdminForm" | "AdminConfirm" | "AdminTable" | "AdminSignOut" => {
+                profile.form = FormUse::Post
+            }
             "AdminSearch" | "AdminTopbar" => profile.form = FormUse::Get,
             _ => {}
         }
