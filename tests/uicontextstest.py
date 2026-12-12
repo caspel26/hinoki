@@ -368,7 +368,7 @@ def test_admin_table_rows_with_no_row_show_the_empty_message() -> None:
     assert rendered == '<tr><td colspan="2"><p>none</p></td></tr>'
 
 
-BAR = '<div class="hn-bulkbar" data-hn-bulkbar>'
+BAR = '<div class="hn-bulkbar" data-hn-bulkbar hidden>'
 
 
 def test_the_bulk_bar_lists_delete_then_the_bulk_actions() -> None:
