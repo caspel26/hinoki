@@ -265,3 +265,104 @@ def test_the_user_actions_render_the_markup_the_admin_built(
 ) -> None:
     rendered = Templates().component("AdminUserActions", csrf="t&1", **values)
     assert rendered == expected
+
+
+# -- 8.2: tables, details, links and stats --------------------------------------
+
+
+def test_a_table_head_hides_the_label_of_an_unnamed_column() -> None:
+    assert Templates().component("TableHead", columns=("A<", "")) == (
+        '<th scope="col">A&lt;</th>'
+        '<th scope="col"><span class="hn-visually-hidden">Actions</span></th>'
+    )
+
+
+def test_table_rows_place_their_cells_as_html() -> None:
+    rows = ((Raw("<b>1</b>"), Raw("x")), (Raw("2"), Raw("")))
+    assert Templates().component("TableRows", rows=rows) == (
+        "<tr><td><b>1</b></td><td>x</td></tr><tr><td>2</td><td></td></tr>"
+    )
+
+
+def test_details_pair_each_label_with_its_html_value() -> None:
+    fields = ({"label": "A&", "value": Raw("<i>1</i>")},)
+    assert Templates().component("Details", fields=fields) == (
+        '<dl class="hn-details"><dt>A&amp;</dt><dd><i>1</i></dd></dl>'
+    )
+
+
+def test_links_text_and_stat_links_render_the_markup_ui_built() -> None:
+    templates = Templates()
+    own = templates.component("RowLink", href="/a?b=1&c", label="L<", external=False)
+    away = templates.component(
+        "RowLink", href="https://x.example", label="X", external=True
+    )
+    assert own == '<a class="hn-rowlink" href="/a?b=1&amp;c">L&lt;</a>'
+    assert away == (
+        '<a class="hn-rowlink" href="https://x.example" rel="noopener noreferrer">X</a>'
+    )
+    assert templates.component("PageLink", link=Raw("<a>x</a>")) == (
+        '<p class="hn-page-link"><a>x</a></p>'
+    )
+    assert templates.component("PageText", text="a<b") == (
+        '<p class="hn-page-text">a&lt;b</p>'
+    )
+    assert templates.component(
+        "StatLink", href="https://s.example", external=True, card=Raw("<div>c</div>")
+    ) == (
+        '<a class="hn-statlink" href="https://s.example" rel="noopener noreferrer">'
+        "<div>c</div></a>"
+    )
+
+
+ARROW = ' <svg class="hn-icon" aria-hidden="true"><use href="#i-arrow-down-up"/></svg>'
+
+
+def test_the_admin_table_head_marks_the_sorted_column() -> None:
+    columns = (
+        {"label": "Title", "href": "/n?sort=title&d=asc", "sort": "descending"},
+        {"label": "Done", "href": "/n?sort=done", "sort": ""},
+        {"label": "Owner <x>", "href": "", "sort": ""},
+    )
+    head = Templates().component("AdminTableHead", select_all=True, columns=columns)
+    assert head == (
+        '<th class="hn-check" scope="col"><input type="checkbox" data-hn-select-all '
+        'aria-label="Select all rows"></th>'
+        '<th scope="col" aria-sort="descending"><a href="/n?sort=title&amp;d=asc">'
+        f"Title{ARROW}</a></th>"
+        '<th scope="col"><a href="/n?sort=done">Done</a></th>'
+        '<th scope="col">Owner &lt;x&gt;</th>'
+    )
+
+
+def test_the_admin_table_rows_link_the_first_cell_and_mark_the_open_row() -> None:
+    rows = (
+        {
+            "open": True,
+            "key": "1",
+            "title": "A&",
+            "href": "/n/1",
+            "cells": (Raw("<b>a</b>"), Raw("b")),
+        },
+        {"open": False, "key": "2", "title": "B", "href": "", "cells": (Raw("c"),)},
+    )
+    rendered = Templates().component(
+        "AdminTableRows", rows=rows, select=True, span=3, nothing=Raw("")
+    )
+    check = '<td class="hn-check"><input type="checkbox" name="ids" value="{}" '
+    check += 'data-hn-select-row aria-label="Select {}"></td>'
+    assert rendered == (
+        '<tr class="is-open">'
+        + check.format("1", "A&amp;")
+        + '<td><a class="hn-rowlink" href="/n/1"><b>a</b></a></td><td>b</td></tr>\n'
+        + "<tr>"
+        + check.format("2", "B")
+        + "<td>c</td></tr>"
+    )
+
+
+def test_admin_table_rows_with_no_row_show_the_empty_message() -> None:
+    rendered = Templates().component(
+        "AdminTableRows", rows=(), select=False, span=2, nothing=Raw("<p>none</p>")
+    )
+    assert rendered == '<tr><td colspan="2"><p>none</p></td></tr>'
