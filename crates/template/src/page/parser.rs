@@ -112,6 +112,28 @@ pub enum Node {
     },
 }
 
+impl Node {
+    /// The node lists nested in this node, in source order: the branches of
+    /// an `if`, the body and `empty` branch of a `for`, the children and
+    /// sections of a `use` body.
+    pub fn inner(&self) -> Vec<&[Node]> {
+        match self {
+            Node::Text(_) | Node::Output(_) => Vec::new(),
+            Node::If { branches, .. } => branches.iter().map(|b| b.nodes.as_slice()).collect(),
+            Node::For { body, empty, .. } => std::iter::once(body.as_slice())
+                .chain(empty.iter().map(|(_, nodes)| nodes.as_slice()))
+                .collect(),
+            Node::Use { body, .. } => body
+                .iter()
+                .flat_map(|body| {
+                    std::iter::once(body.children.as_slice())
+                        .chain(body.sections.iter().map(|s| s.nodes.as_slice()))
+                })
+                .collect(),
+        }
+    }
+}
+
 enum Open {
     If {
         done: Vec<Branch>,

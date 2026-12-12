@@ -84,12 +84,13 @@ fn for_has_an_optional_empty_branch_and_loop_fields() {
 #[test]
 fn the_innermost_loop_variable_wins_and_the_source_reads_the_outer_scope() {
     let template = ok(
-        "{% for a in a %}{% for a in a.children %}{{ a.name }}{% endfor %}{{ a }}{% endfor %}{{ a }}",
+        "{% for a in rows %}{% for a in a.children %}{{ a.name }}{% endfor %}{{ a }}{% endfor %}\
+         {{ rows }}",
     );
     let [Node::For { iter, body, .. }, Node::Output(after)] = template.nodes.as_slice() else {
         panic!("expected a for and a value");
     };
-    // The outer source names the given `a`, the inner one the outer loop's.
+    // The outer source names a given value, the inner one the outer loop's.
     assert!(!iter.local);
     let Node::For {
         iter: inner,
@@ -103,6 +104,16 @@ fn the_innermost_loop_variable_wins_and_the_source_reads_the_outer_scope() {
     assert!(matches!(&inner_body[0], Node::Output(read) if read.local));
     assert!(matches!(&body[1], Node::Output(read) if read.local));
     assert!(!after.local);
+}
+
+#[test]
+fn a_loop_variable_named_like_a_given_value_is_refused() {
+    // `a` is read outside the loop (its source, and after it), so it is a
+    // parameter; the loop variable may not take its name (design §4.4).
+    assert_eq!(
+        codes("{% for a in a %}{{ a }}{% endfor %}{{ a }}"),
+        [Code::ShadowedName]
+    );
 }
 
 #[test]

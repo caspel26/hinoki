@@ -72,10 +72,12 @@ pub enum Code {
     ComponentsTooDeep,
     /// A page that expands to more than `MAX_COMPOSED_NODES` nodes.
     TooManyExpandedNodes,
+    /// A loop variable with the name of a parameter of the component.
+    ShadowedName,
 }
 
 impl Code {
-    pub const ALL: [Code; 28] = [
+    pub const ALL: [Code; 29] = [
         Code::Syntax,
         Code::UnknownTag,
         Code::UnclosedTag,
@@ -104,6 +106,7 @@ impl Code {
         Code::ComponentCycle,
         Code::ComponentsTooDeep,
         Code::TooManyExpandedNodes,
+        Code::ShadowedName,
     ];
 
     /// The stable snake_case id.
@@ -137,6 +140,7 @@ impl Code {
             Code::ComponentCycle => "component_cycle",
             Code::ComponentsTooDeep => "components_too_deep",
             Code::TooManyExpandedNodes => "too_many_expanded_nodes",
+            Code::ShadowedName => "shadowed_name",
         }
     }
 }

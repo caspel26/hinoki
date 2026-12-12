@@ -20,12 +20,14 @@ pub mod check;
 pub mod compose;
 pub mod error;
 pub mod lexer;
+pub mod params;
 pub mod parser;
 pub mod usetag;
 
 pub use check::{url_or_invalid, INVALID_URL};
 pub use compose::{Call, Composition, Library, MAX_COMPOSED_NODES};
 pub use error::{Code, Issue, Issues, PageError};
+pub use params::{Inferred, Param};
 pub use parser::{Branch, Node, Read, Slot};
 
 use crate::lexer::position;
@@ -39,6 +41,8 @@ pub const MAX_SOURCE_BYTES: usize = 256 * 1024;
 pub struct PageTemplate {
     pub name: String,
     pub nodes: Vec<Node>,
+    /// The parameters inferred from the template (design §4.4).
+    pub inferred: Inferred,
 }
 
 /// Compiles a page template named `name` (the path its problems show).
@@ -58,9 +62,12 @@ pub fn compile(name: &str, src: &str) -> Result<PageTemplate, PageError> {
     if issues.is_empty() {
         check::check(&mut nodes, position(src, src.len()), &mut issues);
     }
+    let inferred = params::infer(&nodes);
+    params::loop_names(&nodes, &inferred, &mut issues);
     issues.finish(name)?;
     Ok(PageTemplate {
         name: name.to_owned(),
         nodes,
+        inferred,
     })
 }

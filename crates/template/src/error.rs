@@ -30,7 +30,8 @@ impl Part {
 }
 
 /// A position in the template source, 1-based; the column counts characters.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Positions order by line, then column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Pos {
     pub line: u32,
     pub column: u32,
