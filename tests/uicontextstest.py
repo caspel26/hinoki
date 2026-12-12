@@ -9,6 +9,7 @@ bytes from the same values, so nothing a page shows changes."""
 from __future__ import annotations
 
 import datetime
+import logging
 from pathlib import Path
 
 import pytest
@@ -162,3 +163,14 @@ def test_the_built_in_components_are_read_when_the_templates_are_prepared(
     templates.prepare()
     assert templates.stylesheet().startswith(b"")
     assert "i-search" in templates.sprite
+
+
+def test_an_unsafe_address_is_replaced_and_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="hinoki.ui"):
+        rendered = Templates().render(
+            "tab", href="javascript:alert(1)", current=Raw(""), label="A"
+        )
+    assert rendered == '<a class="hn-tab" href="about:invalid">A</a>\n'
+    assert "AdminTab.href: an unsafe URL was replaced by about:invalid" in caplog.text
