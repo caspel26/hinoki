@@ -836,7 +836,46 @@ One invalid or refused row saves nothing, the parent included. An inline shows a
 
 ## Replace the HTML or the stylesheet
 
-`Admin(templates="admin_ui")` reads `admin_ui/components/NAME.html` before the built-in component of the same name (`shell`, `sidebar`, `table`, `form`, `field`, `auth` for the sign-in page, ...) and appends `admin_ui/admin.css` after the theme. Copy the built-in component from the package as a starting point; keep its `{{ value }}` (escaped) and `{{{ raw }}}` placeholders.
+`Admin(templates="admin_ui")` reads `admin_ui/components/NAME.html` in place of the built-in component it names, and appends `admin_ui/admin.css` after the theme. `NAME` is one of the file names below (`shell`, `sidebar`, `table`, `form`, `field`, `auth` for the sign-in page, ...). An override is plain HTML with placeholders and no logic: `{{ value }}` is escaped, and `{{{ value }}}` places HTML the admin has already rendered. It may leave out any value except `csrf`, and may use only the values its component is given:
+
+| File | Component | Values |
+| --- | --- | --- |
+| `activity.html` | `Activity` | `{{{ items }}}` |
+| `auth.html` | `AdminAuth` | `{{ theme }}`, `{{ title }}`, `{{ site }}`, `{{ stylesheet }}`, `{{{ sprite }}}`, `{{{ logo }}}`, `{{{ notice }}}`, `{{ action }}`, `{{ csrf }}`, `{{{ fields }}}`, `{{ submit }}`, `{{{ links }}}` |
+| `avatar.html` | `Avatar` | `{{ initials }}`, `{{{ name }}}` |
+| `badge.html` | `Badge` | `{{ tone }}`, `{{ icon }}`, `{{ label }}` |
+| `card.html` | `Panel` | `{{ ident }}`, `{{ title }}`, `{{{ tools }}}`, `{{{ body }}}` |
+| `cards.html` | `Cards` | `{{{ items }}}` |
+| `confirm.html` | `AdminConfirm` | `{{ action }}`, `{{ csrf }}`, `{{{ hidden }}}`, `{{ message }}`, `{{ button_class }}`, `{{ button_label }}`, `{{ cancel }}` |
+| `datatable.html` | `DataTable` | `{{ caption }}`, `{{{ head }}}`, `{{{ rows }}}` |
+| `drawer.html` | `AdminDrawer` | `{{ close }}`, `{{ title }}`, `{{{ badge }}}`, `{{{ actions }}}`, `{{{ form }}}` |
+| `empty.html` | `Empty` | `{{ message }}` |
+| `event.html` | `Event` | `{{ tone }}`, `{{ icon }}`, `{{ text }}`, `{{ when }}` |
+| `field.html` | `AdminField` | `{{ name }}`, `{{ label }}`, `{{{ control }}}`, `{{{ help }}}` |
+| `fieldset.html` | `AdminFieldset` | `{{{ open }}}`, `{{ title }}`, `{{{ fields }}}` |
+| `form.html` | `AdminForm` | `{{ action }}`, `{{{ enctype }}}`, `{{ csrf }}`, `{{{ summary }}}`, `{{{ fields }}}`, `{{{ meta }}}`, `{{{ delete }}}`, `{{ cancel }}`, `{{ submit }}` |
+| `navitem.html` | `AdminNavItem` | `{{ href }}`, `{{{ current }}}`, `{{ icon }}`, `{{ label }}`, `{{{ count }}}` |
+| `notice.html` | `Notice` | `{{ tone }}`, `{{ role }}`, `{{ icon }}`, `{{ message }}` |
+| `page.html` | `AdminPage` | `{{ theme }}`, `{{ title }}`, `{{ site }}`, `{{ stylesheet }}`, `{{ script }}`, `{{{ sprite }}}`, `{{{ shell }}}` |
+| `pageheader.html` | `PageHeader` | `{{ title }}`, `{{ subtitle }}`, `{{{ actions }}}` |
+| `pagination.html` | `AdminPagination` | `{{ summary }}`, `{{{ pages }}}` |
+| `search.html` | `AdminSearch` | `{{ action }}`, `{{{ hidden }}}`, `{{ query }}`, `{{ placeholder }}` |
+| `shell.html` | `AdminShell` | `{{ edit }}`, `{{ layout }}`, `{{ list_style }}`, `{{{ sidebar }}}`, `{{{ topbar }}}`, `{{{ header }}}`, `{{{ notice }}}`, `{{{ content }}}`, `{{{ drawer }}}` |
+| `sidebar.html` | `AdminSidebar` | `{{ home }}`, `{{{ logo }}}`, `{{ site }}`, `{{ tagline }}`, `{{{ nav }}}`, `{{{ extra }}}`, `{{{ user }}}` |
+| `statcard.html` | `StatCard` | `{{ tone }}`, `{{ icon }}`, `{{ label }}`, `{{ value }}`, `{{{ spark }}}` |
+| `stats.html` | `Stats` | `{{{ cards }}}` |
+| `tab.html` | `AdminTab` | `{{ href }}`, `{{{ current }}}`, `{{ label }}` |
+| `table.html` | `AdminTable` | `{{ bulk_action }}`, `{{ csrf }}`, `{{{ bulkbar }}}`, `{{ caption }}`, `{{{ head }}}`, `{{{ rows }}}` |
+| `toolbar.html` | `AdminToolbar` | `{{{ tabs }}}`, `{{{ search }}}`, `{{{ actions }}}` |
+| `topbar.html` | `AdminTopbar` | `{{{ crumbs }}}`, `{{ search_action }}`, `{{ query }}`, `{{{ actions }}}` |
+| `usercard.html` | `AdminUserCard` | `{{{ avatar }}}`, `{{ name }}`, `{{ role }}`, `{{{ action }}}` |
+
+```html
+<!-- admin_ui/components/navitem.html -->
+<a class="hn-nav-item" href="{{ href }}"{{{ current }}}><span class="hn-nav-label">{{ label }}</span>{{{ count }}}</a>
+```
+
+The built-in components are templates in the package, `hinoki/ui/assets/components/<Component>.html`; read them for the markup and the `hn-*` classes to keep, but write an override in the syntax above, under the file name from the table.
 
 ```css
 /* admin_ui/admin.css */
@@ -844,7 +883,7 @@ One invalid or refused row saves nothing, the parent included. An inline shows a
 .hn-nav-item[aria-current="page"] { font-weight: 800; }
 ```
 
-Hinoki loads the stylesheet and JavaScript when it builds the admin theme and derives each asset's URL version from those bytes. Restart the app after editing `admin_ui/admin.css` to serve the new stylesheet under its new URL.
+The override files are checked when the `Admin` is created. Hinoki reads the built-in components, the stylesheet and the JavaScript when the application starts, not when the `Admin` is created, and derives each asset's URL version from those bytes. Restart the app after editing `admin_ui/admin.css` to serve the new stylesheet under its new URL.
 
 ### Style components in the admin
 
