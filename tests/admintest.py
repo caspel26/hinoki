@@ -654,7 +654,12 @@ def test_admin_list_helpers_cover_single_search_ordering_and_pagination_gaps() -
         SimpleNamespace(model=Note, shown_columns=lambda: ("virtual",)),
     )
     headings = str(
-        table_head(cast(Any, SimpleNamespace()), "notes", extra_column, bulk=False)
+        table_head(
+            cast(Any, SimpleNamespace(admin=SimpleNamespace(templates=Templates()))),
+            "notes",
+            extra_column,
+            bulk=False,
+        )
     )
     assert "Virtual" in headings and '<th scope="col">' in headings
 
