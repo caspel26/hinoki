@@ -34,6 +34,31 @@ const ADDRESS_ATTRIBUTES: [&str; 6] = [
     "poster",
 ];
 
+/// The attributes whose value is an address in the page dialect (design
+/// §9.2): every attribute a browser follows or loads, as `UiTemplate` reads
+/// them.
+pub(crate) const PAGE_URL_ATTRIBUTES: [&str; 19] = [
+    "href",
+    "src",
+    "action",
+    "formaction",
+    "background",
+    "poster",
+    "cite",
+    "data",
+    "xlink:href",
+    "codebase",
+    "longdesc",
+    "usemap",
+    "manifest",
+    "icon",
+    "lowsrc",
+    "dynsrc",
+    "archive",
+    "classid",
+    "profile",
+];
+
 /// The schemes an address attribute may carry; an address without a scheme is
 /// relative and always allowed.
 pub(crate) const SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
@@ -130,6 +155,9 @@ pub enum HtmlEvent {
 pub struct HtmlScanner {
     state: Option<State>,
     strict: bool,
+    // The page dialect's address attributes (`PAGE_URL_ATTRIBUTES`) instead
+    // of mail's.
+    page: bool,
     end_tag: bool,
     tag: String,
     attr: String,
@@ -167,11 +195,31 @@ impl HtmlScanner {
         }
     }
 
-    fn markup_reader() -> Self {
+    /// The strict scanner of page templates, whose address attributes are
+    /// `PAGE_URL_ATTRIBUTES`.
+    pub fn page() -> Self {
         Self {
             strict: true,
+            page: true,
+            ..Self::default()
+        }
+    }
+
+    fn markup_reader(page: bool) -> Self {
+        Self {
+            strict: true,
+            page,
             nested: true,
             ..Self::default()
+        }
+    }
+
+    /// The attributes whose value is an address.
+    pub fn address_attributes(&self) -> &'static [&'static str] {
+        if self.page {
+            &PAGE_URL_ATTRIBUTES
+        } else {
+            &ADDRESS_ATTRIBUTES
         }
     }
 
@@ -229,7 +277,7 @@ impl HtmlScanner {
         };
         self.tail.clear();
         self.escaped = false;
-        self.markup = Some(Box::new(Self::markup_reader()));
+        self.markup = Some(Box::new(Self::markup_reader(self.page)));
         self.markup_in_text = true;
         self.state = Some(State::Raw);
     }
@@ -521,7 +569,7 @@ impl HtmlScanner {
             // The default scanner keeps refusing values in end tags.
             State::Quoted(_) if self.end_tag && !self.strict => None,
             State::Quoted(_) if self.attr.starts_with("on") => None,
-            State::Quoted(_) => Some(ADDRESS_ATTRIBUTES.contains(&self.attr.as_str())),
+            State::Quoted(_) => Some(self.address_attributes().contains(&self.attr.as_str())),
             _ => None,
         }
     }
@@ -553,7 +601,9 @@ impl HtmlScanner {
         let need = match self.state.unwrap_or_default() {
             State::Data | State::Raw | State::Skip | State::Comment => return Some((false, false)),
             State::InTag if start_tag => (false, false),
-            State::Quoted(_) if start_tag && branches_in_value(&self.attr) => {
+            State::Quoted(_)
+                if start_tag && branches_in_value(self.address_attributes(), &self.attr) =>
+            {
                 return Some((false, false))
             }
             State::Name if start_tag => {
@@ -623,14 +673,47 @@ impl HtmlScanner {
             _ => None,
         }
     }
+
+    /// Whether the rest of the html reads the same after this scanner as
+    /// after `other`.
+    pub(crate) fn same_spot(&self, other: &HtmlScanner) -> bool {
+        self.spot() == other.spot()
+    }
+
+    /// Where the scanner stands, for a message: "in text", "inside the title
+    /// attribute of <a>", ...
+    pub(crate) fn describe(&self) -> String {
+        if self.lost {
+            return "after markup that a browser can read two ways".to_owned();
+        }
+        let (tag, attr) = (&self.tag, &self.attr);
+        match self.state.unwrap_or_default() {
+            State::Data => "in text".to_owned(),
+            State::Name => format!("in the name of the <{tag}> tag"),
+            State::Open | State::EndOpen => "in a tag name".to_owned(),
+            State::InTag => format!("in the <{tag}> tag"),
+            State::Attr | State::AfterAttr => {
+                format!("in the name of the {attr} attribute of <{tag}>")
+            }
+            State::AfterEq | State::Unquoted => {
+                format!("in the unquoted value of the {attr} attribute of <{tag}>")
+            }
+            State::Quoted(_) => format!("inside the {attr} attribute of <{tag}>"),
+            State::Raw | State::RawEnd => {
+                format!("inside <{}>", self.closing.trim_start_matches("</"))
+            }
+            State::Skip | State::Bang(_) => "in a <! declaration or a bogus comment".to_owned(),
+            State::Comment => "in a comment".to_owned(),
+        }
+    }
 }
 
 /// Whether a block tag may sit in the quoted value of `attr`: not in an
 /// address, whose scheme the branches could build, nor in an event handler or
 /// a style, where escaping is not enough. As anywhere else, every way through
 /// the block must end where it started, so no branch holds the closing quote.
-fn branches_in_value(attr: &str) -> bool {
-    !(ADDRESS_ATTRIBUTES.contains(&attr) || attr.starts_with("on") || attr == "style")
+fn branches_in_value(addresses: &[&str], attr: &str) -> bool {
+    !(addresses.contains(&attr) || attr.starts_with("on") || attr == "style")
 }
 
 /// What of a scanner the rest of the html depends on (`HtmlScanner::spot`):
@@ -741,6 +824,14 @@ pub(crate) struct Reader {
 }
 
 impl Reader {
+    /// A way through a page template, from its start.
+    pub(crate) fn page() -> Self {
+        Self {
+            scanner: HtmlScanner::page(),
+            need: None,
+        }
+    }
+
     pub(crate) fn read(&mut self, ch: char) -> Result<(), Problem> {
         if let Some(need) = self.need {
             self.need = need.read(ch).map_err(split)?;

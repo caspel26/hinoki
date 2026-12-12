@@ -51,6 +51,15 @@ pub struct Address {
 }
 
 impl Address {
+    /// The address of a value after the literal `prefix`, in an attribute
+    /// that `cid:` does not settle (every page attribute).
+    pub(crate) fn after(prefix: String) -> Self {
+        Self {
+            prefix,
+            ..Self::default()
+        }
+    }
+
     /// Whether `value`, followed by the literal suffix, is a safe address.
     pub fn allows(&self, value: &str) -> bool {
         let full = format!("{}{value}{}", self.prefix, self.suffix);
@@ -63,7 +72,7 @@ impl Address {
 
 /// The literal text before a value, as the url parser reads it: a browser
 /// drops tabs and line breaks anywhere in an address.
-fn literal_prefix(text: &str) -> String {
+pub(crate) fn literal_prefix(text: &str) -> String {
     text.chars()
         .filter(|ch| !matches!(ch, '\t' | '\n' | '\r'))
         .collect()
@@ -76,22 +85,22 @@ fn literal_prefix(text: &str) -> String {
 /// colon or a scheme character (`&colon;`, `&#106;`, or `&` completed by the
 /// value), so it is refused. An unsettled prefix is checked with the value
 /// when it is rendered. `Some(true)` is a `cid:` prefix in an attribute that
-/// loads a resource (`INLINE_ATTRIBUTES`).
-fn literal_prefix_allowed(prefix: &str, attr: &str) -> Option<bool> {
+/// loads a resource (`INLINE_ATTRIBUTES`) when `cid` allows it (mail only).
+pub(crate) fn literal_prefix_allowed(prefix: &str, attr: &str, cid: bool) -> Option<bool> {
     let text = prefix.trim_start();
     for (at, ch) in text.char_indices() {
         match ch {
             '/' | '?' | '#' => return Some(false),
             '&' => return None,
-            ':' => return settled_scheme(&text[..at], attr),
+            ':' => return settled_scheme(&text[..at], attr, cid),
             _ => {}
         }
     }
     Some(false)
 }
 
-fn settled_scheme(scheme: &str, attr: &str) -> Option<bool> {
-    if scheme.eq_ignore_ascii_case("cid") && INLINE_ATTRIBUTES.contains(&attr) {
+fn settled_scheme(scheme: &str, attr: &str, cid: bool) -> Option<bool> {
+    if cid && scheme.eq_ignore_ascii_case("cid") && INLINE_ATTRIBUTES.contains(&attr) {
         return Some(true);
     }
     SCHEMES
@@ -110,25 +119,36 @@ fn closes_scheme(text: &str) -> bool {
             .any(|ch| !(ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.')))
 }
 
-/// The address value placed last, while the literal text after it is read.
-struct Follow {
-    index: usize,
-    value: u32,
+/// The address value placed last (`index` names where its address is kept),
+/// while the literal text after it is read.
+pub(crate) struct Follow {
+    pub(crate) index: usize,
+    pub(crate) value: u32,
+}
+
+/// The address of the output token at `index`, if it is one.
+fn output_address(found: &mut [Token], index: usize) -> Option<&mut Address> {
+    match found.get_mut(index) {
+        Some(Token::Output {
+            url: Some(address), ..
+        }) => Some(address),
+        _ => None,
+    }
 }
 
 impl Follow {
-    /// Reads the literal character after the value; `None` once the value's
-    /// attribute ends or its scheme is settled.
-    fn read(self, scanner: &HtmlScanner, found: &mut [Token], ch: char) -> Option<Self> {
+    /// Reads the literal character after the value into its `address`;
+    /// `None` once the value's attribute ends or its scheme is settled.
+    pub(crate) fn read(
+        self,
+        scanner: &HtmlScanner,
+        address: Option<&mut Address>,
+        ch: char,
+    ) -> Option<Self> {
         let same = scanner
             .quoted_value()
             .is_some_and(|(_, value, _)| value == self.value);
-        let Some(Token::Output {
-            url: Some(address), ..
-        }) = found.get_mut(self.index).filter(|_| same)
-        else {
-            return None;
-        };
+        let address = address.filter(|_| same)?;
         match ch {
             '/' | '?' | '#' => address.suffix.push(ch),
             // A character reference could be a colon (`&#58;`, `&colon;`).
@@ -143,11 +163,8 @@ impl Follow {
     }
 
     /// A tag or a value comes after the value: the scheme is not settled.
-    fn leave_open(self, found: &mut [Token]) {
-        if let Some(Token::Output {
-            url: Some(address), ..
-        }) = found.get_mut(self.index)
-        {
+    pub(crate) fn leave_open(address: Option<&mut Address>) {
+        if let Some(address) = address {
             address.open = true;
         }
     }
@@ -173,7 +190,7 @@ fn place(
         .filter(|(previous, _)| *previous == value)
         .map_or(0, |(_, read)| read);
     let prefix = literal_prefix(literal.get(since..).unwrap_or_default());
-    let inline = literal_prefix_allowed(&prefix, attr).ok_or_else(refused)?;
+    let inline = literal_prefix_allowed(&prefix, attr, true).ok_or_else(refused)?;
     Ok(Some(Address {
         prefix,
         inline,
@@ -212,7 +229,7 @@ impl Walk {
     fn token(&mut self, token: Token) -> Result<(), Problem> {
         if !matches!(token, Token::Text(_)) {
             if let Some(open) = self.follow.take() {
-                open.leave_open(&mut self.found);
+                Follow::leave_open(output_address(&mut self.found, open.index));
             }
         }
         match token {
@@ -233,10 +250,11 @@ impl Walk {
         for ch in text.chars() {
             self.reader.read(ch)?;
             let scanner = &self.reader.scanner;
-            self.follow = self
-                .follow
-                .take()
-                .and_then(|next| next.read(scanner, &mut self.found, ch));
+            let found = &mut self.found;
+            self.follow = self.follow.take().and_then(|next| {
+                let address = output_address(found, next.index);
+                next.read(scanner, address, ch)
+            });
         }
         Ok(())
     }

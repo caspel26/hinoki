@@ -4,15 +4,24 @@
 //! `{% if %}`/`{% elif %}`/`{% else %}`, `{% for %}`/`{% empty %}` with
 //! `loop.index`, `loop.first` and `loop.last`, and `{# comments #}`.
 //!
+//! Every value and block tag is checked against the html around it
+//! (`check`): branches end where they start, block tags sit only where the
+//! html reads the same whichever branch runs, and values in address
+//! attributes are checked with their literal text when they are rendered.
+//!
 //! `compile` reads a template and reports every problem it finds, up to
 //! `MAX_PROBLEMS`, each with its line and column.
 
+pub mod check;
 pub mod error;
 pub mod lexer;
 pub mod parser;
 
+pub use check::{url_or_invalid, INVALID_URL};
 pub use error::{Code, Issue, Issues, PageError};
-pub use parser::{Branch, Node, Read};
+pub use parser::{Branch, Node, Read, Slot};
+
+use crate::lexer::position;
 
 /// The largest page template source, in bytes: a theme component file
 /// (design §9.4). The profiles that allow less check their own limit.
@@ -38,7 +47,10 @@ pub fn compile(name: &str, src: &str) -> Result<PageTemplate, PageError> {
     }
     let (tokens, issues) = lexer::tokens(src);
     issues.finish(name)?;
-    let (nodes, issues) = parser::parse(tokens);
+    let (mut nodes, mut issues) = parser::parse(tokens);
+    if issues.is_empty() {
+        check::check(&mut nodes, position(src, src.len()), &mut issues);
+    }
     issues.finish(name)?;
     Ok(PageTemplate {
         name: name.to_owned(),

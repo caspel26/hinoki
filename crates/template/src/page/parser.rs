@@ -7,19 +7,36 @@
 //! or with `loop` inside one, is local; the innermost loop of that name wins
 //! (O13). Anything else is a name the template is given.
 
+use crate::context::Address;
 use crate::error::Pos;
 use crate::lexer::Path;
 use crate::limits::{MAX_DEPTH, MAX_NODES};
 use crate::page::error::{Code, Issue, Issues};
 use crate::page::lexer::{Tag, Test, Token};
 
+/// Where a value sits in the html, as the html check (`check`) finds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Slot {
+    /// In text, between tags: escaped, and a block of html may go there.
+    Text,
+    /// In a quoted attribute that is not an address, a comment, or the text
+    /// of a `<title>` or `<textarea>`: escaped.
+    Escaped,
+    /// In a quoted address attribute: escaped, and checked with the literal
+    /// text around it when it is rendered (`Address::allows`).
+    Url(Address),
+}
+
 /// A path read by a value, a test or a loop, and whether it starts with a
 /// loop variable (or `loop`) rather than a name the template is given.
+/// `slot` is where a value sits once the html check ran; tests and loop
+/// sources place nothing and keep `None`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Read {
     pub path: Path,
     pub at: Pos,
     pub local: bool,
+    pub slot: Option<Slot>,
 }
 
 /// One branch of an `if`: its test (`None` for `else`), whether the test is
@@ -149,7 +166,12 @@ impl Parser {
         } else {
             self.in_loop(first)
         };
-        Read { path, at, local }
+        Read {
+            path,
+            at,
+            local,
+            slot: None,
+        }
     }
 
     fn open(&mut self, open: Open, at: Pos) {

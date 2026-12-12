@@ -38,10 +38,26 @@ pub enum Code {
     TooLarge,
     /// A NUL character in the source.
     ControlCharacter,
+    /// A value where escaping is not enough: a name, an unquoted value, an
+    /// event handler, raw text.
+    UnsafeContext,
+    /// A value in an attribute no value may go into (`style`, `srcset`, ...).
+    ValueRefused,
+    /// A literal prefix of an address value that settles another scheme or
+    /// holds a character reference before the scheme.
+    UnsafeUrl,
+    /// A block tag where it may not sit.
+    MisplacedBlock,
+    /// A branch that does not end where its block started.
+    SplitBranch,
+    /// Text that continues a tag or attribute name a block tag ended.
+    SplitName,
+    /// A template that does not end in text.
+    EndsOutsideText,
 }
 
 impl Code {
-    pub const ALL: [Code; 12] = [
+    pub const ALL: [Code; 19] = [
         Code::Syntax,
         Code::UnknownTag,
         Code::UnclosedTag,
@@ -54,6 +70,13 @@ impl Code {
         Code::TooManyNodes,
         Code::TooLarge,
         Code::ControlCharacter,
+        Code::UnsafeContext,
+        Code::ValueRefused,
+        Code::UnsafeUrl,
+        Code::MisplacedBlock,
+        Code::SplitBranch,
+        Code::SplitName,
+        Code::EndsOutsideText,
     ];
 
     /// The stable snake_case id.
@@ -71,6 +94,13 @@ impl Code {
             Code::TooManyNodes => "too_many_nodes",
             Code::TooLarge => "too_large",
             Code::ControlCharacter => "control_character",
+            Code::UnsafeContext => "unsafe_context",
+            Code::ValueRefused => "value_refused",
+            Code::UnsafeUrl => "unsafe_url",
+            Code::MisplacedBlock => "misplaced_block",
+            Code::SplitBranch => "split_branch",
+            Code::SplitName => "split_name",
+            Code::EndsOutsideText => "ends_outside_text",
         }
     }
 }
