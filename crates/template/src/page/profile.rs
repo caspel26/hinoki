@@ -5,7 +5,7 @@
 use crate::error::Pos;
 use crate::page::error::{Code, Issue, Issues};
 use crate::page::lexer::{Tag, Token};
-use crate::page::usetag::Target;
+use crate::page::usetag::{Arg, ArgValue, Target};
 use crate::scanner::{HtmlEvent, HtmlScanner, Mark};
 
 /// Who wrote a template, which decides what it may hold.
@@ -30,7 +30,9 @@ pub enum FormUse {
     Get,
 }
 
-/// The elements a component must keep, unconditionally.
+/// The elements a component must keep, unconditionally. An unconditional
+/// `{% use parent %}` at the top of the template keeps those of the version
+/// below, unless its tag replaces a value they are made of.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Required {
     /// `<html lang=…>`.
@@ -264,6 +266,9 @@ struct Walk<'a> {
     form: Option<Form>,
     script: Option<(Pos, bool)>,
     seen: Seen,
+    /// Inside the body of a root `use parent` that keeps the required
+    /// elements below.
+    parent_body: bool,
 }
 
 fn next(pos: Pos, ch: char) -> Pos {
@@ -336,8 +341,19 @@ impl Walk<'_> {
         if self.scanner.quoted_value().is_some() {
             self.pending.dynamic = true;
         }
-        if let Tag::Use(used) = tag {
-            self.seen.delegated |= used.target == Target::Parent && self.frames.is_empty();
+        match tag {
+            Tag::Use(used) if used.target == Target::Parent && self.frames.is_empty() => {
+                let kept = used.args.iter().all(|arg| self.passes_on(arg));
+                self.seen.delegated |= kept;
+                self.parent_body = kept && !used.bodiless;
+            }
+            // A section of that use parent body replaces what it forwards.
+            Tag::Section(name)
+                if self.parent_body && self.frames.len() == 1 && self.protected(name) =>
+            {
+                self.seen.delegated = false;
+            }
+            _ => {}
         }
         if let Some(opener) = opener(tag) {
             self.frames.push((opener, at.line));
@@ -348,6 +364,26 @@ impl Walk<'_> {
         ) {
             self.frames.pop();
         }
+        self.parent_body &= !self.frames.is_empty();
+    }
+
+    /// The values a required element is made of: replacing one on
+    /// `use parent` would drop it (admin.js, the stylesheet, the language,
+    /// the csrf token).
+    fn protected(&self, name: &str) -> bool {
+        let document = self.profile.document && matches!(name, "scripts" | "stylesheet" | "lang");
+        let legacy = self.profile.legacy_script && name == "script";
+        let csrf = self.profile.form == FormUse::Post && name == "csrf";
+        document || legacy || csrf
+    }
+
+    /// Whether a value written on `use parent` leaves the required elements
+    /// below as they are: it is no protected name, or it passes the value on
+    /// under its own name (`csrf=csrf`).
+    fn passes_on(&self, arg: &Arg) -> bool {
+        let same =
+            matches!(&arg.value, ArgValue::Path(path) if path.segments == [arg.name.as_str()]);
+        same || !self.protected(&arg.name)
     }
 
     fn mark(&mut self, mark: Mark, at: Pos) {
@@ -506,6 +542,7 @@ pub fn check(tokens: &[Token], profile: &Profile, issues: &mut Issues) {
         form: None,
         script: None,
         seen: Seen::default(),
+        parent_body: false,
     };
     for token in tokens {
         walk.token(token);
