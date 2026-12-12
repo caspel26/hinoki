@@ -43,7 +43,13 @@ fn the_built_in_table_names_document_and_form_components() {
     assert!(of(Kind::Theme, "Document").required.skip_link);
     assert!(of(Kind::Theme, "AdminShell").required.main);
     assert!(!of(Kind::Theme, "AdminPage").required.main);
-    for name in ["AdminAuth", "AdminConfirm", "AdminForm", "AdminTable"] {
+    for name in [
+        "AdminAuth",
+        "AdminConfirm",
+        "AdminForm",
+        "AdminTable",
+        "AdminSignOut",
+    ] {
         assert_eq!(of(Kind::Theme, name).form, FormUse::Post, "{name}");
     }
     for name in ["AdminSearch", "AdminTopbar"] {
