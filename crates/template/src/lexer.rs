@@ -1,14 +1,34 @@
 //! Splits template source into text, `{{ path }}` outputs and `{% tag %}`
 //! blocks, with the position of each tag.
+//!
+//! The surface syntax lives here only: a dialect chooses the tags it reads,
+//! and the parser, the html check and the renderers see only tokens.
 
-use super::context::Address;
-use super::error::{Part, Pos, Problem, Reason};
-use super::escape::refused_in_subject;
-use super::limits::{MAX_IDENT_BYTES, MAX_PATH_SEGMENTS};
+use crate::context::Address;
+use crate::error::{Part, Pos, Problem, Reason};
+use crate::escape::refused_in_subject;
+use crate::limits::{MAX_IDENT_BYTES, MAX_PATH_SEGMENTS};
+
+/// The tags a template may use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dialect {
+    /// Email templates: `{% if path %}`, `{% else %}`, `{% endif %}`,
+    /// `{% for name in path %}` and `{% endfor %}`.
+    Mail,
+}
+
+impl Dialect {
+    /// The words that cannot name a loop variable.
+    fn keywords(self) -> &'static [&'static str] {
+        match self {
+            Dialect::Mail => &MAIL_KEYWORDS,
+        }
+    }
+}
 
 /// A dotted variable path of 1 to `MAX_PATH_SEGMENTS` identifiers.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Path {
+pub struct Path {
     pub segments: Vec<String>,
 }
 
@@ -19,7 +39,7 @@ impl Path {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Tag {
+pub enum Tag {
     If(Path),
     Else,
     EndIf,
@@ -28,7 +48,7 @@ pub(crate) enum Tag {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Token {
+pub enum Token {
     Text(String),
     Output {
         path: Path,
@@ -41,7 +61,7 @@ pub(crate) enum Token {
     },
 }
 
-const KEYWORDS: [&str; 6] = ["if", "else", "endif", "for", "in", "endfor"];
+const MAIL_KEYWORDS: [&str; 6] = ["if", "else", "endif", "for", "in", "endfor"];
 
 fn is_blank(byte: u8) -> bool {
     byte == b' ' || byte == b'\t'
@@ -68,8 +88,8 @@ pub(crate) fn parse_path(text: &str) -> Result<Path, Reason> {
     })
 }
 
-fn parse_var(text: &str) -> Result<String, Reason> {
-    if !is_ident(text) || KEYWORDS.contains(&text) {
+fn parse_var(text: &str, dialect: Dialect) -> Result<String, Reason> {
+    if !is_ident(text) || dialect.keywords().contains(&text) {
         return Err(Reason::Syntax);
     }
     if text.len() > MAX_IDENT_BYTES {
@@ -78,18 +98,24 @@ fn parse_var(text: &str) -> Result<String, Reason> {
     Ok(text.to_owned())
 }
 
-fn parse_tag(inner: &str) -> Result<Tag, Reason> {
+fn parse_tag(inner: &str, dialect: Dialect) -> Result<Tag, Reason> {
     let words: Vec<&str> = inner
         .split([' ', '\t'])
         .filter(|word| !word.is_empty())
         .collect();
-    match words.as_slice() {
+    match dialect {
+        Dialect::Mail => parse_mail_tag(&words),
+    }
+}
+
+fn parse_mail_tag(words: &[&str]) -> Result<Tag, Reason> {
+    match words {
         ["if", path] => Ok(Tag::If(parse_path(path)?)),
         ["else"] => Ok(Tag::Else),
         ["endif"] => Ok(Tag::EndIf),
         ["endfor"] => Ok(Tag::EndFor),
         ["for", var, "in", iter] => Ok(Tag::For {
-            var: parse_var(var)?,
+            var: parse_var(var, Dialect::Mail)?,
             iter: parse_path(iter)?,
         }),
         _ => Err(Reason::Syntax),
@@ -218,6 +244,7 @@ fn trim_inner(
 
 struct Lexer<'a> {
     src: &'a str,
+    dialect: Dialect,
     part: Part,
     cursor: Cursor<'a>,
     out: Vec<Token>,
@@ -277,7 +304,7 @@ impl Lexer<'_> {
             self.text_from = end;
             return Ok(());
         }
-        let tag = parse_tag(inner).map_err(fail)?;
+        let tag = parse_tag(inner, self.dialect).map_err(fail)?;
         let (text_end, resume) =
             standalone_span(self.src, self.text_from, open, end).unwrap_or((open, end));
         self.push_text(text_end);
@@ -376,11 +403,12 @@ impl LayoutLexer<'_> {
     }
 }
 
-/// The tokens of `src`, a template part.
-pub(crate) fn tokens(src: &str, part: Part) -> Result<Vec<Token>, Problem> {
+/// The tokens of `src`, a template part written in `dialect`.
+pub fn tokens(src: &str, dialect: Dialect, part: Part) -> Result<Vec<Token>, Problem> {
     check_controls(src, part)?;
     Lexer {
         src,
+        dialect,
         part,
         cursor: Cursor::new(src),
         out: Vec::new(),
@@ -391,7 +419,7 @@ pub(crate) fn tokens(src: &str, part: Part) -> Result<Vec<Token>, Problem> {
 
 /// Splits a layout part into `(before, after)` around its single
 /// `{% content %}` tag, stripping `{# ... #}` comments and standalone lines.
-pub(crate) fn split_layout(src: &str, part: Part) -> Result<(String, String), Problem> {
+pub fn split_layout(src: &str, part: Part) -> Result<(String, String), Problem> {
     check_controls(src, part)?;
     LayoutLexer {
         src,
@@ -410,7 +438,7 @@ mod tests {
     use super::*;
 
     fn lex(src: &str) -> Result<Vec<Token>, Problem> {
-        tokens(src, Part::Html)
+        tokens(src, Dialect::Mail, Part::Html)
     }
 
     fn path(text: &str) -> Path {
@@ -554,14 +582,16 @@ mod tests {
 
     #[test]
     fn a_subject_refuses_control_characters_in_its_source() {
-        let error = tokens("a\nb", Part::Subject).unwrap_err();
+        let error = tokens("a\nb", Dialect::Mail, Part::Subject).unwrap_err();
         assert_eq!(error.reason, Reason::ControlCharacter);
         assert_eq!(error.part, Some(Part::Subject));
-        assert!(tokens("a\tb", Part::Subject).is_ok());
-        assert!(tokens("a\x7fb", Part::Subject).is_err());
-        assert!(tokens("a\nb", Part::Text).is_ok());
+        assert!(tokens("a\tb", Dialect::Mail, Part::Subject).is_ok());
+        assert!(tokens("a\x7fb", Dialect::Mail, Part::Subject).is_err());
+        assert!(tokens("a\nb", Dialect::Mail, Part::Text).is_ok());
         assert_eq!(
-            tokens("a\0b", Part::Html).unwrap_err().reason,
+            tokens("a\0b", Dialect::Mail, Part::Html)
+                .unwrap_err()
+                .reason,
             Reason::ControlCharacter
         );
     }
@@ -585,7 +615,7 @@ mod tests {
             }]
         );
         assert_eq!(
-            tokens("hi {# note #} {{ name }}", Part::Subject).unwrap(),
+            tokens("hi {# note #} {{ name }}", Dialect::Mail, Part::Subject).unwrap(),
             vec![
                 Token::Text("hi ".into()),
                 Token::Text(" ".into()),
@@ -600,7 +630,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            tokens("a {# bad\nline #}", Part::Subject)
+            tokens("a {# bad\nline #}", Dialect::Mail, Part::Subject)
                 .unwrap_err()
                 .reason,
             Reason::ControlCharacter

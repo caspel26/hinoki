@@ -1,15 +1,13 @@
 //! Where in the html each `{{ path }}` sits: the outputs are classified as
-//! the html scanner (`hinoki_template::scanner`) reads the literal text
-//! around them, following every way through the `{% if %}` and `{% for %}`
-//! blocks. An output where escaping is not enough is refused, and an output
+//! the html scanner (`crate::scanner`) reads the literal text around them,
+//! following every way through the `{% if %}` and `{% for %}` blocks. An output where escaping is not enough is refused, and an output
 //! in a quoted address attribute is marked so that its value, with the
 //! literal text around it, is checked when the template is rendered.
 
-use hinoki_template::scanner::{safe_address, split, HtmlScanner, Need, Reader, SCHEMES};
-
-use super::error::{Part, Pos, Problem, Reason};
-use super::lexer::{Path, Tag, Token};
-use super::limits::MAX_DEPTH;
+use crate::error::{Part, Pos, Problem, Reason};
+use crate::lexer::{Path, Tag, Token};
+use crate::limits::MAX_DEPTH;
+use crate::scanner::{safe_address, split, HtmlScanner, Need, Reader, SCHEMES};
 
 /// The attributes that load a resource, where a literal `cid:` before a value
 /// names an inline image of the message (`<img src="cid:{{ name }}">`). A
@@ -38,7 +36,7 @@ struct Block {
 /// resource settles the scheme before the value, which then only must not
 /// hold a control character.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Address {
+pub struct Address {
     /// The literal text before the value in its attribute, without tabs and
     /// line breaks.
     prefix: String,
@@ -54,7 +52,7 @@ pub(crate) struct Address {
 
 impl Address {
     /// Whether `value`, followed by the literal suffix, is a safe address.
-    pub(crate) fn allows(&self, value: &str) -> bool {
+    pub fn allows(&self, value: &str) -> bool {
         let full = format!("{}{value}{}", self.prefix, self.suffix);
         if self.inline {
             return !full.chars().any(char::is_control);
@@ -185,7 +183,7 @@ fn place(
 
 /// Marks the outputs that sit in an address attribute and refuses those that
 /// sit where escaping is not enough.
-pub(crate) fn classify(tokens: Vec<Token>) -> Result<Vec<Token>, Problem> {
+pub fn classify(tokens: Vec<Token>) -> Result<Vec<Token>, Problem> {
     let mut walk = Walk {
         found: Vec::with_capacity(tokens.len()),
         ..Walk::default()
@@ -317,13 +315,13 @@ impl Walk {
 
 #[cfg(test)]
 mod tests {
-    use hinoki_template::scanner::HtmlEvent;
-
     use super::*;
-    use crate::template::lexer::tokens;
+    use crate::lexer::{tokens, Dialect};
+    use crate::scanner::HtmlEvent;
 
     fn outcome(src: &str) -> Result<Vec<bool>, Reason> {
-        let found = classify(tokens(src, Part::Html).unwrap()).map_err(|p| p.reason)?;
+        let found =
+            classify(tokens(src, Dialect::Mail, Part::Html).unwrap()).map_err(|p| p.reason)?;
         Ok(found
             .iter()
             .filter_map(|token| match token {

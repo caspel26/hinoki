@@ -36,7 +36,7 @@ const ADDRESS_ATTRIBUTES: [&str; 6] = [
 
 /// The schemes an address attribute may carry; an address without a scheme is
 /// relative and always allowed.
-pub const SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
+pub(crate) const SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
 
 /// The most characters of a raw text element kept to find its end tag.
 const RAW_TAIL: usize = 16;
@@ -682,7 +682,7 @@ fn comment_spot(tail: &str) -> String {
 /// What the next literal characters must be after a block tag that ends a
 /// tag or attribute name (`HtmlScanner::at_block`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Need {
+pub(crate) struct Need {
     /// The next character is a blank, `/` or `>`.
     blank: bool,
     /// The next character that is not a blank is not `=`.
@@ -704,7 +704,7 @@ impl Need {
     }
 
     /// Whether `start` asks at least what `end` asks.
-    pub fn covers(start: Option<Need>, end: Option<Need>) -> bool {
+    pub(crate) fn covers(start: Option<Need>, end: Option<Need>) -> bool {
         let asks = |need: Option<Need>| need.map_or((false, false), |n| (n.blank, n.no_eq));
         let (start, end) = (asks(start), asks(end));
         (start.0 || !end.0) && (start.1 || !end.1)
@@ -728,21 +728,20 @@ impl Need {
     }
 }
 
-/// A block tag at `at` that splits the html: the ways through it do not meet.
-pub fn split(at: Pos) -> Problem {
+pub(crate) fn split(at: Pos) -> Problem {
     Problem::new(Reason::UnexpectedTag).within(Part::Html, Some(at))
 }
 
 /// One way through the template: the scanner and what the next characters
 /// must be.
 #[derive(Clone, Debug, Default)]
-pub struct Reader {
-    pub scanner: HtmlScanner,
-    pub need: Option<Need>,
+pub(crate) struct Reader {
+    pub(crate) scanner: HtmlScanner,
+    pub(crate) need: Option<Need>,
 }
 
 impl Reader {
-    pub fn read(&mut self, ch: char) -> Result<(), Problem> {
+    pub(crate) fn read(&mut self, ch: char) -> Result<(), Problem> {
         if let Some(need) = self.need {
             self.need = need.read(ch).map_err(split)?;
         }
@@ -750,7 +749,7 @@ impl Reader {
         Ok(())
     }
 
-    pub fn at_block(&mut self, at: Pos) -> Result<(), Problem> {
+    pub(crate) fn at_block(&mut self, at: Pos) -> Result<(), Problem> {
         let (blank, no_eq) = self.scanner.at_block().ok_or_else(|| split(at))?;
         let need = (blank || no_eq).then_some(Need { blank, no_eq, at });
         self.need = Need::join(self.need, need);
@@ -759,7 +758,7 @@ impl Reader {
 
     /// Joins two ways through a block, refused at `at` unless they end in the
     /// same spot.
-    pub fn merge(mut self, other: Reader, at: Pos) -> Result<Reader, Problem> {
+    pub(crate) fn merge(mut self, other: Reader, at: Pos) -> Result<Reader, Problem> {
         if self.scanner.spot() != other.scanner.spot() {
             return Err(split(at));
         }

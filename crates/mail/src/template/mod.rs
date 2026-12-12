@@ -5,11 +5,8 @@
 //! Values inserted in the html part are escaped, values inserted in the
 //! subject cannot contain a line break, and every size is bounded.
 
-mod context;
 mod error;
-mod lexer;
 pub mod limits;
-mod parser;
 mod render;
 mod shape;
 mod text;
@@ -23,8 +20,8 @@ pub use hinoki_template::{safe_address, HtmlEvent, HtmlScanner};
 pub use shape::{Refusal, Shape};
 pub use value::{Map, Value};
 
-use hinoki_template::escape;
-use lexer::{split_layout, tokens, Token};
+use hinoki_template::{context, escape, lexer, parser};
+use lexer::{split_layout, tokens, Dialect, Token};
 use limits::{MAX_BODY_SOURCE_BYTES, MAX_NAME_BYTES, MAX_SUBJECT_SOURCE_BYTES};
 use parser::{parse, Budget, Node};
 
@@ -162,13 +159,13 @@ fn compile_part(
     wrapper: Option<&(String, String)>,
     budget: &mut Budget,
 ) -> Result<Vec<Node>, Problem> {
-    let found = wrap_tokens(tokens(src, part)?, wrapper);
+    let found = wrap_tokens(tokens(src, Dialect::Mail, part)?, wrapper);
     let found = if part == Part::Html {
         context::classify(found)?
     } else {
         found
     };
-    parse(found, part, budget)
+    parse(found, Dialect::Mail, part, budget)
 }
 
 impl Template {
