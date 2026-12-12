@@ -497,3 +497,47 @@ fn the_built_in_sign_in_page_lacks_what_the_design_requires_of_a_document() {
         .map(|line| line.replace("components/auth.html", "C.html"))
     );
 }
+
+#[test]
+fn use_parent_keeps_nothing_when_its_tag_replaces_a_protected_value() {
+    let document = of(Kind::Theme, "Document");
+    for src in [
+        "{% use parent scripts=\"\" /%}",
+        "{% use parent stylesheet=other /%}",
+        "{% use parent lang=\"en\" /%}",
+        "{% use parent %}{{ children }}{% section scripts %}{% endsection %}{% enduse %}",
+    ] {
+        let found = codes(src, &document);
+        assert!(!found.is_empty(), "{src}");
+        assert!(
+            found.iter().all(|c| *c == Code::RequiredElement),
+            "{src}: {found:?}"
+        );
+    }
+    assert_eq!(
+        lines(
+            "{% use parent csrf=\"x\" /%}",
+            &of(Kind::Theme, "AdminForm")
+        ),
+        [
+            "C.html: a form component must post the csrf value; add <input type=\"hidden\" \
+          name=\"csrf\" value=\"{{ csrf }}\"> inside the <form>"
+        ]
+    );
+    // Passing a value on under its own name replaces nothing.
+    accepted("{% use parent scripts=scripts csrf=csrf /%}", &document);
+    accepted("{% use parent csrf=csrf /%}", &of(Kind::Theme, "AdminForm"));
+}
+
+#[test]
+fn an_unquoted_meta_refresh_is_refused() {
+    let src = DOCUMENT.replace(
+        "<meta charset=\"utf-8\">",
+        "<meta http-equiv=refresh content=\"0;url={{ next }}\">",
+    );
+    let found = lines(&src, &of(Kind::Theme, "Document"));
+    assert!(
+        found[0].starts_with("C.html:4:7: <meta http-equiv> is refused"),
+        "{found:?}"
+    );
+}
