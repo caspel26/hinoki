@@ -346,12 +346,15 @@ fn body_sites<'a>(body: &'a Body, out: &mut Vec<(&'a Target, Pos, bool)>) {
     }
 }
 
-/// The names a use site gives: its attributes, `children` for a body, and
+/// The names a use site gives: its attributes, `children` for a body that
+/// holds more than blanks, and
 /// its sections.
 fn given_names<'a>(attrs: &'a [Attr], body: Option<&'a Body>) -> BTreeSet<&'a str> {
     let mut names: BTreeSet<&str> = attrs.iter().map(|attr| attr.name.as_str()).collect();
     if let Some(body) = body {
-        names.insert("children");
+        if body.gives_children() {
+            names.insert("children");
+        }
         names.extend(body.sections.iter().map(|s| s.name.as_str()));
     }
     names
@@ -405,7 +408,9 @@ impl<M: Measure> Walker<'_, M> {
             bound.insert(attr.name.clone(), form);
         }
         if let Some(body) = body {
-            bound.insert("children".to_owned(), self.nodes(&body.children));
+            if body.gives_children() {
+                bound.insert("children".to_owned(), self.nodes(&body.children));
+            }
             for section in &body.sections {
                 bound.insert(section.name.clone(), self.nodes(&section.nodes));
             }

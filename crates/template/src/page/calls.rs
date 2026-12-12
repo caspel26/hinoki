@@ -77,11 +77,7 @@ impl Use<'_> {
 
     /// Whether the body holds more than blanks outside its sections.
     fn children(&self) -> bool {
-        self.body.is_some_and(|body| {
-            body.children
-                .iter()
-                .any(|node| !matches!(node, Node::Text(text) if text.trim().is_empty()))
-        })
+        self.body.is_some_and(Body::gives_children)
     }
 
     fn gives(&self, name: &str) -> bool {

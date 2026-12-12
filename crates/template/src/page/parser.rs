@@ -112,6 +112,16 @@ pub enum Node {
     },
 }
 
+impl Body {
+    /// Whether the body gives `children`: it holds more than blanks outside
+    /// its sections.
+    pub fn gives_children(&self) -> bool {
+        self.children
+            .iter()
+            .any(|node| !matches!(node, Node::Text(text) if text.trim().is_empty()))
+    }
+}
+
 impl Node {
     /// The node lists nested in this node, in source order: the branches of
     /// an `if`, the body and `empty` branch of a `for`, the children and
