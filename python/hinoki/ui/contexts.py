@@ -1,0 +1,506 @@
+"""The published contexts of the built-in components: contract 1.
+
+Every built-in admin and ui template is a component file,
+``hinoki/ui/assets/components/<Name>.html``, and each one has a frozen context
+class here that names what it reads:
+
+* a ``str`` field is text, escaped where it is placed;
+* an ``Html`` field is html Hinoki already rendered, placed in text only;
+* a ``bool`` field is a flag the template tests with ``{% if %}``.
+
+These classes are the single source of the names and kinds of each built-in
+component. ``SHAPES`` lists them by component name, and ``LEGACY`` maps the
+file names of the templates they replace (``navitem``, ``form``, ...) to the
+component names, which the legacy override reader uses.
+
+Contract 1 keeps every name a built-in template read before it, and its kind,
+except four html values that sat inside a tag: they became flags
+(``Flag``), and the legacy reader turns each back into the markup the old
+override expects.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import typing
+from collections.abc import Mapping
+from typing import ClassVar, Final, NewType
+
+CONTRACT: Final = 1
+"""The version of the published contexts and markup of the built-in components."""
+
+Html = NewType("Html", str)
+"""Html Hinoki already rendered (a ``hinoki.ui.templates.Raw`` string)."""
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Flag:
+    """A flag that replaced an html value placed inside a tag: ``legacy`` is the
+    old name, and ``markup`` what the old value held when the flag is true."""
+
+    name: str
+    legacy: str
+    markup: str
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Shape:
+    """The names one built-in component reads, by kind, in template order."""
+
+    name: str
+    legacy: str
+    names: tuple[str, ...]
+    text: tuple[str, ...]
+    blocks: tuple[str, ...]
+    flags: tuple[Flag, ...]
+
+
+class Context:
+    """The base of the context classes: ``legacy`` is the file name of the
+    template the component replaces, ``flags`` the four removed in-tag values."""
+
+    legacy: ClassVar[str]
+    flags: ClassVar[tuple[Flag, ...]] = ()
+
+
+CURRENT = (Flag("is_current", "current", ' aria-current="page"'),)
+
+# -- document components -------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminPage(Context):
+    """The admin's html document around the shell."""
+
+    legacy = "page"
+    theme: str
+    title: str
+    site: str
+    stylesheet: str
+    script: str
+    sprite: Html
+    shell: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminAuth(Context):
+    """The admin's sign-in document."""
+
+    legacy = "auth"
+    theme: str
+    title: str
+    site: str
+    stylesheet: str
+    sprite: Html
+    logo: Html
+    notice: Html
+    action: str
+    csrf: str
+    fields: Html
+    submit: str
+    links: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class UiDocument(Context):
+    """The html document of a ``ui.Page``."""
+
+    legacy = "document"
+    lang: str
+    theme: str
+    title: str
+    stylesheet: str
+    links: Html
+    scripts: Html
+    sprite: Html
+    header: Html
+    content: Html
+
+
+# -- the admin's frame ---------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminShell(Context):
+    """The admin's frame: sidebar, top bar, main column and drawer."""
+
+    legacy = "shell"
+    edit: str
+    layout: str
+    list_style: str
+    sidebar: Html
+    topbar: Html
+    header: Html
+    notice: Html
+    content: Html
+    drawer: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminSidebar(Context):
+    """The brand, the navigation and the user card."""
+
+    legacy = "sidebar"
+    home: str
+    logo: Html
+    site: str
+    tagline: str
+    nav: Html
+    extra: Html
+    user: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminTopbar(Context):
+    """The breadcrumbs, the global search and the top bar's actions."""
+
+    legacy = "topbar"
+    crumbs: Html
+    search_action: str
+    query: str
+    actions: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminNavItem(Context):
+    """One navigation link."""
+
+    legacy = "navitem"
+    flags = CURRENT
+    href: str
+    is_current: bool
+    icon: str
+    label: str
+    count: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminTab(Context):
+    """One tab of a list."""
+
+    legacy = "tab"
+    flags = CURRENT
+    href: str
+    is_current: bool
+    label: str
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminToolbar(Context):
+    """The tabs, search and actions above a list."""
+
+    legacy = "toolbar"
+    tabs: Html
+    search: Html
+    actions: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminUserCard(Context):
+    """The signed-in user, with the sign-out action."""
+
+    legacy = "usercard"
+    avatar: Html
+    name: str
+    role: str
+    action: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class PageHeader(Context):
+    """A page's title, subtitle and actions."""
+
+    legacy = "pageheader"
+    title: str
+    subtitle: str
+    actions: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class Notice(Context):
+    """A message with a tone."""
+
+    legacy = "notice"
+    tone: str
+    role: str
+    icon: str
+    message: str
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminDrawer(Context):
+    """The side panel that edits a row."""
+
+    legacy = "drawer"
+    close: str
+    title: str
+    badge: Html
+    actions: Html
+    form: Html
+
+
+# -- forms ---------------------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminForm(Context):
+    """An edit form that posts the csrf value."""
+
+    legacy = "form"
+    flags = (Flag("multipart", "enctype", ' enctype="multipart/form-data"'),)
+    action: str
+    multipart: bool
+    csrf: str
+    summary: Html
+    fields: Html
+    meta: Html
+    delete: Html
+    cancel: str
+    submit: str
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminField(Context):
+    """A label, its control and its help."""
+
+    legacy = "field"
+    name: str
+    label: str
+    control: Html
+    help: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminFieldset(Context):
+    """A group of fields that folds."""
+
+    legacy = "fieldset"
+    flags = (Flag("is_open", "open", " open"),)
+    is_open: bool
+    title: str
+    fields: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminConfirm(Context):
+    """A confirmation form that posts the csrf value."""
+
+    legacy = "confirm"
+    action: str
+    csrf: str
+    hidden: Html
+    message: str
+    button_class: str
+    button_label: str
+    cancel: str
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminSearch(Context):
+    """A list's search form (a get form, with no csrf value)."""
+
+    legacy = "search"
+    action: str
+    hidden: Html
+    query: str
+    placeholder: str
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminTable(Context):
+    """A list's table inside the bulk-action form."""
+
+    legacy = "table"
+    bulk_action: str
+    csrf: str
+    bulkbar: Html
+    caption: str
+    head: Html
+    rows: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminPagination(Context):
+    """The page links under a list."""
+
+    legacy = "pagination"
+    summary: str
+    pages: Html
+
+
+# -- shared by admin and ui pages ----------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class Panel(Context):
+    """A titled section with tools."""
+
+    legacy = "card"
+    ident: str
+    title: str
+    tools: Html
+    body: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class Cards(Context):
+    """A list of cards."""
+
+    legacy = "cards"
+    items: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class DataTable(Context):
+    """A read-only table."""
+
+    legacy = "datatable"
+    caption: str
+    head: Html
+    rows: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class Empty(Context):
+    """The message of an empty list or table."""
+
+    legacy = "empty"
+    message: str
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class Stats(Context):
+    """A row of stat cards."""
+
+    legacy = "stats"
+    cards: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class StatCard(Context):
+    """One figure with a label and a sparkline."""
+
+    legacy = "statcard"
+    tone: str
+    icon: str
+    label: str
+    value: str
+    spark: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class Badge(Context):
+    """A short label with a tone and an icon."""
+
+    legacy = "badge"
+    tone: str
+    icon: str
+    label: str
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class Avatar(Context):
+    """Initials next to a name."""
+
+    legacy = "avatar"
+    initials: str
+    name: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class Activity(Context):
+    """A list of events."""
+
+    legacy = "activity"
+    items: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class Event(Context):
+    """One event of an activity list."""
+
+    legacy = "event"
+    tone: str
+    icon: str
+    text: str
+    when: str
+
+
+CONTEXTS: Final[tuple[type[Context], ...]] = (
+    AdminPage,
+    AdminAuth,
+    UiDocument,
+    AdminShell,
+    AdminSidebar,
+    AdminTopbar,
+    AdminNavItem,
+    AdminTab,
+    AdminToolbar,
+    AdminUserCard,
+    PageHeader,
+    Notice,
+    AdminDrawer,
+    AdminForm,
+    AdminField,
+    AdminFieldset,
+    AdminConfirm,
+    AdminSearch,
+    AdminTable,
+    AdminPagination,
+    Panel,
+    Cards,
+    DataTable,
+    Empty,
+    Stats,
+    StatCard,
+    Badge,
+    Avatar,
+    Activity,
+    Event,
+)
+"""Every context class of contract 1."""
+
+
+def shape(context: type[Context]) -> Shape:
+    """The names a context class declares, by kind."""
+    hints = typing.get_type_hints(context)
+    names = tuple(field.name for field in dataclasses.fields(context))  # type: ignore[arg-type]
+    return Shape(
+        name=context.__name__,
+        legacy=context.legacy,
+        names=names,
+        text=tuple(name for name in names if hints[name] is str),
+        blocks=tuple(name for name in names if hints[name] is Html),
+        flags=context.flags,
+    )
+
+
+SHAPES: Final[Mapping[str, Shape]] = {
+    context.__name__: shape(context) for context in CONTEXTS
+}
+"""The shape of every built-in component, by component name."""
+
+LEGACY: Final[Mapping[str, str]] = {each.legacy: name for name, each in SHAPES.items()}
+"""The component name of every legacy template file name."""
+
+
+def legacy_placeholders(name: str) -> set[tuple[str, bool]]:
+    """The ``(name, is_raw)`` placeholders the legacy template ``name`` had: a
+    text value is plain, an html value and a removed in-tag value are raw."""
+    each = SHAPES[LEGACY[name]]
+    found = {(text, False) for text in each.text}
+    found |= {(block, True) for block in each.blocks}
+    return found | {(flag.legacy, True) for flag in each.flags}
+
+
+__all__ = [
+    "CONTEXTS",
+    "CONTRACT",
+    "LEGACY",
+    "SHAPES",
+    "Context",
+    "Flag",
+    "Html",
+    "Shape",
+    "legacy_placeholders",
+] + [context.__name__ for context in CONTEXTS]
