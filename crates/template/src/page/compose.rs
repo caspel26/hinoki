@@ -100,13 +100,16 @@ pub struct Call {
     pub forwarded: Vec<String>,
 }
 
-/// The checked call graph: every call, and the expanded size and the depth
-/// of every component rendered as a page.
+/// The checked call graph: every call, the expanded size and the depth of
+/// every component rendered as a page, and what every component takes: its
+/// parameters and, through each `use parent`, those of the version below
+/// that the tag does not give, each with whether a caller must give it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Composition {
     pub calls: Vec<Call>,
     pub sizes: BTreeMap<(String, usize), u64>,
     pub depths: BTreeMap<(String, usize), u64>,
+    pub takes: BTreeMap<(String, usize), BTreeMap<String, bool>>,
 }
 
 /// Component templates in memory, by name and level: a `Loader` that lists
@@ -858,6 +861,9 @@ impl<'a> Composer<'a> {
             }
             composition.sizes.insert(self.key(page), size.n);
             composition.depths.insert(self.key(page), depth.n);
+            composition
+                .takes
+                .insert(self.key(page), takes[page].clone());
         }
         composition
     }
