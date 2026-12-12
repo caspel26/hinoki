@@ -62,10 +62,20 @@ pub enum Code {
     BlockNotInText,
     /// A component body or a section that does not end in text.
     BodyNotInText,
+    /// `{% use X %}` where no level has `X`.
+    UnknownComponent,
+    /// `{% use parent %}` with no version below.
+    NoParent,
+    /// Components that use each other in a cycle.
+    ComponentCycle,
+    /// Components nested more than `MAX_DEPTH` levels.
+    ComponentsTooDeep,
+    /// A page that expands to more than `MAX_COMPOSED_NODES` nodes.
+    TooManyExpandedNodes,
 }
 
 impl Code {
-    pub const ALL: [Code; 23] = [
+    pub const ALL: [Code; 28] = [
         Code::Syntax,
         Code::UnknownTag,
         Code::UnclosedTag,
@@ -89,6 +99,11 @@ impl Code {
         Code::MisplacedComponent,
         Code::BlockNotInText,
         Code::BodyNotInText,
+        Code::UnknownComponent,
+        Code::NoParent,
+        Code::ComponentCycle,
+        Code::ComponentsTooDeep,
+        Code::TooManyExpandedNodes,
     ];
 
     /// The stable snake_case id.
@@ -117,6 +132,11 @@ impl Code {
             Code::MisplacedComponent => "misplaced_component",
             Code::BlockNotInText => "block_not_in_text",
             Code::BodyNotInText => "body_not_in_text",
+            Code::UnknownComponent => "unknown_component",
+            Code::NoParent => "no_parent",
+            Code::ComponentCycle => "component_cycle",
+            Code::ComponentsTooDeep => "components_too_deep",
+            Code::TooManyExpandedNodes => "too_many_expanded_nodes",
         }
     }
 }
