@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en" data-theme="bento">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Snap notes · Admin</title>
+<link rel="stylesheet" href="/admin/static/admin.css?v=6055e66eed">
+<script src="/admin/static/admin.js?v=ab6801094d"></script>
+</head>
+<body>
+<!-- sprite sha256:0c5cbff0efaa1f103f58ac7c1ae68f2c413a8a2e589ba44ce9d8560c1db01e9d -->
+
+<a class="hn-skip" href="#main">Skip to content</a>
+<div class="hn-shell hn-edit-page hn-layout-rail hn-list-cards">
+<aside class="hn-sidebar" aria-label="Sidebar">
+<a class="hn-brand" href="/admin">
+<span class="hn-logo"><svg class="hn-icon" aria-hidden="true"><use href="#i-bookmark"/></svg></span>
+<span class="hn-brand-text"><strong>Admin</strong><small></small></span>
+</a>
+<nav class="hn-nav" aria-label="Models">
+<a class="hn-nav-item" href="/admin"><svg class="hn-icon" aria-hidden="true"><use href="#i-house"/></svg><span class="hn-nav-label">Overview</span></a>
+
+<a class="hn-nav-item" href="/admin/snap-notes" aria-current="page"><svg class="hn-icon" aria-hidden="true"><use href="#i-file-text"/></svg><span class="hn-nav-label">Snap notes</span></a>
+
+<a class="hn-nav-item" href="/admin/usage"><svg class="hn-icon" aria-hidden="true"><use href="#i-file-text"/></svg><span class="hn-nav-label">Usage</span></a>
+
+</nav>
+<nav class="hn-nav hn-nav-secondary" aria-label="More">
+
+</nav>
+<div class="hn-user">
+<span class="hn-avatar" aria-hidden="true">O</span>
+<div class="hn-user-text"><strong>ops</strong><small>*</small></div>
+
+</div>
+
+</aside>
+
+<div class="hn-column">
+<header class="hn-topbar">
+<nav class="hn-crumbs" aria-label="Breadcrumb"><a href="/admin">Workspace</a><span class="hn-crumb-sep" aria-hidden="true">/</span><strong>Snap notes</strong></nav>
+<form class="hn-gsearch" role="search" method="get" action="/admin/search">
+<svg class="hn-icon" aria-hidden="true"><use href="#i-search"/></svg>
+<label class="hn-visually-hidden" for="hn-gq">Search the admin</label>
+<input id="hn-gq" name="q" type="search" placeholder="Search the admin…" value="" autocomplete="off" data-hn-global-search>
+<kbd aria-hidden="true">Ctrl K</kbd>
+</form>
+<div class="hn-topbar-actions"><button type="button" class="hn-iconbtn" data-hn-theme-toggle aria-label="Switch light and dark colour scheme" aria-pressed="false"><svg class="hn-icon" aria-hidden="true"><use href="#i-sun"/></svg></button></div>
+</header>
+
+<div class="hn-workspace">
+<main id="main" class="hn-main" tabindex="-1">
+<div class="hn-pageheader">
+<div class="hn-pageheader-text"><h1>Snap notes</h1><p>Manage snap notes.</p></div>
+<div class="hn-pageheader-actions"><a class="hn-btn hn-primary" href="/admin/snap-notes/add"><svg class="hn-icon" aria-hidden="true"><use href="#i-plus"/></svg>New snapnote</a></div>
+</div>
+
+
+<section class="hn-card hn-panel" aria-labelledby="hn-snap-notes">
+<header class="hn-panel-head"><h2 id="hn-snap-notes">Snap notes</h2></header>
+<div class="hn-toolbar">
+
+<form class="hn-search" method="get" action="/admin/snap-notes" role="search">
+
+<svg class="hn-icon" aria-hidden="true"><use href="#i-search"/></svg>
+<label class="hn-visually-hidden" for="hn-q">Search</label>
+<input id="hn-q" name="q" type="search" value="" placeholder="Search snap notes…" autocomplete="off">
+<button class="hn-btn" type="submit">Search</button>
+</form>
+
+
+</div>
+<form method="post" action="/admin/snap-notes/bulk" class="hn-bulk">
+<input type="hidden" name="csrf" value="CSRF">
+<div class="hn-bulkbar" data-hn-bulkbar><span><strong data-hn-selected-count>0</strong> selected</span><button class="hn-btn hn-danger-soft" type="submit" name="action" value="delete">Delete selected</button></div>
+<div class="hn-scroll" tabindex="0" role="region" aria-label="Snap notes list">
+<table class="hn-table">
+<caption class="hn-visually-hidden">Snap notes list</caption>
+<thead><tr><th class="hn-check" scope="col"><input type="checkbox" data-hn-select-all aria-label="Select all rows"></th><th scope="col"><a href="/admin/snap-notes?sort=id">Id</a></th><th scope="col"><a href="/admin/snap-notes?sort=title">Title</a></th><th scope="col"><a href="/admin/snap-notes?sort=done">Done</a></th></tr></thead>
+<tbody>
+<tr><td class="hn-check"><input type="checkbox" name="ids" value="1" data-hn-select-row aria-label="Select Write docs"></td><td><a class="hn-rowlink" href="/admin/snap-notes/1">1</a></td><td>Write docs</td><td>no</td></tr>
+<tr><td class="hn-check"><input type="checkbox" name="ids" value="2" data-hn-select-row aria-label="Select Ship it"></td><td><a class="hn-rowlink" href="/admin/snap-notes/2">2</a></td><td>Ship it</td><td>yes</td></tr>
+</tbody>
+</table>
+</div>
+</form>
+<nav class="hn-pagination" aria-label="Pages">
+<span class="hn-summary">1–2 of 2</span>
+<span class="hn-pages"></span>
+</nav>
+
+</section>
+
+</main>
+
+</div>
+</div>
+</div>
+
+</body>
+</html>

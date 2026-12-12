@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en" data-theme="paper">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Write docs · Admin</title>
+<link rel="stylesheet" href="/admin/static/admin.css?v=93cdd00ef5">
+<script src="/admin/static/admin.js?v=ab6801094d"></script>
+</head>
+<body>
+<!-- sprite sha256:0c5cbff0efaa1f103f58ac7c1ae68f2c413a8a2e589ba44ce9d8560c1db01e9d -->
+
+<a class="hn-skip" href="#main">Skip to content</a>
+<div class="hn-shell hn-edit-page hn-layout-index hn-list-rows">
+<aside class="hn-sidebar" aria-label="Sidebar">
+<a class="hn-brand" href="/admin">
+<span class="hn-logo"><svg class="hn-icon" aria-hidden="true"><use href="#i-bookmark"/></svg></span>
+<span class="hn-brand-text"><strong>Admin</strong><small></small></span>
+</a>
+<nav class="hn-nav" aria-label="Models">
+<a class="hn-nav-item" href="/admin"><svg class="hn-icon" aria-hidden="true"><use href="#i-house"/></svg><span class="hn-nav-label">Overview</span></a>
+
+<a class="hn-nav-item" href="/admin/snap-notes" aria-current="page"><svg class="hn-icon" aria-hidden="true"><use href="#i-file-text"/></svg><span class="hn-nav-label">Snap notes</span></a>
+
+<a class="hn-nav-item" href="/admin/usage"><svg class="hn-icon" aria-hidden="true"><use href="#i-file-text"/></svg><span class="hn-nav-label">Usage</span></a>
+
+</nav>
+<nav class="hn-nav hn-nav-secondary" aria-label="More">
+
+</nav>
+<div class="hn-user">
+<span class="hn-avatar" aria-hidden="true">O</span>
+<div class="hn-user-text"><strong>ops</strong><small>*</small></div>
+
+</div>
+
+</aside>
+
+<div class="hn-column">
+<header class="hn-topbar">
+<nav class="hn-crumbs" aria-label="Breadcrumb"><a href="/admin">Workspace</a><span class="hn-crumb-sep" aria-hidden="true">/</span><a href="/admin/snap-notes">Snap notes</a><span class="hn-crumb-sep" aria-hidden="true">/</span><strong>Write docs</strong></nav>
+<form class="hn-gsearch" role="search" method="get" action="/admin/search">
+<svg class="hn-icon" aria-hidden="true"><use href="#i-search"/></svg>
+<label class="hn-visually-hidden" for="hn-gq">Search the admin</label>
+<input id="hn-gq" name="q" type="search" placeholder="Search the admin…" value="" autocomplete="off" data-hn-global-search>
+<kbd aria-hidden="true">Ctrl K</kbd>
+</form>
+<div class="hn-topbar-actions"><button type="button" class="hn-iconbtn" data-hn-theme-toggle aria-label="Switch light and dark colour scheme" aria-pressed="false"><svg class="hn-icon" aria-hidden="true"><use href="#i-sun"/></svg></button></div>
+</header>
+
+<div class="hn-workspace">
+<main id="main" class="hn-main" tabindex="-1">
+<div class="hn-pageheader">
+<div class="hn-pageheader-text"><h1>Write docs</h1><p></p></div>
+<div class="hn-pageheader-actions"></div>
+</div>
+
+
+<div class="hn-card hn-page-form"><form class="hn-form" method="post" action="/admin/snap-notes/1" novalidate>
+<input type="hidden" name="csrf" value="CSRF">
+<div class="hn-form-body">
+
+<div class="hn-field">
+<label for="f-title">Title</label>
+<textarea id="f-title" name="title" required>
+Write docs</textarea>
+
+</div>
+<div class="hn-field">
+<label for="f-done">Done</label>
+<input type="checkbox" id="f-done" name="done">
+
+</div>
+
+
+</div>
+<footer class="hn-form-foot">
+<a class="hn-btn hn-danger-soft hn-delete" href="/admin/snap-notes/1/delete" aria-label="Delete"><svg class="hn-icon" aria-hidden="true"><use href="#i-trash-2"/></svg></a>
+<a class="hn-btn" href="/admin/snap-notes">Cancel</a>
+<button class="hn-btn hn-primary" type="submit">Save changes</button>
+</footer>
+</form>
+</div>
+</main>
+
+</div>
+</div>
+</div>
+
+</body>
+</html>
