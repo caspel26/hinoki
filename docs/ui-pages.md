@@ -1,6 +1,7 @@
 ---
 status: implemented
 related:
+  - templates.md
   - ui-components.md
   - static-files.md
   - admin-customize.md
@@ -79,6 +80,7 @@ A page holds these blocks. They are the classes the admin uses (`admin.Table is 
 | `ui.Chart(kind, labels, series)` | a bar or line chart drawn as SVG on the server, with its numbers in a table ([charts](admin-customize.md#charts)) |
 | `ui.Link(label, href)` | a link as a block of its own, in a section, or in a cell. An address that is not a same-site path or `http(s)` is shown as plain text |
 | a [`ui.Component`](ui-components.md) | your own block, from a checked template |
+| `ui.use("Name", **values)` | a [template-only component](templates.md), a file `components/Name.html` |
 
 `ui.Badge`, `ui.Avatar` and `ui.Tone` are cell values and colours; `ui.Stat` goes inside `ui.Stats`. Text, numbers, dates and `None` in a cell or a detail value are escaped as text; a `datetime` is shown as `YYYY-MM-DD HH:MM` in the application's timezone (`timezone` in the [settings](utilities.md#application-timezone)); the page above shows `2026-12-01 23:30` for 22:30 UTC under `Europe/Rome`. `Raw` is not special in a cell: it is escaped like any text.
 
@@ -104,7 +106,7 @@ TypeError: a ui.Page cannot hold ActionButton: it is an admin block; ui pages ar
 ## `ui.PageRenderer`
 
 ```python
-ui.PageRenderer(*, assets="/_ui", theme="studio", site="", stylesheets=(), scripts=(), lang="en")
+ui.PageRenderer(*, assets="/_ui", theme="studio", site="", stylesheets=(), scripts=(), lang="en", templates=None)
 ```
 
 | Option | Meaning |
@@ -114,8 +116,9 @@ ui.PageRenderer(*, assets="/_ui", theme="studio", site="", stylesheets=(), scrip
 | `stylesheets`, `scripts` | same-origin paths on every page |
 | `assets` | the path under which the theme's stylesheet is served, `/_ui` by default; a literal path such as `/_ui` or `/assets/ui` |
 | `lang` | the `lang` of the document |
+| `templates` | a directory of [template-only components](templates.md), `components/Name.html`, for this renderer only; they win over the app's templates directory (`[ui] templates` in `hinoki.toml`). A relative path is resolved against the current directory when the renderer starts |
 
-Use the renderer as the `renderers=[...]` of a route whose handler returns a `ui.Page`. Returning anything else is a `TypeError`, so a `500` (`ui.PageRenderer renders a ui.Page, not str`). Nothing is read when the renderer is created; it reads its templates and builds its stylesheet when the application starts.
+Use the renderer as the `renderers=[...]` of a route whose handler returns a `ui.Page`. Returning anything else is a `TypeError`, so a `500` (`ui.PageRenderer renders a ui.Page, not str`). Nothing is read when the renderer is created; it reads its templates (its `templates=` directory, the app's templates directory and the built-in components) and builds its stylesheet when the application starts.
 
 ### The stylesheet route
 
@@ -168,6 +171,7 @@ A function that builds blocks serves both: `ui.Section`, `ui.Table`, `ui.Details
 
 ## See also
 
+* [Page templates and components](templates.md)
 * [Build components](ui-components.md)
 * [Serve static files](static-files.md)
 * [Customize the admin](admin-customize.md)
