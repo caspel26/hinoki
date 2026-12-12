@@ -382,7 +382,6 @@ fn an_address_is_checked_with_the_literal_text_before_it() {
         r##"<a href="&#106;{{ u }}">x</a>"##,
         r#"<a href="&{{ u }}">x</a>"#,
         r#"<img src="data:text/html,{{ u }}">"#,
-        r#"<a href="{% if c %}:{% endif %}{{ u }}">x</a>"#,
     ] {
         let error = Template::compile("t", "s", None, html).unwrap_err();
         let problem = first(&error);
@@ -413,17 +412,7 @@ fn an_address_is_checked_with_the_literal_text_before_it() {
 
 #[test]
 fn an_address_followed_by_a_tag_or_a_value_must_close_its_own_scheme() {
-    for (html, name) in [
-        (
-            r#"<a href="{{ u }}{% if c %}:alert(1){% endif %}">x</a>"#,
-            "u",
-        ),
-        (r#"<a href="{{ u }}{{ v }}">x</a>"#, "u"),
-        (
-            r#"<a href="{% for w in us %}{{ w }}{% endfor %}">x</a>"#,
-            "w",
-        ),
-    ] {
+    for (html, name) in [(r#"<a href="{{ u }}{{ v }}">x</a>"#, "u")] {
         let template = compile("s", None, html);
         let context = |u: &str| {
             map(vec![
@@ -444,6 +433,86 @@ fn an_address_followed_by_a_tag_or_a_value_must_close_its_own_scheme() {
             );
         }
     }
+}
+
+#[test]
+fn a_block_may_wrap_whole_attributes_of_a_start_tag() {
+    for html in [
+        r#"<td{% if a %} class="x"{% endif %}>y</td>"#,
+        r#"<a href="/x"{% if b %} title="{{ t }}"{% endif %}>y</a>"#,
+        r#"<a href="/x"{% if b %}title="{{ t }}"{% endif %}>y</a>"#,
+        r#"<a {% if a %}title="x"{% else %}class="y"{% endif %} href="{{ u }}">y</a>"#,
+        r#"<td nowrap{% if a %} class="x"{% endif %}/>"#,
+        r#"<td nowrap {% if a %}class="x" {% endif %}>"#,
+        r#"<td{% for i in l %} data-x="{{ i }}"{% endfor %}>"#,
+        r#"<td{% if a %}{% if b %} class="x"{% endif %}{% endif %}>"#,
+        "{% if a %}<b>{{ t }}</b>{% else %}<i>{{ t }}</i>{% endif %}",
+        "{% for i in l %}<li title=\"{{ i }}\">{{ i }}</li>{% endfor %}",
+        "<style>{% if a %}a{color:#000}{% else %}b{}{% endif %}</style><p>{{ t }}</p>",
+        "<!--[if mso]>{% if a %}<v:rect>{{ t }}</v:rect>{% endif %}<![endif]--><p>{{ t }}</p>",
+        "<!-- {% if a %} x {% endif %} --><p>{{ t }}</p>",
+    ] {
+        let compiled = Template::compile("t", "s", None, html);
+        assert!(compiled.is_ok(), "{html}: {compiled:?}");
+    }
+}
+
+#[test]
+fn a_block_that_splits_html_is_refused_where_it_splits_it() {
+    for (html, column) in [
+        // In a tag name, an attribute name, between a name and `=`, in a value.
+        ("<t{% if a %}d{% endif %}>", 6),
+        ("<a cl{% if a %}ass{% endif %}=\"x\">", 9),
+        ("<a x{% if a %}=\"1\"{% endif %}>", 8),
+        ("<a x {% if a %}=\"1\"{% endif %}>", 9),
+        ("<td nowrap {% if a %} =\"x\"{% endif %}>", 15),
+        ("<a title=\"{% if a %}x{% endif %}\">", 14),
+        ("<a title=x{% if a %}y{% endif %}>", 14),
+        ("<a title={% if a %}\"x\"{% endif %}>", 13),
+        (
+            "<a href=\"{{ u }}{% if c %}:alert(1){% endif %}\">x</a>",
+            20,
+        ),
+        ("<a href=\"{% if c %}:{% endif %}{{ u }}\">x</a>", 13),
+        // A branch that opens or closes a tag.
+        ("{% if a %}<b{% endif %}>", 16),
+        ("<b {% if a %}>{% endif %}", 18),
+        ("<{% if a %}b{% endif %}>", 5),
+        ("</a{% if a %}{% endif %}>", 7),
+        (
+            "<a {% if a %}title=\"x\"{% else %}class=\"y{% endif %}\">",
+            44,
+        ),
+        // Branches that leave the scanner in different places.
+        ("<a {% if a %}title=\"{% endif %}{{ x }}\">go</a>", 24),
+        (
+            "{% for i in l %}<a title=\"{% endfor %}{{ x }}\">go</a>",
+            30,
+        ),
+        (
+            "<a {% if c %}title{% else %}onclick{% endif %}=\"{{ u }}\">",
+            22,
+        ),
+        ("<style>x</sty{% if a %}le{% endif %}><p>{{ u }}</p>", 29),
+        ("{% if a %}<!--{% endif %}<p>{{ u }}</p>", 18),
+        ("{% if a %}<script>{% endif %}<p>{{ u }}</p>", 22),
+        // The text after the block must keep the attribute boundary.
+        ("<td{% if a %} class=\"x\"{% endif %}y>", 7),
+        ("<a href=\"{% for w in us %}{{ w }}{% endfor %}\">x</a>", 13),
+        ("<a {% for i in l %}x{% endfor %}>", 24),
+    ] {
+        let error = Template::compile("t", "s", None, html).unwrap_err();
+        let problem = first(&error);
+        assert_eq!(problem.reason, Reason::UnexpectedTag, "{html}");
+        assert_eq!(problem.part, Some(Part::Html), "{html}");
+        assert_eq!(problem.at, Some(Pos { line: 1, column }), "{html}");
+    }
+    let error = Template::compile("t", "s", None, "<p>\n<a x{% if a %}=1{% endif %}>").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "template 't': unexpected tag (blocks must nest, and must wrap text, whole tags or \
+         whole attributes) in html at line 2, column 8"
+    );
 }
 
 #[test]
