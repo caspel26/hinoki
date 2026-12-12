@@ -545,8 +545,20 @@ impl HtmlScanner {
 }
 
 /// How a value in an address attribute is checked when it is rendered.
+///
+/// A browser reads the scheme from the whole attribute value, so the value is
+/// checked with the literal text around it: `prefix + value + suffix` must be
+/// a safe address (`safe_address`). The prefix is the literal text before the
+/// value, from the start of the attribute or from the previous value in it
+/// (that value must then close the scheme itself, see `open`). A prefix that
+/// already settles an unsafe scheme, or holds a character reference before
+/// the scheme is settled, is refused when the template is compiled
+/// (`literal_prefix_allowed`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Address {
+    /// The literal text before the value in its attribute, without tabs and
+    /// line breaks.
+    prefix: String,
     /// The literal text after the value in its attribute, without tabs and
     /// line breaks, up to its end or the first `/`, `?` or `#`.
     suffix: String,
@@ -558,9 +570,42 @@ pub(crate) struct Address {
 impl Address {
     /// Whether `value`, followed by the literal suffix, is a safe address.
     pub(crate) fn allows(&self, value: &str) -> bool {
-        let full = format!("{value}{}", self.suffix);
+        let full = format!("{}{value}{}", self.prefix, self.suffix);
         safe_address(&full) && (!self.open || closes_scheme(&full))
     }
+}
+
+/// The literal text before a value, as the url parser reads it: a browser
+/// drops tabs and line breaks anywhere in an address.
+fn literal_prefix(text: &str) -> String {
+    text.chars()
+        .filter(|ch| !matches!(ch, '\t' | '\n' | '\r'))
+        .collect()
+}
+
+/// Whether a value may follow `prefix` in an address attribute. Read from its
+/// first non-blank character, the prefix settles the scheme at the first `:`
+/// (which must then be an allowed scheme) or `/`, `?`, `#` (a relative
+/// address); before that, a `&` may start a character reference that hides a
+/// colon or a scheme character (`&colon;`, `&#106;`, or `&` completed by the
+/// value), so it is refused. An unsettled prefix is checked with the value
+/// when it is rendered.
+fn literal_prefix_allowed(prefix: &str) -> bool {
+    let text = prefix.trim_start();
+    for (at, ch) in text.char_indices() {
+        match ch {
+            '/' | '?' | '#' => return true,
+            '&' => return false,
+            ':' => {
+                let scheme = &text[..at];
+                return SCHEMES
+                    .iter()
+                    .any(|allowed| scheme.eq_ignore_ascii_case(allowed));
+            }
+            _ => {}
+        }
+    }
+    true
 }
 
 /// Whether no text after `text` can make it part of a scheme: it is blank or
@@ -616,14 +661,33 @@ impl Follow {
     }
 }
 
-fn place(scanner: &HtmlScanner, path: &Path, at: Pos) -> Result<Option<Address>, Problem> {
-    match scanner.slot() {
-        Some(url) => Ok(url.then(Address::default)),
-        None => {
-            let problem = Problem::new(Reason::UnsafeContext).within(Part::Html, Some(at));
-            Err(problem.named(path.text()))
-        }
+/// The slot of a value: `last` is the quoted value that held the previous
+/// value and how much of its literal text was read then.
+fn place(
+    scanner: &HtmlScanner,
+    last: Option<(u32, usize)>,
+    path: &Path,
+    at: Pos,
+) -> Result<Option<Address>, Problem> {
+    let refused = || {
+        let problem = Problem::new(Reason::UnsafeContext).within(Part::Html, Some(at));
+        problem.named(path.text())
+    };
+    let url = scanner.slot().ok_or_else(refused)?;
+    let Some((_, value, literal)) = scanner.quoted_value().filter(|_| url) else {
+        return Ok(None);
+    };
+    let since = last
+        .filter(|(previous, _)| *previous == value)
+        .map_or(0, |(_, read)| read);
+    let prefix = literal_prefix(literal.get(since..).unwrap_or_default());
+    if !literal_prefix_allowed(&prefix) {
+        return Err(refused());
     }
+    Ok(Some(Address {
+        prefix,
+        ..Address::default()
+    }))
 }
 
 /// Marks the outputs that sit in an address attribute and refuses those that
@@ -632,6 +696,7 @@ pub(crate) fn classify(tokens: Vec<Token>) -> Result<Vec<Token>, Problem> {
     let mut scanner = HtmlScanner::default();
     let mut found = Vec::with_capacity(tokens.len());
     let mut follow: Option<Follow> = None;
+    let mut last: Option<(u32, usize)> = None;
     for token in tokens {
         if !matches!(token, Token::Text(_)) {
             if let Some(open) = follow.take() {
@@ -647,7 +712,10 @@ pub(crate) fn classify(tokens: Vec<Token>) -> Result<Vec<Token>, Problem> {
                 found.push(Token::Text(text));
             }
             Token::Output { path, at, .. } => {
-                let url = place(&scanner, &path, at)?;
+                let url = place(&scanner, last, &path, at)?;
+                last = scanner
+                    .quoted_value()
+                    .map(|(_, value, literal)| (value, literal.len()));
                 if url.is_some() {
                     follow = scanner.quoted_value().map(|(_, value, _)| Follow {
                         index: found.len(),
