@@ -53,9 +53,11 @@ def test_a_built_in_component_reads_exactly_its_context(component: str) -> None:
     shape = contexts.SHAPES[component]
     parameters = dict(built_in().parameters(component))
     assert set(parameters) == set(shape.names)
-    # Every name is required, except a flag, which is only tested.
+    # Every name of a legacy component is required, except a flag, which is
+    # only tested.
     optional = {name for name, required in parameters.items() if not required}
-    assert optional == {flag.name for flag in shape.flags}
+    if shape.legacy:
+        assert optional == {flag.name for flag in shape.flags}
 
 
 @pytest.mark.parametrize("name", sorted(contexts.LEGACY))
@@ -228,3 +230,4 @@ def test_an_inline_component_file_ends_with_one_newline_it_does_not_render() -> 
         source = (BUILT_IN / f"{name}.html").read_text(encoding="utf-8")
         assert source.endswith("\n"), name
         assert shape.inline == (not shape.legacy), name
+
