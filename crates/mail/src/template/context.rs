@@ -16,11 +16,12 @@
 //! Each branch of a `{% if %}` and the body of a `{% for %}` are read from
 //! where the block opens, and every way through the block must end where the
 //! others do, so the scanner never reads a mix of branches that no browser
-//! sees. A block tag sits in text, in a comment or raw text, or in a start tag
-//! between whole attributes (`<td{% if a %} class="x"{% endif %}>`); anywhere
-//! else (in a name, a value, between a name and `=`, or with branches that
-//! open or close a tag differently) it is refused when the template is
-//! compiled.
+//! sees. A block tag sits in text, in a comment or raw text, in a start tag
+//! between whole attributes (`<td{% if a %} class="x"{% endif %}>`), or in a
+//! quoted value that is neither an address, an event handler nor a style
+//! (`class="btn{% if p %} primary{% endif %}"`); anywhere else (in a name, an
+//! unquoted value, between a name and `=`, or with branches that open or close
+//! a tag or a value differently) it is refused when the template is compiled.
 
 use super::error::{Part, Pos, Problem, Reason};
 use super::lexer::{Path, Tag, Token};
@@ -549,8 +550,9 @@ impl HtmlScanner {
         &self.tag
     }
 
-    /// Where a block tag may sit: in text, a comment or raw text, or in a
-    /// start tag between attributes. In a start tag right after a name, the
+    /// Where a block tag may sit: in text, a comment or raw text, in a start
+    /// tag between attributes, or in a quoted value that is plain text
+    /// (`branches_in_value`). In a start tag right after a name, the
     /// name ends at the block tag, and what must follow for a browser to end
     /// it there too is returned: a blank, `/` or `>` after a tag or attribute
     /// name, and no `=` after an attribute name. `None` refuses the place.
@@ -559,6 +561,9 @@ impl HtmlScanner {
         let need = match self.state.unwrap_or_default() {
             State::Data | State::Raw | State::Skip | State::Comment => return Some((false, false)),
             State::InTag if start_tag => (false, false),
+            State::Quoted(_) if start_tag && branches_in_value(&self.attr) => {
+                return Some((false, false))
+            }
             State::Name if start_tag => {
                 self.end_name();
                 (true, false)
@@ -626,6 +631,14 @@ impl HtmlScanner {
             _ => None,
         }
     }
+}
+
+/// Whether a block tag may sit in the quoted value of `attr`: not in an
+/// address, whose scheme the branches could build, nor in an event handler or
+/// a style, where escaping is not enough. As anywhere else, every way through
+/// the block must end where it started, so no branch holds the closing quote.
+fn branches_in_value(attr: &str) -> bool {
+    !(ADDRESS_ATTRIBUTES.contains(&attr) || attr.starts_with("on") || attr == "style")
 }
 
 /// What of a scanner the rest of the html depends on (`HtmlScanner::spot`):

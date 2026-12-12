@@ -503,7 +503,6 @@ fn a_block_that_splits_html_is_refused_where_it_splits_it() {
         ("<a x{% if a %}=\"1\"{% endif %}>", 8),
         ("<a x {% if a %}=\"1\"{% endif %}>", 9),
         ("<td nowrap {% if a %} =\"x\"{% endif %}>", 15),
-        ("<a title=\"{% if a %}x{% endif %}\">", 14),
         ("<a title=x{% if a %}y{% endif %}>", 14),
         ("<a title={% if a %}\"x\"{% endif %}>", 13),
         (
