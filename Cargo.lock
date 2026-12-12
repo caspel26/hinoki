@@ -701,6 +701,7 @@ version = "0.0.1"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
+ "hinoki-template",
  "idna",
  "rustls",
  "rustls-pki-types",
@@ -757,6 +758,10 @@ dependencies = [
  "tokio",
  "uuid",
 ]
+
+[[package]]
+name = "hinoki-template"
+version = "0.0.1"
 
 [[package]]
 name = "hmac"

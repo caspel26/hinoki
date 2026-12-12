@@ -1,0 +1,11 @@
+[package]
+name = "hinoki-template"
+description = "Hinoki template core: the html context scanner, problems, limits and escaping shared by the template engines (pure Rust, no Python)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]

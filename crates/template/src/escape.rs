@@ -2,12 +2,12 @@
 
 /// Whether `ch` cannot appear in a subject: a control character other than a
 /// tab (C0, DEL and C1, so NEL too) or a Unicode line or paragraph separator.
-pub(crate) fn refused_in_subject(ch: char) -> bool {
+pub fn refused_in_subject(ch: char) -> bool {
     (ch.is_control() && ch != '\t') || matches!(ch, '\u{2028}' | '\u{2029}')
 }
 
 /// Appends `text` with `& < > " '` replaced by character references.
-pub(crate) fn escape_html_into(out: &mut String, text: &str) {
+pub fn escape_html_into(out: &mut String, text: &str) {
     for ch in text.chars() {
         match ch {
             '&' => out.push_str("&amp;"),

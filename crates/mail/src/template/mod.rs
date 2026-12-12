@@ -7,7 +7,6 @@
 
 mod context;
 mod error;
-mod escape;
 mod lexer;
 pub mod limits;
 mod parser;
@@ -19,11 +18,12 @@ mod value;
 #[cfg(test)]
 mod tests;
 
-pub use context::{safe_address, HtmlEvent, HtmlScanner};
 pub use error::{Part, Pos, Problem, Reason, TemplateError};
+pub use hinoki_template::{safe_address, HtmlEvent, HtmlScanner};
 pub use shape::{Refusal, Shape};
 pub use value::{Map, Value};
 
+use hinoki_template::escape;
 use lexer::{split_layout, tokens, Token};
 use limits::{MAX_BODY_SOURCE_BYTES, MAX_NAME_BYTES, MAX_SUBJECT_SOURCE_BYTES};
 use parser::{parse, Budget, Node};

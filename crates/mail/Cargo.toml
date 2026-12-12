@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 base64 = "0.23"
 getrandom = "0.4"
+hinoki-template = { path = "../template" }
 idna = "1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-pki-types = { version = "1", features = ["std"] }
