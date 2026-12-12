@@ -672,6 +672,7 @@ dependencies = [
  "hinoki-orm",
  "hinoki-outbound",
  "hinoki-ratelimit",
+ "hinoki-template",
  "hmac",
  "kiso",
  "libc",

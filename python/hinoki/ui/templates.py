@@ -11,6 +11,7 @@ component names are looked up, so a name cannot walk the filesystem.
 from __future__ import annotations
 
 import functools
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -26,8 +27,27 @@ def component_names() -> tuple[str, ...]:
     return tuple(sorted(p.stem for p in (ASSETS / "components").glob("*.html")))
 
 
+type PageProblem = tuple[str, str, int | None, int | None, str]
+"""One problem of a page template: the template's path, the problem's id, its
+line and column (``None`` when it has no position) and the message."""
+
+
 class TemplateError(Exception):
-    """A template cannot be rendered with the values given."""
+    """A template cannot be compiled or rendered with the values given.
+
+    ``problems`` lists every problem a page template has, as ``(template, code,
+    line, column, message)``; ``truncated`` says that more were found than are
+    listed. The message is the first problem."""
+
+    def __init__(
+        self,
+        *args: object,
+        problems: Sequence[PageProblem] = (),
+        truncated: bool = False,
+    ) -> None:
+        super().__init__(*args)
+        self.problems = tuple(problems)
+        self.truncated = truncated
 
 
 class Raw(str):

@@ -1,7 +1,7 @@
 import asyncio
 import os
 from collections.abc import Awaitable, Callable, Iterable, Sequence
-from datetime import datetime
+from datetime import datetime, tzinfo
 from typing import Any, Literal, TypedDict
 from uuid import UUID
 
@@ -1268,6 +1268,29 @@ class UiTemplate:
     def placeholders(self) -> list[tuple[str, Literal["text", "url", "slot"]]]: ...
     def render(
         self, values: dict[str, str], raw_type: type[str]
+    ) -> tuple[str, list[str]]: ...
+
+class PageTemplate:
+    """The page components of one renderer: every source compiled under the
+    profile of its level's kind (``"component"``, ``"override"`` or
+    ``"theme"``) and composed through the levels, top first. A refused set
+    raises ``hinoki.ui.TemplateError`` whose ``problems`` are ``(template,
+    code, line, column, message)``; a malformed set of levels raises
+    ``ValueError``."""
+
+    def __init__(
+        self, levels: list[tuple[str, str, list[tuple[str, str, str]]]]
+    ) -> None: ...
+    def calls(
+        self,
+    ) -> list[tuple[str, int, int, int, str, int, list[str]]]: ...
+    def parameters(self, name: str) -> list[tuple[str, bool]]: ...
+    def render(
+        self,
+        name: str,
+        values: dict[str, object],
+        block_type: type[str],
+        timezone: tzinfo,
     ) -> tuple[str, list[str]]: ...
 
 def append_recent(path: str, batch: list[str], max_bytes: int) -> None: ...
