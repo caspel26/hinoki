@@ -37,10 +37,13 @@ def test_every_built_in_component_file_has_a_published_context() -> None:
     assert contexts.CONTRACT == 1
 
 
+LEGACY_SHAPES = sorted(name for name, shape in contexts.SHAPES.items() if shape.legacy)
+
+
 def test_every_legacy_name_maps_to_a_component() -> None:
     legacy = {path.stem for path in LEGACY.glob("*.html")}
     assert set(contexts.LEGACY) == legacy
-    assert {contexts.LEGACY[name] for name in legacy} == set(contexts.SHAPES)
+    assert {contexts.LEGACY[name] for name in legacy} == set(LEGACY_SHAPES)
     for name, component in contexts.LEGACY.items():
         assert contexts.SHAPES[component].legacy == name
 
@@ -89,7 +92,7 @@ def values(
 
 
 @pytest.mark.parametrize("on", [True, False])
-@pytest.mark.parametrize("component", sorted(contexts.SHAPES))
+@pytest.mark.parametrize("component", LEGACY_SHAPES)
 def test_a_built_in_component_renders_the_bytes_of_its_legacy_template(
     component: str, on: bool
 ) -> None:
