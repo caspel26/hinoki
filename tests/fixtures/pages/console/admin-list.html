@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Snap notes · Admin</title>
-<link rel="stylesheet" href="/admin/static/admin.css?v=0ad44d391d">
-<script src="/admin/static/admin.js?v=ab6801094d"></script>
+<link rel="stylesheet" href="/admin/static/admin.css?v=3c2845ef63">
+<script src="/admin/static/admin.js?v=96bb337def"></script>
 </head>
 <body>
 <!-- sprite sha256:0c5cbff0efaa1f103f58ac7c1ae68f2c413a8a2e589ba44ce9d8560c1db01e9d -->
@@ -73,7 +73,7 @@
 </div>
 <form method="post" action="/admin/snap-notes/bulk" class="hn-bulk">
 <input type="hidden" name="csrf" value="CSRF">
-<div class="hn-bulkbar" data-hn-bulkbar><span><strong data-hn-selected-count>0</strong> selected</span><button class="hn-btn hn-danger-soft" type="submit" name="action" value="delete">Delete selected</button></div>
+<div class="hn-bulkbar" data-hn-bulkbar hidden><span><strong data-hn-selected-count>0</strong> selected</span><button class="hn-btn hn-danger-soft" type="submit" name="action" value="delete">Delete selected</button></div>
 <div class="hn-scroll" tabindex="0" role="region" aria-label="Snap notes list">
 <table class="hn-table">
 <caption class="hn-visually-hidden">Snap notes list</caption>
