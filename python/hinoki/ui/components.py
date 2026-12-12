@@ -1,14 +1,20 @@
 """Custom components: ``ui.Component`` and ``ui.Template``.
 
-A component is a dataclass whose ``template`` is written in the admin's
-placeholder syntax, with no logic: ``{{ field }}`` is escaped and
-``{{{ slot }}}`` holds blocks rendered by Hinoki::
+A component is a ``Schema``: keyword-only, frozen and validated when it is
+built, with a ``template`` class attribute::
 
-    @dataclasses.dataclass(frozen=True)
     class Progress(ui.Component):
         template = '<p class="progress">{{ label }} <b>{{ value }}%</b></p>'
         label: str
         value: int
+
+    Progress(label="Quota", value=40)
+
+The class is prepared (its ``Schema`` built) on first use, or for every
+module-level component when the application starts, so that a decorator may
+still follow the class statement. A class decorated with
+``@dataclasses.dataclass(frozen=True)`` stays a plain frozen dataclass, built
+positionally as before: the legacy path, with no ``Schema`` methods.
 
 Nothing is read or checked at import. ``Hinoki.prepare()`` (when a worker
 starts) and ``hinoki check`` load every component reachable as a module-level
@@ -22,6 +28,7 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import enum
+import inspect
 import logging
 import os
 import sys
@@ -31,10 +38,15 @@ import typing
 from collections.abc import Iterator, Sequence
 from decimal import Decimal
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal, dataclass_transform
 from uuid import UUID
 
 from hinoki import core
+from hinoki.errors import RegistrationError
+from hinoki.schema import Schema
+from hinoki.schema.decorators import _CONFIG_UNSET
+from hinoki.schema.meta import SchemaMeta
+from hinoki.schema.methodnames import refuse_private_names
 from hinoki.ui.blocks import Block
 from hinoki.ui.templates import Raw, TemplateError
 
@@ -112,8 +124,65 @@ class Template:
             raise TemplateError(f"{self.path}: not valid UTF-8") from None
 
 
-class Component(Block):
-    """The base class of custom components: a dataclass with a ``template``.
+class ComponentMeta(SchemaMeta):
+    """The metaclass of components: a ``Schema`` without Rust field slots (so
+    a dataclass decorator still works on it), prepared before it is first
+    called."""
+
+    def __new__(
+        mcs,
+        name: str,
+        bases: tuple[type, ...],
+        namespace: dict[str, Any],
+        **kwargs: Any,
+    ) -> ComponentMeta:
+        kwargs["slots"] = False
+        return typing.cast(
+            ComponentMeta, super().__new__(mcs, name, bases, namespace, **kwargs)
+        )
+
+    def __call__(cls, *args: Any, **kwargs: Any) -> Any:
+        if cls.__dict__.get(KIND_ATTR) is None:
+            prepare_class(cls)
+        return super().__call__(*args, **kwargs)
+
+
+KIND_ATTR = "__hinoki_kind__"
+_preparing = threading.RLock()  # one preparation per class and process
+
+
+def prepare_class(cls: type) -> str:
+    """Build every component class of ``cls``'s bases and ``cls`` itself,
+    bases first: a class decorated with ``@dataclasses.dataclass`` is a legacy
+    dataclass component, any other one a ``Schema``. Returns its kind."""
+    with _preparing:
+        for klass in reversed(cls.__mro__):
+            if klass.__dict__.get(KIND_ATTR, "") is not None:
+                continue
+            if "__dataclass_params__" in klass.__dict__:
+                setattr(klass, KIND_ATTR, "legacy")
+                continue
+            refuse_private_names(klass, inspect.get_annotations(klass))
+            config = klass.__dict__.get(CONFIG_ATTR, _CONFIG_UNSET)
+            typing.cast(type[Schema], klass)._build_schema(config)
+            setattr(klass, KIND_ATTR, "schema")
+    return typing.cast(str, cls.__dict__[KIND_ATTR])
+
+
+CONFIG_ATTR = "__hinoki_component_config__"
+
+
+def refuse_legacy(cls: type) -> None:
+    if prepare_class(cls) == "legacy":
+        raise TypeError(
+            f"{cls.__name__} is a dataclass component (it is decorated); remove "
+            "@dataclasses.dataclass to use it as a Schema"
+        )
+
+
+@dataclass_transform(kw_only_default=True, frozen_default=True)
+class Component(Schema, Block, metaclass=ComponentMeta):
+    """The base class of custom components: a ``Schema`` with a ``template``.
 
     A field is a value (``str``, ``int``, ``float``, ``Decimal``, ``bool``,
     ``date``, ``datetime``, ``UUID`` or an ``Enum``, optionally ``| None``)
@@ -123,8 +192,42 @@ class Component(Block):
     ``template`` is an abstract base: it is never loaded and cannot render.
     """
 
-    __slots__ = ()
+    __hinoki_kind__: ClassVar[str | None] = "abstract"
     template: ClassVar[str | Template]
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        # Schema's own build is deferred to the first use: a dataclass
+        # decorator may still follow the class statement.
+        config = kwargs.pop("config", _CONFIG_UNSET)
+        super(Schema, cls).__init_subclass__(**kwargs)
+        setattr(cls, CONFIG_ATTR, config)
+        setattr(cls, KIND_ATTR, None)
+
+    @classmethod
+    def validate(cls, data: object) -> Any:
+        refuse_legacy(cls)
+        return super().validate(data)
+
+    @classmethod
+    def validate_json(cls, raw: bytes) -> Any:
+        refuse_legacy(cls)
+        return super().validate_json(raw)
+
+    @classmethod
+    def from_model(cls, row: object, **extra: Any) -> Any:
+        refuse_legacy(cls)
+        return super().from_model(row, **extra)
+
+    def dump(self, *args: Any, **kwargs: Any) -> Any:
+        refuse_legacy(type(self))
+        return super().dump(*args, **kwargs)
+
+
+def fields(cls: type[Component]) -> tuple[dataclasses.Field[Any], ...]:
+    """The fields of a component class, prepared first: ``dataclasses.fields``
+    called before the class is first used sees no field yet."""
+    prepare_class(cls)
+    return dataclasses.fields(cls)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -280,11 +383,12 @@ def check_placeholders(
 def load(cls: type) -> Loaded:
     """Read and check ``cls``'s template; ``TemplateError`` names the class."""
     try:
+        prepare_class(cls)
         template = template_of(cls)
         fields = field_specs(cls)
         ui_template = compiled(template, template.read())
         check_placeholders(ui_template.placeholders(), fields)
-    except TemplateError as exc:
+    except (TemplateError, RegistrationError) as exc:
         raise TemplateError(f"component {class_name(cls)}: {exc}") from None
     return Loaded(cls.__qualname__, ui_template, fields)
 
@@ -418,6 +522,7 @@ __all__ = [
     "Loaded",
     "Template",
     "field_text",
+    "fields",
     "load_components",
     "loaded",
     "render_with",

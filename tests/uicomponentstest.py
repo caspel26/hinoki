@@ -423,10 +423,11 @@ def test_template_must_be_a_class_attribute_and_text() -> None:
 
     assert "must be a str or a ui.Template" in local_refusal(lambda: Number)
 
-    class Plain(ui.Component):
+    class Plain(ui.Component):  # no decorator: a Schema component
         template = "<p></p>"
 
-    assert "not a dataclass" in local_refusal(lambda: Plain)
+    assert components.loaded(Plain).fields == ()
+    assert Plain.__hinoki_kind__ == "schema"
 
 
 def test_template_file_needs_an_absolute_path_and_reads_nothing() -> None:
@@ -513,15 +514,16 @@ def test_startup_names_the_file_and_position(define: Any, tmp_path: Path) -> Non
         Hinoki().prepare()
 
 
-def test_startup_refuses_a_module_level_class_that_is_not_a_dataclass(
+def test_startup_loads_a_module_level_class_without_a_decorator(
     define: Any,
 ) -> None:
-    define(
+    module = define(
         "plaincomponents",
         HEAD + "class Plain(ui.Component):\n    template = '<p></p>'\n",
     )
-    with pytest.raises(RegistrationError, match="Plain: it is not a dataclass"):
-        Hinoki().prepare()
+    Hinoki().prepare()
+    assert module.Plain.__hinoki_kind__ == "schema"
+    assert components.LOADED_ATTR in module.Plain.__dict__
 
 
 def test_startup_skips_bases_local_classes_and_replaced_classes(

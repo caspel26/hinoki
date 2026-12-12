@@ -7,7 +7,7 @@ something that renders is built, and components when the application starts.
 
 from hinoki.ui.blocks import Block, Details, Notice, Section, Stats, Table, Text
 from hinoki.ui.charts import Chart
-from hinoki.ui.components import Component, Template
+from hinoki.ui.components import Component, Template, fields
 from hinoki.ui.page import Page, PageRenderer
 from hinoki.ui.parts import Avatar, Badge, Link, Stat, Tone
 from hinoki.ui.templates import TemplateError
@@ -36,5 +36,6 @@ __all__ = [
     "Theme",
     "Tone",
     "Use",
+    "fields",
     "use",
 ]
