@@ -297,3 +297,22 @@ fn the_composed_tree_holds_at_most_one_hundred_thousand_nodes() {
          once per use: K (9999 nodes) is used 10 times"
     );
 }
+
+#[test]
+fn use_parent_with_a_body_of_blanks_and_sections_forwards_children() {
+    let composition = composed(&[
+        ("Doc", 2, "<main>{{ children }}</main>{{ footer }}"),
+        (
+            "Doc",
+            0,
+            "{% use parent %}\n{% section footer %}<p>x</p>{% endsection %}\n{% enduse %}",
+        ),
+    ]);
+    let call = composition
+        .calls
+        .iter()
+        .find(|call| call.caller == ("Doc".to_owned(), 0))
+        .expect("the use parent call");
+    // Blanks are no children: the override's own children go to the parent.
+    assert_eq!(call.forwarded, ["children"]);
+}
