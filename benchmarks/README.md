@@ -527,3 +527,13 @@ uv run --locked --no-sync python benchmarks/ci_compare.py \
   --cand-python .venv/bin/python \
   --rounds 5 --seconds 2.0 --informational
 ```
+
+## `templatebench.py` — page templates, components and two page renders
+
+Question: what do the template engines, component construction and a page render cost? Micro cases: the admin `navitem` and `shell` templates, `core.UiTemplate`, a `core.MailTemplate` `for` loop over 20 and 50 dict rows, and building a `Schema`, a frozen dataclass and a decorated `ui.Component`. Page probes: `GET /admin/usage` and `GET /p` through the in-process ASGI client over SQLite, each rendering a section and a 50-row table whose cells hold a `Link` and a component. 7 samples; the report gives the median and coefficient of variation per case. A case whose engine no longer exists is skipped.
+
+```sh
+uv run --locked python benchmarks/templatebench.py --output templatebench.json
+```
+
+Run it on both revisions (a separate Cargo target directory per side) and compare at least five samples each; numbers depend on the machine and build profile and are not retained here.
