@@ -177,3 +177,54 @@ def test_an_unsafe_address_is_replaced_and_logged(
         )
     assert rendered == '<a class="hn-tab" href="about:invalid">A</a>\n'
     assert "AdminTab.href: an unsafe URL was replaced by about:invalid" in caplog.text
+
+
+# -- markup the admin built in Python, now components with no legacy name -------
+
+SEP = '<span class="hn-crumb-sep" aria-hidden="true">/</span>'
+
+
+@pytest.mark.parametrize(
+    ("items", "expected"),
+    [
+        ([{"label": "Home <1>", "href": "/a"}], "<strong>Home &lt;1&gt;</strong>"),
+        (
+            [{"label": "W", "href": "/a"}, {"label": "N", "href": ""}],
+            f'<a href="/a">W</a>{SEP}<strong>N</strong>',
+        ),
+        (
+            [
+                {"label": "W", "href": ""},
+                {"label": "M", "href": "/m?x=1&y=2"},
+                {"label": "N", "href": "/n"},
+            ],
+            f'W{SEP}<a href="/m?x=1&amp;y=2">M</a>{SEP}<strong>N</strong>',
+        ),
+    ],
+)
+def test_the_crumbs_link_every_item_but_the_last(
+    items: list[dict[str, str]], expected: str
+) -> None:
+    assert Templates().component("AdminCrumbs", items=items) == expected
+
+
+def test_the_frame_pieces_render_the_markup_the_admin_built() -> None:
+    templates = Templates()
+    assert templates.component("AdminThemeToggle") == (
+        '<button type="button" class="hn-iconbtn" data-hn-theme-toggle '
+        'aria-label="Switch light and dark colour scheme" aria-pressed="false">'
+        '<svg class="hn-icon" aria-hidden="true"><use href="#i-sun"/></svg></button>'
+    )
+    assert templates.component("AdminUserAvatar", initials="A&") == (
+        '<span class="hn-avatar" aria-hidden="true">A&amp;</span>'
+    )
+    assert templates.component("AdminNavGroup", label="<Shop>") == (
+        '<p class="hn-nav-group">&lt;Shop&gt;</p>'
+    )
+
+
+def test_an_inline_component_file_ends_with_one_newline_it_does_not_render() -> None:
+    for name, shape in contexts.SHAPES.items():
+        source = (BUILT_IN / f"{name}.html").read_text(encoding="utf-8")
+        assert source.endswith("\n"), name
+        assert shape.inline == (not shape.legacy), name
