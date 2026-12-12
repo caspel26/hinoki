@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 
 from hinoki.admin import Admin
-from hinoki.admin.templates import UI, TemplateError, Templates
+from hinoki.admin.templates import TemplateError, Templates
 
-BUILT_IN = UI / "components"
+BUILT_IN = Path(__file__).parent / "fixtures" / "legacy-components"
 
 
 def override(root: Path, name: str, source: str) -> Path:
