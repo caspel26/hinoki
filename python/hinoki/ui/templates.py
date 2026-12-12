@@ -1,30 +1,48 @@
-"""A small template engine for the built-in components, and the theme's assets.
+"""The built-in components of the admin and ui pages, and the theme's assets.
 
-A component is a ``.html`` file with ``{{ name }}`` placeholders (HTML-escaped)
-and ``{{{ name }}}`` placeholders (raw, only for ``Raw`` values, i.e. HTML that
-a component already produced). There is no logic in templates. A placeholder
-without a value is an error, never silently empty. Resolution order: the
-application's templates directory, then the built-in set; only the built-in
-component names are looked up, so a name cannot walk the filesystem.
+Every built-in component is a page template, ``assets/components/<Name>.html``,
+whose names and kinds are published in ``hinoki.ui.contexts`` (contract 1). They
+are compiled together into one ``core.PageTemplate`` when the templates are
+prepared: when the application starts (``Hinoki.prepare()``), or on first use.
+Nothing is read when a ``Templates`` is created, apart from an override
+directory.
+
+An application's override directory (``Admin(templates=...)``) keeps the
+legacy reader: ``components/<name>.html`` named after a legacy file name
+(``navitem``, ``form``, ...) in the legacy syntax, ``{{ name }}`` placeholders
+(html-escaped) and ``{{{ name }}}`` placeholders (raw, only for ``Raw``
+values), with no logic. An override is checked when the ``Templates`` is
+created: its name, its placeholders against the component's context, and the
+``csrf`` value of a form. A placeholder without a value is an error, never
+silently empty.
+
+``render`` takes the legacy file name and the legacy values; a text value is
+shown as ``str()`` shows it and escaped, an html value must be ``Raw``.
 """
 
 from __future__ import annotations
 
+import datetime
 import functools
-from collections.abc import Sequence
+import threading
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from hinoki import core
+from hinoki.ui.contexts import LEGACY, SHAPES, Shape, legacy_placeholders
 from hinoki.ui.themes import Theme, resolve
 
 ASSETS = Path(__file__).parent / "assets"
+BUILT_IN = "built-in"
+"""The label of the level of the built-in components."""
 
 
 @functools.cache
 def component_names() -> tuple[str, ...]:
-    """The built-in component names, read from disk on first use."""
-    return tuple(sorted(p.stem for p in (ASSETS / "components").glob("*.html")))
+    """The legacy file names an override directory may hold: the admin's
+    components (a ui page's ``document`` is not overridden)."""
+    return tuple(sorted(name for name in LEGACY if name != "document"))
 
 
 type PageProblem = tuple[str, str, int | None, int | None, str]
@@ -66,8 +84,65 @@ def placeholders(source: str) -> set[tuple[str, bool]]:
     return set(core.template_placeholders(source))
 
 
+class Prepared:
+    """What the built-in components read from disk, once: the compiled
+    components, the icon sprite, the stylesheet and the admin script."""
+
+    __slots__ = ("page", "script", "sources", "sprite", "stylesheet")
+
+    def __init__(self, theme: Theme, directory: Path | None) -> None:
+        folder = ASSETS / "components"
+        self.sources = {
+            shape.legacy: read(folder / f"{name}.html")
+            for name, shape in SHAPES.items()
+        }
+        files = [
+            (name, f"{BUILT_IN} components/{name}.html", self.sources[shape.legacy])
+            for name, shape in SHAPES.items()
+        ]
+        self.page = core.PageTemplate([(BUILT_IN, "builtin", files)])
+        self.sprite = Raw(read(ASSETS / "icons.svg"))
+        parts = [read(ASSETS / "base.css"), theme.tokens_css()]
+        if directory is not None and (directory / "admin.css").is_file():
+            parts.append(read(directory / "admin.css"))
+        # Structure, then the theme's tokens, then the application's admin.css,
+        # so an application can override anything last.
+        self.stylesheet = "\n".join(parts).encode()
+        self.script = (ASSETS / "admin.js").read_bytes()
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def contract_values(
+    legacy: str, shape: Shape, values: Mapping[str, object]
+) -> dict[str, object]:
+    """The values of a built-in component from the legacy values of ``legacy``:
+    a text value as ``str()`` shows it, an html value as given (``Raw``), and a
+    flag from the markup the legacy value held."""
+    given: dict[str, object] = {}
+    try:
+        for name in shape.text:
+            value = values[name]
+            given[name] = value if type(value) is str else str(value)
+        for name in shape.blocks:
+            value = values[name]
+            if not isinstance(value, Raw):
+                raise TemplateError(f"{legacy}: {name!r} is raw but not a Raw value")
+            given[name] = value
+        for flag in shape.flags:
+            given[flag.name] = bool(values[flag.legacy])
+    except KeyError as exc:
+        raise TemplateError(f"{legacy}: no value for {exc.args[0]!r}") from None
+    return given
+
+
 class Templates:
-    """The components, stylesheet, script and icons of one admin, loaded once."""
+    """The components, stylesheet, script and icons of one admin or ui renderer.
+
+    Creating it reads only the override directory; the built-in components and
+    the assets are read by ``prepare()``, once."""
 
     def __init__(
         self, directory: str | Path | None = None, theme: str | Theme = "studio"
@@ -75,76 +150,93 @@ class Templates:
         self.directory = Path(directory) if directory else None
         self.theme = resolve(theme)
         self.check_overrides()
-        self.sources = {name: self.read(name) for name in component_names()}
-        self._compiled = {
-            name: core.AdminTemplate(src) for name, src in self.sources.items()
+        self.overrides = self.read_overrides()
+        self._legacy = {
+            name: core.AdminTemplate(src) for name, src in self.overrides.items()
         }
-        self.sprite = Raw((ASSETS / "icons.svg").read_text(encoding="utf-8"))
-        self._stylesheet = self._build_stylesheet()
-        self._script = (ASSETS / "admin.js").read_bytes()
+        self._prepared: Prepared | None = None
+        self._lock = threading.Lock()
 
     def check_overrides(self) -> None:
         """Refuse a bad override now, not on the first request: a file that names
         no component, a placeholder the component is never given, or a form that
         lost its ``csrf`` token (which would make every post fail)."""
-        if self.directory is None:
-            return
-        for path in sorted((self.directory / "components").glob("*.html")):
+        for path in self.override_files():
             if path.stem not in component_names():
                 raise TemplateError(
                     f"{path.name}: no admin component has this name; "
                     f"the components are {', '.join(component_names())}"
                 )
-            builtin = placeholders(
-                (ASSETS / "components" / path.name).read_text("utf-8")
-            )
-            custom = placeholders(path.read_text(encoding="utf-8"))
+            builtin = legacy_placeholders(path.stem)
+            custom = placeholders(read(path))
             for name, is_raw in sorted(custom - builtin):
                 marks = "{{{ %s }}}" if is_raw else "{{ %s }}"
                 raise TemplateError(
                     f"{path.stem}: {marks % name} is never given a value there"
                 )
-            if any(n == "csrf" for n, _ in builtin) and not any(
-                n == "csrf" for n, _ in custom
-            ):
+            if ("csrf", False) in builtin and not any(n == "csrf" for n, _ in custom):
                 raise TemplateError(f"{path.stem}: the override drops the csrf token")
 
-    def read(self, name: str) -> str:
-        if self.directory is not None:
-            custom = self.directory / "components" / f"{name}.html"
-            if custom.is_file():
-                return custom.read_text(encoding="utf-8")
-        return (ASSETS / "components" / f"{name}.html").read_text(encoding="utf-8")
+    def override_files(self) -> list[Path]:
+        if self.directory is None:
+            return []
+        return sorted((self.directory / "components").glob("*.html"))
 
-    def _build_stylesheet(self) -> bytes:
-        """Structure, then the theme's tokens, then the application's ``admin.css``
-        (if any), so an application can override anything last."""
-        parts = [
-            (ASSETS / "base.css").read_text(encoding="utf-8"),
-            self.theme.tokens_css(),
-        ]
-        if self.directory is not None and (self.directory / "admin.css").is_file():
-            parts.append((self.directory / "admin.css").read_text(encoding="utf-8"))
-        return "\n".join(parts).encode()
+    def read_overrides(self) -> dict[str, str]:
+        """The legacy override of each component that has one, by file name."""
+        return {path.stem: read(path) for path in self.override_files()}
+
+    def prepare(self) -> Prepared:
+        """Read and compile the built-in components and assets, once."""
+        prepared = self._prepared
+        if prepared is None:
+            with self._lock:
+                if self._prepared is None:
+                    self._prepared = Prepared(self.theme, self.directory)
+                prepared = self._prepared
+        return prepared
+
+    @property
+    def sources(self) -> dict[str, str]:
+        """The source of every component by legacy file name: its override, or
+        the built-in component (in the page syntax)."""
+        return {**self.prepare().sources, **self.overrides}
+
+    @property
+    def sprite(self) -> Raw:
+        return self.prepare().sprite
 
     def stylesheet(self) -> bytes:
         """The complete stylesheet for this theme and its overrides."""
-        return self._stylesheet
+        return self.prepare().stylesheet
 
     def script(self) -> bytes:
-        return self._script
+        return self.prepare().script
 
     def render(self, component: str, /, **values: Any) -> Raw:
-        compiled = self._compiled.get(component)
-        if compiled is None:
+        """Render the component of legacy file name ``component``: its override
+        when the application gives one, else the built-in component."""
+        legacy = self._legacy.get(component)
+        if legacy is not None:
+            return render_legacy(component, legacy, values)
+        name = LEGACY.get(component)
+        if name is None:
             raise TemplateError(f"unknown component {component!r}")
-        try:
-            return Raw(compiled.render(values, Raw))
-        except KeyError as exc:
-            key = exc.args[0]
-            raise TemplateError(f"{component}: no value for {key!r}") from None
-        except TypeError as exc:
-            key = exc.args[0]
-            raise TemplateError(
-                f"{component}: {key!r} is raw but not a Raw value"
-            ) from None
+        given = contract_values(component, SHAPES[name], values)
+        page = (self._prepared or self.prepare()).page
+        return Raw(page.render(name, given, Raw, datetime.UTC)[0])
+
+
+def render_legacy(
+    component: str, compiled: core.AdminTemplate, values: dict[str, Any]
+) -> Raw:
+    try:
+        return Raw(compiled.render(values, Raw))
+    except KeyError as exc:
+        key = exc.args[0]
+        raise TemplateError(f"{component}: no value for {key!r}") from None
+    except TypeError as exc:
+        key = exc.args[0]
+        raise TemplateError(
+            f"{component}: {key!r} is raw but not a Raw value"
+        ) from None

@@ -26,7 +26,6 @@ from collections.abc import Iterator, Sequence
 from datetime import tzinfo
 from typing import Any
 
-from hinoki import core
 from hinoki.api import API
 from hinoki.errors import RegistrationError
 from hinoki.http.request import Request
@@ -138,10 +137,11 @@ class Page(Block):
 class Prepared:
     """What a renderer reads once per process: templates and its stylesheet."""
 
-    __slots__ = ("document", "stylesheet", "templates", "token")
+    __slots__ = ("stylesheet", "templates", "token")
 
     def __init__(self, theme: Theme) -> None:
         self.templates = Templates(None, theme)
+        self.templates.prepare()
         css = (
             (ASSETS / "base.css").read_text(encoding="utf-8"),
             (ASSETS / "ui.css").read_text(encoding="utf-8"),
@@ -149,8 +149,6 @@ class Prepared:
         )
         self.stylesheet = "\n".join(css).encode()
         self.token = hashlib.sha256(self.stylesheet).hexdigest()[:10]
-        source = (ASSETS / "document.html").read_text(encoding="utf-8")
-        self.document = core.AdminTemplate(source)
 
 
 class PageRenderer(Renderer):
@@ -326,18 +324,19 @@ class PageRenderer(Renderer):
             f'<script src="{escape(path)}" defer></script>\n'
             for path in (*self.scripts, *page.scripts)
         )
-        values = {
-            "lang": self.lang,
-            "theme": self.theme.name,
-            "title": f"{page.title} · {self.site}" if self.site else page.title,
-            "stylesheet": f"{self.stylesheet_path}?v={prepared.token}",
-            "links": Raw(links),
-            "scripts": Raw(scripts),
-            "sprite": templates.sprite,
-            "header": header,
-            "content": render_blocks(ctx, page.blocks),
-        }
-        return str(prepared.document.render(values, Raw))
+        document = templates.render(
+            "document",
+            lang=self.lang,
+            theme=self.theme.name,
+            title=f"{page.title} · {self.site}" if self.site else page.title,
+            stylesheet=f"{self.stylesheet_path}?v={prepared.token}",
+            links=Raw(links),
+            scripts=Raw(scripts),
+            sprite=templates.sprite,
+            header=header,
+            content=render_blocks(ctx, page.blocks),
+        )
+        return str(document)
 
 
 __all__ = ["Page", "PageRenderer"]

@@ -578,9 +578,8 @@ class Admin:
 
     def check_actions(self) -> None:
         takes_files = any(spec.files for spec in self.actions.values())
-        if takes_files and ("enctype", True) not in placeholders(
-            self.templates.sources["form"]
-        ):
+        form = self.templates.overrides.get("form")
+        if takes_files and form and ("enctype", True) not in placeholders(form):
             raise RegistrationError(
                 "admin: the custom form.html needs {{{ enctype }}} inside its "
                 "<form> tag for an action that takes a file"
