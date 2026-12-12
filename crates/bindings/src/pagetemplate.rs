@@ -499,6 +499,15 @@ fn build(py: Python<'_>, templates: &BTreeMap<Key, Compiled>, composition: &Comp
     }
 }
 
+/// The component a file of a templates directory defines, from its name
+/// relative to the directory: `components/Badge.html` is `Badge`. A name
+/// outside the grammar raises `ValueError` with the reason.
+#[pyfunction]
+pub fn component_file_name(name: &str) -> PyResult<String> {
+    hinoki_template::page::names::component_file(name, false)
+        .map_err(|issue| PyValueError::new_err(issue.message))
+}
+
 /// A use site as `calls()` lists it: caller, its level, line, column,
 /// callee, its level, and the names `use parent` forwards.
 type CallTuple = (String, usize, u32, u32, String, usize, Vec<String>);
