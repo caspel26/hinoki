@@ -2,7 +2,7 @@
 //! template core (`hinoki_template::error`); a part maps to the message field
 //! it renders, and a template error to a `MailError` of kind `template`.
 
-pub use hinoki_template::error::{Part, Pos, Problem, Problems, Reason, TemplateError};
+use hinoki_template::{Part, TemplateError};
 
 use crate::error::{Field, Kind, MailError};
 
@@ -33,6 +33,8 @@ impl From<&TemplateError> for MailError {
 
 #[cfg(test)]
 mod tests {
+    use hinoki_template::{Problem, Reason};
+
     use super::*;
 
     #[test]

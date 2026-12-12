@@ -15,15 +15,16 @@ mod value;
 #[cfg(test)]
 mod tests;
 
-pub use error::{Part, Pos, Problem, Reason, TemplateError};
-pub use hinoki_template::{safe_address, HtmlEvent, HtmlScanner};
+pub use hinoki_template::{
+    safe_address, HtmlEvent, HtmlScanner, Part, Pos, Problem, Reason, TemplateError,
+};
 pub use shape::{Refusal, Shape};
 pub use value::{Map, Value};
 
-use hinoki_template::{context, escape, lexer, parser};
-use lexer::{split_layout, tokens, Dialect, Token};
+use hinoki_template::context::classify;
+use hinoki_template::lexer::{split_layout, tokens, Dialect, Token};
+use hinoki_template::parser::{parse, Budget, Node};
 use limits::{MAX_BODY_SOURCE_BYTES, MAX_NAME_BYTES, MAX_SUBJECT_SOURCE_BYTES};
-use parser::{parse, Budget, Node};
 
 /// A compiled 1-level layout wrapping a template's html (and optionally text).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -161,7 +162,7 @@ fn compile_part(
 ) -> Result<Vec<Node>, Problem> {
     let found = wrap_tokens(tokens(src, Dialect::Mail, part)?, wrapper);
     let found = if part == Part::Html {
-        context::classify(found)?
+        classify(found)?
     } else {
         found
     };

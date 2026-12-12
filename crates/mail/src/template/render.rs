@@ -1,12 +1,13 @@
 //! Renders a node tree against a context. Output is bounded on every append;
 //! recursion depth is bounded by the parser.
 
-use super::context::Address;
-use super::error::{Part, Pos, Problem, Reason};
-use super::escape::{escape_html_into, refused_in_subject};
-use super::lexer::Path;
+use hinoki_template::context::Address;
+use hinoki_template::escape::{escape_html_into, refused_in_subject};
+use hinoki_template::lexer::Path;
+use hinoki_template::parser::Node;
+use hinoki_template::{Part, Pos, Problem, Reason};
+
 use super::limits::{MAX_ITERATIONS, MAX_OUTPUT_BYTES, MAX_SUBJECT_BYTES};
-use super::parser::Node;
 use super::value::Value;
 
 static NULL: Value = Value::Null;

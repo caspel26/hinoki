@@ -2,7 +2,8 @@
 
 use std::fmt::Write as _;
 
-use super::error::Reason;
+use hinoki_template::Reason;
+
 use super::limits::LINEAR_KEYS;
 
 /// A map in insertion order. With more than `LINEAR_KEYS` keys a sorted index
