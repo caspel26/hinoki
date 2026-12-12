@@ -585,6 +585,16 @@ impl Parser {
         else {
             return;
         };
+        for section in &sections {
+            if attrs.iter().any(|attr| attr.name == section.name) {
+                let message = format!(
+                    "{{% use {} %}}: {} is given twice, as a value and as a section",
+                    target.text(),
+                    section.name
+                );
+                self.issue(Code::DuplicateName, open_at, message);
+            }
+        }
         let body = Body {
             children: nodes,
             sections,

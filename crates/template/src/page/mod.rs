@@ -16,6 +16,7 @@
 //! `compile` reads a template and reports every problem it finds, up to
 //! `MAX_PROBLEMS`, each with its line and column.
 
+pub mod calls;
 pub mod check;
 pub mod compose;
 pub mod error;
@@ -25,7 +26,7 @@ pub mod parser;
 pub mod usetag;
 
 pub use check::{url_or_invalid, INVALID_URL};
-pub use compose::{Call, Composition, Library, MAX_COMPOSED_NODES};
+pub use compose::{Call, Composition, Library, MAX_COMPOSED_NODES, MAX_COMPOSED_TREE_NODES};
 pub use error::{Code, Issue, Issues, PageError};
 pub use params::{Inferred, Param};
 pub use parser::{Branch, Node, Read, Slot};

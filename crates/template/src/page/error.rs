@@ -74,10 +74,18 @@ pub enum Code {
     TooManyExpandedNodes,
     /// A loop variable with the name of a parameter of the component.
     ShadowedName,
+    /// A value given to a component that has no parameter of that name.
+    UnknownParameter,
+    /// A required parameter a call site does not give.
+    MissingParameter,
+    /// A section (or a body, `children`) the component does not read.
+    UnknownSection,
+    /// A page whose composed tree holds more than `MAX_COMPOSED_TREE_NODES`.
+    TooManyComposedNodes,
 }
 
 impl Code {
-    pub const ALL: [Code; 29] = [
+    pub const ALL: [Code; 33] = [
         Code::Syntax,
         Code::UnknownTag,
         Code::UnclosedTag,
@@ -107,6 +115,10 @@ impl Code {
         Code::ComponentsTooDeep,
         Code::TooManyExpandedNodes,
         Code::ShadowedName,
+        Code::UnknownParameter,
+        Code::MissingParameter,
+        Code::UnknownSection,
+        Code::TooManyComposedNodes,
     ];
 
     /// The stable snake_case id.
@@ -141,6 +153,10 @@ impl Code {
             Code::ComponentsTooDeep => "components_too_deep",
             Code::TooManyExpandedNodes => "too_many_expanded_nodes",
             Code::ShadowedName => "shadowed_name",
+            Code::UnknownParameter => "unknown_parameter",
+            Code::MissingParameter => "missing_parameter",
+            Code::UnknownSection => "unknown_section",
+            Code::TooManyComposedNodes => "too_many_composed_nodes",
         }
     }
 }

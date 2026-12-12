@@ -32,6 +32,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::error::Pos;
 use crate::limits::MAX_DEPTH;
+use crate::page::calls::{self, Resolved};
 use crate::page::error::{suggest, Code, Issue, Issues, PageError};
 use crate::page::parser::{Attr, Body, Given, Node};
 use crate::page::usetag::Target;
@@ -39,6 +40,11 @@ use crate::page::PageTemplate;
 
 /// The most nodes a composed page may expand to.
 pub const MAX_COMPOSED_NODES: u64 = 1_000_000;
+
+/// The most nodes the composed tree of a page may hold, each component's
+/// template counted once per use, a section once per instance (design §9.4,
+/// "100,000 per composed tree", apart from the expanded size above).
+pub const MAX_COMPOSED_TREE_NODES: u64 = 100_000;
 
 /// The most use sites a message's chain keeps.
 const MAX_CHAIN: usize = 64;
@@ -577,9 +583,9 @@ impl Library {
         forms
     }
 
-    /// The names each `use parent` forwards: what the parent places that the
-    /// tag does not give.
-    fn calls(&self, graph: &Graph, sizes: &[Form]) -> Vec<Call> {
+    /// The names each `use parent` forwards: every parameter the version
+    /// below takes that the tag does not give (design §4.3).
+    fn calls(&self, graph: &Graph, takes: &[BTreeMap<String, bool>]) -> Vec<Call> {
         let mut given: HashMap<(usize, u32, u32), BTreeSet<String>> = HashMap::new();
         for (caller, component) in self.components.iter().enumerate() {
             collect_given(&component.template.nodes, caller, &mut given);
@@ -591,8 +597,7 @@ impl Library {
                 let key = (site.caller, site.at.line, site.at.column);
                 let names = given.get(&key);
                 let forwarded = match site.parent {
-                    true => sizes[site.callee]
-                        .m
+                    true => takes[site.callee]
                         .keys()
                         .filter(|name| names.is_none_or(|n| !n.contains(*name)))
                         .cloned()
@@ -671,8 +676,18 @@ impl Library {
     ) -> Composition {
         let sizes = self.forms::<Size>(graph, order);
         let depths = self.forms::<Depth>(graph, order);
+        let resolved = Resolved {
+            components: &self.components,
+            sites: graph
+                .sites
+                .iter()
+                .map(|site| ((site.caller, site.at), (site.callee, site.parent)))
+                .collect(),
+        };
+        let takes = calls::check(&resolved, order, issues);
+        calls::tree_sizes(&resolved, order, issues);
         let mut composition = Composition {
-            calls: self.calls(graph, &sizes),
+            calls: self.calls(graph, &takes),
             ..Composition::default()
         };
         for &page in order {

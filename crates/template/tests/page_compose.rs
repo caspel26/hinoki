@@ -233,7 +233,7 @@ fn the_expanded_size_cap_is_exactly_one_million() {
 fn a_placement_in_a_loop_counts_once() {
     let composition = composed(&[
         ("Rows", 1, "{% for r in rows %}{{ children }}{% endfor %}"),
-        ("Page", 1, "{% use Rows %}<p>x</p>{% enduse %}"),
+        ("Page", 1, "{% use Rows rows=v %}<p>x</p>{% enduse %}"),
     ]);
     // Page: the use (1) + Rows (the for (1) + children once (1)).
     assert_eq!(composition.sizes[&key("Page", 1)], 3);
