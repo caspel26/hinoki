@@ -14,7 +14,7 @@
 //! every value read and for the scalar text of values that are not `str`,
 //! `int`, `float`, `bool` or `None`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
 use hinoki_template::page::parser::{Body, Given, Node, Read, Slot};
@@ -270,42 +270,6 @@ fn page_errors(py: Python<'_>, errors: Vec<PageError>) -> PyErr {
 type Key = (String, usize);
 type SiteKey = (Key, u32, u32);
 
-/// What each component takes: its own parameters and, through each `use
-/// parent`, what the version below takes that the tag does not give,
-/// required there unless the `use parent` is guarded by a test on it
-/// (the rule of `hinoki_template::page::calls`).
-struct Takes<'a> {
-    templates: &'a BTreeMap<Key, Compiled>,
-    parents: HashMap<Key, Vec<(Pos, Key, Vec<String>)>>,
-    done: HashMap<Key, BTreeMap<String, bool>>,
-}
-
-impl Takes<'_> {
-    fn of(&mut self, key: &Key) -> BTreeMap<String, bool> {
-        if let Some(found) = self.done.get(key) {
-            return found.clone();
-        }
-        let template = &self.templates[key];
-        let mut takes: BTreeMap<String, bool> = template
-            .inferred
-            .params
-            .iter()
-            .map(|(name, param)| (name.clone(), param.required))
-            .collect();
-        for (at, callee, forwarded) in self.parents.get(key).cloned().unwrap_or_default() {
-            let below = self.of(&callee);
-            let guards = template.inferred.use_guards.get(&at);
-            for name in forwarded {
-                let guarded = guards.is_some_and(|g: &BTreeSet<String>| g.contains(&name));
-                let required = below.get(&name).copied().unwrap_or(false) && !guarded;
-                *takes.entry(name).or_insert(false) |= required;
-            }
-        }
-        self.done.insert(key.clone(), takes.clone());
-        takes
-    }
-}
-
 /// Builds the render tree of one component.
 struct Builder<'a, 'py> {
     py: Python<'py>,
@@ -474,44 +438,21 @@ fn place_of(slot: Option<&Slot>) -> Place {
     }
 }
 
-/// The resolved use sites, keyed by their component and position, and the
-/// `use parent` edges with what they forward.
-type Edges = (
-    HashMap<SiteKey, (Key, Vec<String>)>,
-    HashMap<Key, Vec<(Pos, Key, Vec<String>)>>,
-);
-
-fn edges(composition: &Composition) -> Edges {
-    let mut sites = HashMap::new();
-    let mut parents: HashMap<Key, Vec<(Pos, Key, Vec<String>)>> = HashMap::new();
-    for call in &composition.calls {
-        let key = (call.caller.clone(), call.at.line, call.at.column);
-        sites.insert(key, (call.callee.clone(), call.forwarded.clone()));
-        if call.caller.0 == call.callee.0 && call.callee.1 > call.caller.1 {
-            parents.entry(call.caller.clone()).or_default().push((
-                call.at,
-                call.callee.clone(),
-                call.forwarded.clone(),
-            ));
-        }
-    }
-    (sites, parents)
-}
-
 fn build(py: Python<'_>, templates: &BTreeMap<Key, Compiled>, composition: &Composition) -> Inner {
-    let (sites, parents) = edges(composition);
     let keys: Vec<Key> = templates.keys().cloned().collect();
     let index: HashMap<&Key, usize> = keys.iter().enumerate().map(|(i, k)| (k, i)).collect();
-    let sites: HashMap<SiteKey, (usize, Vec<String>)> = sites
-        .into_iter()
-        .filter_map(|(site, (callee, forwarded))| Some((site, (*index.get(&callee)?, forwarded))))
+    let sites: HashMap<SiteKey, (usize, Vec<String>)> = composition
+        .calls
+        .iter()
+        .filter_map(|call| {
+            let site = (call.caller.clone(), call.at.line, call.at.column);
+            Some((site, (*index.get(&call.callee)?, call.forwarded.clone())))
+        })
         .collect();
-    let mut takes = Takes {
-        templates,
-        parents,
-        done: HashMap::new(),
-    };
-    let taken: Vec<BTreeMap<String, bool>> = keys.iter().map(|key| takes.of(key)).collect();
+    let taken: Vec<BTreeMap<String, bool>> = keys
+        .iter()
+        .map(|key| composition.takes.get(key).cloned().unwrap_or_default())
+        .collect();
     let all_params: Vec<Vec<String>> = taken.iter().map(|t| t.keys().cloned().collect()).collect();
     let comps = keys
         .iter()
