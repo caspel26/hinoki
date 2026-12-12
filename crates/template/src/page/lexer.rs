@@ -101,9 +101,19 @@ impl Tag {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Token {
-    Text(String),
-    Output { path: Path, at: Pos },
-    Tag { tag: Tag, at: Pos },
+    /// Literal text and the position of its first character.
+    Text {
+        text: String,
+        at: Pos,
+    },
+    Output {
+        path: Path,
+        at: Pos,
+    },
+    Tag {
+        tag: Tag,
+        at: Pos,
+    },
 }
 
 pub fn is_reserved(word: &str) -> bool {
@@ -365,6 +375,7 @@ fn find_tag_close(rest: &str) -> Option<usize> {
 struct Lexer<'a> {
     src: &'a str,
     cursor: Cursor<'a>,
+    text_cursor: Cursor<'a>,
     out: Vec<Token>,
     issues: Issues,
     text_from: usize,
@@ -379,7 +390,11 @@ impl Lexer<'_> {
     fn push_text(&mut self, end: usize) {
         let from = self.text_from.min(end);
         if from < end {
-            self.out.push(Token::Text(self.src[from..end].to_owned()));
+            // Text runs come in source order, so their own cursor only moves
+            // forward (the tag cursor may already be past `from`).
+            let at = self.text_cursor.pos(from);
+            let text = self.src[from..end].to_owned();
+            self.out.push(Token::Text { text, at });
         }
     }
 
@@ -516,6 +531,7 @@ pub fn tokens(src: &str) -> (Vec<Token>, Issues) {
     Lexer {
         src,
         cursor: Cursor::new(src),
+        text_cursor: Cursor::new(src),
         out: Vec::new(),
         issues: Issues::default(),
         text_from: 0,

@@ -86,10 +86,16 @@ pub enum Code {
     InvalidName,
     /// More components than `MAX_COMPONENTS` in one composition.
     TooManyComponents,
+    /// An element (or a `<!` declaration) the profile refuses.
+    RefusedElement,
+    /// An attribute the profile refuses, or one whose value is refused.
+    RefusedAttribute,
+    /// An element a component must keep, missing or not unconditional.
+    RequiredElement,
 }
 
 impl Code {
-    pub const ALL: [Code; 35] = [
+    pub const ALL: [Code; 38] = [
         Code::Syntax,
         Code::UnknownTag,
         Code::UnclosedTag,
@@ -125,6 +131,9 @@ impl Code {
         Code::TooManyComposedNodes,
         Code::InvalidName,
         Code::TooManyComponents,
+        Code::RefusedElement,
+        Code::RefusedAttribute,
+        Code::RequiredElement,
     ];
 
     /// The stable snake_case id.
@@ -165,6 +174,9 @@ impl Code {
             Code::TooManyComposedNodes => "too_many_composed_nodes",
             Code::InvalidName => "invalid_name",
             Code::TooManyComponents => "too_many_components",
+            Code::RefusedElement => "refused_element",
+            Code::RefusedAttribute => "refused_attribute",
+            Code::RequiredElement => "required_element",
         }
     }
 }

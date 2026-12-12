@@ -143,6 +143,29 @@ pub enum HtmlEvent {
     Declaration,
 }
 
+/// What a page scanner records as it reads, for the page profiles: its
+/// events, and where attribute values, start tags, end tags and
+/// declarations end. Mail scanners record nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Mark {
+    Event(HtmlEvent),
+    /// An attribute value ended; its literal text.
+    Value(String),
+    /// A start tag ended at `>`.
+    TagEnd,
+    /// An end tag, or the end of a raw text element, with how many
+    /// characters of raw text the element held.
+    EndTag {
+        name: String,
+        raw: usize,
+    },
+    /// A `<!` declaration, with the text after `<!` (at most 64 characters).
+    Declaration(String),
+}
+
+/// The most characters of a declaration a mark keeps.
+const DECLARATION_TAIL: usize = 64;
+
 /// Follows where literal html leaves a browser's tokenizer, so a value placed
 /// between two pieces of literal text can be classified.
 ///
@@ -184,6 +207,11 @@ pub struct HtmlScanner {
     nested: bool,
     // Two readings did not meet in text: no later value is safe.
     lost: bool,
+    // Page only: what the profiles read (`Mark`), the raw text read since a
+    // raw text element opened, and a declaration being read.
+    marks: Vec<Mark>,
+    raw_len: usize,
+    declaration: Option<String>,
 }
 
 impl HtmlScanner {
@@ -223,7 +251,20 @@ impl HtmlScanner {
         }
     }
 
+    /// Whether this scanner records marks: a page scanner reading the
+    /// template itself, not a raw text element's content as markup.
+    fn recording(&self) -> bool {
+        self.page && !self.nested
+    }
+
+    fn mark(&mut self, mark: Mark) {
+        self.marks.push(mark);
+    }
+
     fn report(&mut self, event: HtmlEvent) {
+        if self.recording() {
+            self.mark(Mark::Event(event.clone()));
+        }
         if self.nested {
             self.lost |= event == HtmlEvent::Declaration;
         } else if self.strict {
@@ -260,6 +301,17 @@ impl HtmlScanner {
 
     fn end_tag(&mut self) {
         self.state = Some(State::Data);
+        if self.recording() {
+            let mark = match self.end_tag {
+                true if self.tag.is_empty() => None,
+                true => Some(Mark::EndTag {
+                    name: self.tag.clone(),
+                    raw: 0,
+                }),
+                false => Some(Mark::TagEnd),
+            };
+            mark.into_iter().for_each(|mark| self.mark(mark));
+        }
         if self.end_tag {
             return;
         }
@@ -277,6 +329,7 @@ impl HtmlScanner {
         };
         self.tail.clear();
         self.escaped = false;
+        self.raw_len = 0;
         self.markup = Some(Box::new(Self::markup_reader(self.page)));
         self.markup_in_text = true;
         self.state = Some(State::Raw);
@@ -304,6 +357,7 @@ impl HtmlScanner {
     }
 
     fn raw(&mut self, ch: char) {
+        self.raw_len = self.raw_len.saturating_add(1);
         self.read_markup(ch);
         self.tail.push(ch.to_ascii_lowercase());
         while self.tail.len() > RAW_TAIL {
@@ -328,6 +382,11 @@ impl HtmlScanner {
         }
         let agreed = self.markup_in_text && self.markup.take().is_some_and(|markup| !markup.lost);
         self.lost |= !agreed;
+        if self.recording() {
+            let name = self.closing.trim_start_matches("</").to_owned();
+            let raw = self.raw_len.saturating_sub(self.closing.chars().count());
+            self.mark(Mark::EndTag { name, raw });
+        }
         self.tag.clear();
         self.end_tag = true;
         self.state = Some(State::InTag);
@@ -401,13 +460,38 @@ impl HtmlScanner {
                 self.state = Some(State::Quoted(ch));
             }
             ch if is_blank(ch) => {}
-            _ => self.state = Some(State::Unquoted),
+            ch => {
+                self.state = Some(State::Unquoted);
+                if self.recording() {
+                    self.value.clear();
+                    self.value.push(ch);
+                }
+            }
+        }
+    }
+
+    /// An unquoted value: a blank or `>` ends it.
+    fn unquoted(&mut self, ch: char) {
+        let ends = ch == '>' || is_blank(ch);
+        if self.recording() {
+            match ends {
+                true => self.mark(Mark::Value(self.value.clone())),
+                false => self.value.push(ch),
+            }
+        }
+        match ch {
+            '>' => self.end_tag(),
+            ch if is_blank(ch) => self.state = Some(State::InTag),
+            _ => {}
         }
     }
 
     fn quoted(&mut self, quote: char, ch: char) {
         if ch == quote {
             self.state = Some(State::InTag);
+            if self.recording() {
+                self.mark(Mark::Value(self.value.clone()));
+            }
         } else {
             self.value.push(ch);
         }
@@ -441,6 +525,17 @@ impl HtmlScanner {
     /// section read to its first `>`; `<!--` and `<![CDATA[` also start
     /// following where a browser ends them.
     fn skip(&mut self, ch: char) {
+        if let Some(text) = self.declaration.as_mut() {
+            match ch {
+                '>' => {
+                    let text = std::mem::take(text);
+                    self.declaration = None;
+                    self.mark(Mark::Declaration(text));
+                }
+                ch if text.chars().count() < DECLARATION_TAIL => text.push(ch),
+                _ => {}
+            }
+        }
         if ch == '>' {
             self.mark = None;
             self.state = Some(State::Data);
@@ -472,10 +567,16 @@ impl HtmlScanner {
             }
             (_, '>') => {
                 self.report(HtmlEvent::Declaration);
+                if self.recording() {
+                    self.mark(Mark::Declaration(String::new()));
+                }
                 self.state = Some(State::Data);
             }
             _ => {
                 self.report(HtmlEvent::Declaration);
+                if self.recording() {
+                    self.declaration = Some(ch.to_string());
+                }
                 self.state = Some(State::Skip);
             }
         }
@@ -528,9 +629,7 @@ impl HtmlScanner {
             State::AfterAttr => self.after_attr(ch),
             State::AfterEq => self.after_eq(ch),
             State::Quoted(quote) => self.quoted(quote, ch),
-            State::Unquoted if ch == '>' => self.end_tag(),
-            State::Unquoted if is_blank(ch) => self.state = Some(State::InTag),
-            State::Unquoted => {}
+            State::Unquoted => self.unquoted(ch),
             State::Raw => self.raw(ch),
             State::RawEnd => self.raw_end(ch),
             State::Skip => self.skip(ch),
@@ -545,6 +644,17 @@ impl HtmlScanner {
         for ch in text.chars() {
             self.step(ch);
         }
+    }
+
+    /// Reads one character of literal html.
+    pub(crate) fn read_char(&mut self, ch: char) {
+        self.step(ch);
+    }
+
+    /// The marks read since the last call (always empty unless a page
+    /// scanner).
+    pub(crate) fn take_marks(&mut self) -> Vec<Mark> {
+        std::mem::take(&mut self.marks)
     }
 
     /// The events read since the last call (always empty unless strict).

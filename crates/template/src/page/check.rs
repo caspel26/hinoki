@@ -171,8 +171,10 @@ impl Check<'_> {
                 next.read(&reader.scanner, address, ch)
             });
         }
-        // The element and attribute events are the profiles' (a later step).
+        // Elements and attributes are the profiles' (`profile`), which read
+        // the template again with their own scanner.
         reader.scanner.take_events();
+        reader.scanner.take_marks();
         reader
     }
 

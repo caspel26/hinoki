@@ -627,7 +627,7 @@ impl Parser {
 
     fn token(&mut self, token: Token) -> bool {
         match token {
-            Token::Text(text) => {
+            Token::Text { text, .. } => {
                 if !self.charge(None) {
                     return false;
                 }

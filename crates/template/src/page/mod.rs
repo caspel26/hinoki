@@ -24,6 +24,7 @@ pub mod lexer;
 pub mod names;
 pub mod params;
 pub mod parser;
+pub mod profile;
 pub mod usetag;
 
 pub use check::{url_or_invalid, INVALID_URL};
@@ -34,6 +35,7 @@ pub use compose::{
 pub use error::{Code, Issue, Issues, PageError};
 pub use params::{Inferred, Param};
 pub use parser::{Branch, Node, Read, Slot};
+pub use profile::{FormUse, Kind, Profile, Required};
 
 use crate::lexer::position;
 
@@ -50,25 +52,52 @@ pub struct PageTemplate {
     pub inferred: Inferred,
 }
 
-/// Compiles a page template named `name` (the path its problems show).
+/// Compiles a page template named `name` (the path its problems show) with
+/// the html check only, and no element policy: the templates of an
+/// application, an override directory or a theme are compiled with
+/// `compile_as` and their profile.
 pub fn compile(name: &str, src: &str) -> Result<PageTemplate, PageError> {
-    if src.len() > MAX_SOURCE_BYTES {
+    compile_with(name, src, None)
+}
+
+/// Compiles a page template named `name` under `profile`: the html check,
+/// then the elements and attributes the profile allows and requires.
+pub fn compile_as(name: &str, src: &str, profile: &Profile) -> Result<PageTemplate, PageError> {
+    compile_with(name, src, Some(profile))
+}
+
+fn compile_with(
+    name: &str,
+    src: &str,
+    profile: Option<&Profile>,
+) -> Result<PageTemplate, PageError> {
+    let limit = profile.map_or(MAX_SOURCE_BYTES, Profile::max_bytes);
+    if src.len() > limit {
         let mut issues = Issues::default();
         issues.push(Issue::new(
             Code::TooLarge,
             None,
-            format!("a template is at most {MAX_SOURCE_BYTES} bytes"),
+            format!("a template is at most {limit} bytes"),
         ));
         issues.finish(name)?;
     }
     let (tokens, issues) = lexer::tokens(src);
     issues.finish(name)?;
+    let mut checked = Issues::default();
+    if let Some(profile) = profile {
+        profile::check(&tokens, profile, &mut checked);
+    }
     let (mut nodes, mut issues) = parser::parse(tokens);
     if issues.is_empty() {
         check::check(&mut nodes, position(src, src.len()), &mut issues);
     }
     let inferred = params::infer(&nodes);
     params::loop_names(&nodes, &inferred, &mut issues);
+    issues.truncated |= checked.truncated;
+    checked
+        .list
+        .into_iter()
+        .for_each(|issue| issues.push(issue));
     issues.finish(name)?;
     Ok(PageTemplate {
         name: name.to_owned(),
