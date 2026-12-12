@@ -12,7 +12,7 @@ from hinoki.admin.components import initials
 from hinoki.admin.csrf import cookie_header
 from hinoki.admin.modeladmin import ModelAdmin, OutOfScope
 from hinoki.admin.parts import TONES, Refusal, Tone
-from hinoki.admin.templates import Raw, escape
+from hinoki.admin.templates import Raw
 from hinoki.admin.users.auth import EVERYTHING
 from hinoki.admin.users.service import ACTIONS
 from hinoki.auth import Caller
@@ -287,25 +287,15 @@ class Site:
 
     def user_card(self) -> Raw:
         name = principal_name(self.principal)
-        action = Raw("")
+        links = {"password": "", "logout": "", "csrf": "", "logout_url": ""}
         if self.admin.users is not None:
-            base = escape(self.admin.base)
-            action = Raw(
-                f'<a class="hn-iconbtn" href="{base}/password" '
-                'aria-label="Change password"><svg class="hn-icon" aria-hidden="true">'
-                '<use href="#i-settings"/></svg></a>'
-                f'<form method="post" action="{base}/logout">'
-                f'<input type="hidden" name="csrf" value="{escape(self.token)}">'
-                '<button class="hn-iconbtn" type="submit" aria-label="Sign out">'
-                '<svg class="hn-icon" aria-hidden="true"><use href="#i-log-out"/></svg>'
-                "</button></form>"
+            base = self.admin.base
+            links.update(
+                password=f"{base}/password", logout=f"{base}/logout", csrf=self.token
             )
-        elif self.admin.logout_url:
-            action = Raw(
-                f'<a class="hn-iconbtn" href="{escape(self.admin.logout_url)}" '
-                'aria-label="Sign out"><svg class="hn-icon" aria-hidden="true">'
-                '<use href="#i-log-out"/></svg></a>'
-            )
+        else:
+            links["logout_url"] = self.admin.logout_url
+        action = self.admin.templates.component("AdminUserActions", **links)
         return self.admin.templates.render(
             "usercard",
             avatar=self.admin.templates.component(

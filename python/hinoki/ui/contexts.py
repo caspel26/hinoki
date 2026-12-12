@@ -284,6 +284,28 @@ class AdminNavGroup(Context):
     label: str
 
 
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminSignOut(Context):
+    """The sign-out form of the user card, which posts the csrf value."""
+
+    inline = True
+    action: str
+    csrf: str
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminUserActions(Context):
+    """The user card's actions: with the admin's own users, change password
+    (``password``) and sign out (``logout``); else a sign-out link
+    (``logout_url``), if any."""
+
+    inline = True
+    password: str
+    logout: str
+    csrf: str
+    logout_url: str
+
+
 # -- forms ---------------------------------------------------------------------
 
 
@@ -489,6 +511,8 @@ CONTEXTS: Final[tuple[type[Context], ...]] = (
     AdminThemeToggle,
     AdminUserAvatar,
     AdminNavGroup,
+    AdminSignOut,
+    AdminUserActions,
     AdminForm,
     AdminField,
     AdminFieldset,
