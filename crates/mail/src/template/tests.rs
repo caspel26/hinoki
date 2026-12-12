@@ -357,6 +357,61 @@ fn an_address_is_checked_with_the_literal_text_that_follows_it() {
 }
 
 #[test]
+fn an_address_is_checked_with_the_literal_text_before_it() {
+    // The scheme is read from the whole attribute value: literal text before
+    // the value counts.
+    for (html, value) in [
+        (r#"<a href="java{{ u }}">x</a>"#, "script:alert(1)"),
+        (r#"<a href=" java{{ u }}">x</a>"#, "script:alert(1)"),
+        (r#"<a href="x{{ u }}">x</a>"#, "https://example.com/"),
+    ] {
+        let template = compile("s", None, html);
+        let error = template.render(&map(vec![("u", s(value))])).unwrap_err();
+        assert_eq!(first(&error).reason, Reason::UnsafeUrl, "{html}");
+        assert_eq!(first(&error).variable.as_deref(), Some("u"), "{html}");
+    }
+    // A literal scheme that is not allowed, or a character reference before
+    // the scheme is settled, is refused when compiling.
+    for html in [
+        r#"<a href="javascript:{{ u }}">x</a>"#,
+        r#"<a href="JavaScript:{{ u }}">x</a>"#,
+        r##"<a href=" java&#10;script:{{ u }}">x</a>"##,
+        "<a href=\"java\nscript:{{ u }}\">x</a>",
+        r#"<a href="javascript&colon;{{ u }}">x</a>"#,
+        r##"<a href="java&#115;cript:{{ u }}">x</a>"##,
+        r##"<a href="&#106;{{ u }}">x</a>"##,
+        r#"<a href="&{{ u }}">x</a>"#,
+        r#"<img src="data:text/html,{{ u }}">"#,
+        r#"<a href="{% if c %}:{% endif %}{{ u }}">x</a>"#,
+    ] {
+        let error = Template::compile("t", "s", None, html).unwrap_err();
+        let problem = first(&error);
+        assert_eq!(problem.reason, Reason::UnsafeContext, "{html}");
+        assert_eq!(problem.variable.as_deref(), Some("u"), "{html}");
+    }
+    for (html, value) in [
+        (r#"<a href="mailto:{{ u }}">x</a>"#, "a@example.com"),
+        (r#"<a href="tel:{{ u }}">x</a>"#, "+3900"),
+        (
+            r#"<a href="https://x.test/{{ u }}">x</a>"#,
+            "javascript:alert(1)",
+        ),
+        (r#"<a href="/u/{{ u }}">x</a>"#, "javascript:alert(1)"),
+        (r#"<a href="?q={{ u }}">x</a>"#, "a:b"),
+        (r##"<a href="#{{ u }}">x</a>"##, "a:b"),
+        ("<a href=\"\n  {{ u }}\">x</a>", "https://example.com/"),
+        (
+            r#"<a href="https://x.test/?a=1&amp;b={{ u }}">x</a>"#,
+            "c:d",
+        ),
+    ] {
+        let template = compile("s", None, html);
+        let rendered = template.render(&map(vec![("u", s(value))]));
+        assert!(rendered.is_ok(), "{html} {value:?}");
+    }
+}
+
+#[test]
 fn an_address_followed_by_a_tag_or_a_value_must_close_its_own_scheme() {
     for (html, name) in [
         (
@@ -365,7 +420,7 @@ fn an_address_followed_by_a_tag_or_a_value_must_close_its_own_scheme() {
         ),
         (r#"<a href="{{ u }}{{ v }}">x</a>"#, "u"),
         (
-            r#"<a href="{% for w in us %}{% if c %}:{% endif %}{{ w }}{% endfor %}">x</a>"#,
+            r#"<a href="{% for w in us %}{{ w }}{% endfor %}">x</a>"#,
             "w",
         ),
     ] {
