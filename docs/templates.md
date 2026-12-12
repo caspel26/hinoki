@@ -153,7 +153,9 @@ ui.use(name, /, **values) -> ui.Use
 ```python
 ui.use(
     "Orders",
-    orders=[{"number": "A-7", "url": "/orders/7", "lines": [{"name": "Tea", "quantity": 2}]}],
+    orders=[
+        {"number": "A-7", "url": "/orders/7", "lines": [{"name": "Tea", "quantity": 2}]}
+    ],
 )
 ui.use("OrderCard", order=order, children=[ui.Text("Ship today")])
 ```
