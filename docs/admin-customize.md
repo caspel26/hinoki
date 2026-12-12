@@ -877,6 +877,8 @@ One invalid or refused row saves nothing, the parent included. An inline shows a
 
 The built-in components are templates in the package, `hinoki/ui/assets/components/<Component>.html`; read them for the markup and the `hn-*` classes to keep, but write an override in the syntax above, under the file name from the table. The built-in components check every address they place (a link's `href`, a form's `action`): a value that is not `http`, `https`, `mailto`, `tel` or a relative address is replaced by `about:invalid`, with a warning on the `hinoki.ui` logger.
 
+The bulk action bar that `{{{ bulkbar }}}` places in `table.html` carries the `hidden` attribute; `admin.js` removes it while rows are selected. `base.css` hides every `[hidden]` element with `display: none !important`, so an `admin.css` rule cannot show a hidden element by mistake.
+
 ```css
 /* admin_ui/admin.css */
 .hn-auth-card { border-radius: 0; }
