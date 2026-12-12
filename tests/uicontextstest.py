@@ -231,3 +231,37 @@ def test_an_inline_component_file_ends_with_one_newline_it_does_not_render() -> 
         assert source.endswith("\n"), name
         assert shape.inline == (not shape.legacy), name
 
+
+CHANGE_LINK = (
+    '<a class="hn-iconbtn" href="/a/password" aria-label="Change password">'
+    '<svg class="hn-icon" aria-hidden="true"><use href="#i-settings"/></svg></a>'
+)
+SIGN_OUT = (
+    '<form method="post" action="/a/logout">'
+    '<input type="hidden" name="csrf" value="t&amp;1">'
+    '<button class="hn-iconbtn" type="submit" aria-label="Sign out">'
+    '<svg class="hn-icon" aria-hidden="true"><use href="#i-log-out"/></svg>'
+    "</button></form>"
+)
+LEAVE = (
+    '<a class="hn-iconbtn" href="/bye" aria-label="Sign out">'
+    '<svg class="hn-icon" aria-hidden="true"><use href="#i-log-out"/></svg></a>'
+)
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        (
+            {"password": "/a/password", "logout": "/a/logout", "logout_url": ""},
+            CHANGE_LINK + SIGN_OUT,
+        ),
+        ({"password": "", "logout": "", "logout_url": "/bye"}, LEAVE),
+        ({"password": "", "logout": "", "logout_url": ""}, ""),
+    ],
+)
+def test_the_user_actions_render_the_markup_the_admin_built(
+    values: dict[str, str], expected: str
+) -> None:
+    rendered = Templates().component("AdminUserActions", csrf="t&1", **values)
+    assert rendered == expected
