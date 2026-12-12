@@ -495,6 +495,55 @@ fn a_block_may_wrap_whole_attributes_of_a_start_tag() {
 }
 
 #[test]
+fn a_block_may_sit_in_a_quoted_value_that_is_not_an_address_a_handler_or_a_style() {
+    for html in [
+        r#"<a class="btn{% if p %} primary{% endif %}" href="{{ u }}">go</a>"#,
+        r#"<a title="{% if a %}A{% else %}B {{ x }}{% endif %}">go</a>"#,
+        r#"<td class='{% for c in l %}{{ c }} {% endfor %}'>"#,
+        r#"<p data-x="{% if a %}<b>{% endif %}">{{ x }}</p>"#,
+    ] {
+        let compiled = Template::compile("t", "s", None, html);
+        assert!(compiled.is_ok(), "{html}: {compiled:?}");
+    }
+    let template = compile(
+        "s",
+        None,
+        r#"<a class="btn{% if p %} primary{% endif %}">go</a>"#,
+    );
+    let html = |p: bool| {
+        template
+            .render(&map(vec![("p", Value::Bool(p))]))
+            .unwrap()
+            .html
+    };
+    assert_eq!(html(true), r#"<a class="btn primary">go</a>"#);
+    assert_eq!(html(false), r#"<a class="btn">go</a>"#);
+    for (html, column) in [
+        (
+            r#"<a href="{% if a %}javascript:{% endif %}{{ u }}">x</a>"#,
+            13,
+        ),
+        (r#"<img src="/i/{% if a %}x{% endif %}">"#, 17),
+        (r#"<a onclick="{% if a %}f(){% endif %}">x</a>"#, 16),
+        (r#"<a ONMOUSEOVER="{% if a %}f(){% endif %}">x</a>"#, 20),
+        (r#"<p style="{% if a %}color:red{% endif %}">x</p>"#, 14),
+        // A branch may not hold the closing quote.
+        (r#"<a class="{% if a %}x"{% endif %} {{ v }}">x</a>"#, 26),
+        (
+            r#"<a class="{% if a %}x{% else %}z" y="{% endif %}">x</a>"#,
+            41,
+        ),
+        (r#"<a title='{% for i in l %}'{% endfor %}'>x</a>"#, 31),
+        (r#"<a title="{% for i in l %}x" y="{% endfor %}">x</a>"#, 36),
+    ] {
+        let error = Template::compile("t", "s", None, html).unwrap_err();
+        let problem = first(&error);
+        assert_eq!(problem.reason, Reason::UnexpectedTag, "{html}");
+        assert_eq!(problem.at, Some(Pos { line: 1, column }), "{html}");
+    }
+}
+
+#[test]
 fn a_block_that_splits_html_is_refused_where_it_splits_it() {
     for (html, column) in [
         // In a tag name, an attribute name, between a name and `=`, in a value.
