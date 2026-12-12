@@ -18,6 +18,7 @@ from hinoki.admin.templates import Raw, escape
 from hinoki.auth import Caller
 from hinoki.http.response import Response
 from hinoki.orm import Q, QuerySet
+from hinoki.ui.contexts import Heading, Html, Row
 
 NO_HTML = Raw("")
 
@@ -95,37 +96,27 @@ def column_label(name: str) -> str:
     return label_of(name.replace("__", "_"))
 
 
-def _heading_for_column(site: Site, slug: str, name: str, label: str) -> str:
+def _heading_for_column(site: Site, slug: str, name: str) -> Heading:
     state = site.state
     flip = "desc" if state.sort == name and state.direction == "asc" else "asc"
     href = site.url(slug, **state.query(sort=name, direction=flip, page=1, done=""))
-    mark = (
-        ' <svg class="hn-icon" aria-hidden="true"><use href="#i-arrow-down-up"/></svg>'
-        if state.sort == name
-        else ""
-    )
-    current = ""
+    sort = ""
     if state.sort == name:
-        direction = "descending" if state.direction == "desc" else "ascending"
-        current = f' aria-sort="{direction}"'
-    return f'<th scope="col"{current}><a href="{escape(href)}">{label}{mark}</a></th>'
+        sort = "descending" if state.direction == "desc" else "ascending"
+    return Heading(label=column_label(name), href=href, sort=sort)
 
 
 def table_head(site: Site, slug: str, entry: ModelAdmin[Any], bulk: bool) -> Raw:
-    cells = []
-    if bulk:
-        cells.append(
-            '<th class="hn-check" scope="col"><input type="checkbox" '
-            'data-hn-select-all aria-label="Select all rows"></th>'
-        )
     columns = set(entry.model.__columns__)
-    for name in entry.shown_columns():
-        label = escape(column_label(name))
-        if name in columns:
-            cells.append(_heading_for_column(site, slug, name, label))
-        else:
-            cells.append(f'<th scope="col">{label}</th>')
-    return Raw("".join(cells))
+    headings = tuple(
+        _heading_for_column(site, slug, name)
+        if name in columns
+        else Heading(label=column_label(name), href="", sort="")
+        for name in entry.shown_columns()
+    )
+    return site.admin.templates.component(
+        "AdminTableHead", select_all=bulk, columns=headings
+    )
 
 
 def table_rows(
@@ -144,33 +135,25 @@ def table_rows(
     # this page only; counts and page numbers still come from ``queryset()``.
     for row in (r for r in rows if entry.can(site.principal, "view", r)):
         key = str(getattr(row, key_name))
-        cells = []
-        if bulk:
-            cells.append(
-                '<td class="hn-check"><input type="checkbox" name="ids" '
-                f'value="{escape(key)}" data-hn-select-row '
-                f'aria-label="Select {escape(entry.title_for(site.principal, row))}"></td>'
-            )
-        for index, name in enumerate(columns):
-            content = site.parts.cell(entry.display_for(site.principal, row, name))
-            if (
-                index == 0
-                and not row.is_deleted
-                and entry.can(site.principal, "change", row)
-            ):
-                href = site.url(slug, key, **site.state.query(done=""))
-                content = Raw(
-                    f'<a class="hn-rowlink" href="{escape(href)}">{content}</a>'
-                )
-            cells.append(f"<td>{content}</td>")
-        opened = ' class="is-open"' if key == open_key else ""
-        out.append(f"<tr{opened}>" + "".join(cells) + "</tr>")
-    if not out:
-        span = len(columns) + (1 if bulk else 0)
-        return Raw(
-            f'<tr><td colspan="{span}">{site.admin.templates.render("empty", message="No rows.")}</td></tr>'
+        href = ""
+        if not row.is_deleted and entry.can(site.principal, "change", row):
+            href = site.url(slug, key, **site.state.query(done=""))
+        cells = tuple(
+            cast(Html, site.parts.cell(entry.display_for(site.principal, row, name)))
+            for name in columns
         )
-    return Raw("\n".join(out))
+        title = entry.title_for(site.principal, row) if bulk else ""
+        out.append(
+            Row(open=key == open_key, key=key, title=title, href=href, cells=cells)
+        )
+    t = site.admin.templates
+    return t.component(
+        "AdminTableRows",
+        rows=tuple(out),
+        select=bulk,
+        span=len(columns) + (1 if bulk else 0),
+        nothing=t.render("empty", message="No rows.") if not out else Raw(""),
+    )
 
 
 def pagination_for(site: Site, slug: str, page: int, per_page: int, total: int) -> Raw:
