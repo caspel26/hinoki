@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import builtins
 import dataclasses
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -15,7 +16,8 @@ from hinoki import Access, Hinoki
 from hinoki.admin import THEMES, Admin
 from hinoki.auth import BaseAuth
 from hinoki.settings import AdminSettings, AppSettings, Secret
-from hinoki.ui.fragments import icon_names
+from hinoki.ui.fragments import ICON_NAMES
+from hinoki.ui.templates import ASSETS
 
 SECRET = Secret("s" * 40)
 
@@ -27,10 +29,7 @@ class Nobody(BaseAuth[str]):
 
 @pytest.fixture
 def no_reads(monkeypatch: pytest.MonkeyPatch) -> Iterator[pytest.MonkeyPatch]:
-    """Fail any file read until the fixture's ``undo``. The built-in icon names
-    are read first: ``Admin(logo=...)`` checks its logo against them when it is
-    built, once per process."""
-    icon_names()
+    """Fail any file read until the fixture's ``undo``."""
 
     def refuse(*_args: object, **_kwargs: object) -> object:
         raise AssertionError("a file was read")
@@ -63,3 +62,8 @@ def test_the_application_prepares_the_admin_it_includes() -> None:
         assert b"--hn-accent" in admin.templates.stylesheet()
         assert admin.digests["admin.css"]
         assert "<svg" in admin.templates.sprite
+
+
+def test_the_icon_names_are_those_of_the_sprite() -> None:
+    sprite = (ASSETS / "icons.svg").read_text(encoding="utf-8")
+    assert sorted(re.findall(r'id="i-([a-z0-9-]+)"', sprite)) == sorted(ICON_NAMES)
