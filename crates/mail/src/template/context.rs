@@ -39,6 +39,12 @@ const ADDRESS_ATTRIBUTES: [&str; 6] = [
 /// relative and always allowed.
 const SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
 
+/// The attributes that load a resource, where a literal `cid:` before a value
+/// names an inline image of the message (`<img src="cid:{{ name }}">`). A
+/// link or a form (`href`, `action`, `formaction`) never opens a part of the
+/// message, so `cid:` stays refused there.
+const INLINE_ATTRIBUTES: [&str; 3] = ["src", "background", "poster"];
+
 /// The most characters of a raw text element kept to find its end tag.
 const RAW_TAIL: usize = 16;
 
@@ -774,12 +780,16 @@ struct Block {
 /// (that value must then close the scheme itself, see `open`). A prefix that
 /// already settles an unsafe scheme, or holds a character reference before
 /// the scheme is settled, is refused when the template is compiled
-/// (`literal_prefix_allowed`).
+/// (`literal_prefix_allowed`). A literal `cid:` in an attribute that loads a
+/// resource settles the scheme before the value, which then only must not
+/// hold a control character.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Address {
     /// The literal text before the value in its attribute, without tabs and
     /// line breaks.
     prefix: String,
+    /// The prefix is a literal `cid:` scheme (`INLINE_ATTRIBUTES`).
+    inline: bool,
     /// The literal text after the value in its attribute, without tabs and
     /// line breaks, up to its end or the first `/`, `?` or `#`.
     suffix: String,
@@ -792,6 +802,9 @@ impl Address {
     /// Whether `value`, followed by the literal suffix, is a safe address.
     pub(crate) fn allows(&self, value: &str) -> bool {
         let full = format!("{}{value}{}", self.prefix, self.suffix);
+        if self.inline {
+            return !full.chars().any(char::is_control);
+        }
         safe_address(&full) && (!self.open || closes_scheme(&full))
     }
 }
@@ -810,23 +823,29 @@ fn literal_prefix(text: &str) -> String {
 /// address); before that, a `&` may start a character reference that hides a
 /// colon or a scheme character (`&colon;`, `&#106;`, or `&` completed by the
 /// value), so it is refused. An unsettled prefix is checked with the value
-/// when it is rendered.
-fn literal_prefix_allowed(prefix: &str) -> bool {
+/// when it is rendered. `Some(true)` is a `cid:` prefix in an attribute that
+/// loads a resource (`INLINE_ATTRIBUTES`).
+fn literal_prefix_allowed(prefix: &str, attr: &str) -> Option<bool> {
     let text = prefix.trim_start();
     for (at, ch) in text.char_indices() {
         match ch {
-            '/' | '?' | '#' => return true,
-            '&' => return false,
-            ':' => {
-                let scheme = &text[..at];
-                return SCHEMES
-                    .iter()
-                    .any(|allowed| scheme.eq_ignore_ascii_case(allowed));
-            }
+            '/' | '?' | '#' => return Some(false),
+            '&' => return None,
+            ':' => return settled_scheme(&text[..at], attr),
             _ => {}
         }
     }
-    true
+    Some(false)
+}
+
+fn settled_scheme(scheme: &str, attr: &str) -> Option<bool> {
+    if scheme.eq_ignore_ascii_case("cid") && INLINE_ATTRIBUTES.contains(&attr) {
+        return Some(true);
+    }
+    SCHEMES
+        .iter()
+        .any(|allowed| scheme.eq_ignore_ascii_case(allowed))
+        .then_some(false)
 }
 
 /// Whether no text after `text` can make it part of a scheme: it is blank or
@@ -895,18 +914,17 @@ fn place(
         problem.named(path.text())
     };
     let url = scanner.slot().ok_or_else(refused)?;
-    let Some((_, value, literal)) = scanner.quoted_value().filter(|_| url) else {
+    let Some((attr, value, literal)) = scanner.quoted_value().filter(|_| url) else {
         return Ok(None);
     };
     let since = last
         .filter(|(previous, _)| *previous == value)
         .map_or(0, |(_, read)| read);
     let prefix = literal_prefix(literal.get(since..).unwrap_or_default());
-    if !literal_prefix_allowed(&prefix) {
-        return Err(refused());
-    }
+    let inline = literal_prefix_allowed(&prefix, attr).ok_or_else(refused)?;
     Ok(Some(Address {
         prefix,
+        inline,
         ..Address::default()
     }))
 }
