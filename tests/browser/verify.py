@@ -18,7 +18,8 @@ the Bento card-title check.
 Checks run in every engine (Chromium, Firefox, WebKit): the Swagger UI and ReDoc
 pages render the application's document; the admin lists, searches, validates,
 creates, edits and deletes through real form submissions; a forged CSRF token is
-refused; there is no horizontal page scroll at 1440x900, 390x844, 360x740 and
+refused; the bulk action bar shows only while rows are selected; there is no
+horizontal page scroll at 1440x900, 390x844, 360x740 and
 320x640; every input has a label; the skip link and keyboard path work; focus is
 visible. Screenshots (Chromium only) go to --out. Exit status is 1 on any failure.
 """
@@ -293,6 +294,22 @@ def toggle(browser: Browser, base: str, shots: Path | None, name: str) -> None:
         page.evaluate("getComputedStyle(document.body).backgroundColor") == after,
         "the choice is remembered",
     )
+    bulk_bar(page, base, name)  # the same sign-in: each one counts against a limit
+
+
+def bulk_bar(page: Page, base: str, name: str) -> None:
+    print(f"  [{name}] bulk action bar")
+    page.goto(f"{base}/admin/posts")
+    bar = page.locator("[data-hn-bulkbar]")
+    check(bar.is_hidden(), "the bulk bar is hidden while no row is selected")
+    page.locator("[data-hn-select-row]").first.check()
+    check(bar.is_visible(), "selecting a row shows the bulk bar")
+    check(
+        page.locator("[data-hn-selected-count]").inner_text() == "1",
+        "the bar counts the selected rows",
+    )
+    page.locator("[data-hn-select-row]").first.uncheck()
+    check(bar.is_hidden(), "clearing the selection hides the bulk bar again")
 
 
 def dark(browser: Browser, base: str, shots: Path | None, name: str) -> None:
