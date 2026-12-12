@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import datetime
 import functools
+import logging
 import threading
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -34,6 +35,8 @@ from hinoki.ui.contexts import LEGACY, SHAPES, Shape, legacy_placeholders
 from hinoki.ui.themes import Theme, resolve
 
 ASSETS = Path(__file__).parent / "assets"
+log = logging.getLogger("hinoki.ui")
+
 BUILT_IN = "built-in"
 """The label of the level of the built-in components."""
 
@@ -224,7 +227,10 @@ class Templates:
             raise TemplateError(f"unknown component {component!r}")
         given = contract_values(component, SHAPES[name], values)
         page = (self._prepared or self.prepare()).page
-        return Raw(page.render(name, given, Raw, datetime.UTC)[0])
+        html, replaced = page.render(name, given, Raw, datetime.UTC)
+        for where in replaced:
+            log.warning("%s: an unsafe URL was replaced by about:invalid", where)
+        return Raw(html)
 
 
 def render_legacy(
