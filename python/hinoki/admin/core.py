@@ -6,6 +6,7 @@ import re
 import types
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, tzinfo
+from pathlib import Path
 from typing import Any, overload
 
 from hinoki.access import Access
@@ -27,7 +28,7 @@ from hinoki.admin.modeladmin import ModelAdmin
 from hinoki.admin.pages import PageSpec, build_spec, check_permission, page_view
 from hinoki.admin.parts import Event, Link
 from hinoki.admin.site import SECURITY_HEADERS, find_registration
-from hinoki.admin.templates import Templates, placeholders
+from hinoki.admin.templates import Templates, TemplatesDirectory, placeholders
 from hinoki.admin.themes import Theme
 from hinoki.admin.users.auth import (
     BASE_PERMISSION,
@@ -159,6 +160,7 @@ class Admin:
         self.timezone: tzinfo = UTC
         self._bound_timezone: tzinfo | None = None
         self._templates_directory = templates
+        self._app_templates: tuple[TemplatesDirectory, ...] = ()
         self._theme_given = theme is not None
         self.models: dict[str, ModelAdmin[Any]] = {}
         self.pages: dict[str, PageSpec] = {}
@@ -172,10 +174,21 @@ class Admin:
         """Use ``theme``: the override directory is checked now, the built-in
         components and assets are read when the application starts
         (``prepare``) or on first use."""
-        self.templates = Templates(self._templates_directory, theme)
+        self.templates = Templates(
+            self._templates_directory, theme, directories=self._app_templates
+        )
         self.theme = self.templates.theme
         self.parts = Components(self.templates, self.timezone)
         self._digests: dict[str, str] | None = None
+
+    def bind_app_templates(self, directory: Path | TemplatesDirectory) -> None:
+        """Read the app's templates directory too, above the built-in
+        components: ``Hinoki.prepare()`` passes ``[ui] templates`` before
+        preparing the admin, so its pages can place ``ui.use`` blocks."""
+        if not isinstance(directory, TemplatesDirectory):
+            directory = TemplatesDirectory(Path(directory))
+        self._app_templates = (directory,)
+        self.templates.directories = self._app_templates
 
     def prepare(self) -> None:
         """Read the built-in components, stylesheet, script and icons, once

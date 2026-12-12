@@ -71,10 +71,19 @@ class ProjectManifest:
     email_templates: tuple[str, ...] = ()  # ``module:attribute`` targets
     commands: tuple[str, ...] = ()  # ``module:attribute`` targets
     static: tuple[ProjectStatic, ...] = ()  # public ``[[static]]`` mounts
+    ui_templates: str = ""  # ``[ui] templates``: the app's templates directory
 
     @property
     def root(self) -> Path:
         return self.path.parent
+
+    @property
+    def templates_directory(self) -> Path | None:
+        """The app's templates directory (``[ui] templates``), relative to the
+        manifest's directory, or ``None``. Nothing is read."""
+        if not self.ui_templates:
+            return None
+        return self.root / Path(self.ui_templates).expanduser()
 
     def static_mounts(self) -> list[Static]:
         """One public ``http.Static`` per ``[[static]]`` table, its directory
@@ -542,6 +551,7 @@ def load_manifest(path: Path | None = None) -> ProjectManifest:
         email_templates,
         commands,
         _parse_statics(data.get("static", [])),
+        _parse_ui(data.get("ui", {})),
     )
     manifest.ordered_apps()
     return manifest
@@ -559,6 +569,25 @@ def _parse_target_list(project: dict[str, object], key: str) -> tuple[str, ...]:
 
 
 STATIC_KEYS = ("path", "directory")
+UI_KEYS = ("templates",)
+
+
+def _parse_ui(raw: object) -> str:
+    """The ``[ui]`` table: ``templates``, the app's templates directory."""
+    if not isinstance(raw, dict):
+        raise ProjectError("ui must be a [ui] table")
+    unknown = sorted(set(raw) - set(UI_KEYS))
+    if unknown:
+        raise ProjectError(
+            f"unknown key {unknown[0]!r} in [ui]; the keys are {', '.join(UI_KEYS)}"
+        )
+    templates = raw.get("templates", "")
+    if "templates" in raw and (not isinstance(templates, str) or not templates):
+        raise ProjectError(
+            "[ui] templates must be a directory, relative to hinoki.toml, such as "
+            'templates = "templates"'
+        )
+    return templates if isinstance(templates, str) else ""
 
 
 def _parse_statics(raw: object) -> tuple[ProjectStatic, ...]:

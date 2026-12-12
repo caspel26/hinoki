@@ -7,6 +7,15 @@ prepared: when the application starts (``Hinoki.prepare()``), or on first use.
 Nothing is read when a ``Templates`` is created, apart from an override
 directory.
 
+Above the built-ins, a renderer may read directories of template-only
+components, ``components/<Name>.html`` in the page syntax (``TemplatesDirectory``):
+a ``ui.PageRenderer``'s own ``templates=`` directory (profile ``override``),
+then the app's templates directory (``[ui] templates`` in ``hinoki.toml``,
+profile ``component``). They are read and composed with the built-ins in
+``prepare()``; a call site that names an unknown component or parameter stops
+it. ``PREPARED`` holds every prepared ``Templates`` of the process, which
+``ui.use`` checks its names against.
+
 An application's override directory (``Admin(templates=...)``) keeps the
 legacy reader: ``components/<name>.html`` named after a legacy file name
 (``navitem``, ``form``, ...) in the legacy syntax, ``{{ name }}`` placeholders
@@ -22,11 +31,14 @@ shown as ``str()`` shows it and escaped, an html value must be ``Raw``.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
+import difflib
 import functools
 import logging
 import threading
-from collections.abc import Mapping, Sequence
+import weakref
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +51,9 @@ log = logging.getLogger("hinoki.ui")
 
 BUILT_IN = "built-in"
 """The label of the level of the built-in components."""
+
+MAX_SOURCE_BYTES = 256 * 1024  # the engine refuses more; a larger file is not read
+MAX_DIRECTORY_FILES = 10_000  # the most component files one directory may hold
 
 
 @functools.cache
@@ -77,6 +92,107 @@ class Raw(str):
     __slots__ = ()
 
 
+class Placed(str):
+    """HTML Hinoki rendered from blocks for a ``ui.use`` call: the only value a
+    template-only component places as html. A ``Raw`` or any other ``str``
+    given to ``ui.use`` is text, escaped where it is placed."""
+
+    __slots__ = ()
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class TemplatesDirectory:
+    """A directory of template-only components, ``components/<Name>.html``.
+
+    ``kind`` is the profile its files are checked with (``"override"`` for a
+    renderer's own directory, ``"component"`` for the app's); ``origin`` says
+    where it was given and ``against`` how a relative path was resolved, for
+    messages. Nothing is read until the templates are prepared."""
+
+    path: Path
+    kind: str = "component"
+    origin: str = "app templates"
+    against: str = ""
+
+    @property
+    def label(self) -> str:
+        return "templates directory" if self.kind == "override" else "app templates"
+
+
+def shown(path: Path) -> str:
+    """``path`` as messages show it: relative to the current directory when
+    it is inside it."""
+    try:
+        return path.relative_to(Path.cwd()).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def component_files(directory: TemplatesDirectory) -> Iterator[Path]:
+    """Every ``.html`` file a templates directory holds where a component
+    could be meant: at its top and anywhere under ``components/``."""
+    root = directory.path
+    if not root.is_dir():
+        where = f" ({directory.against})" if directory.against else ""
+        raise TemplateError(
+            f"{directory.origin}: the directory {root} does not exist{where}"
+        )
+    yield from sorted(root.glob("*.html"))
+    folder = root / "components"
+    if folder.is_symlink():
+        raise TemplateError(
+            f"{shown(folder)}: a symbolic link is refused in a templates directory"
+        )
+    yield from sorted(folder.rglob("*.html"))
+
+
+def directory_source(directory: TemplatesDirectory, path: Path) -> tuple[str, str, str]:
+    """``(name, file, source)`` of one component file, or ``TemplateError``
+    for a link, a name outside the grammar, a file too large or not UTF-8."""
+    where = shown(path)
+    if path.is_symlink():
+        raise TemplateError(
+            f"{where}: a symbolic link is refused in a templates directory"
+        )
+    relative = path.relative_to(directory.path).as_posix()
+    stem = relative.removeprefix("components/").removesuffix(".html")
+    if relative.startswith("components/") and stem in LEGACY:
+        raise TemplateError(
+            f"{where}: an old admin file name is read only by Admin(templates=...); "
+            f"name it components/{LEGACY[stem]}.html"
+        )
+    try:
+        name = core.component_file_name(relative)
+    except ValueError as exc:
+        raise TemplateError(f"{shown(directory.path)}/{exc}") from None
+    if name in SHAPES:
+        raise TemplateError(
+            f"{where}: {name} is a built-in component; a templates directory adds "
+            "components and does not replace a built-in one"
+        )
+    if path.stat().st_size > MAX_SOURCE_BYTES:
+        raise TemplateError(f"{where}: a template is at most {MAX_SOURCE_BYTES} bytes")
+    try:
+        return name, where, path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        raise TemplateError(f"{where}: not valid UTF-8") from None
+
+
+def directory_level(
+    directory: TemplatesDirectory,
+) -> tuple[str, str, list[tuple[str, str, str]]]:
+    """The level of ``core.PageTemplate`` a templates directory gives."""
+    files: list[tuple[str, str, str]] = []
+    for path in component_files(directory):
+        if len(files) >= MAX_DIRECTORY_FILES:
+            raise TemplateError(
+                f"{shown(directory.path)}: a templates directory holds at most "
+                f"{MAX_DIRECTORY_FILES} components"
+            )
+        files.append(directory_source(directory, path))
+    return directory.label, directory.kind, files
+
+
 def escape(value: object) -> Raw:
     """HTML-escape any value (attributes included) into a ``Raw`` string."""
     return Raw(core.html_escape(str(value)))
@@ -91,9 +207,14 @@ class Prepared:
     """What the built-in components read from disk, once: the compiled
     components, the icon sprite, the stylesheet and the admin script."""
 
-    __slots__ = ("page", "script", "sources", "sprite", "stylesheet")
+    __slots__ = ("names", "page", "script", "sources", "sprite", "stylesheet")
 
-    def __init__(self, theme: Theme, directory: Path | None) -> None:
+    def __init__(
+        self,
+        theme: Theme,
+        directory: Path | None,
+        directories: Sequence[TemplatesDirectory] = (),
+    ) -> None:
         folder = ASSETS / "components"
         sources = {
             name: component_source(folder, shape) for name, shape in SHAPES.items()
@@ -107,7 +228,11 @@ class Prepared:
             (name, f"{BUILT_IN} components/{name}.html", source)
             for name, source in sources.items()
         ]
-        self.page = core.PageTemplate([(BUILT_IN, "builtin", files)])
+        levels = [directory_level(each) for each in directories]
+        self.names = frozenset(
+            [*sources, *(name for _, _, given in levels for name, _, _ in given)]
+        )
+        self.page = core.PageTemplate([*levels, (BUILT_IN, "builtin", files)])
         self.sprite = Raw(read(ASSETS / "icons.svg"))
         parts = [read(ASSETS / "base.css"), theme.tokens_css()]
         if directory is not None and (directory / "admin.css").is_file():
@@ -159,9 +284,16 @@ class Templates:
     the assets are read by ``prepare()``, once."""
 
     def __init__(
-        self, directory: str | Path | None = None, theme: str | Theme = "studio"
+        self,
+        directory: str | Path | None = None,
+        theme: str | Theme = "studio",
+        *,
+        directories: Sequence[TemplatesDirectory] = (),
+        owner: str = "admin",
     ) -> None:
         self.directory = Path(directory) if directory else None
+        self.directories = tuple(directories)  # above the built-ins, top first
+        self.owner = owner
         self.theme = resolve(theme)
         self.check_overrides()
         self.overrides = self.read_overrides()
@@ -206,9 +338,29 @@ class Templates:
         if prepared is None:
             with self._lock:
                 if self._prepared is None:
-                    self._prepared = Prepared(self.theme, self.directory)
+                    self._prepared = Prepared(
+                        self.theme, self.directory, self.directories
+                    )
+                    warn_differences(self)
+                    PREPARED.add(self)
                 prepared = self._prepared
         return prepared
+
+    def parameters(self, name: str) -> dict[str, bool] | None:
+        """The parameters of the component ``name`` here, as ``{name:
+        required}``, or ``None`` when no component has that name."""
+        prepared = self.prepare()
+        if name not in prepared.names:
+            return None
+        return dict(prepared.page.parameters(name))
+
+    def use(
+        self, name: str, values: dict[str, object], timezone: datetime.tzinfo
+    ) -> Raw:
+        """Render the component ``name`` for ``ui.use``: only ``Placed``
+        values are html; datetimes are shown in ``timezone``."""
+        page = (self._prepared or self.prepare()).page
+        return self.placed(page.render(name, values, Placed, timezone))
 
     @property
     def sources(self) -> dict[str, str]:
@@ -266,3 +418,69 @@ def render_legacy(
         raise TemplateError(
             f"{component}: {key!r} is raw but not a Raw value"
         ) from None
+
+
+PREPARED: weakref.WeakSet[Templates] = weakref.WeakSet()
+"""Every ``Templates`` prepared in this process and still alive."""
+
+
+def suggestion(word: str, names: Iterable[str]) -> str:
+    close = difflib.get_close_matches(word, sorted(names), n=1)
+    return f"; did you mean {close[0]}?" if close else ""
+
+
+def required_names(templates: Templates, name: str) -> frozenset[str] | None:
+    found = templates.parameters(name)
+    if found is None:
+        return None
+    return frozenset(param for param, required in found.items() if required)
+
+
+def warn_differences(templates: Templates) -> None:
+    """Warn when a component this ``templates`` shares with another prepared
+    one needs other parameters there: a ``ui.use`` call must suit both."""
+    prepared = templates.prepare()  # already prepared: no lock is taken
+    for other in list(PREPARED):
+        for name in sorted(prepared.names & other.prepare().names):
+            mine = required_names(templates, name) or frozenset()
+            theirs = required_names(other, name) or frozenset()
+            for extra in sorted(mine - theirs):
+                log.warning(
+                    "%s needs %s in %s but not in %s; ui.use calls must pass it",
+                    name,
+                    extra,
+                    describe(templates),
+                    describe(other),
+                )
+
+
+def describe(templates: Templates) -> str:
+    return f"{templates.owner} (theme {templates.theme.name})"
+
+
+def check_use(name: str, given: Iterable[str]) -> None:
+    """Refuse a ``ui.use`` call that no prepared renderer could place: an
+    unknown component, or a parameter no renderer's component takes. Without
+    a prepared renderer the call is checked when it is rendered."""
+    known = list(PREPARED)
+    if not known:
+        return
+    params: set[str] = set()
+    found = False
+    for templates in known:
+        taken = templates.parameters(name)
+        if taken is not None:
+            found = True
+            params.update(taken)
+    if not found:
+        names = set().union(*(each.prepare().names for each in known))
+        raise TypeError(
+            f"ui.use({name!r}): no component named {name} in any configured "
+            f"renderer{suggestion(name, names)}"
+        )
+    for key in given:
+        if key not in params:
+            raise TypeError(
+                f"ui.use({name!r}, {key}=...): {name} has no parameter {key} in "
+                f"any configured theme{suggestion(key, params)}"
+            )

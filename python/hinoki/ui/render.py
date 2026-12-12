@@ -6,7 +6,8 @@ messages) and, for the admin, the renderers of its own blocks (forms and
 action buttons) in ``extra``. Every value a block holds is escaped; ``Raw``
 is not trusted in a cell. A ``ui.Component`` renders its checked template;
 its slots hold only ``hinoki.ui`` blocks and components, never the owner's
-own blocks.
+own blocks. A ``ui.use`` block renders the component its renderer resolves,
+with its block values rendered the same way.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ import types
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any, cast
 
-from hinoki.ui.blocks import Details, Notice, Section, Stats, Table, Text
+from hinoki.ui.blocks import Block, Details, Notice, Section, Stats, Table, Text
 from hinoki.ui.charts import Chart, chart_html
 from hinoki.ui.components import (
     MAX_DEPTH,
@@ -30,7 +31,8 @@ from hinoki.ui.components import (
 from hinoki.ui.contexts import Detail, Html
 from hinoki.ui.fragments import Fragments, plain_text
 from hinoki.ui.parts import SAFE_HREF, Avatar, Badge, Link
-from hinoki.ui.templates import Raw, TemplateError, Templates, escape
+from hinoki.ui.templates import Placed, Raw, TemplateError, Templates, escape
+from hinoki.ui.uses import Use
 
 type BlockRenderer = Callable[[Context, Any], Raw]
 type CellHook = Callable[[Context, object], Raw | None]
@@ -66,8 +68,8 @@ def cell(ctx: Context, value: object) -> Raw:
         rendered = ctx.fragments.avatar(value.name)
     elif isinstance(value, Link):
         rendered = link_html(ctx.templates, value)
-    elif isinstance(value, Component):
-        rendered = render_component(ctx, value)
+    elif isinstance(value, Component | Use):
+        rendered = render_block(ctx, value)
     elif ctx.cell_hook is not None:
         rendered = ctx.cell_hook(ctx, value)
     if rendered is not None:
@@ -142,6 +144,51 @@ def render_link(ctx: Context, block: Link) -> Raw:
     return ctx.templates.component("PageLink", link=link_html(ctx.templates, block))
 
 
+def nested(ctx: Context) -> Context:
+    """The context of the blocks a component holds: one level deeper, without
+    the owner's own blocks; deeper than ``MAX_DEPTH`` is a ``TemplateError``."""
+    if ctx.depth >= MAX_DEPTH:
+        raise TemplateError(
+            f"{ctx.owner}: components are nested more than {MAX_DEPTH} levels deep"
+        )
+    return dataclasses.replace(ctx, depth=ctx.depth + 1, extra=EMPTY, cell_hook=None)
+
+
+def is_blocks(value: object) -> bool:
+    return isinstance(value, tuple | list) and all(
+        isinstance(each, Block) for each in value
+    )
+
+
+def use_value(ctx: Context, name: str, value: object) -> object:
+    """A ``ui.use`` value as the template reads it: blocks (and ``children``)
+    rendered to html, a ``str`` subclass such as ``Raw`` as plain text, and
+    anything else as given."""
+    if isinstance(value, Block):
+        return Placed(render_blocks(ctx, (value,)))
+    if is_blocks(value) and (value or name == "children"):
+        return Placed(render_blocks(ctx, cast(Sequence[Block], value)))
+    if isinstance(value, str) and type(value) is not str:
+        return str.__str__(value)
+    return value
+
+
+def render_use(ctx: Context, use: Use) -> Raw:
+    """The component ``use`` names, resolved by this renderer; a problem with
+    its values is a ``TemplateError`` naming the renderer and its theme."""
+    inner = nested(ctx)
+    values = {name: use_value(inner, name, value) for name, value in use.values.items()}
+    try:
+        return ctx.templates.use(use.name, values, ctx.fragments.timezone)
+    except TemplateError as exc:
+        raise TemplateError(
+            f"ui.use({use.name!r}) placed by {ctx.owner} "
+            f"(theme {ctx.templates.theme.name}): {exc}",
+            problems=exc.problems,
+            truncated=exc.truncated,
+        ) from None
+
+
 RENDERERS: Mapping[type, BlockRenderer] = types.MappingProxyType(
     {
         Section: render_section,
@@ -152,6 +199,7 @@ RENDERERS: Mapping[type, BlockRenderer] = types.MappingProxyType(
         Stats: render_stats,
         Chart: render_chart,
         Link: render_link,
+        Use: render_use,
     }
 )
 
@@ -161,11 +209,7 @@ def render_component(ctx: Context, component: Component) -> Raw:
     one level deeper, without the owner's own blocks. A component that is not
     loaded yet is loaded now; a bad one is a ``TemplateError``."""
     spec = loaded(type(component))
-    if ctx.depth >= MAX_DEPTH:
-        raise TemplateError(
-            f"{ctx.owner}: components are nested more than {MAX_DEPTH} levels deep"
-        )
-    inner = dataclasses.replace(ctx, depth=ctx.depth + 1, extra=EMPTY, cell_hook=None)
+    inner = nested(ctx)
     timezone = ctx.fragments.timezone
     values: dict[str, str] = {}
     for field in spec.fields:
@@ -201,4 +245,5 @@ __all__ = [
     "render_block",
     "render_blocks",
     "render_component",
+    "render_use",
 ]

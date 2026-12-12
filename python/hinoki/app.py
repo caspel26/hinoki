@@ -90,7 +90,7 @@ from hinoki.settings import (
 )
 from hinoki.ui.components import load_components
 from hinoki.ui.page import PageRenderer
-from hinoki.ui.templates import TemplateError
+from hinoki.ui.templates import TemplateError, Templates, TemplatesDirectory
 from hinoki.utils import Clock, _read_utc, utc_now, utc_today
 from hinoki.waivers import EXPIRED, WaiverError, apply_waivers, read_waivers
 from hinoki.websocket import WebSocketRoute, websocket_of
@@ -145,6 +145,13 @@ def bind_app_timezone(
     bind_settings = getattr(admin, "bind_settings", None)
     if callable(bind_settings):
         bind_settings(settings, env_prefix)
+
+
+def bind_templates(item: object, directory: TemplatesDirectory | None) -> None:
+    """Give an included admin or page renderer the app's templates directory."""
+    bind = getattr(item, "bind_app_templates", None)
+    if directory is not None and callable(bind):
+        bind(directory)
 
 
 def bind_app_timezones(
@@ -952,14 +959,28 @@ class Hinoki:
         a route rendering with a page renderer this application does not
         include, stops startup with a ``RegistrationError``. Components are
         loaded and checked too (``load_components``), and each included admin
-        reads its built-in components, stylesheet, script and icons."""
+        reads its built-in components, stylesheet, script and icons. The app's
+        templates directory (``[ui] templates`` in ``hinoki.toml``) is given
+        to every page renderer and admin first; a template that cannot be
+        composed stops startup with a ``RegistrationError``."""
         for static in self._statics:
             static.prepare()
-        for admin in self._admins:
-            prepare = getattr(admin, "prepare", None)
-            if callable(prepare):
-                prepare()
-        self.load_components()
+        app_templates = self.app_templates()
+        try:
+            for admin in self._admins:
+                bind_templates(admin, app_templates)
+                prepare = getattr(admin, "prepare", None)
+                if callable(prepare):
+                    prepare()
+            self.load_components()
+            self._check_page_renderers()
+            for renderer in self._page_renderers:
+                bind_templates(renderer, app_templates)
+                renderer.prepare()
+        except TemplateError as exc:
+            raise RegistrationError(str(exc)) from exc
+
+    def _check_page_renderers(self) -> None:
         for route in self._routes:
             for renderer in route.renderers:
                 if (
@@ -970,8 +991,32 @@ class Hinoki:
                         f"{route.name} uses a ui.PageRenderer that this "
                         "application does not include; add it to include=[...]"
                     )
-        for renderer in self._page_renderers:
-            renderer.prepare()
+
+    def app_templates(self) -> TemplatesDirectory | None:
+        """The app's templates directory, ``[ui] templates`` in the
+        ``hinoki.toml`` that declares this application, or ``None``."""
+        manifest = manifest_declaring(*self._origin)
+        directory = manifest.templates_directory if manifest is not None else None
+        if manifest is None or directory is None:
+            return None
+        return TemplatesDirectory(
+            directory,
+            origin=f"[ui] templates in {manifest.path.name}",
+            against=f"resolved against {manifest.root}, the directory of "
+            f"{manifest.path.name}",
+        )
+
+    def check_templates(self) -> None:
+        """Compose the app's templates directory with the built-in components,
+        as every renderer does when it starts (``hinoki check``); a problem
+        raises ``RegistrationError`` listing the first one."""
+        directory = self.app_templates()
+        if directory is None:
+            return
+        try:
+            Templates(directories=(directory,), owner="hinoki check").prepare()
+        except TemplateError as exc:
+            raise RegistrationError(str(exc)) from exc
 
     def load_components(self) -> None:
         """Import the ``components`` modules that ``hinoki.toml`` declares for

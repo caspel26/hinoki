@@ -304,6 +304,7 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
     try:
         app = build_app(args.target)
         app.load_components()
+        app.check_templates()
         import_project_models(args.target)
         check_resolved()
         rules = build_rules(args.rules, app)

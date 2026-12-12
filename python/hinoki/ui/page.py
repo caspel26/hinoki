@@ -19,11 +19,13 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import os
 import re
 import threading
 import types
 from collections.abc import Iterator, Sequence
 from datetime import tzinfo
+from pathlib import Path
 from typing import Any
 
 from hinoki.api import API
@@ -38,8 +40,9 @@ from hinoki.ui.components import Component
 from hinoki.ui.fragments import LOGO_PATH, Fragments
 from hinoki.ui.parts import Link
 from hinoki.ui.render import RENDERERS, Context, render_blocks
-from hinoki.ui.templates import ASSETS, Raw, Templates, escape
+from hinoki.ui.templates import ASSETS, Raw, Templates, TemplatesDirectory, escape
 from hinoki.ui.themes import Theme, resolve
+from hinoki.ui.uses import Use
 
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; frame-ancestors 'none'; form-action 'self'; "
@@ -78,7 +81,7 @@ def cells_of(block: object) -> Iterator[object]:
         yield from block.fields.values()
 
 
-CELL_BLOCKS: tuple[type, ...] = (Component, Link)  # blocks a cell may hold
+CELL_BLOCKS: tuple[type, ...] = (Component, Link, Use)  # blocks a cell may hold
 
 
 def read_only(value: object) -> bool:
@@ -139,8 +142,10 @@ class Prepared:
 
     __slots__ = ("stylesheet", "templates", "token")
 
-    def __init__(self, theme: Theme) -> None:
-        self.templates = Templates(None, theme)
+    def __init__(
+        self, theme: Theme, directories: Sequence[TemplatesDirectory], owner: str
+    ) -> None:
+        self.templates = Templates(None, theme, directories=directories, owner=owner)
         self.templates.prepare()
         css = (
             (ASSETS / "base.css").read_text(encoding="utf-8"),
@@ -163,6 +168,12 @@ class PageRenderer(Renderer):
 
     ``respond(page, status=404)`` answers another status with the same
     headers; annotate the route ``-> ui.Page | http.HTML``.
+
+    ``templates`` is a directory of template-only components,
+    ``components/<Name>.html``, read when the renderer starts: a component
+    there wins over one of the same name in the app's templates directory
+    (``[ui] templates`` in ``hinoki.toml``) and over a built-in one. A relative
+    path is resolved against the current directory when the renderer starts.
     """
 
     media_type = "text/html; charset=utf-8"
@@ -177,7 +188,13 @@ class PageRenderer(Renderer):
         stylesheets: Sequence[str] = (),
         scripts: Sequence[str] = (),
         lang: str = "en",
+        templates: str | os.PathLike[str] | None = None,
     ) -> None:
+        if templates is not None and not isinstance(templates, str | os.PathLike):
+            raise TypeError(
+                "templates must be a path to a directory (a str or a Path), "
+                f"not {type(templates).__name__}"
+            )
         if not isinstance(assets, str) or not ASSETS_PATH.fullmatch(assets):
             raise ValueError(
                 f"assets must be a literal path such as '/_ui', got {assets!r}"
@@ -190,6 +207,9 @@ class PageRenderer(Renderer):
         self.stylesheets = same_origin_paths("stylesheets", stylesheets)
         self.scripts = same_origin_paths("scripts", scripts)
         self.lang = lang
+        self.templates_directory = Path(templates) if templates is not None else None
+        self._templates_shown = os.fspath(templates) if templates is not None else ""
+        self._app_templates: TemplatesDirectory | None = None
         self.mount: str | None = None
         self.timezone: tzinfo = datetime.UTC
         self._bound_timezone: tzinfo | None = None
@@ -228,11 +248,43 @@ class PageRenderer(Renderer):
         self._bound_timezone = timezone
         self.timezone = timezone
 
+    def bind_app_templates(self, directory: Path | TemplatesDirectory) -> None:
+        """Read the app's templates directory too, below this renderer's own:
+        ``Hinoki.prepare()`` passes ``[ui] templates`` before preparing it."""
+        if not isinstance(directory, TemplatesDirectory):
+            directory = TemplatesDirectory(Path(directory))
+        self._app_templates = directory
+
+    def directories(self) -> list[TemplatesDirectory]:
+        """The template directories above the built-ins, top first; a relative
+        ``templates=`` is resolved against the current directory now."""
+        found = []
+        given = self.templates_directory
+        if given is not None:
+            path, against = given.expanduser(), ""
+            if not path.is_absolute():
+                base = Path.cwd()
+                path, against = (
+                    base / path,
+                    f"resolved against {base}, the current directory",
+                )
+            found.append(
+                TemplatesDirectory(
+                    path,
+                    "override",
+                    f"PageRenderer(templates={self._templates_shown!r})",
+                    against,
+                )
+            )
+        if self._app_templates is not None:
+            found.append(self._app_templates)
+        return found
+
     def prepare(self) -> None:
         """Read the templates and build the stylesheet, once per process."""
         with self._lock:
             if self._prepared is None:
-                self._prepared = Prepared(self.theme)
+                self._prepared = Prepared(self.theme, self.directories(), repr(self))
 
     @property
     def prepared(self) -> Prepared:
