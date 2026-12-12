@@ -180,6 +180,43 @@ fn an_override_takes_the_parameters_of_the_version_below() {
 }
 
 #[test]
+fn the_composition_lists_what_every_component_takes() {
+    let parent = "{% for s in styles %}<i>{{ s }}</i>{% endfor %}\
+                  {% if note %}<p>{{ note }}</p>{% endif %}";
+    let takes = |own: &str| {
+        let composition = composed(&[("Doc", 2, parent), ("Doc", 0, own)]);
+        let pairs = |key: (&str, usize)| -> Vec<(String, bool)> {
+            composition.takes[&(key.0.to_owned(), key.1)]
+                .iter()
+                .map(|(name, required)| (name.clone(), *required))
+                .collect()
+        };
+        (pairs(("Doc", 0)), pairs(("Doc", 2)))
+    };
+    let below = vec![("note".to_owned(), false), ("styles".to_owned(), true)];
+    // use parent forwards what the version below takes, required as there.
+    assert_eq!(
+        takes("<h1>{{ title }}</h1>{% use parent /%}"),
+        (
+            vec![
+                ("note".to_owned(), false),
+                ("styles".to_owned(), true),
+                ("title".to_owned(), true),
+            ],
+            below.clone(),
+        )
+    );
+    // Under a guard on the name, the forwarded name is optional.
+    assert_eq!(
+        takes("{% if styles %}{% use parent /%}{% endif %}"),
+        (
+            vec![("note".to_owned(), false), ("styles".to_owned(), false)],
+            below,
+        )
+    );
+}
+
+#[test]
 fn use_parent_may_not_give_the_parent_an_unknown_parameter() {
     assert_eq!(
         lines(&[
