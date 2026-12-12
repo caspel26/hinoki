@@ -411,6 +411,43 @@ fn an_address_is_checked_with_the_literal_text_before_it() {
 }
 
 #[test]
+fn an_inline_image_may_be_named_after_a_literal_cid_scheme() {
+    // `cid:` names a part of the message; a value after the `:` cannot
+    // change the scheme.
+    for html in [
+        r#"<img src="cid:{{ name }}">"#,
+        r#"<img src=" CID:logo-{{ name }}">"#,
+        r#"<td background="cid:{{ name }}">"#,
+    ] {
+        let template = compile("s", None, html);
+        let rendered = template
+            .render(&map(vec![("name", s("javascript:alert(1)"))]))
+            .unwrap();
+        assert!(rendered.html.contains("javascript:alert(1)"), "{html}");
+    }
+    let image = compile("s", None, r#"<img src="cid:{{ name }}">"#);
+    assert_eq!(
+        image.render(&map(vec![("name", s("logo"))])).unwrap().html,
+        r#"<img src="cid:logo">"#
+    );
+    let error = image.render(&map(vec![("name", s("a\nb"))])).unwrap_err();
+    assert_eq!(first(&error).reason, Reason::UnsafeUrl);
+    // A link or a form does not open a part of the message, and other
+    // literal schemes stay refused.
+    for html in [
+        r#"<a href="cid:{{ x }}">x</a>"#,
+        r#"<form action="cid:{{ x }}"></form>"#,
+        r#"<img src="data:image/png;base64,{{ x }}">"#,
+        r#"<img src="javascript:{{ x }}">"#,
+        r#"<img src="cidx:{{ x }}">"#,
+        r#"<img src="c&#105;d:{{ x }}">"#,
+    ] {
+        let error = Template::compile("t", "s", None, html).unwrap_err();
+        assert_eq!(first(&error).reason, Reason::UnsafeContext, "{html}");
+    }
+}
+
+#[test]
 fn an_address_followed_by_a_tag_or_a_value_must_close_its_own_scheme() {
     for (html, name) in [(r#"<a href="{{ u }}{{ v }}">x</a>"#, "u")] {
         let template = compile("s", None, html);
