@@ -20,6 +20,7 @@ use std::sync::Mutex;
 use hinoki_template::page::parser::{Body, Given, Node, Read, Slot};
 use hinoki_template::page::{
     compile_as, compose, Composition, Kind, Loader, PageError, PageTemplate as Compiled, Profile,
+    Required,
 };
 use hinoki_template::Pos;
 use pyo3::exceptions::PyValueError;
@@ -145,13 +146,21 @@ impl Loader for Sources {
 /// A level as Python gives it: label, kind and `(name, file, source)`.
 type LevelArg = (String, String, Vec<(String, String, String)>);
 
+/// The profile of a level's kind. The built-in level is Hinoki's own markup:
+/// it holds what an override of the same component may hold, and its output
+/// is pinned by golden snapshots instead of the required-element checks.
 fn profile_of(kind: &str, name: &str) -> PyResult<Profile> {
     match kind {
         "component" => Ok(Profile::component()),
         "override" => Ok(Profile::of(Kind::Override, name)),
         "theme" => Ok(Profile::of(Kind::Theme, name)),
+        "builtin" => Ok(Profile {
+            required: Required::default(),
+            ..Profile::of(Kind::Override, name)
+        }),
         _ => Err(PyValueError::new_err(format!(
-            "unknown kind {kind:?} of a level; the kinds are component, override, theme"
+            "unknown kind {kind:?} of a level; the kinds are component, override, theme, \
+             builtin"
         ))),
     }
 }
