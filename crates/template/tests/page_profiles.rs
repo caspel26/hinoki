@@ -443,58 +443,49 @@ fn a_component_template_is_at_most_64_kib_and_a_theme_file_256_kib() {
     accepted(&big, &of(Kind::Theme, "Pill"));
 }
 
-/// A built-in component file in the new syntax: `{{{ x }}}` read as
-/// `{{ x }}`, and `enctype` as its contract 1 replacement.
-fn built_in(file: &str) -> String {
+/// The built-in component file of `name`.
+fn built_in(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../python/hinoki/ui/assets")
-        .join(file);
-    std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-        .replace(
-            "{{{ enctype }}}",
-            "{% if multipart %} enctype=\"multipart/form-data\"{% endif %}",
-        )
-        .replace("{{{", "{{")
-        .replace("}}}", "}}")
+        .join("../../python/hinoki/ui/assets/components")
+        .join(format!("{name}.html"));
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
 #[test]
 fn the_built_in_components_pass_the_theme_profile_of_their_name() {
-    for (file, name) in [
-        ("document.html", "UiDocument"),
-        ("components/form.html", "AdminForm"),
-        ("components/table.html", "AdminTable"),
-        ("components/confirm.html", "AdminConfirm"),
-        ("components/search.html", "AdminSearch"),
-        ("components/topbar.html", "AdminTopbar"),
-        ("components/shell.html", "AdminShell"),
-        ("components/sidebar.html", "AdminSidebar"),
+    for name in [
+        "UiDocument",
+        "AdminForm",
+        "AdminTable",
+        "AdminConfirm",
+        "AdminSearch",
+        "AdminTopbar",
+        "AdminShell",
+        "AdminSidebar",
     ] {
-        let src = built_in(file);
-        if let Err(error) = compile_as(file, &src, &of(Kind::Theme, name)) {
-            panic!("{file}: {:?}", error.lines());
+        let src = built_in(name);
+        if let Err(error) = compile_as(name, &src, &of(Kind::Theme, name)) {
+            panic!("{name}: {:?}", error.lines());
         }
     }
-    let page = built_in("components/page.html");
+    let page = built_in("AdminPage");
     accepted(&page, &of(Kind::Override, "AdminPage"));
 }
 
 #[test]
 fn the_built_in_sign_in_page_lacks_what_the_design_requires_of_a_document() {
-    // Recorded conflict: auth.html has no skip link and no {{ scripts }},
+    // Recorded conflict: AdminAuth has no skip link and no {{ scripts }},
     // which design §7 requires of every document component.
-    let src = built_in("components/auth.html");
+    let src = built_in("AdminAuth");
     let found = lines(&src, &of(Kind::Theme, "AdminAuth"));
     assert_eq!(
         found,
         [
-            "components/auth.html: the skip link <a href=\"#main\"> is missing; keyboard users \
+            "C.html: the skip link <a href=\"#main\"> is missing; keyboard users \
              need it (a document component must keep it)",
-            "components/auth.html: {{ scripts }} is missing; it carries admin.js and must be \
+            "C.html: {{ scripts }} is missing; it carries admin.js and must be \
              unconditional",
         ]
-        .map(|line| line.replace("components/auth.html", "C.html"))
     );
 }
 
