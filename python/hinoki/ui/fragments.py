@@ -178,8 +178,10 @@ class Fragments:
         )
         if not SAFE_HREF.fullmatch(stat.href):
             return card
-        rel = "" if stat.href.startswith("/") else ' rel="noopener noreferrer"'
-        return Raw(f'<a class="hn-statlink" href="{escape(stat.href)}"{rel}>{card}</a>')
+        external = not stat.href.startswith("/")
+        return self.t.component(
+            "StatLink", href=stat.href, external=external, card=card
+        )
 
     def panel(self, ident: str, title: str, body: Raw, tools: Raw = Raw("")) -> Raw:  # noqa: B008
         return self.t.render("card", ident=ident, title=title, tools=tools, body=body)

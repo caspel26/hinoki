@@ -15,7 +15,7 @@ import dataclasses
 import itertools
 import types
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 from hinoki.ui.blocks import Details, Notice, Section, Stats, Table, Text
 from hinoki.ui.charts import Chart, chart_html
@@ -27,6 +27,7 @@ from hinoki.ui.components import (
     render_with,
     slot_blocks,
 )
+from hinoki.ui.contexts import Detail, Html
 from hinoki.ui.fragments import Fragments, plain_text
 from hinoki.ui.parts import SAFE_HREF, Avatar, Badge, Link
 from hinoki.ui.templates import Raw, TemplateError, Templates, escape
@@ -64,7 +65,7 @@ def cell(ctx: Context, value: object) -> Raw:
     elif isinstance(value, Avatar):
         rendered = ctx.fragments.avatar(value.name)
     elif isinstance(value, Link):
-        rendered = link_html(value)
+        rendered = link_html(ctx.templates, value)
     elif isinstance(value, Component):
         rendered = render_component(ctx, value)
     elif ctx.cell_hook is not None:
@@ -78,44 +79,37 @@ def cell(ctx: Context, value: object) -> Raw:
     )
 
 
-def link_html(link: Link) -> Raw:
+def link_html(templates: Templates, link: Link) -> Raw:
     """A link; an address that is not a same-site path or http(s) is shown as text."""
     if not SAFE_HREF.fullmatch(link.href):
         return escape(link.label)
-    rel = "" if link.href.startswith("/") else ' rel="noopener noreferrer"'
-    href, label = escape(link.href), escape(link.label)
-    return Raw(f'<a class="hn-rowlink" href="{href}"{rel}>{label}</a>')
+    external = not link.href.startswith("/")
+    return templates.component(
+        "RowLink", href=link.href, label=link.label, external=external
+    )
 
 
 def render_table(ctx: Context, table: Table) -> Raw:
     if not table.rows:
         return ctx.templates.render("empty", message=table.empty)
-    head = "".join(
-        f'<th scope="col">{escape(name)}</th>'
-        if name
-        else '<th scope="col"><span class="hn-visually-hidden">Actions</span></th>'
-        for name in table.columns
-    )
-    body = "".join(
-        "<tr>" + "".join(f"<td>{cell(ctx, value)}</td>" for value in row) + "</tr>"
-        for row in table.rows
-    )
-    return ctx.templates.render(
+    t = ctx.templates
+    rows = tuple(tuple(cell(ctx, value) for value in row) for row in table.rows)
+    return t.render(
         "datatable",
         caption=table.caption or ctx.label,
-        head=Raw(head),
-        rows=Raw(body),
+        head=t.component("TableHead", columns=tuple(table.columns)),
+        rows=t.component("TableRows", rows=rows),
     )
 
 
 def render_details(ctx: Context, block: Details) -> Raw:
     if not block.fields:
         return ctx.templates.render("empty", message=block.empty)
-    pairs = "".join(
-        f"<dt>{escape(label)}</dt><dd>{cell(ctx, value)}</dd>"
+    fields = tuple(
+        Detail(label=label, value=cast(Html, cell(ctx, value)))
         for label, value in block.fields.items()
     )
-    return Raw(f'<dl class="hn-details">{pairs}</dl>')
+    return ctx.templates.component("Details", fields=fields)
 
 
 def render_section(ctx: Context, section: Section) -> Raw:
@@ -126,8 +120,8 @@ def render_section(ctx: Context, section: Section) -> Raw:
     )
 
 
-def render_text(_ctx: Context, block: Text) -> Raw:
-    return Raw(f'<p class="hn-page-text">{escape(block.text)}</p>')
+def render_text(ctx: Context, block: Text) -> Raw:
+    return ctx.templates.component("PageText", text=block.text)
 
 
 def render_notice(ctx: Context, block: Notice) -> Raw:
@@ -143,9 +137,9 @@ def render_chart(_ctx: Context, block: Chart) -> Raw:
     return chart_html(block)
 
 
-def render_link(_ctx: Context, block: Link) -> Raw:
+def render_link(ctx: Context, block: Link) -> Raw:
     """A link as a block of its own, under the text it follows."""
-    return Raw(f'<p class="hn-page-link">{link_html(block)}</p>')
+    return ctx.templates.component("PageLink", link=link_html(ctx.templates, block))
 
 
 RENDERERS: Mapping[type, BlockRenderer] = types.MappingProxyType(

@@ -493,6 +493,121 @@ class Event(Context):
     when: str
 
 
+# -- tables, details, links and stats --------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Detail:
+    """One label and its value, html Hinoki already rendered."""
+
+    label: str
+    value: Html
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Heading:
+    """A column heading of an admin list: a link that sorts by it (``href``),
+    and its sort direction when the list is sorted by it."""
+
+    label: str
+    href: str
+    sort: str
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Row:
+    """A row of an admin list: its key and title for the select box, the link
+    of its first cell (when it may be edited), and its cells."""
+
+    open: bool
+    key: str
+    title: str
+    href: str
+    cells: tuple[Html, ...]
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class TableHead(Context):
+    """The column headings of a read-only table; an empty name is the actions
+    column."""
+
+    inline = True
+    columns: tuple[str, ...]
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class TableRows(Context):
+    """The rows of a read-only table, each a tuple of html cells."""
+
+    inline = True
+    rows: tuple[tuple[Html, ...], ...]
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class Details(Context):
+    """Labels and values, as a description list."""
+
+    inline = True
+    fields: tuple[Detail, ...]
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class RowLink(Context):
+    """A link in a cell; ``external`` adds ``rel="noopener noreferrer"``."""
+
+    inline = True
+    href: str
+    label: str
+    external: bool
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class PageLink(Context):
+    """A link as a block of its own."""
+
+    inline = True
+    link: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class PageText(Context):
+    """A paragraph of text."""
+
+    inline = True
+    text: str
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class StatLink(Context):
+    """A stat card that links somewhere."""
+
+    inline = True
+    href: str
+    external: bool
+    card: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminTableHead(Context):
+    """The headings of an admin list, after the select-all box."""
+
+    inline = True
+    select_all: bool
+    columns: tuple[Heading, ...]
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminTableRows(Context):
+    """The rows of an admin list, one per line, or the ``nothing`` message in
+    a cell ``span`` columns wide."""
+
+    inline = True
+    rows: tuple[Row, ...]
+    select: bool
+    span: int
+    nothing: Html
+
+
 CONTEXTS: Final[tuple[type[Context], ...]] = (
     AdminPage,
     AdminAuth,
@@ -530,6 +645,15 @@ CONTEXTS: Final[tuple[type[Context], ...]] = (
     Avatar,
     Activity,
     Event,
+    TableHead,
+    TableRows,
+    Details,
+    RowLink,
+    PageLink,
+    PageText,
+    StatLink,
+    AdminTableHead,
+    AdminTableRows,
 )
 """Every context class of contract 1."""
 
@@ -574,6 +698,9 @@ __all__ = [
     "CONTRACT",
     "LEGACY",
     "Crumb",
+    "Detail",
+    "Heading",
+    "Row",
     "SHAPES",
     "Context",
     "Flag",
