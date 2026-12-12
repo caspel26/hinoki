@@ -612,10 +612,17 @@ def test_defining_a_file_component_reads_nothing(
 
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    # Another test file may have imported its own ``sample`` package: forget it
+    # before and after, so ``sample.main`` is this project's.
+    forget_sample()
     root = create("sample", tmp_path)
     monkeypatch.chdir(root)
     monkeypatch.syspath_prepend(str(root))
     yield root
+    forget_sample()
+
+
+def forget_sample() -> None:
     for module in [m for m in sys.modules if m.split(".")[0] == "sample"]:
         del sys.modules[module]
 
