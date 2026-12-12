@@ -10,6 +10,7 @@ pub mod error;
 pub mod escape;
 pub mod lexer;
 pub mod limits;
+pub mod page;
 pub mod parser;
 pub mod scanner;
 

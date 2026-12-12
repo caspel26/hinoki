@@ -67,7 +67,7 @@ fn is_blank(byte: u8) -> bool {
     byte == b' ' || byte == b'\t'
 }
 
-fn is_ident(text: &str) -> bool {
+pub(crate) fn is_ident(text: &str) -> bool {
     let mut bytes = text.bytes();
     let first = bytes
         .next()
@@ -129,7 +129,7 @@ pub(crate) fn position(src: &str, offset: usize) -> Pos {
 
 /// Walks forward through the source, so positions of increasing offsets cost
 /// one pass in total.
-struct Cursor<'a> {
+pub(crate) struct Cursor<'a> {
     src: &'a str,
     offset: usize,
     line: u32,
@@ -137,7 +137,7 @@ struct Cursor<'a> {
 }
 
 impl<'a> Cursor<'a> {
-    fn new(src: &'a str) -> Self {
+    pub(crate) fn new(src: &'a str) -> Self {
         Self {
             src,
             offset: 0,
@@ -146,7 +146,7 @@ impl<'a> Cursor<'a> {
         }
     }
 
-    fn pos(&mut self, to: usize) -> Pos {
+    pub(crate) fn pos(&mut self, to: usize) -> Pos {
         let to = to.min(self.src.len());
         for ch in self.src[self.offset..to].chars() {
             if ch == '\n' {
@@ -180,14 +180,14 @@ fn check_controls(src: &str, part: Part) -> Result<(), Problem> {
 
 /// What kind of template opener sits at an index.
 #[derive(Clone, Copy)]
-enum OpenKind {
+pub(crate) enum OpenKind {
     Output,
     Tag,
     Comment,
 }
 
 /// The next `{{`, `{%`, or `{#` at or after `from`.
-fn find_open(src: &str, from: usize) -> Option<(usize, OpenKind)> {
+pub(crate) fn find_open(src: &str, from: usize) -> Option<(usize, OpenKind)> {
     let bytes = src.as_bytes();
     let mut at = from;
     while let Some(found) = bytes[at..].iter().position(|&b| b == b'{') {
@@ -204,7 +204,12 @@ fn find_open(src: &str, from: usize) -> Option<(usize, OpenKind)> {
 
 /// When the tag or comment spans a whole line, the end of the text before it
 /// and the start of the text after it, so that the line disappears.
-fn standalone_span(src: &str, text_from: usize, open: usize, end: usize) -> Option<(usize, usize)> {
+pub(crate) fn standalone_span(
+    src: &str,
+    text_from: usize,
+    open: usize,
+    end: usize,
+) -> Option<(usize, usize)> {
     let bytes = src.as_bytes();
     let mut start = open;
     while start > text_from && is_blank(bytes[start - 1]) {
@@ -228,7 +233,7 @@ fn standalone_span(src: &str, text_from: usize, open: usize, end: usize) -> Opti
 
 /// The tag content between `inner_start` and `close`, trimmed, as a byte
 /// range, and the position of its first character.
-fn trim_inner(
+pub(crate) fn trim_inner(
     src: &str,
     cursor: &mut Cursor<'_>,
     inner_start: usize,
