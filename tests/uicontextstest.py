@@ -366,3 +366,18 @@ def test_admin_table_rows_with_no_row_show_the_empty_message() -> None:
         "AdminTableRows", rows=(), select=False, span=2, nothing=Raw("<p>none</p>")
     )
     assert rendered == '<tr><td colspan="2"><p>none</p></td></tr>'
+
+
+BAR = '<div class="hn-bulkbar" data-hn-bulkbar>'
+
+
+def test_the_bulk_bar_lists_delete_then_the_bulk_actions() -> None:
+    actions = ({"name": "a&", "label": "Archive <all>"},)
+    rendered = Templates().component("AdminBulkBar", delete=True, actions=actions)
+    assert rendered == (
+        BAR + "<span><strong data-hn-selected-count>0</strong> selected</span>"
+        '<button class="hn-btn hn-danger-soft" type="submit" name="action" '
+        'value="delete">Delete selected</button>'
+        '<button class="hn-btn" type="submit" name="action" value="a&amp;">'
+        "Archive &lt;all&gt;</button></div>"
+    )
