@@ -471,29 +471,42 @@ impl<'py> State<'_, 'py> {
         Ok(value.clone())
     }
 
+    /// The cached plan of a field, found without holding the cache's lock
+    /// across a Python call (which may release the GIL), and with nothing
+    /// dropped under the lock.
     fn how(&self, value: &Bound<'py, PyAny>, segment: &Bound<'py, PyString>) -> PyResult<How> {
         let ty = value.get_type();
         let key = (ty.as_ptr() as usize, segment.as_ptr() as usize);
-        let mut cache = self
-            .inner
-            .fields
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(plan) = cache.get(&key) {
+        if let Some(plan) = self.fields().get(&key) {
             return Ok(plan.how.copy(self.py));
         }
         let how = field_how(self.py, &ty, segment)?;
-        if cache.len() >= MAX_FIELD_PLANS {
-            cache.clear();
-        }
-        cache.insert(
-            key,
-            FieldPlan {
-                _ty: ty.unbind(),
-                how: how.copy(self.py),
-            },
-        );
+        let plan = FieldPlan {
+            _ty: ty.unbind(),
+            how: how.copy(self.py),
+        };
+        let dropped = {
+            let mut cache = self.fields();
+            let full = cache.len() >= MAX_FIELD_PLANS;
+            let old = if full {
+                std::mem::take(&mut *cache)
+            } else {
+                Default::default()
+            };
+            let lost = cache.insert(key, plan);
+            (old, lost)
+        };
+        drop(dropped);
         Ok(how)
+    }
+
+    fn fields(
+        &self,
+    ) -> std::sync::MutexGuard<'_, std::collections::HashMap<(usize, usize), FieldPlan>> {
+        self.inner
+            .fields
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn truthy(&self, comp: usize, test: &Test, scope: &Scope<'py>) -> Done<bool> {
