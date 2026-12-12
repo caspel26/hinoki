@@ -6,12 +6,15 @@ class here that names what it reads:
 
 * a ``str`` field is text, escaped where it is placed;
 * an ``Html`` field is html Hinoki already rendered, placed in text only;
-* a ``bool`` field is a flag the template tests with ``{% if %}``.
+* a ``bool`` field is a flag the template tests with ``{% if %}``;
+* any other field is data the template reads with dotted paths and loops.
 
 These classes are the single source of the names and kinds of each built-in
 component. ``SHAPES`` lists them by component name, and ``LEGACY`` maps the
 file names of the templates they replace (``navitem``, ``form``, ...) to the
-component names, which the legacy override reader uses.
+component names, which the legacy override reader uses. A component with no
+legacy file name renders markup the admin used to build in Python; it is
+``inline``: the final newline of its file is not part of its output.
 
 Contract 1 keeps every name a built-in template read before it, and its kind,
 except four html values that sat inside a tag: they became flags
@@ -53,14 +56,17 @@ class Shape:
     text: tuple[str, ...]
     blocks: tuple[str, ...]
     flags: tuple[Flag, ...]
+    inline: bool
 
 
 class Context:
     """The base of the context classes: ``legacy`` is the file name of the
-    template the component replaces, ``flags`` the four removed in-tag values."""
+    template the component replaces (none for an ``inline`` component),
+    ``flags`` the four removed in-tag values."""
 
-    legacy: ClassVar[str]
+    legacy: ClassVar[str] = ""
     flags: ClassVar[tuple[Flag, ...]] = ()
+    inline: ClassVar[bool] = False
 
 
 CURRENT = (Flag("is_current", "current", ' aria-current="page"'),)
@@ -237,6 +243,45 @@ class AdminDrawer(Context):
     badge: Html
     actions: Html
     form: Html
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Crumb:
+    """One breadcrumb: its label and, unless it is the current page, its link."""
+
+    label: str
+    href: str
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminCrumbs(Context):
+    """The breadcrumbs of the top bar: every item but the last is a link."""
+
+    inline = True
+    items: tuple[Crumb, ...]
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminThemeToggle(Context):
+    """The button that switches the light and dark colour schemes."""
+
+    inline = True
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminUserAvatar(Context):
+    """The signed-in user's initials."""
+
+    inline = True
+    initials: str
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AdminNavGroup(Context):
+    """The heading of a group of custom pages in the navigation."""
+
+    inline = True
+    label: str
 
 
 # -- forms ---------------------------------------------------------------------
@@ -440,6 +485,10 @@ CONTEXTS: Final[tuple[type[Context], ...]] = (
     PageHeader,
     Notice,
     AdminDrawer,
+    AdminCrumbs,
+    AdminThemeToggle,
+    AdminUserAvatar,
+    AdminNavGroup,
     AdminForm,
     AdminField,
     AdminFieldset,
@@ -472,6 +521,7 @@ def shape(context: type[Context]) -> Shape:
         text=tuple(name for name in names if hints[name] is str),
         blocks=tuple(name for name in names if hints[name] is Html),
         flags=context.flags,
+        inline=context.inline,
     )
 
 
@@ -480,7 +530,9 @@ SHAPES: Final[Mapping[str, Shape]] = {
 }
 """The shape of every built-in component, by component name."""
 
-LEGACY: Final[Mapping[str, str]] = {each.legacy: name for name, each in SHAPES.items()}
+LEGACY: Final[Mapping[str, str]] = {
+    each.legacy: name for name, each in SHAPES.items() if each.legacy
+}
 """The component name of every legacy template file name."""
 
 
@@ -497,6 +549,7 @@ __all__ = [
     "CONTEXTS",
     "CONTRACT",
     "LEGACY",
+    "Crumb",
     "SHAPES",
     "Context",
     "Flag",

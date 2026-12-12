@@ -34,6 +34,7 @@ from hinoki.http.response import Response
 from hinoki.orm import Model, QuerySet, current_database
 from hinoki.orm.queryset import SubQuery
 from hinoki.runtime.binding import to_int
+from hinoki.ui.contexts import Crumb
 
 if typing.TYPE_CHECKING:
     from hinoki.admin.actions import ActionSpec
@@ -272,7 +273,7 @@ class Site:
                 groups.setdefault(spec.nav_group or "", []).append(item)
         items = groups.pop("")
         for group, entries in groups.items():
-            items.append(f'<p class="hn-nav-group">{escape(group)}</p>')
+            items.append(self.admin.templates.component("AdminNavGroup", label=group))
             items.extend(entries)
         return items
 
@@ -307,8 +308,8 @@ class Site:
             )
         return self.admin.templates.render(
             "usercard",
-            avatar=Raw(
-                f'<span class="hn-avatar" aria-hidden="true">{escape(initials(name))}</span>'
+            avatar=self.admin.templates.component(
+                "AdminUserAvatar", initials=initials(name)
             ),
             name=name,
             role=self.admin.role(self.principal),
@@ -316,26 +317,14 @@ class Site:
         )
 
     def topbar(self, crumbs: list[tuple[str, str]], query: str = "") -> Raw:
-        parts = []
-        for index, (label, href) in enumerate(crumbs):
-            last = index == len(crumbs) - 1
-            text = f"<strong>{escape(label)}</strong>" if last else escape(label)
-            parts.append(
-                f'<a href="{escape(href)}">{text}</a>' if href and not last else text
-            )
-        toggle = Raw(
-            '<button type="button" class="hn-iconbtn" data-hn-theme-toggle '
-            'aria-label="Switch light and dark colour scheme" aria-pressed="false">'
-            '<svg class="hn-icon" aria-hidden="true"><use href="#i-sun"/></svg></button>'
-        )
-        return self.admin.templates.render(
+        t = self.admin.templates
+        items = tuple(Crumb(label=label, href=href) for label, href in crumbs)
+        return t.render(
             "topbar",
-            crumbs=Raw(
-                '<span class="hn-crumb-sep" aria-hidden="true">/</span>'.join(parts)
-            ),
+            crumbs=t.component("AdminCrumbs", items=items),
             search_action=self.url("search"),
             query=query,
-            actions=toggle,
+            actions=t.component("AdminThemeToggle"),
         )
 
     def header(self, title: str, subtitle: str = "", actions: Raw = Raw("")) -> Raw:  # noqa: B008

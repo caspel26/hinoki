@@ -95,13 +95,17 @@ class Prepared:
 
     def __init__(self, theme: Theme, directory: Path | None) -> None:
         folder = ASSETS / "components"
+        sources = {
+            name: component_source(folder, shape) for name, shape in SHAPES.items()
+        }
         self.sources = {
-            shape.legacy: read(folder / f"{name}.html")
-            for name, shape in SHAPES.items()
+            SHAPES[name].legacy: src
+            for name, src in sources.items()
+            if SHAPES[name].legacy
         }
         files = [
-            (name, f"{BUILT_IN} components/{name}.html", self.sources[shape.legacy])
-            for name, shape in SHAPES.items()
+            (name, f"{BUILT_IN} components/{name}.html", source)
+            for name, source in sources.items()
         ]
         self.page = core.PageTemplate([(BUILT_IN, "builtin", files)])
         self.sprite = Raw(read(ASSETS / "icons.svg"))
@@ -116,6 +120,13 @@ class Prepared:
 
 def read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
+
+
+def component_source(folder: Path, shape: Shape) -> str:
+    """The source of a built-in component; an inline one without the final
+    newline its file ends with."""
+    source = read(folder / f"{shape.name}.html")
+    return source.removesuffix("\n") if shape.inline else source
 
 
 def contract_values(
@@ -216,6 +227,18 @@ class Templates:
     def script(self) -> bytes:
         return self.prepare().script
 
+    def component(self, name: str, /, **values: object) -> Raw:
+        """Render the built-in component ``name`` with ``values`` as they are:
+        ``Raw`` values are html, the others text or data."""
+        page = (self._prepared or self.prepare()).page
+        return self.placed(page.render(name, values, Raw, datetime.UTC))
+
+    def placed(self, rendered: tuple[str, list[str]]) -> Raw:
+        html, replaced = rendered
+        for where in replaced:
+            log.warning("%s: an unsafe URL was replaced by about:invalid", where)
+        return Raw(html)
+
     def render(self, component: str, /, **values: Any) -> Raw:
         """Render the component of legacy file name ``component``: its override
         when the application gives one, else the built-in component."""
@@ -227,10 +250,7 @@ class Templates:
             raise TemplateError(f"unknown component {component!r}")
         given = contract_values(component, SHAPES[name], values)
         page = (self._prepared or self.prepare()).page
-        html, replaced = page.render(name, given, Raw, datetime.UTC)
-        for where in replaced:
-            log.warning("%s: an unsafe URL was replaced by about:invalid", where)
-        return Raw(html)
+        return self.placed(page.render(name, given, Raw, datetime.UTC))
 
 
 def render_legacy(
