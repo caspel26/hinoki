@@ -875,7 +875,7 @@ One invalid or refused row saves nothing, the parent included. An inline shows a
 <a class="hn-nav-item" href="{{ href }}"{{{ current }}}><span class="hn-nav-label">{{ label }}</span>{{{ count }}}</a>
 ```
 
-The built-in components are templates in the package, `hinoki/ui/assets/components/<Component>.html`; read them for the markup and the `hn-*` classes to keep, but write an override in the syntax above, under the file name from the table.
+The built-in components are templates in the package, `hinoki/ui/assets/components/<Component>.html`; read them for the markup and the `hn-*` classes to keep, but write an override in the syntax above, under the file name from the table. The built-in components check every address they place (a link's `href`, a form's `action`): a value that is not `http`, `https`, `mailto`, `tel` or a relative address is replaced by `about:invalid`, with a warning on the `hinoki.ui` logger.
 
 ```css
 /* admin_ui/admin.css */
