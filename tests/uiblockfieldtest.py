@@ -10,7 +10,9 @@ from collections.abc import Sequence
 import pytest
 
 from hinoki import Hinoki, Schema, http, ui
-from hinoki.errors import RegistrationError, ValidationError
+from hinoki.ai.mcpapp import select
+from hinoki.errors import Conflict, RegistrationError, ValidationError
+from hinoki.openapi import OpenAPIBuilder
 from hinoki.ui.fragments import Fragments
 from hinoki.ui.render import Context, render_blocks
 from hinoki.ui.templates import Templates
@@ -163,3 +165,25 @@ def test_a_plain_schema_with_a_block_field_is_python_only() -> None:
     assert Panel(body=ui.Text("x")).body == ui.Text("x")
     with pytest.raises(TypeError, match=r"Panel holds ui\.Block fields"):
         Panel.validate({"body": {}})
+
+
+@pytest.mark.parametrize(("schema", "field"), [(Card, "body"), (Holder, "card")])
+def test_openapi_refuses_python_only_schema(schema: type[Schema], field: str) -> None:
+    builder = OpenAPIBuilder(Hinoki(), "UI", "1")
+    with pytest.raises(
+        RegistrationError, match=rf"{schema.__name__}.*{field}.*JSON Schema"
+    ):
+        builder.object_schema(schema)
+
+
+def test_mcp_refuses_python_only_error_details() -> None:
+    class BlockConflict(Conflict):
+        code = "block_conflict"
+        details_schema = Holder
+
+    @http.get("/blocked", errors=(BlockConflict,))
+    async def blocked() -> None: ...
+
+    app = Hinoki(include=[blocked])
+    with pytest.raises(RegistrationError, match=r"Holder.*card.*JSON Schema"):
+        select(app, ["*.blocked"], allow_writes=False, mount="/mcp")
