@@ -499,30 +499,39 @@ def compile_page(
     return page
 
 
-def compile_component(
-    cls: type, template: Template, fields: tuple[FieldSpec, ...]
-) -> core.UiTemplate | core.PageTemplate:
-    source = template.read()
-    if "{%" in source or "{#" in source:
-        return compile_page(cls, template, source, fields)
-    legacy = compiled(template, source)
-    check_placeholders(legacy.placeholders(), fields)
-    return legacy
+def schema_field_specs(cls: type[Component]) -> tuple[FieldSpec, ...]:
+    """The placement of fields whose Python values were validated by Schema."""
+    blocks = cls.__dict__[BLOCKS_ATTR]
+    return tuple(
+        FieldSpec(
+            field.name,
+            slot=field.name in blocks,
+            optional=field.name in blocks and blocks[field.name].optional,
+        )
+        for field in dataclasses.fields(cls)
+    )
 
 
-def load(cls: type) -> Loaded:
+def load(cls: type[Component]) -> Loaded:
     """Read and check ``cls``'s template; ``TemplateError`` names the class."""
     try:
-        prepare_class(cls)
+        kind = prepare_class(cls)
         template = template_of(cls)
-        fields = field_specs(cls)
-        ui_template = compile_component(cls, template, fields)
+        source = template.read()
+        compiled_template: core.PageTemplate | core.UiTemplate
+        if "{%" in source or "{#" in source:
+            fields = schema_field_specs(cls) if kind == "schema" else field_specs(cls)
+            compiled_template = compile_page(cls, template, source, fields)
+        else:
+            fields = field_specs(cls)
+            compiled_template = compiled(template, source)
+            check_placeholders(compiled_template.placeholders(), fields)
     except (TemplateError, RegistrationError) as exc:
         raise TemplateError(f"component {class_name(cls)}: {exc}") from None
-    return Loaded(cls.__qualname__, ui_template, fields)
+    return Loaded(cls.__qualname__, compiled_template, fields)
 
 
-def loaded(cls: type) -> Loaded:
+def loaded(cls: type[Component]) -> Loaded:
     """``cls`` compiled, loading it on first use: once per class and process."""
     found = cls.__dict__.get(LOADED_ATTR)
     if found is not None:

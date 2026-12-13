@@ -214,9 +214,10 @@ def component_value(
     if field.slot:
         html = render_blocks(ctx, slot_blocks(spec, field, value))
         return Placed(html) if native else html
-    text = field_text(spec, field, value, ctx.fragments.timezone)
     if not native:
-        return text
+        return field_text(spec, field, value, ctx.fragments.timezone)
+    if field.types:
+        field_text(spec, field, value, ctx.fragments.timezone)
     return str.__str__(value) if isinstance(value, str) else value
 
 
