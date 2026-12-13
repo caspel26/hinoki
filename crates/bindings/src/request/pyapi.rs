@@ -3,11 +3,17 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PyTuple};
 
-use super::parse::{join_headers, parse_cookies, parse_query};
+use super::parse::{join_headers, lossy_query, parse_cookies, parse_query_with, set_lossy_query};
 
 #[pyfunction]
-pub fn parse_query_string(py: Python<'_>, raw: &[u8], max_pairs: usize) -> PyResult<Py<PyDict>> {
-    let pairs = parse_query(raw, max_pairs).map_err(PyValueError::new_err)?;
+#[pyo3(signature = (raw, max_pairs, lossy=false))]
+pub fn parse_query_string(
+    py: Python<'_>,
+    raw: &[u8],
+    max_pairs: usize,
+    lossy: bool,
+) -> PyResult<Py<PyDict>> {
+    let pairs = parse_query_with(raw, max_pairs, lossy).map_err(PyValueError::new_err)?;
     let result = PyDict::new(py);
     for (name, value) in pairs {
         match result.get_item(&name)? {
@@ -16,6 +22,16 @@ pub fn parse_query_string(py: Python<'_>, raw: &[u8], max_pairs: usize) -> PyRes
         }
     }
     Ok(result.unbind())
+}
+
+#[pyfunction]
+pub fn set_lossy_query_enabled(on: bool) {
+    set_lossy_query(on);
+}
+
+#[pyfunction]
+pub fn lossy_query_enabled() -> bool {
+    lossy_query()
 }
 
 #[pyfunction]

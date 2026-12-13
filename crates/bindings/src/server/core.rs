@@ -123,7 +123,7 @@ pub(super) fn prepare_native_inputs(
     let parsed = if query.is_empty() {
         Vec::new()
     } else {
-        match request::parse_query(query, 1000) {
+        match request::parse_request_query(query, 1000) {
             Ok(parsed) => parsed,
             Err(_) => {
                 return Some(NativeInput::failed(native_error(

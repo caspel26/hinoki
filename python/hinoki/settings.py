@@ -1213,6 +1213,10 @@ class ServerSettings(Settings):
     ``forwarded_headers`` picks the one header family a peer in ``trusted_proxies``
     is read from: ``"x-forwarded"`` (default) or the RFC 7239 ``"forwarded"``,
     whose unacceptable value answers ``400 bad_forwarded``.
+    ``lossy_query`` decodes a query string that is not valid UTF-8 (a stray
+    ``%ff``, or non-ASCII bytes) with U+FFFD in place of the bad bytes instead of
+    answering ``400 invalid_query``; it is a per-process setting read when the
+    worker starts, and form bodies stay strict.
     ``max_connections``, ``header_read_timeout``,
     ``body_read_timeout``, ``write_timeout``, ``native_dispatch`` and
     ``access_log_format``, ``access_log_skip`` and ``access_log_slow_ms`` belong to
@@ -1243,6 +1247,7 @@ class ServerSettings(Settings):
     forwarded_headers: Literal["x-forwarded", "forwarded"] = "x-forwarded"
     request_id_header: str = "x-request-id"
     trust_request_id: bool = False
+    lossy_query: bool = False
     server: Literal["granian", "kiso"] = "kiso"
     interface: Literal["asgi", "wsgi"] = "asgi"
     max_connections: int | None = None
@@ -1405,12 +1410,14 @@ class SecuritySettings(Settings):
     hsts_seconds: int = 0
     hsts_include_subdomains: bool = False
     hsts_preload: bool = False
-    frame_options: FrameOptions = FrameOptions.SAMEORIGIN
+    frame_options: FrameOptions | None = FrameOptions.SAMEORIGIN
     referrer_policy: ReferrerPolicy = ReferrerPolicy.SAME_ORIGIN
 
     def validate(self) -> None:
-        if not isinstance(self.frame_options, FrameOptions):
-            raise ValueError("frame_options must be a FrameOptions value")
+        if self.frame_options is not None and not isinstance(
+            self.frame_options, FrameOptions
+        ):
+            raise ValueError("frame_options must be a FrameOptions value or None")
         if not isinstance(self.referrer_policy, ReferrerPolicy):
             raise ValueError("referrer_policy must be a ReferrerPolicy value")
         if not 0 <= self.hsts_seconds <= HSTS_MAX_SECONDS:

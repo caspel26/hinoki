@@ -681,7 +681,9 @@ impl Core {
                 "bad_path_encoding" | "invalid_query" | "internal_error"
             )
         });
-        if !input.enabled || reported_first || request::parse_query(head.uri.query(), 1000).is_err()
+        if !input.enabled
+            || reported_first
+            || request::parse_request_query(head.uri.query(), 1000).is_err()
         {
             return None;
         }
@@ -890,7 +892,7 @@ impl Core {
         if request::negotiate(&accept, &["application/json".to_owned()]).is_none() {
             return self.answer(asked, Early::NotAcceptable, Vec::new());
         }
-        if request::parse_query(query, 1000).is_err() {
+        if request::parse_request_query(query, 1000).is_err() {
             return self.answer(asked, Early::InvalidQuery, Vec::new());
         }
         if asked.id_ignored {
@@ -1219,7 +1221,7 @@ impl Core {
 /// reads them: repeated headers joined with ", ", the last `v` of the query.
 /// `None` for a query string the pipeline would refuse.
 fn static_ask(head: &Head) -> Option<StaticAsk> {
-    let query = request::parse_query(head.uri.query(), 1000).ok()?;
+    let query = request::parse_request_query(head.uri.query(), 1000).ok()?;
     let version = query
         .into_iter()
         .rfind(|(name, _)| name == "v")

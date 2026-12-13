@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::crudplan::{retrieve_params, CallerContext, CrudPlan, ModelDefault, ModelDefaultValue};
 use crate::filters::Typed;
 use crate::nativelinks::{self, InTransaction, LinkWork, Refused};
-use crate::request::{decode_json_document, decode_path_parameter, parse_query, Json};
+use crate::request::{decode_json_document, decode_path_parameter, parse_request_query, Json};
 use crate::schema::{NativeSchema, Options, Validated};
 use crate::server::PreparedRequest;
 
@@ -284,7 +284,7 @@ fn prepare_write(
     body: Option<&[u8]>,
     (owner, caller): (Option<OwnerScope>, Option<CallerContext<'_>>),
 ) -> Result<PreparedWrite, NativeWrite> {
-    if parse_query(raw_query, 1000).is_err() {
+    if parse_request_query(raw_query, 1000).is_err() {
         return Err(http_error(
             request,
             400,
@@ -1288,7 +1288,7 @@ async fn execute_list<D: ReadDatabase>(
     request_id: &str,
     caller: Option<CallerContext<'_>>,
 ) -> NativeRead {
-    let Ok(pairs) = parse_query(raw_query, 1000) else {
+    let Ok(pairs) = parse_request_query(raw_query, 1000) else {
         return NativeRead::Defer;
     };
     let Some(page) = page_from_pairs(&pairs, plan.page_size, plan.max_page_size) else {
@@ -1474,7 +1474,7 @@ async fn execute_retrieve<D: ReadDatabase>(
     request_id: &str,
     caller: Option<CallerContext<'_>>,
 ) -> NativeRead {
-    if parse_query(raw_query, 1000).is_err() {
+    if parse_request_query(raw_query, 1000).is_err() {
         return NativeRead::Defer;
     }
     let Some((_, raw_id)) = path_params.iter().find(|(name, _)| name == "item_id") else {
@@ -1533,7 +1533,11 @@ fn primary_key_value(plan: &CrudPlan, raw: &str) -> Option<Value> {
 
 #[cfg(test)]
 fn parse_page(raw: &[u8], default_size: u64, max_size: u64) -> Option<Page> {
-    page_from_pairs(&parse_query(raw, 1000).ok()?, default_size, max_size)
+    page_from_pairs(
+        &parse_request_query(raw, 1000).ok()?,
+        default_size,
+        max_size,
+    )
 }
 
 fn page_from_pairs(pairs: &[(String, String)], default_size: u64, max_size: u64) -> Option<Page> {

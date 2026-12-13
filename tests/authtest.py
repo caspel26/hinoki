@@ -110,9 +110,9 @@ async def test_a_protected_request_parses_its_query_string_once(
 ) -> None:
     calls: list[bytes] = []
 
-    def counting(raw: bytes, limit: int) -> dict[str, list[str]]:
+    def counting(raw: bytes, limit: int, lossy: bool) -> dict[str, list[str]]:
         calls.append(raw)
-        return original(raw, limit)
+        return original(raw, limit, lossy)
 
     original = core.parse_query_string
     monkeypatch.setattr(core, "parse_query_string", counting)

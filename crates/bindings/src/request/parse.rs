@@ -1,4 +1,17 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Whether a request's query string is decoded lossily (`server.lossy_query`):
+/// set once when a worker's pipeline is built, read by every query parse.
+static LOSSY_QUERY: AtomicBool = AtomicBool::new(false);
+
+pub fn set_lossy_query(on: bool) {
+    LOSSY_QUERY.store(on, Ordering::Relaxed);
+}
+
+pub fn lossy_query() -> bool {
+    LOSSY_QUERY.load(Ordering::Relaxed)
+}
 
 pub(super) fn hex(byte: u8) -> Option<u8> {
     match byte {
@@ -12,6 +25,15 @@ pub(super) fn hex(byte: u8) -> Option<u8> {
 /// Percent-decode `raw` (`+` is a space when `plus`); `None` if the result is
 /// not UTF-8. A `%` that is not followed by two hex digits stays literal.
 fn unquote(raw: &[u8], plus: bool) -> Option<String> {
+    String::from_utf8(unquote_bytes(raw, plus)?).ok()
+}
+
+/// `unquote` that replaces what is not UTF-8 with U+FFFD.
+fn unquote_lossy(raw: &[u8], plus: bool) -> String {
+    String::from_utf8_lossy(&unquote_bytes(raw, plus).unwrap_or_default()).into_owned()
+}
+
+fn unquote_bytes(raw: &[u8], plus: bool) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(raw.len());
     let mut i = 0;
     while i < raw.len() {
@@ -25,7 +47,7 @@ fn unquote(raw: &[u8], plus: bool) -> Option<String> {
         }
         i += 1;
     }
-    String::from_utf8(out).ok()
+    Some(out)
 }
 
 /// Decode one router-matched path parameter. A plus remains a plus and a
@@ -37,8 +59,27 @@ pub fn decode_path_parameter(raw: &str) -> Option<String> {
 /// `a=1&b=2&a=3` into ordered pairs. Blank values are kept, empty pairs are
 /// skipped, the input must be ASCII, every decoded part valid UTF-8 and there
 /// are at most `max_pairs` pairs.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn parse_query(raw: &[u8], max_pairs: usize) -> Result<Vec<(String, String)>, &'static str> {
-    if !raw.is_ascii() {
+    parse_query_with(raw, max_pairs, false)
+}
+
+/// `parse_query` for a request's query string: lossy when `server.lossy_query`
+/// is on, so a stray `%ff` or non-ASCII byte becomes U+FFFD instead of an error.
+/// Form bodies stay strict and use `parse_query`.
+pub fn parse_request_query(
+    raw: &[u8],
+    max_pairs: usize,
+) -> Result<Vec<(String, String)>, &'static str> {
+    parse_query_with(raw, max_pairs, lossy_query())
+}
+
+pub fn parse_query_with(
+    raw: &[u8],
+    max_pairs: usize,
+    lossy: bool,
+) -> Result<Vec<(String, String)>, &'static str> {
+    if !lossy && !raw.is_ascii() {
         return Err("query string is not ASCII");
     }
     let mut pairs = Vec::new();
@@ -50,8 +91,14 @@ pub fn parse_query(raw: &[u8], max_pairs: usize) -> Result<Vec<(String, String)>
             Some(at) => (&part[..at], &part[at + 1..]),
             None => (part, &part[..0]),
         };
-        let name = unquote(name, true).ok_or("query string is not valid UTF-8")?;
-        let value = unquote(value, true).ok_or("query string is not valid UTF-8")?;
+        let (name, value) = if lossy {
+            (unquote_lossy(name, true), unquote_lossy(value, true))
+        } else {
+            (
+                unquote(name, true).ok_or("query string is not valid UTF-8")?,
+                unquote(value, true).ok_or("query string is not valid UTF-8")?,
+            )
+        };
         pairs.push((name, value));
     }
     Ok(pairs)
@@ -289,6 +336,16 @@ mod tests {
         assert!(parse_query("é=1".as_bytes(), 9).is_err());
         assert!(parse_query(b"a=%ff", 9).is_err());
         assert!(parse_query(b"%ff=1", 9).is_err());
+    }
+
+    #[test]
+    fn lossy_query_replaces_what_is_not_utf8() {
+        assert_eq!(
+            parse_query_with("é=%ff".as_bytes(), 9, true).unwrap(),
+            vec![pair("é", "\u{fffd}")]
+        );
+        assert!(parse_query_with(b"a=%ff", 9, true).is_ok());
+        assert!(parse_query_with(b"a=1&b=2", 1, true).is_err());
     }
 
     #[test]

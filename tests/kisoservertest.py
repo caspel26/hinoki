@@ -39,7 +39,13 @@ from hinoki.runtime import RuntimeConfig, kiso, responses
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.runtime.servercore import build_server_core
 from hinoki.runtime.supervisor import Supervisor
-from hinoki.settings import AppSettings, CorsSettings, FrameOptions, SecuritySettings
+from hinoki.settings import (
+    AppSettings,
+    CorsSettings,
+    FrameOptions,
+    SecuritySettings,
+    ServerSettings,
+)
 from tests.harness import Client
 from tests.providers import TokenAuth
 
@@ -1542,6 +1548,52 @@ async def test_native_finalizer_keeps_security_headers() -> None:
     finally:
         await worker.stop()
     assert received.header("x-frame-options") == "DENY"
+
+
+async def test_frame_options_none_leaves_the_header_off_every_answer() -> None:
+    app = Hinoki(
+        include=[health],
+        settings=AppSettings(
+            security=SecuritySettings(hsts_seconds=31_536_000, frame_options=None)
+        ),
+    )
+    worker = KisoWorker(app, "127.0.0.1", 0)
+    port = await worker.start()
+    try:
+        routed = await fetch(port, "GET", "/health")
+        unmatched = await fetch(port, "GET", "/nowhere")
+    finally:
+        await worker.stop()
+    for received in (routed, unmatched):
+        assert "x-frame-options" not in [name for name, _ in received.headers]
+        assert received.header("x-content-type-options") == "nosniff"
+    assert unmatched.status == 404
+
+
+@http.get("/echo-query")
+async def echo_query(q: str = "") -> dict[str, str]:
+    return {"q": q}
+
+
+async def test_lossy_query_decodes_bad_bytes_on_every_lane() -> None:
+    answers: dict[bool | str, Received] = {}
+    for lossy in (False, True):
+        app = Hinoki(
+            include=[echo_query, health],
+            settings=AppSettings(server=ServerSettings(lossy_query=lossy)),
+        )
+        worker = KisoWorker(app, "127.0.0.1", 0)
+        port = await worker.start()
+        try:
+            answers[lossy] = await fetch(port, "GET", "/echo-query?q=a%ffb")
+            if lossy:
+                answers["native"] = await fetch(port, "GET", "/health?x=%ff")
+        finally:
+            await worker.stop()
+            core.set_lossy_query_enabled(False)
+    assert answers[False].status == 400
+    assert answers[True].status == 200 and answers[True].json() == {"q": "a\ufffdb"}
+    assert answers["native"].status == 200
 
 
 @http.get("/native-own-origin")

@@ -372,6 +372,9 @@ class Pipeline:
             app.settings.logging if isinstance(app.settings, AppSettings) else None
         )
         self.debug = isinstance(app.settings, AppSettings) and app.settings.debug
+        core.set_lossy_query_enabled(
+            isinstance(app.settings, AppSettings) and app.settings.server.lossy_query
+        )
         self.hosts = HostPolicy.of(
             app.settings, host_trusting=host_trusting_feature(app) is not None
         )
