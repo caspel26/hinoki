@@ -39,7 +39,7 @@ class Card(ui.Component):
 <!-- shop/templates/card.html -->
 <article class="card">
   <h3><a href="{{ url }}">{{ title }}</a></h3>
-  {{{ body }}}
+  {{ body }}
 </article>
 ```
 
@@ -89,13 +89,13 @@ records. For example, with `rows: tuple[Order, ...]`, where `Order` is a
 `Schema` with a `number` field, use
 `{% for row in rows %}<li>{{ row.number }}</li>{% endfor %}`.
 
-In a placeholder-only template, every field has exactly one kind of
-placeholder, and every placeholder names a field.
+A class template reads its declared fields. Templates using the legacy
+placeholder syntax check that each placeholder names a field of the right kind.
 
 | Field type | Placeholder | Rendered as |
 | --- | --- | --- |
 | `str`, `int`, `float`, `Decimal`, `bool`, `date`, `datetime`, `UUID` or an `Enum`, each optionally with `None` | `{{ field }}`, escaped | the value as text (below) |
-| `ui.Block`, `ui.Children` (a sequence of blocks), or a `tuple[ui.Block, ...]`, `list[ui.Block]` or `Sequence[ui.Block]`, optionally with `None` | `{{{ field }}}`, a **slot** | the blocks rendered by Hinoki |
+| `ui.Block`, `ui.Children` (a sequence of blocks), or a `tuple[ui.Block, ...]`, `list[ui.Block]` or `Sequence[ui.Block]`, optionally with `None` |  `{{ field }}` in text | the blocks rendered by Hinoki |
 
 A value is rendered as text this way: `None` (an optional field) is empty, a `bool` is `true` or `false`, an `Enum` is its `.value`, a `date` is ISO, a `datetime` is converted to the application's timezone and shown as `YYYY-MM-DD HH:MM` (a naive one is taken as UTC), and everything else is `str(value)`. A `str` subclass such as `Raw` is just a `str`: it is escaped.
 
@@ -106,9 +106,9 @@ Progress(label="Packed", value="sixty")
 # ValidationError: details=[ErrorDetail(path='value', code='type', message=...)]
 ```
 
-A slot takes one block, a tuple or list of blocks, or nothing when it is optional. A list is kept as a tuple, and a single block given to a field typed `ui.Children` becomes a one-block tuple; a mismatch raises a `ValidationError` naming the field. A slot can require a specific block subclass, such as `body: ui.Text` or `links: tuple[ui.Link, ...]`. When the field is a union of sequence types, all items must fit the same union member. It holds only `hinoki.ui` blocks and components, never an admin `Form` or `ActionButton`. Slots may hold components that have slots; nesting deeper than 16 levels is a `TemplateError` (`components are nested more than 16 levels deep`). A `{{{ slot }}}` stands in text, between tags; in an attribute it is refused.
+A slot takes one block, a tuple or list of blocks, or nothing when it is optional. A list is kept as a tuple, and a single block given to a field typed `ui.Children` becomes a one-block tuple; a mismatch raises a `ValidationError` naming the field. A slot can require a specific block subclass, such as `body: ui.Text` or `links: tuple[ui.Link, ...]`. When the field is a union of sequence types, all items must fit the same union member. It holds only `hinoki.ui` blocks and components, never an admin `Form` or `ActionButton`. Slots may hold components that have slots; nesting deeper than 16 levels is a `TemplateError` (`components are nested more than 16 levels deep`). Place a slot between HTML tags. A template with no page tags can still use the legacy triple-brace slot syntax.
 
-In a placeholder-only template, a field of any other type (`dict`, `list[str]`, `Any`), a placeholder with no field, a field with no placeholder, `{{{ text_field }}}` and `{{ slot_field }}` are all refused at startup:
+In a legacy template, a field of any other type (`dict`, `list[str]`, `Any`), a placeholder with no field, a field with no placeholder, `{{{ text_field }}}` and `{{ slot_field }}` are all refused at startup:
 
 ```text
 component shop.components.Widget: field 'x' has the type dict[str, str]; a component field is text, a number, a date, a UUID, an Enum (optionally | None), or ui.Block or a tuple of them for a slot: templates have no logic, pass text or blocks
