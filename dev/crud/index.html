@@ -553,8 +553,8 @@
           <h1 id="generate-crud-routes">Generate CRUD routes<a class="headerlink" href="#generate-crud-routes" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></span>
-            <span>30 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></span>
+            <span>31 min read</span>
           </p>
           
         </header>
@@ -1221,8 +1221,8 @@ PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.bill
 <li><code>operation_ids={"list": "list_items", ...}</code> sets explicit OpenAPI <code>operationId</code> values per action.</li>
 <li>On <code>FilterSet</code>, set <code>extra = "ignore"</code> to ignore undeclared query keys instead of returning <code>422</code>, and use <code>Annotated[..., FilterParam(alias=..., from_name=..., to_name=...)]</code> to expose query parameter names that differ from the model column.</li>
 <li><code>errors=CrudErrors(...)</code> chooses the status and code of the duplicate, validation, not-found and foreign-key answers of one resource; see <a href="#choose-the-error-answers">Choose the error answers</a>.</li>
-<li>Combine <code>Pagination(..., envelope=...)</code> (for list payloads), <code>to_schema</code> (for item shaping) and <a href="../errors/#customize-the-error-response-shape"><code>Hinoki(..., error_formatter=...)</code></a> (for generated <code>400</code>/<code>404</code>/<code>409</code>/<code>422</code> answers) to adapt generated CRUD wire formats without replacing the generated routes. Note that plain <code>PageNumberPagination</code> uses the native CRUD lane (<code>wire_list_rows</code>), whereas setting <code>envelope=</code>, <code>cap_page_size=True</code>, or <code>LimitOffsetPagination</code> opts the list route into the Python lane (<code>python_list_rows</code>).</li>
-<li><code>stable_order=False</code> stops the generated list from appending the primary key to its order: an unordered query reaches the database unordered, while <code>@db.ordered_by</code>, <code>get_queryset</code> and client <code>order</code> still apply. Pages are then not stable under concurrent writes. <code>CursorPagination</code> needs an order and refuses it with <code>RegistrationError</code>. The list also stays off the native CRUD lane (reason <code>unordered</code>).</li>
+<li>Combine <code>Pagination(..., envelope=...)</code> (for list payloads), <code>to_schema</code> (for item shaping) and <a href="../errors/#customize-the-error-response-shape"><code>Hinoki(..., error_formatter=...)</code></a> (for generated <code>400</code>/<code>404</code>/<code>409</code>/<code>422</code> answers) to adapt generated CRUD wire formats without replacing the generated routes. Note that plain <code>PageNumberPagination</code> uses the native CRUD lane (<code>wire_list_rows</code>), whereas setting <code>envelope=</code>, <code>cap_page_size=True</code>, <code>stable=False</code>, a custom <code>max_number=</code>, or <code>LimitOffsetPagination</code> opts the list route into the Python lane (<code>python_list_rows</code>).</li>
+<li><code>stable_order=False</code> (or <code>pagination=PageNumberPagination(stable=False)</code> / <code>LimitOffsetPagination(stable=False)</code>) stops the generated list from appending the primary key to its order: an unordered query reaches the database unordered, while <code>@db.ordered_by</code>, <code>get_queryset</code> and client <code>order</code> still apply. When the order is not unique, rows may repeat or be skipped across pages. <code>CursorPagination</code> needs an order and refuses <code>stable_order=False</code> with <code>RegistrationError</code>. The list also stays off the native CRUD lane (reason <code>unordered</code>).</li>
 </ul>
         
         <aside class="related" aria-label="Related pages">
@@ -1260,7 +1260,7 @@ PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.bill
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/crud.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

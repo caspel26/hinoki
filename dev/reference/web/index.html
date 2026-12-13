@@ -2065,6 +2065,10 @@ admin) or a list or tuple of those.</p>
     <span class="n">implicit_head</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">error_formatter</span><span class="p">:</span> <span class="n">ErrorFormatter</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">error_statuses</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">excluded_security_headers</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span>
+        <span class="n">SecurityHeader</span> <span class="o">|</span> <span class="nb">str</span>
+    <span class="p">]</span>
+    <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -2086,6 +2090,11 @@ accepts, including lists and other mounts; prefixes join outside in.</p>
 unmatched path there, before the application's formatter; <code>error_statuses</code>
 restricts it to those status codes (see <code>errors.scoped</code>). A formatter that
 returns <code>None</code> leaves the answer to the application's.</p>
+<p><code>excluded_security_headers</code> names the security headers (<code>SecurityHeader</code>
+values such as <code>"x-frame-options"</code>) the answers of its routes leave out,
+in place of <code>security.excluded_headers</code>; <code>()</code> sends them all. A nested
+<code>Mount</code> that names its own replaces it, and <code>security.status_exclusions</code>
+replaces both for the statuses it lists.</p>
 
 
 
@@ -2197,6 +2206,37 @@ returns <code>None</code> leaves the answer to the application's.</p>
 
 </div>
 
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.routing.Mount.excluded_security_headers" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">excluded_security_headers</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.routing.Mount.excluded_security_headers" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">excluded_security_headers</span><span class="p">:</span> <span class="p">(</span>
+    <span class="nb">tuple</span><span class="p">[</span><span class="n">SecurityHeader</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">excluded_security_headers</span> <span class="ow">is</span> <span class="kc">None</span>
+    <span class="k">else</span> <span class="n">security_headers_of</span><span class="p">(</span>
+        <span class="n">excluded_security_headers</span><span class="p">,</span>
+        <span class="s2">"excluded_security_headers"</span><span class="p">,</span>
+    <span class="p">)</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
 
 
 
@@ -2253,6 +2293,8 @@ returns <code>None</code> leaves the answer to the application's.</p>
     <span class="n">inherited</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
     <span class="n">overrode</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
     <span class="n">validation_mapped</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">excluded_security_headers</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">SecurityHeader</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
+    <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -2979,6 +3021,31 @@ returns <code>None</code> leaves the answer to the application's.</p>
 
 <a href="#hinoki.routing.Route.validation_mapped" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">validation_mapped</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.routing.Route.excluded_security_headers" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">excluded_security_headers</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.routing.Route.excluded_security_headers" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">excluded_security_headers</span><span class="p">:</span> <span class="p">(</span>
+    <span class="nb">tuple</span><span class="p">[</span><span class="n">SecurityHeader</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">=</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -8184,9 +8251,9 @@ first request, so routes given the same instance and the same <code>scope</code>
           </li><li><a href="#hinoki.routing.RouteGroup">RouteGroup</a>
             <ul><li><a href="#hinoki.routing.RouteGroup.prefix">prefix</a></li><li><a href="#hinoki.routing.RouteGroup.defaults">defaults</a></li><li><a href="#hinoki.routing.RouteGroup.access">access</a></li><li><a href="#hinoki.routing.RouteGroup.atomic">atomic</a></li><li><a href="#hinoki.routing.RouteGroup.errors">errors</a></li><li><a href="#hinoki.routing.RouteGroup.cors">cors</a></li><li><a href="#hinoki.routing.RouteGroup.include_in_schema">include_in_schema</a></li><li><a href="#hinoki.routing.RouteGroup.tags">tags</a></li><li><a href="#hinoki.routing.RouteGroup.handlers">handlers</a></li><li><a href="#hinoki.routing.RouteGroup.websockets">websockets</a></li><li><a href="#hinoki.routing.RouteGroup.declare">declare</a></li><li><a href="#hinoki.routing.RouteGroup.get">get</a></li><li><a href="#hinoki.routing.RouteGroup.post">post</a></li><li><a href="#hinoki.routing.RouteGroup.put">put</a></li><li><a href="#hinoki.routing.RouteGroup.patch">patch</a></li><li><a href="#hinoki.routing.RouteGroup.delete">delete</a></li><li><a href="#hinoki.routing.RouteGroup.query">query</a></li><li><a href="#hinoki.routing.RouteGroup.websocket">websocket</a></li></ul>
           </li><li><a href="#hinoki.routing.Includable">Includable</a></li><li><a href="#hinoki.routing.Mount">Mount</a>
-            <ul><li><a href="#hinoki.routing.Mount.prefix">prefix</a></li><li><a href="#hinoki.routing.Mount.items">items</a></li><li><a href="#hinoki.routing.Mount.implicit_head">implicit_head</a></li><li><a href="#hinoki.routing.Mount.error_formatter">error_formatter</a></li></ul>
+            <ul><li><a href="#hinoki.routing.Mount.prefix">prefix</a></li><li><a href="#hinoki.routing.Mount.items">items</a></li><li><a href="#hinoki.routing.Mount.implicit_head">implicit_head</a></li><li><a href="#hinoki.routing.Mount.error_formatter">error_formatter</a></li><li><a href="#hinoki.routing.Mount.excluded_security_headers">excluded_security_headers</a></li></ul>
           </li><li><a href="#hinoki.routing.Route">Route</a>
-            <ul><li><a href="#hinoki.routing.Route.method">method</a></li><li><a href="#hinoki.routing.Route.path">path</a></li><li><a href="#hinoki.routing.Route.handler">handler</a></li><li><a href="#hinoki.routing.Route.status">status</a></li><li><a href="#hinoki.routing.Route.access">access</a></li><li><a href="#hinoki.routing.Route.atomic">atomic</a></li><li><a href="#hinoki.routing.Route.owner">owner</a></li><li><a href="#hinoki.routing.Route.pagination">pagination</a></li><li><a href="#hinoki.routing.Route.parsers">parsers</a></li><li><a href="#hinoki.routing.Route.renderers">renderers</a></li><li><a href="#hinoki.routing.Route.errors">errors</a></li><li><a href="#hinoki.routing.Route.validate_response">validate_response</a></li><li><a href="#hinoki.routing.Route.rate_limit">rate_limit</a></li><li><a href="#hinoki.routing.Route.middleware">middleware</a></li><li><a href="#hinoki.routing.Route.cors">cors</a></li><li><a href="#hinoki.routing.Route.include_in_schema">include_in_schema</a></li><li><a href="#hinoki.routing.Route.tags">tags</a></li><li><a href="#hinoki.routing.Route.deprecated">deprecated</a></li><li><a href="#hinoki.routing.Route.operation_id">operation_id</a></li><li><a href="#hinoki.routing.Route.access_explicit">access_explicit</a></li><li><a href="#hinoki.routing.Route.public_reason">public_reason</a></li><li><a href="#hinoki.routing.Route.check_host">check_host</a></li><li><a href="#hinoki.routing.Route.security_headers">security_headers</a></li><li><a href="#hinoki.routing.Route.request_id">request_id</a></li><li><a href="#hinoki.routing.Route.idempotent">idempotent</a></li><li><a href="#hinoki.routing.Route.head">head</a></li><li><a href="#hinoki.routing.Route.no_transaction_reason">no_transaction_reason</a></li><li><a href="#hinoki.routing.Route.explicit">explicit</a></li><li><a href="#hinoki.routing.Route.inherited">inherited</a></li><li><a href="#hinoki.routing.Route.overrode">overrode</a></li><li><a href="#hinoki.routing.Route.validation_mapped">validation_mapped</a></li><li><a href="#hinoki.routing.Route.is_async">is_async</a></li><li><a href="#hinoki.routing.Route.name">name</a></li></ul>
+            <ul><li><a href="#hinoki.routing.Route.method">method</a></li><li><a href="#hinoki.routing.Route.path">path</a></li><li><a href="#hinoki.routing.Route.handler">handler</a></li><li><a href="#hinoki.routing.Route.status">status</a></li><li><a href="#hinoki.routing.Route.access">access</a></li><li><a href="#hinoki.routing.Route.atomic">atomic</a></li><li><a href="#hinoki.routing.Route.owner">owner</a></li><li><a href="#hinoki.routing.Route.pagination">pagination</a></li><li><a href="#hinoki.routing.Route.parsers">parsers</a></li><li><a href="#hinoki.routing.Route.renderers">renderers</a></li><li><a href="#hinoki.routing.Route.errors">errors</a></li><li><a href="#hinoki.routing.Route.validate_response">validate_response</a></li><li><a href="#hinoki.routing.Route.rate_limit">rate_limit</a></li><li><a href="#hinoki.routing.Route.middleware">middleware</a></li><li><a href="#hinoki.routing.Route.cors">cors</a></li><li><a href="#hinoki.routing.Route.include_in_schema">include_in_schema</a></li><li><a href="#hinoki.routing.Route.tags">tags</a></li><li><a href="#hinoki.routing.Route.deprecated">deprecated</a></li><li><a href="#hinoki.routing.Route.operation_id">operation_id</a></li><li><a href="#hinoki.routing.Route.access_explicit">access_explicit</a></li><li><a href="#hinoki.routing.Route.public_reason">public_reason</a></li><li><a href="#hinoki.routing.Route.check_host">check_host</a></li><li><a href="#hinoki.routing.Route.security_headers">security_headers</a></li><li><a href="#hinoki.routing.Route.request_id">request_id</a></li><li><a href="#hinoki.routing.Route.idempotent">idempotent</a></li><li><a href="#hinoki.routing.Route.head">head</a></li><li><a href="#hinoki.routing.Route.no_transaction_reason">no_transaction_reason</a></li><li><a href="#hinoki.routing.Route.explicit">explicit</a></li><li><a href="#hinoki.routing.Route.inherited">inherited</a></li><li><a href="#hinoki.routing.Route.overrode">overrode</a></li><li><a href="#hinoki.routing.Route.validation_mapped">validation_mapped</a></li><li><a href="#hinoki.routing.Route.excluded_security_headers">excluded_security_headers</a></li><li><a href="#hinoki.routing.Route.is_async">is_async</a></li><li><a href="#hinoki.routing.Route.name">name</a></li></ul>
           </li><li><a href="#hinoki.project.manifest_routes">manifest_routes</a></li><li><a href="#hinoki.project.manifest_events">manifest_events</a></li><li><a href="#hinoki.project.manifest_middleware">manifest_middleware</a></li><li><a href="#hinoki.project.manifest_rules">manifest_rules</a></li><li><a href="#hinoki.project.manifest_email_templates">manifest_email_templates</a></li><li><a href="#hinoki.project.manifest_commands">manifest_commands</a></li><li><a href="#hinoki.project.manifest_static">manifest_static</a>
             <ul><li><a href="#hinokitoml-keys-for-static-files-and-components">hinoki.toml keys for static files and components</a></li></ul>
           </li><li><a href="#http-method-decorators">HTTP method decorators</a></li><li><a href="#hinoki.http.get">get</a></li><li><a href="#hinoki.http.post">post</a></li><li><a href="#hinoki.http.put">put</a></li><li><a href="#hinoki.http.patch">patch</a></li><li><a href="#hinoki.http.delete">delete</a></li><li><a href="#hinoki.http.query">query</a></li><li><a href="#request-response-and-errors">Request, response and errors</a></li><li><a href="#hinoki.http.request.Request">Request</a>

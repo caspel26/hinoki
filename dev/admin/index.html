@@ -553,8 +553,8 @@
           <h1 id="add-an-admin">Add an admin<a class="headerlink" href="#add-an-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 09:50:57 UTC">December 13, 2026</span></span>
-            <span>14 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></span>
+            <span>15 min read</span>
           </p>
           
         </header>
@@ -879,6 +879,12 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
 <p>An IPv6 address counts by its /64. An IPv4-mapped IPv6 address such as <code>::ffff:203.0.113.1</code> shares the window for <code>203.0.113.1</code>. Requests without a known address share one window ten times as large, so set <code>server.trusted_proxies</code> behind a proxy. With <code>DatabaseLoginWindow</code>, keep host clocks in sync: each host stamps the windows it opens. Any other policy works too; see <a href="../endpoints/#rate-limit-an-action">rate limit an action</a>.</p>
 <h2 id="serve-it-under-another-path">Serve it under another path<a class="headerlink" href="#serve-it-under-another-path" title="Permanent link">&para;</a></h2>
 <p>The <code>Mount</code> prefix decides where the admin lives; links, assets and the cookie path follow it. <code>Mount("/ops", site)</code> serves it at <code>/ops</code>. <code>Admin(prefix="/staff")</code> adds a path of its own after the mount (<code>/ops/staff</code>). An admin included without a <code>Mount</code> is served at <code>/admin</code>; <code>Admin(prefix="")</code> serves it at the root of its mount.</p>
+<p><code>Admin(trailing_slash=True)</code> serves every admin page at its path with a trailing slash instead: the sign-in page at <code>/admin/login/</code>, the overview at <code>/admin/</code>, a list at <code>/admin/posts/</code>, a row at <code>/admin/posts/7/</code>, and pages and actions you add the same way. The path without the slash then answers <code>404</code> like any unknown path, with no redirect. Links, form targets, <code>Location</code> headers and <code>site.url(...)</code> end with <code>/</code>; the stylesheet and other files under <code>/admin/static/</code> keep their file paths, and the cookie path stays <code>/admin</code>. The option is off by default:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">admin</span>
+
+<span class="n">site</span> <span class="o">=</span> <span class="n">admin</span><span class="o">.</span><span class="n">Admin</span><span class="p">(</span><span class="n">site</span><span class="o">=</span><span class="s2">"Blog Studio"</span><span class="p">,</span> <span class="n">trailing_slash</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">Hinoki</span><span class="p">(</span><span class="n">include</span><span class="o">=</span><span class="p">[</span><span class="n">site</span><span class="p">])</span>
+</code></pre></div>
 <p>By default <code>Admin(implicit_head=None)</code> inherits implicit <code>HEAD</code> from any enclosing <code>Mount</code> and from <code>Hinoki</code>. When an application sets <code>Hinoki(implicit_head=False)</code>, <code>HEAD /admin/login</code> answers <code>405</code> unless you opt the admin back in:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">Mount</span><span class="p">,</span> <span class="n">admin</span>
 
@@ -909,6 +915,10 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
 <tr>
 <td><code>register</code> with a slug that is taken or reserved (<code>static</code>, <code>search</code>, <code>login</code>, <code>logout</code>, <code>password</code>)</td>
 <td><code>RegistrationError</code></td>
+</tr>
+<tr>
+<td><code>Admin(trailing_slash=True, prefix="")</code> inside a <code>Mount</code></td>
+<td><code>RegistrationError</code>: the overview would need the mount's own path with a slash; give the admin a prefix such as <code>prefix="/admin"</code></td>
 </tr>
 <tr>
 <td><code>DatabaseLoginWindow</code> before <code>0003-rate-limits</code> is applied</td>
@@ -1004,7 +1014,7 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 09:50:57 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

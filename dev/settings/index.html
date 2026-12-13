@@ -553,7 +553,7 @@
           <h1 id="configure-an-application-with-settings">Configure an application with settings<a class="headerlink" href="#configure-an-application-with-settings" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:54 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></span>
             <span>16 min read</span>
           </p>
           
@@ -1124,6 +1124,24 @@ generated <code>main.py</code> passes <code>openapi_url</code> and <code>docs_ur
 <td>A supported <code>settings.ReferrerPolicy</code> enum value</td>
 </tr>
 <tr>
+<td><code>security</code></td>
+<td><code>excluded_headers</code></td>
+<td><code>()</code></td>
+<td><code>settings.SecurityHeader</code> names (<code>x-frame-options</code>, <code>referrer-policy</code>, <code>x-content-type-options</code>, <code>strict-transport-security</code>) every answer leaves out unless a <code>Mount</code> or a status rule says otherwise (<a href="../web-security/#security-header-exclusions">exclusions</a>)</td>
+</tr>
+<tr>
+<td><code>security</code></td>
+<td><code>status_exclusions</code></td>
+<td><code>()</code></td>
+<td>Statuses (<code>100</code> to <code>599</code>) whose answers leave out <code>status_excluded_headers</code> instead, before routing too (<code>400 disallowed_host</code>, unmatched <code>404</code>)</td>
+</tr>
+<tr>
+<td><code>security</code></td>
+<td><code>status_excluded_headers</code></td>
+<td><code>()</code></td>
+<td>The <code>settings.SecurityHeader</code> names left out of the <code>status_exclusions</code> answers; needs <code>status_exclusions</code></td>
+</tr>
+<tr>
 <td>(top level)</td>
 <td><code>timezone</code></td>
 <td><code>UTC</code></td>
@@ -1400,7 +1418,7 @@ uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:54 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/settings.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

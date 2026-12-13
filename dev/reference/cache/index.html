@@ -301,8 +301,8 @@
           <h1 id="cache">Cache<a class="headerlink" href="#cache" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:03:48 UTC">December 13, 2026</span></span>
-            <span>8 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></span>
+            <span>9 min read</span>
           </p>
           
         </header>
@@ -1677,6 +1677,7 @@ works. Nothing connects until a worker starts.</p>
     <span class="n">message</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">cause</span><span class="p">:</span> <span class="n">CacheUnavailableCause</span> <span class="o">=</span> <span class="s2">"backend"</span><span class="p">,</span>
+    <span class="n">reply_code</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -1727,7 +1728,10 @@ works. Nothing connects until a worker starts.</p>
 
 <a href="#hinoki.cache.CacheCommandError" class="headerlink" title="Permanent link">&para;</a></h2>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">CacheCommandError</span><span class="p">(</span>
-    <span class="n">message</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">kind</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"ERR"</span>
+    <span class="n">message</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">kind</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">reply_code</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -1738,6 +1742,54 @@ works. Nothing connects until a worker starts.</p>
 
 
         <p>The cache server rejected a command (for example ACL or type mismatch).</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.cache.CacheReplyCode" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.cache.CacheReplyCode</span>
+
+
+<a href="#hinoki.cache.CacheReplyCode" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="enum.StrEnum">StrEnum</span></code></p>
+
+
+
+        <p>Well-known Redis error reply codes surfaced on cache exceptions.</p>
 
 
 
@@ -1948,6 +2000,30 @@ works. Nothing connects until a worker starts.</p>
 
 </div>
 
+<div class="doc doc-object doc-attribute">
+
+
+
+<h2 id="hinoki.cache.MAX_REDIS_VALUE_BYTES" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">hinoki.cache.MAX_REDIS_VALUE_BYTES</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#hinoki.cache.MAX_REDIS_VALUE_BYTES" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">MAX_REDIS_VALUE_BYTES</span> <span class="o">=</span> <span class="n">MAX_BULK_BYTES</span> <span class="o">-</span> <span class="mi">64</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>Hard per-value byte ceiling for <code>RedisCache</code> (16 MiB - 64 = 16,777,152 bytes).</p>
+
+    </div>
+
+</div>
+
 <div class="doc doc-object doc-function">
 
 
@@ -1988,13 +2064,13 @@ works. Nothing connects until a worker starts.</p>
             <ul><li><a href="#hinoki.cache.Cache.namespace">namespace</a></li><li><a href="#hinoki.cache.Cache.aget_bytes">aget_bytes</a></li><li><a href="#hinoki.cache.Cache.get_bytes">get_bytes</a></li><li><a href="#hinoki.cache.Cache.aset_bytes">aset_bytes</a></li><li><a href="#hinoki.cache.Cache.set_bytes">set_bytes</a></li><li><a href="#hinoki.cache.Cache.adelete">adelete</a></li><li><a href="#hinoki.cache.Cache.delete">delete</a></li><li><a href="#hinoki.cache.Cache.apop_bytes">apop_bytes</a></li><li><a href="#hinoki.cache.Cache.pop_bytes">pop_bytes</a></li><li><a href="#hinoki.cache.Cache.attl">attl</a></li><li><a href="#hinoki.cache.Cache.ttl">ttl</a></li><li><a href="#hinoki.cache.Cache.aping">aping</a></li><li><a href="#hinoki.cache.Cache.ping">ping</a></li><li><a href="#hinoki.cache.Cache.apop">apop</a></li><li><a href="#hinoki.cache.Cache.pop">pop</a></li><li><a href="#hinoki.cache.Cache.aset_hash">aset_hash</a></li><li><a href="#hinoki.cache.Cache.set_hash">set_hash</a></li><li><a href="#hinoki.cache.Cache.aget_hash">aget_hash</a></li><li><a href="#hinoki.cache.Cache.get_hash">get_hash</a></li><li><a href="#hinoki.cache.Cache.apop_hash">apop_hash</a></li><li><a href="#hinoki.cache.Cache.pop_hash">pop_hash</a></li><li><a href="#hinoki.cache.Cache.aget">aget</a></li><li><a href="#hinoki.cache.Cache.get">get</a></li><li><a href="#hinoki.cache.Cache.aset">aset</a></li><li><a href="#hinoki.cache.Cache.set">set</a></li><li><a href="#hinoki.cache.Cache.aexists">aexists</a></li><li><a href="#hinoki.cache.Cache.exists">exists</a></li><li><a href="#hinoki.cache.Cache.aexpire">aexpire</a></li><li><a href="#hinoki.cache.Cache.expire">expire</a></li><li><a href="#hinoki.cache.Cache.aset_bytes_when">aset_bytes_when</a></li><li><a href="#hinoki.cache.Cache.set_bytes_when">set_bytes_when</a></li><li><a href="#hinoki.cache.Cache.aupdate_hash">aupdate_hash</a></li><li><a href="#hinoki.cache.Cache.update_hash">update_hash</a></li><li><a href="#hinoki.cache.Cache.aupdate_bytes">aupdate_bytes</a></li><li><a href="#hinoki.cache.Cache.update_bytes">update_bytes</a></li><li><a href="#hinoki.cache.Cache.apublish">apublish</a></li><li><a href="#hinoki.cache.Cache.publish">publish</a></li><li><a href="#hinoki.cache.Cache.ascan">ascan</a></li><li><a href="#hinoki.cache.Cache.scan">scan</a></li><li><a href="#hinoki.cache.Cache.aget_or_set">aget_or_set</a></li><li><a href="#hinoki.cache.Cache.aget_schema">aget_schema</a></li><li><a href="#hinoki.cache.Cache.aset_schema">aset_schema</a></li></ul>
           </li><li><a href="#hinoki.cache.CacheModule">CacheModule</a>
             <ul><li><a href="#hinoki.cache.CacheModule.name">name</a></li><li><a href="#hinoki.cache.CacheModule.cache">cache</a></li><li><a href="#hinoki.cache.CacheModule.from_settings">from_settings</a></li><li><a href="#hinoki.cache.CacheModule.lifespan">lifespan</a></li></ul>
-          </li><li><a href="#hinoki.cache.MemoryCache">MemoryCache</a></li><li><a href="#hinoki.cache.DatabaseCache">DatabaseCache</a></li><li><a href="#hinoki.cache.CacheError">CacheError</a></li><li><a href="#hinoki.cache.CacheUnavailable">CacheUnavailable</a></li><li><a href="#hinoki.cache.CacheCommandError">CacheCommandError</a></li><li><a href="#hinoki.cache.InvalidCacheKey">InvalidCacheKey</a></li><li><a href="#hinoki.cache.CacheValueTooLarge">CacheValueTooLarge</a></li><li><a href="#hinoki.cache.CacheDecodeError">CacheDecodeError</a></li><li><a href="#hinoki.cache.migrations_path">migrations_path</a></li></ul>
+          </li><li><a href="#hinoki.cache.MemoryCache">MemoryCache</a></li><li><a href="#hinoki.cache.DatabaseCache">DatabaseCache</a></li><li><a href="#hinoki.cache.CacheError">CacheError</a></li><li><a href="#hinoki.cache.CacheUnavailable">CacheUnavailable</a></li><li><a href="#hinoki.cache.CacheCommandError">CacheCommandError</a></li><li><a href="#hinoki.cache.CacheReplyCode">CacheReplyCode</a></li><li><a href="#hinoki.cache.InvalidCacheKey">InvalidCacheKey</a></li><li><a href="#hinoki.cache.CacheValueTooLarge">CacheValueTooLarge</a></li><li><a href="#hinoki.cache.CacheDecodeError">CacheDecodeError</a></li><li><a href="#hinoki.cache.MAX_REDIS_VALUE_BYTES">MAX_REDIS_VALUE_BYTES</a></li><li><a href="#hinoki.cache.migrations_path">migrations_path</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:03:48 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/cache.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

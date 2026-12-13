@@ -553,8 +553,8 @@
           <h1 id="query-and-write-rows">Query and write rows<a class="headerlink" href="#query-and-write-rows" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:54 UTC">December 13, 2026</span></span>
-            <span>22 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></span>
+            <span>23 min read</span>
           </p>
           
         </header>
@@ -750,16 +750,22 @@ handlers and a matching sync form for <code>def</code> handlers.</p>
 <td>Project matching rows to a <code>Schema</code> via the lazy Rust row path when eligible.</td>
 </tr>
 <tr>
-<td><code>await qs.apaginate(params=None, *, concurrent=False)</code></td>
+<td><code>await qs.apaginate(params=None, *, concurrent=False, stable=None)</code></td>
 <td><code>qs.paginate(...)</code></td>
 <td><code>Page[M]</code></td>
-<td>Offset page plus <code>total</code>. <code>concurrent=True</code> runs rows and count concurrently outside a transaction.</td>
+<td>Offset page plus <code>total</code>. <code>concurrent=True</code> runs rows and count concurrently outside a transaction. <code>stable</code> defaults to <code>params.stable</code> (<code>True</code>); <code>stable=False</code> preserves the queryset's <code>order_by</code> without appending the primary key.</td>
 </tr>
 <tr>
-<td><code>await qs.apaginate_as(Schema, params=None, *, concurrent=False)</code></td>
+<td><code>await qs.apaginate_as(Schema, params=None, *, concurrent=False, stable=None)</code></td>
 <td><code>qs.paginate_as(...)</code></td>
 <td><code>Page[S]</code></td>
-<td>Offset page projected to <code>Schema</code> via the lazy Rust row path.</td>
+<td>Offset page projected to <code>Schema</code> via the lazy Rust row path (falls back to Python mapping when <code>stable=False</code>).</td>
+</tr>
+<tr>
+<td><code>await qs.apaginate_offset(params=None, *, envelope=None, stable=None)</code></td>
+<td>—</td>
+<td><code>OffsetPage[M]</code></td>
+<td>Limit/offset slice plus <code>total</code>. <code>stable</code> defaults to <code>params.stable</code> (<code>True</code>).</td>
 </tr>
 <tr>
 <td><code>await qs.apaginate_cursor(params)</code></td>
@@ -1479,16 +1485,8 @@ or <code>TruncHour(column, tz=None)</code> on a <code>datetime</code> column:</p
 </code></pre></div>
 <ul>
 <li><code>TruncDay</code> returns a <code>date</code> under <code>&lt;column&gt;__day</code>; <code>TruncHour</code> returns an
-  aware <code>datetime</code> (<code>tzinfo=tz or UTC</code>, <code>fold=0</code>) under <code>&lt;column&gt;__hour</code>. Only
-  buckets that have rows appear.</li>
-<li>When <code>tz</code> is omitted (<code>None</code>) or <code>ZoneInfo("UTC")</code>, buckets use UTC; <code>tz=None</code>
-  does not fall back to <code>settings.timezone</code>. Any other <code>tzinfo</code> or a keyless
-  <code>ZoneInfo</code> is rejected with <code>FieldError</code>.</li>
-<li>Non-UTC <code>ZoneInfo</code> buckets are supported on PostgreSQL (using local wall-clock
-  time: DST days are 23 or 25 hours, a skipped spring-forward hour produces no
-  bucket, and a repeated autumn-fallback hour merges into one bucket with
-  <code>fold=0</code>). SQLite and MySQL support UTC only and raise <code>FieldError</code> for other
-  zones before running the query.</li>
+  aware <code>datetime</code> under <code>&lt;column&gt;__hour</code>. Only buckets that have rows appear.
+  <a href="#group-by-local-day-or-hour">Group by local day or hour</a> covers <code>tz</code>.</li>
 <li>A related key keeps the rows that have no related row, grouped under <code>None</code>.
   A soft-deleted related row counts as absent. Reverse and many-to-many
   relations, and paths through two relations, raise <code>FieldError</code>.</li>
@@ -1499,6 +1497,83 @@ or <code>TruncHour(column, tz=None)</code> on a <code>datetime</code> column:</p
   it stores as text.</li>
 <li>An aggregate cannot be named like a key, and a key's result name is limited
   to 63 characters. Both raise <code>FieldError</code>.</li>
+</ul>
+<h3 id="group-by-local-day-or-hour">Group by local day or hour<a class="headerlink" href="#group-by-local-day-or-hour" title="Permanent link">&para;</a></h3>
+<p><code>TruncDay(column, tz=...)</code> and <code>TruncHour(column, tz=...)</code> group a <code>datetime</code>
+column by the calendar day or the hour in a named IANA zone. Pass a
+<code>ZoneInfo</code> from the standard library:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">zoneinfo</span><span class="w"> </span><span class="kn">import</span> <span class="n">ZoneInfo</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Count</span><span class="p">,</span> <span class="n">Model</span><span class="p">,</span> <span class="n">TruncDay</span><span class="p">,</span> <span class="n">TruncHour</span><span class="p">,</span> <span class="n">field</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Order</span><span class="p">(</span><span class="n">Model</span><span class="p">,</span> <span class="n">table</span><span class="o">=</span><span class="s2">"orders"</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span>
+
+
+<span class="n">rome</span> <span class="o">=</span> <span class="n">ZoneInfo</span><span class="p">(</span><span class="s2">"Europe/Rome"</span><span class="p">)</span>
+
+<span class="c1"># inside an async operation or handler</span>
+<span class="n">per_day</span> <span class="o">=</span> <span class="k">await</span> <span class="p">(</span>
+    <span class="n">Order</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="n">TruncDay</span><span class="p">(</span><span class="s2">"created_at"</span><span class="p">,</span> <span class="n">tz</span><span class="o">=</span><span class="n">rome</span><span class="p">))</span>
+    <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="s2">"created_at__day"</span><span class="p">)</span>
+    <span class="o">.</span><span class="n">aaggregate</span><span class="p">(</span><span class="n">Count</span><span class="p">())</span>
+<span class="p">)</span>
+<span class="c1"># [{"created_at__day": date(2026, 3, 29), "count": 3}, ...]</span>
+
+<span class="n">per_hour</span> <span class="o">=</span> <span class="k">await</span> <span class="p">(</span>
+    <span class="n">Order</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="n">TruncHour</span><span class="p">(</span><span class="s2">"created_at"</span><span class="p">,</span> <span class="n">tz</span><span class="o">=</span><span class="n">rome</span><span class="p">))</span>
+    <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="s2">"created_at__hour"</span><span class="p">)</span>
+    <span class="o">.</span><span class="n">aaggregate</span><span class="p">(</span><span class="n">Count</span><span class="p">())</span>
+<span class="p">)</span>
+<span class="c1"># [{"created_at__hour": datetime(2026, 3, 29, 0, tzinfo=rome), "count": 1}, ...]</span>
+</code></pre></div>
+<p>The bucket values are wall-clock values in that zone:</p>
+<ul>
+<li><code>TruncDay</code> gives a <code>date</code>: the local calendar day.</li>
+<li><code>TruncHour</code> gives an aware <code>datetime</code> whose <code>tzinfo</code> is the zone and whose
+  <code>fold</code> is <code>0</code>: the local hour.</li>
+<li>On a spring-forward day (2026-03-29 in Rome) the day is one bucket of
+  23 hours, and the skipped 02:00 hour has no bucket: a row at 01:30 UTC is
+  counted under 03:00.</li>
+<li>On an autumn-fallback day (2026-10-25 in Rome) the day is one bucket of 25
+  hours. The repeated 02:00 hour is one bucket that counts the rows of both
+  occurrences, with <code>fold=0</code>.</li>
+</ul>
+<p>The zone is set per key, and the backend decides what it accepts:</p>
+<table>
+<thead>
+<tr>
+<th>Backend</th>
+<th><code>tz=None</code> or <code>ZoneInfo("UTC")</code></th>
+<th>Any other <code>ZoneInfo</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PostgreSQL</td>
+<td>UTC</td>
+<td>Buckets in that zone, computed by PostgreSQL</td>
+</tr>
+<tr>
+<td>SQLite, MySQL, MariaDB</td>
+<td>UTC</td>
+<td><code>FieldError</code> before the query runs</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><code>tz=None</code> means UTC. It does not fall back to <code>settings.timezone</code>.</li>
+<li><code>tz</code> must be <code>None</code> or a named <code>ZoneInfo</code>, such as <code>ZoneInfo("Europe/Rome")</code>
+  or <code>ZoneInfo("UTC")</code>. A <code>datetime.timezone</code> (including <code>datetime.UTC</code>), a zone
+  name string or a <code>ZoneInfo</code> loaded from a file without a name raises
+  <code>FieldError</code> when the key is created.</li>
+<li>The column must be a <code>datetime</code>. Timestamps are stored in UTC, so the buckets
+  are computed from the stored UTC instant.</li>
 </ul>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
@@ -1536,14 +1611,14 @@ or <code>TruncHour(column, tz=None)</code> on a <code>datetime</code> column:</p
           </li><li><a href="#filter-operators">Filter operators</a>
             <ul><li><a href="#filtering-across-relations">Filtering across relations</a></li><li><a href="#client-query-filters-filterset">Client query filters (FilterSet)</a></li></ul>
           </li><li><a href="#reusable-queries">Reusable queries</a></li><li><a href="#exclude-rows">Exclude rows</a></li><li><a href="#lock-rows">Lock rows</a></li><li><a href="#update-with-f-expressions">Update with F expressions</a></li><li><a href="#create-and-update">Create and update</a></li><li><a href="#writing-many-rows-at-once">Writing many rows at once</a></li><li><a href="#writes-that-do-not-read-the-row-back">Writes that do not read the row back</a></li><li><a href="#boolean-filters-with-q">Boolean filters with Q</a></li><li><a href="#upserts-aupsert-abulk_upsert">Upserts (aupsert, abulk_upsert)</a></li><li><a href="#typed-aggregations-and-group_by">Typed aggregations and group_by</a>
-            <ul><li><a href="#distinct-values-days-hours-and-related-columns">Distinct values, days, hours and related columns</a></li></ul>
+            <ul><li><a href="#distinct-values-days-hours-and-related-columns">Distinct values, days, hours and related columns</a></li><li><a href="#group-by-local-day-or-hour">Group by local day or hour</a></li></ul>
           </li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:54 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/queries.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

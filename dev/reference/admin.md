@@ -62,7 +62,7 @@
 
 - `hinoki.admin.THEMES`: dict() -> new empty dictionary dict(mapping) -> new dictionary initialized from a mapping object's (key, value) pairs dict(iterable) -> new dictionary…. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.THEMES)
 
-- `hinoki.admin.action(label: 'str' = '', *, confirm: 'str' = '', notices: 'Mapping[str, str]' = {}) -> 'Callable[[F], F]'`: Declare a bulk action on a ``ModelAdmin`` method. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.action)
+- `hinoki.admin.action(label: 'str' = '', *, confirm: 'ConfirmText[Any]' = '', notices: 'Mapping[str, str]' = {}) -> 'Callable[[F], F]'`: Declare a bulk action on a ``ModelAdmin`` method. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.action)
 
 - `hinoki.admin.Tone(*values)`: The color role of a badge, stat or event. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Tone)
 

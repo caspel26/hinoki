@@ -553,8 +553,8 @@
           <h1 id="errors">Errors<a class="headerlink" href="#errors" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 13:00:01 UTC">December 13, 2026</span></span>
-            <span>20 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></span>
+            <span>21 min read</span>
           </p>
           
         </header>
@@ -666,6 +666,35 @@
     <span class="k">raise</span> <span class="n">IdpNotFound</span><span class="p">()</span>
 </code></pre></div>
 <p><code>status</code> must be 400 to 599 and <code>code</code> must not be empty. <code>base=</code> picks another parent class and <code>commit=True</code> makes the error <a href="../transactions/#keep-writes-and-still-answer-an-error">keep the transaction's writes</a>.</p>
+<h3 id="define-a-table-of-errors">Define a table of errors<a class="headerlink" href="#define-a-table-of-errors" title="Permanent link">&para;</a></h3>
+<p>When a feature declares many errors that share defaults (such as <code>commit=True</code>, a common <code>status</code>, or a common <code>base</code>), <code>errors.define_many</code> builds them in one call and returns an <code>errors.ErrorTable</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span><span class="p">,</span> <span class="n">http</span>
+
+<span class="n">SessionErrors</span> <span class="o">=</span> <span class="n">errors</span><span class="o">.</span><span class="n">define_many</span><span class="p">(</span>
+    <span class="p">{</span>
+        <span class="s2">"expired"</span><span class="p">:</span> <span class="p">(</span><span class="mi">401</span><span class="p">,</span> <span class="s2">"The session has expired."</span><span class="p">),</span>
+        <span class="s2">"revoked"</span><span class="p">:</span> <span class="p">(</span><span class="mi">401</span><span class="p">,</span> <span class="s2">"The session was revoked."</span><span class="p">),</span>
+        <span class="s2">"locked"</span><span class="p">:</span> <span class="n">errors</span><span class="o">.</span><span class="n">ErrorSpec</span><span class="p">(</span>
+            <span class="s2">"locked"</span><span class="p">,</span> <span class="mi">423</span><span class="p">,</span> <span class="s2">"The account is locked."</span><span class="p">,</span> <span class="n">commit</span><span class="o">=</span><span class="kc">False</span>
+        <span class="p">),</span>
+    <span class="p">},</span>
+    <span class="n">commit</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">post</span><span class="p">(</span>
+    <span class="s2">"/sessions/refresh"</span><span class="p">,</span>
+    <span class="n">errors</span><span class="o">=</span><span class="p">(</span><span class="n">SessionErrors</span><span class="o">.</span><span class="n">expired</span><span class="p">,</span> <span class="n">SessionErrors</span><span class="p">[</span><span class="s2">"revoked"</span><span class="p">],</span> <span class="n">SessionErrors</span><span class="o">.</span><span class="n">locked</span><span class="p">),</span>
+    <span class="n">atomic</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">refresh_session</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+    <span class="k">raise</span> <span class="n">SessionErrors</span><span class="o">.</span><span class="n">expired</span><span class="p">()</span>
+</code></pre></div>
+<ul>
+<li><code>table</code> accepts either a mapping (<code>code -&gt; (status, message)</code>, <code>code -&gt; message</code> when <code>status=</code> is set, or <code>key -&gt; errors.ErrorSpec(...)</code>) or a sequence of <code>errors.ErrorSpec(code, status, message, commit=None, details=None, base=None, name=None)</code> rows. Per-row <code>commit</code>, <code>status</code> and <code>base</code> override the table defaults.</li>
+<li>Every row goes through the same validation and class construction as <code>errors.define</code>: codes must be non-empty and unique, statuses must be 400 to 599, <code>commit</code> must be a <code>bool</code>, <code>base</code> an <code>APIError</code> subclass and <code>details</code> a <code>Schema</code> subclass. Each generated class is attributed to the calling module, stays identity-stable per call and supports pickling.</li>
+<li><code>ErrorTable</code> implements <code>Mapping[str, type[APIError]]</code> and exposes identifier keys as attributes via <code>__getattr__ -&gt; type[APIError]</code>, so mypy types both <code>SessionErrors.expired</code> and <code>SessionErrors["expired"]</code> as <code>type[APIError]</code>. Use indexing (<code>Table["011_001"]</code>) for codes that are not Python identifiers or that share a name with a <code>Mapping</code> method, and <code>tuple(Table.values())</code> to declare every error in the table on an action.</li>
+</ul>
 <h3 id="typed-error-details">Typed error details<a class="headerlink" href="#typed-error-details" title="Permanent link">&para;</a></h3>
 <p><code>details</code> is public data: a JSON array under the <code>details</code> key of the answer. To say what one item contains, set <code>details_schema</code> on the class to a <code>Schema</code>. Raise the error with one instance of that schema, or a list of them; Hinoki dumps each one (aliases applied), so only declared fields reach the wire:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
@@ -952,7 +981,7 @@
           
           
             <ul><li><a href="#built-in-http-errors">Built-in HTTP errors</a></li><li><a href="#your-own-errors-need-no-registration">Your own errors need no registration</a>
-            <ul><li><a href="#define-an-error-in-one-call">Define an error in one call</a></li><li><a href="#typed-error-details">Typed error details</a></li></ul>
+            <ul><li><a href="#define-an-error-in-one-call">Define an error in one call</a></li><li><a href="#define-a-table-of-errors">Define a table of errors</a></li><li><a href="#typed-error-details">Typed error details</a></li></ul>
           </li><li><a href="#exceptions-you-cannot-change">Exceptions you cannot change</a></li><li><a href="#customize-the-error-response-shape">Customize the error response shape</a>
             <ul><li><a href="#early-answers">Early answers and middleware</a></li><li><a href="#structured-validation-problems">Structured validation problems</a></li><li><a href="#describe-the-error-body-in-openapi">Describe the error body in OpenAPI</a></li></ul>
           </li><li><a href="#validation-and-binding-errors">Validation and binding errors</a></li><li><a href="#check-the-contract">Check the contract</a></li></ul>
@@ -961,7 +990,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 13:00:01 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/errors.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

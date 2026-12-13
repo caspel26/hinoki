@@ -129,6 +129,9 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `security` | `hsts_preload` | `false` | Add `preload`; requires subdomains and at least one year of HSTS |
 | `security` | `frame_options` | `sameorigin` | `settings.FrameOptions.DENY` or `.SAMEORIGIN`; `None` (empty in the environment or TOML) sends no header |
 | `security` | `referrer_policy` | `same-origin` | A supported `settings.ReferrerPolicy` enum value |
+| `security` | `excluded_headers` | `()` | `settings.SecurityHeader` names (`x-frame-options`, `referrer-policy`, `x-content-type-options`, `strict-transport-security`) every answer leaves out unless a `Mount` or a status rule says otherwise ([exclusions](https://hinoki.caspel.dev/dev/web-security.md#security-header-exclusions)) |
+| `security` | `status_exclusions` | `()` | Statuses (`100` to `599`) whose answers leave out `status_excluded_headers` instead, before routing too (`400 disallowed_host`, unmatched `404`) |
+| `security` | `status_excluded_headers` | `()` | The `settings.SecurityHeader` names left out of the `status_exclusions` answers; needs `status_exclusions` |
 | (top level) | `timezone` | `UTC` | IANA timezone name used by `app.now()` |
 | (top level) | `debug` | `false` | Adds exception details to `500` answers; development only |
 | (top level) | `allowed_hosts` | `*` | Host names, `.domain` or `*`; other `Host` values receive `400` (except on [`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host) actions); `*` with `debug` off refuses to start an app that includes the admin or a WebSocket route; with `debug` on, such an app accepts loopback hosts only (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`) |

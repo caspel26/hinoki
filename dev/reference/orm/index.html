@@ -4906,6 +4906,7 @@ transaction when an <code>in_transaction</code> handler may fail it.</p>
     <span class="n">params</span><span class="p">:</span> <span class="n">PageParams</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">concurrent</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">stable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Page</span><span class="p">[</span><span class="n">M</span><span class="p">]</span>
 </code></pre></div>
 
@@ -4989,6 +4990,7 @@ transaction when an <code>in_transaction</code> handler may fail it.</p>
     <span class="n">params</span><span class="p">:</span> <span class="n">PageParams</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">concurrent</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">stable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Page</span><span class="p">[</span><span class="n">S</span><span class="p">]</span>
 </code></pre></div>
 
@@ -5118,6 +5120,7 @@ when eligible; returns <code>None</code> if no row matches and raises
     <span class="n">params</span><span class="p">:</span> <span class="n">PageParams</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">concurrent</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">stable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Page</span><span class="p">[</span><span class="n">S</span><span class="p">]</span>
 </code></pre></div>
 
@@ -5148,14 +5151,14 @@ and materializes <code>.items</code> transparently without a second query.</p>
     <span class="n">params</span><span class="p">:</span> <span class="n">PageParams</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">concurrent</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-    <span class="n">stable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="n">stable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Page</span><span class="p">[</span><span class="n">M</span><span class="p">]</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
         <p>One page plus the total. The primary key is the final sort key so
-pages are stable.</p>
+pages are stable unless <code>stable=False</code> (here or on the strategy).</p>
 <p>With <code>concurrent=True</code>, the row and count queries run together on
 pools with capacity for at least two connections (outside an active
 transaction); SQLite, single-connection pools and active transactions
@@ -5183,14 +5186,14 @@ always run them sequentially. <code>stable=False</code> leaves the order as it i
     <span class="o">*</span><span class="p">,</span>
     <span class="n">envelope</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">OffsetPage</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="nb">object</span><span class="p">]</span>
     <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">stable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="n">stable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">OffsetPage</span><span class="p">[</span><span class="n">M</span><span class="p">]</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
         <p>One limit/offset slice plus the total, ordered stably by primary key
-(unless <code>stable</code> is false).</p>
+unless <code>stable=False</code> (here or on the strategy).</p>
 
 
     </div>
@@ -6026,7 +6029,7 @@ column across one forward relation (<code>author__plan</code>), <code>TruncDay</
   </span>
 
 <a href="#hinoki.pagination.PageParams" class="headerlink" title="Permanent link">&para;</a></h2>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">PageParams</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">page_size</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">PageParams</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">page_size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">stable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents first">
@@ -6356,6 +6359,8 @@ encoder writes them itself, so its wire options reach their datetimes.</p>
     <span class="n">cap_page_size</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">envelope</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Page</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">coerce</span><span class="p">:</span> <span class="n">Coerce</span> <span class="o">=</span> <span class="n">Coerce</span><span class="o">.</span><span class="n">STRICT</span><span class="p">,</span>
+    <span class="n">stable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="n">max_number</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">MAX_NUMBER</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -6366,8 +6371,12 @@ encoder writes them itself, so its wire options reach their datetimes.</p>
         <p>Strategy: <code>?page=N&amp;page_size=M</code> with a hard upper bound on the size.</p>
 <p>A size left out (<code>None</code>) comes from the application's <code>pagination</code>
 settings when the action is included, and from 20 / 100 without settings.
-A size given here always wins. <code>coerce=Coerce.LAX</code> also reads the integers
-a lax <code>Schema</code> reads, such as <code>" 2 "</code> and <code>"+2"</code>.</p>
+A size given here always wins; pass <code>max_page_size=MAX_NUMBER</code> to lift
+the size ceiling to the engine's integer limit (1 000 000 000).
+<code>max_number</code> bounds <code>page</code> (defaults to <code>MAX_NUMBER</code>).
+<code>stable=False</code> leaves the queryset's <code>ORDER BY</code> as-is instead of
+appending the primary key as a tie-breaker. <code>coerce=Coerce.LAX</code> also
+reads the integers a lax <code>Schema</code> reads, such as <code>" 2 "</code> and <code>"+2"</code>.</p>
 
 
 

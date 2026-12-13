@@ -553,8 +553,8 @@
           <h1 id="restrict-hosts-origins-and-https">Restrict hosts, origins and HTTPS<a class="headerlink" href="#restrict-hosts-origins-and-https" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:54 UTC">December 13, 2026</span></span>
-            <span>21 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></span>
+            <span>22 min read</span>
           </p>
           
         </header>
@@ -739,7 +739,7 @@ until you set them.</p>
 </ul>
 <p>Kiso decides these natively; the ASGI and WSGI adapters apply the same rules in Python.</p>
 <h2 id="browser-security-headers-and-https">Security headers and HTTPS<a class="headerlink" href="#browser-security-headers-and-https" title="Permanent link">&para;</a></h2>
-<p>Every HTTP response gets <code>X-Content-Type-Options: nosniff</code>, the configured <code>X-Frame-Options</code> and <code>Referrer-Policy</code>, including errors, OpenAPI/docs and admin responses. Defaults are <code>SAMEORIGIN</code> and <code>same-origin</code>, preserving the admin's existing referrer privacy default. These fields are owned by the app security policy: configured values replace same-named headers returned by a route. A <code>GET</code> action can <a href="#route-header-opt-out">leave some of them out</a>. To send no <code>X-Frame-Options</code> at all, on any answer including those given before routing (an unmatched path, a rejected host, a <code>405</code>), set <code>frame_options</code> to <code>None</code> in code, or to an empty value in the environment (<code>NOTES_SECURITY__FRAME_OPTIONS=</code>) or in TOML (<code>frame_options = ""</code>). Do it only when another layer owns framing, such as a CSP <code>frame-ancestors</code> directive.</p>
+<p>Every HTTP response gets <code>X-Content-Type-Options: nosniff</code>, the configured <code>X-Frame-Options</code> and <code>Referrer-Policy</code>, including errors, OpenAPI/docs and admin responses. Defaults are <code>SAMEORIGIN</code> and <code>same-origin</code>, preserving the admin's existing referrer privacy default. These fields are owned by the app security policy: configured values replace same-named headers returned by a route. A <code>GET</code> action can <a href="#route-header-opt-out">leave some of them out</a>, and a status or a <code>Mount</code> can <a href="#security-header-exclusions">exclude some</a>. To send no <code>X-Frame-Options</code> at all, on any answer including those given before routing (an unmatched path, a rejected host, a <code>405</code>), set <code>frame_options</code> to <code>None</code> in code, or to an empty value in the environment (<code>NOTES_SECURITY__FRAME_OPTIONS=</code>) or in TOML (<code>frame_options = ""</code>). Do it only when another layer owns framing, such as a CSP <code>frame-ancestors</code> directive.</p>
 <p>The choices are enums rather than arbitrary strings, and environment/TOML values must match the listed wire values exactly. <code>FrameOptions</code> provides <code>deny</code> and <code>sameorigin</code>. <code>ReferrerPolicy</code> provides <code>no-referrer</code>, <code>no-referrer-when-downgrade</code>, <code>same-origin</code>, <code>origin</code>, <code>strict-origin</code>, <code>origin-when-cross-origin</code>, <code>strict-origin-when-cross-origin</code> and <code>unsafe-url</code>. <code>unsafe-url</code> can disclose the full referring URL to another origin; use it only when that is intended.</p>
 <div class="language-toml highlight"><pre><span></span><code><span class="c1"># settings.toml</span>
 <span class="k">[security]</span>
@@ -792,12 +792,47 @@ until you set them.</p>
 </tbody>
 </table>
 <ul>
-<li><strong>Which answers.</strong> Every answer given once the action is chosen, on Kiso, ASGI and WSGI: the handler's answer (a <code>HEAD</code> borrows the <code>GET</code> action), streams and files (WSGI cannot serve those), and the errors after routing (<code>401</code>, <code>406</code>, <code>422</code>, <code>429</code>, a handler's <code>APIError</code>, <code>500</code>, <code>504</code> for a handler that exceeds <code>request_timeout</code> and, on Kiso, <code>503 overloaded</code>). A <code>GET</code> handler never reads the request body, so a <code>GET</code> that carries a body above <code>max_body_bytes</code> raises no <code>413</code>: it is answered by the action like any other request (checked on Kiso and ASGI; WSGI answered the same in a probe). Answers given before an action is chosen keep the application's headers: an unmatched <code>404</code>, a <code>405</code> for another method on the path, <code>400 disallowed_host</code> and <code>bad_host</code>, a preflight, the HTTPS redirect, <code>414</code>, <code>431</code> and <code>503 not_ready</code>; so do the startup probe, the OpenAPI document and the documentation pages. The error body and <code>Allow</code> of a <code>404</code> or <code>405</code> are the <a href="../errors/#customize-the-error-response-shape">error formatter</a>'s to shape; these options do not reach them.</li>
+<li><strong>Which answers.</strong> Every answer given once the action is chosen, on Kiso, ASGI and WSGI: the handler's answer (a <code>HEAD</code> borrows the <code>GET</code> action), streams and files (WSGI cannot serve those), and the errors after routing (<code>401</code>, <code>406</code>, <code>422</code>, <code>429</code>, a handler's <code>APIError</code>, <code>500</code>, <code>504</code> for a handler that exceeds <code>request_timeout</code> and, on Kiso, <code>503 overloaded</code>). A <code>GET</code> handler never reads the request body, so a <code>GET</code> that carries a body above <code>max_body_bytes</code> raises no <code>413</code>: it is answered by the action like any other request (checked on Kiso and ASGI; WSGI answered the same in a probe). Answers given before an action is chosen keep the application's headers (a <a href="#security-header-exclusions">status rule</a> can change them): an unmatched <code>404</code>, a <code>405</code> for another method on the path, <code>400 disallowed_host</code> and <code>bad_host</code>, a preflight, the HTTPS redirect, <code>414</code>, <code>431</code> and <code>503 not_ready</code>; so do the startup probe, the OpenAPI document and the documentation pages. The error body and <code>Allow</code> of a <code>404</code> or <code>405</code> are the <a href="../errors/#customize-the-error-response-shape">error formatter</a>'s to shape; these options do not reach them.</li>
 <li><strong>GET only.</strong> <code>http.get</code>, <code>RouteGroup.get</code> and <code>@http.get</code> on an <code>API</code> method take them; the other decorators raise <code>TypeError</code> and <code>RouteGroup.post(..., request_id=False)</code> and the like raise <code>ValueError</code>. There is no group or class default, and generated CRUD and the admin never opt out.</li>
 <li><strong>The framework still owns the names.</strong> A handler cannot hand the policy names or the request-id header back: <code>X-Frame-Options</code>, <code>Referrer-Policy</code>, <code>X-Content-Type-Options</code> and <code>Strict-Transport-Security</code> that it sets are dropped, so a route cannot send <code>Strict-Transport-Security: max-age=0</code> and clear a host's pin. The request-id header is never the handler's: a handler that sets <code>x-request-id</code> fails with <code>500</code>, and a custom <code>server.request_id_header</code> name it sets is dropped.</li>
 <li><strong>Security trade-off.</strong> Without <code>X-Frame-Options</code> the answer can be framed, and without <code>Referrer-Policy</code> the browser's default applies to links on it; both matter only for a route that a browser renders. Use the option on machine-read routes, never on one that returns HTML. <code>nosniff</code> and HSTS stay because they protect the host and the content type, not one probe. Without the request-id header a client report cannot be matched to a log line from the answer alone (the log and the error body still carry the ID), and the <a href="../parity/">parity tool</a>'s <code>x-request-id = "present"</code> property fails for such a route. Neither option touches the host check, CORS, access policies, rate limits or the error formatter.</li>
 </ul>
 <p><a href="../inspect/#check"><code>hinoki check</code></a> and <a href="../inspect/#routes"><code>hinoki routes</code></a> list the actions that opt out.</p>
+<h4 id="security-header-exclusions">Leave headers out by scope: <code>excluded_headers</code>, <code>Mount</code> and status<a class="headerlink" href="#security-header-exclusions" title="Permanent link">&para;</a></h4>
+<p>Three scopes can name the policy headers an answer leaves out, by their lowercase wire names (<code>settings.SecurityHeader</code>: <code>x-frame-options</code>, <code>referrer-policy</code>, <code>x-content-type-options</code>, <code>strict-transport-security</code>). The nearest scope that names a set decides it, replacing the wider ones:</p>
+<ol>
+<li>a status listed in <code>security.status_exclusions</code>: the answer leaves out <code>security.status_excluded_headers</code>;</li>
+<li>otherwise, the innermost <code>Mount(..., excluded_security_headers=...)</code> that holds the action;</li>
+<li>otherwise, <code>security.excluded_headers</code>.</li>
+</ol>
+<p>Nothing is excluded by default. A status rule is the only scope that reaches answers given before an action is chosen, such as <code>400 disallowed_host</code>, <code>bad_host</code> or an unmatched <code>404</code> or <code>405</code>, because no <code>Mount</code> is known there yet. This keeps <code>X-Frame-Options</code> on normal answers while the rejected-host answer goes without it:</p>
+<div class="language-toml highlight"><pre><span></span><code><span class="c1"># settings.toml</span>
+<span class="k">[security]</span>
+<span class="n">status_exclusions</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mi">400</span><span class="p">]</span>
+<span class="n">status_excluded_headers</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"x-frame-options"</span><span class="p">]</span>
+</code></pre></div>
+<p>In the environment the lists are comma separated: <code>NOTES_SECURITY__STATUS_EXCLUSIONS=400,404</code> and <code>NOTES_SECURITY__STATUS_EXCLUDED_HEADERS=x-frame-options</code>. A status rule covers every answer with that status, also those an action gives. Listing statuses with an empty <code>status_excluded_headers</code> sends every configured header on them, even where a <code>Mount</code> or <code>excluded_headers</code> leaves some out.</p>
+<p>A <code>Mount</code> scopes the set for the actions it holds; an inner <code>Mount</code> that names its own replaces the outer one, and <code>()</code> sends every configured header again:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/routes.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Includable</span><span class="p">,</span> <span class="n">Mount</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.apps.widgets</span><span class="w"> </span><span class="kn">import</span> <span class="n">embed_routes</span><span class="p">,</span> <span class="n">settings_routes</span>
+
+<span class="n">routes</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Includable</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n">Mount</span><span class="p">(</span>
+        <span class="s2">"/widgets"</span><span class="p">,</span>
+        <span class="n">embed_routes</span><span class="p">,</span>
+        <span class="n">Mount</span><span class="p">(</span><span class="s2">"/settings"</span><span class="p">,</span> <span class="n">settings_routes</span><span class="p">,</span> <span class="n">excluded_security_headers</span><span class="o">=</span><span class="p">()),</span>
+        <span class="n">excluded_security_headers</span><span class="o">=</span><span class="p">(</span><span class="s2">"x-frame-options"</span><span class="p">,),</span>
+    <span class="p">),</span>
+<span class="p">]</span>
+</code></pre></div>
+<ul>
+<li><strong>Strict names and statuses.</strong> An unknown or repeated name, a bare string instead of a list, a status outside <code>100</code> to <code>599</code> or a repeated one, and <code>status_excluded_headers</code> without <code>status_exclusions</code> are refused when the settings load or the <code>Mount</code> is built.</li>
+<li><strong>Both servers alike.</strong> Kiso and ASGI/WSGI apply the same sets to every answer, <code>HEAD</code> and the native lane included, as well as the answers Kiso gives itself (the host check, unmatched paths, the startup probe, the HTTPS redirect).</li>
+<li><strong>What it does not add.</strong> An exclusion only leaves out headers the policy sends: <code>frame_options = None</code> keeps <code>X-Frame-Options</code> off everywhere and <code>Strict-Transport-Security</code> still needs <code>hsts_seconds</code> and HTTPS. An action with <a href="#route-header-opt-out"><code>security_headers=False</code></a> still leaves out <code>X-Frame-Options</code> and <code>Referrer-Policy</code> whatever its scope says.</li>
+<li><strong>The same trade-off.</strong> Without <code>X-Frame-Options</code> an answer can be framed; exclude it only where a browser does not render the answer or another layer, such as a CSP <code>frame-ancestors</code> directive, owns framing.</li>
+</ul>
 <p>HSTS defaults off. Hinoki emits it only when the request's effective scheme is HTTPS. Behind TLS termination, configure the exact proxy addresses in <code>server.trusted_proxies</code>; an untrusted <code>X-Forwarded-Proto</code> does not enable HSTS or suppress the redirect. <code>hsts_preload</code> also requires <code>hsts_include_subdomains</code> and a <code>max-age</code> of at least one year. Use HSTS only after confirming that HTTPS is available for every covered host: browsers retain the policy after the response.</p>
 <h2 id="reverse-proxies-and-request-ids">Reverse proxies and request IDs<a class="headerlink" href="#reverse-proxies-and-request-ids" title="Permanent link">&para;</a></h2>
 <p>Forwarded metadata is ignored unless the immediate socket peer matches <code>server.trusted_proxies</code>. Configure only the addresses or CIDRs of proxies that remove client-supplied forwarding headers and write their own values. For example:</p>
@@ -888,7 +923,7 @@ until you set them.</p>
             <ul><li><a href="#check_host">Probes and health checks: check_host=False</a></li></ul>
           </li><li><a href="#cors">cors</a></li><li><a href="#cors-per-route">Per-route CORS</a></li></ul>
           </li><li><a href="#browser-security-headers-and-https">Security headers and HTTPS</a>
-            <ul><li><a href="#route-header-opt-out">Probes: security_headers=False and request_id=False</a></li></ul>
+            <ul><li><a href="#route-header-opt-out">Probes: security_headers=False and request_id=False</a></li><li><a href="#security-header-exclusions">Leave headers out by scope: excluded_headers, Mount and status</a></li></ul>
           </li><li><a href="#reverse-proxies-and-request-ids">Reverse proxies and request IDs</a>
             <ul><li><a href="#forwarded-host">Forwarded host</a></li><li><a href="#the-forwarded-header">The Forwarded header</a></li></ul>
           </li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
@@ -897,7 +932,7 @@ until you set them.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:54 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/web-security.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

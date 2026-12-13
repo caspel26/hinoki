@@ -47,7 +47,7 @@ Model write validation raises `ModelValidationError` from `hinoki.errors`, with 
 
 - `hinoki.orm.GroupedQuerySet(...)`: A grouped query built with ``QuerySet.group_by(...)``. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.GroupedQuerySet)
 
-- `hinoki.pagination.PageParams(page: 'int', page_size: 'int') -> None`: Validated request for one page (1-based). [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.pagination.PageParams)
+- `hinoki.pagination.PageParams(page: 'int', page_size: 'int', stable: 'bool' = True) -> None`: Validated request for one page (1-based). [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.pagination.PageParams)
 
 - `hinoki.pagination.Page(items: 'list[T]', page: 'int', page_size: 'int', total: 'int', envelope: 'Callable[[Page[Any]], object] | None' = None) -> None`: One page of results plus the totals needed to navigate. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.pagination.Page)
 

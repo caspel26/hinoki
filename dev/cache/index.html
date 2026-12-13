@@ -553,7 +553,7 @@
           <h1 id="cache-values">Cache values<a class="headerlink" href="#cache-values" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></span>
             <span>15 min read</span>
           </p>
           
@@ -643,8 +643,9 @@ ceiling, else <code>ValueError</code> is raised:</p>
 <li><code>DatabaseCache</code>: 16 MiB on SQLite and PostgreSQL, or 32,767 bytes on MySQL
   and MariaDB (where <code>value_hex text</code> holds 65,535 hex characters; default
   <code>max_value_bytes</code> also clamps to 32,767 bytes on MySQL/MariaDB)</li>
-<li><code>RedisCache</code>: <code>16 MiB - 64</code> bytes (<code>16,777,152</code> bytes, reserving headroom for
-  RESP2 reply framing within the 16 MiB client reply budget)</li>
+<li><code>RedisCache</code>: <code>MAX_REDIS_VALUE_BYTES</code> (<code>16 MiB - 64</code> = <code>16,777,152</code> bytes,
+  reserving headroom for RESP2 reply framing within the 16 MiB client reply
+  budget)</li>
 </ul>
 <p><code>aset_schema</code> stores the schema's declared fields only: <code>@computed_field</code> values
 are omitted and recomputed when <code>aget_schema</code> validates the value again, so
@@ -922,23 +923,49 @@ out-of-range <code>max_value_bytes</code> overrides and non-JSON values raise <c
 or <code>TypeError</code> before the backend is called. A route that wants a best-effort
 fallback should catch <code>CacheError</code> explicitly.</p>
 <ul>
-<li><code>CacheUnavailable</code> carries a typed <code>cause</code> attribute: <code>"io"</code>, <code>"timeout"</code>,
+<li><code>CacheUnavailable</code> carries a typed <code>cause</code> attribute (<code>"io"</code>, <code>"timeout"</code>,
   <code>"tls"</code>, <code>"auth"</code>, <code>"loading"</code>, <code>"protocol"</code>, <code>"contention"</code>, <code>"backend"</code>, or
-  <code>"unconfigured"</code> (for example <code>current_cache()</code> outside a cache context or an
-  unbound <code>DatabaseCache</code>). Redis <code>LOADING</code>, <code>BUSY</code>, <code>MASTERDOWN</code>, <code>TRYAGAIN</code>
-  and <code>CLUSTERDOWN</code> replies map to <code>cause="loading"</code>; <code>AUTH</code>/<code>SELECT</code> handshake
-  errors and <code>WRONGPASS</code>/<code>NOAUTH</code> replies map to <code>cause="auth"</code>.</li>
+  <code>"unconfigured"</code>, for example <code>current_cache()</code> outside a cache context or an
+  unbound <code>DatabaseCache</code>) and a <code>reply_code: str | None</code> attribute. Redis
+  <code>LOADING</code>, <code>BUSY</code>, <code>MASTERDOWN</code>, <code>TRYAGAIN</code> and <code>CLUSTERDOWN</code> replies map to
+  <code>cause="loading"</code> with <code>reply_code</code> set to that <code>CacheReplyCode</code>; <code>AUTH</code>/<code>SELECT</code>
+  handshake errors and <code>WRONGPASS</code>/<code>NOAUTH</code> replies map to <code>cause="auth"</code> with
+  <code>reply_code</code> set to the normalized reply code. Failures without a Redis error
+  reply (transport, timeout, TLS, protocol, contention, backend or unconfigured)
+  set <code>reply_code=None</code>.</li>
 <li><code>CacheCommandError</code> (500, <code>code="cache_command_error"</code>) is raised when Redis
   rejects a command with another error reply (such as <code>NOPERM</code>, <code>WRONGTYPE</code>,
-  <code>READONLY</code> or <code>OOM</code>). It is a <code>CacheError</code> but not a <code>CacheUnavailable</code>, and
-  exposes <code>kind</code> normalized to <code>^[A-Z][A-Z0-9_]{0,31}$</code> (otherwise <code>"ERR"</code>).
-  Neither <code>cause</code> nor <code>kind</code> is placed in public <code>details</code>, and error messages
-  and logs never include keys, payloads or credentials. <code>aping()</code> returns
-  <code>False</code> on both <code>CacheUnavailable</code> and <code>CacheCommandError</code> (for example when
-  an ACL user lacks <code>PING</code>). On Redis 6, <code>EVAL</code> (<code>aupdate_bytes</code>) reports inner
-  <code>WRONGTYPE</code> or <code>NOPERM</code> errors as <code>kind="ERR"</code>; Redis 7+ surfaces the inner
-  error kind directly.</li>
+  <code>READONLY</code>, <code>OOM</code> or <code>ERR</code>). It is a <code>CacheError</code> but not a
+  <code>CacheUnavailable</code>, and exposes both <code>kind</code> and <code>reply_code</code> normalized to
+  <code>^[A-Z][A-Z0-9_]{0,31}$</code> (otherwise <code>CacheReplyCode.ERR</code>). Well-known codes
+  are members of the <code>CacheReplyCode</code> <code>StrEnum</code>. Neither <code>cause</code>, <code>kind</code> nor
+  <code>reply_code</code> is placed in public <code>details</code>, and error messages, <code>repr</code>/<code>str</code>
+  and logs never include keys, payloads, reply text or credentials. <code>aping()</code>
+  returns <code>False</code> on both <code>CacheUnavailable</code> and <code>CacheCommandError</code> (for
+  example when an ACL user lacks <code>PING</code>). On Redis 6, <code>EVAL</code> (<code>aupdate_bytes</code>)
+  reports inner <code>WRONGTYPE</code> or <code>NOPERM</code> errors as <code>kind="ERR"</code>; Redis 7+
+  surfaces the inner error kind directly.</li>
 </ul>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.cache</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">Cache</span><span class="p">,</span>
+    <span class="n">CacheCommandError</span><span class="p">,</span>
+    <span class="n">CacheReplyCode</span><span class="p">,</span>
+    <span class="n">CacheUnavailable</span><span class="p">,</span>
+<span class="p">)</span>
+
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_or_fallback</span><span class="p">(</span><span class="n">cache</span><span class="p">:</span> <span class="n">Cache</span><span class="p">,</span> <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="k">await</span> <span class="n">cache</span><span class="o">.</span><span class="n">aget_bytes</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">CacheUnavailable</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">err</span><span class="o">.</span><span class="n">reply_code</span> <span class="ow">in</span> <span class="p">{</span><span class="n">CacheReplyCode</span><span class="o">.</span><span class="n">LOADING</span><span class="p">,</span> <span class="n">CacheReplyCode</span><span class="o">.</span><span class="n">BUSY</span><span class="p">}:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="k">raise</span>
+    <span class="k">except</span> <span class="n">CacheCommandError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">err</span><span class="o">.</span><span class="n">reply_code</span> <span class="o">==</span> <span class="n">CacheReplyCode</span><span class="o">.</span><span class="n">WRONGTYPE</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="k">raise</span>
+</code></pre></div>
 <p>Cache injection does not add a <code>Request</code> parameter and is excluded from the
 OpenAPI document and MCP input schema. A route that uses a cache still follows
 the normal Python handler boundary when its cache calls are ordinary Python
@@ -972,7 +999,7 @@ query caching, distributed invalidation, or security-sensitive rate limiting.</p
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cache.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

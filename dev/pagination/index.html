@@ -553,8 +553,8 @@
           <h1 id="pagination">Pagination<a class="headerlink" href="#pagination" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></span>
-            <span>9 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></span>
+            <span>11 min read</span>
           </p>
           
         </header>
@@ -672,14 +672,86 @@
 </code></pre></div>
 <p>The envelope callable receives the page and must have a concrete return annotation. Hinoki validates and narrows the returned value against that annotation, which also defines the OpenAPI response. In this example, <code>NoteEnvelope.items</code> exposes the fields declared by <code>NoteOut</code>. A returned page uses the envelope declared on its <code>pagination=</code> strategy. A different per-page envelope is rejected.</p>
 <ul>
-<li>Leaving <code>page_size</code>/<code>limit</code> or <code>max_page_size</code>/<code>max_limit</code> as <code>None</code> takes <code>settings.pagination.page_size</code> and <code>settings.pagination.max_page_size</code> when the action is included (<code>20</code> and <code>100</code> without settings). Pass <code>max_page_size=</code> or <code>max_limit=</code> explicitly on the strategy to raise or lower the ceiling for one action.</li>
+<li>Leaving <code>page_size</code>/<code>limit</code> or <code>max_page_size</code>/<code>max_limit</code> as <code>None</code> takes <code>settings.pagination.page_size</code> and <code>settings.pagination.max_page_size</code> when the action is included (<code>20</code> and <code>100</code> without settings). Pass <code>max_page_size=</code> or <code>max_limit=</code> explicitly on the strategy to raise or lower the ceiling for one action, or pass <code>max_page_size=MAX_NUMBER</code> / <code>max_limit=MAX_NUMBER</code> (<code>from hinoki.pagination import MAX_NUMBER</code>) to lift the cap to the engine's integer limit (<code>1_000_000_000</code>, which keeps SQL offsets within signed 64-bit integers). Pass <code>max_number=</code> (between <code>1</code> and <code>MAX_NUMBER</code>) to lower the ceiling accepted for <code>page</code> or <code>offset</code>.</li>
 <li><code>PageNumberPagination</code> also accepts <code>cap_page_size=True</code> (clamping <code>page_size</code> to <code>max_page_size</code> before computing <code>offset</code>) and <code>envelope=callable</code> (reshaping the page response).</li>
 <li>On <code>LimitOffsetPagination</code>, <code>cap_limit=True</code> clamps <code>limit</code> to <code>max_limit</code> instead of raising <code>422</code>.</li>
-<li><code>page</code>, <code>offset</code>, and uncapped <code>limit</code>/<code>page_size</code> accept values up to <code>1_000_000_000</code> (<code>le</code> <code>422</code> above that). Repeated pagination keys (such as <code>?page=1&amp;page=2</code> or <code>?limit=1&amp;limit=2</code>) are rejected with <code>422</code> code <code>duplicate</code>, matching ordinary scalar query parameters.</li>
 <li>Both read only plain digits by default. <code>coerce=Coerce.LAX</code> (<code>from hinoki.schema import Coerce</code>), as in <code>LimitOffsetPagination(coerce=Coerce.LAX)</code>, also reads the integers a <a href="../schema-validation/#read-loose-input-coercelax">lax <code>Schema</code></a> reads: <code>?limit=%202%20</code> and <code>?limit=%2B2</code> are <code>2</code>, while <code>2.0</code> and <code>two</code> stay a <code>422</code>. The bounds are the same.</li>
-<li>In generated <code>crud(...)</code> routes, plain <code>PageNumberPagination</code> without <code>envelope=</code> or <code>cap_page_size=True</code> uses Kiso's native CRUD lane (<code>wire_list_rows</code>). Setting <code>envelope=</code>, <code>cap_page_size=True</code>, or <code>LimitOffsetPagination</code> opts the list route into the Python lane (<code>python_list_rows</code>) so the callable can shape the response.</li>
-<li>Page and offset lists append the primary key as a tie-breaker so pages stay stable. Pass <code>stable=False</code> to <code>QuerySet.apaginate(...)</code> / <code>QuerySet.apaginate_offset(...)</code> or <code>stable_order=False</code> to <code>crud(...)</code> to opt out for tables that are ordered elsewhere or deliberately unordered; see <a href="../crud/#customizing-generated-paths-schemas-filters-and-responses">Customizing generated paths</a>.</li>
+<li>In generated <code>crud(...)</code> routes, plain <code>PageNumberPagination</code> without <code>envelope=</code>, <code>cap_page_size=True</code>, <code>stable=False</code> or a custom <code>max_number=</code> uses Kiso's native CRUD lane (<code>wire_list_rows</code>). Setting any of those options or <code>LimitOffsetPagination</code> opts the list route into the Python lane (<code>python_list_rows</code>).</li>
+<li>Page and offset lists append the primary key as a final tie-breaker by default (<code>stable=True</code>) so pages stay stable. Pass <code>stable=False</code> on <code>PageNumberPagination(stable=False)</code> or <code>LimitOffsetPagination(stable=False)</code> (on a route or in <code>crud(pagination=...)</code>), or <code>stable=False</code> directly to <code>QuerySet.apaginate(...)</code> / <code>QuerySet.apaginate_offset(...)</code>, or <code>stable_order=False</code> to <code>crud(...)</code>, to preserve the queryset's own <code>ORDER BY</code> without appending the primary key; see <a href="../crud/#customizing-generated-paths-schemas-filters-and-responses">Customizing generated paths</a>. When tie-breaking is off and the <code>ORDER BY</code> is not unique (or omitted), rows with equal sort keys may repeat or be skipped across pages.</li>
 </ul>
+<h3 id="ordering-modes-example">Ordering modes example<a class="headerlink" href="#ordering-modes-example" title="Permanent link">&para;</a></h3>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.pagination</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">MAX_NUMBER</span><span class="p">,</span>
+    <span class="n">LimitOffsetPagination</span><span class="p">,</span>
+    <span class="n">OffsetPage</span><span class="p">,</span>
+    <span class="n">OffsetParams</span><span class="p">,</span>
+    <span class="n">Page</span><span class="p">,</span>
+    <span class="n">PageNumberPagination</span><span class="p">,</span>
+    <span class="n">PageParams</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.apps.notes.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Note</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.apps.notes.schemas</span><span class="w"> </span><span class="kn">import</span> <span class="n">NoteOut</span>
+
+
+<span class="c1"># Default (stable=True): appends the primary key after created_at.</span>
+<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/notes/stable"</span><span class="p">,</span> <span class="n">pagination</span><span class="o">=</span><span class="n">PageNumberPagination</span><span class="p">(</span><span class="n">page_size</span><span class="o">=</span><span class="mi">20</span><span class="p">))</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">list_notes_stable</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">PageParams</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Page</span><span class="p">[</span><span class="n">NoteOut</span><span class="p">]:</span>
+    <span class="k">return</span> <span class="p">(</span><span class="k">await</span> <span class="n">Note</span><span class="o">.</span><span class="n">all</span><span class="p">()</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="s2">"created_at"</span><span class="p">)</span><span class="o">.</span><span class="n">apaginate</span><span class="p">(</span><span class="n">page</span><span class="p">))</span><span class="o">.</span><span class="n">map</span><span class="p">(</span>
+        <span class="n">NoteOut</span><span class="o">.</span><span class="n">from_model</span>
+    <span class="p">)</span>
+
+
+<span class="c1"># Opt-in (stable=False, lifted limit): keeps ORDER BY "created_at" ASC exactly.</span>
+<span class="c1"># Rows with equal created_at values may repeat or be skipped across pages.</span>
+<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
+    <span class="s2">"/notes/raw-order"</span><span class="p">,</span>
+    <span class="n">pagination</span><span class="o">=</span><span class="n">LimitOffsetPagination</span><span class="p">(</span>
+        <span class="n">limit</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span>
+        <span class="n">max_limit</span><span class="o">=</span><span class="n">MAX_NUMBER</span><span class="p">,</span>
+        <span class="n">stable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="p">),</span>
+<span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">list_notes_raw</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">OffsetParams</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">OffsetPage</span><span class="p">[</span><span class="n">NoteOut</span><span class="p">]:</span>
+    <span class="k">return</span> <span class="p">(</span><span class="k">await</span> <span class="n">Note</span><span class="o">.</span><span class="n">all</span><span class="p">()</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="s2">"created_at"</span><span class="p">)</span><span class="o">.</span><span class="n">apaginate_offset</span><span class="p">(</span><span class="n">page</span><span class="p">))</span><span class="o">.</span><span class="n">map</span><span class="p">(</span>
+        <span class="n">NoteOut</span><span class="o">.</span><span class="n">from_model</span>
+    <span class="p">)</span>
+</code></pre></div>
+<h3 id="parameter-bounds-duplicates-envelopes-and-ordering">Parameter bounds, duplicates, envelopes and ordering<a class="headerlink" href="#parameter-bounds-duplicates-envelopes-and-ordering" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Strategy</th>
+<th>Query parameters &amp; accepted range</th>
+<th>Repeated query keys</th>
+<th>Default response envelope</th>
+<th>Ordering rules</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>PageNumberPagination</code></td>
+<td><code>page</code>: <code>1..max_number</code> (default <code>1</code>, <code>max_number</code> defaults to <code>1_000_000_000</code>); <code>page_size</code>: <code>1..max_page_size</code> (default <code>20</code>, <code>max_page_size</code> defaults to <code>100</code>, up to <code>MAX_NUMBER</code>; with <code>cap_page_size=True</code>, accepts up to <code>1_000_000_000</code> and clamps to <code>max_page_size</code>). Below min: <code>422</code> <code>ge</code>; above max: <code>422</code> <code>le</code>; non-integer: <code>422</code> <code>type</code>.</td>
+<td>Rejected with <code>422</code> and error code <code>duplicate</code> (e.g. <code>?page=1&amp;page=2</code>, <code>?page_size=10&amp;page_size=20</code>).</td>
+<td><code>{"items": [...], "page": int, "page_size": int, "total": int, "pages": int}</code> (overridable via <code>envelope=</code>).</td>
+<td><code>stable=True</code> (default): appends primary key <code>ASC</code> as final tie-breaker if not already in <code>order_by</code>. <code>stable=False</code>: preserves <code>order_by</code> exactly; non-unique orders may repeat or skip rows across pages.</td>
+</tr>
+<tr>
+<td><code>LimitOffsetPagination</code></td>
+<td><code>limit</code>: <code>1..max_limit</code> (default <code>20</code>, <code>max_limit</code> defaults to <code>100</code>, up to <code>MAX_NUMBER</code>; with <code>cap_limit=True</code>, accepts up to <code>1_000_000_000</code> and clamps to <code>max_limit</code>); <code>offset</code>: <code>0..max_number</code> (default <code>0</code>, <code>max_number</code> defaults to <code>1_000_000_000</code>). Below min: <code>422</code> <code>ge</code>; above max: <code>422</code> <code>le</code>; non-integer: <code>422</code> <code>type</code>.</td>
+<td>Rejected with <code>422</code> and error code <code>duplicate</code> (e.g. <code>?limit=1&amp;limit=2</code>, <code>?offset=0&amp;offset=5</code>).</td>
+<td><code>{"items": [...], "limit": int, "offset": int, "total": int}</code> (overridable via <code>envelope=</code>).</td>
+<td><code>stable=True</code> (default): appends primary key <code>ASC</code> as final tie-breaker if not already in <code>order_by</code>. <code>stable=False</code>: preserves <code>order_by</code> exactly; non-unique orders may repeat or skip rows across pages.</td>
+</tr>
+<tr>
+<td><code>CursorPagination</code></td>
+<td><code>limit</code>: <code>1..max_page_size</code> (default <code>20</code>, <code>max_page_size</code> defaults to <code>100</code>, up to <code>MAX_NUMBER</code>); <code>cursor</code>: opaque string of <code>1..4096</code> chars (optional). Invalid/tampered cursor: <code>422</code> <code>invalid</code>; expired: <code>422</code> <code>expired</code>; unencodable boundary: <code>422</code> <code>unencodable</code>.</td>
+<td><code>limit</code> rejected with <code>422</code> <code>duplicate</code>; <code>cursor</code> rejected with <code>422</code> <code>invalid</code>.</td>
+<td><code>{"items": [...], "next": str \| null, "previous": str \| null, "page_size": int}</code>.</td>
+<td>Always appends primary key as final tie-breaker (<code>stable_order=False</code> is refused with <code>RegistrationError</code>).</td>
+</tr>
+</tbody>
+</table>
         
       </article>
 
@@ -699,13 +771,15 @@
           
             <ul><li><a href="#defaults-for-the-whole-application">Defaults for the whole application</a>
             <ul><li><a href="#concurrent-count-and-rows">Concurrent count and rows</a></li><li><a href="#direct-schema-projection">Direct schema projection</a></li></ul>
-          </li><li><a href="#cursor-keyset-pagination">Cursor (keyset) pagination</a></li><li><a href="#limitoffset-pagination-capping-and-custom-envelopes">Limit/offset pagination, capping and custom envelopes</a></li></ul>
+          </li><li><a href="#cursor-keyset-pagination">Cursor (keyset) pagination</a></li><li><a href="#limitoffset-pagination-capping-and-custom-envelopes">Limit/offset pagination, capping and custom envelopes</a>
+            <ul><li><a href="#ordering-modes-example">Ordering modes example</a></li><li><a href="#parameter-bounds-duplicates-envelopes-and-ordering">Parameter bounds, duplicates, envelopes and ordering</a></li></ul>
+          </li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/pagination.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
