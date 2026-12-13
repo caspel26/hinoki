@@ -537,6 +537,21 @@ async def test_a_class_without_an_inline_template_uses_the_app_file(
     assert "<b>&lt;quoted&gt;</b>" in reply.body
 
 
+def test_a_renderer_template_can_override_an_inline_class_template(
+    fresh_registry: None, tmp_path: Path
+) -> None:
+    class LedgerValue(ui.Component):
+        template = "<b>{{ label }}</b>"
+        label: str
+
+    directory = write_components(
+        tmp_path / "overrides", LedgerValue="<i>{{ label }}</i>"
+    )
+    pages = ui.PageRenderer(templates=directory)
+    pages.prepare()
+    assert "<i>&lt;quoted&gt;</i>" in page_html(pages, LedgerValue(label="<quoted>"))
+
+
 def test_a_missing_declared_directory_stops_startup(
     fresh_registry: None, project: Path
 ) -> None:
