@@ -64,6 +64,7 @@ RECENT = 5
 SEARCH_HITS = 5
 DASHBOARD_STATS = 6
 ACTION_NOTICE_PARTS = 3
+ACTION_NOTICE_COUNT_PARTS = 5
 
 
 def split_tone(done: str) -> tuple[str, Tone]:
@@ -447,7 +448,7 @@ class Site:
     def action_done_notice(self) -> str:
         """The confirmed bulk action message, after checking model visibility."""
         parts = self.state.done.split(":")
-        if len(parts) != ACTION_NOTICE_PARTS or parts[0] != "action":
+        if len(parts) not in (ACTION_NOTICE_PARTS, 4, 5) or parts[0] != "action":
             return ""
         entry = self.admin.models.get(parts[1])
         if entry is None or not entry.can(self.principal, "view"):
@@ -456,7 +457,7 @@ class Site:
             "restore": ("restored", "change"),
             "hard-delete": ("hard-deleted", "delete"),
         }
-        if parts[2] in special:
+        if len(parts) == ACTION_NOTICE_PARTS and parts[2] in special:
             notice, permission = special[parts[2]]
             if not entry.can(self.principal, permission):
                 return ""
@@ -471,7 +472,18 @@ class Site:
         )
         if action is None or not entry.can(self.principal, action.name):
             return ""
-        return f"{action.label} completed."
+        if len(parts) == ACTION_NOTICE_PARTS:
+            return f"{action.label} completed."
+        template = action.notices.get(parts[3])
+        if template is None:
+            return f"{action.label} completed."
+        if len(parts) == ACTION_NOTICE_COUNT_PARTS:
+            return (
+                template.replace("{count}", parts[4])
+                if parts[4].isdigit()
+                else f"{action.label} completed."
+            )
+        return template
 
 
 # -- list pages --------------------------------------------------------------

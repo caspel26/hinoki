@@ -19,6 +19,8 @@ can do is sign the victim in as the attacker (login CSRF).
 from __future__ import annotations
 
 import hmac
+import time
+from typing import Literal
 
 from hinoki import core
 from hinoki.fields import SecretInput, secret_keys
@@ -28,7 +30,17 @@ from hinoki.http.security import same_site_origin
 
 COOKIE = "hinoki_csrf"
 FIELD = "csrf"
+CONFIRM_FIELD = "_confirmed"
+CONFIRM_TTL = 600
+CONFIRM_INVALID = "The confirmation is invalid. Reload and try again."
+CONFIRM_EXPIRED = "The confirmation expired; confirm again."
 MIN_SECRET = 32
+_CONFIRM_PARTS = 3
+
+
+def csrf_nonce(token: str) -> str:
+    """The nonce prefix of a ``<nonce>.<mac>`` CSRF token."""
+    return token.partition(".")[0]
 
 
 class Csrf:
@@ -64,6 +76,39 @@ class Csrf:
             and hmac.compare_digest(cookie.encode(), sent.encode())
             and self.genuine(cookie, subject)
         )
+
+    def confirm_token(self, subject: str, nonce: str, purpose: str) -> str:
+        """Signed confirmation token ``v1.<exp>.<mac>`` for subject, nonce, purpose."""
+        exp = int(time.time()) + CONFIRM_TTL
+        payload = (
+            f"hinoki-confirm\x00{subject}\x00{nonce}\x00{purpose}\x00{exp}"
+        ).encode()
+        mac = core.hmac_sha256_hex(self.key, payload)
+        return f"v1.{exp}.{mac}"
+
+    def confirm_check(
+        self, token: str, subject: str, nonce: str, purpose: str
+    ) -> Literal["ok", "expired", "invalid"]:
+        """Verify MAC against all keys before checking the 10-minute expiry."""
+        parts = token.split(".")
+        if len(parts) != _CONFIRM_PARTS:
+            return "invalid"
+        version, exp_text, mac = parts
+        valid_shape = (
+            version == "v1"
+            and bool(exp_text)
+            and exp_text.isascii()
+            and exp_text.isdigit()
+            and bool(mac)
+        )
+        payload = (
+            f"hinoki-confirm\x00{subject}\x00{nonce}\x00{purpose}\x00{exp_text}"
+        ).encode()
+        if not valid_shape or not any(
+            core.hmac_sha256_verify(key, payload, mac) for key in self.keys
+        ):
+            return "invalid"
+        return "expired" if int(time.time()) >= int(exp_text) else "ok"
 
 
 def same_site(request: Request) -> bool:

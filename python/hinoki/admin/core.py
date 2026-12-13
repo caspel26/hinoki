@@ -26,7 +26,7 @@ from hinoki.admin.detail import DetailPage, check_detail_class, detail_handler
 from hinoki.admin.modeladmin import ModelAdmin
 from hinoki.admin.pages import PageSpec, build_spec, check_permission, page_view
 from hinoki.admin.parts import Event, Link
-from hinoki.admin.site import SECURITY_HEADERS, find_registration
+from hinoki.admin.site import DASHBOARD_STATS, SECURITY_HEADERS, find_registration
 from hinoki.admin.templates import Templates, placeholders
 from hinoki.admin.themes import Theme
 from hinoki.admin.users.auth import (
@@ -61,6 +61,28 @@ from hinoki.settings import MAX_BODY_LIMIT, AdminSettings
 
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]*")
 RESERVED = frozenset({"static", "search", "login", "logout", "password"})
+MAX_DASHBOARD_STATS = 24
+
+
+def _validate_audit(audit: AuditSink | None, audit_models: bool) -> bool:
+    if audit is not None and not is_async(audit):
+        raise RegistrationError("admin: audit sink must be an async callable")
+    audit_models_flag = check_flag("audit_models", audit_models)
+    if audit_models_flag and audit is None:
+        raise RegistrationError("admin: audit_models=True requires an audit= sink")
+    return audit_models_flag
+
+
+def _validate_dashboard_stats(value: int) -> int:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or not 1 <= value <= MAX_DASHBOARD_STATS
+    ):
+        raise ValueError(
+            f"dashboard_stats must be an integer between 1 and {MAX_DASHBOARD_STATS}"
+        )
+    return value
 
 
 def clone(function: Callable[..., Any], name: str) -> Callable[..., Any]:
@@ -121,7 +143,9 @@ class Admin:
         role: Callable[[Caller[Any]], str] | None = None,
         activity: Callable[[Caller[Any]], Awaitable[list[Event]]] | None = None,
         audit: AuditSink | None = None,
+        audit_models: bool = False,
         dashboard: tuple[str, ...] = (),
+        dashboard_stats: int = DASHBOARD_STATS,
         secure_cookies: bool | None = None,
         logo: str = "",
         implicit_head: bool | None = None,
@@ -130,8 +154,8 @@ class Admin:
             raise ValueError("prefix must start with '/' and not end with '/'")
         if access is not None and users is not None:
             raise ValueError("pass access= (your own sign-in) or users=, not both")
-        if audit is not None and not is_async(audit):
-            raise RegistrationError("admin: audit sink must be an async callable")
+        audit_models_flag = _validate_audit(audit, audit_models)
+        self.dashboard_stats = _validate_dashboard_stats(dashboard_stats)
         if access is None and users is None:
             users = AdminAccounts()  # the default: the admin's own users
         self.users = users
@@ -156,6 +180,7 @@ class Admin:
         self.role = role or default_role
         self.activity = activity
         self.audit = audit
+        self.audit_models: bool = audit_models_flag
         self.dashboard = dashboard
         self.timezone: tzinfo = UTC
         self._bound_timezone: tzinfo | None = None
@@ -406,6 +431,7 @@ class Admin:
         notices: Mapping[str, str] | None = None,
         atomic: bool = True,
         audit: str | None = None,
+        confirm: str = "",
     ) -> Callable[[F], F]:
         """Add a POST-only mutating action inside the admin, with permission checks,
         CSRF validation, typed path parameters, an atomic transaction, and optional
@@ -433,6 +459,7 @@ class Admin:
                 notices=notices,
                 atomic=atomic,
                 audit=audit,
+                confirm=confirm,
             )
             self._check_param_names(parsed)
             self.actions[spec.key] = spec
@@ -541,6 +568,7 @@ class Admin:
         """The ``API`` class to ``include`` in the application."""
         self.add_user_admin()
         self.check_dashboard()
+        self.check_autocomplete_fields()
         self.check_pages()
         self.check_actions()
         self._served = self.prefix  # links must match the routes built below
@@ -579,6 +607,10 @@ class Admin:
                 raise RegistrationError(
                     f"admin: dashboard names unknown model {slug!r}"
                 )
+
+    def check_autocomplete_fields(self) -> None:
+        for slug, entry in self.models.items():
+            entry.validate_autocomplete_targets(slug, self.models)
 
     def check_pages(self) -> None:
         if self.users is not None:

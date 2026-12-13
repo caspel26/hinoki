@@ -15,7 +15,17 @@ from typing import Any
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
-from hinoki.admin.csrf import FIELD as CSRF_FIELD
+from hinoki.admin.csrf import (
+    CONFIRM_EXPIRED,
+    CONFIRM_INVALID,
+    csrf_nonce,
+)
+from hinoki.admin.csrf import (
+    CONFIRM_FIELD as CONFIRMED_FIELD,
+)
+from hinoki.admin.csrf import (
+    FIELD as CSRF_FIELD,
+)
 from hinoki.admin.forms import TEXT_KINDS, FormField, label_of
 from hinoki.admin.modeladmin import OutOfScope
 from hinoki.admin.parts import Tone
@@ -66,6 +76,7 @@ SCHEMA_KINDS = {
 }
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 _MAX_ACTION_NAME = 120
+_MAX_ACTION_CONFIRMATION = 240
 CHOOSABLE = ("str", "int", "uuid")
 # Posted by ``page.action_form``: a refused submission is shown as the form again.
 FORM_FIELD = "_form"
@@ -73,7 +84,14 @@ FORM_FIELD = "_form"
 CONFIRM_FIELD = "_confirm"
 LABEL_FIELD = "_label"
 TONE_FIELD = "_tone"
-RESERVED_FIELDS = (CSRF_FIELD, CONFIRM_FIELD, LABEL_FIELD, TONE_FIELD, FORM_FIELD)
+RESERVED_FIELDS = (
+    CSRF_FIELD,
+    CONFIRMED_FIELD,
+    CONFIRM_FIELD,
+    LABEL_FIELD,
+    TONE_FIELD,
+    FORM_FIELD,
+)
 _MAX_ACTOR = 200
 _MAX_TARGET_TYPE = 80
 _MAX_TARGET_ID = 128
@@ -868,9 +886,29 @@ class ActionSpec:
     audit: str | None
     handler: ActionHandler
     files: tuple[FileParam, ...] = ()
+    confirm: str = ""
 
 
-def build_action_spec(
+def check_action_confirm(
+    refuse: str, confirm: str, form: type[Schema] | None, files: tuple[FileParam, ...]
+) -> None:
+    if not isinstance(confirm, str):
+        raise RegistrationError(refuse + "confirm must be a string")
+    if not confirm:
+        return
+    if not confirm.strip() or len(confirm) > _MAX_ACTION_CONFIRMATION:
+        raise RegistrationError(
+            refuse + f"confirm must contain 1 to {_MAX_ACTION_CONFIRMATION} characters"
+        )
+    if form is not None:
+        raise RegistrationError(refuse + "confirm cannot be used together with form")
+    if files:
+        raise RegistrationError(
+            refuse + "confirm cannot be used together with file parameters"
+        )
+
+
+def build_action_spec(  # noqa: PLR0913 - mirrors @site.action decorator options
     parsed: ParsedPath,
     handler: ActionHandler,
     *,
@@ -879,6 +917,7 @@ def build_action_spec(
     notices: Mapping[str, str] | None,
     atomic: bool,
     audit: str | None,
+    confirm: str = "",
 ) -> ActionSpec:
     refuse = f"admin: action {parsed.template} "
     if not is_async(handler):
@@ -902,6 +941,7 @@ def build_action_spec(
     param_types = check_handler_params(handler, parsed.params, refuse)
     posted = {*RESERVED_FIELDS, "return_to", *(field.name for field in fields)}
     files = file_params(refuse, handler, {*posted, *parsed.params})
+    check_action_confirm(refuse, confirm, form, files)
     return ActionSpec(
         key=parsed.key,
         path=parsed.template,
@@ -918,6 +958,7 @@ def build_action_spec(
         audit=audit,
         handler=handler,
         files=files,
+        confirm=confirm,
     )
 
 
@@ -1035,30 +1076,80 @@ async def show_refused(
 
 
 async def ask_first(
-    site: Site, spec: ActionSpec, raw_params: Mapping[str, str]
+    site: Site,
+    spec: ActionSpec,
+    raw_params: Mapping[str, str],
+    *,
+    message: str | None = None,
+    token: str | None = None,
+    expired: bool = False,
 ) -> Response:
-    """The page an ``ActionButton(confirm=...)`` leads to: its question, and a
-    button that posts to the action for real. Nothing has run yet."""
+    """The page a confirmed action or ``ActionButton(confirm=...)`` leads to."""
     # pages imports this module, so its button style is read here
     from hinoki.admin.pages import action_button_class  # noqa: PLC0415
 
     posted = site.request.POST
     action = render_concrete_path(site.admin.base, spec.segments, raw_params)
     back = safe_admin_path(site.admin.base, posted.get("return_to", ""))
-    hidden = (
-        f'<input type="hidden" name="return_to" value="{escape(back)}">' if back else ""
-    )
+    parts = [
+        f'<input type="hidden" name="return_to" value="{escape(back)}">'
+        if back
+        else "",
+        f'<input type="hidden" name="{CONFIRMED_FIELD}" value="{escape(token)}">'
+        if token is not None
+        else "",
+    ]
     body = site.admin.templates.render(
         "confirm",
         action=action,
         csrf=site.token,
-        hidden=Raw(hidden),
-        message=posted.get(CONFIRM_FIELD, ""),
+        hidden=Raw("".join(parts)),
+        message=posted.get(CONFIRM_FIELD, "") if message is None else message,
         button_class=action_button_class(posted.get(TONE_FIELD, "")),
         button_label=posted.get(LABEL_FIELD, "") or "Confirm",
         cancel=back or site.url(),
     )
-    return await site.page("Confirm", body, active=spec.root)
+    notice = site.parts.toned_notice(Tone.WARN, CONFIRM_EXPIRED) if expired else Raw("")
+    return await site.page("Confirm", body, notice=notice, active=spec.root)
+
+
+async def check_action_confirmation(
+    site: Site, spec: ActionSpec, raw_params: Mapping[str, str]
+) -> Response | None:
+    """Enforce a signed confirmation token when ``spec.confirm`` is declared."""
+    action = render_concrete_path(site.admin.base, spec.segments, raw_params)
+    purpose = f"action\x00{spec.key}\x00{action}"
+    if CONFIRMED_FIELD not in site.request.POST:
+        token = site.admin.csrf.confirm_token(
+            site.principal.id, csrf_nonce(site.token), purpose
+        )
+        return await ask_first(
+            site, spec, raw_params, message=spec.confirm, token=token
+        )
+    nonce = csrf_nonce(site.request.POST.get(CSRF_FIELD, ""))
+    status = site.admin.csrf.confirm_check(
+        site.request.POST[CONFIRMED_FIELD], site.principal.id, nonce, purpose
+    )
+    if status == "invalid":
+        return await site.problem(403, CONFIRM_INVALID)
+    if status == "expired":
+        token = site.admin.csrf.confirm_token(
+            site.principal.id, csrf_nonce(site.token), purpose
+        )
+        return await ask_first(
+            site, spec, raw_params, message=spec.confirm, token=token, expired=True
+        )
+    return None
+
+
+async def _early_action_response(
+    site: Site, spec: ActionSpec, raw_params: Mapping[str, str]
+) -> Response | None:
+    if spec.confirm:
+        return await check_action_confirmation(site, spec, raw_params)
+    if CONFIRM_FIELD in site.request.POST:
+        return await ask_first(site, spec, raw_params)
+    return None
 
 
 async def serve_action(
@@ -1076,11 +1167,12 @@ async def serve_action(
         bound = bind_path_params(spec.param_types, raw_params)
         if bound is None:
             problem = "Not found."
-        elif CONFIRM_FIELD in site.request.POST:
-            return await ask_first(site, spec, raw_params)
     if problem is not None:
         return await site.problem(status, problem)
     assert bound is not None  # noqa: S101
+    early = await _early_action_response(site, spec, raw_params)
+    if early is not None:
+        return early
     data, files, errors = await read_input(site, spec)
     if errors:
         return await refuse_input(site, spec, raw_params, errors)

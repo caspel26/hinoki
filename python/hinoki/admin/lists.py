@@ -70,9 +70,13 @@ def apply_state(
         query = query.filter(**dict(entry.tab_list[state.view - 1].filters))
     if state.q and entry.search:
         query = matching(entry, query, state.q)
-    columns = set(entry.model.__columns__) & set(entry.shown_columns())
-    if state.sort in columns:
-        return query.order_by(("-" if state.direction == "desc" else "") + state.sort)
+    shown = set(entry.shown_columns())
+    own = set(entry.model.__columns__)
+    if state.sort in shown:
+        sort_fields = getattr(entry, "sort_fields", {})
+        target = state.sort if state.sort in own else sort_fields.get(state.sort, "")
+        if target in own:
+            return query.order_by(("-" if state.direction == "desc" else "") + target)
     if entry.ordering:
         return query.order_by(*entry.ordering)
     return query
@@ -119,9 +123,10 @@ def table_head(site: Site, slug: str, entry: ModelAdmin[Any], bulk: bool) -> Raw
             'data-hn-select-all aria-label="Select all rows"></th>'
         )
     columns = set(entry.model.__columns__)
+    sort_fields = getattr(entry, "sort_fields", {})
     for name in entry.shown_columns():
         label = escape(column_label(name))
-        if name in columns:
+        if name in columns or name in sort_fields:
             cells.append(_heading_for_column(site, slug, name, label))
         else:
             cells.append(f'<th scope="col">{label}</th>')
@@ -331,8 +336,16 @@ def render_toolbar(site: Site, slug: str, entry: ModelAdmin[Any]) -> Raw:
             query=state.q,
             placeholder=f"Search {entry.plural().lower()}…",
         )
+    actions = (
+        Raw(
+            f'<a class="hn-btn" href="{escape(site.url(slug, "export.csv"))}">'
+            "Export CSV</a>"
+        )
+        if entry.export and entry.can(site.principal, "view")
+        else Raw("")
+    )
     return t.render(
-        "toolbar", tabs=tab_bar(site, slug, entry), search=search, actions=Raw("")
+        "toolbar", tabs=tab_bar(site, slug, entry), search=search, actions=actions
     )
 
 

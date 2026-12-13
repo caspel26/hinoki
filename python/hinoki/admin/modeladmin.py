@@ -7,6 +7,7 @@ import re
 import typing
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import MISSING, dataclass, fields
+from dataclasses import field as dataclass_field
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from hinoki.admin.forms import TEXT_KINDS, fields_for, json_shape
@@ -19,8 +20,10 @@ from hinoki.orm.relations import Relation
 if TYPE_CHECKING:
     # pages imports this module
     from hinoki.admin.pages import ActionButton
+    from hinoki.http.request import Request
 
 _ACTION_NAME = re.compile(r"[a-z][a-z0-9-]{0,47}\Z")
+_NOTICE_CODE = re.compile(r"[a-z0-9-]+")
 # The names the permission model uses; a bulk action cannot take one.
 RESERVED_ACTIONS = frozenset(
     {"view", "add", "change", "delete", "restore", "hard-delete"}
@@ -38,7 +41,8 @@ class BulkAction[M: Model]:
     name: str
     label: str
     confirm: str
-    handler: Callable[[tuple[M, ...], Caller[Any]], Awaitable[None]]
+    handler: Callable[[tuple[M, ...], Caller[Any]], Awaitable[str | None]]
+    notices: Mapping[str, str] = dataclass_field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,7 +88,10 @@ ACTION_MARK = "__admin_action__"
 
 
 def action[F: Callable[..., Any]](
-    label: str = "", *, confirm: str = ""
+    label: str = "",
+    *,
+    confirm: str = "",
+    notices: Mapping[str, str] = {},
 ) -> Callable[[F], F]:
     """Declare a bulk action on a ``ModelAdmin`` method.
 
@@ -96,7 +103,7 @@ def action[F: Callable[..., Any]](
     """
 
     def mark(function: F) -> F:
-        setattr(function, ACTION_MARK, (label, confirm))
+        setattr(function, ACTION_MARK, (label, confirm, dict(notices)))
         return function
 
     return mark
@@ -128,9 +135,11 @@ class ModelAdmin[M: Model]:
     columns: ClassVar[tuple[str, ...]] = ()
     search: ClassVar[tuple[str, ...]] = ()
     ordering: ClassVar[tuple[str, ...]] = ()
+    sort_fields: ClassVar[Mapping[str, str]] = {}
     exclude: ClassVar[tuple[str, ...]] = ()
     readonly: ClassVar[tuple[str, ...]] = ()
     blank: ClassVar[tuple[str, ...]] = ()  # text columns that may be saved empty
+    autocomplete_fields: ClassVar[tuple[str, ...]] = ()
     inlines: ClassVar[Sequence[Inline]] = ()
     json_fields: ClassVar[tuple[str, ...]] = ()  # JSON columns edited as text
     assign: ClassVar[Mapping[str, Callable[[Any], Any]]] = {}
@@ -143,6 +152,7 @@ class ModelAdmin[M: Model]:
     show_count: ClassVar[bool | None] = None  # the site's ``show_count`` when unset
     bulk_delete: ClassVar[bool] = True  # offered where ``can(principal, "delete")``
     allow_hard_delete: ClassVar[bool] = False
+    export: ClassVar[bool] = False
     bulk_actions: ClassVar[tuple[BulkAction[Any], ...]] = ()
     extra_fields: ClassVar[tuple[Extra, ...]] = ()
     site: Any = None  # the Admin this model admin is registered in
@@ -166,8 +176,9 @@ class ModelAdmin[M: Model]:
                 label or f"{name.replace('_', ' ').capitalize()} selected",
                 confirm or f"{name.replace('_', ' ').capitalize()} the selected rows?",
                 getattr(self, name),
+                notices,
             )
-            for name, (label, confirm) in declared_actions(type(self)).items()
+            for name, (label, confirm, notices) in declared_actions(type(self)).items()
         )
         declared_here = type(self).bulk_actions
         if declared or isinstance(declared_here, tuple):
@@ -275,6 +286,12 @@ class ModelAdmin[M: Model]:
     async def stats(self, principal: Caller[Any]) -> list[Stat]:
         total = await self.active_scope(principal).acount()
         return [Stat(self.plural(), total, self.icon)]
+
+    async def dashboard_stats(
+        self, principal: Caller[Any], request: Request
+    ) -> list[Stat]:
+        """Dashboard ``Stat`` cards for this model; defaults to ``stats(principal)``."""
+        return await self.stats(principal)
 
     async def check(
         self, values: dict[str, Any], principal: Caller[Any], row: M | None
@@ -414,6 +431,8 @@ class ModelAdmin[M: Model]:
             )
         self._validate_bulk_actions(slug)
         self._validate_field_options(slug)
+        self._validate_autocomplete_fields(slug)
+        self._validate_sort_fields(slug)
         self._validate_inlines(slug)
         for tab in self.tab_list:
             for column in tab.filters:
@@ -440,6 +459,60 @@ class ModelAdmin[M: Model]:
         for inline in self.inlines:
             if problem := inline_problem(self.model, inline):
                 raise RegistrationError(f"admin {slug!r}: inlines: {problem}")
+
+    def _validate_autocomplete_fields(self, slug: str) -> None:
+        if not self.autocomplete_fields:
+            return
+        fk_columns = {
+            rel.column for rel in self.model.__relations__.values() if rel.forward
+        }
+        for name in self.autocomplete_fields:
+            if name not in fk_columns:
+                raise RegistrationError(
+                    f"admin {slug!r}: autocomplete_fields names {name!r}, "
+                    "which is not a foreign key"
+                )
+
+    def validate_autocomplete_targets(
+        self, slug: str, models: Mapping[str, ModelAdmin[Any]]
+    ) -> None:
+        if not self.autocomplete_fields:
+            return
+        fk_targets = {
+            rel.column: rel.model
+            for rel in self.model.__relations__.values()
+            if rel.forward
+        }
+        for name in self.autocomplete_fields:
+            target = fk_targets[name]
+            related = next((e for e in models.values() if e.model is target), None)
+            if related is None:
+                raise RegistrationError(
+                    f"admin {slug!r}: autocomplete_fields {name!r} targets "
+                    f"unregistered model {target.__name__}"
+                )
+            if not related.search:
+                raise RegistrationError(
+                    f"admin {slug!r}: autocomplete_fields {name!r} target "
+                    f"{target.__name__} has no search fields"
+                )
+
+    def _validate_sort_fields(self, slug: str) -> None:
+        if not self.sort_fields:
+            return
+        shown = set(self.shown_columns())
+        own = set(self.model.__columns__)
+        for column, target in self.sort_fields.items():
+            if column not in shown:
+                raise RegistrationError(
+                    f"admin {slug!r}: sort_fields names {column!r}, "
+                    "which is not a shown column"
+                )
+            if target not in own:
+                raise RegistrationError(
+                    f"admin {slug!r}: sort_fields[{column!r}] targets "
+                    f"unknown column {target!r}"
+                )
 
     def _validate_field_options(self, slug: str) -> None:
         columns = {f.name: f for f in fields_for(self.model, creating=True)}
@@ -508,9 +581,9 @@ def generic_model(cls: type) -> type[Model] | None:
     return None
 
 
-def declared_actions(cls: type) -> dict[str, tuple[str, str]]:
+def declared_actions(cls: type) -> dict[str, tuple[str, str, dict[str, str]]]:
     """The methods marked with ``@action``, in definition order, base classes first."""
-    found: dict[str, tuple[str, str]] = {}
+    found: dict[str, tuple[str, str, dict[str, str]]] = {}
     for klass in reversed(cls.__mro__):
         for name, value in vars(klass).items():
             if hasattr(value, ACTION_MARK):
@@ -575,3 +648,17 @@ def _validate_bulk_action(action: BulkAction[Any], slug: str, names: set[str]) -
             f"admin {slug!r}: bulk action {action.name!r} handler must be "
             "an async callable"
         )
+    _validate_bulk_notices(action, slug)
+
+
+def _validate_bulk_notices(action: BulkAction[Any], slug: str) -> None:
+    if not isinstance(action.notices, Mapping):
+        raise RegistrationError(
+            f"admin {slug!r}: bulk action {action.name!r} notices must be a mapping"
+        )
+    for code, text in action.notices.items():
+        if not _NOTICE_CODE.fullmatch(code) or not isinstance(text, str) or not text:
+            raise RegistrationError(
+                f"admin {slug!r}: bulk action {action.name!r} notice {code!r} "
+                "needs a code of [a-z0-9-] and non-empty text"
+            )

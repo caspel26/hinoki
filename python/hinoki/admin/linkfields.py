@@ -8,7 +8,7 @@ that scope."""
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, cast
 
 from hinoki import core
@@ -128,6 +128,50 @@ async def load_links(
         values[field.name] = frozenset(str(getattr(item, key)) for item in found)
 
 
+def narrow_note(param: str, more: bool) -> str:
+    if not more:
+        return ""
+    return (
+        f"Showing {OPTION_LIMIT} choices of more; narrow them with "
+        f"?{param}=text in the address."
+    )
+
+
+async def bounded_choices(
+    site: Site,
+    related: ModelAdmin[Any],
+    target: type[Any],
+    chosen_keys: Sequence[Any],
+    search: str,
+    *,
+    max_chosen: int | None = None,
+    fallback_keys: Sequence[Any] = (),
+) -> tuple[list[tuple[str, str]], bool]:
+    """The chosen rows first, then at most ``OPTION_LIMIT`` others (matching
+    ``search`` when given); the flag says there were more."""
+    scope = related.queryset(site.principal)
+    key = target.__primary_key__
+    if chosen_keys:
+        chosen_query = scope.filter(**{f"{key}__in": chosen_keys})
+        rows = await (
+            chosen_query.limit(max_chosen) if max_chosen is not None else chosen_query
+        )
+    else:
+        rows = []
+    query = scope
+    if search and related.search:
+        query = await find(related, scope, search, site.principal)
+    elif search:
+        query = scope.filter(**{f"{key}__in": fallback_keys})
+    ordered = query.order_by(*(related.ordering or (key,)))
+    more = await ordered.limit(OPTION_LIMIT + 1)
+    shown = {getattr(item, key): item for item in [*rows, *more[:OPTION_LIMIT]]}
+    options = [
+        (str(k), related.title_for(site.principal, item)) for k, item in shown.items()
+    ]
+    return options, len(more) > OPTION_LIMIT
+
+
 async def choices_of(
     site: Site,
     related: ModelAdmin[Any],
@@ -137,26 +181,17 @@ async def choices_of(
 ) -> tuple[list[tuple[str, str]], bool]:
     """The chosen rows first, then at most ``OPTION_LIMIT`` others (matching
     ``search`` when given); the flag says there were more."""
-    scope = related.queryset(site.principal)
-    key = side.target.__primary_key__
     chosen = valid_keys(side, selected)
-    rows = (
-        await scope.filter(**{f"{key}__in": chosen}).limit(side.max_items)
-        if chosen
-        else []
+    fallback = valid_keys(side, [search]) if search and not related.search else ()
+    return await bounded_choices(
+        site,
+        related,
+        side.target,
+        chosen,
+        search,
+        max_chosen=side.max_items,
+        fallback_keys=fallback,
     )
-    query = scope
-    if search and related.search:
-        query = await find(related, scope, search, site.principal)
-    elif search:
-        query = scope.filter(**{f"{key}__in": valid_keys(side, [search])})
-    ordered = query.order_by(*(related.ordering or (key,)))
-    more = await ordered.limit(OPTION_LIMIT + 1)
-    shown = {getattr(item, key): item for item in [*rows, *more[:OPTION_LIMIT]]}
-    options = [
-        (str(k), related.title_for(site.principal, item)) for k, item in shown.items()
-    ]
-    return options, len(more) > OPTION_LIMIT
 
 
 async def link_lists(
@@ -185,12 +220,7 @@ async def link_lists(
         lists[field.name], more = await choices_of(
             site, related, side, selected, search
         )
-        note = (
-            f"Showing {OPTION_LIMIT} choices of more; narrow them with "
-            f"?{SEARCH_PARAM}{field.name}=text in the address."
-            if more
-            else ""
-        )
+        note = narrow_note(f"{SEARCH_PARAM}{field.name}", more)
         updated.append(dataclasses.replace(field, note=note))
     return updated, lists
 
