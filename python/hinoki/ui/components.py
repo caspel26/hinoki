@@ -28,6 +28,7 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import enum
+import functools
 import inspect
 import logging
 import os
@@ -125,9 +126,9 @@ class Template:
 
 
 class ComponentMeta(SchemaMeta):
-    """The metaclass of components: a ``Schema`` without Rust field slots (so
-    a dataclass decorator still works on it), prepared before it is first
-    called."""
+    """The metaclass of components: a ``Schema`` without Rust field slots, so
+    a dataclass decorator still works on it. It has no ``__call__``: a class
+    is prepared by the ``__init__`` it first reaches (``route_init``)."""
 
     def __new__(
         mcs,
@@ -140,13 +141,6 @@ class ComponentMeta(SchemaMeta):
         return typing.cast(
             ComponentMeta, super().__new__(mcs, name, bases, namespace, **kwargs)
         )
-
-    def __call__(cls, *args: Any, **kwargs: Any) -> Any:
-        if cls.__dict__.get(KIND_ATTR) is None:
-            prepare_class(cls)
-        if kwargs and cls.__dict__.get(BLOCKS_ATTR):
-            kwargs = checked_blocks(cls.__dict__[BLOCKS_ATTR], kwargs)
-        return super().__call__(*args, **kwargs)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -215,26 +209,118 @@ def checked_blocks(
 
 
 KIND_ATTR = "__hinoki_kind__"
+PREPARES_ATTR = "__hinoki_prepares__"
 _preparing = threading.RLock()  # one preparation per class and process
+
+
+def preparing(init: Any) -> Any:
+    """``init`` preparing an instance's class first when it is not prepared:
+    the class then holds the ``__init__`` its preparation built."""
+
+    @functools.wraps(init)
+    def preparing_init(self: object, *args: Any, **kwargs: Any) -> None:
+        cls = type(self)
+        if cls.__dict__.get(KIND_ATTR, "") is None:
+            prepare_class(cls)
+            cls.__init__(self, *args, **kwargs)
+        else:
+            init(self, *args, **kwargs)
+
+    setattr(preparing_init, PREPARES_ATTR, True)
+    return preparing_init
+
+
+def route_init(cls: type) -> None:
+    """Make the ``__init__`` a new component class reaches prepare it first.
+
+    A metaclass ``__call__`` would cost every construction a Python frame;
+    the ``__init__`` reached before preparation is the ``Component`` one, a
+    custom one of the class body, or that of an already prepared base, and
+    only that one checks. A class body ``__init__`` is unwrapped again when
+    the class is prepared."""
+    if "__dataclass_params__" in cls.__dict__:
+        return  # a slotted dataclass rebuilt by its decorator: never routed
+    holder = next(klass for klass in cls.__mro__ if "__init__" in klass.__dict__)
+    init = holder.__dict__["__init__"]
+    if not getattr(init, PREPARES_ATTR, False):
+        holder.__init__ = preparing(init)  # type: ignore[misc]
+
+
+def unroute_init(klass: type) -> None:
+    """Put back the class body ``__init__`` ``route_init`` wrapped."""
+    init = klass.__dict__.get("__init__")
+    if getattr(init, PREPARES_ATTR, False) and klass is not Component:
+        klass.__init__ = init.__wrapped__  # type: ignore[misc, union-attr]
+
+
+def block_init(init: Any) -> Any:
+    """``init`` normalizing the block fields of the built class first."""
+
+    @functools.wraps(init)
+    def normalizing_init(self: object, *args: Any, **kwargs: Any) -> None:
+        shapes = type(self).__dict__.get(BLOCKS_ATTR)
+        if kwargs and shapes:
+            kwargs = checked_blocks(shapes, kwargs)
+        init(self, *args, **kwargs)
+
+    return normalizing_init
 
 
 def prepare_class(cls: type) -> str:
     """Build every component class of ``cls``'s bases and ``cls`` itself,
     bases first: a class decorated with ``@dataclasses.dataclass`` is a legacy
     dataclass component, any other one a ``Schema``. Returns its kind."""
+    kind = cls.__dict__.get(KIND_ATTR)
+    if kind is not None:
+        return typing.cast(str, kind)
     with _preparing:
-        for klass in reversed(cls.__mro__):
-            if klass.__dict__.get(KIND_ATTR, "") is not None:
-                continue
-            if "__dataclass_params__" in klass.__dict__:
-                setattr(klass, KIND_ATTR, "legacy")
-                continue
-            refuse_private_names(klass, inspect.get_annotations(klass))
-            config = klass.__dict__.get(CONFIG_ATTR, _CONFIG_UNSET)
-            typing.cast(type[Schema], klass)._build_schema(config)
-            setattr(klass, BLOCKS_ATTR, block_shapes(klass))
-            setattr(klass, KIND_ATTR, "schema")
+        try:
+            for klass in reversed(cls.__mro__):
+                if klass.__dict__.get(KIND_ATTR, "") is None:
+                    prepare_one(klass)
+        finally:
+            settle_inits(cls)
     return typing.cast(str, cls.__dict__[KIND_ATTR])
+
+
+def prepare_one(klass: type) -> None:
+    unroute_init(klass)
+    if "__dataclass_params__" in klass.__dict__:
+        setattr(klass, KIND_ATTR, "legacy")
+        return
+    refuse_private_names(klass, inspect.get_annotations(klass))
+    config = klass.__dict__.get(CONFIG_ATTR, _CONFIG_UNSET)
+    typing.cast(type[Schema], klass)._build_schema(config)
+    shapes = block_shapes(klass)
+    setattr(klass, BLOCKS_ATTR, shapes)
+    if shapes:
+        klass.__init__ = block_init(klass.__init__)  # type: ignore[misc]
+    setattr(klass, KIND_ATTR, "schema")
+
+
+def settle_inits(cls: type) -> None:
+    """Keep the own ``__init__`` of each component class of ``cls``'s bases
+    routed to preparation exactly while that class, or a subclass reaching
+    it, is not prepared: once every class is prepared none checks."""
+    for klass in cls.__mro__:
+        init = klass.__dict__.get("__init__")
+        if init is None or klass is Component or KIND_ATTR not in klass.__dict__:
+            continue
+        routed = getattr(init, PREPARES_ATTR, False)
+        waiting = klass.__dict__[KIND_ATTR] is None or any(
+            sub.__dict__.get(KIND_ATTR, "") is None for sub in descendants(klass)
+        )
+        if waiting and not routed:
+            klass.__init__ = preparing(init)  # type: ignore[misc]
+        elif routed and not waiting:
+            klass.__init__ = init.__wrapped__  # type: ignore[misc]
+
+
+def descendants(cls: type) -> Iterator[type]:
+    sub: type
+    for sub in cls.__subclasses__():
+        yield sub
+        yield from descendants(sub)
 
 
 CONFIG_ATTR = "__hinoki_component_config__"
@@ -280,6 +366,7 @@ class Component(Schema, Block, metaclass=ComponentMeta):
         super(Schema, cls).__init_subclass__(**kwargs)
         setattr(cls, CONFIG_ATTR, config)
         setattr(cls, KIND_ATTR, None)
+        route_init(cls)
 
     @classmethod
     def __hinoki_prepare__(cls) -> None:
@@ -303,6 +390,9 @@ class Component(Schema, Block, metaclass=ComponentMeta):
     def dump(self, *args: Any, **kwargs: Any) -> Any:
         refuse_legacy(type(self))
         return super().dump(*args, **kwargs)
+
+
+Component.__init__ = preparing(Component.__init__)  # type: ignore[method-assign]
 
 
 def fields(cls: type[Component]) -> tuple[dataclasses.Field[Any], ...]:
