@@ -75,6 +75,21 @@ CURRENT = (Flag("is_current", "current", ' aria-current="page"'),)
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
+class Document(Context):
+    """The document skeleton surrounding content and optional sections."""
+
+    lang: str
+    theme: str
+    title: str
+    stylesheet: str
+    scripts: Html
+    sprite: Html
+    head: Html
+    children: Html
+    footer: Html
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
 class AdminPage(Context):
     """The admin's html document around the shell."""
 
@@ -112,6 +127,7 @@ class UiDocument(Context):
     """The html document of a ``ui.Page``."""
 
     legacy = "document"
+    inline = True
     lang: str
     theme: str
     title: str
@@ -627,6 +643,7 @@ class AdminBulkBar(Context):
 
 
 CONTEXTS: Final[tuple[type[Context], ...]] = (
+    Document,
     AdminPage,
     AdminAuth,
     UiDocument,
