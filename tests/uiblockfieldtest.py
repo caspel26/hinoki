@@ -88,6 +88,19 @@ def test_a_value_that_is_not_a_block_is_a_validation_error(
     assert found.value.details[0].code == "type"
 
 
+def test_block_fields_check_the_types_declared_by_the_component() -> None:
+    class TypedCard(ui.Component):
+        body: ui.Text
+        links: tuple[ui.Link, ...] | tuple[ui.Text, ...]
+
+    text = ui.Text("one")
+    link = ui.Link("Read", "/one")
+    assert TypedCard(body=text, links=[link]).links == (link,)  # type: ignore[arg-type]
+    with pytest.raises(ValidationError) as found:
+        TypedCard(body=link, links=(link, text))  # type: ignore[arg-type]
+    assert [detail.path for detail in found.value.details] == ["body", "links"]
+
+
 def test_a_component_with_block_fields_cannot_be_read_from_json() -> None:
     with pytest.raises(TypeError) as found:
         Card.validate({"title": "T"})
