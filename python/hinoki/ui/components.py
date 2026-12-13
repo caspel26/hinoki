@@ -582,15 +582,24 @@ def startup_components() -> list[type[Component]]:
     return sorted(found, key=class_name)
 
 
-def check_app_source(cls: type[Component], directory: Path) -> None:
-    if "template" not in vars(cls):
+def check_app_sources(classes: list[type[Component]], directory: Path) -> None:
+    folder = directory / "components"
+    if not folder.is_dir():
         return
-    candidate = directory / "components" / f"{cls.__name__}.html"
-    if candidate.is_file():
-        raise TemplateError(
-            f"component {class_name(cls)} and {candidate} provide two template "
-            "sources; remove the class template to use the app file"
-        )
+    by_name = {cls.__name__.casefold(): cls for cls in classes}
+    for path in sorted(folder.glob("*.html")):
+        cls = by_name.get(path.stem.casefold())
+        if cls is None:
+            continue
+        if path.stem != cls.__name__:
+            raise TemplateError(
+                f"component {class_name(cls)} and {path} differ only in case"
+            )
+        if "template" in vars(cls):
+            raise TemplateError(
+                f"component {class_name(cls)} and {path} provide two template "
+                "sources; remove the class template to use the app file"
+            )
 
 
 def load_components(app_templates: Path | None = None) -> list[type[Component]]:
@@ -598,9 +607,9 @@ def load_components(app_templates: Path | None = None) -> list[type[Component]]:
     bad one raises ``TemplateError`` naming the class, the file and the
     position. Returns the components checked."""
     found = startup_components()
+    if app_templates is not None:
+        check_app_sources(found, app_templates)
     for cls in found:
-        if app_templates is not None:
-            check_app_source(cls, app_templates)
         loaded(cls)
     return found
 
