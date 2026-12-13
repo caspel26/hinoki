@@ -553,7 +553,7 @@
           <h1 id="add-middleware">Add middleware<a class="headerlink" href="#add-middleware" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 22, 2026 15:52:26 UTC">November 22, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:54 UTC">December 13, 2026</span></span>
             <span>5 min read</span>
           </p>
           
@@ -672,10 +672,14 @@ returns anything but a <code>Response</code> is a <code>500</code>.</p>
 leaves <a href="../kiso/#what-is-native-and-what-still-runs-in-python">the native lane</a>:
 <code>hinoki routes --lanes</code> shows <code>lane_reason</code> <code>middleware</code>. A deprecated action
 (<a href="../openapi/#deprecate-an-action">deprecate an action</a>) leaves the lane the same
-way, with <code>lane_reason</code> <code>deprecated</code>. Actions without
-middleware keep their lane. A middleware that only needs to observe requests can
-use the <a href="../kiso/#the-native-handler-lane">access log</a> instead, which does not
-change the lane.</p>
+way, with <code>lane_reason</code> <code>deprecated</code>. Actions without middleware keep their
+lane: attach <code>middleware=</code> on a <code>RouteGroup</code> or an individual action instead of
+the whole application to narrow middleware to the routes that need it. A
+middleware that only needs to observe requests can use the
+<a href="../kiso/#the-native-handler-lane">access log</a> instead, which does not change
+the lane. For narrowing a global <code>error_formatter</code> by status code, see
+<a href="../errors/#customize-the-error-response-shape"><code>errors.scoped</code></a> (a <code>Mount</code> can carry its own
+<code>error_formatter</code>).</p>
 <h2 id="errors-and-edge-cases">Errors and edge cases<a class="headerlink" href="#errors-and-edge-cases" title="Permanent link">&para;</a></h2>
 <ul>
 <li>A middleware must have <code>async def __call__</code>; any other object is a <code>TypeError</code>
@@ -717,7 +721,7 @@ change the lane.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 22, 2026 15:52:26 UTC">November 22, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:54 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/middleware.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

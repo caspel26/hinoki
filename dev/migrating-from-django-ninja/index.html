@@ -249,7 +249,7 @@
           <h1 id="migrate-from-django-and-django-ninja">Migrate from Django and django-ninja<a class="headerlink" href="#migrate-from-django-and-django-ninja" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 09:50:57 UTC">December 13, 2026</span></span>
             <span>26 min read</span>
           </p>
           
@@ -310,7 +310,7 @@
 </tr>
 <tr>
 <td>a <code>GET</code> operation, which answers <code>HEAD</code> with <code>405</code></td>
-<td><code>Hinoki(implicit_head=False)</code>, or <code>head=False</code> on the actions that write; by default <code>HEAD</code> runs the <code>GET</code> handler</td>
+<td><code>Hinoki(implicit_head=False)</code>, <code>Mount(..., implicit_head=...)</code>, <code>Admin(..., implicit_head=...)</code>, or <code>head=False</code> on the actions that write; <code>GET</code> actions declared with <code>atomic=True</code> or <code>atomic=db.NoTransaction(...)</code> default to <code>head=False</code>, while other <code>GET</code> actions answer <code>HEAD</code> by default</td>
 <td><a href="../endpoints/#turn-off-head">turn off <code>HEAD</code></a></td>
 </tr>
 <tr>
@@ -1117,7 +1117,7 @@ $ curl -H 'X-Forwarded-For: 203.0.113.9' localhost:18765/whoami-ip
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 09:50:57 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/migrating-from-django-ninja.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

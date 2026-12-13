@@ -553,8 +553,8 @@
           <h1 id="configure-an-application-with-settings">Configure an application with settings<a class="headerlink" href="#configure-an-application-with-settings" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:12:15 UTC">December 13, 2026</span></span>
-            <span>15 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:54 UTC">December 13, 2026</span></span>
+            <span>16 min read</span>
           </p>
           
         </header>
@@ -968,6 +968,12 @@ generated <code>main.py</code> passes <code>openapi_url</code> and <code>docs_ur
 <td>Accept a validated inbound ID only from a peer in <code>trusted_proxies</code></td>
 </tr>
 <tr>
+<td><code>server</code></td>
+<td><code>lossy_query</code></td>
+<td><code>false</code></td>
+<td>Decode a query string that is not valid UTF-8 (a stray <code>%ff</code>, or non-ASCII bytes) with U+FFFD in place of the bad bytes instead of answering <code>400 invalid_query</code>. Per process, on both servers and every lane; form bodies stay strict</td>
+</tr>
+<tr>
 <td><code>cors</code></td>
 <td><code>origins</code></td>
 <td>empty</td>
@@ -1109,7 +1115,7 @@ generated <code>main.py</code> passes <code>openapi_url</code> and <code>docs_ur
 <td><code>security</code></td>
 <td><code>frame_options</code></td>
 <td><code>sameorigin</code></td>
-<td><code>settings.FrameOptions.DENY</code> or <code>.SAMEORIGIN</code></td>
+<td><code>settings.FrameOptions.DENY</code> or <code>.SAMEORIGIN</code>; <code>None</code> (empty in the environment or TOML) sends no header</td>
 </tr>
 <tr>
 <td><code>security</code></td>
@@ -1394,7 +1400,7 @@ uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:12:15 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:54 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/settings.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

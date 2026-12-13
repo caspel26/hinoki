@@ -140,10 +140,14 @@ An action with middleware is served by Python for the whole request, so it
 leaves [the native lane](https://hinoki.caspel.dev/dev/kiso.md#what-is-native-and-what-still-runs-in-python):
 `hinoki routes --lanes` shows `lane_reason` `middleware`. A deprecated action
 ([deprecate an action](https://hinoki.caspel.dev/dev/openapi.md#deprecate-an-action)) leaves the lane the same
-way, with `lane_reason` `deprecated`. Actions without
-middleware keep their lane. A middleware that only needs to observe requests can
-use the [access log](https://hinoki.caspel.dev/dev/kiso.md#the-native-handler-lane) instead, which does not
-change the lane.
+way, with `lane_reason` `deprecated`. Actions without middleware keep their
+lane: attach `middleware=` on a `RouteGroup` or an individual action instead of
+the whole application to narrow middleware to the routes that need it. A
+middleware that only needs to observe requests can use the
+[access log](https://hinoki.caspel.dev/dev/kiso.md#the-native-handler-lane) instead, which does not change
+the lane. For narrowing a global `error_formatter` by status code, see
+[`errors.scoped`](https://hinoki.caspel.dev/dev/errors.md#customize-the-error-response-shape) (a `Mount` can carry its own
+`error_formatter`).
 
 ## Errors and edge cases
 

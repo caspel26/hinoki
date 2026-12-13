@@ -301,8 +301,8 @@
           <h1 id="database-api">Database API<a class="headerlink" href="#database-api" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:48:47 UTC">December 3, 2026</span></span>
-            <span>7 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></span>
+            <span>8 min read</span>
           </p>
           
         </header>
@@ -360,7 +360,7 @@ as a distinct backend even though it uses the MySQL wire driver and SQL dialect.
 <tr>
 <td>MariaDB</td>
 <td>Supported</td>
-<td>Tested independently on MariaDB 11.4. Its <code>JSON</code> alias is text, so typed ORM <code>dict</code>/<code>list</code> fields are decoded from the model declaration. Low-level <code>Database.fetch()</code> returns JSON values as bytes because arbitrary text columns cannot be safely inferred as JSON. DDL can implicitly commit. <code>for_update()</code> and <code>F</code> expressions behave as on MySQL. TLS is required by default.</td>
+<td>Tested independently on MariaDB 11.4. Its <code>JSON</code> alias is text, so typed ORM <code>dict</code>/<code>list</code> fields are decoded from the model declaration. Low-level <code>Database.afetch()</code> returns JSON values as bytes because arbitrary text columns cannot be safely inferred as JSON. DDL can implicitly commit. <code>for_update()</code> and <code>F</code> expressions behave as on MySQL. TLS is required by default.</td>
 </tr>
 </tbody>
 </table>
@@ -557,16 +557,16 @@ operations may need backend-specific SQL.</p>
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.db.Database.fetch" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">fetch</span>
+<h3 id="hinoki.db.Database.afetch" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">afetch</span>
 
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
   </span>
 
-<a href="#hinoki.db.Database.fetch" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">fetch</span><span class="p">(</span><span class="n">sql</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="n">params</span><span class="p">:</span> <span class="n">Param</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Row</span><span class="p">]</span>
+<a href="#hinoki.db.Database.afetch" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">afetch</span><span class="p">(</span><span class="n">sql</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="n">params</span><span class="p">:</span> <span class="n">Param</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Row</span><span class="p">]</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -744,16 +744,16 @@ operations may need backend-specific SQL.</p>
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.db.Database.fetch_one" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">fetch_one</span>
+<h3 id="hinoki.db.Database.afetch_one" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">afetch_one</span>
 
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
   </span>
 
-<a href="#hinoki.db.Database.fetch_one" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">fetch_one</span><span class="p">(</span><span class="n">sql</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="n">params</span><span class="p">:</span> <span class="n">Param</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Row</span> <span class="o">|</span> <span class="kc">None</span>
+<a href="#hinoki.db.Database.afetch_one" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">afetch_one</span><span class="p">(</span><span class="n">sql</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="n">params</span><span class="p">:</span> <span class="n">Param</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Row</span> <span class="o">|</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -766,16 +766,16 @@ operations may need backend-specific SQL.</p>
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.db.Database.execute" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">execute</span>
+<h3 id="hinoki.db.Database.aexecute" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aexecute</span>
 
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
   </span>
 
-<a href="#hinoki.db.Database.execute" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">execute</span><span class="p">(</span><span class="n">sql</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="n">params</span><span class="p">:</span> <span class="n">Param</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span>
+<a href="#hinoki.db.Database.aexecute" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aexecute</span><span class="p">(</span><span class="n">sql</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="n">params</span><span class="p">:</span> <span class="n">Param</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -818,7 +818,12 @@ any exception; inside an open scope of the same task, a savepoint.</p>
 
 
 <a href="#hinoki.db.Database.after_commit" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">after_commit</span><span class="p">(</span><span class="n">callback</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="nb">object</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">after_commit</span><span class="p">(</span>
+    <span class="n">callback</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="nb">object</span><span class="p">],</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">on_error</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="ne">BaseException</span><span class="p">],</span> <span class="nb">object</span><span class="p">]</span>
+    <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -827,6 +832,9 @@ any exception; inside an open scope of the same task, a savepoint.</p>
 commits, in registration order. A rollback, of the transaction or of
 the savepoint scope it was registered in, drops it; an exception in a
 callback is logged and does not undo the commit.</p>
+<p>When <code>on_error</code> (sync or async) is given, it is called with the
+exception after the failure is logged; if <code>on_error</code> itself raises,
+that failure is logged too and the remaining callbacks still run.</p>
 
 
     </div>
@@ -1636,7 +1644,7 @@ max_size), so <code>Hinoki(settings=..., modules=[DatabaseModule])</code> works.
           
           
             <ul><li><a href="#configure-a-backend">Configure a backend</a></li><li><a href="#backend-behavior-and-limits">Backend behavior and limits</a></li><li><a href="#hinoki.db.Database">Database</a>
-            <ul><li><a href="#hinoki.db.Database.engine">engine</a></li><li><a href="#hinoki.db.Database.max_size">max_size</a></li><li><a href="#hinoki.db.Database.hook_threads">hook_threads</a></li><li><a href="#hinoki.db.Database.dialect">dialect</a></li><li><a href="#hinoki.db.Database.connect">connect</a></li><li><a href="#hinoki.db.Database.active">active</a></li><li><a href="#hinoki.db.Database.fetch">fetch</a></li><li><a href="#hinoki.db.Database.fetch_models">fetch_models</a></li><li><a href="#hinoki.db.Database.fetch_page_models">fetch_page_models</a></li><li><a href="#hinoki.db.Database.fetch_page_rows">fetch_page_rows</a></li><li><a href="#hinoki.db.Database.fetch_projected_list">fetch_projected_list</a></li><li><a href="#hinoki.db.Database.fetch_projected_one">fetch_projected_one</a></li><li><a href="#hinoki.db.Database.fetch_projected_page">fetch_projected_page</a></li><li><a href="#hinoki.db.Database.fetch_one">fetch_one</a></li><li><a href="#hinoki.db.Database.execute">execute</a></li><li><a href="#hinoki.db.Database.atomic">atomic</a></li><li><a href="#hinoki.db.Database.after_commit">after_commit</a></li><li><a href="#hinoki.db.Database.migration">migration</a></li><li><a href="#hinoki.db.Database.close">close</a></li><li><a href="#hinoki.db.Database.status">status</a></li></ul>
+            <ul><li><a href="#hinoki.db.Database.engine">engine</a></li><li><a href="#hinoki.db.Database.max_size">max_size</a></li><li><a href="#hinoki.db.Database.hook_threads">hook_threads</a></li><li><a href="#hinoki.db.Database.dialect">dialect</a></li><li><a href="#hinoki.db.Database.connect">connect</a></li><li><a href="#hinoki.db.Database.active">active</a></li><li><a href="#hinoki.db.Database.afetch">afetch</a></li><li><a href="#hinoki.db.Database.fetch_models">fetch_models</a></li><li><a href="#hinoki.db.Database.fetch_page_models">fetch_page_models</a></li><li><a href="#hinoki.db.Database.fetch_page_rows">fetch_page_rows</a></li><li><a href="#hinoki.db.Database.fetch_projected_list">fetch_projected_list</a></li><li><a href="#hinoki.db.Database.fetch_projected_one">fetch_projected_one</a></li><li><a href="#hinoki.db.Database.fetch_projected_page">fetch_projected_page</a></li><li><a href="#hinoki.db.Database.afetch_one">afetch_one</a></li><li><a href="#hinoki.db.Database.aexecute">aexecute</a></li><li><a href="#hinoki.db.Database.atomic">atomic</a></li><li><a href="#hinoki.db.Database.after_commit">after_commit</a></li><li><a href="#hinoki.db.Database.migration">migration</a></li><li><a href="#hinoki.db.Database.close">close</a></li><li><a href="#hinoki.db.Database.status">status</a></li></ul>
           </li><li><a href="#hinoki.db.atomic">atomic</a></li><li><a href="#hinoki.db.Atomic">Atomic</a>
             <ul><li><a href="#hinoki.db.Atomic.leave">leave</a></li></ul>
           </li><li><a href="#hinoki.db.AtomicScope">AtomicScope</a>
@@ -1649,7 +1657,7 @@ max_size), so <code>Hinoki(settings=..., modules=[DatabaseModule])</code> works.
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:48:47 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/database.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

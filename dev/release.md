@@ -32,9 +32,12 @@ default one. Measure a build before relying on its duration.
    samples with a retained baseline (see [Benchmarks](https://hinoki.caspel.dev/dev/benchmarks.md)).
 3. Set the version, which must be the same in `pyproject.toml`
    (`project.version`) and in the workspace `Cargo.toml`
-   (`workspace.package.version`), then run `uv lock` so `uv.lock` follows. The
-   docsite footer reads `project.version` when the site is built, so there is
-   no third place to edit.
+   (`workspace.package.version`). All six workspace crates
+   (`crates/bindings`, `crates/orm`, `crates/kiso`, `crates/mail`,
+   `crates/ratelimit`, `crates/outbound`) inherit `version.workspace = true`.
+   Update lockfiles and docsite metadata (`uv lock`, `cargo update --workspace`,
+   `mkdocs.yml`, `theme/main.html`); `docsite/hooks.py` reads `project.version`
+   from `pyproject.toml` for the footer version variable.
 4. Apply the [compatibility policy](https://hinoki.caspel.dev/dev/status.md): a `0.1.z` patch keeps documented
    contracts and `0.1.0` migration files compatible. A breaking pre-1.0 change
    requires a later `0.y.0`, release notes and an upgrade path for migration
@@ -47,7 +50,51 @@ default one. Measure a build before relying on its duration.
    README if they no longer hold.
 7. Merge these changes by pull request.
 
+### `0.1.0` version-bump plan (do not tag or publish in the bump PR)
+
+When cutting `0.1.0`, update these files together (leaving historical
+benchmark/capture snapshots such as `docs/rust-crud-orientation.md`,
+`docs/getting-started.md`, and `theme/home.html` as-is unless re-recorded):
+
+- `pyproject.toml`: set `version = "0.1.0"`, update `description`, and change
+  `"Development Status :: 2 - Pre-Alpha"` to `"Development Status :: 3 - Alpha"`.
+- `Cargo.toml`: set `[workspace.package] version = "0.1.0"` (inherited by
+  `crates/bindings/Cargo.toml`, `crates/orm/Cargo.toml`, `crates/kiso/Cargo.toml`,
+  `crates/mail/Cargo.toml`, `crates/ratelimit/Cargo.toml`, and
+  `crates/outbound/Cargo.toml`).
+- `uv.lock`, `Cargo.lock`, and `fuzz/Cargo.lock`: refresh with the commands below.
+- `mkdocs.yml` (`copyright`), `theme/main.html` (remove the `pre-alpha` chip),
+  `README.md` (status badge and pre-alpha banner), `docs/status.md`, and
+  `CHANGELOG.md` (`[Unreleased]` -> `[0.1.0] - YYYY-MM-DD`).
+
+Exact refresh and verification commands (tagging `v0.1.0` and publishing to PyPI
+are **not** run here; they happen only after the PR merges):
+
+```sh
+uv lock
+cargo update --workspace
+cargo update --manifest-path fuzz/Cargo.toml --workspace
+uv lock --check
+uv run --locked --group docs mkdocs build --strict
+uv run --locked ruff check . && uv run --locked ruff format --check . && uv run --locked mypy
+uv run --locked pytest --cov
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+```
+
 ## Build and inspect the artifacts
+
+To dry-run a wheel locally without publishing (the CI workflow
+`.github/workflows/release-build.yml` runs the same `scripts/smoke_wheel.py`
+check across Python 3.12, 3.13, and 3.14):
+
+```sh
+TMP_WHEEL=$(mktemp -d "${TMPDIR:-/tmp}/hinoki-wheel-XXXXXX")
+uv run --no-sync --with "maturin>=1.16.0,<2" maturin build --release --locked --out "$TMP_WHEEL/dist"
+uv venv --python 3.13 "$TMP_WHEEL/venv"
+uv pip install --python "$TMP_WHEEL/venv/bin/python" "$TMP_WHEEL"/dist/*.whl
+"$TMP_WHEEL/venv/bin/python" scripts/smoke_wheel.py
+rm -rf "$TMP_WHEEL"
+```
 
 1. Start **Release build** on `main` from the Actions tab (`workflow_dispatch`).
    A tag that starts with `v` starts the same workflow.

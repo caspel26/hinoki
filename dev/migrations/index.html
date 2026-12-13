@@ -553,7 +553,7 @@
           <h1 id="migrations">Migrations<a class="headerlink" href="#migrations" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:51:17 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></span>
             <span>12 min read</span>
           </p>
           
@@ -572,6 +572,7 @@ or activate <code>.venv</code>.</p>
 <div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>migrations<span class="w"> </span>plan<span class="w">                  </span><span class="c1"># a project with one app</span>
 hinoki<span class="w"> </span>migrations<span class="w"> </span>plan<span class="w"> </span>billing<span class="w">          </span><span class="c1"># one app of several</span>
 hinoki<span class="w"> </span>migrations<span class="w"> </span>plan<span class="w"> </span>billing<span class="w"> </span>--name<span class="w"> </span>add-invoice-index
+hinoki<span class="w"> </span>migrations<span class="w"> </span>plan<span class="w"> </span>billing<span class="w"> </span>--dialect<span class="w"> </span>postgres
 </code></pre></div>
 <p><code>plan</code> writes two files into the app's migration package:
 <code>0001-create-table-billing-invoices.sql</code> and its <code>.state.json</code>. The number is
@@ -582,9 +583,11 @@ billing_invoices</code>) unless <code>--name</code> replaces it.</p>
 <div class="admonition warning">
 <p class="admonition-title">Plan for the backend you deploy</p>
 <p>The SQL uses the dialect of the <a href="#which-database">selected database</a>:
-usually the application's own <code>database</code> setting. Point it at the
-production backend (a disposable database of the same kind) before
-planning. The state file is backend-neutral.</p>
+usually the application's own <code>database</code> setting. Pass <code>--dialect</code>
+(<code>postgres</code>, <code>sqlite</code>, <code>mysql</code>, or <code>mariadb</code>) to plan SQL for a target
+backend offline without resolving a database URL (mutually exclusive with
+<code>--database</code>), or point <code>--database</code> / <code>HINOKI_DATABASE_URL</code> at the target
+backend. The state file is backend-neutral.</p>
 </div>
 <h2 id="review-before-applying">Review before applying<a class="headerlink" href="#review-before-applying" title="Permanent link">&para;</a></h2>
 <p>Read both files. Changes that can lose data are <strong>destructive</strong> and are not
@@ -920,7 +923,7 @@ app keeps its ledger keys, so existing history is not replayed.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:51:17 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/migrations.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

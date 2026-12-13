@@ -59,7 +59,8 @@ The action objects from `inspect_project` and `explain_action` include
 
 * A failed app startup is reported to the client without its message, which may contain a connection string; the details go to stderr.
 * Rule checks with side effects are never run by this server; use `hinoki check --allow-effects`.
-* The server was exercised with the official `mcp` Python client (initialize, `tools/list`, `tools/call`); other clients are untested.
+* The server negotiates MCP protocol versions `2025-06-18`, `2025-03-26`, and `2024-11-05`.
+* The server was exercised with the official `mcp` Python client (initialize, `tools/list`, `tools/call`); other MCP hosts and clients are not exercised.
 
 ## See also
 

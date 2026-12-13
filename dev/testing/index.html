@@ -553,8 +553,8 @@
           <h1 id="test-an-application">Test an application<a class="headerlink" href="#test-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 00:44:20 UTC">December 2, 2026</span></span>
-            <span>8 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></span>
+            <span>10 min read</span>
           </p>
           
         </header>
@@ -685,6 +685,66 @@ application on it, as
 test. The migrations come from the app's own directory, so a new migration is
 picked up without extra steps. In a project with several apps, apply each app's
 migration directory in dependency order. The fixture builds SQLite files only.</p>
+<h3 id="test-against-a-disposable-postgresql-server">Test against a disposable PostgreSQL server<a class="headerlink" href="#test-against-a-disposable-postgresql-server" title="Permanent link">&para;</a></h3>
+<p>SQLite is convenient for fast local runs, but it does not exercise PostgreSQL
+behaviour that tests can rely on:</p>
+<ul>
+<li><strong>Row locking:</strong> SQLite permits one writer at a time, so <code>for_update()</code> is
+  satisfied by the transaction's write lock and refuses <code>nowait=True</code> and
+  <code>skip_locked=True</code>. PostgreSQL takes row-level locks and aborts the
+  transaction when <code>for_update(nowait=True)</code> cannot acquire one
+  (<a href="../reference/database/">database reference</a>, <a href="../transactions/#row-locks">transactions</a>).</li>
+<li><strong>Deferred constraints:</strong> PostgreSQL can defer constraint checks (such as
+  deferred foreign keys) until <code>COMMIT</code>, where a failing commit raises
+  <code>DatabaseError</code> after the handler has returned (<a href="../transactions/#keep-writes-and-still-answer-an-error">transactions</a>).</li>
+</ul>
+<p>To test against a disposable PostgreSQL server, start an in-memory container
+(the same <code>--tmpfs</code> setup <a href="../toolchain/#database-tests">toolchain</a> uses), apply
+the project migrations once per test session, and pass the URL via
+<code>overrides=</code>:</p>
+<div class="language-sh highlight"><pre><span></span><code>docker<span class="w"> </span>run<span class="w"> </span>-d<span class="w"> </span>--name<span class="w"> </span>notes-test-pg<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-e<span class="w"> </span><span class="nv">POSTGRES_PASSWORD</span><span class="o">=</span>hinoki<span class="w"> </span>-e<span class="w"> </span><span class="nv">POSTGRES_DB</span><span class="o">=</span>notes_test<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-p<span class="w"> </span><span class="m">127</span>.0.0.1:54399:5432<span class="w"> </span>--tmpfs<span class="w"> </span>/var/lib/postgresql/data<span class="w"> </span>postgres:17-alpine
+<span class="nb">export</span><span class="w"> </span><span class="nv">NOTES_TEST_DATABASE_URL</span><span class="o">=</span>postgres://postgres:hinoki@127.0.0.1:54399/notes_test
+<span class="nv">NOTES_DATABASE__URL</span><span class="o">=</span><span class="s2">"</span><span class="nv">$NOTES_TEST_DATABASE_URL</span><span class="s2">"</span><span class="w"> </span>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>migrations<span class="w"> </span>apply
+</code></pre></div>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># tests/conftest.py</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterator</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">pytest</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.testing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ASGIClient</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.main</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_app</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.settings</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProjectSettings</span>
+
+
+<span class="nd">@pytest</span><span class="o">.</span><span class="n">fixture</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">pg_client</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">AsyncIterator</span><span class="p">[</span><span class="n">ASGIClient</span><span class="p">]:</span>
+    <span class="n">url</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"NOTES_TEST_DATABASE_URL"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">url</span><span class="p">:</span>
+        <span class="n">pytest</span><span class="o">.</span><span class="n">skip</span><span class="p">(</span><span class="s2">"NOTES_TEST_DATABASE_URL is not set"</span><span class="p">)</span>
+    <span class="n">settings</span> <span class="o">=</span> <span class="n">ProjectSettings</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">overrides</span><span class="o">=</span><span class="p">{</span><span class="s2">"database"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"url"</span><span class="p">:</span> <span class="n">url</span><span class="p">}})</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">ASGIClient</span><span class="p">(</span><span class="n">create_app</span><span class="p">(</span><span class="n">settings</span><span class="p">))</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">client</span>
+</code></pre></div>
+<p>Never point the test URL at a database with real data, and remove the container
+when the run ends (<code>docker rm -f notes-test-pg</code>).</p>
+<p>To skip the container bookkeeping inside a test, <code>hinoki.testing.disposable_postgres()</code> creates a uniquely named database on the server named by <code>HINOKI_TEST_DATABASE_URL</code> (or the <code>server_url</code> argument; the role needs <code>CREATEDB</code>), applies <code>migrations=</code> when given, yields the new database's URL and drops it when the block ends:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># tests/conftest.py</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pytest</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.testing</span><span class="w"> </span><span class="kn">import</span> <span class="n">PostgresUnavailable</span><span class="p">,</span> <span class="n">disposable_postgres</span>
+
+
+<span class="nd">@pytest</span><span class="o">.</span><span class="n">fixture</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">pg_url</span><span class="p">():</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">async</span> <span class="k">with</span> <span class="n">disposable_postgres</span><span class="p">(</span><span class="n">migrations</span><span class="o">=</span><span class="n">MIGRATIONS</span><span class="p">)</span> <span class="k">as</span> <span class="n">url</span><span class="p">:</span>
+            <span class="k">yield</span> <span class="n">url</span>
+    <span class="k">except</span> <span class="n">PostgresUnavailable</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
+        <span class="n">pytest</span><span class="o">.</span><span class="n">skip</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">error</span><span class="p">))</span>
+</code></pre></div>
+<p>It raises <code>PostgresUnavailable</code> when the variable is unset or not a PostgreSQL URL, so the test runner decides whether that is a skip or a failure.</p>
 <h2 id="test-email">Test email<a class="headerlink" href="#test-email" title="Permanent link">&para;</a></h2>
 <p>With <code>email: settings.EmailSettings</code> set to <code>backend=EmailBackend.MEMORY</code>, every sent message is kept in the worker's <code>mailer.outbox</code> and nothing leaves the process; <code>outbox</code> entries carry the <code>Message</code> and the rendered bytes. A sample test is in <a href="../email/#test-with-the-memory-backend">send email</a>. For SMTP behaviour use a fake server on <code>127.0.0.1</code> and synthetic <code>example.com</code> addresses. To test a template without sending, call <code>template.render(context)</code> (it returns the three parts) or run <code>hinoki mail preview</code>; see <a href="../email-templates/">email templates</a>.</p>
 <h2 id="catch-undeclared-errors">Catch undeclared errors<a class="headerlink" href="#catch-undeclared-errors" title="Permanent link">&para;</a></h2>
@@ -783,14 +843,14 @@ uv<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </
           
           
             <ul><li><a href="#test-protected-actions">Test protected actions</a></li><li><a href="#use-a-disposable-database">Use a disposable database</a>
-            <ul><li><a href="#give-each-test-its-own-database">Give each test its own database</a></li></ul>
+            <ul><li><a href="#give-each-test-its-own-database">Give each test its own database</a></li><li><a href="#test-against-a-disposable-postgresql-server">Test against a disposable PostgreSQL server</a></li></ul>
           </li><li><a href="#test-email">Test email</a></li><li><a href="#catch-undeclared-errors">Catch undeclared errors</a></li><li><a href="#test-file-uploads">Test file uploads</a></li><li><a href="#headers-and-hosts">Headers and hosts</a></li><li><a href="#test-streams">Test streams</a></li><li><a href="#synchronous-tests-and-time">Synchronous tests and time</a></li><li><a href="#test-the-layers-separately">Test the layers separately</a></li><li><a href="#repository-checks">Repository checks</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 00:44:20 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/testing.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

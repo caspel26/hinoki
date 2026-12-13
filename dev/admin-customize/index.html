@@ -553,8 +553,8 @@
           <h1 id="customize-the-admin">Customize the admin<a class="headerlink" href="#customize-the-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:12:15 UTC">December 13, 2026</span></span>
-            <span>45 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:52:57 UTC">December 13, 2026</span></span>
+            <span>48 min read</span>
           </p>
           
         </header>
@@ -646,6 +646,11 @@
 <td>Offer physical deletion in the Deleted view</td>
 <td><code>False</code></td>
 </tr>
+<tr>
+<td><code>export</code></td>
+<td>Add an <code>Export CSV</code> toolbar link (<code>GET /{model}/export.csv</code>, guarded by <code>view</code>, streaming <code>active_scope</code> in key-paged chunks with secret/excluded columns omitted and cells passed through <code>display_for</code> and <code>spreadsheet_text</code>)</td>
+<td><code>False</code></td>
+</tr>
 </tbody>
 </table>
 <p>Use an integer from 1 through 500 for <code>Admin(per_page=...)</code> and
@@ -722,7 +727,7 @@ purging is hidden and refused unless the model admin opts in with
 <li><code>queryset(principal)</code> decides which rows a caller sees; counts and pages come from it. <code>can(principal, "view", row)</code> then trims the fetched page, so a page may hold fewer rows than <code>per_page</code>.</li>
 <li>The default save applies that queryset to the database update, including on models with save hooks. For example, a queryset filtered by <code>owner_id=principal.id</code> confines updates to rows still owned by that caller when the write runs.</li>
 <li><code>save(values, principal, row=None)</code> and <code>remove(row, principal)</code> are the only places that write; run a domain operation there instead of a raw write. <code>Refusal</code> raised in either rolls the write back and shows its message.</li>
-<li><code>stats(principal)</code> returns the dashboard <code>Stat</code>s for the model.</li>
+<li><code>stats(principal)</code> and <code>dashboard_stats(principal, request)</code> return the dashboard <code>Stat</code>s for the model (<code>dashboard_stats</code> defaults to <code>await self.stats(principal)</code> so existing <code>stats(principal)</code> overrides continue to work).</li>
 <li><code>display_for(principal, row, column)</code> is <code>display</code> for one caller; override it to show a value only to those who may see it (below). A row's title, in checkboxes, search results, delete confirmations and relation lists, is its first listed column that holds text, as shown to the caller; override <code>title_of(row)</code> to build it yourself, or <code>title_for(principal, row)</code> when it depends on the caller.</li>
 <li>Mass assignment, excluded columns and out-of-scope rows are refused by the framework.</li>
 </ul>
@@ -753,7 +758,8 @@ purging is hidden and refused unless the model admin opts in with
 <p>The related row is read through the admin registered for its model, so that admin must be registered. Its <code>queryset</code>, <code>can(principal, "view", row)</code>, <code>exclude</code> and <code>display_for</code> apply: a row the caller may not see leaves the cell empty and never matches a search. A search matches only when the text is in both the stored value and the value <code>display_for</code> shows, so a masked value cannot be searched for.</p>
 <ul>
 <li>One forward relation per name: <code>reseller__name</code>, not reverse or many-to-many relations and not <code>reseller__owner__name</code>. <code>search</code> takes text columns only.</li>
-<li>A relation column cannot be sorted and cannot be used in <code>ordering</code>: the order alone would reveal the names of hidden rows.</li>
+<li>A relation column is sortable only through <code>sort_fields</code>, which maps it to an own column (<code>sort_fields = {"reseller__name": "reseller_id"}</code>) or to a column of the related row (<code>{"reseller__name": "reseller__name"}</code>, a LEFT JOIN: rows with no related row sort as empty instead of dropping out). <code>ordering</code> takes the same <code>relation__column</code> names. The sort uses the stored value, not what <code>display_for</code> shows, so do not sort by a column whose values the caller may not see. A <code>Tab</code> filter may also cross a forward relation (<code>Tab("Ada", {"reseller__name__contains": "Ada"})</code>).</li>
+<li><code>autocomplete_fields = ("reseller_id",)</code> keeps a foreign key as a <code>&lt;select&gt;</code> when more than 200 target rows are visible, showing the chosen row plus up to 200 matches narrowed with <code>?q_&lt;field&gt;=text</code> (the target model must be registered and declare <code>search</code>; an unviewable target stays read-only).</li>
 <li>A relation whose key column is in <code>exclude</code> is refused.</li>
 <li>A search looks at the first 1000 related rows that match, per relation column, before <code>can</code> and <code>display_for</code> are applied. Past that, results can be missing.</li>
 </ul>
@@ -806,7 +812,7 @@ purging is hidden and refused unless the model admin opts in with
 <ul>
 <li>The action name is the method name with <code>_</code> written as <code>-</code>; the label defaults to "Publish selected". <code>view</code>, <code>add</code>, <code>change</code> and <code>delete</code> are reserved.</li>
 <li>The name is also the permission checked by <code>can(principal, name, row)</code>. Every selected row is checked against the queryset and <code>can</code> before confirmation and again before execution; one denied row refuses the whole action.</li>
-<li>The action runs in the admin's write transaction with the selected rows locked, on at most 200 distinct rows (more answer <code>400</code>). A failure rolls everything back; success redirects to the list with a notice.</li>
+<li>The action runs in the admin's write transaction with the selected rows locked, on at most 200 distinct rows (more answer <code>400</code>). A failure rolls everything back; success redirects to the list with a notice. Pass <code>notices={"code": "Message for {count} rows."}</code> to <code>@admin.action</code> and return <code>"code"</code> from the handler to show a declared notice (with <code>{count}</code> filled with the selected row count); returning <code>None</code> or an undeclared code shows the default completion notice without putting free text in the URL.</li>
 <li>Handlers still apply their own domain conditions to writes that involve related records or external state.</li>
 </ul>
 <h2 id="add-a-page">Add a page<a class="headerlink" href="#add-a-page" title="Permanent link">&para;</a></h2>
@@ -978,8 +984,8 @@ purging is hidden and refused unless the model admin opts in with
 <td>A block you define, from a checked template. See <a href="#use-components-in-admin-pages">Use components in admin pages</a>.</td>
 </tr>
 <tr>
-<td><code>Form(submit="Save", initial=None)</code></td>
-<td>The <code>form=</code> schema as a form; <code>initial</code> maps field names to the values a <code>GET</code> shows. At most one per page.</td>
+<td><code>Form(submit="Save", initial=None, cancel="")</code></td>
+<td>The <code>form=</code> schema as a form; <code>initial</code> maps field names to the values a <code>GET</code> shows, and <code>cancel</code> sets a safe admin path for the cancel link (empty keeps the form's URL). At most one per page.</td>
 </tr>
 <tr>
 <td><code>ActionButton(label, action, tone=Tone.NEUTRAL, return_to="", confirm="")</code></td>
@@ -1025,7 +1031,7 @@ the caller may see.</p>
 <span class="n">drafts</span> <span class="o">=</span> <span class="k">await</span> <span class="n">page</span><span class="o">.</span><span class="n">rows</span><span class="p">(</span><span class="n">Post</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">posts</span><span class="p">:</span> <span class="n">posts</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">published</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">20</span><span class="p">))</span>
 </code></pre></div>
 <ul>
-<li><code>row</code> answers the same <code>404</code> "Not found." whether the row is missing, malformed, outside the caller's scope, soft-deleted or refused by <code>can</code>. Pass an action to require it too: <code>await page.row(Post, post_id, "change")</code>.</li>
+<li><code>row</code> answers the same <code>404</code> "Not found." whether the row is missing, malformed, outside the caller's scope, soft-deleted or refused by <code>can</code>. Pass an action to require it too: <code>await page.row(Post, post_id, "change")</code>. By deliberate <code>0.1.0</code> design, <code>page.row</code> (and <code>action.row</code>) always requires the <code>view</code> grant even when another action such as <code>"change"</code> is passed, so custom pages and actions cannot read or mutate rows that the built-in edit page hides.</li>
 <li><code>rows</code> takes a function that receives the scoped query and returns it narrowed with <code>filter()</code>, <code>exclude()</code>, <code>order_by()</code>, <code>limit()</code>, <code>select_related()</code> and the like. Returning any other query, such as <code>Post.all()</code>, is a <code>TypeError</code> and a <code>500</code>. A caller who may not view the model gets a <code>404</code>. Rows that <code>can</code> refuses are dropped after the query, so a <code>limit()</code> can return fewer.</li>
 <li><code>row</code> takes the same function as <code>narrow=</code>: <code>await page.row(Post, post_id, narrow=lambda posts: posts.select_related("author"))</code>. A row it filters out is a <code>404</code>.</li>
 <li>Relations are loaded by <code>ModelAdmin.queryset</code> or by <code>narrow</code>; reading one that was not loaded is an error, never a hidden query.</li>
@@ -1343,9 +1349,36 @@ the caller may see.</p>
 <li><strong>Permissions &amp; CSRF</strong>: The permission check runs before CSRF, parameter binding, and form parsing; an unauthorized <code>POST</code> receives <code>404</code> without touching the handler or the audit sink. A missing or invalid CSRF token receives <code>403</code>.</li>
 <li><strong>Object scope</strong>: <code>await action.row(Team, team_id, "change")</code> reads the target through the registered admin, as <a href="#read-rows-on-a-page"><code>page.row</code></a> does, and answers <code>404</code> otherwise. <code>narrow=</code> adds to the query, as in <code>page.row</code>. The read takes no lock, so write by key, or lock the row until the transaction ends with <code>narrow=lambda teams: teams.for_update()</code> in an action that keeps the default <code>atomic=True</code>. Lookups of your own (such as <code>TeamMember.filter(team_id=team.id, account_id=account_id)</code>) enforce relationship and tenant boundaries on the database write itself. Raise <code>NotFound</code> or <code>OutOfScope</code> for <code>404</code>, <code>FormError</code> for <code>422</code>, or <code>Refusal</code> for <code>409</code>.</li>
 <li><strong>Transactional audit</strong>: When <code>audit="..."</code> is declared, the handler must call <code>action.audit(target_type=..., target_id=..., summary=..., metadata=...)</code> (otherwise the transaction rolls back with <code>500</code>). The <code>Admin(audit=...)</code> sink runs inside the same <code>atomic()</code> savepoint before commit, so any failure or <code>Refusal</code> rolls back both the domain write and the audit entry. <code>AuditEntry.metadata</code> accepts only scalar values (<code>str</code>, <code>int</code>, <code>float</code>, <code>bool</code>, <code>None</code>) and rejects <code>Secret</code> or nested structures.</li>
-<li><strong>Confirmation</strong>: <code>page.button("Revoke", revoke, key=voucher.id, confirm="Revoke this voucher?")</code> opens a page with that question, and the action runs only from its button. It needs no JavaScript. It protects against a slip, not against a caller: the action still checks <code>permission</code> and the row itself.</li>
+<li><strong>Automatic model audit (<code>Admin(audit_models=False)</code>)</strong>: Pass <code>Admin(audit=..., audit_models=True)</code> to emit an <code>AuditEntry</code> inside the view savepoint after every built-in model add, change, delete, bulk delete, bulk restore/hard-delete, or bulk <code>@action</code> (one entry per affected row); passing <code>audit_models=True</code> without <code>audit=</code> raises <code>RegistrationError</code>. Off by default so applications with custom <code>ModelAdmin</code> auditing do not duplicate entries. Summaries record only changed non-secret, non-excluded field names (never values), capped at 500 characters. For a History page, see <a href="#show-a-rows-history">Show a row's history</a>.</li>
+<li><strong>Confirmation</strong>: <code>@site.action(..., confirm="Revoke this voucher?")</code> enforces confirmation on the server: any <code>POST</code> without a signed <code>_confirmed</code> token (bound to the caller, CSRF nonce, action, and concrete path, valid for 10 minutes) answers <code>200</code> with the declared question instead of running the handler, and a tampered or mismatched token answers <code>403</code>. <code>_label</code> and <code>_tone</code> on <code>ActionButton</code> remain cosmetic. <code>confirm=</code> on <code>@site.action</code> cannot be combined with <code>form=</code> or file parameters, and because the signed token is valid for its 10-minute lifetime rather than single-use, confirmed handlers should be idempotent. <code>page.button("Revoke", revoke, key=voucher.id, confirm="Revoke this voucher?")</code> on an action without <code>confirm=</code> keeps client-driven confirmation that only catches slips, not a caller posting directly.</li>
 <li><strong>Open-redirect protection</strong>: <code>Redirect(to=...)</code> and <code>action.return_to(fallback)</code> only accept relative paths inside the mounted admin prefix; external URLs, protocol-relative URLs, and path traversal are rejected.</li>
 </ul>
+<h2 id="show-a-rows-history">Show a row's history<a class="headerlink" href="#show-a-rows-history" title="Permanent link">&para;</a></h2>
+<p><code>Admin(history=read)</code> adds a <strong>History</strong> link to each row's edit page and a page at <code>/&lt;model&gt;/&lt;key&gt;/history</code>. <code>read</code> is an <code>async</code> function <code>(target_type, target_id, limit)</code> returning the newest <a href="#add-a-mutating-action"><code>AuditEntry</code></a> records of that row first, from wherever your <code>audit=</code> sink stores them. Hinoki shows the time, actor, action and summary of at most 50 entries, escaped. The page needs the <code>view</code> grant on the row and answers <code>404</code> otherwise, or when no <code>history=</code> is set:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_history</span><span class="p">(</span>
+    <span class="n">target_type</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">target_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">admin</span><span class="o">.</span><span class="n">AuditEntry</span><span class="p">]:</span>
+    <span class="n">rows</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="k">await</span> <span class="n">AuditLog</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">target_type</span><span class="o">=</span><span class="n">target_type</span><span class="p">,</span> <span class="n">target_id</span><span class="o">=</span><span class="n">target_id</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="s2">"-id"</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="n">limit</span><span class="p">)</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="p">[</span>
+        <span class="n">admin</span><span class="o">.</span><span class="n">AuditEntry</span><span class="p">(</span>
+            <span class="n">action</span><span class="o">=</span><span class="n">r</span><span class="o">.</span><span class="n">action</span><span class="p">,</span>
+            <span class="n">actor</span><span class="o">=</span><span class="n">r</span><span class="o">.</span><span class="n">actor</span><span class="p">,</span>
+            <span class="n">target_type</span><span class="o">=</span><span class="n">r</span><span class="o">.</span><span class="n">target_type</span><span class="p">,</span>
+            <span class="n">target_id</span><span class="o">=</span><span class="n">r</span><span class="o">.</span><span class="n">target_id</span><span class="p">,</span>
+            <span class="n">summary</span><span class="o">=</span><span class="n">r</span><span class="o">.</span><span class="n">summary</span><span class="p">,</span>
+            <span class="n">occurred_at</span><span class="o">=</span><span class="n">r</span><span class="o">.</span><span class="n">at</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">rows</span>
+    <span class="p">]</span>
+
+
+<span class="n">site</span> <span class="o">=</span> <span class="n">admin</span><span class="o">.</span><span class="n">Admin</span><span class="p">(</span><span class="n">audit</span><span class="o">=</span><span class="n">write_audit</span><span class="p">,</span> <span class="n">audit_models</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">history</span><span class="o">=</span><span class="n">read_history</span><span class="p">)</span>
+</code></pre></div>
+<p>Hinoki stores nothing itself: a sink that keeps no records has no history to show.</p>
 <h2 id="several-forms-on-one-page">Several forms on one page<a class="headerlink" href="#several-forms-on-one-page" title="Permanent link">&para;</a></h2>
 <p>A page declares one <code>form=</code> of its own. <code>page.action_form</code> adds more, each posting to an <code>@site.action</code> that declares <code>form=</code>:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">ChangePlan</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
@@ -1368,7 +1401,7 @@ the caller may see.</p>
     <span class="k">await</span> <span class="n">set_plan</span><span class="p">(</span><span class="n">user_id</span><span class="p">,</span> <span class="n">action</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">plan_id</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Redirect</span><span class="p">(</span><span class="n">to</span><span class="o">=</span><span class="n">action</span><span class="o">.</span><span class="n">return_to</span><span class="p">(</span><span class="n">action</span><span class="o">.</span><span class="n">admin_url</span><span class="p">(</span><span class="s2">"users-support"</span><span class="p">)))</span>
 </code></pre></div>
-<p><code>action_form(handler, schema=None, *, submit="Save", initial=None, return_to=None, **params)</code> takes the handler or its path, like <code>button</code>. Leave <code>schema</code> out for an action that only <a href="#upload-a-file">takes files</a>; passing a schema the action does not declare is a <code>TypeError</code>. Permission, CSRF, the transaction and auditing are the action's own, and a caller who may not run the action does not see its form. A form schema cannot use the field names <code>csrf</code>, <code>_confirm</code>, <code>_form</code>, <code>_label</code> or <code>_tone</code>. Input that does not validate, or a <code>FormError</code> from the handler, shows the form again with what was typed.</p>
+<p><code>action_form(handler, schema=None, *, submit="Save", initial=None, return_to=None, **params)</code> takes the handler or its path, like <code>button</code>. Leave <code>schema</code> out for an action that only <a href="#upload-a-file">takes files</a>; passing a schema the action does not declare is a <code>TypeError</code>. Permission, CSRF, the transaction and auditing are the action's own, and a caller who may not run the action does not see its form. A form schema cannot use the field names <code>csrf</code>, <code>_confirm</code>, <code>_confirmed</code>, <code>_form</code>, <code>_label</code> or <code>_tone</code>. Input that does not validate, or a <code>FormError</code> from the handler, shows the form again with what was typed.</p>
 <h3 id="choices-from-a-loader">Choices from a loader<a class="headerlink" href="#choices-from-a-loader" title="Permanent link">&para;</a></h3>
 <p><code>admin.Choices(loader)</code> turns a <code>str</code>, <code>int</code> or <code>UUID</code> field of a form schema into a select. <code>async loader(principal)</code> returns <code>(value, label)</code> pairs:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">load_plans</span><span class="p">(</span><span class="n">principal</span><span class="p">:</span> <span class="n">Caller</span><span class="p">[</span><span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="n">UUID</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]:</span>
@@ -1413,7 +1446,7 @@ the caller may see.</p>
 <li><strong>File type</strong>: <code>accept=(".csv", ".tsv")</code> checks the end of the file name, ignoring case. It says nothing about the content, so validate what you read. <code>file.filename</code> and <code>file.content_type</code> are whatever the client sent: never use the name as a path.</li>
 <li><strong>One file per field</strong>: two files under one name are refused.</li>
 <li><strong>Access</strong>: permission and CSRF are checked first, as for any action. A form shown again after an error asks for the file again.</li>
-<li><strong>Buttons</strong>: a button, with or without <code>confirm=</code>, sends no file, so use <code>page.action_form</code> for an action whose file is required.</li>
+<li><strong>Buttons</strong>: a button, with or without <code>confirm=</code>, sends no file, so use <code>page.action_form</code> for an action whose file is required. A button without <code>confirm=</code> pointing at an <code>@site.action(..., confirm=...)</code> still opens the server confirmation page first.</li>
 <li><strong>Custom templates</strong>: a <code>form.html</code> of your own needs <code>{{{ enctype }}}</code> inside its <code>&lt;form&gt;</code> tag, as the built-in one has; the admin refuses to start without it when an action takes a file.</li>
 </ul>
 <h2 id="export-files-download">Export files (<code>Download</code>)<a class="headerlink" href="#export-files-download" title="Permanent link">&para;</a></h2>
@@ -1443,6 +1476,7 @@ the caller may see.</p>
     <span class="p">)</span>
 </code></pre></div>
 <p><code>Download</code> rejects active media types (<code>text/html</code>, <code>image/svg+xml</code>, <code>application/javascript</code>, <code>application/xml</code>), unsafe filenames (quotes, slashes, <code>..</code>, control characters), and custom headers; every download is sent with <code>Content-Disposition: attachment; filename="..."</code> and the admin's <code>SECURITY_HEADERS</code>.</p>
+<p>For larger exports, return <code>admin.StreamDownload(chunks, filename, media_type="text/csv; charset=utf-8")</code> where <code>chunks</code> is an <code>AsyncIterable[bytes | str]</code>; it applies the same filename, media-type and security-header checks and streams via <code>Stream</code>. Use <code>admin.spreadsheet_text(value)</code> to prefix values starting with <code>=</code>, <code>+</code>, <code>-</code>, <code>@</code>, tab, carriage return or their full-width forms with <code>'</code>.</p>
 <h2 id="edit-child-rows-on-the-parents-page-inlines">Edit child rows on the parent's page (inlines)<a class="headerlink" href="#edit-child-rows-on-the-parents-page-inlines" title="Permanent link">&para;</a></h2>
 <p><code>inlines</code> puts a model's child rows inside its form, saved in the same transaction:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">MembershipAdmin</span><span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">ModelAdmin</span><span class="p">[</span><span class="n">Membership</span><span class="p">]):</span>
@@ -1831,7 +1865,7 @@ the caller may see.</p>
             <ul><li><a href="#many-to-many-fields">Many-to-many fields</a></li></ul>
           </li><li><a href="#add-a-bulk-action">Add a bulk action</a></li><li><a href="#add-a-page">Add a page</a>
             <ul><li><a href="#what-a-handler-receives-and-returns">What a handler receives and returns</a></li><li><a href="#charts">Charts</a></li><li><a href="#read-rows-on-a-page">Read rows on a page</a></li><li><a href="#reuse-blocks-across-pages">Reuse blocks across pages</a></li><li><a href="#use-components-in-admin-pages">Use components in admin pages</a></li><li><a href="#a-detail-page-as-a-class">A detail page as a class</a></li><li><a href="#the-form">The form</a></li><li><a href="#who-may-open-a-page">Who may open a page</a></li></ul>
-          </li><li><a href="#add-a-mutating-action">Add a mutating action</a></li><li><a href="#several-forms-on-one-page">Several forms on one page</a>
+          </li><li><a href="#add-a-mutating-action">Add a mutating action</a></li><li><a href="#show-a-rows-history">Show a row's history</a></li><li><a href="#several-forms-on-one-page">Several forms on one page</a>
             <ul><li><a href="#choices-from-a-loader">Choices from a loader</a></li></ul>
           </li><li><a href="#upload-a-file">Upload a file</a></li><li><a href="#export-files-download">Export files (Download)</a></li><li><a href="#edit-child-rows-on-the-parents-page-inlines">Edit child rows on the parent's page (inlines)</a></li><li><a href="#replace-the-html-or-the-stylesheet">Replace the HTML or the stylesheet</a>
             <ul><li><a href="#style-components-in-the-admin">Style components in the admin</a></li></ul>
@@ -1841,7 +1875,7 @@ the caller may see.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:12:15 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:52:57 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin-customize.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

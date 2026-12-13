@@ -553,7 +553,7 @@
           <h1 id="inspect-an-application">Inspect an application<a class="headerlink" href="#inspect-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:33:49 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></span>
             <span>14 min read</span>
           </p>
           
@@ -581,10 +581,12 @@ own side effects. Hinoki does not start app or module lifespans, run hooks,
 start a server, run architecture rules, connect to a database, or write files.</p>
 <p>Pass <code>--action METHOD:/path</code> to inspect a single action in one view: its
 effective <code>access</code> policy (including whether it was inherited from an <code>API</code> class
-or <code>RouteGroup</code>), <code>Access(user=...)</code> resolver, <code>atomic</code>, <code>tags</code>, <code>errors</code>,
-<code>renderers</code>, probe opt-outs (<code>check_host</code>, <code>security_headers</code>, <code>request_id</code>),
-generated CRUD metadata (<code>RowScope</code>, <code>owner</code>, <code>CrudErrors</code>), and its execution
-lane with a plain-language explanation. With <code>--format json</code>, <code>--action</code> emits
+or <code>RouteGroup</code>), <code>Access(user=...)</code> resolver and <code>user_timing</code>, <code>atomic</code> (and
+any <code>db.NoTransaction</code> reason), <code>head</code>, <code>cors</code>, <code>idempotent</code>, <code>rate_limit</code>,
+route <code>middleware</code> count, <code>tags</code>, <code>errors</code>, <code>renderers</code>, probe opt-outs
+(<code>check_host</code>, <code>security_headers</code>, <code>request_id</code>), generated CRUD metadata
+(<code>RowScope</code>, <code>owner</code>, <code>CrudErrors</code>), and its execution lane with a plain-language
+explanation. With <code>--format json</code>, <code>--action</code> emits
 <code>{"schema_version": 1, "action": {...}}</code>.</p>
 <p>The report covers manifest validity, Python/native extension and optional
 Granian availability, route registration, configured typed settings, and
@@ -709,6 +711,11 @@ before.</p>
 (probes.main.health): no security headers, no request id</code>, under <code>Header opt-outs:</code>;
 the JSON entries are <code>{"method", "path", "handler", "security_headers",
 "request_id"}</code>.</p>
+<p>A <code>GET</code> action declared with <code>atomic=True</code> or <code>atomic=db.NoTransaction(...)</code> that
+explicitly sets <code>head=True</code> (see <a href="../endpoints/#turn-off-head">turn off <code>HEAD</code></a>) is
+listed under <code>Atomic GET actions answering HEAD:</code>, and the JSON report gains
+<code>"atomic_get_head": [{"method", "path", "handler"}]</code> only when at least one such
+action exists; an application without one prints the same output as before.</p>
 <p>With <code>--lanes-against</code>, a route that moved from the native lane to the Python
 lane is printed under <code>Lane changes:</code> (the JSON key <code>lane_changes</code> appears only
 when there is a change). A lane change never changes the exit status, but an
@@ -933,7 +940,7 @@ values with no printable default (secrets, unset values). See
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:33:49 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/inspect.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

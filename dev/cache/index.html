@@ -553,8 +553,8 @@
           <h1 id="cache-values">Cache values<a class="headerlink" href="#cache-values" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 01:44:59 UTC">December 11, 2026</span></span>
-            <span>13 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></span>
+            <span>15 min read</span>
           </p>
           
         </header>
@@ -573,11 +573,11 @@ finite TTL. Install a backend module and request <code>Cache</code> in the handl
 
 <span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/summary"</span><span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">summary</span><span class="p">(</span><span class="n">cache</span><span class="p">:</span> <span class="n">Cache</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Summary</span><span class="p">:</span>
-    <span class="n">cached</span> <span class="o">=</span> <span class="k">await</span> <span class="n">cache</span><span class="o">.</span><span class="n">get_schema</span><span class="p">(</span><span class="s2">"summary"</span><span class="p">,</span> <span class="n">Summary</span><span class="p">)</span>
+    <span class="n">cached</span> <span class="o">=</span> <span class="k">await</span> <span class="n">cache</span><span class="o">.</span><span class="n">aget_schema</span><span class="p">(</span><span class="s2">"summary"</span><span class="p">,</span> <span class="n">Summary</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">cached</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">cached</span>
     <span class="n">fresh</span> <span class="o">=</span> <span class="n">Summary</span><span class="p">(</span><span class="n">total</span><span class="o">=</span><span class="k">await</span> <span class="n">calculate_total</span><span class="p">())</span>
-    <span class="k">await</span> <span class="n">cache</span><span class="o">.</span><span class="n">set_schema</span><span class="p">(</span><span class="s2">"summary"</span><span class="p">,</span> <span class="n">fresh</span><span class="p">,</span> <span class="n">ttl</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="n">seconds</span><span class="o">=</span><span class="mi">60</span><span class="p">))</span>
+    <span class="k">await</span> <span class="n">cache</span><span class="o">.</span><span class="n">aset_schema</span><span class="p">(</span><span class="s2">"summary"</span><span class="p">,</span> <span class="n">fresh</span><span class="p">,</span> <span class="n">ttl</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="n">seconds</span><span class="o">=</span><span class="mi">60</span><span class="p">))</span>
     <span class="k">return</span> <span class="n">fresh</span>
 
 
@@ -589,7 +589,7 @@ finite TTL. Install a backend module and request <code>Cache</code> in the handl
 <p>The API follows the <code>a</code> prefix rule of <a href="../sync-async/">sync and async code</a>: an
 awaitable method has the prefix (<code>aget</code>, <code>aset</code>, <code>adelete</code>, <code>aget_bytes</code>,
 <code>aset_bytes</code>) and the same name without it is the blocking twin (<code>get</code>, <code>set</code>,
-<code>delete</code>, <code>get_bytes</code>, <code>set_bytes</code>). <code>get_schema</code>, <code>set_schema</code> and <code>get_or_set</code>
+<code>delete</code>, <code>get_bytes</code>, <code>set_bytes</code>). <code>aget_schema</code>, <code>aset_schema</code> and <code>aget_or_set</code>
 are async only. A sync handler uses the blocking methods. The memory backend calls
 its Rust cache directly; the database backend bridges its blocking methods to the
 worker event loop, so use those in a Hinoki sync handler, hook or command, or
@@ -618,15 +618,43 @@ require a TTL between a positive value and 366 days. Keys are UTF-8 strings of
 keys and enforces the same full-key limit. The view delegates to its cache, so a
 namespace taken from a <code>DatabaseCache</code> follows that cache's worker binding and
 cleanup.</p>
-<p><code>set_schema</code> stores the schema's declared fields only: <code>@computed_field</code> values
-are omitted and recomputed when <code>get_schema</code> validates the value again, so
+<h3 id="per-namespace-and-per-call-value-size-bounds">Per-namespace and per-call value size bounds<a class="headerlink" href="#per-namespace-and-per-call-value-size-bounds" title="Permanent link">&para;</a></h3>
+<p>Values default to at most 1 MiB (<code>max_value_bytes</code>). To store or read larger
+records without raising the backend-wide default, pass <code>max_value_bytes=</code> to
+<code>cache.namespace(...)</code> or to an individual byte, JSON, schema or <code>aupdate_bytes</code>
+call:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="n">exports</span> <span class="o">=</span> <span class="n">cache</span><span class="o">.</span><span class="n">namespace</span><span class="p">(</span><span class="s2">"exports"</span><span class="p">,</span> <span class="n">max_value_bytes</span><span class="o">=</span><span class="mi">2</span> <span class="o">*</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span><span class="p">)</span>
+<span class="k">await</span> <span class="n">exports</span><span class="o">.</span><span class="n">aset_bytes</span><span class="p">(</span><span class="s2">"report"</span><span class="p">,</span> <span class="n">payload</span><span class="p">,</span> <span class="n">ttl</span><span class="o">=</span><span class="mi">300</span><span class="p">)</span>
+<span class="k">await</span> <span class="n">exports</span><span class="o">.</span><span class="n">aget_bytes</span><span class="p">(</span><span class="s2">"report"</span><span class="p">)</span>
+
+<span class="c1"># Or for one call on the base cache:</span>
+<span class="k">await</span> <span class="n">cache</span><span class="o">.</span><span class="n">aset_bytes</span><span class="p">(</span><span class="s2">"big"</span><span class="p">,</span> <span class="n">payload</span><span class="p">,</span> <span class="n">ttl</span><span class="o">=</span><span class="mi">300</span><span class="p">,</span> <span class="n">max_value_bytes</span><span class="o">=</span><span class="mi">2</span> <span class="o">*</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span><span class="p">)</span>
+<span class="k">await</span> <span class="n">cache</span><span class="o">.</span><span class="n">aget_bytes</span><span class="p">(</span><span class="s2">"big"</span><span class="p">,</span> <span class="n">max_value_bytes</span><span class="o">=</span><span class="mi">2</span> <span class="o">*</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span><span class="p">)</span>
+</code></pre></div>
+<p>The effective limit resolves as per-call override, then namespace limit (nested
+namespaces inherit their parent's limit unless overridden), then the backend's
+<code>max_value_bytes</code>. Reads and pops obey the same resolved limit without deleting
+an oversized entry, so reading or popping a 2 MiB value through the base cache
+or a narrower namespace view raises <code>CacheValueTooLarge</code> (413) and leaves the
+stored key intact. Any override must be positive and within the backend's hard
+ceiling, else <code>ValueError</code> is raised:</p>
+<ul>
+<li><code>MemoryCache</code>: <code>MemoryCache.max_bytes</code></li>
+<li><code>DatabaseCache</code>: 16 MiB on SQLite and PostgreSQL, or 32,767 bytes on MySQL
+  and MariaDB (where <code>value_hex text</code> holds 65,535 hex characters; default
+  <code>max_value_bytes</code> also clamps to 32,767 bytes on MySQL/MariaDB)</li>
+<li><code>RedisCache</code>: <code>16 MiB - 64</code> bytes (<code>16,777,152</code> bytes, reserving headroom for
+  RESP2 reply framing within the 16 MiB client reply budget)</li>
+</ul>
+<p><code>aset_schema</code> stores the schema's declared fields only: <code>@computed_field</code> values
+are omitted and recomputed when <code>aget_schema</code> validates the value again, so
 schemas with the default <code>extra="forbid"</code> round-trip. A schema containing a
 <code>Secret</code> field, including in a nested schema, is rejected with <code>ValueError</code>
 instead of caching a masked or plain secret.</p>
-<p><code>get_or_set</code> reads, calls its factory on a miss and writes the result. It does
+<p><code>aget_or_set</code> reads, calls its factory on a miss and writes the result. It does
 not coalesce concurrent misses, so applications with expensive factories may
 need their own single-flight or locking policy. Schema validation mismatches in
-<code>get_schema</code> delete the stale value and return a miss; malformed JSON raises
+<code>aget_schema</code> delete the stale value and return a miss; malformed JSON raises
 <code>CacheDecodeError</code>.</p>
 <h2 id="backends-and-ownership">Backends and ownership<a class="headerlink" href="#backends-and-ownership" title="Permanent link">&para;</a></h2>
 <table>
@@ -888,10 +916,29 @@ tests or scripts, bind one with <code>with use_cache(cache):</code>. Schema deco
 never include stored field values in exception messages.</p>
 <h2 id="failures">Failures<a class="headerlink" href="#failures" title="Permanent link">&para;</a></h2>
 <p>Cache failures are visible by default. <code>CacheUnavailable</code> is 503,
-<code>InvalidCacheKey</code> is 400, <code>CacheConflict</code> is 409, <code>CacheValueTooLarge</code> is 413 and <code>CacheDecodeError</code> is
-500. Invalid TTLs and non-JSON values raise <code>ValueError</code> or <code>TypeError</code> before
-the backend is called. Backend database errors become <code>CacheUnavailable</code>; a
-route that wants a best-effort fallback should catch <code>CacheError</code> explicitly.</p>
+<code>CacheCommandError</code> is 500, <code>InvalidCacheKey</code> is 400, <code>CacheConflict</code> is 409,
+<code>CacheValueTooLarge</code> is 413 and <code>CacheDecodeError</code> is 500. Invalid TTLs,
+out-of-range <code>max_value_bytes</code> overrides and non-JSON values raise <code>ValueError</code>
+or <code>TypeError</code> before the backend is called. A route that wants a best-effort
+fallback should catch <code>CacheError</code> explicitly.</p>
+<ul>
+<li><code>CacheUnavailable</code> carries a typed <code>cause</code> attribute: <code>"io"</code>, <code>"timeout"</code>,
+  <code>"tls"</code>, <code>"auth"</code>, <code>"loading"</code>, <code>"protocol"</code>, <code>"contention"</code>, <code>"backend"</code>, or
+  <code>"unconfigured"</code> (for example <code>current_cache()</code> outside a cache context or an
+  unbound <code>DatabaseCache</code>). Redis <code>LOADING</code>, <code>BUSY</code>, <code>MASTERDOWN</code>, <code>TRYAGAIN</code>
+  and <code>CLUSTERDOWN</code> replies map to <code>cause="loading"</code>; <code>AUTH</code>/<code>SELECT</code> handshake
+  errors and <code>WRONGPASS</code>/<code>NOAUTH</code> replies map to <code>cause="auth"</code>.</li>
+<li><code>CacheCommandError</code> (500, <code>code="cache_command_error"</code>) is raised when Redis
+  rejects a command with another error reply (such as <code>NOPERM</code>, <code>WRONGTYPE</code>,
+  <code>READONLY</code> or <code>OOM</code>). It is a <code>CacheError</code> but not a <code>CacheUnavailable</code>, and
+  exposes <code>kind</code> normalized to <code>^[A-Z][A-Z0-9_]{0,31}$</code> (otherwise <code>"ERR"</code>).
+  Neither <code>cause</code> nor <code>kind</code> is placed in public <code>details</code>, and error messages
+  and logs never include keys, payloads or credentials. <code>aping()</code> returns
+  <code>False</code> on both <code>CacheUnavailable</code> and <code>CacheCommandError</code> (for example when
+  an ACL user lacks <code>PING</code>). On Redis 6, <code>EVAL</code> (<code>aupdate_bytes</code>) reports inner
+  <code>WRONGTYPE</code> or <code>NOPERM</code> errors as <code>kind="ERR"</code>; Redis 7+ surfaces the inner
+  error kind directly.</li>
+</ul>
 <p>Cache injection does not add a <code>Request</code> parameter and is excluded from the
 OpenAPI document and MCP input schema. A route that uses a cache still follows
 the normal Python handler boundary when its cache calls are ordinary Python
@@ -917,7 +964,7 @@ query caching, distributed invalidation, or security-sensitive rate limiting.</p
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#backends-and-ownership">Backends and ownership</a></li><li><a href="#configure-the-cache-from-settings">Configure the cache from settings</a></li><li><a href="#one-time-state-pop-hashes-ttl-and-health">One-time state: pop, hashes, TTL and health</a></li><li><a href="#update-a-value-without-losing-a-concurrent-write">Update a value without losing a concurrent write</a></li><li><a href="#publish-a-message-to-redis-subscribers">Publish a message to Redis subscribers</a></li><li><a href="#typed-records-hashrecord-and-valuerecord">Typed records (HashRecord and ValueRecord)</a>
+            <ul><li><a href="#per-namespace-and-per-call-value-size-bounds">Per-namespace and per-call value size bounds</a></li><li><a href="#backends-and-ownership">Backends and ownership</a></li><li><a href="#configure-the-cache-from-settings">Configure the cache from settings</a></li><li><a href="#one-time-state-pop-hashes-ttl-and-health">One-time state: pop, hashes, TTL and health</a></li><li><a href="#update-a-value-without-losing-a-concurrent-write">Update a value without losing a concurrent write</a></li><li><a href="#publish-a-message-to-redis-subscribers">Publish a message to Redis subscribers</a></li><li><a href="#typed-records-hashrecord-and-valuerecord">Typed records (HashRecord and ValueRecord)</a>
             <ul><li><a href="#using-records">Using records</a></li></ul>
           </li><li><a href="#failures">Failures</a></li></ul>
           
@@ -925,7 +972,7 @@ query caching, distributed invalidation, or security-sensitive rate limiting.</p
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 01:44:59 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cache.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

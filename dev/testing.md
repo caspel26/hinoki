@@ -156,6 +156,77 @@ test. The migrations come from the app's own directory, so a new migration is
 picked up without extra steps. In a project with several apps, apply each app's
 migration directory in dependency order. The fixture builds SQLite files only.
 
+### Test against a disposable PostgreSQL server
+
+SQLite is convenient for fast local runs, but it does not exercise PostgreSQL
+behaviour that tests can rely on:
+
+* **Row locking:** SQLite permits one writer at a time, so `for_update()` is
+  satisfied by the transaction's write lock and refuses `nowait=True` and
+  `skip_locked=True`. PostgreSQL takes row-level locks and aborts the
+  transaction when `for_update(nowait=True)` cannot acquire one
+  ([database reference](https://hinoki.caspel.dev/dev/reference/database.md), [transactions](https://hinoki.caspel.dev/dev/transactions.md#row-locks)).
+* **Deferred constraints:** PostgreSQL can defer constraint checks (such as
+  deferred foreign keys) until `COMMIT`, where a failing commit raises
+  `DatabaseError` after the handler has returned ([transactions](https://hinoki.caspel.dev/dev/transactions.md#keep-writes-and-still-answer-an-error)).
+
+To test against a disposable PostgreSQL server, start an in-memory container
+(the same `--tmpfs` setup [toolchain](https://hinoki.caspel.dev/dev/toolchain.md#database-tests) uses), apply
+the project migrations once per test session, and pass the URL via
+`overrides=`:
+
+```sh
+docker run -d --name notes-test-pg \
+  -e POSTGRES_PASSWORD=hinoki -e POSTGRES_DB=notes_test \
+  -p 127.0.0.1:54399:5432 --tmpfs /var/lib/postgresql/data postgres:17-alpine
+export NOTES_TEST_DATABASE_URL=postgres://postgres:hinoki@127.0.0.1:54399/notes_test
+NOTES_DATABASE__URL="$NOTES_TEST_DATABASE_URL" uv run hinoki migrations apply
+```
+
+```python
+# tests/conftest.py
+import os
+from collections.abc import AsyncIterator
+
+import pytest
+from hinoki.testing import ASGIClient
+
+from notes.main import create_app
+from notes.settings import ProjectSettings
+
+
+@pytest.fixture
+async def pg_client() -> AsyncIterator[ASGIClient]:
+    url = os.environ.get("NOTES_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("NOTES_TEST_DATABASE_URL is not set")
+    settings = ProjectSettings.load(overrides={"database": {"url": url}})
+    async with ASGIClient(create_app(settings)) as client:
+        yield client
+```
+
+Never point the test URL at a database with real data, and remove the container
+when the run ends (`docker rm -f notes-test-pg`).
+
+To skip the container bookkeeping inside a test, `hinoki.testing.disposable_postgres()` creates a uniquely named database on the server named by `HINOKI_TEST_DATABASE_URL` (or the `server_url` argument; the role needs `CREATEDB`), applies `migrations=` when given, yields the new database's URL and drops it when the block ends:
+
+```python
+# tests/conftest.py
+import pytest
+from hinoki.testing import PostgresUnavailable, disposable_postgres
+
+
+@pytest.fixture
+async def pg_url():
+    try:
+        async with disposable_postgres(migrations=MIGRATIONS) as url:
+            yield url
+    except PostgresUnavailable as error:
+        pytest.skip(str(error))
+```
+
+It raises `PostgresUnavailable` when the variable is unset or not a PostgreSQL URL, so the test runner decides whether that is a skip or a failure.
+
 ## Test email
 
 With `email: settings.EmailSettings` set to `backend=EmailBackend.MEMORY`, every sent message is kept in the worker's `mailer.outbox` and nothing leaves the process; `outbox` entries carry the `Message` and the rendered bytes. A sample test is in [send email](https://hinoki.caspel.dev/dev/email.md#test-with-the-memory-backend). For SMTP behaviour use a fake server on `127.0.0.1` and synthetic `example.com` addresses. To test a template without sending, call `template.render(context)` (it returns the three parts) or run `hinoki mail preview`; see [email templates](https://hinoki.caspel.dev/dev/email-templates.md).

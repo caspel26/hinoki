@@ -553,7 +553,7 @@
           <h1 id="best-practices">Best practices<a class="headerlink" href="#best-practices" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></span>
             <span>13 min read</span>
           </p>
           
@@ -710,7 +710,7 @@
 <li>Put <code>atomic=True</code> on multi-step write actions (or on the <code>RouteGroup</code>, setting <code>atomic=False</code> on pure reads and no-write <code>POST</code> actions). <code>atomic=True</code> commits only after the response is validated and encoded, and rolls back before error translation.</li>
 <li>Never return <code>Response(status=4xx)</code> to signal an error from an <code>atomic=True</code> action: a returned <code>Response</code> commits the transaction. Raise an <code>APIError</code> instead.</li>
 <li>Use <code>async with db.atomic():</code> or <code>@db.atomic</code> inside reusable operations; nested scopes automatically become savepoints.</li>
-<li>Never perform irreversible external side effects (sending email, publishing messages) inside an open transaction. Register them with <code>current_database().after_commit(...)</code> so they run only after the outermost commit (<a href="../transactions/">transactions</a>, <a href="../email/">send email</a>).</li>
+<li>Never perform irreversible external side effects (sending email, publishing messages) inside an open transaction. Register them with <code>current_database().after_commit(...)</code> so they run only after the outermost commit (<a href="../transactions/">transactions</a>, <a href="../email/">send email</a>). Post-commit callback failures are logged, never reported to the client, and the commit has already happened; do not use <code>after_commit</code> for work whose failure the response must reflect.</li>
 <li>Never join across service databases or pretend a local transaction spans a remote HTTP call. Store foreign service IDs as plain values, wrap remote calls in operations with explicit timeouts, and design multi-service writes to be idempotent (<a href="../patterns/#12-more-than-one-service">more than one service</a>).</li>
 </ul>
 <h3 id="paginate-every-list-and-choose-the-right-strategy">Paginate every list and choose the right strategy<a class="headerlink" href="#paginate-every-list-and-choose-the-right-strategy" title="Permanent link">&para;</a></h3>
@@ -876,7 +876,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/best-practices.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

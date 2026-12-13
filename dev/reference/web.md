@@ -10,7 +10,7 @@
 
 - `hinoki.routing.Includable`: Type alias. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.routing.Includable)
 
-- `hinoki.routing.Mount(prefix: 'str', *items: 'object') -> 'None'`: Places routes under a path prefix chosen where the application is declared. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.routing.Mount)
+- `hinoki.routing.Mount(...)`: Places routes under a path prefix chosen where the application is declared. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.routing.Mount)
 
 - `hinoki.routing.Route(...)`: Declared contract of one action, before it is bound to an application. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.routing.Route)
 

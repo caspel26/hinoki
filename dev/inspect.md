@@ -30,10 +30,12 @@ start a server, run architecture rules, connect to a database, or write files.
 
 Pass `--action METHOD:/path` to inspect a single action in one view: its
 effective `access` policy (including whether it was inherited from an `API` class
-or `RouteGroup`), `Access(user=...)` resolver, `atomic`, `tags`, `errors`,
-`renderers`, probe opt-outs (`check_host`, `security_headers`, `request_id`),
-generated CRUD metadata (`RowScope`, `owner`, `CrudErrors`), and its execution
-lane with a plain-language explanation. With `--format json`, `--action` emits
+or `RouteGroup`), `Access(user=...)` resolver and `user_timing`, `atomic` (and
+any `db.NoTransaction` reason), `head`, `cors`, `idempotent`, `rate_limit`,
+route `middleware` count, `tags`, `errors`, `renderers`, probe opt-outs
+(`check_host`, `security_headers`, `request_id`), generated CRUD metadata
+(`RowScope`, `owner`, `CrudErrors`), and its execution lane with a plain-language
+explanation. With `--format json`, `--action` emits
 `{"schema_version": 1, "action": {...}}`.
 
 The report covers manifest validity, Python/native extension and optional
@@ -128,6 +130,12 @@ An action with the header opt-outs is listed the same way, for example `GET /hea
 (probes.main.health): no security headers, no request id`, under `Header opt-outs:`;
 the JSON entries are `{"method", "path", "handler", "security_headers",
 "request_id"}`.
+
+A `GET` action declared with `atomic=True` or `atomic=db.NoTransaction(...)` that
+explicitly sets `head=True` (see [turn off `HEAD`](https://hinoki.caspel.dev/dev/endpoints.md#turn-off-head)) is
+listed under `Atomic GET actions answering HEAD:`, and the JSON report gains
+`"atomic_get_head": [{"method", "path", "handler"}]` only when at least one such
+action exists; an application without one prints the same output as before.
 
 With `--lanes-against`, a route that moved from the native lane to the Python
 lane is printed under `Lane changes:` (the JSON key `lane_changes` appears only

@@ -103,6 +103,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `server` | `forwarded_headers` | `x-forwarded` | The header family a peer in `trusted_proxies` is read from: `x-forwarded` (`X-Forwarded-Proto`, `-For`, `-Host`) or `forwarded` (RFC 7239 `proto=`, `for=`, `host=`); one family only. An unacceptable `Forwarded` header from a trusted peer answers `400 bad_forwarded` (see [the `Forwarded` header](https://hinoki.caspel.dev/dev/web-security.md#the-forwarded-header)) |
 | `server` | `request_id_header` | `x-request-id` | HTTP header used for generated request IDs; other framework-owned names are refused |
 | `server` | `trust_request_id` | `false` | Accept a validated inbound ID only from a peer in `trusted_proxies` |
+| `server` | `lossy_query` | `false` | Decode a query string that is not valid UTF-8 (a stray `%ff`, or non-ASCII bytes) with U+FFFD in place of the bad bytes instead of answering `400 invalid_query`. Per process, on both servers and every lane; form bodies stay strict |
 | `cors` | `origins` | empty | Allowed browser origins (`scheme://host[:port]`), or the single entry `*`; empty disables CORS |
 | `cors` | `methods` | `GET, POST, PUT, PATCH, DELETE, QUERY` | Methods a preflight allows |
 | `cors` | `headers` | `authorization, content-type` | Request headers a preflight allows |
@@ -126,7 +127,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `security` | `hsts_seconds` | `0` | `0` to `63072000`; emit HSTS only when the effective scheme is HTTPS |
 | `security` | `hsts_include_subdomains` | `false` | Add `includeSubDomains`; requires nonzero `hsts_seconds` |
 | `security` | `hsts_preload` | `false` | Add `preload`; requires subdomains and at least one year of HSTS |
-| `security` | `frame_options` | `sameorigin` | `settings.FrameOptions.DENY` or `.SAMEORIGIN` |
+| `security` | `frame_options` | `sameorigin` | `settings.FrameOptions.DENY` or `.SAMEORIGIN`; `None` (empty in the environment or TOML) sends no header |
 | `security` | `referrer_policy` | `same-origin` | A supported `settings.ReferrerPolicy` enum value |
 | (top level) | `timezone` | `UTC` | IANA timezone name used by `app.now()` |
 | (top level) | `debug` | `false` | Adds exception details to `500` answers; development only |

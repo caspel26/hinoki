@@ -8,11 +8,13 @@
 
 - `hinoki.cache.MemoryCache(max_entries: 'int' = 10000, max_bytes: 'int' = 67108864, max_value_bytes: 'int | None' = None) -> 'None'`: Rust-backed bounded cache; state belongs to this worker process. [reference](https://hinoki.caspel.dev/dev/reference/cache/#hinoki.cache.MemoryCache)
 
-- `hinoki.cache.DatabaseCache(database: 'Database | None' = None, *, max_value_bytes: 'int' = 1048576) -> 'None'`: Shared DB cache using an explicit ``hinoki_cache`` migration. [reference](https://hinoki.caspel.dev/dev/reference/cache/#hinoki.cache.DatabaseCache)
+- `hinoki.cache.DatabaseCache(database: 'Database | None' = None, *, max_value_bytes: 'int | None' = None) -> 'None'`: Shared DB cache using an explicit ``hinoki_cache`` migration. [reference](https://hinoki.caspel.dev/dev/reference/cache/#hinoki.cache.DatabaseCache)
 
 - `hinoki.cache.CacheError(...)`: Base class for explicit cache failures. [reference](https://hinoki.caspel.dev/dev/reference/cache/#hinoki.cache.CacheError)
 
-- `hinoki.cache.CacheUnavailable(...)`: The selected cache backend failed. [reference](https://hinoki.caspel.dev/dev/reference/cache/#hinoki.cache.CacheUnavailable)
+- `hinoki.cache.CacheUnavailable(message: 'str | None' = None, *, cause: 'CacheUnavailableCause' = 'backend') -> 'None'`: The selected cache backend failed. [reference](https://hinoki.caspel.dev/dev/reference/cache/#hinoki.cache.CacheUnavailable)
+
+- `hinoki.cache.CacheCommandError(message: 'str | None' = None, *, kind: 'str' = 'ERR') -> 'None'`: The cache server rejected a command (for example ACL or type mismatch). [reference](https://hinoki.caspel.dev/dev/reference/cache/#hinoki.cache.CacheCommandError)
 
 - `hinoki.cache.InvalidCacheKey(...)`: A cache key is empty, too long, or contains a forbidden byte. [reference](https://hinoki.caspel.dev/dev/reference/cache/#hinoki.cache.InvalidCacheKey)
 

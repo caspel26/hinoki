@@ -301,8 +301,8 @@
           <h1 id="cache">Cache<a class="headerlink" href="#cache" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 24, 2026 02:26:33 UTC">November 24, 2026</span></span>
-            <span>7 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:03:48 UTC">December 13, 2026</span></span>
+            <span>8 min read</span>
           </p>
           
         </header>
@@ -359,7 +359,9 @@
 
 
 <a href="#hinoki.cache.Cache.namespace" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">namespace</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Cache</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">namespace</span><span class="p">(</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Cache</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -384,7 +386,9 @@ so the backend's worker binding and cleanup still apply to it.</p>
   </span>
 
 <a href="#hinoki.cache.Cache.aget_bytes" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aget_bytes</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aget_bytes</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -402,7 +406,9 @@ so the backend's worker binding and cleanup still apply to it.</p>
 
 
 <a href="#hinoki.cache.Cache.get_bytes" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">get_bytes</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">get_bytes</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -425,7 +431,11 @@ so the backend's worker binding and cleanup still apply to it.</p>
 
 <a href="#hinoki.cache.Cache.aset_bytes" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aset_bytes</span><span class="p">(</span>
-    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">value</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span><span class="p">,</span>
+    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
 </code></pre></div>
 
@@ -445,7 +455,11 @@ so the backend's worker binding and cleanup still apply to it.</p>
 
 <a href="#hinoki.cache.Cache.set_bytes" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">set_bytes</span><span class="p">(</span>
-    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">value</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span><span class="p">,</span>
+    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
 </code></pre></div>
 
@@ -508,7 +522,9 @@ so the backend's worker binding and cleanup still apply to it.</p>
   </span>
 
 <a href="#hinoki.cache.Cache.apop_bytes" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">apop_bytes</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">apop_bytes</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -529,7 +545,9 @@ gets the value and the others get <code>None</code>.</p>
 
 
 <a href="#hinoki.cache.Cache.pop_bytes" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">pop_bytes</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">pop_bytes</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -635,7 +653,9 @@ gets the value and the others get <code>None</code>.</p>
   </span>
 
 <a href="#hinoki.cache.Cache.apop" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">apop</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span> <span class="o">|</span> <span class="kc">None</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">apop</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span> <span class="o">|</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -653,7 +673,9 @@ gets the value and the others get <code>None</code>.</p>
 
 
 <a href="#hinoki.cache.Cache.pop" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">pop</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span> <span class="o">|</span> <span class="kc">None</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">pop</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span> <span class="o">|</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -680,6 +702,7 @@ gets the value and the others get <code>None</code>.</p>
     <span class="n">fields</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span><span class="p">,</span>
+    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
 </code></pre></div>
 
@@ -705,6 +728,7 @@ gets the value and the others get <code>None</code>.</p>
     <span class="n">fields</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span><span class="p">,</span>
+    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
 </code></pre></div>
 
@@ -727,7 +751,9 @@ gets the value and the others get <code>None</code>.</p>
   </span>
 
 <a href="#hinoki.cache.Cache.aget_hash" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aget_hash</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aget_hash</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -745,7 +771,9 @@ gets the value and the others get <code>None</code>.</p>
 
 
 <a href="#hinoki.cache.Cache.get_hash" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">get_hash</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">get_hash</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -767,7 +795,9 @@ gets the value and the others get <code>None</code>.</p>
   </span>
 
 <a href="#hinoki.cache.Cache.apop_hash" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">apop_hash</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">apop_hash</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -785,7 +815,9 @@ gets the value and the others get <code>None</code>.</p>
 
 
 <a href="#hinoki.cache.Cache.pop_hash" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">pop_hash</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">pop_hash</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -807,7 +839,9 @@ gets the value and the others get <code>None</code>.</p>
   </span>
 
 <a href="#hinoki.cache.Cache.aget" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aget</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span> <span class="o">|</span> <span class="kc">None</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aget</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span> <span class="o">|</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -825,7 +859,9 @@ gets the value and the others get <code>None</code>.</p>
 
 
 <a href="#hinoki.cache.Cache.get" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">get</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span> <span class="o">|</span> <span class="kc">None</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">get</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span> <span class="o">|</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -848,7 +884,11 @@ gets the value and the others get <code>None</code>.</p>
 
 <a href="#hinoki.cache.Cache.aset" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aset</span><span class="p">(</span>
-    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span><span class="p">,</span>
+    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
 </code></pre></div>
 
@@ -868,7 +908,11 @@ gets the value and the others get <code>None</code>.</p>
 
 <a href="#hinoki.cache.Cache.set" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">set</span><span class="p">(</span>
-    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span><span class="p">,</span>
+    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
 </code></pre></div>
 
@@ -978,6 +1022,7 @@ gets the value and the others get <code>None</code>.</p>
     <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span><span class="p">,</span>
     <span class="n">nx</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">xx</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
 </code></pre></div>
 
@@ -1003,6 +1048,7 @@ gets the value and the others get <code>None</code>.</p>
     <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span><span class="p">,</span>
     <span class="n">nx</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">xx</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
 </code></pre></div>
 
@@ -1025,7 +1071,12 @@ gets the value and the others get <code>None</code>.</p>
   </span>
 
 <a href="#hinoki.cache.Cache.aupdate_hash" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aupdate_hash</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">fields</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aupdate_hash</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">fields</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -1043,7 +1094,12 @@ gets the value and the others get <code>None</code>.</p>
 
 
 <a href="#hinoki.cache.Cache.update_hash" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">update_hash</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">fields</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">update_hash</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">fields</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -1071,6 +1127,7 @@ gets the value and the others get <code>None</code>.</p>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span><span class="p">,</span>
     <span class="n">attempts</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">5</span><span class="p">,</span>
+    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span>
 </code></pre></div>
 
@@ -1101,6 +1158,7 @@ newer value, <code>attempts</code> times (1-100) before <code>CacheConflict</cod
     <span class="o">*</span><span class="p">,</span>
     <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span><span class="p">,</span>
     <span class="n">attempts</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">5</span><span class="p">,</span>
+    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span>
 </code></pre></div>
 
@@ -1123,7 +1181,12 @@ newer value, <code>attempts</code> times (1-100) before <code>CacheConflict</cod
   </span>
 
 <a href="#hinoki.cache.Cache.apublish" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">apublish</span><span class="p">(</span><span class="n">channel</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">message</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">apublish</span><span class="p">(</span>
+    <span class="n">channel</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">message</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -1143,7 +1206,12 @@ newer value, <code>attempts</code> times (1-100) before <code>CacheConflict</cod
 
 
 <a href="#hinoki.cache.Cache.publish" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">publish</span><span class="p">(</span><span class="n">channel</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">message</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">publish</span><span class="p">(</span>
+    <span class="n">channel</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">message</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -1196,20 +1264,21 @@ newer value, <code>attempts</code> times (1-100) before <code>CacheConflict</cod
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.cache.Cache.get_or_set" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">get_or_set</span>
+<h3 id="hinoki.cache.Cache.aget_or_set" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aget_or_set</span>
 
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
   </span>
 
-<a href="#hinoki.cache.Cache.get_or_set" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">get_or_set</span><span class="p">(</span>
+<a href="#hinoki.cache.Cache.aget_or_set" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aget_or_set</span><span class="p">(</span>
     <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">factory</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="n">T</span><span class="p">]],</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span><span class="p">,</span>
+    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">T</span>
 </code></pre></div>
 
@@ -1223,16 +1292,21 @@ newer value, <code>attempts</code> times (1-100) before <code>CacheConflict</cod
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.cache.Cache.get_schema" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">get_schema</span>
+<h3 id="hinoki.cache.Cache.aget_schema" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aget_schema</span>
 
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
   </span>
 
-<a href="#hinoki.cache.Cache.get_schema" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">get_schema</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">schema</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">S</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">S</span> <span class="o">|</span> <span class="kc">None</span>
+<a href="#hinoki.cache.Cache.aget_schema" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aget_schema</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">schema</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">S</span><span class="p">],</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">S</span> <span class="o">|</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -1245,24 +1319,28 @@ newer value, <code>attempts</code> times (1-100) before <code>CacheConflict</cod
 <div class="doc doc-object doc-function">
 
 
-<h3 id="hinoki.cache.Cache.set_schema" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">set_schema</span>
+<h3 id="hinoki.cache.Cache.aset_schema" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aset_schema</span>
 
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
   </span>
 
-<a href="#hinoki.cache.Cache.set_schema" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">set_schema</span><span class="p">(</span>
-    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n">S</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span>
+<a href="#hinoki.cache.Cache.aset_schema" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aset_schema</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">value</span><span class="p">:</span> <span class="n">S</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">timedelta</span><span class="p">,</span>
+    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
         <p>Store the declared fields of <code>value</code>; computed values are left out
-so <code>get_schema</code> validates them back. A schema with a <code>Secret</code>
+so <code>aget_schema</code> validates them back. A schema with a <code>Secret</code>
 field is refused: the cache would only ever hold its mask.</p>
 
 
@@ -1485,7 +1563,7 @@ works. Nothing connects until a worker starts.</p>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">DatabaseCache</span><span class="p">(</span>
     <span class="n">database</span><span class="p">:</span> <span class="n">Database</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
-    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">DEFAULT_MAX_VALUE_BYTES</span><span class="p">,</span>
+    <span class="n">max_value_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -1598,14 +1676,7 @@ works. Nothing connects until a worker starts.</p>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">CacheUnavailable</span><span class="p">(</span>
     <span class="n">message</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
-    <span class="n">code</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">status</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">details</span><span class="p">:</span> <span class="n">Schema</span>
-    <span class="o">|</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Schema</span><span class="p">]</span>
-    <span class="o">|</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>
-    <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">headers</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">commit</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">cause</span><span class="p">:</span> <span class="n">CacheUnavailableCause</span> <span class="o">=</span> <span class="s2">"backend"</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -1616,6 +1687,57 @@ works. Nothing connects until a worker starts.</p>
 
 
         <p>The selected cache backend failed.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.cache.CacheCommandError" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.cache.CacheCommandError</span>
+
+
+<a href="#hinoki.cache.CacheCommandError" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">CacheCommandError</span><span class="p">(</span>
+    <span class="n">message</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">kind</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"ERR"</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.cache.CacheError" href="#hinoki.cache.CacheError">CacheError</a></code></p>
+
+
+
+        <p>The cache server rejected a command (for example ACL or type mismatch).</p>
 
 
 
@@ -1863,16 +1985,16 @@ works. Nothing connects until a worker starts.</p>
           
           
             <ul><li><a href="#hinoki.cache.Cache">Cache</a>
-            <ul><li><a href="#hinoki.cache.Cache.namespace">namespace</a></li><li><a href="#hinoki.cache.Cache.aget_bytes">aget_bytes</a></li><li><a href="#hinoki.cache.Cache.get_bytes">get_bytes</a></li><li><a href="#hinoki.cache.Cache.aset_bytes">aset_bytes</a></li><li><a href="#hinoki.cache.Cache.set_bytes">set_bytes</a></li><li><a href="#hinoki.cache.Cache.adelete">adelete</a></li><li><a href="#hinoki.cache.Cache.delete">delete</a></li><li><a href="#hinoki.cache.Cache.apop_bytes">apop_bytes</a></li><li><a href="#hinoki.cache.Cache.pop_bytes">pop_bytes</a></li><li><a href="#hinoki.cache.Cache.attl">attl</a></li><li><a href="#hinoki.cache.Cache.ttl">ttl</a></li><li><a href="#hinoki.cache.Cache.aping">aping</a></li><li><a href="#hinoki.cache.Cache.ping">ping</a></li><li><a href="#hinoki.cache.Cache.apop">apop</a></li><li><a href="#hinoki.cache.Cache.pop">pop</a></li><li><a href="#hinoki.cache.Cache.aset_hash">aset_hash</a></li><li><a href="#hinoki.cache.Cache.set_hash">set_hash</a></li><li><a href="#hinoki.cache.Cache.aget_hash">aget_hash</a></li><li><a href="#hinoki.cache.Cache.get_hash">get_hash</a></li><li><a href="#hinoki.cache.Cache.apop_hash">apop_hash</a></li><li><a href="#hinoki.cache.Cache.pop_hash">pop_hash</a></li><li><a href="#hinoki.cache.Cache.aget">aget</a></li><li><a href="#hinoki.cache.Cache.get">get</a></li><li><a href="#hinoki.cache.Cache.aset">aset</a></li><li><a href="#hinoki.cache.Cache.set">set</a></li><li><a href="#hinoki.cache.Cache.aexists">aexists</a></li><li><a href="#hinoki.cache.Cache.exists">exists</a></li><li><a href="#hinoki.cache.Cache.aexpire">aexpire</a></li><li><a href="#hinoki.cache.Cache.expire">expire</a></li><li><a href="#hinoki.cache.Cache.aset_bytes_when">aset_bytes_when</a></li><li><a href="#hinoki.cache.Cache.set_bytes_when">set_bytes_when</a></li><li><a href="#hinoki.cache.Cache.aupdate_hash">aupdate_hash</a></li><li><a href="#hinoki.cache.Cache.update_hash">update_hash</a></li><li><a href="#hinoki.cache.Cache.aupdate_bytes">aupdate_bytes</a></li><li><a href="#hinoki.cache.Cache.update_bytes">update_bytes</a></li><li><a href="#hinoki.cache.Cache.apublish">apublish</a></li><li><a href="#hinoki.cache.Cache.publish">publish</a></li><li><a href="#hinoki.cache.Cache.ascan">ascan</a></li><li><a href="#hinoki.cache.Cache.scan">scan</a></li><li><a href="#hinoki.cache.Cache.get_or_set">get_or_set</a></li><li><a href="#hinoki.cache.Cache.get_schema">get_schema</a></li><li><a href="#hinoki.cache.Cache.set_schema">set_schema</a></li></ul>
+            <ul><li><a href="#hinoki.cache.Cache.namespace">namespace</a></li><li><a href="#hinoki.cache.Cache.aget_bytes">aget_bytes</a></li><li><a href="#hinoki.cache.Cache.get_bytes">get_bytes</a></li><li><a href="#hinoki.cache.Cache.aset_bytes">aset_bytes</a></li><li><a href="#hinoki.cache.Cache.set_bytes">set_bytes</a></li><li><a href="#hinoki.cache.Cache.adelete">adelete</a></li><li><a href="#hinoki.cache.Cache.delete">delete</a></li><li><a href="#hinoki.cache.Cache.apop_bytes">apop_bytes</a></li><li><a href="#hinoki.cache.Cache.pop_bytes">pop_bytes</a></li><li><a href="#hinoki.cache.Cache.attl">attl</a></li><li><a href="#hinoki.cache.Cache.ttl">ttl</a></li><li><a href="#hinoki.cache.Cache.aping">aping</a></li><li><a href="#hinoki.cache.Cache.ping">ping</a></li><li><a href="#hinoki.cache.Cache.apop">apop</a></li><li><a href="#hinoki.cache.Cache.pop">pop</a></li><li><a href="#hinoki.cache.Cache.aset_hash">aset_hash</a></li><li><a href="#hinoki.cache.Cache.set_hash">set_hash</a></li><li><a href="#hinoki.cache.Cache.aget_hash">aget_hash</a></li><li><a href="#hinoki.cache.Cache.get_hash">get_hash</a></li><li><a href="#hinoki.cache.Cache.apop_hash">apop_hash</a></li><li><a href="#hinoki.cache.Cache.pop_hash">pop_hash</a></li><li><a href="#hinoki.cache.Cache.aget">aget</a></li><li><a href="#hinoki.cache.Cache.get">get</a></li><li><a href="#hinoki.cache.Cache.aset">aset</a></li><li><a href="#hinoki.cache.Cache.set">set</a></li><li><a href="#hinoki.cache.Cache.aexists">aexists</a></li><li><a href="#hinoki.cache.Cache.exists">exists</a></li><li><a href="#hinoki.cache.Cache.aexpire">aexpire</a></li><li><a href="#hinoki.cache.Cache.expire">expire</a></li><li><a href="#hinoki.cache.Cache.aset_bytes_when">aset_bytes_when</a></li><li><a href="#hinoki.cache.Cache.set_bytes_when">set_bytes_when</a></li><li><a href="#hinoki.cache.Cache.aupdate_hash">aupdate_hash</a></li><li><a href="#hinoki.cache.Cache.update_hash">update_hash</a></li><li><a href="#hinoki.cache.Cache.aupdate_bytes">aupdate_bytes</a></li><li><a href="#hinoki.cache.Cache.update_bytes">update_bytes</a></li><li><a href="#hinoki.cache.Cache.apublish">apublish</a></li><li><a href="#hinoki.cache.Cache.publish">publish</a></li><li><a href="#hinoki.cache.Cache.ascan">ascan</a></li><li><a href="#hinoki.cache.Cache.scan">scan</a></li><li><a href="#hinoki.cache.Cache.aget_or_set">aget_or_set</a></li><li><a href="#hinoki.cache.Cache.aget_schema">aget_schema</a></li><li><a href="#hinoki.cache.Cache.aset_schema">aset_schema</a></li></ul>
           </li><li><a href="#hinoki.cache.CacheModule">CacheModule</a>
             <ul><li><a href="#hinoki.cache.CacheModule.name">name</a></li><li><a href="#hinoki.cache.CacheModule.cache">cache</a></li><li><a href="#hinoki.cache.CacheModule.from_settings">from_settings</a></li><li><a href="#hinoki.cache.CacheModule.lifespan">lifespan</a></li></ul>
-          </li><li><a href="#hinoki.cache.MemoryCache">MemoryCache</a></li><li><a href="#hinoki.cache.DatabaseCache">DatabaseCache</a></li><li><a href="#hinoki.cache.CacheError">CacheError</a></li><li><a href="#hinoki.cache.CacheUnavailable">CacheUnavailable</a></li><li><a href="#hinoki.cache.InvalidCacheKey">InvalidCacheKey</a></li><li><a href="#hinoki.cache.CacheValueTooLarge">CacheValueTooLarge</a></li><li><a href="#hinoki.cache.CacheDecodeError">CacheDecodeError</a></li><li><a href="#hinoki.cache.migrations_path">migrations_path</a></li></ul>
+          </li><li><a href="#hinoki.cache.MemoryCache">MemoryCache</a></li><li><a href="#hinoki.cache.DatabaseCache">DatabaseCache</a></li><li><a href="#hinoki.cache.CacheError">CacheError</a></li><li><a href="#hinoki.cache.CacheUnavailable">CacheUnavailable</a></li><li><a href="#hinoki.cache.CacheCommandError">CacheCommandError</a></li><li><a href="#hinoki.cache.InvalidCacheKey">InvalidCacheKey</a></li><li><a href="#hinoki.cache.CacheValueTooLarge">CacheValueTooLarge</a></li><li><a href="#hinoki.cache.CacheDecodeError">CacheDecodeError</a></li><li><a href="#hinoki.cache.migrations_path">migrations_path</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 24, 2026 02:26:33 UTC">November 24, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:03:48 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/cache.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

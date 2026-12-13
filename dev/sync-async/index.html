@@ -553,8 +553,8 @@
           <h1 id="sync-and-async-code">Sync and async code<a class="headerlink" href="#sync-and-async-code" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 00:06:16 UTC">December 3, 2026</span></span>
-            <span>5 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></span>
+            <span>6 min read</span>
           </p>
           
         </header>
@@ -647,10 +647,10 @@
 <td>Never lazy in either style</td>
 </tr>
 <tr>
-<td>Raw SQL (<code>Database.fetch</code>, <code>fetch_one</code>, <code>execute</code>)</td>
+<td>Raw SQL (<code>Database.afetch</code>, <code>afetch_one</code>, <code>aexecute</code>)</td>
 <td>async</td>
-<td>none</td>
-<td>Async-only escape hatch</td>
+<td>via <code>run_sync(...)</code></td>
+<td>Async-only escape hatch with no blocking twin</td>
 </tr>
 <tr>
 <td>Transactions</td>
@@ -672,9 +672,9 @@
 </tr>
 <tr>
 <td>Cache (<code>Cache</code>, <code>MemoryCache</code>, <code>DatabaseCache</code>)</td>
-<td><code>aget</code>, <code>aset</code>, <code>adelete</code>, <code>aget_bytes</code>, <code>aset_bytes</code></td>
-<td><code>get</code>, <code>set</code>, <code>delete</code>, <code>get_bytes</code>, <code>set_bytes</code></td>
-<td><code>get_schema</code>, <code>set_schema</code>, <code>get_or_set</code> are async only; the database backend's sync calls work where sync model calls do</td>
+<td><code>aget</code>, <code>aset</code>, <code>adelete</code>, <code>aget_bytes</code>, <code>aset_bytes</code>, <code>aget_schema</code>, <code>aset_schema</code>, <code>aget_or_set</code></td>
+<td><code>get</code>, <code>set</code>, <code>delete</code>, <code>get_bytes</code>, <code>set_bytes</code> (or <code>run_sync(...)</code> for the async-only methods)</td>
+<td><code>aget_schema</code>, <code>aset_schema</code>, and <code>aget_or_set</code> have no blocking twin; the database backend's sync calls work where sync model calls do</td>
 </tr>
 <tr>
 <td>File storage (<code>MemoryFileStorage</code>, <code>LocalFileStorage</code>)</td>
@@ -726,6 +726,21 @@
 </tr>
 </tbody>
 </table>
+<h2 id="calling-async-only-methods-from-sync-code">Calling async-only methods from sync code<a class="headerlink" href="#calling-async-only-methods-from-sync-code" title="Permanent link">&para;</a></h2>
+<p>Raw SQL (<code>Database.afetch</code>, <code>afetch_one</code>, <code>aexecute</code>) and typed cache helpers (<code>Cache.aget_schema</code>, <code>aset_schema</code>, <code>aget_or_set</code>) are async-only and have no blocking twin. From a sync handler, hook, command or <code>with app.blocking():</code>, hand the coroutine to <code>run_sync(...)</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.blocking</span><span class="w"> </span><span class="kn">import</span> <span class="n">run_sync</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.cache</span><span class="w"> </span><span class="kn">import</span> <span class="n">Cache</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.db</span><span class="w"> </span><span class="kn">import</span> <span class="n">Database</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">load_summary</span><span class="p">(</span><span class="n">database</span><span class="p">:</span> <span class="n">Database</span><span class="p">,</span> <span class="n">cache</span><span class="p">:</span> <span class="n">Cache</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Summary</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">cached</span> <span class="o">=</span> <span class="n">run_sync</span><span class="p">(</span><span class="n">cache</span><span class="o">.</span><span class="n">aget_schema</span><span class="p">(</span><span class="s2">"summary"</span><span class="p">,</span> <span class="n">Summary</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">cached</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">cached</span>
+    <span class="n">row</span> <span class="o">=</span> <span class="n">run_sync</span><span class="p">(</span><span class="n">database</span><span class="o">.</span><span class="n">afetch_one</span><span class="p">(</span><span class="s2">"SELECT count(*) AS count FROM invoices"</span><span class="p">))</span>
+    <span class="o">...</span>
+</code></pre></div>
+<p><code>run_sync</code> runs the coroutine on the worker's event loop, preserves the caller's context, and raises <code>RuntimeError</code> if called on the event loop or outside a Hinoki sync context.</p>
 <h2 id="scripts-and-other-synchronous-code">Scripts and other synchronous code<a class="headerlink" href="#scripts-and-other-synchronous-code" title="Permanent link">&para;</a></h2>
 <p>A script has no Hinoki loop. <code>app.blocking()</code> opens the application's modules on
 a private loop for the calling thread, and the blocking model, transaction,
@@ -754,7 +769,7 @@ interrupt (Ctrl-C) during a call cancels the call before the modules close.</p>
 <li><strong>Sync hooks share the pool with sync handlers.</strong> A flood of bad credentials or slow hooks can fill the queue and turn legitimate sync work into <code>503</code>. Keep sync hooks short, reject malformed credentials before touching the database, and prefer async hooks.</li>
 <li><strong>A sync auth hook runs before the action's transaction opens</strong>, so it is never part of it.</li>
 <li><strong>Sync model calls need a Hinoki sync context</strong>: a sync handler, hook or command, or <code>app.blocking()</code>. <code>SyncClient</code> does not give the test body one: use the async API (an async fixture) there.</li>
-<li><strong>Async only:</strong> module lifespans, admin hooks, background tasks (<code>ctx.tasks.start_soon</code> takes coroutines) and raw <code>Database</code> SQL. A sync error handler runs on the loop and must not call the ORM; its failure is treated as unhandled.</li>
+<li><strong>Async only:</strong> module lifespans, admin hooks, background tasks (<code>ctx.tasks.start_soon</code> takes coroutines), raw <code>Database</code> SQL (<code>afetch</code>, <code>afetch_one</code>, <code>aexecute</code>), and <code>Cache.aget_schema</code>/<code>aset_schema</code>/<code>aget_or_set</code> (call the last two from sync code with <code>run_sync(...)</code>). A sync error handler runs on the loop and must not call the ORM; its failure is treated as unhandled.</li>
 <li><strong><code>SyncClient</code></strong> works only inside its <code>with</code> block and raises a timeout error after <code>timeout</code> seconds (default 60).</li>
 </ul>
 <p>The test suite exercises sync and async handlers, sync authentication hooks, ORM calls through both clients, mixed traffic and cancellation against a disposable database.</p>
@@ -786,13 +801,13 @@ interrupt (Ctrl-C) during a call cancels the call before the modules close.</p>
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#choose-a-style">Choose a style</a></li><li><a href="#what-runs-where">What runs where</a></li><li><a href="#scripts-and-other-synchronous-code">Scripts and other synchronous code</a></li><li><a href="#size-the-pool">Size the pool</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
+            <ul><li><a href="#choose-a-style">Choose a style</a></li><li><a href="#what-runs-where">What runs where</a></li><li><a href="#calling-async-only-methods-from-sync-code">Calling async-only methods from sync code</a></li><li><a href="#scripts-and-other-synchronous-code">Scripts and other synchronous code</a></li><li><a href="#size-the-pool">Size the pool</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 00:06:16 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/sync-async.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

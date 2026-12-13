@@ -553,7 +553,7 @@
           <h1 id="give-an-agent-the-development-mcp">Give an agent the development MCP<a class="headerlink" href="#give-an-agent-the-development-mcp" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></span>
             <span>4 min read</span>
           </p>
           
@@ -693,7 +693,8 @@
 <ul>
 <li>A failed app startup is reported to the client without its message, which may contain a connection string; the details go to stderr.</li>
 <li>Rule checks with side effects are never run by this server; use <code>hinoki check --allow-effects</code>.</li>
-<li>The server was exercised with the official <code>mcp</code> Python client (initialize, <code>tools/list</code>, <code>tools/call</code>); other clients are untested.</li>
+<li>The server negotiates MCP protocol versions <code>2025-06-18</code>, <code>2025-03-26</code>, and <code>2024-11-05</code>.</li>
+<li>The server was exercised with the official <code>mcp</code> Python client (initialize, <code>tools/list</code>, <code>tools/call</code>); other MCP hosts and clients are not exercised.</li>
 </ul>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
@@ -729,7 +730,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/dev-mcp.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

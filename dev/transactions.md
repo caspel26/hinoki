@@ -131,7 +131,7 @@ def mark_paid_sync(invoice: Invoice) -> None:
         invoice.save()
 ```
 
-The sync forms work on a worker thread served by Hinoki or inside [`app.blocking()`](https://hinoki.caspel.dev/dev/sync-async.md#scripts-and-other-synchronous-code), as the sync model methods do; on the event loop they raise `RuntimeError` (use `async with` there). A nested sync scope is a savepoint, like the async one. Raw `Database.execute` and `fetch` remain async-only (see [sync and async](https://hinoki.caspel.dev/dev/sync-async.md)).
+The sync forms work on a worker thread served by Hinoki or inside [`app.blocking()`](https://hinoki.caspel.dev/dev/sync-async.md#scripts-and-other-synchronous-code), as the sync model methods do; on the event loop they raise `RuntimeError` (use `async with` there). A nested sync scope is a savepoint, like the async one. Raw `Database.aexecute` and `afetch` remain async-only (see [sync and async](https://hinoki.caspel.dev/dev/sync-async.md)).
 
 `db.atomic()` is `current_database().atomic()` resolved when the block is entered or the function is called. When you hold a `Database` yourself (a script, a module lifespan, `ctx.get(Database)`), call `database.atomic()` directly; it behaves the same. `Database.migration()` is the separate, exclusive scope used for migrations.
 
@@ -227,7 +227,20 @@ async def issue(data: InvoiceIn) -> Invoice:
     return invoice
 ```
 
-A send that fails after the commit is logged and does not undo the commit; the callback is not retried. For an email, `current_database().after_commit(lambda: mail.asend(message))` sends only once the data is durable and never on rollback; see [send email](https://hinoki.caspel.dev/dev/email.md#send-after-a-commit).
+A callback failure is logged and never reported to the client: the commit has already happened, the callback is not retried, and the remaining callbacks still run. Do not use `after_commit` for work whose failure the response must reflect. For an email, `current_database().after_commit(lambda: mail.asend(message))` sends only once the data is durable and never on rollback; see [send email](https://hinoki.caspel.dev/dev/email.md#send-after-a-commit).
+
+### Observe callback failures with `on_error`
+
+Pass `on_error=` (a sync or async callable taking `BaseException`) to observe or record a post-commit failure — for example incrementing a metric or alerting — in addition to logging it:
+
+```python
+current_database().after_commit(
+    lambda: publish("invoice.issued", invoice.id),
+    on_error=lambda exc: metrics.record_publish_failure(exc),
+)
+```
+
+The callback failure is always logged first; if `on_error` itself raises, that failure is logged too. In all cases the commit stays durable and the remaining callbacks still run.
 
 ## Errors and edge cases
 

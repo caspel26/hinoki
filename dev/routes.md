@@ -74,7 +74,7 @@ routes: list[Includable] = [
 ]
 ```
 
-The result is `/billing/v1/invoices` and `/billing/v2/invoices`. Mounts nest, and their prefixes join from the outside in. A prefix starts with `/` and does not end with one, and a mount holds at least one item. Mounting changes the path only: access, errors and transactions stay as declared.
+The result is `/billing/v1/invoices` and `/billing/v2/invoices`. Mounts nest, and their prefixes join from the outside in. A prefix starts with `/` and does not end with one, and a mount holds at least one item; a route declared as `"/"` inside a `Mount`, `RouteGroup` or `API` joins to the bare prefix (so a mounted index ending in a trailing slash, such as `/admin/`, cannot be written through a mounted `"/"` route — declare the full path directly if you need a trailing slash). Mounting leaves access, errors and transactions as declared; pass `implicit_head=False` (or `True`) on `Mount(prefix, *items, implicit_head=...)` to scope implicit `HEAD` for the `GET` actions inside that mount (default `None` inherits from enclosing mounts or `Hinoki`, and the innermost non-`None` mount wins; see [turn off `HEAD`](https://hinoki.caspel.dev/dev/endpoints.md#turn-off-head)).
 
 ## What `include` accepts
 

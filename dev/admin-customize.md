@@ -50,6 +50,7 @@ class PostAdmin(admin.ModelAdmin[Post]):
 | `per_page`, `show_count` | Page size (1–500 rows); row count in the sidebar | The site's `Admin(per_page=20, show_count=False)` |
 | `bulk_delete` | Offer bulk delete where `can(principal, "delete")` allows | `True` |
 | `allow_hard_delete` | Offer physical deletion in the Deleted view | `False` |
+| `export` | Add an `Export CSV` toolbar link (`GET /{model}/export.csv`, guarded by `view`, streaming `active_scope` in key-paged chunks with secret/excluded columns omitted and cells passed through `display_for` and `spreadsheet_text`) | `False` |
 
 Use an integer from 1 through 500 for `Admin(per_page=...)` and
 `ModelAdmin.per_page`. For example, `admin.Admin(per_page=50)` sets the
@@ -136,7 +137,7 @@ class PostAdmin(admin.ModelAdmin[Post]):
 * `queryset(principal)` decides which rows a caller sees; counts and pages come from it. `can(principal, "view", row)` then trims the fetched page, so a page may hold fewer rows than `per_page`.
 * The default save applies that queryset to the database update, including on models with save hooks. For example, a queryset filtered by `owner_id=principal.id` confines updates to rows still owned by that caller when the write runs.
 * `save(values, principal, row=None)` and `remove(row, principal)` are the only places that write; run a domain operation there instead of a raw write. `Refusal` raised in either rolls the write back and shows its message.
-* `stats(principal)` returns the dashboard `Stat`s for the model.
+* `stats(principal)` and `dashboard_stats(principal, request)` return the dashboard `Stat`s for the model (`dashboard_stats` defaults to `await self.stats(principal)` so existing `stats(principal)` overrides continue to work).
 * `display_for(principal, row, column)` is `display` for one caller; override it to show a value only to those who may see it (below). A row's title, in checkboxes, search results, delete confirmations and relation lists, is its first listed column that holds text, as shown to the caller; override `title_of(row)` to build it yourself, or `title_for(principal, row)` when it depends on the caller.
 * Mass assignment, excluded columns and out-of-scope rows are refused by the framework.
 
@@ -175,7 +176,8 @@ class OrganizationAdmin(admin.ModelAdmin[Organization]):
 The related row is read through the admin registered for its model, so that admin must be registered. Its `queryset`, `can(principal, "view", row)`, `exclude` and `display_for` apply: a row the caller may not see leaves the cell empty and never matches a search. A search matches only when the text is in both the stored value and the value `display_for` shows, so a masked value cannot be searched for.
 
 * One forward relation per name: `reseller__name`, not reverse or many-to-many relations and not `reseller__owner__name`. `search` takes text columns only.
-* A relation column cannot be sorted and cannot be used in `ordering`: the order alone would reveal the names of hidden rows.
+* A relation column is sortable only through `sort_fields`, which maps it to an own column (`sort_fields = {"reseller__name": "reseller_id"}`) or to a column of the related row (`{"reseller__name": "reseller__name"}`, a LEFT JOIN: rows with no related row sort as empty instead of dropping out). `ordering` takes the same `relation__column` names. The sort uses the stored value, not what `display_for` shows, so do not sort by a column whose values the caller may not see. A `Tab` filter may also cross a forward relation (`Tab("Ada", {"reseller__name__contains": "Ada"})`).
+* `autocomplete_fields = ("reseller_id",)` keeps a foreign key as a `<select>` when more than 200 target rows are visible, showing the chosen row plus up to 200 matches narrowed with `?q_<field>=text` (the target model must be registered and declare `search`; an unviewable target stays read-only).
 * A relation whose key column is in `exclude` is refused.
 * A search looks at the first 1000 related rows that match, per relation column, before `can` and `display_for` are applied. Past that, results can be missing.
 
@@ -238,7 +240,7 @@ class PostAdmin(admin.ModelAdmin[Post]):
 
 * The action name is the method name with `_` written as `-`; the label defaults to "Publish selected". `view`, `add`, `change` and `delete` are reserved.
 * The name is also the permission checked by `can(principal, name, row)`. Every selected row is checked against the queryset and `can` before confirmation and again before execution; one denied row refuses the whole action.
-* The action runs in the admin's write transaction with the selected rows locked, on at most 200 distinct rows (more answer `400`). A failure rolls everything back; success redirects to the list with a notice.
+* The action runs in the admin's write transaction with the selected rows locked, on at most 200 distinct rows (more answer `400`). A failure rolls everything back; success redirects to the list with a notice. Pass `notices={"code": "Message for {count} rows."}` to `@admin.action` and return `"code"` from the handler to show a declared notice (with `{count}` filled with the selected row count); returning `None` or an undeclared code shows the default completion notice without putting free text in the URL.
 * Handlers still apply their own domain conditions to writes that involve related records or external state.
 
 ## Add a page
@@ -352,7 +354,7 @@ The handler takes a `PageRequest` (followed by any typed path parameters declare
 | `Chart(kind, labels, series, title="", empty=...)` | A bar or line chart. See [Charts](https://hinoki.caspel.dev/dev/admin-customize.md#charts). |
 | `Link(label, href)` | A link as a block of its own, placed in a page or a `Section`. An address that is not a same-site path or `http(s)` is shown as text. |
 | A [`ui.Component`](https://hinoki.caspel.dev/dev/ui-components.md) | A block you define, from a checked template. See [Use components in admin pages](https://hinoki.caspel.dev/dev/admin-customize.md#use-components-in-admin-pages). |
-| `Form(submit="Save", initial=None)` | The `form=` schema as a form; `initial` maps field names to the values a `GET` shows. At most one per page. |
+| `Form(submit="Save", initial=None, cancel="")` | The `form=` schema as a form; `initial` maps field names to the values a `GET` shows, and `cancel` sets a safe admin path for the cancel link (empty keeps the form's URL). At most one per page. |
 | `ActionButton(label, action, tone=Tone.NEUTRAL, return_to="", confirm="")` | A CSRF-protected POST button targeting an `@site.action` path inside the admin (unsafe paths render as plain text). |
 
 `Redirect(notice=None, query=None, to=None, tone=None)` answers `303` back to the same page (or to `to=`, which must be a safe relative path inside the admin), with `?done=...`; the notice text is looked up in `notices`, so a URL can never carry text of its own. The notice is green; `tone=Tone.WARN` (or any other `Tone`) colours it differently.
@@ -403,7 +405,7 @@ post = await page.row(Post, post_id)  # a Post, or a 404
 drafts = await page.rows(Post, lambda posts: posts.filter(published=False).limit(20))
 ```
 
-* `row` answers the same `404` "Not found." whether the row is missing, malformed, outside the caller's scope, soft-deleted or refused by `can`. Pass an action to require it too: `await page.row(Post, post_id, "change")`.
+* `row` answers the same `404` "Not found." whether the row is missing, malformed, outside the caller's scope, soft-deleted or refused by `can`. Pass an action to require it too: `await page.row(Post, post_id, "change")`. By deliberate `0.1.0` design, `page.row` (and `action.row`) always requires the `view` grant even when another action such as `"change"` is passed, so custom pages and actions cannot read or mutate rows that the built-in edit page hides.
 * `rows` takes a function that receives the scoped query and returns it narrowed with `filter()`, `exclude()`, `order_by()`, `limit()`, `select_related()` and the like. Returning any other query, such as `Post.all()`, is a `TypeError` and a `500`. A caller who may not view the model gets a `404`. Rows that `can` refuses are dropped after the query, so a `limit()` can return fewer.
 * `row` takes the same function as `narrow=`: `await page.row(Post, post_id, narrow=lambda posts: posts.select_related("author"))`. A row it filters out is a `404`.
 * Relations are loaded by `ModelAdmin.queryset` or by `narrow`; reading one that was not loaded is an error, never a hidden query.
@@ -684,8 +686,40 @@ async def remove_member(
 * **Permissions & CSRF**: The permission check runs before CSRF, parameter binding, and form parsing; an unauthorized `POST` receives `404` without touching the handler or the audit sink. A missing or invalid CSRF token receives `403`.
 * **Object scope**: `await action.row(Team, team_id, "change")` reads the target through the registered admin, as [`page.row`](https://hinoki.caspel.dev/dev/admin-customize.md#read-rows-on-a-page) does, and answers `404` otherwise. `narrow=` adds to the query, as in `page.row`. The read takes no lock, so write by key, or lock the row until the transaction ends with `narrow=lambda teams: teams.for_update()` in an action that keeps the default `atomic=True`. Lookups of your own (such as `TeamMember.filter(team_id=team.id, account_id=account_id)`) enforce relationship and tenant boundaries on the database write itself. Raise `NotFound` or `OutOfScope` for `404`, `FormError` for `422`, or `Refusal` for `409`.
 * **Transactional audit**: When `audit="..."` is declared, the handler must call `action.audit(target_type=..., target_id=..., summary=..., metadata=...)` (otherwise the transaction rolls back with `500`). The `Admin(audit=...)` sink runs inside the same `atomic()` savepoint before commit, so any failure or `Refusal` rolls back both the domain write and the audit entry. `AuditEntry.metadata` accepts only scalar values (`str`, `int`, `float`, `bool`, `None`) and rejects `Secret` or nested structures.
-* **Confirmation**: `page.button("Revoke", revoke, key=voucher.id, confirm="Revoke this voucher?")` opens a page with that question, and the action runs only from its button. It needs no JavaScript. It protects against a slip, not against a caller: the action still checks `permission` and the row itself.
+* **Automatic model audit (`Admin(audit_models=False)`)**: Pass `Admin(audit=..., audit_models=True)` to emit an `AuditEntry` inside the view savepoint after every built-in model add, change, delete, bulk delete, bulk restore/hard-delete, or bulk `@action` (one entry per affected row); passing `audit_models=True` without `audit=` raises `RegistrationError`. Off by default so applications with custom `ModelAdmin` auditing do not duplicate entries. Summaries record only changed non-secret, non-excluded field names (never values), capped at 500 characters. For a History page, see [Show a row's history](https://hinoki.caspel.dev/dev/admin-customize.md#show-a-rows-history).
+* **Confirmation**: `@site.action(..., confirm="Revoke this voucher?")` enforces confirmation on the server: any `POST` without a signed `_confirmed` token (bound to the caller, CSRF nonce, action, and concrete path, valid for 10 minutes) answers `200` with the declared question instead of running the handler, and a tampered or mismatched token answers `403`. `_label` and `_tone` on `ActionButton` remain cosmetic. `confirm=` on `@site.action` cannot be combined with `form=` or file parameters, and because the signed token is valid for its 10-minute lifetime rather than single-use, confirmed handlers should be idempotent. `page.button("Revoke", revoke, key=voucher.id, confirm="Revoke this voucher?")` on an action without `confirm=` keeps client-driven confirmation that only catches slips, not a caller posting directly.
 * **Open-redirect protection**: `Redirect(to=...)` and `action.return_to(fallback)` only accept relative paths inside the mounted admin prefix; external URLs, protocol-relative URLs, and path traversal are rejected.
+
+## Show a row's history
+
+`Admin(history=read)` adds a **History** link to each row's edit page and a page at `/<model>/<key>/history`. `read` is an `async` function `(target_type, target_id, limit)` returning the newest [`AuditEntry`](https://hinoki.caspel.dev/dev/admin-customize.md#add-a-mutating-action) records of that row first, from wherever your `audit=` sink stores them. Hinoki shows the time, actor, action and summary of at most 50 entries, escaped. The page needs the `view` grant on the row and answers `404` otherwise, or when no `history=` is set:
+
+```python
+async def read_history(
+    target_type: str, target_id: str, limit: int
+) -> list[admin.AuditEntry]:
+    rows = (
+        await AuditLog.filter(target_type=target_type, target_id=target_id)
+        .order_by("-id")
+        .limit(limit)
+    )
+    return [
+        admin.AuditEntry(
+            action=r.action,
+            actor=r.actor,
+            target_type=r.target_type,
+            target_id=r.target_id,
+            summary=r.summary,
+            occurred_at=r.at,
+        )
+        for r in rows
+    ]
+
+
+site = admin.Admin(audit=write_audit, audit_models=True, history=read_history)
+```
+
+Hinoki stores nothing itself: a sink that keeps no records has no history to show.
 
 ## Several forms on one page
 
@@ -713,7 +747,7 @@ async def change_plan(
     return admin.Redirect(to=action.return_to(action.admin_url("users-support")))
 ```
 
-`action_form(handler, schema=None, *, submit="Save", initial=None, return_to=None, **params)` takes the handler or its path, like `button`. Leave `schema` out for an action that only [takes files](https://hinoki.caspel.dev/dev/admin-customize.md#upload-a-file); passing a schema the action does not declare is a `TypeError`. Permission, CSRF, the transaction and auditing are the action's own, and a caller who may not run the action does not see its form. A form schema cannot use the field names `csrf`, `_confirm`, `_form`, `_label` or `_tone`. Input that does not validate, or a `FormError` from the handler, shows the form again with what was typed.
+`action_form(handler, schema=None, *, submit="Save", initial=None, return_to=None, **params)` takes the handler or its path, like `button`. Leave `schema` out for an action that only [takes files](https://hinoki.caspel.dev/dev/admin-customize.md#upload-a-file); passing a schema the action does not declare is a `TypeError`. Permission, CSRF, the transaction and auditing are the action's own, and a caller who may not run the action does not see its form. A form schema cannot use the field names `csrf`, `_confirm`, `_confirmed`, `_form`, `_label` or `_tone`. Input that does not validate, or a `FormError` from the handler, shows the form again with what was typed.
 
 ### Choices from a loader
 
@@ -767,7 +801,7 @@ async def import_vouchers(
 * **File type**: `accept=(".csv", ".tsv")` checks the end of the file name, ignoring case. It says nothing about the content, so validate what you read. `file.filename` and `file.content_type` are whatever the client sent: never use the name as a path.
 * **One file per field**: two files under one name are refused.
 * **Access**: permission and CSRF are checked first, as for any action. A form shown again after an error asks for the file again.
-* **Buttons**: a button, with or without `confirm=`, sends no file, so use `page.action_form` for an action whose file is required.
+* **Buttons**: a button, with or without `confirm=`, sends no file, so use `page.action_form` for an action whose file is required. A button without `confirm=` pointing at an `@site.action(..., confirm=...)` still opens the server confirmation page first.
 * **Custom templates**: a `form.html` of your own needs `{{{ enctype }}}` inside its `<form>` tag, as the built-in one has; the admin refuses to start without it when an action takes a file.
 
 ## Export files (`Download`)
@@ -801,6 +835,8 @@ async def export_reports(page: admin.PageRequest[None]) -> admin.Download:
 ```
 
 `Download` rejects active media types (`text/html`, `image/svg+xml`, `application/javascript`, `application/xml`), unsafe filenames (quotes, slashes, `..`, control characters), and custom headers; every download is sent with `Content-Disposition: attachment; filename="..."` and the admin's `SECURITY_HEADERS`.
+
+For larger exports, return `admin.StreamDownload(chunks, filename, media_type="text/csv; charset=utf-8")` where `chunks` is an `AsyncIterable[bytes | str]`; it applies the same filename, media-type and security-header checks and streams via `Stream`. Use `admin.spreadsheet_text(value)` to prefix values starting with `=`, `+`, `-`, `@`, tab, carriage return or their full-width forms with `'`.
 
 ## Edit child rows on the parent's page (inlines)
 

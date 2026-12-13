@@ -249,8 +249,8 @@
           <h1 id="release-checklist">Release checklist<a class="headerlink" href="#release-checklist" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 01:02:17 UTC">December 3, 2026</span></span>
-            <span>3 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:07:35 UTC">December 13, 2026</span></span>
+            <span>4 min read</span>
           </p>
           
         </header>
@@ -298,9 +298,12 @@ default one. Measure a build before relying on its duration.</p>
    samples with a retained baseline (see <a href="../benchmarks/">Benchmarks</a>).</li>
 <li>Set the version, which must be the same in <code>pyproject.toml</code>
    (<code>project.version</code>) and in the workspace <code>Cargo.toml</code>
-   (<code>workspace.package.version</code>), then run <code>uv lock</code> so <code>uv.lock</code> follows. The
-   docsite footer reads <code>project.version</code> when the site is built, so there is
-   no third place to edit.</li>
+   (<code>workspace.package.version</code>). All six workspace crates
+   (<code>crates/bindings</code>, <code>crates/orm</code>, <code>crates/kiso</code>, <code>crates/mail</code>,
+   <code>crates/ratelimit</code>, <code>crates/outbound</code>) inherit <code>version.workspace = true</code>.
+   Update lockfiles and docsite metadata (<code>uv lock</code>, <code>cargo update --workspace</code>,
+   <code>mkdocs.yml</code>, <code>theme/main.html</code>); <code>docsite/hooks.py</code> reads <code>project.version</code>
+   from <code>pyproject.toml</code> for the footer version variable.</li>
 <li>Apply the <a href="../status/">compatibility policy</a>: a <code>0.1.z</code> patch keeps documented
    contracts and <code>0.1.0</code> migration files compatible. A breaking pre-1.0 change
    requires a later <code>0.y.0</code>, release notes and an upgrade path for migration
@@ -313,7 +316,44 @@ default one. Measure a build before relying on its duration.</p>
    README if they no longer hold.</li>
 <li>Merge these changes by pull request.</li>
 </ol>
+<h3 id="010-version-bump-plan-do-not-tag-or-publish-in-the-bump-pr"><code>0.1.0</code> version-bump plan (do not tag or publish in the bump PR)<a class="headerlink" href="#010-version-bump-plan-do-not-tag-or-publish-in-the-bump-pr" title="Permanent link">&para;</a></h3>
+<p>When cutting <code>0.1.0</code>, update these files together (leaving historical
+benchmark/capture snapshots such as <code>docs/rust-crud-orientation.md</code>,
+<code>docs/getting-started.md</code>, and <code>theme/home.html</code> as-is unless re-recorded):</p>
+<ul>
+<li><code>pyproject.toml</code>: set <code>version = "0.1.0"</code>, update <code>description</code>, and change
+  <code>"Development Status :: 2 - Pre-Alpha"</code> to <code>"Development Status :: 3 - Alpha"</code>.</li>
+<li><code>Cargo.toml</code>: set <code>[workspace.package] version = "0.1.0"</code> (inherited by
+  <code>crates/bindings/Cargo.toml</code>, <code>crates/orm/Cargo.toml</code>, <code>crates/kiso/Cargo.toml</code>,
+  <code>crates/mail/Cargo.toml</code>, <code>crates/ratelimit/Cargo.toml</code>, and
+  <code>crates/outbound/Cargo.toml</code>).</li>
+<li><code>uv.lock</code>, <code>Cargo.lock</code>, and <code>fuzz/Cargo.lock</code>: refresh with the commands below.</li>
+<li><code>mkdocs.yml</code> (<code>copyright</code>), <code>theme/main.html</code> (remove the <code>pre-alpha</code> chip),
+  <code>README.md</code> (status badge and pre-alpha banner), <code>docs/status.md</code>, and
+  <code>CHANGELOG.md</code> (<code>[Unreleased]</code> -&gt; <code>[0.1.0] - YYYY-MM-DD</code>).</li>
+</ul>
+<p>Exact refresh and verification commands (tagging <code>v0.1.0</code> and publishing to PyPI
+are <strong>not</strong> run here; they happen only after the PR merges):</p>
+<div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>lock
+cargo<span class="w"> </span>update<span class="w"> </span>--workspace
+cargo<span class="w"> </span>update<span class="w"> </span>--manifest-path<span class="w"> </span>fuzz/Cargo.toml<span class="w"> </span>--workspace
+uv<span class="w"> </span>lock<span class="w"> </span>--check
+uv<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>--group<span class="w"> </span>docs<span class="w"> </span>mkdocs<span class="w"> </span>build<span class="w"> </span>--strict
+uv<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>ruff<span class="w"> </span>check<span class="w"> </span>.<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>uv<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>ruff<span class="w"> </span>format<span class="w"> </span>--check<span class="w"> </span>.<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>uv<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>mypy
+uv<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>pytest<span class="w"> </span>--cov
+cargo<span class="w"> </span>fmt<span class="w"> </span>--all<span class="w"> </span>--check<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>cargo<span class="w"> </span>clippy<span class="w"> </span>--workspace<span class="w"> </span>--all-targets<span class="w"> </span>--<span class="w"> </span>-D<span class="w"> </span>warnings<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>cargo<span class="w"> </span><span class="nb">test</span><span class="w"> </span>--workspace
+</code></pre></div>
 <h2 id="build-and-inspect-the-artifacts">Build and inspect the artifacts<a class="headerlink" href="#build-and-inspect-the-artifacts" title="Permanent link">&para;</a></h2>
+<p>To dry-run a wheel locally without publishing (the CI workflow
+<code>.github/workflows/release-build.yml</code> runs the same <code>scripts/smoke_wheel.py</code>
+check across Python 3.12, 3.13, and 3.14):</p>
+<div class="language-sh highlight"><pre><span></span><code><span class="nv">TMP_WHEEL</span><span class="o">=</span><span class="k">$(</span>mktemp<span class="w"> </span>-d<span class="w"> </span><span class="s2">"</span><span class="si">${</span><span class="nv">TMPDIR</span><span class="k">:-</span><span class="p">/tmp</span><span class="si">}</span><span class="s2">/hinoki-wheel-XXXXXX"</span><span class="k">)</span>
+uv<span class="w"> </span>run<span class="w"> </span>--no-sync<span class="w"> </span>--with<span class="w"> </span><span class="s2">"maturin&gt;=1.16.0,&lt;2"</span><span class="w"> </span>maturin<span class="w"> </span>build<span class="w"> </span>--release<span class="w"> </span>--locked<span class="w"> </span>--out<span class="w"> </span><span class="s2">"</span><span class="nv">$TMP_WHEEL</span><span class="s2">/dist"</span>
+uv<span class="w"> </span>venv<span class="w"> </span>--python<span class="w"> </span><span class="m">3</span>.13<span class="w"> </span><span class="s2">"</span><span class="nv">$TMP_WHEEL</span><span class="s2">/venv"</span>
+uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>--python<span class="w"> </span><span class="s2">"</span><span class="nv">$TMP_WHEEL</span><span class="s2">/venv/bin/python"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$TMP_WHEEL</span><span class="s2">"</span>/dist/*.whl
+<span class="s2">"</span><span class="nv">$TMP_WHEEL</span><span class="s2">/venv/bin/python"</span><span class="w"> </span>scripts/smoke_wheel.py
+rm<span class="w"> </span>-rf<span class="w"> </span><span class="s2">"</span><span class="nv">$TMP_WHEEL</span><span class="s2">"</span>
+</code></pre></div>
 <ol>
 <li>Start <strong>Release build</strong> on <code>main</code> from the Actions tab (<code>workflow_dispatch</code>).
    A tag that starts with <code>v</code> starts the same workflow.</li>
@@ -384,13 +424,15 @@ later is still produced elsewhere.</p>
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#what-a-release-contains">What a release contains</a></li><li><a href="#before-the-release">Before the release</a></li><li><a href="#build-and-inspect-the-artifacts">Build and inspect the artifacts</a></li><li><a href="#publish">Publish</a></li><li><a href="#signed-release-assets">Signed release assets</a></li><li><a href="#after-the-release">After the release</a></li></ul>
+            <ul><li><a href="#what-a-release-contains">What a release contains</a></li><li><a href="#before-the-release">Before the release</a>
+            <ul><li><a href="#010-version-bump-plan-do-not-tag-or-publish-in-the-bump-pr">0.1.0 version-bump plan (do not tag or publish in the bump PR)</a></li></ul>
+          </li><li><a href="#build-and-inspect-the-artifacts">Build and inspect the artifacts</a></li><li><a href="#publish">Publish</a></li><li><a href="#signed-release-assets">Signed release assets</a></li><li><a href="#after-the-release">After the release</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 01:02:17 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:07:35 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/release.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

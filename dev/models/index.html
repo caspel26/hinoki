@@ -553,7 +553,7 @@
           <h1 id="define-models">Define models<a class="headerlink" href="#define-models" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:49:29 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></span>
             <span>17 min read</span>
           </p>
           
@@ -773,7 +773,7 @@ string, a number, a boolean or <code>null</code>.</p>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
     <span class="n">database</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Database</span><span class="o">.</span><span class="n">connect</span><span class="p">(</span><span class="s2">"sqlite://preferences.sqlite3"</span><span class="p">)</span>
     <span class="n">sql</span> <span class="o">=</span> <span class="n">create_table_sql</span><span class="p">(</span><span class="s2">"preferences"</span><span class="p">,</span> <span class="n">table_state</span><span class="p">(</span><span class="n">Preference</span><span class="p">),</span> <span class="s2">"sqlite"</span><span class="p">)</span>
-    <span class="k">await</span> <span class="n">database</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">sql</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">database</span><span class="o">.</span><span class="n">aexecute</span><span class="p">(</span><span class="n">sql</span><span class="p">)</span>
     <span class="k">with</span> <span class="n">use_database</span><span class="p">(</span><span class="n">database</span><span class="p">):</span>
         <span class="k">await</span> <span class="n">Preference</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="s2">"dark"</span><span class="p">)</span>
         <span class="k">await</span> <span class="n">Preference</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="p">{</span><span class="s2">"a"</span><span class="p">:</span> <span class="kc">True</span><span class="p">}])</span>
@@ -814,7 +814,7 @@ string, a number, a boolean or <code>null</code>.</p>
   required <code>JsonValue</code> column they compare with JSON <code>null</code> and raise too.
   Change the column to <code>jsonb</code> to compare values.</li>
 <li><strong>Raw SQL.</strong> <code>Model.from_row</code> reads a <code>str</code> in a JSON column as JSON text.
-  <code>db.fetch</code> returns a stored string as that string, so <code>from_row</code> misreads one
+  <code>db.afetch</code> returns a stored string as that string, so <code>from_row</code> misreads one
   that is itself JSON text (<code>"5"</code> reads as <code>5</code>) and refuses the others; load rows
   through the query API.</li>
 <li><strong>Adding a column.</strong> A Python default is not a database default. Adding a
@@ -1168,7 +1168,7 @@ partial unique index for live rows needs a custom SQL migration.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:49:29 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/models.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

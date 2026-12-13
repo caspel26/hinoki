@@ -4,7 +4,7 @@
 
 - `hinoki.admin.ModelAdmin() -> 'None'`: How one model appears in the admin. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.ModelAdmin)
 
-- `hinoki.admin.BulkAction(name: 'str', label: 'str', confirm: 'str', handler: 'Callable[[tuple[M, ...], Caller[Any]], Awaitable[None]]') -> None`: A confirmed action for selected rows in a model's admin list. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.BulkAction)
+- `hinoki.admin.BulkAction(...)`: A confirmed action for selected rows in a model's admin list. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.BulkAction)
 
 - `hinoki.admin.Theme(...)`: Theme(name: 'str', label: 'str', edit: 'str', light: 'Mapping[str, str]', dark: 'Mapping[str, str]', fixed: 'Mapping[str, str]', default_mode: 'str' =…. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Theme)
 
@@ -56,13 +56,13 @@
 
 - `hinoki.admin.Stats(*stats: 'Stat') -> 'None'`: A row of stat cards. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Stats)
 
-- `hinoki.admin.Form(submit: 'str' = 'Save', initial: 'Mapping[str, Any]' = <factory>) -> None`: The page's ``form=`` schema as a form. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Form)
+- `hinoki.admin.Form(submit: 'str' = 'Save', initial: 'Mapping[str, Any]' = <factory>, cancel: 'str' = '') -> None`: The page's ``form=`` schema as a form. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Form)
 
 - `hinoki.admin.FormError(errors: 'Mapping[str, str]') -> 'None'`: Raised by a page or action handler to refuse a submitted form with one message per field (``""`` is a message for the whole form). [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.FormError)
 
 - `hinoki.admin.THEMES`: dict() -> new empty dictionary dict(mapping) -> new dictionary initialized from a mapping object's (key, value) pairs dict(iterable) -> new dictionary…. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.THEMES)
 
-- `hinoki.admin.action(label: 'str' = '', *, confirm: 'str' = '') -> 'Callable[[F], F]'`: Declare a bulk action on a ``ModelAdmin`` method. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.action)
+- `hinoki.admin.action(label: 'str' = '', *, confirm: 'str' = '', notices: 'Mapping[str, str]' = {}) -> 'Callable[[F], F]'`: Declare a bulk action on a ``ModelAdmin`` method. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.action)
 
 - `hinoki.admin.Tone(*values)`: The color role of a badge, stat or event. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Tone)
 

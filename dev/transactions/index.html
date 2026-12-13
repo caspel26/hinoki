@@ -553,8 +553,8 @@
           <h1 id="run-writes-in-transactions">Run writes in transactions<a class="headerlink" href="#run-writes-in-transactions" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 01:54:37 UTC">December 11, 2026</span></span>
-            <span>9 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></span>
+            <span>10 min read</span>
           </p>
           
         </header>
@@ -662,7 +662,7 @@ you record the decision, on the route as above or by listing the action in
         <span class="n">invoice</span><span class="o">.</span><span class="n">paid</span> <span class="o">=</span> <span class="kc">True</span>
         <span class="n">invoice</span><span class="o">.</span><span class="n">save</span><span class="p">()</span>
 </code></pre></div>
-<p>The sync forms work on a worker thread served by Hinoki or inside <a href="../sync-async/#scripts-and-other-synchronous-code"><code>app.blocking()</code></a>, as the sync model methods do; on the event loop they raise <code>RuntimeError</code> (use <code>async with</code> there). A nested sync scope is a savepoint, like the async one. Raw <code>Database.execute</code> and <code>fetch</code> remain async-only (see <a href="../sync-async/">sync and async</a>).</p>
+<p>The sync forms work on a worker thread served by Hinoki or inside <a href="../sync-async/#scripts-and-other-synchronous-code"><code>app.blocking()</code></a>, as the sync model methods do; on the event loop they raise <code>RuntimeError</code> (use <code>async with</code> there). A nested sync scope is a savepoint, like the async one. Raw <code>Database.aexecute</code> and <code>afetch</code> remain async-only (see <a href="../sync-async/">sync and async</a>).</p>
 <p><code>db.atomic()</code> is <code>current_database().atomic()</code> resolved when the block is entered or the function is called. When you hold a <code>Database</code> yourself (a script, a module lifespan, <code>ctx.get(Database)</code>), call <code>database.atomic()</code> directly; it behaves the same. <code>Database.migration()</code> is the separate, exclusive scope used for migrations.</p>
 <h3 id="nesting-and-savepoints">Nesting and savepoints<a class="headerlink" href="#nesting-and-savepoints" title="Permanent link">&para;</a></h3>
 <p>A scope opened while another scope of the same task is already open becomes a savepoint, whether it comes from <code>atomic=True</code>, <code>async with</code>, or a decorated function. An exception inside the inner scope rolls back only that savepoint; the outer transaction continues and commits when it ends. A decorated function called from an <code>atomic=True</code> action therefore joins the request's transaction as a savepoint rather than committing on its own.</p>
@@ -735,7 +735,15 @@ on. See <a href="../queries/#lock-rows">lock rows</a> and
         <span class="n">current_database</span><span class="p">()</span><span class="o">.</span><span class="n">after_commit</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">publish</span><span class="p">(</span><span class="s2">"invoice.issued"</span><span class="p">,</span> <span class="n">invoice</span><span class="o">.</span><span class="n">id</span><span class="p">))</span>
     <span class="k">return</span> <span class="n">invoice</span>
 </code></pre></div>
-<p>A send that fails after the commit is logged and does not undo the commit; the callback is not retried. For an email, <code>current_database().after_commit(lambda: mail.asend(message))</code> sends only once the data is durable and never on rollback; see <a href="../email/#send-after-a-commit">send email</a>.</p>
+<p>A callback failure is logged and never reported to the client: the commit has already happened, the callback is not retried, and the remaining callbacks still run. Do not use <code>after_commit</code> for work whose failure the response must reflect. For an email, <code>current_database().after_commit(lambda: mail.asend(message))</code> sends only once the data is durable and never on rollback; see <a href="../email/#send-after-a-commit">send email</a>.</p>
+<h3 id="observe-callback-failures-with-on_error">Observe callback failures with <code>on_error</code><a class="headerlink" href="#observe-callback-failures-with-on_error" title="Permanent link">&para;</a></h3>
+<p>Pass <code>on_error=</code> (a sync or async callable taking <code>BaseException</code>) to observe or record a post-commit failure — for example incrementing a metric or alerting — in addition to logging it:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="n">current_database</span><span class="p">()</span><span class="o">.</span><span class="n">after_commit</span><span class="p">(</span>
+    <span class="k">lambda</span><span class="p">:</span> <span class="n">publish</span><span class="p">(</span><span class="s2">"invoice.issued"</span><span class="p">,</span> <span class="n">invoice</span><span class="o">.</span><span class="n">id</span><span class="p">),</span>
+    <span class="n">on_error</span><span class="o">=</span><span class="k">lambda</span> <span class="n">exc</span><span class="p">:</span> <span class="n">metrics</span><span class="o">.</span><span class="n">record_publish_failure</span><span class="p">(</span><span class="n">exc</span><span class="p">),</span>
+<span class="p">)</span>
+</code></pre></div>
+<p>The callback failure is always logged first; if <code>on_error</code> itself raises, that failure is logged too. In all cases the commit stays durable and the remaining callbacks still run.</p>
 <h2 id="errors-and-edge-cases">Errors and edge cases<a class="headerlink" href="#errors-and-edge-cases" title="Permanent link">&para;</a></h2>
 <ul>
 <li><code>after_commit</code> outside a transaction, or a nested scope opened from a child task, raises <code>DatabaseError</code>.</li>
@@ -774,13 +782,15 @@ on. See <a href="../queries/#lock-rows">lock rows</a> and
             <ul><li><a href="#hold-no-transaction-on-purpose">Hold no transaction on purpose</a></li></ul>
           </li><li><a href="#atomic-blocks-and-functions-in-application-code">Atomic blocks and functions in application code</a>
             <ul><li><a href="#nesting-and-savepoints">Nesting and savepoints</a></li><li><a href="#decorated-functions-and-routes">Decorated functions and routes</a></li></ul>
-          </li><li><a href="#row-locks">Row locks</a></li><li><a href="#keep-writes-and-still-answer-an-error">Keep writes and still answer an error</a></li><li><a href="#after-commit-callbacks">After-commit callbacks</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#row-locks">Row locks</a></li><li><a href="#keep-writes-and-still-answer-an-error">Keep writes and still answer an error</a></li><li><a href="#after-commit-callbacks">After-commit callbacks</a>
+            <ul><li><a href="#observe-callback-failures-with-on_error">Observe callback failures with on_error</a></li></ul>
+          </li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 01:54:37 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/transactions.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

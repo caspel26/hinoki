@@ -553,7 +553,7 @@
           <h1 id="command-line">Command line<a class="headerlink" href="#command-line" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:33:49 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></span>
             <span>20 min read</span>
           </p>
           
@@ -616,7 +616,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
 <tr>
 <td>Inspect</td>
 <td><code>hinoki check</code></td>
-<td>Run the architecture rules; <code>--theme PATH</code> checks one theme directory without a project.</td>
+<td>Run the architecture rules and report public, host-exempt, header opt-out, untransacted and atomic-GET-with-<code>head=True</code> actions (<code>atomic_get_head</code> in JSON); <code>--theme PATH</code> checks one theme directory without a project.</td>
 <td><a href="../inspect/#check">Inspect</a></td>
 </tr>
 <tr>
@@ -853,7 +853,9 @@ a worked example.</p>
 <p><code>plan --check</code> fails CI (exit 1) when the models have changes that no migration
 file records, and exits 2 when the database it plans for cannot be resolved; it
 never connects to a database. In a project it imports the application to read
-its database unless <code>--database</code> or <code>HINOKI_DATABASE_URL</code> is set. Migration
+its database unless <code>--dialect</code>, <code>--database</code> or <code>HINOKI_DATABASE_URL</code> is set.
+<code>plan --dialect {postgres,sqlite,mysql,mariadb}</code> selects the SQL dialect
+directly offline and cannot be combined with <code>--database</code>. Migration
 safety across apps, destructive changes and the ledger are explained in
 <a href="../migrations/">Migrations</a>.</p>
 <p>Without a <code>hinoki.toml</code>, name the modules explicitly:</p>
@@ -1142,7 +1144,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:33:49 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cli.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -553,8 +553,8 @@
           <h1 id="restrict-hosts-origins-and-https">Restrict hosts, origins and HTTPS<a class="headerlink" href="#restrict-hosts-origins-and-https" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 04:03:57 UTC">December 4, 2026</span></span>
-            <span>20 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:54 UTC">December 13, 2026</span></span>
+            <span>21 min read</span>
           </p>
           
         </header>
@@ -739,7 +739,7 @@ until you set them.</p>
 </ul>
 <p>Kiso decides these natively; the ASGI and WSGI adapters apply the same rules in Python.</p>
 <h2 id="browser-security-headers-and-https">Security headers and HTTPS<a class="headerlink" href="#browser-security-headers-and-https" title="Permanent link">&para;</a></h2>
-<p>Every HTTP response gets <code>X-Content-Type-Options: nosniff</code>, the configured <code>X-Frame-Options</code> and <code>Referrer-Policy</code>, including errors, OpenAPI/docs and admin responses. Defaults are <code>SAMEORIGIN</code> and <code>same-origin</code>, preserving the admin's existing referrer privacy default. These fields are owned by the app security policy: configured values replace same-named headers returned by a route. A <code>GET</code> action can <a href="#route-header-opt-out">leave some of them out</a>.</p>
+<p>Every HTTP response gets <code>X-Content-Type-Options: nosniff</code>, the configured <code>X-Frame-Options</code> and <code>Referrer-Policy</code>, including errors, OpenAPI/docs and admin responses. Defaults are <code>SAMEORIGIN</code> and <code>same-origin</code>, preserving the admin's existing referrer privacy default. These fields are owned by the app security policy: configured values replace same-named headers returned by a route. A <code>GET</code> action can <a href="#route-header-opt-out">leave some of them out</a>. To send no <code>X-Frame-Options</code> at all, on any answer including those given before routing (an unmatched path, a rejected host, a <code>405</code>), set <code>frame_options</code> to <code>None</code> in code, or to an empty value in the environment (<code>NOTES_SECURITY__FRAME_OPTIONS=</code>) or in TOML (<code>frame_options = ""</code>). Do it only when another layer owns framing, such as a CSP <code>frame-ancestors</code> directive.</p>
 <p>The choices are enums rather than arbitrary strings, and environment/TOML values must match the listed wire values exactly. <code>FrameOptions</code> provides <code>deny</code> and <code>sameorigin</code>. <code>ReferrerPolicy</code> provides <code>no-referrer</code>, <code>no-referrer-when-downgrade</code>, <code>same-origin</code>, <code>origin</code>, <code>strict-origin</code>, <code>origin-when-cross-origin</code>, <code>strict-origin-when-cross-origin</code> and <code>unsafe-url</code>. <code>unsafe-url</code> can disclose the full referring URL to another origin; use it only when that is intended.</p>
 <div class="language-toml highlight"><pre><span></span><code><span class="c1"># settings.toml</span>
 <span class="k">[security]</span>
@@ -897,7 +897,7 @@ until you set them.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 04:03:57 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:54 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/web-security.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
