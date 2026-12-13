@@ -124,6 +124,12 @@ An action with the header opt-outs is listed the same way, for example `GET /hea
 the JSON entries are `{"method", "path", "handler", "security_headers",
 "request_id"}`.
 
+A `GET` action declared with `atomic=True` or `atomic=db.NoTransaction(...)` that
+explicitly sets `head=True` (see [turn off `HEAD`](endpoints.md#turn-off-head)) is
+listed under `Atomic GET actions answering HEAD:`, and the JSON report gains
+`"atomic_get_head": [{"method", "path", "handler"}]` only when at least one such
+action exists; an application without one prints the same output as before.
+
 With `--lanes-against`, a route that moved from the native lane to the Python
 lane is printed under `Lane changes:` (the JSON key `lane_changes` appears only
 when there is a change). A lane change never changes the exit status, but an
