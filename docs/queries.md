@@ -600,14 +600,16 @@ Results are coerced to typed Python values (`int`, `float`, `Decimal`,
 `datetime`, `None`) rather than partial `Model` instances. Soft-delete scopes
 still apply.
 
-### Distinct values, days and related columns
+### Distinct values, days, hours and related columns
 
 `Count(column, distinct=True)` counts each different value once. A `group_by`
-key can also be a column across one forward relation, or `TruncDay(column)`,
-the calendar day of a `datetime` column:
+key can also be a column across one forward relation, `TruncDay(column, tz=None)`,
+or `TruncHour(column, tz=None)` on a `datetime` column:
 
 ```python
-from hinoki.orm import Count, TruncDay
+from zoneinfo import ZoneInfo
+
+from hinoki.orm import Count, TruncDay, TruncHour
 
 by_plan = (
     await Rating.all()
@@ -623,10 +625,28 @@ per_day = await (
     .aaggregate(Count())
 )
 # [{"created_at__day": date(2026, 3, 1), "count": 3}, ...]
+
+rome = ZoneInfo("Europe/Rome")
+per_hour = await (
+    Rating.all()
+    .group_by(TruncHour("created_at", tz=rome))
+    .order_by("created_at__hour")
+    .aaggregate(Count())
+)
+# [{"created_at__hour": datetime(2026, 6, 2, 1, tzinfo=rome), "count": 1}, ...]
 ```
 
-- A day is always the UTC day. It is returned as a `date` under
-  `<column>__day`, and only days that have rows appear.
+- `TruncDay` returns a `date` under `<column>__day`; `TruncHour` returns an
+  aware `datetime` (`tzinfo=tz or UTC`, `fold=0`) under `<column>__hour`. Only
+  buckets that have rows appear.
+- When `tz` is omitted (`None`) or `ZoneInfo("UTC")`, buckets use UTC; `tz=None`
+  does not fall back to `settings.timezone`. Any other `tzinfo` or a keyless
+  `ZoneInfo` is rejected with `FieldError`.
+- Non-UTC `ZoneInfo` buckets are supported on PostgreSQL (using local wall-clock
+  time: DST days are 23 or 25 hours, a skipped spring-forward hour produces no
+  bucket, and a repeated autumn-fallback hour merges into one bucket with
+  `fold=0`). SQLite and MySQL support UTC only and raise `FieldError` for other
+  zones before running the query.
 - A related key keeps the rows that have no related row, grouped under `None`.
   A soft-deleted related row counts as absent. Reverse and many-to-many
   relations, and paths through two relations, raise `FieldError`.

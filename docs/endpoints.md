@@ -27,7 +27,7 @@ def health() -> Health:
     return Health(status="ok")
 ```
 
-Use `@http.get`, `@http.post`, `@http.put`, `@http.patch`, `@http.delete` or `@http.query` (`from hinoki import http`), or the same methods on a `RouteGroup`. Hinoki also answers `HEAD` through each `GET` route: it runs the GET response path and returns the same status and representation headers without a body, so the GET handler runs for HEAD requests too ([turn it off](#turn-off-head) for a handler that writes). A `405` response's `Allow` header includes `HEAD` whenever the path's `GET` answers it.
+Use `@http.get`, `@http.post`, `@http.put`, `@http.patch`, `@http.delete` or `@http.query` (`from hinoki import http`), or the same methods on a `RouteGroup`. Route templates match paths exactly, including a trailing slash: `@http.get("/login/")` and `@http.get("/login")` are distinct actions with separate `405` `Allow` lists, and Hinoki never redirects between them. `/` remains the root path, empty segments such as `/login//` are rejected as templates and answer `404` on requests, OpenAPI records the declared path as written, and a `{*name}` tail route (used by `http.Static`) neither accepts a trailing slash in its template nor matches a request path ending in `/`. Hinoki also answers `HEAD` through each `GET` route: it runs the GET response path and returns the same status and representation headers without a body, so the GET handler runs for HEAD requests too ([turn it off](#turn-off-head) for a handler that writes). A `405` response's `Allow` header lists the path's methods in registration order, with `HEAD` right after `GET` whenever the path's `GET` answers it.
 
 | Option | Meaning |
 | --- | --- |
