@@ -373,6 +373,8 @@ def select_crud_plan(
             "python_on_delete",
         ),
         (not maps_validation(resource, action), "crud_validation_errors"),
+        (binding.route.input_errors is None, "input_errors"),
+        (not binding.route.forbidden_query, "forbidden_query"),
         (
             binding.route.access is None or binding.route.access.user is None,
             "user_resolver",

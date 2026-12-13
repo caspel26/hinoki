@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, ClassVar
 
 from hinoki.access import Access
 from hinoki.auth import Public
-from hinoki.errors import APIError, RegistrationError
+from hinoki.errors import APIError, InputErrors, RegistrationError
 from hinoki.fields import UNSET, Unset
 from hinoki.routing import (
     ROUTE_ATTR,
@@ -34,9 +34,9 @@ class API:
     ``class Posts(API, path='/posts')``. Instances hold no per-request state;
     methods declared with ``@http.get``/``@http.post``/... become actions.
 
-    ``access``, ``atomic``, ``errors``, ``tags``, ``cors``, ``include_in_schema``
-    and ``head`` are defaults for the actions of the class, with the meaning they
-    have on a ``RouteGroup``:
+    ``access``, ``atomic``, ``errors``, ``tags``, ``cors``, ``include_in_schema``,
+    ``head``, ``input_errors`` and ``forbidden_query`` are defaults for the
+    actions of the class, with the meaning they have on a ``RouteGroup``:
     ``class Posts(API, path='/posts', access=staff, atomic=True)``.
     A subclass inherits them and a keyword it passes replaces that one default.
     """
@@ -56,6 +56,8 @@ class API:
         include_in_schema: bool | Unset = UNSET,
         idempotent: Idempotency | Unset | None = UNSET,
         head: bool | Unset = UNSET,
+        input_errors: InputErrors | None = None,
+        forbidden_query: Collection[str] | Unset = UNSET,
         **kwargs: object,
     ) -> None:
         super().__init_subclass__(**kwargs)
@@ -73,6 +75,8 @@ class API:
             include_in_schema=include_in_schema,
             idempotent=idempotent,
             head=head,
+            input_errors=input_errors,
+            forbidden_query=forbidden_query,
         )
         if path is None:
             return  # inherit the parent's prefix

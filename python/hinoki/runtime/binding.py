@@ -54,7 +54,9 @@ from hinoki.pagination import (
 from hinoki.parsers import MultiPartParser, Parser, UploadedFile, XMLParser
 from hinoki.renderers import is_default_json_renderer
 from hinoki.routing import Route
+from hinoki.runtime.answers import check_answers
 from hinoki.runtime.deprecation import header_of
+from hinoki.runtime.inputerrors import forbidden_problems
 from hinoki.runtime.queryparams import (
     check_default,
     check_value,
@@ -502,6 +504,8 @@ class Binding:
                 values[param.name] = param.extract(request)
             except ValidationError as exc:
                 errors.extend(exc.details)
+        if self.route.forbidden_query:
+            errors.extend(forbidden_problems(self.route, request.query))
         if errors:
             raise ValidationError(errors)
         return values
@@ -1124,6 +1128,7 @@ def bind_checked(route: Route) -> Binding:
     narrow_schema, narrow_guide = response_narrowing(
         response, response_schema, response_arms
     )
+    check_answers(route, response)
     return Binding(
         route,
         params,

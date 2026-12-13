@@ -36,10 +36,12 @@ from hinoki import context, core
 from hinoki.auth import MAX_AUTH_NESTING, _composed, _LazyHeaders
 from hinoki.db import NATIVE_OWNER, current, current_owner
 from hinoki.events import AuthRejected, RateLimited
+from hinoki.http.answer import Answer
 from hinoki.http.response import Response as HandlerResponse
 from hinoki.orm import Model, QuerySet
 from hinoki.orm.projection import _ProjectedItem, _ProjectedList, _ProjectedPage
 from hinoki.resources import UserLookup
+from hinoki.runtime.answers import answer_status
 from hinoki.runtime.binding import BODY_METHODS, Binding, parse_query
 from hinoki.runtime.nativeproof import (
     hook_of,
@@ -769,6 +771,8 @@ class NativeLane:
         if disable_fused:
             object.__setattr__(binding, "fused_check", False)
         try:
+            if isinstance(value, Answer):  # gated off this lane when named
+                answer_status(binding.route, binding.return_hint, value)
             if isinstance(value, HandlerResponse):
                 headers = value.headers_in(self.pipeline.cookie_format)
                 request.respond_final(value.status, headers, value.body)

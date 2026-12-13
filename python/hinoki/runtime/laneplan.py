@@ -246,6 +246,20 @@ LANE_HINTS: dict[str, tuple[str, str | None]] = {
         "from a fixed template",
         None,
     ),
+    "input_errors": (
+        "`input_errors=` answers invalid input with its own class, which only "
+        "Python builds",
+        None,
+    ),
+    "forbidden_query": (
+        "`forbidden_query=` refuses query keys, which only the Python binding checks",
+        None,
+    ),
+    "typed_answers": (
+        "the action returns an `http.Answer`, which the Python pipeline checks and "
+        "renders",
+        None,
+    ),
     "error_formatter": (
         "the application's error formatter covers statuses this lane answers, "
         "and only Python runs it",

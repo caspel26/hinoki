@@ -179,6 +179,19 @@ async def lookup_invoices(
 * A path parameter takes neither `| None` nor `Field(...)`: nothing would enforce it. The path and query parameters of a [WebSocket](websockets.md) route take no `Field(...)` either; validate inside the handler.
 * OpenAPI describes the constraints on the parameter. On [Kiso](kiso.md#what-is-native-and-what-still-runs-in-python), a route with a `Field(...)` on a query parameter, even one with only a `description`, is served by the Python pipeline (`hinoki routes --lanes` shows `constrained_query_parameter`).
 
+### Refuse specific query keys
+
+Unknown query keys are ignored, except the ones named in `forbidden_query=`: each one present answers `422 validation_error` with an `extra_forbidden` problem under its name. A `RouteGroup` or an `API` class takes the option too, and an action adds its own names to theirs.
+
+```python
+# notes/apps/billing/api.py (continued)
+@invoices.get("/open", forbidden_query=("page",))
+async def open_invoices(limit: int = 20) -> list[InvoiceOut]:
+    return InvoiceOut.from_models(await Invoice.filter(paid=False).limit(limit))
+```
+
+`?page=2` is a `422` whose detail is `{"path": "page", "code": "extra_forbidden", "message": "Extra inputs are not permitted"}`; `?other=1` is still ignored. On [Kiso](kiso.md#what-is-native-and-what-still-runs-in-python) such a route is served by the Python pipeline (`lane_reason` `forbidden_query`).
+
 ## Form bodies
 
 A plain `Schema` parameter is a strict JSON body. Wrap it in `Form[...]` to read the same `Schema` from a form, whose values are all text:
@@ -354,6 +367,53 @@ async def raw_invoice(invoice_id: UUID) -> InvoiceOut:
 - **What is accepted.** A `Schema` class, `list[...]`, `dict[str, ...]` and `Page[...]` of these, `str`, `int`, `float`, `bool` (a `bool` is not an `int`), `bytes`, `datetime`, `date`, `UUID`, `Decimal`, `None`, plain `dict` and `list`, `Any` or `object` as an item type, and unions of these. `Annotated[...]` and a PEP 695 `type` alias are unwrapped (a recursive alias stops the app with a `RegistrationError`; with `validate_response=False` too when it holds a `Schema`, because it cannot be narrowed; an alias that cannot be resolved, such as one with a `TypeVarTuple` parameter, is refused the same way, naming the action). The check never coerces.
 - **`Response`.** `-> Response` and `InvoiceOut | Response` are accepted: a returned `Response` carries its own status, headers and body and is not checked. The OpenAPI document describes `InvoiceOut | Response` by its typed arm, `InvoiceOut`. `Redirect` and `HTML` are `Response` subclasses: `-> http.Redirect` is documented as a `3XX` with a `Location` header and `-> http.HTML` as `text/html`. Actions with a bodyless status (`204`, `304`) are not checked.
 - **What it does not check.** A `Schema` instance is valid by construction, so the check is about the shape of the result, not the field values. A custom renderer or a `dump()` override can still change the bytes afterwards.
+
+### Answer several statuses
+
+An action that answers more than one status declares the other statuses in `responses=`, each with its body `Schema` (or `None` for no body), and returns an `http.Answer` for them. `ResponseSpec` adds the headers a status sends and a description; on the declared status it may only add those, because its body is the return annotation. The annotation names `http.Answer` beside the typed result:
+
+```python
+# notes/apps/billing/api.py (continued)
+from hinoki.http import ResponseSpec
+
+
+class Health(Schema):
+    status: str
+
+
+class Gone(Schema):
+    reason: str
+
+
+@invoices.get("/health", responses={503: Health})
+async def health(up: bool = True) -> Health | http.Answer:
+    if up:
+        return Health(status="ok")
+    return http.Answer(Health(status="down"), status=503)
+
+
+CACHE = {"Cache-Control": "How long the answer may be cached."}
+
+
+@invoices.get(
+    "/{invoice_id}/summary",
+    responses={
+        200: ResponseSpec(headers=CACHE),
+        404: ResponseSpec(Gone, headers=CACHE),
+    },
+)
+async def invoice_summary(invoice_id: UUID) -> InvoiceOut | http.Answer:
+    cache = [("cache-control", "max-age=60")]
+    row = await Invoice.filter(id=invoice_id).first()
+    if row is None:
+        return http.Answer(Gone(reason="no such invoice"), status=404, headers=cache)
+    return http.Answer(InvoiceOut.from_model(row), headers=cache)
+```
+
+- `http.Answer(value, status=None, headers=())`: without `status` the value is checked against the return annotation like a plain result; with another status the value must be an instance of the `Schema` declared for it (or `None` where `None` is declared). Headers and cookies are sent as on a `Response`.
+- A status not in `responses=`, a value of another type, or an `http.Answer` returned by an action whose annotation does not name it is a `500 internal_error`, as for [the response check](#the-response-is-checked-against-the-annotation). `responses=` without an `http.Answer` arm in the annotation raises `RegistrationError` when the routes are bound; a body on `204` or `304` raises `ValueError`.
+- The OpenAPI document lists each status with its body under the action's media types, its headers and description.
+- On [Kiso](kiso.md#what-is-native-and-what-still-runs-in-python) an action whose annotation names `http.Answer` is served by the Python pipeline (`lane_reason` `typed_answers`).
 
 ## See also
 

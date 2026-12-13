@@ -1,0 +1,187 @@
+"""``input_errors=errors.InputErrors(...)``: request validation failures answer
+the class the nearest scope declares for their source (route, then class or
+group, then ``Mount``, then the application), on the asyncio path and on Kiso's
+native lane alike; without one the answer stays ``422 validation_error``."""
+
+import json
+from typing import Any
+
+import pytest
+
+from hinoki import Hinoki, http
+from hinoki.api import API
+from hinoki.errors import APIError, InputErrors, ValidationError
+from hinoki.routing import Mount, RouteGroup
+from hinoki.runtime.kiso import KisoWorker
+from hinoki.schema import Schema
+from hinoki.testing import ASGIClient
+from tests.kisoservertest import fetch
+
+LANES = ["asgi", "kiso"]
+
+
+class BadPayload(APIError):
+    status = 400
+    code = "022_001"
+    message = "Invalid payload."
+
+
+class BadParams(APIError):
+    status = 422
+    code = "033_001"
+    message = "Invalid parameters."
+
+
+class Rejected(APIError):
+    status = 409
+    code = "rejected"
+    message = "Rejected."
+
+
+class Item(Schema):
+    name: str
+
+
+SPLIT = InputErrors(body=BadPayload, query=BadParams, path=BadParams)
+group = RouteGroup("/a", input_errors=SPLIT)
+
+
+@group.post("/{n}")
+async def write(n: int, item: Item, limit: int = 10) -> dict[str, int]:
+    return {"n": n, "limit": limit}
+
+
+@group.get("/own/{n}", input_errors=InputErrors(default=Rejected))
+async def own(n: int) -> dict[str, int]:
+    return {"n": n}
+
+
+@group.get("/raised")
+async def raised() -> dict[str, int]:
+    raise ValidationError([])
+
+
+@http.post("/plain/{n}")
+async def plain(n: int, item: Item, limit: int = 10) -> dict[str, int]:
+    return {"n": n, "limit": limit}
+
+
+@http.get("/mounted/{n}")
+async def mounted(n: int) -> dict[str, int]:
+    return {"n": n}
+
+
+class Things(API, path="/things", input_errors=InputErrors(query=BadParams)):
+    @http.get("/")
+    async def listing(self, limit: int = 10) -> dict[str, int]:
+        return {"limit": limit}
+
+
+def make_app(app_errors: InputErrors | None = None) -> Hinoki:
+    return Hinoki(
+        include=[
+            group,
+            plain,
+            Things,
+            Mount("/m", mounted, input_errors=InputErrors(path=Rejected)),
+        ],
+        input_errors=app_errors,
+    )
+
+
+async def call(
+    app: Hinoki, lane: str, method: str, target: str, payload: object = None
+) -> tuple[int, Any, dict[str, str]]:
+    """Status, JSON body and headers of one request on ``lane``."""
+    if lane == "asgi":
+        path, _, query = target.partition("?")
+        async with ASGIClient(app) as client:
+            reply = await client.request(method, path, query=query, json=payload)
+        return reply.status, reply.body, reply.headers
+    worker = KisoWorker(app, "127.0.0.1", 0, native_dispatch=True)
+    port = await worker.start()
+    try:
+        raw = b"" if payload is None else json.dumps(payload).encode()
+        extra = (
+            f"content-type: application/json\r\ncontent-length: {len(raw)}\r\n"
+            if raw
+            else ""
+        )
+        received = await fetch(port, method, target, extra=extra, body=raw)
+    finally:
+        await worker.stop()
+    body = received.json() if received.body else None
+    return received.status, body, dict(received.headers)
+
+
+@pytest.mark.parametrize("lane", LANES)
+@pytest.mark.parametrize(
+    ("target", "payload", "status", "code"),
+    [
+        ("/a/1", {"name": 3}, 400, "022_001"),
+        ("/a/1?limit=x", {"name": "ok"}, 422, "033_001"),
+        ("/a/x", {"name": "ok"}, 422, "033_001"),
+        ("/a/x", {"name": 3}, 422, "033_001"),  # path comes before body
+    ],
+)
+async def test_each_source_answers_its_class(
+    lane: str, target: str, payload: object, status: int, code: str
+) -> None:
+    got, body, _ = await call(make_app(), lane, "POST", target, payload)
+    assert (got, body["error"]) == (status, code)
+    assert body["details"]
+    assert {"path", "code", "message"} <= set(body["details"][0])
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_the_details_list_every_problem(lane: str) -> None:
+    _, body, _ = await call(make_app(), lane, "POST", "/a/x?limit=y", {"name": 3})
+    assert body["error"] == "033_001"
+    assert {d["path"] for d in body["details"]} == {"n", "limit", "item.name"}
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_the_nearest_scope_wins(lane: str) -> None:
+    app = make_app(InputErrors(default=BadPayload))
+    assert (await call(app, lane, "GET", "/a/own/x"))[1]["error"] == "rejected"
+    assert (await call(app, lane, "GET", "/m/mounted/x"))[1]["error"] == "rejected"
+    assert (await call(app, lane, "GET", "/things?limit=x"))[1]["error"] == "033_001"
+    status, body, _ = await call(app, lane, "POST", "/plain/x", {"name": "ok"})
+    assert (status, body["error"]) == (400, "022_001")
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_without_a_scope_the_default_answer_is_unchanged(lane: str) -> None:
+    reference = Hinoki(include=[plain])
+    target, payload = "/plain/x?limit=y", {"name": 3}
+    expected = await call(reference, lane, "POST", target, payload)
+    got = await call(make_app(), lane, "POST", target, payload)
+    assert expected[0] == got[0] == 422
+    assert {**got[1], "request_id": ""} == {**expected[1], "request_id": ""}
+    assert got[1]["error"] == "validation_error"
+
+
+async def test_a_validation_error_the_action_raises_is_not_remapped() -> None:
+    status, body, _ = await call(make_app(), "asgi", "GET", "/a/raised")
+    assert (status, body["error"]) == (422, "validation_error")
+
+
+def test_openapi_documents_the_mapped_classes() -> None:
+    paths = make_app().openapi()["paths"]
+    answers = paths["/a/{n}"]["post"]["responses"]
+    schema = answers["400"]["content"]["application/json"]["schema"]
+    assert schema["allOf"][1]["properties"]["error"]["enum"] == ["022_001"]
+    assert "033_001" in json.dumps(answers["422"])
+    assert "ValidationError" not in json.dumps(answers)
+    plain_answers = paths["/plain/{n}"]["post"]["responses"]
+    assert "ValidationError" in json.dumps(plain_answers["422"])
+    things = paths["/things"]["get"]["responses"]
+    assert "033_001" in json.dumps(things["422"])
+
+
+@pytest.mark.parametrize(
+    "cls", [int, Exception, type("Server", (APIError,), {"status": 500})]
+)
+def test_input_errors_refuses_what_cannot_answer(cls: object) -> None:
+    with pytest.raises(TypeError):
+        InputErrors(body=cls)  # type: ignore[arg-type]
