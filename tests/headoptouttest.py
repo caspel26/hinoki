@@ -4,15 +4,20 @@ not run for ``HEAD`` answers it 405, on Kiso, ASGI and WSGI."""
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import pytest
 
-from hinoki import API, Hinoki, RouteGroup, http
+from hinoki import API, Hinoki, Mount, RouteGroup, db, http
+from hinoki.admin import Admin
+from hinoki.db import DatabaseModule
 from hinoki.http import Request
-from tests.hostexempttest import SERVERS, STARTERS, Answer, Send
+from hinoki.settings import AppSettings
+from tests.hostexempttest import SECRET, SERVERS, STARTERS, Answer, Send
 
 HOST = "t"
 RUNS: list[str] = []
+NO_TXN_REASON = "writes to an external service outside a transaction"
 
 
 @http.get("/redeem/{code}", head=False)
@@ -210,3 +215,206 @@ def test_head_takes_a_boolean() -> None:
         http.get("/y", head="no")(plain)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="True or False"):
         Hinoki(implicit_head="no")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="True or False"):
+        Mount("/x", read, implicit_head="no")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="True or False"):
+        Admin(implicit_head="no")  # type: ignore[arg-type]
+
+
+class SharedResource(API, path="/shared"):
+    @http.get("/one")
+    async def one(self) -> dict[str, str]:
+        RUNS.append("shared")
+        return {"ok": "yes"}
+
+
+class HeadOnAPI(API, path="/api-on", head=True):
+    @http.get("/show")
+    async def show(self) -> dict[str, str]:
+        return {"ok": "yes"}
+
+
+@http.get("/action-on", head=True)
+async def action_on() -> dict[str, str]:
+    return {"ok": "yes"}
+
+
+@http.get("/atomic-write", atomic=True)
+async def atomic_write() -> dict[str, str]:
+    RUNS.append("atomic")
+    return {"ok": "yes"}
+
+
+@http.get("/atomic-head-on", atomic=True, head=True)
+async def atomic_head_on() -> dict[str, str]:
+    return {"ok": "yes"}
+
+
+@http.get("/non-atomic", atomic=False)
+async def non_atomic() -> dict[str, str]:
+    return {"ok": "yes"}
+
+
+@http.get("/no-txn", atomic=db.NoTransaction(NO_TXN_REASON))
+async def no_txn_write() -> dict[str, str]:
+    RUNS.append("no-txn")
+    return {"ok": "yes"}
+
+
+@http.get("/no-txn-head-on", atomic=db.NoTransaction(NO_TXN_REASON), head=True)
+async def no_txn_head_on() -> dict[str, str]:
+    return {"ok": "yes"}
+
+
+class AtomicHeadOnAPI(API, path="/atomic-api", head=True):
+    @http.get("/write", atomic=True)
+    async def write(self) -> dict[str, str]:
+        RUNS.append("api-atomic")
+        return {"ok": "yes"}
+
+    @http.get("/no-txn", atomic=db.NoTransaction(NO_TXN_REASON))
+    async def no_txn(self) -> dict[str, str]:
+        RUNS.append("api-no-txn")
+        return {"ok": "yes"}
+
+
+def atomic_head_on_group() -> RouteGroup:
+    group = RouteGroup("/atomic-group", head=True)
+
+    @group.get("/write", atomic=True)
+    async def write() -> dict[str, str]:
+        RUNS.append("group-atomic")
+        return {"ok": "yes"}
+
+    @group.get("/no-txn", atomic=db.NoTransaction(NO_TXN_REASON))
+    async def no_txn() -> dict[str, str]:
+        RUNS.append("group-no-txn")
+        return {"ok": "yes"}
+
+    return group
+
+
+@pytest.mark.parametrize("kind", SERVERS)
+@pytest.mark.parametrize("mounted", [True, False])
+async def test_admin_implicit_head_true_beats_app_false(
+    kind: str, mounted: bool, tmp_path: Path
+) -> None:
+    site = Admin(secret=SECRET, implicit_head=True)
+    item: Mount | Admin = Mount("/admin", site) if mounted else site
+    app = Hinoki(
+        implicit_head=False,
+        settings=AppSettings(allowed_hosts=(HOST,)),
+        include=[item],
+        modules=[
+            DatabaseModule(f"sqlite://{tmp_path / 'admin-on.sqlite3'}", max_size=1)
+        ],
+    )
+    async with STARTERS[kind](app) as send:
+        assert (await head(send, "/admin/login")).status == 200
+
+
+@pytest.mark.parametrize("kind", SERVERS)
+@pytest.mark.parametrize("mounted", [True, False])
+async def test_admin_inherits_app_implicit_head_false(
+    kind: str, mounted: bool, tmp_path: Path
+) -> None:
+    site = Admin(secret=SECRET)
+    item: Mount | Admin = Mount("/admin", site) if mounted else site
+    app = Hinoki(
+        implicit_head=False,
+        settings=AppSettings(allowed_hosts=(HOST,)),
+        include=[item],
+        modules=[
+            DatabaseModule(f"sqlite://{tmp_path / 'admin-off.sqlite3'}", max_size=1)
+        ],
+    )
+    async with STARTERS[kind](app) as send:
+        reply = await head(send, "/admin/login")
+        assert (reply.status, reply.body) == (405, b"")
+        assert "HEAD" not in reply.headers["allow"]
+        assert "GET" in reply.headers["allow"]
+
+
+@pytest.mark.parametrize("kind", SERVERS)
+async def test_mount_implicit_head_scoping_and_precedence(kind: str) -> None:
+    app = Hinoki(
+        include=[
+            read,
+            Mount("/off", item_of, action_on, HeadOnAPI, implicit_head=False),
+            Mount(
+                "/outer",
+                Mount("/inner", item_of, implicit_head=True),
+                Mount("/inherit", item_of),
+                implicit_head=False,
+            ),
+        ]
+    )
+    async with STARTERS[kind](app) as send:
+        assert (await head(send, "/read")).status == 200
+        off = await head(send, "/off/items/a")
+        assert (off.status, off.headers["allow"]) == (405, "GET")
+        assert (await head(send, "/off/action-on")).status == 200
+        assert (await head(send, "/off/api-on/show")).status == 200
+        assert (await head(send, "/outer/inner/items/a")).status == 200
+        inherited = await head(send, "/outer/inherit/items/a")
+        assert (inherited.status, inherited.headers["allow"]) == (405, "GET")
+    assert RUNS == ["a"]
+
+
+@pytest.mark.parametrize("kind", SERVERS)
+async def test_same_api_class_under_two_mounts_resolves_independently(
+    kind: str,
+) -> None:
+    app = Hinoki(
+        include=[
+            Mount("/off", SharedResource, implicit_head=False),
+            Mount("/on", SharedResource, implicit_head=True),
+        ]
+    )
+    async with STARTERS[kind](app) as send:
+        off = await head(send, "/off/shared/one")
+        assert (off.status, off.headers["allow"]) == (405, "GET")
+        assert (await head(send, "/on/shared/one")).status == 200
+
+
+@pytest.mark.parametrize("kind", SERVERS)
+async def test_atomic_and_no_transaction_get_rules(kind: str, tmp_path: Path) -> None:
+    app = Hinoki(
+        implicit_head=True,
+        include=[
+            atomic_write,
+            atomic_head_on,
+            non_atomic,
+            no_txn_write,
+            no_txn_head_on,
+            AtomicHeadOnAPI,
+            atomic_head_on_group(),
+            Mount("/mounted", atomic_write, no_txn_write, implicit_head=True),
+        ],
+        modules=[DatabaseModule(f"sqlite://{tmp_path / 'atomic.sqlite3'}", max_size=1)],
+    )
+    async with STARTERS[kind](app) as send:
+        for path in (
+            "/atomic-write",
+            "/no-txn",
+            "/atomic-api/write",
+            "/atomic-api/no-txn",
+            "/atomic-group/write",
+            "/atomic-group/no-txn",
+            "/mounted/atomic-write",
+            "/mounted/no-txn",
+        ):
+            reply = await head(send, path)
+            assert (reply.status, reply.body, reply.headers["allow"]) == (
+                405,
+                b"",
+                "GET",
+            )
+        assert RUNS == []
+
+        assert (await send("GET", "/atomic-write", HOST)).status == 200
+        assert (await send("GET", "/no-txn", HOST)).status == 200
+        assert RUNS == ["atomic", "no-txn"]
+
+        for path in ("/atomic-head-on", "/non-atomic", "/no-txn-head-on"):
+            assert (await head(send, path)).status == 200
