@@ -60,8 +60,9 @@ The page holds
 A renderer looks a component name up in these places, and the first one that has the file wins:
 
 1. the renderer's own directory, `ui.PageRenderer(templates="pages_ui")`;
-2. the app's templates directory, `[ui] templates` in `hinoki.toml`;
-3. the built-in components of the admin and ui pages (`Badge`, `Panel`, `Empty`, ...), listed in `hinoki.ui.contexts`.
+2. the components of a [theme directory](themes.md#components) and its parents;
+3. the app's templates directory, `[ui] templates` in `hinoki.toml`;
+4. the built-in components of the admin and ui pages (`Badge`, `Panel`, `Empty`, ...), listed in `hinoki.ui.contexts`.
 
 A directory adds components: a file with the name of a built-in component is refused (`Badge is a built-in component; a templates directory adds components and does not replace a built-in one`). Every page renderer and every admin included in the application reads the app's templates directory. `ui.PageRenderer(templates=...)` is that renderer's alone; a relative path is resolved against the current directory when the renderer starts.
 

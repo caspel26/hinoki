@@ -956,6 +956,8 @@ forest = dataclasses.replace(
 site = admin.Admin(theme=forest)
 ```
 
+A [theme directory](themes.md) holds the tokens, CSS, assets and components of a theme without Python: `Admin(theme="themes/ledger")` reads it when the application starts, and `Admin(theme="ledger")` uses an [installed theme](themes.md#installed-themes). Its components replace the admin's built-in ones of the same name.
+
 `extra_css` is appended after the tokens; `default_mode="dark"` starts dark until the user switches. The text and surface colour pairs of the built-in themes are tested against WCAG AA contrast. Bento was checked in Chromium and Firefox at 1440, 390, 360 and 320 px; WebKit was not run.
 
 ## Errors and edge cases
@@ -970,6 +972,7 @@ All of these fail when the `Admin` is created or the model registered, not on a 
 | A page or action with a bad path root, a reserved or duplicate slug/route shape (also of a model), a nested page with `nav_group=`, a nested page or action missing `permission=` with admin users, an audited action with `atomic=False` or without `Admin(audit=...)`, a missing or unsupported path parameter annotation (`UUID`, `int`, `str`), a sync handler, a `form` that is not a `Schema` or has an unsupported field type, a bad `notices` code, a `permission` no grant can hold, or one declared after the admin is included | `RegistrationError` |
 | A template file that is not a component, an unknown placeholder, `{{ }}` changed to `{{{ }}}`, or a `form`, `table`, `confirm` or `auth` override without `{{ csrf }}` | `TemplateError` |
 | A theme with a missing token, unknown layout or bad name | `ValueError` from the `Theme`, before any page is served |
+| A theme directory that is missing or breaks a [theme rule](themes.md#limits-and-checks) | `RegistrationError` when the application starts |
 | `@site.detail` for a model that is not registered (or registered twice without `slug=`), on a class that is not a `DetailPage` of that model, has no `fields`, makes the wrong method `async`, needs constructor arguments, is already a detail page, or whose address is taken | `RegistrationError` |
 
 These are found while a request is served, as a logged error and a `500`:

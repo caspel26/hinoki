@@ -28,13 +28,132 @@ Load the directory and pass the theme to a renderer.
     theme = ui.Theme.load(Path("themes/ledger"))
     pages = ui.PageRenderer(theme=theme)
 
-The `extends` field defaults to `"studio"`. A built-in parent supplies
-missing tokens and the base stylesheet. With `extends = "none"`, supply
-your own CSS and any tokens it uses. `layout` and `list_style` select
-structures in the base stylesheet, so this manifest has neither option.
+## Choose a theme
 
-The loader rejects symbolic links and limits each stylesheet to 512 KiB
-and all of a theme's stylesheets to 2 MiB. Stylesheets use UTF-8. CSS
-imports, escapes and cross-origin URLs are refused. Each `assets/...`
-reference must identify a file in the theme's asset inventory. The asset
-directory accepts CSS, WOFF, WOFF2, PNG, JPEG, WebP, GIF, ICO, AVIF and SVG.
+`ui.PageRenderer(theme=...)` and `Admin(theme=...)` accept a `ui.Theme`,
+a built-in name (`studio`, `console`, `paper`, `bento`), the name of an
+installed theme, or the path of a theme directory:
+
+    pages = ui.PageRenderer(theme="themes/ledger")
+    site = Admin(theme=Path("themes/ledger"))
+
+A string such as `ledger`, made of lowercase letters, digits and `-`,
+is a theme name. Write `./ledger` for a directory with that name. An
+unknown name is refused when the renderer or admin is created. A path or
+an installed name is read when the worker starts (`Hinoki.prepare()`).
+A relative path is resolved against the directory of `hinoki.toml`, or
+against the current directory when there is none. A theme that cannot be
+loaded stops startup with the place it was resolved against:
+
+    RegistrationError: [ui] theme in hinoki.toml: /srv/shop/themes/missing: ... (resolved against /srv/shop, the directory of hinoki.toml)
+
+`[ui] theme` in `hinoki.toml` sets the theme of every renderer and admin
+that does not choose one:
+
+    [ui]
+    theme = "themes/ledger"
+
+The admin setting `admin.theme` accepts the same values and wins over
+`[ui] theme` for the admin; `Admin(theme=...)` wins over both. Without
+any of them, `studio` is used.
+
+## Extend a theme
+
+`extends` names the parent and defaults to `"studio"`. A built-in parent
+supplies missing tokens and the base stylesheet. With `extends = "none"`,
+supply your own CSS and any tokens it uses. The parent can also be an
+installed theme or the path of another theme directory, relative to the
+child's directory:
+
+    [theme]
+    name = "ledger-dark"
+    label = "Ledger dark"
+    contract = 1
+    extends = "../ledger"
+
+The child's tokens and CSS come after its parent's, and its components
+win over its parent's. A chain holds at most four directory themes; a
+cycle, or one theme name used twice in a chain, is refused. `layout` and
+`list_style` need the base stylesheet, so a chain that ends in `"none"`
+refuses them.
+
+## Components
+
+A theme can hold `components/Name.html` files written in the
+[page template language](templates.md). A file named after a built-in
+component (`Document`, `PageHeader`, `AdminShell`, ...) replaces it for
+the admin and for ui pages; any other name adds a component that
+`ui.use("Name", ...)` places.
+
+    {# themes/ledger/components/PageHeader.html #}
+    <header class="lg-head"><h1>{{ title }}</h1></header>
+
+A replacement reads any subset of the values its built-in component
+receives, listed in `hinoki.ui.contexts`; a value outside that list is
+refused when the worker starts. `{% use parent %}` places the version
+below it, the parent theme's or else the built-in one:
+
+    {# themes/ledger/components/Document.html #}
+    {% use parent %}
+    {{ children }}
+    {% section footer %}<footer class="lg-footer">{{ site }}</footer>{% endsection %}
+    {% enduse %}
+
+Theme components hold no `<script>`, event handler attributes or `style`
+attributes. The old lowercase admin names (`shell.html`, ...) are refused
+with the component name to use. A component is found in this order:
+
+1. the renderer's or admin's own `templates=` directory;
+2. the theme, then its parents;
+3. the app's templates directory, `[ui] templates`;
+4. the built-in components.
+
+## Assets
+
+Files under the theme's `assets/` directory are served beside the
+theme's stylesheet. Name them from the CSS or from a token with a
+relative URL:
+
+    @font-face {
+      font-family: Inter;
+      src: url("assets/inter.woff2") format("woff2");
+    }
+
+The URL is rewritten to an address with the theme name and a content
+token, such as `assets/ledger/inter.woff2?v=3f1c2a`. A ui page serves
+it under the renderer's `assets` path (`/_ui/assets/ledger/inter.woff2`),
+and the admin under `/admin/static/assets/ledger/inter.woff2`. With the
+current token the answer is cached as `immutable`. A parent theme's
+assets are served under the parent's name.
+
+Only the files checked when the theme loaded are served, from memory:
+a file added later, the manifest, the CSS sources and anything outside
+`assets/` answer `404`. An SVG is sent with a sandboxing
+`content-security-policy`.
+
+## Installed themes
+
+A package can ship a theme directory and declare it in the
+`hinoki.themes` entry-point group:
+
+    [project.entry-points."hinoki.themes"]
+    ledger = "ledger_theme"
+
+The value names a top-level package installed as a directory that holds
+`theme.toml`. Hinoki locates it without importing it. The entry-point
+name must be the theme's `name`. Two distributions installing one name,
+a built-in name, a dotted value, or a zipped or namespace package are
+refused. Use the name wherever a theme is chosen:
+
+    [ui]
+    theme = "ledger"
+
+## Limits and checks
+
+The loader rejects symbolic links anywhere in a theme and limits each
+stylesheet to 512 KiB and all of a theme's stylesheets to 2 MiB. Each
+asset is at most 2 MiB and all of a theme's assets at most 8 MiB.
+Stylesheets use UTF-8. CSS imports, escapes and cross-origin URLs are
+refused. A relative URL must name a file of the theme's asset inventory.
+The asset directory accepts CSS, WOFF, WOFF2, PNG, JPEG, WebP, GIF, ICO,
+AVIF and SVG. A theme holds no Python and no JavaScript.
