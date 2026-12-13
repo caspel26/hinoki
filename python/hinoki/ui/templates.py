@@ -41,7 +41,7 @@ import logging
 import re
 import threading
 import weakref
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -382,7 +382,11 @@ def compose_levels(
         name: [field.name for field in fields if field.slot]
         for name, fields in specs.items()
     }
-    page = core.PageTemplate([*levels, (BUILT_IN, "override", builtins)], blocks=blocks)
+    page = core.PageTemplate(
+        [*levels, (BUILT_IN, "override", builtins)],
+        blocks=blocks,
+        legacy=legacy_plans(),
+    )
     check_theme_contract(page, levels)
     params = {
         name: dict(page.parameters(name))
@@ -404,33 +408,34 @@ def component_source(folder: Path, shape: Shape) -> str:
     return source.removesuffix("\n") if shape.inline else source
 
 
-def contract_value(legacy: str, shape: Shape, name: str, value: object) -> object:
-    """One value of a built-in component: text as ``str()`` shows it, html
-    only as a ``Raw`` value, data as given."""
+def value_kind(shape: Shape, name: str) -> str:
+    """How the value ``name`` of ``shape`` is read: as text, as html (a ``Raw``
+    value) or as data."""
     if name in shape.text:
-        return value if type(value) is str else str(value)
-    if name in shape.blocks and not isinstance(value, Raw):
-        raise TemplateError(f"{legacy}: {name!r} is raw but not a Raw value")
-    return value
+        return "text"
+    return "block" if name in shape.blocks else "data"
 
 
-def contract_values(
-    legacy: str, shape: Shape, values: Mapping[str, object]
-) -> dict[str, object]:
-    """The values of a built-in component from the legacy values of ``legacy``:
-    a text value as ``str()`` shows it, an html value as given (``Raw``), and a
-    flag from the markup the legacy value held. A name given only for a
-    theme's version may be left out."""
-    given: dict[str, object] = {}
-    try:
-        for name in (*shape.text, *shape.blocks, *shape.data):
-            if name in values or name not in shape.theme_only:
-                given[name] = contract_value(legacy, shape, name, values[name])
-        for flag in shape.flags:
-            given[flag.name] = bool(values[flag.legacy])
-    except KeyError as exc:
-        raise TemplateError(f"{legacy}: no value for {exc.args[0]!r}") from None
-    return given
+@functools.cache
+def legacy_plans() -> dict[str, tuple[str, list[tuple[str, str, str, bool]]]]:
+    """How the legacy values of each legacy file name become the values of its
+    built-in component, as ``core.PageTemplate`` takes them: the component,
+    and its values as ``(key, parameter, kind, optional)`` in the order they
+    are read. A text value is shown as ``str()`` shows it, an html value must
+    be ``Raw``, a data value is given as it is, and a flag is the truth of the
+    legacy value that held its markup. A name given only for a theme's
+    version may be left out, and is dropped when the component does not read
+    it. A missing value, or html that is not ``Raw``, is a ``TemplateError``."""
+    plans: dict[str, tuple[str, list[tuple[str, str, str, bool]]]] = {}
+    for legacy, name in LEGACY.items():
+        shape = SHAPES[name]
+        values = [
+            (each, each, value_kind(shape, each), each in shape.theme_only)
+            for each in (*shape.text, *shape.blocks, *shape.data)
+        ]
+        values.extend((flag.legacy, flag.name, "flag", False) for flag in shape.flags)
+        plans[legacy] = (name, values)
+    return plans
 
 
 class Templates:
@@ -528,7 +533,7 @@ class Templates:
         """Render the component ``name`` for ``ui.use``: only ``Placed``
         values are html; datetimes are shown in ``timezone``."""
         page = (self._prepared or self.prepare()).page
-        return self.placed(page.render(name, values, Placed, timezone))
+        return page.html(name, values, Placed, timezone, Raw)
 
     @property
     def sources(self) -> dict[str, str]:
@@ -551,30 +556,26 @@ class Templates:
         """Render the built-in component ``name`` with ``values`` as they are:
         ``Raw`` values are html, the others text or data."""
         page = (self._prepared or self.prepare()).page
-        return self.placed(page.render(name, values, Raw, datetime.UTC))
-
-    def placed(self, rendered: tuple[str, list[str]]) -> Raw:
-        html, replaced = rendered
-        for where in replaced:
-            log.warning("%s: an unsafe URL was replaced by about:invalid", where)
-        return Raw(html)
+        return page.html(name, values, Raw, datetime.UTC, Raw)
 
     def render(self, component: str, /, **values: Any) -> Raw:
         """Render the component of legacy file name ``component``: its override
-        when the application gives one, else the built-in component."""
+        when the application gives one, else the built-in component, whose
+        values are mapped in Rust as ``legacy_plans`` says."""
         legacy = self._legacy.get(component)
         if legacy is not None:
             return render_legacy(component, legacy, values)
-        name = LEGACY.get(component)
-        if name is None:
+        page = (self._prepared or self.prepare()).page
+        rendered = page.legacy(component, values, Raw, datetime.UTC)
+        if rendered is None:
             raise TemplateError(f"unknown component {component!r}")
-        shape = SHAPES[name]
-        given = contract_values(component, shape, values)
-        prepared = self._prepared or self.prepare()
-        read = prepared.params.get(name, {})
-        for unread in (n for n in shape.theme_only if n in given and n not in read):
-            del given[unread]
-        return self.placed(prepared.page.render(name, given, Raw, datetime.UTC))
+        return rendered
+
+
+def unsafe_urls(replaced: Iterable[str]) -> None:
+    """Log each address a render replaced by ``about:invalid``."""
+    for where in replaced:
+        log.warning("%s: an unsafe URL was replaced by about:invalid", where)
 
 
 def render_legacy(

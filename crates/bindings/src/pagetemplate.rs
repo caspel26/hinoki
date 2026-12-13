@@ -105,15 +105,55 @@ pub(crate) struct Comp {
     pub name: String,
     pub file: String,
     pub params: Vec<String>,
+    /// The parameter names interned, so a key given from Python is most
+    /// often found by identity.
+    pub keys: Vec<Py<PyString>>,
     pub required: Vec<bool>,
     pub ops: Vec<Op>,
+    /// The literal text of its top-level ops, the least it renders: the
+    /// capacity its output starts with.
+    pub hint: usize,
+}
+
+/// How a legacy value becomes the value of a parameter.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Conv {
+    /// Text as `str()` shows it.
+    Text,
+    /// Html: an instance of the block type, as given.
+    Block,
+    /// Data, as given.
+    Data,
+    /// The truth of the legacy value.
+    Flag,
+}
+
+/// One legacy value: the key it is given under, the parameter it fills
+/// (`None` when the component does not take it), how it is converted, and
+/// whether it may be left out (a name given only for a theme's version).
+pub(crate) struct LegacyValue {
+    pub key: Py<PyString>,
+    pub name: String,
+    pub param: Option<usize>,
+    pub conv: Conv,
+    pub optional: bool,
+}
+
+/// The values of a legacy file name, mapped once onto the component it
+/// stands for.
+pub(crate) struct LegacyPlan {
+    pub legacy: String,
+    pub comp: usize,
+    pub values: Vec<LegacyValue>,
 }
 
 /// Everything a render reads: the components, the component each name
-/// resolves to from the top, and the cache of record field plans.
+/// resolves to from the top, the plans of the legacy file names and the
+/// cache of record field plans.
 pub(crate) struct Inner {
     pub comps: Vec<Comp>,
     pub top: HashMap<String, usize>,
+    pub legacy: HashMap<String, LegacyPlan>,
     pub fields: Mutex<HashMap<(usize, usize), FieldPlan>>,
 }
 
@@ -446,6 +486,15 @@ fn place_of(slot: Option<&Slot>) -> Place {
     }
 }
 
+fn literal_len(ops: &[Op]) -> usize {
+    ops.iter()
+        .map(|op| match op {
+            Op::Text(text) => text.len(),
+            _ => 0,
+        })
+        .sum()
+}
+
 fn build(py: Python<'_>, templates: &BTreeMap<Key, Compiled>, composition: &Composition) -> Inner {
     let keys: Vec<Key> = templates.keys().cloned().collect();
     let index: HashMap<&Key, usize> = keys.iter().enumerate().map(|(i, k)| (k, i)).collect();
@@ -475,12 +524,18 @@ fn build(py: Python<'_>, templates: &BTreeMap<Key, Compiled>, composition: &Comp
                 loops: Vec::new(),
             };
             let template = &templates[key];
+            let ops = builder.nodes(&template.nodes);
             Comp {
                 name: key.0.clone(),
                 file: template.name.clone(),
                 params: all_params[i].clone(),
+                keys: all_params[i]
+                    .iter()
+                    .map(|name| PyString::intern(py, name).unbind())
+                    .collect(),
                 required: taken[i].values().copied().collect(),
-                ops: builder.nodes(&template.nodes),
+                hint: literal_len(&ops),
+                ops,
             }
         })
         .collect();
@@ -494,8 +549,62 @@ fn build(py: Python<'_>, templates: &BTreeMap<Key, Compiled>, composition: &Comp
     Inner {
         comps,
         top,
+        legacy: HashMap::new(),
         fields: Mutex::new(HashMap::new()),
     }
+}
+
+/// A legacy file name as Python gives it: the component it stands for and
+/// its values as `(key, parameter, kind, optional)`.
+type LegacyArg = (String, Vec<(String, String, String, bool)>);
+
+fn conv_of(kind: &str) -> PyResult<Conv> {
+    match kind {
+        "text" => Ok(Conv::Text),
+        "block" => Ok(Conv::Block),
+        "data" => Ok(Conv::Data),
+        "flag" => Ok(Conv::Flag),
+        _ => Err(PyValueError::new_err(format!(
+            "unknown kind {kind:?} of a legacy value; the kinds are text, block, data, flag"
+        ))),
+    }
+}
+
+/// The plans of the legacy file names whose component is defined; the
+/// parameters are those of the component each name resolves to from the top.
+fn legacy_plans(
+    py: Python<'_>,
+    inner: &Inner,
+    given: HashMap<String, LegacyArg>,
+) -> PyResult<HashMap<String, LegacyPlan>> {
+    let mut plans = HashMap::with_capacity(given.len());
+    for (legacy, (name, values)) in given {
+        let Some(&comp) = inner.top.get(&name) else {
+            continue;
+        };
+        let params = &inner.comps[comp].params;
+        let values = values
+            .into_iter()
+            .map(|(key, param, kind, optional)| {
+                Ok(LegacyValue {
+                    key: PyString::intern(py, &key).unbind(),
+                    param: position(params, &param),
+                    name: param,
+                    conv: conv_of(&kind)?,
+                    optional,
+                })
+            })
+            .collect::<PyResult<_>>()?;
+        plans.insert(
+            legacy.clone(),
+            LegacyPlan {
+                legacy,
+                comp,
+                values,
+            },
+        );
+    }
+    Ok(plans)
 }
 
 /// The component a file of a templates directory defines, from its name
@@ -536,11 +645,12 @@ impl PageTemplate {
     /// composes them; raises `hinoki.ui.TemplateError` listing every
     /// problem, and `ValueError` for a malformed set of levels.
     #[new]
-    #[pyo3(signature = (levels, *, blocks=None))]
+    #[pyo3(signature = (levels, *, blocks=None, legacy=None))]
     fn new(
         py: Python<'_>,
         levels: Vec<LevelArg>,
         blocks: Option<HashMap<String, Vec<String>>>,
+        legacy: Option<HashMap<String, LegacyArg>>,
     ) -> PyResult<Self> {
         let sources = Sources::new(levels, blocks)?;
         let composition = sources
@@ -566,10 +676,11 @@ impl PageTemplate {
                 )
             })
             .collect();
-        Ok(Self {
-            inner: build(py, &templates, &composition),
-            calls,
-        })
+        let mut inner = build(py, &templates, &composition);
+        if let Some(legacy) = legacy {
+            inner.legacy = legacy_plans(py, &inner, legacy)?;
+        }
+        Ok(Self { inner, calls })
     }
 
     /// Every resolved use site.
@@ -603,5 +714,39 @@ impl PageTemplate {
         timezone: &Bound<'_, PyAny>,
     ) -> PyResult<(String, Vec<String>)> {
         pagerender::render(py, &self.inner, name, values, block_type, timezone)
+    }
+
+    /// Renders the component `name` as `render` does, and returns the html
+    /// as an instance of `result`; each replaced address is reported to
+    /// `hinoki.ui.templates.unsafe_urls`.
+    fn html<'py>(
+        &self,
+        py: Python<'py>,
+        name: &str,
+        values: &Bound<'py, PyDict>,
+        block_type: &Bound<'py, PyType>,
+        timezone: &Bound<'py, PyAny>,
+        result: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let comp = pagerender::resolve(py, &self.inner, name)?;
+        pagerender::html(py, &self.inner, comp, values, block_type, timezone, result)
+    }
+
+    /// Renders the component a legacy file name stands for, from the values
+    /// the legacy template was given: text as `str()` shows it, html only as
+    /// an instance of `raw` (the result's type too), a flag as the truth of
+    /// its legacy value. `None` when no component stands for `legacy`.
+    fn legacy<'py>(
+        &self,
+        py: Python<'py>,
+        legacy: &str,
+        values: &Bound<'py, PyDict>,
+        raw: &Bound<'py, PyType>,
+        timezone: &Bound<'py, PyAny>,
+    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let Some(plan) = self.inner.legacy.get(legacy) else {
+            return Ok(None);
+        };
+        pagerender::legacy(py, &self.inner, plan, values, raw, timezone).map(Some)
     }
 }

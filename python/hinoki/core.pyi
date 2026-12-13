@@ -1285,6 +1285,7 @@ class PageTemplate:
         levels: list[tuple[str, str, list[tuple[str, str, str]]]],
         *,
         blocks: dict[str, list[str]] | None = None,
+        legacy: dict[str, tuple[str, list[tuple[str, str, str, bool]]]] | None = None,
     ) -> None: ...
     def calls(
         self,
@@ -1297,6 +1298,24 @@ class PageTemplate:
         block_type: type[str],
         timezone: tzinfo,
     ) -> tuple[str, list[str]]: ...
+    def html[R: str](
+        self,
+        name: str,
+        values: dict[str, object],
+        block_type: type[str],
+        timezone: tzinfo,
+        result: type[R],
+    ) -> R:
+        """``render``, returning ``result(html)``; each replaced address is
+        reported to ``hinoki.ui.templates.unsafe_urls``."""
+    def legacy[R: str](
+        self, legacy: str, values: dict[str, Any], raw: type[R], timezone: tzinfo
+    ) -> R | None:
+        """The component the legacy file name ``legacy`` stands for, rendered
+        from the legacy values (``legacy=`` of the constructor maps each to a
+        parameter: text as ``str()`` shows it, html only as ``raw``, data as
+        given, a flag as the truth of its legacy value); ``None`` when no
+        component stands for it."""
 
 def component_file_name(name: str) -> str:
     """The component a file of a templates directory defines, from its name

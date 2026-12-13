@@ -18,6 +18,7 @@
 //!   budget of `MAX_REPEATED_ITERATIONS`. Every buffer (the page and each
 //!   section or body) is capped at `MAX_OUTPUT_BYTES`.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -33,8 +34,8 @@ use pyo3::types::{
 };
 
 use crate::pagetemplate::{
-    template_error, template_error_as, Arg, Comp, ForOp, Inner, LoopField, Op, Place, Plan, Root,
-    Test, UseOp,
+    template_error, template_error_as, Arg, Comp, Conv, ForOp, Inner, LegacyPlan, LegacyValue,
+    LoopField, Op, Place, Plan, Root, Test, UseOp,
 };
 use crate::pytypes::{projected_item_class, projected_list_class, secret_class};
 
@@ -49,6 +50,7 @@ pub const MAX_REPEATED_ITERATIONS: usize = 100_000;
 const MAX_FIELD_PLANS: usize = 4096;
 
 static VALUE_TEXT: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static UNSAFE_URLS: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static MEMBER_DESCRIPTOR: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static OBJECT_GETATTRIBUTE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 
@@ -89,6 +91,8 @@ struct Scope<'py> {
 /// Why a render stops: a Python error, or a problem of a template.
 enum Fail {
     Py(PyErr),
+    /// A `TemplateError` with this message and no position.
+    Plain(String),
     At {
         comp: usize,
         code: &'static str,
@@ -163,6 +167,68 @@ pub(crate) fn render(
     timezone: &Bound<'_, PyAny>,
 ) -> PyResult<(String, Vec<String>)> {
     let comp = resolve(py, inner, name)?;
+    run(
+        py,
+        inner,
+        comp,
+        top_scope(comp, inner, values),
+        block_type,
+        timezone,
+    )
+}
+
+/// Renders `comp` as `render` does, as an instance of `result`, reporting
+/// each replaced address to Python.
+pub(crate) fn html<'py>(
+    py: Python<'py>,
+    inner: &Inner,
+    comp: usize,
+    values: &Bound<'py, PyDict>,
+    block_type: &Bound<'py, PyType>,
+    timezone: &Bound<'py, PyAny>,
+    result: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let scope = top_scope(comp, inner, values);
+    let (html, replaced) = run(py, inner, comp, scope, block_type, timezone)?;
+    finished(py, html, replaced, result)
+}
+
+/// Renders the component of a legacy plan from the legacy values.
+pub(crate) fn legacy<'py>(
+    py: Python<'py>,
+    inner: &Inner,
+    plan: &LegacyPlan,
+    values: &Bound<'py, PyDict>,
+    raw: &Bound<'py, PyType>,
+    timezone: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let scope = legacy_scope(inner, plan, values, raw);
+    let (html, replaced) = run(py, inner, plan.comp, scope, raw, timezone)?;
+    finished(py, html, replaced, raw.as_any())
+}
+
+fn finished<'py>(
+    py: Python<'py>,
+    html: String,
+    replaced: Vec<String>,
+    result: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    if !replaced.is_empty() {
+        UNSAFE_URLS
+            .import(py, "hinoki.ui.templates", "unsafe_urls")?
+            .call1((replaced,))?;
+    }
+    result.call1((html,))
+}
+
+fn run<'py>(
+    py: Python<'py>,
+    inner: &Inner,
+    comp: usize,
+    scope: Done<Scope<'py>>,
+    block_type: &Bound<'py, PyType>,
+    timezone: &Bound<'py, PyAny>,
+) -> PyResult<(String, Vec<String>)> {
     let mut state = State {
         py,
         inner,
@@ -173,18 +239,75 @@ pub(crate) fn render(
         repeated: 0,
         replaced: Vec::new(),
     };
-    let mut out = String::new();
-    let result = top_scope(comp, inner, values)
-        .and_then(|scope| state.ops(comp, &inner.comps[comp].ops, &scope, &mut out));
+    let mut out = String::with_capacity(inner.comps[comp].hint);
+    let result = scope.and_then(|scope| state.ops(comp, &inner.comps[comp].ops, &scope, &mut out));
     match result {
         Ok(()) => Ok((out, state.replaced)),
         Err(Fail::Py(error)) => Err(error),
+        Err(Fail::Plain(message)) => Err(template_error_as(py, message, Vec::new(), false)),
         Err(Fail::At {
             comp,
             code,
             at,
             message,
         }) => Err(located(py, &inner.comps[comp], code, at, message)),
+    }
+}
+
+/// The scope of a legacy plan: every value converted as its kind says, in
+/// the plan's order; a value the component does not take is an unknown
+/// parameter, unless it is only given for a theme's version.
+fn legacy_scope<'py>(
+    inner: &Inner,
+    plan: &LegacyPlan,
+    values: &Bound<'py, PyDict>,
+    raw: &Bound<'py, PyType>,
+) -> Done<Scope<'py>> {
+    let py = values.py();
+    let mut found = Vec::with_capacity(plan.values.len());
+    for each in &plan.values {
+        let key = each.key.bind(py);
+        let Some(value) = values.get_item(key)? else {
+            if each.optional {
+                continue;
+            }
+            let message = format!("{}: no value for '{key}'", plan.legacy);
+            return Err(Fail::Plain(message));
+        };
+        found.push((each, legacy_value(plan, each, value, raw)?));
+    }
+    let spec = &inner.comps[plan.comp];
+    let mut params = vec![Val::None; spec.params.len()];
+    for (each, value) in found {
+        match each.param {
+            Some(index) => params[index] = Val::Py(value),
+            None if each.optional => {}
+            None => {
+                let message = unknown(spec, &each.name);
+                return Err(fail(plan.comp, "unknown_parameter", None, message));
+            }
+        }
+    }
+    given_scope(plan.comp, spec, params)
+}
+
+fn legacy_value<'py>(
+    plan: &LegacyPlan,
+    each: &LegacyValue,
+    value: Bound<'py, PyAny>,
+    raw: &Bound<'py, PyType>,
+) -> Done<Bound<'py, PyAny>> {
+    match each.conv {
+        Conv::Text if value.is_exact_instance_of::<PyString>() => Ok(value),
+        Conv::Text => Ok(value.str()?.into_any()),
+        Conv::Block if !is_block_value(&value, raw) => Err(Fail::Plain(format!(
+            "{}: '{}' is raw but not a Raw value",
+            plan.legacy, each.name
+        ))),
+        Conv::Block | Conv::Data => Ok(value),
+        Conv::Flag => Ok(PyBool::new(value.py(), value.is_truthy()?)
+            .to_owned()
+            .into_any()),
     }
 }
 
@@ -218,18 +341,34 @@ fn top_scope<'py>(comp: usize, inner: &Inner, values: &Bound<'py, PyDict>) -> Do
     let spec = &inner.comps[comp];
     let mut params = vec![Val::None; spec.params.len()];
     for (key, value) in values.iter() {
-        let key: String = key.extract()?;
-        let Some(index) = spec.params.iter().position(|p| *p == key) else {
-            return Err(fail(comp, "unknown_parameter", None, unknown(spec, &key)));
-        };
+        let index = param_index(comp, spec, &key)?;
         params[index] = Val::Py(value);
     }
+    given_scope(comp, spec, params)
+}
+
+/// The index of the parameter `key` names: by identity first (a keyword
+/// argument is interned), else by its text.
+fn param_index(comp: usize, spec: &Comp, key: &Bound<'_, PyAny>) -> Done<usize> {
+    if let Some(index) = spec.keys.iter().position(|known| known.is(key)) {
+        return Ok(index);
+    }
+    let key = key.cast::<PyString>()?.to_str()?;
+    spec.params
+        .iter()
+        .position(|p| p == key)
+        .ok_or_else(|| fail(comp, "unknown_parameter", None, unknown(spec, key)))
+}
+
+/// The scope of `params` once every required parameter is checked as given.
+fn given_scope<'py>(comp: usize, spec: &Comp, params: Vec<Val<'py>>) -> Done<Scope<'py>> {
     let missing: Vec<&str> = spec
         .params
         .iter()
         .zip(&spec.required)
-        .filter(|(name, required)| **required && !values.contains(name.as_str()).unwrap_or(false))
-        .map(|(name, _)| name.as_str())
+        .zip(&params)
+        .filter(|((_, required), value)| **required && matches!(value, Val::None))
+        .map(|((name, _), _)| name.as_str())
         .collect();
     if !missing.is_empty() {
         let message = format!("{} needs {}", spec.name, missing.join(", "));
@@ -289,7 +428,7 @@ impl<'py> State<'_, 'py> {
     fn is_block(&self, value: &Val<'py>) -> bool {
         match value {
             Val::Block(_) => true,
-            Val::Py(value) => value.is_instance(self.block_type).unwrap_or(false),
+            Val::Py(value) => is_block_value(value, self.block_type),
             Val::None => false,
         }
     }
@@ -310,7 +449,7 @@ impl<'py> State<'_, 'py> {
         match place {
             Place::Url(address) => {
                 let shown = url_or_invalid(address, &text);
-                if shown != text {
+                if shown != &*text {
                     let name = &self.inner.comps[comp].name;
                     self.replaced.push(format!("{name}.{}", plan.text));
                 }
@@ -344,22 +483,22 @@ impl<'py> State<'_, 'py> {
     }
 
     /// The text of a value before escaping, as `ui` components show it.
-    fn text_of(&self, comp: usize, plan: &Plan, value: &Val<'py>) -> Done<String> {
+    fn text_of<'v>(&self, comp: usize, plan: &Plan, value: &'v Val<'py>) -> Done<Cow<'v, str>> {
         let Val::Py(value) = value else {
-            return Ok(String::new());
+            return Ok(Cow::Borrowed(""));
         };
         if value.is_none() {
-            return Ok(String::new());
+            return Ok(Cow::Borrowed(""));
         }
-        if value.is_exact_instance_of::<PyString>() {
-            return Ok(value.cast::<PyString>()?.to_str()?.to_owned());
+        if let Ok(text) = value.cast_exact::<PyString>() {
+            return Ok(Cow::Borrowed(text.to_str()?));
         }
         if value.is_exact_instance_of::<PyBool>() {
             let flag = value.is_truthy()?;
-            return Ok(if flag { "true" } else { "false" }.to_owned());
+            return Ok(Cow::Borrowed(if flag { "true" } else { "false" }));
         }
         if value.is_exact_instance_of::<PyInt>() || value.is_exact_instance_of::<PyFloat>() {
-            return Ok(value.str()?.to_str()?.to_owned());
+            return Ok(Cow::Owned(value.str()?.to_str()?.to_owned()));
         }
         if value.is_instance(secret_class(self.py)?)? {
             let message = format!(
@@ -369,7 +508,7 @@ impl<'py> State<'_, 'py> {
             return Err(fail(comp, "secret_value", Some(plan.at), message));
         }
         let text = VALUE_TEXT.import(self.py, "hinoki.ui.components", "value_text")?;
-        Ok(text.call1((value, self.timezone))?.extract()?)
+        Ok(Cow::Owned(text.call1((value, self.timezone))?.extract()?))
     }
 
     fn eval(&self, comp: usize, plan: &Plan, scope: &Scope<'py>) -> Done<Val<'py>> {
@@ -657,6 +796,13 @@ impl<'py> State<'_, 'py> {
         };
         self.ops(op.callee, &callee.ops, &inner, out)
     }
+}
+
+/// Whether `value` is html: its type is `block_type` or a subclass. The type
+/// itself is read, never a `__class__` the value claims.
+fn is_block_value(value: &Bound<'_, PyAny>, block_type: &Bound<'_, PyType>) -> bool {
+    let ty = value.get_type();
+    ty.is(block_type) || ty.is_subclass(block_type).unwrap_or(false)
 }
 
 /// A scalar or a sequence, which has no fields to read.
