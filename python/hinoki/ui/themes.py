@@ -308,7 +308,7 @@ BENTO = Theme(
         ".hn-nav-item[aria-current=page]{font-weight:700}\n"
         ".hn-count,.hn-nav-item[aria-current=page] .hn-count{background:var(--hn-sidebar-ink);color:var(--hn-sidebar-bg)}\n"
         # Hard ink outlines and offset shadows instead of soft elevation.
-        ".hn-card,.hn-fieldset,.hn-list-cards .hn-table tr,.hn-drawer{border:2px solid var(--hn-line-strong);"
+        ".hn-card,.hn-fieldset,.hn-list-cards .hn-table tbody tr,.hn-drawer{border:2px solid var(--hn-line-strong);"
         "box-shadow:5px 5px 0 var(--hn-line-strong)}\n"
         ".hn-btn,input,select,textarea,.hn-search,.hn-gsearch,.hn-iconbtn,.hn-page{border:2px solid var(--hn-line-strong)}\n"
         ".hn-btn,.hn-iconbtn,.hn-page{box-shadow:3px 3px 0 var(--hn-line-strong);font-weight:700;"
@@ -327,9 +327,13 @@ BENTO = Theme(
         ".hn-tab[aria-current=page]{border-color:var(--hn-line-strong);color:var(--hn-accent-ink)}\n"
         ".hn-tab[aria-current=page]::before{background:var(--hn-accent)}\n"
         ".hn-badge{border:2px solid currentColor;font-weight:700}\n"
-        ".hn-list-cards .hn-table tr:hover{transform:translate(-2px,-2px);box-shadow:7px 7px 0 var(--hn-line-strong)}\n"
-        ".hn-list-cards .hn-table tr.is-selected,.hn-list-cards .hn-table tr.is-open{background:var(--hn-accent-soft);box-shadow:7px 7px 0 var(--hn-line-strong)}\n"
+        ".hn-list-cards .hn-table tbody tr:hover{transform:translate(-2px,-2px);box-shadow:7px 7px 0 var(--hn-line-strong)}\n"
+        ".hn-list-cards .hn-table tbody tr.is-selected,.hn-list-cards .hn-table tbody tr.is-open{background:var(--hn-accent-soft);box-shadow:7px 7px 0 var(--hn-line-strong)}\n"
         ".hn-topbar{background:var(--hn-topbar-bg);border-bottom:2px solid var(--hn-line-strong)}\n"
+        # Buttons on the dark rail read the rail ink, not the page surface.
+        ".hn-sidebar .hn-iconbtn{background:transparent;color:var(--hn-sidebar-ink);"
+        "border-color:var(--hn-sidebar-ink);box-shadow:none}\n"
+        ".hn-sidebar .hn-iconbtn:hover{background:var(--hn-hover);box-shadow:none}\n"
     ),
 )  # fmt: skip
 

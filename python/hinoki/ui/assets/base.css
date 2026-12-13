@@ -43,8 +43,8 @@ svg[hidden] { display: none; position: absolute; }
 .hn-nav-item:hover:not([aria-current="page"]) .hn-nav-label { transform: translateX(2px); }
 .hn-count { padding: .05rem .45rem; border-radius: 6px; background: color-mix(in srgb, var(--hn-text) 7%, transparent); color: var(--hn-muted); font-size: .78rem; font-weight: 500; font-variant-numeric: tabular-nums; transition: background-color var(--hn-dur-1) var(--hn-ease), color var(--hn-dur-1) var(--hn-ease); }
 .hn-nav-item[aria-current="page"] .hn-count { background: color-mix(in srgb, var(--hn-accent) 16%, transparent); color: var(--hn-accent-text); font-weight: 600; }
-.hn-user { display: flex; align-items: center; gap: .65rem; padding: .7rem .4rem 0; border-top: 1px solid var(--hn-line); }
-.hn-user-text { display: grid; line-height: 1.25; min-width: 0; flex: 1; }
+.hn-user { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; padding: .7rem .4rem 0; border-top: 1px solid var(--hn-line); }
+.hn-user-text { display: grid; line-height: 1.25; min-width: 6rem; flex: 1; }
 .hn-user-text strong { overflow-wrap: anywhere; }
 .hn-user-text small { color: var(--hn-muted); }
 
@@ -303,7 +303,7 @@ input[type="checkbox"][aria-invalid="true"] { outline: 2px solid var(--hn-danger
 .hn-list-rows .hn-table tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem 1.1rem; padding: 1rem .25rem; border-bottom: 1px solid var(--hn-line); }
 .hn-list-rows .hn-table td { display: block; padding: 0; border: 0; }
 .hn-list-rows .hn-table td:has(input[type=checkbox]) { align-self: center; }
-.hn-list-rows .hn-table td:has(.hn-rowlink) { flex: 1 1 30%; min-width: 10rem; font-size: 1.2em; font-weight: 600; }
+.hn-list-rows .hn-table td:has(.hn-rowlink) { flex: 1 1 30%; min-width: min(10rem, 100%); max-width: 100%; white-space: normal; overflow-wrap: anywhere; font-size: 1.2em; font-weight: 600; }
 .hn-list-rows .hn-table td:not(:has(.hn-rowlink)):not(:has(input[type=checkbox])) { font-size: .85em; color: var(--hn-muted); }
 
 /* Layout "rail" (bento): a narrow icon rail with each label under its icon. */
