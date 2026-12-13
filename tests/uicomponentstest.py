@@ -183,6 +183,18 @@ def test_a_class_template_iterates_over_schema_records(templates: Templates) -> 
     assert render(templates, StatusList(lines=())) == "<ul><li>No results</li></ul>"
 
 
+def test_a_class_template_places_a_block_with_double_braces(
+    templates: Templates,
+) -> None:
+    class Aside(ui.Component):
+        template = "<aside>{{ body }}</aside>"
+        body: ui.Block
+
+    assert render(templates, Aside(body=ui.Text("<data>"))) == (
+        '<aside><p class="hn-page-text">&lt;data&gt;</p></aside>'
+    )
+
+
 def test_a_typed_block_in_an_attribute_is_refused_when_loaded() -> None:
     class InvalidBlock(ui.Component):
         template = '<p title="{{ body }}">{% if body %}Body{% endif %}</p>'
