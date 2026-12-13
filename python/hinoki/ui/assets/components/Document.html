@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="{{ lang }}" data-theme="{{ theme }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{ title }}{% if site %} · {{ site }}{% elif admin %} · {% endif %}</title>
+<link rel="stylesheet" href="{{ stylesheet }}">
+{% if head %}{{ head }}{% endif %}{{ scripts }}</head>
+<body>
+{{ sprite }}
+<a class="hn-skip" href="#main">Skip to content</a>
+{{ children }}{% if footer %}{{ footer }}{% endif %}</body>
+</html>

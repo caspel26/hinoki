@@ -1,0 +1,1 @@
+{% for crumb in items %}{% if loop.last %}<strong>{{ crumb.label }}</strong>{% elif crumb.href %}<a href="{{ crumb.href }}">{{ crumb.label }}</a><span class="hn-crumb-sep" aria-hidden="true">/</span>{% else %}{{ crumb.label }}<span class="hn-crumb-sep" aria-hidden="true">/</span>{% endif %}{% endfor %}

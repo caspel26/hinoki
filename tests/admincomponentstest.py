@@ -68,9 +68,9 @@ async def test_a_component_in_a_section_a_cell_and_details(tmp_path: Path) -> No
         tmp_path,
         Section(
             "Quota <x>",
-            Meter("Disk <b>", 40),
-            Table(("User", "Quota"), [("ann", Meter("q", 1))]),
-            Details({"Mail": Meter("m", 2)}),
+            Meter(label="Disk <b>", value=40),
+            Table(("User", "Quota"), [("ann", Meter(label="q", value=1))]),
+            Details({"Mail": Meter(label="m", value=2)}),
         ),
     )
     assert status == 200
@@ -97,7 +97,8 @@ async def test_a_link_is_a_block_and_an_unsafe_one_is_text(tmp_path: Path) -> No
 
 async def test_a_slot_renders_blocks_and_checks_the_url(tmp_path: Path) -> None:
     status, body, _ = await fetch(
-        tmp_path, Panel("javascript:x", (ui.Text("inside"), Meter("n", 3)))
+        tmp_path,
+        Panel(link="javascript:x", body=(ui.Text("inside"), Meter(label="n", value=3))),
     )
     assert status == 200
     assert '<a href="about:invalid">more</a>' in body
@@ -105,7 +106,9 @@ async def test_a_slot_renders_blocks_and_checks_the_url(tmp_path: Path) -> None:
 
 
 async def test_an_action_button_in_a_slot_is_refused(tmp_path: Path) -> None:
-    status, _, _ = await fetch(tmp_path, Panel("/", (ActionButton("Go", "go"),)))
+    status, _, _ = await fetch(
+        tmp_path, Panel(link="/", body=(ActionButton("Go", "go"),))
+    )
     assert status == 500
 
 

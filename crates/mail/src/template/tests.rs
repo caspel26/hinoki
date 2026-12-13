@@ -357,18 +357,99 @@ fn an_address_is_checked_with_the_literal_text_that_follows_it() {
 }
 
 #[test]
-fn an_address_followed_by_a_tag_or_a_value_must_close_its_own_scheme() {
-    for (html, name) in [
+fn an_address_is_checked_with_the_literal_text_before_it() {
+    // The scheme is read from the whole attribute value: literal text before
+    // the value counts.
+    for (html, value) in [
+        (r#"<a href="java{{ u }}">x</a>"#, "script:alert(1)"),
+        (r#"<a href=" java{{ u }}">x</a>"#, "script:alert(1)"),
+        (r#"<a href="x{{ u }}">x</a>"#, "https://example.com/"),
+    ] {
+        let template = compile("s", None, html);
+        let error = template.render(&map(vec![("u", s(value))])).unwrap_err();
+        assert_eq!(first(&error).reason, Reason::UnsafeUrl, "{html}");
+        assert_eq!(first(&error).variable.as_deref(), Some("u"), "{html}");
+    }
+    // A literal scheme that is not allowed, or a character reference before
+    // the scheme is settled, is refused when compiling.
+    for html in [
+        r#"<a href="javascript:{{ u }}">x</a>"#,
+        r#"<a href="JavaScript:{{ u }}">x</a>"#,
+        r##"<a href=" java&#10;script:{{ u }}">x</a>"##,
+        "<a href=\"java\nscript:{{ u }}\">x</a>",
+        r#"<a href="javascript&colon;{{ u }}">x</a>"#,
+        r##"<a href="java&#115;cript:{{ u }}">x</a>"##,
+        r##"<a href="&#106;{{ u }}">x</a>"##,
+        r#"<a href="&{{ u }}">x</a>"#,
+        r#"<img src="data:text/html,{{ u }}">"#,
+    ] {
+        let error = Template::compile("t", "s", None, html).unwrap_err();
+        let problem = first(&error);
+        assert_eq!(problem.reason, Reason::UnsafeContext, "{html}");
+        assert_eq!(problem.variable.as_deref(), Some("u"), "{html}");
+    }
+    for (html, value) in [
+        (r#"<a href="mailto:{{ u }}">x</a>"#, "a@example.com"),
+        (r#"<a href="tel:{{ u }}">x</a>"#, "+3900"),
         (
-            r#"<a href="{{ u }}{% if c %}:alert(1){% endif %}">x</a>"#,
-            "u",
+            r#"<a href="https://x.test/{{ u }}">x</a>"#,
+            "javascript:alert(1)",
         ),
-        (r#"<a href="{{ u }}{{ v }}">x</a>"#, "u"),
+        (r#"<a href="/u/{{ u }}">x</a>"#, "javascript:alert(1)"),
+        (r#"<a href="?q={{ u }}">x</a>"#, "a:b"),
+        (r##"<a href="#{{ u }}">x</a>"##, "a:b"),
+        ("<a href=\"\n  {{ u }}\">x</a>", "https://example.com/"),
         (
-            r#"<a href="{% for w in us %}{% if c %}:{% endif %}{{ w }}{% endfor %}">x</a>"#,
-            "w",
+            r#"<a href="https://x.test/?a=1&amp;b={{ u }}">x</a>"#,
+            "c:d",
         ),
     ] {
+        let template = compile("s", None, html);
+        let rendered = template.render(&map(vec![("u", s(value))]));
+        assert!(rendered.is_ok(), "{html} {value:?}");
+    }
+}
+
+#[test]
+fn an_inline_image_may_be_named_after_a_literal_cid_scheme() {
+    // `cid:` names a part of the message; a value after the `:` cannot
+    // change the scheme.
+    for html in [
+        r#"<img src="cid:{{ name }}">"#,
+        r#"<img src=" CID:logo-{{ name }}">"#,
+        r#"<td background="cid:{{ name }}">"#,
+    ] {
+        let template = compile("s", None, html);
+        let rendered = template
+            .render(&map(vec![("name", s("javascript:alert(1)"))]))
+            .unwrap();
+        assert!(rendered.html.contains("javascript:alert(1)"), "{html}");
+    }
+    let image = compile("s", None, r#"<img src="cid:{{ name }}">"#);
+    assert_eq!(
+        image.render(&map(vec![("name", s("logo"))])).unwrap().html,
+        r#"<img src="cid:logo">"#
+    );
+    let error = image.render(&map(vec![("name", s("a\nb"))])).unwrap_err();
+    assert_eq!(first(&error).reason, Reason::UnsafeUrl);
+    // A link or a form does not open a part of the message, and other
+    // literal schemes stay refused.
+    for html in [
+        r#"<a href="cid:{{ x }}">x</a>"#,
+        r#"<form action="cid:{{ x }}"></form>"#,
+        r#"<img src="data:image/png;base64,{{ x }}">"#,
+        r#"<img src="javascript:{{ x }}">"#,
+        r#"<img src="cidx:{{ x }}">"#,
+        r#"<img src="c&#105;d:{{ x }}">"#,
+    ] {
+        let error = Template::compile("t", "s", None, html).unwrap_err();
+        assert_eq!(first(&error).reason, Reason::UnsafeContext, "{html}");
+    }
+}
+
+#[test]
+fn an_address_followed_by_a_tag_or_a_value_must_close_its_own_scheme() {
+    for (html, name) in [(r#"<a href="{{ u }}{{ v }}">x</a>"#, "u")] {
         let template = compile("s", None, html);
         let context = |u: &str| {
             map(vec![
@@ -389,6 +470,134 @@ fn an_address_followed_by_a_tag_or_a_value_must_close_its_own_scheme() {
             );
         }
     }
+}
+
+#[test]
+fn a_block_may_wrap_whole_attributes_of_a_start_tag() {
+    for html in [
+        r#"<td{% if a %} class="x"{% endif %}>y</td>"#,
+        r#"<a href="/x"{% if b %} title="{{ t }}"{% endif %}>y</a>"#,
+        r#"<a href="/x"{% if b %}title="{{ t }}"{% endif %}>y</a>"#,
+        r#"<a {% if a %}title="x"{% else %}class="y"{% endif %} href="{{ u }}">y</a>"#,
+        r#"<td nowrap{% if a %} class="x"{% endif %}/>"#,
+        r#"<td nowrap {% if a %}class="x" {% endif %}>"#,
+        r#"<td{% for i in l %} data-x="{{ i }}"{% endfor %}>"#,
+        r#"<td{% if a %}{% if b %} class="x"{% endif %}{% endif %}>"#,
+        "{% if a %}<b>{{ t }}</b>{% else %}<i>{{ t }}</i>{% endif %}",
+        "{% for i in l %}<li title=\"{{ i }}\">{{ i }}</li>{% endfor %}",
+        "<style>{% if a %}a{color:#000}{% else %}b{}{% endif %}</style><p>{{ t }}</p>",
+        "<!--[if mso]>{% if a %}<v:rect>{{ t }}</v:rect>{% endif %}<![endif]--><p>{{ t }}</p>",
+        "<!-- {% if a %} x {% endif %} --><p>{{ t }}</p>",
+    ] {
+        let compiled = Template::compile("t", "s", None, html);
+        assert!(compiled.is_ok(), "{html}: {compiled:?}");
+    }
+}
+
+#[test]
+fn a_block_may_sit_in_a_quoted_value_that_is_not_an_address_a_handler_or_a_style() {
+    for html in [
+        r#"<a class="btn{% if p %} primary{% endif %}" href="{{ u }}">go</a>"#,
+        r#"<a title="{% if a %}A{% else %}B {{ x }}{% endif %}">go</a>"#,
+        r#"<td class='{% for c in l %}{{ c }} {% endfor %}'>"#,
+        r#"<p data-x="{% if a %}<b>{% endif %}">{{ x }}</p>"#,
+    ] {
+        let compiled = Template::compile("t", "s", None, html);
+        assert!(compiled.is_ok(), "{html}: {compiled:?}");
+    }
+    let template = compile(
+        "s",
+        None,
+        r#"<a class="btn{% if p %} primary{% endif %}">go</a>"#,
+    );
+    let html = |p: bool| {
+        template
+            .render(&map(vec![("p", Value::Bool(p))]))
+            .unwrap()
+            .html
+    };
+    assert_eq!(html(true), r#"<a class="btn primary">go</a>"#);
+    assert_eq!(html(false), r#"<a class="btn">go</a>"#);
+    for (html, column) in [
+        (
+            r#"<a href="{% if a %}javascript:{% endif %}{{ u }}">x</a>"#,
+            13,
+        ),
+        (r#"<img src="/i/{% if a %}x{% endif %}">"#, 17),
+        (r#"<a onclick="{% if a %}f(){% endif %}">x</a>"#, 16),
+        (r#"<a ONMOUSEOVER="{% if a %}f(){% endif %}">x</a>"#, 20),
+        (r#"<p style="{% if a %}color:red{% endif %}">x</p>"#, 14),
+        // A branch may not hold the closing quote.
+        (r#"<a class="{% if a %}x"{% endif %} {{ v }}">x</a>"#, 26),
+        (
+            r#"<a class="{% if a %}x{% else %}z" y="{% endif %}">x</a>"#,
+            41,
+        ),
+        (r#"<a title='{% for i in l %}'{% endfor %}'>x</a>"#, 31),
+        (r#"<a title="{% for i in l %}x" y="{% endfor %}">x</a>"#, 36),
+    ] {
+        let error = Template::compile("t", "s", None, html).unwrap_err();
+        let problem = first(&error);
+        assert_eq!(problem.reason, Reason::UnexpectedTag, "{html}");
+        assert_eq!(problem.at, Some(Pos { line: 1, column }), "{html}");
+    }
+}
+
+#[test]
+fn a_block_that_splits_html_is_refused_where_it_splits_it() {
+    for (html, column) in [
+        // In a tag name, an attribute name, between a name and `=`, in a value.
+        ("<t{% if a %}d{% endif %}>", 6),
+        ("<a cl{% if a %}ass{% endif %}=\"x\">", 9),
+        ("<a x{% if a %}=\"1\"{% endif %}>", 8),
+        ("<a x {% if a %}=\"1\"{% endif %}>", 9),
+        ("<td nowrap {% if a %} =\"x\"{% endif %}>", 15),
+        ("<a title=x{% if a %}y{% endif %}>", 14),
+        ("<a title={% if a %}\"x\"{% endif %}>", 13),
+        (
+            "<a href=\"{{ u }}{% if c %}:alert(1){% endif %}\">x</a>",
+            20,
+        ),
+        ("<a href=\"{% if c %}:{% endif %}{{ u }}\">x</a>", 13),
+        // A branch that opens or closes a tag.
+        ("{% if a %}<b{% endif %}>", 16),
+        ("<b {% if a %}>{% endif %}", 18),
+        ("<{% if a %}b{% endif %}>", 5),
+        ("</a{% if a %}{% endif %}>", 7),
+        (
+            "<a {% if a %}title=\"x\"{% else %}class=\"y{% endif %}\">",
+            44,
+        ),
+        // Branches that leave the scanner in different places.
+        ("<a {% if a %}title=\"{% endif %}{{ x }}\">go</a>", 24),
+        (
+            "{% for i in l %}<a title=\"{% endfor %}{{ x }}\">go</a>",
+            30,
+        ),
+        (
+            "<a {% if c %}title{% else %}onclick{% endif %}=\"{{ u }}\">",
+            22,
+        ),
+        ("<style>x</sty{% if a %}le{% endif %}><p>{{ u }}</p>", 29),
+        ("{% if a %}<!--{% endif %}<p>{{ u }}</p>", 18),
+        ("{% if a %}<script>{% endif %}<p>{{ u }}</p>", 22),
+        // The text after the block must keep the attribute boundary.
+        ("<td{% if a %} class=\"x\"{% endif %}y>", 7),
+        ("<a href=\"{% for w in us %}{{ w }}{% endfor %}\">x</a>", 13),
+        ("<a {% for i in l %}x{% endfor %}>", 24),
+    ] {
+        let error = Template::compile("t", "s", None, html).unwrap_err();
+        let problem = first(&error);
+        assert_eq!(problem.reason, Reason::UnexpectedTag, "{html}");
+        assert_eq!(problem.part, Some(Part::Html), "{html}");
+        assert_eq!(problem.at, Some(Pos { line: 1, column }), "{html}");
+    }
+    let error = Template::compile("t", "s", None, "<p>\n<a x{% if a %}=1{% endif %}>").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "template 't': unexpected tag (blocks must nest, and must wrap text, whole tags or \
+         whole attributes) in html at line 2, column 8"
+    );
 }
 
 #[test]

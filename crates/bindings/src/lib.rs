@@ -38,6 +38,8 @@ mod nativelinks;
 mod nativerun;
 mod openapidiff;
 mod outbound;
+mod pagerender;
+mod pagetemplate;
 mod policy;
 mod pytypes;
 mod query;
@@ -304,6 +306,9 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(admintemplate::template_placeholders, m)?)?;
     m.add_class::<admintemplate::AdminTemplate>()?;
     m.add_class::<uitemplate::UiTemplate>()?;
+    m.add_class::<pagetemplate::PageTemplate>()?;
+    m.add_function(wrap_pyfunction!(pagetemplate::component_file_name, m)?)?;
+    m.add_function(wrap_pyfunction!(pagetemplate::theme_file_name, m)?)?;
     m.add_function(wrap_pyfunction!(recent::append_recent, m)?)?;
     m.add_function(wrap_pyfunction!(recent::read_recent, m)?)?;
     m.add_function(wrap_pyfunction!(cache::validate_cache_key, m)?)?;

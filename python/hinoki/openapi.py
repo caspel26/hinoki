@@ -16,7 +16,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, cast, get_args, get_origin
 
 from hinoki.errors import MAX_RETRY_AFTER, APIError, RegistrationError, TooManyRequests
-from hinoki.fieldtypes import NULL_MEMBERS, FieldType, is_union
+from hinoki.fieldtypes import NULL_MEMBERS, FieldType, is_union, python_only_fields
 from hinoki.filters import (
     MAX_IN_ITEMS,
     MAX_SEARCH_CHARS,
@@ -727,6 +727,12 @@ class OpenAPIBuilder:
         return ref(name)
 
     def object_schema(self, schema: type[Schema]) -> dict[str, Any]:
+        block_fields = python_only_fields(schema)
+        if block_fields:
+            raise RegistrationError(
+                f"{schema.__name__} holds ui.Block fields ({', '.join(block_fields)}); "
+                "JSON Schema cannot describe them"
+            )
         specs = schema_fields(schema)
         result: dict[str, Any] = {
             "type": "object",

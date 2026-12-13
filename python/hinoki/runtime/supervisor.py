@@ -35,12 +35,22 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 from types import FrameType
 from typing import Any
 
+from hinoki.project import (
+    ProjectError,
+    ProjectManifest,
+    find_manifest_or_none,
+    load_manifest,
+)
 from hinoki.terminal import Style
+from hinoki.ui import theme_sources
+from hinoki.ui.theme_directory import MAX_CHAIN, THEME_NAME
+from hinoki.ui.themes import THEMES
 
 POLL = 0.25
 # Windows has no SIGHUP, so a reload there is never offered (``serve`` checks).
@@ -53,12 +63,98 @@ KILL_MARGIN = 5.0
 # Seconds past the lifespan startup timeout that a new worker has to report ready
 # (importing the target comes before the lifespan).
 READY_MARGIN = 5.0
+# Theme directories outside the project that ``dev`` watches, at most.
+MAX_WATCHED_THEMES = 16
+# Theme assets and fonts reload ``dev`` too.
+WATCHED_EXTENSIONS = (
+    *(".toml", ".env", ".html", ".css", ".svg", ".woff2", ".woff"),
+    *(".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".avif"),
+)
 
 
 def docs_line(url: str, style: Style) -> str:
     """The ``docs:`` line: the address in the brand colour on a colour terminal,
     plain text otherwise."""
     return f"{style.paint('docs:', 'brand', bold=True)} {style.paint(url, 'brand')}"
+
+
+def dev_watch_roots(cwd: Path) -> tuple[Path, ...]:
+    """Watch the working directory, an external app templates directory and
+    the directories of the configured themes (``[ui] theme`` in the manifest,
+    ``[admin] theme`` in ``settings.toml`` beside it) with their directory
+    parents. Nothing is imported: an installed theme is only located."""
+    manifest_path = find_manifest_or_none(cwd)
+    if manifest_path is None:
+        return (cwd,)
+    try:
+        manifest = load_manifest(manifest_path)
+    except ProjectError:
+        # Keep watching the project so a corrected manifest restarts the worker.
+        return (cwd,)
+    found: list[Path] = []
+    if manifest.templates_directory is not None:
+        found.append(manifest.templates_directory.resolve())
+    for value in configured_themes(manifest):
+        found += theme_chain(value, manifest.root)
+    return (cwd, *outside(found, cwd))
+
+
+def outside(found: list[Path], cwd: Path) -> list[Path]:
+    """The existing directories of ``found`` outside ``cwd``, once each."""
+    roots: list[Path] = []
+    for root in found:
+        if root.is_dir() and not root.is_relative_to(cwd) and root not in roots:
+            roots.append(root)
+    return roots[:MAX_WATCHED_THEMES]
+
+
+def configured_themes(manifest: ProjectManifest) -> list[str]:
+    """``[ui] theme`` and the ``[admin] theme`` of ``settings.toml``."""
+    values = [manifest.ui_theme] if manifest.ui_theme else []
+    try:
+        text = (manifest.root / "settings.toml").read_text(encoding="utf-8")
+        admin = tomllib.loads(text).get("admin")
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        return values
+    theme = admin.get("theme") if isinstance(admin, dict) else None
+    return [*values, theme] if isinstance(theme, str) and theme else values
+
+
+def theme_root(value: str, base: Path) -> Path | None:
+    """The directory of the theme ``value`` names (an installed name or a
+    path relative to ``base``); ``None`` for a built-in or unknown one."""
+    if value in THEMES or value == "none":
+        return None
+    if THEME_NAME.fullmatch(value):
+        try:
+            return theme_sources.installed_root(value)
+        except ValueError:
+            return None
+    path = Path(value).expanduser()
+    return path if path.is_absolute() else base / path
+
+
+def parent_of(root: Path) -> str | None:
+    """The ``extends`` of the theme at ``root`` (``studio`` when unset)."""
+    try:
+        data = tomllib.loads((root / "theme.toml").read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        return None
+    options = data.get("theme")
+    parent = options.get("extends", "studio") if isinstance(options, dict) else None
+    return parent if isinstance(parent, str) else None
+
+
+def theme_chain(value: str | None, base: Path) -> Iterator[Path]:
+    """The directories of the theme ``value`` and of its directory or
+    installed parents, child first, up to the longest chain a theme loads."""
+    for _ in range(MAX_CHAIN):
+        root = theme_root(value, base) if value else None
+        if root is None or not root.is_dir():
+            return
+        base = root.resolve()
+        yield base
+        value = parent_of(base)
 
 
 class Supervisor:
@@ -214,8 +310,8 @@ class Supervisor:
         from watchfiles import PythonFilter, watch  # noqa: PLC0415 - optional
 
         yield from watch(
-            Path.cwd(),
-            watch_filter=PythonFilter(extra_extensions=(".toml", ".env")),
+            *dev_watch_roots(Path.cwd().resolve()),
+            watch_filter=PythonFilter(extra_extensions=WATCHED_EXTENSIONS),
             stop_event=self.stop,
             yield_on_timeout=True,
             rust_timeout=int(POLL * 1000),

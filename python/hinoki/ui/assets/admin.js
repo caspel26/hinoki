@@ -65,7 +65,7 @@
         var tr = box.closest("tr");
         if (tr) { tr.classList.toggle("is-selected", box.checked); }
       });
-      if (bar) { bar.classList.toggle("is-active", chosen.length > 0); }
+      if (bar) { bar.hidden = chosen.length === 0; }
       if (count) { count.textContent = String(chosen.length); }
       if (all) {
         all.checked = chosen.length === rows.length && rows.length > 0;

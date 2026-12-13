@@ -1,0 +1,2 @@
+{% for row in rows %}<tr{% if row.open %} class="is-open"{% endif %}>{% if select %}<td class="hn-check"><input type="checkbox" name="ids" value="{{ row.key }}" data-hn-select-row aria-label="Select {{ row.title }}"></td>{% endif %}{% for cell in row.cells %}<td>{% if loop.first %}{% if row.href %}<a class="hn-rowlink" href="{{ row.href }}">{{ cell }}</a>{% else %}{{ cell }}{% endif %}{% else %}{{ cell }}{% endif %}</td>{% endfor %}</tr>{% if not loop.last %}
+{% endif %}{% empty %}<tr><td colspan="{{ span }}">{{ nothing }}</td></tr>{% endfor %}

@@ -76,6 +76,7 @@ uv run hinoki check --phase static
 
 | Option | Effect | Default |
 | --- | --- | --- |
+| `--theme PATH` | check only the theme directory at `PATH`, with the themes it extends; no project or application is read | off |
 | `--rules MODULE:ATTRIBUTE` | the `RuleSet` to run | the application's own rules: `Hinoki(rules=...)`, else the `[project] rules` of `hinoki.toml` ([which rules run](rules.md#which-rules-run)) |
 | `--package PACKAGE` | package for the static import checks; repeat for several | the package that contains the target |
 | `--phase startup\|static` | run one phase | both |
@@ -85,6 +86,18 @@ uv run hinoki check --phase static
 | `--live` | also compare the models with the live database for rule `HNK-DB-003` (opens a read-only connection; enables the rule when the rule set does not list it) | off |
 | `--database URL` | database for `--live`; else `HINOKI_DATABASE_URL`, the application's database setting, then local SQLite | see [which database](migrations.md#which-database) |
 | `--lanes-against SNAPSHOT` | warn about a route that left the native lane since this [lane snapshot](#lane-snapshot) | off |
+
+Before the rules run, `check` loads and checks the application's `ui.Component` classes and composes the templates as startup does: the configured theme (`[ui] theme`) and the app's templates directory (`[ui] templates` in `hinoki.toml`) with the built-in components, and each included admin and page renderer with its own theme and override directory. Every template problem found is an `error:` line with its file, line and column, followed by the source line and a caret, and the exit status is `2` ([page templates](templates.md#checked-at-startup)).
+
+`check --theme PATH` checks one [theme directory](themes.md) without a project: its `theme.toml`, stylesheets, assets and components, and the themes it extends. Paths are shown relative to the theme:
+
+```text
+error: theme ledger: components/AdminSidebar.html:2:11: 'taglin' is not a value of AdminSidebar (contract 1); did you mean 'tagline'?
+    2 | <small>{{ taglin }}</small></nav>
+      |           ^
+```
+
+A manifest key, a token value and a stylesheet problem (`@import`, a cross-origin URL, a missing asset) name their line the same way. A token the manifest sets that neither Hinoki nor the theme's CSS reads is a `warning:`, which keeps exit status `0`; a clean theme prints `theme NAME: no problems`.
 
 `check --live` is the one option that opens a database: it only reads the tables
 the models name, a missing SQLite file is an error and never created, and the

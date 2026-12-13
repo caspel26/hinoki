@@ -5,13 +5,23 @@ Importing this package reads no file: templates and assets are loaded when
 something that renders is built, and components when the application starts.
 """
 
-from hinoki.ui.blocks import Block, Details, Notice, Section, Stats, Table, Text
+from hinoki.ui.blocks import (
+    Block,
+    Children,
+    Details,
+    Notice,
+    Section,
+    Stats,
+    Table,
+    Text,
+)
 from hinoki.ui.charts import Chart
-from hinoki.ui.components import Component, Template
+from hinoki.ui.components import Component, Template, fields
 from hinoki.ui.page import Page, PageRenderer
 from hinoki.ui.parts import Avatar, Badge, Link, Stat, Tone
 from hinoki.ui.templates import TemplateError
 from hinoki.ui.themes import THEMES, Theme
+from hinoki.ui.uses import Use, use
 
 __all__ = [
     "THEMES",
@@ -19,6 +29,7 @@ __all__ = [
     "Badge",
     "Block",
     "Chart",
+    "Children",
     "Component",
     "Details",
     "Link",
@@ -34,4 +45,7 @@ __all__ = [
     "Text",
     "Theme",
     "Tone",
+    "Use",
+    "fields",
+    "use",
 ]

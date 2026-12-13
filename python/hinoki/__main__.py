@@ -23,6 +23,7 @@ from hinoki.cli import (
     settings,
     shell,
     skills,
+    theme,
     version,
     worker,
 )
@@ -94,6 +95,7 @@ def parser() -> argparse.ArgumentParser:
     doctor.add_arguments(commands)
     shell.add_arguments(commands)
     skills.add_arguments(commands)
+    theme.add_arguments(commands)
     completion.add_arguments(commands)
     serve.add_arguments(commands)
     worker.add_arguments(commands)
@@ -453,6 +455,7 @@ def main(argv: list[str] | None = None) -> int:
         "settings": settings.run_settings,
         "shell": shell.run,
         "skills": skills.run,
+        "theme": theme.run,
         "version": version.run_version,
         "dev": serve.run_dev,
         "serve": serve.run_serve,
@@ -460,7 +463,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     if args.group == "completion":
         return completion.run(args, parser())
-    if args.group in TARGETED:
+    if args.group in TARGETED and not getattr(args, "theme", None):
         try:
             args.target = resolve_target(args.target)
         except ProjectError as error:

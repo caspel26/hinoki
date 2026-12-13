@@ -98,6 +98,8 @@ async def test_a_visitor_is_sent_to_the_sign_in_page(
         assert (reply.status, reply.headers["location"]) == (303, "/admin/login")
     page = await client.get("/admin/login")
     assert page.status == 200 and "Sign in" in str(page.body)
+    assert '<a class="hn-skip" href="#main">Skip to content</a>' in str(page.body)
+    assert '<main class="hn-auth-card" id="main" tabindex="-1">' in str(page.body)
     assert (await client.get("/admin/static/admin.css")).status == 200  # public asset
 
 

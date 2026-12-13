@@ -1,6 +1,7 @@
 ---
 status: implemented
 related:
+  - templates.md
   - ui-components.md
   - static-files.md
   - admin-customize.md
@@ -79,8 +80,11 @@ A page holds these blocks. They are the classes the admin uses (`admin.Table is 
 | `ui.Chart(kind, labels, series)` | a bar or line chart drawn as SVG on the server, with its numbers in a table ([charts](admin-customize.md#charts)) |
 | `ui.Link(label, href)` | a link as a block of its own, in a section, or in a cell. An address that is not a same-site path or `http(s)` is shown as plain text |
 | a [`ui.Component`](ui-components.md) | your own block, from a checked template |
+| `ui.use("Name", **values)` | a [template-only component](templates.md), a file `components/Name.html` |
 
 `ui.Badge`, `ui.Avatar` and `ui.Tone` are cell values and colours; `ui.Stat` goes inside `ui.Stats`. Text, numbers, dates and `None` in a cell or a detail value are escaped as text; a `datetime` is shown as `YYYY-MM-DD HH:MM` in the application's timezone (`timezone` in the [settings](utilities.md#application-timezone)); the page above shows `2026-12-01 23:30` for 22:30 UTC under `Europe/Rome`. `Raw` is not special in a cell: it is escaped like any text.
+
+The `UiDocument` component uses the shared `Document` skeleton for the page head, skip link and surrounding HTML. It provides the main content area, page stylesheets and scripts. The admin uses the same skeleton and supplies its script as a rendered block. The sign-in page also has a keyboard skip link that focuses the form's main region.
 
 ## `ui.Page`
 
@@ -104,22 +108,23 @@ TypeError: a ui.Page cannot hold ActionButton: it is an admin block; ui pages ar
 ## `ui.PageRenderer`
 
 ```python
-ui.PageRenderer(*, assets="/_ui", theme="studio", site="", stylesheets=(), scripts=(), lang="en")
+ui.PageRenderer(*, assets="/_ui", theme=None, site="", stylesheets=(), scripts=(), lang="en", templates=None)
 ```
 
 | Option | Meaning |
 | --- | --- |
-| `theme` | a built-in name (`studio`, `console`, `paper`, `bento`) or a [`ui.Theme`](admin-customize.md#choose-or-build-a-theme). Light and dark follow the system preference through CSS, with no script; only the theme's tokens apply, not its admin layout |
+| `theme` | a built-in name (`studio`, `console`, `paper`, `bento`), a [`ui.Theme`](admin-customize.md#choose-or-build-a-theme), the name of an [installed theme](themes.md#installed-themes) or the path of a [theme directory](themes.md); unset, `[ui] theme` in `hinoki.toml`, else `studio`. A path or installed name is read when the application starts. Light and dark follow the system preference through CSS, with no script; only the theme's tokens apply, not its admin layout |
 | `site` | appended to every `<title>`: `Order 7 · Shop` |
 | `stylesheets`, `scripts` | same-origin paths on every page |
-| `assets` | the path under which the theme's stylesheet is served, `/_ui` by default; a literal path such as `/_ui` or `/assets/ui` |
+| `assets` | the path under which the theme's stylesheet and [assets](themes.md#assets) are served, `/_ui` by default; each renderer has its own; a literal path such as `/_ui` or `/assets/ui` |
 | `lang` | the `lang` of the document |
+| `templates` | a directory of [template-only components](templates.md), `components/Name.html`, for this renderer only; they win over the app's templates directory (`[ui] templates` in `hinoki.toml`). A relative path is resolved against the current directory when the renderer starts |
 
-Use the renderer as the `renderers=[...]` of a route whose handler returns a `ui.Page`. Returning anything else is a `TypeError`, so a `500` (`ui.PageRenderer renders a ui.Page, not str`). Nothing is read when the renderer is created; it reads its templates and builds its stylesheet when the application starts.
+Use the renderer as the `renderers=[...]` of a route whose handler returns a `ui.Page`. Returning anything else is a `TypeError`, so a `500` (`ui.PageRenderer renders a ui.Page, not str`). Nothing is read when the renderer is created; it reads its templates (its `templates=` directory, the app's templates directory and the built-in components) and builds its stylesheet when the application starts.
 
 ### The stylesheet route
 
-Including the renderer adds one hidden, public route, `GET /_ui/{theme}.css`, that serves the theme's stylesheet. Each page links it with a version, `/_ui/paper.css?v=901eaf7935`, answered with `cache-control: public, max-age=31536000, immutable` when `v` is the current version and `no-cache` otherwise. Under `Mount("/support", [pages, order])` the route and the link move under `/support`; one renderer object is included under one mount only (`use one renderer per mount`). The route stays out of the OpenAPI document and of application MCP; the page routes stay in them, as `text/html` with an empty schema (add `include_in_schema=False` to hide one).
+Including the renderer adds one hidden, public route, `GET /_ui/{*path}`, that serves the theme's stylesheet, `/_ui/{theme}.css`, and its [assets](themes.md#assets), `/_ui/assets/{theme}/{file}`; any other path answers `404`. Each page links it with a version, `/_ui/paper.css?v=901eaf7935`, answered with `cache-control: public, max-age=31536000, immutable` when `v` is the current version and `no-cache` otherwise. Under `Mount("/support", [pages, order])` the route and the link move under `/support`; one renderer object is included under one mount only (`use one renderer per mount`). The route stays out of the OpenAPI document and of application MCP; the page routes stay in them, as `text/html` with an empty schema (add `include_in_schema=False` to hide one).
 
 A route that renders with a renderer the application does not include stops startup:
 
@@ -127,7 +132,7 @@ A route that renders with a renderer the application does not include stops star
 RegistrationError: p uses a ui.PageRenderer that this application does not include; add it to include=[...]
 ```
 
-Use one renderer per look. Two renderers with the same `assets` and theme serve the same path and the second include is refused with a duplicate-route error. A renderer shared by applications with different timezones is refused too.
+Use one renderer per look, each with its own `assets`. Two renderers with the same `assets` serve the same path and the second include is refused (`two ui.PageRenderer serve /_ui; give each renderer its own assets=`). A renderer shared by applications with different timezones is refused too.
 
 ### Headers
 
@@ -168,6 +173,7 @@ A function that builds blocks serves both: `ui.Section`, `ui.Table`, `ui.Details
 
 ## See also
 
+* [Page templates and components](templates.md)
 * [Build components](ui-components.md)
 * [Serve static files](static-files.md)
 * [Customize the admin](admin-customize.md)

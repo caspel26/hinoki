@@ -1,13 +1,13 @@
 //! Builds the node tree from tokens with an explicit stack of open blocks, so
 //! nesting never recurses.
 
-use super::context::Address;
-use super::error::{Part, Pos, Problem, Reason};
-use super::lexer::{Path, Tag, Token};
-use super::limits::{MAX_DEPTH, MAX_NODES};
+use crate::context::Address;
+use crate::error::{Part, Pos, Problem, Reason};
+use crate::lexer::{Dialect, Path, Tag, Token};
+use crate::limits::{MAX_DEPTH, MAX_NODES};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Node {
+pub enum Node {
     Text(String),
     Output {
         path: Path,
@@ -29,8 +29,14 @@ pub(crate) enum Node {
 }
 
 /// Nodes still allowed in the whole template (all its parts).
-pub(crate) struct Budget {
+pub struct Budget {
     left: usize,
+}
+
+impl Default for Budget {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Budget {
@@ -64,6 +70,7 @@ struct Frame {
 }
 
 struct Parser<'a> {
+    dialect: Dialect,
     part: Part,
     budget: &'a mut Budget,
     root: Vec<Node>,
@@ -93,7 +100,8 @@ impl Parser<'_> {
         if self.stack.len() >= MAX_DEPTH {
             return Err(self.problem(Reason::TooDeep, at));
         }
-        if let Open::For { var, .. } = &open {
+        if let (Open::For { var, .. }, Dialect::Mail) = (&open, self.dialect) {
+            // A mail loop variable may not hide an enclosing one.
             let taken = self
                 .stack
                 .iter()
@@ -196,12 +204,16 @@ impl Parser<'_> {
     }
 }
 
-pub(crate) fn parse(
+/// The node tree of the tokens of a template part written in `dialect`,
+/// charging `budget` for every node.
+pub fn parse(
     tokens: Vec<Token>,
+    dialect: Dialect,
     part: Part,
     budget: &mut Budget,
 ) -> Result<Vec<Node>, Problem> {
     let mut parser = Parser {
+        dialect,
         part,
         budget,
         root: Vec::new(),
@@ -215,11 +227,12 @@ pub(crate) fn parse(
 
 #[cfg(test)]
 mod tests {
-    use super::super::lexer::tokens;
     use super::*;
+    use crate::lexer::tokens;
 
     fn build(src: &str) -> Result<Vec<Node>, Problem> {
-        parse(tokens(src, Part::Html)?, Part::Html, &mut Budget::new())
+        let found = tokens(src, Dialect::Mail, Part::Html)?;
+        parse(found, Dialect::Mail, Part::Html, &mut Budget::new())
     }
 
     fn reason(src: &str) -> Reason {
@@ -289,10 +302,10 @@ mod tests {
         assert!(build(&outputs(MAX_NODES)).is_ok());
         assert_eq!(reason(&outputs(MAX_NODES + 1)), Reason::TooManyNodes);
         let mut budget = Budget::new();
-        let first = tokens(&outputs(MAX_NODES), Part::Html).unwrap();
-        parse(first, Part::Html, &mut budget).unwrap();
-        let more = tokens("text", Part::Text).unwrap();
-        let error = parse(more, Part::Text, &mut budget).unwrap_err();
+        let first = tokens(&outputs(MAX_NODES), Dialect::Mail, Part::Html).unwrap();
+        parse(first, Dialect::Mail, Part::Html, &mut budget).unwrap();
+        let more = tokens("text", Dialect::Mail, Part::Text).unwrap();
+        let error = parse(more, Dialect::Mail, Part::Text, &mut budget).unwrap_err();
         assert_eq!(
             (error.reason, error.part),
             (Reason::TooManyNodes, Some(Part::Text))

@@ -1,7 +1,7 @@
 import asyncio
 import os
 from collections.abc import Awaitable, Callable, Iterable, Sequence
-from datetime import datetime
+from datetime import datetime, tzinfo
 from typing import Any, Literal, TypedDict
 from uuid import UUID
 
@@ -1269,6 +1269,61 @@ class UiTemplate:
     def render(
         self, values: dict[str, str], raw_type: type[str]
     ) -> tuple[str, list[str]]: ...
+
+class PageTemplate:
+    """The page components of one renderer: every source compiled under the
+    profile of its level's kind (``"component"``, ``"override"``,
+    or ``"theme"``; Hinoki's own markup is an ``"override"`` level) and composed
+    through the
+    levels, top first. A refused set
+    raises ``hinoki.ui.TemplateError`` whose ``problems`` are ``(template,
+    code, line, column, message)``; a malformed set of levels raises
+    ``ValueError``."""
+
+    def __init__(
+        self,
+        levels: list[tuple[str, str, list[tuple[str, str, str]]]],
+        *,
+        blocks: dict[str, list[str]] | None = None,
+        legacy: dict[str, tuple[str, list[tuple[str, str, str, bool]]]] | None = None,
+    ) -> None: ...
+    def calls(
+        self,
+    ) -> list[tuple[str, int, int, int, str, int, list[str]]]: ...
+    def parameters(self, name: str) -> list[tuple[str, bool]]: ...
+    def render(
+        self,
+        name: str,
+        values: dict[str, object],
+        block_type: type[str],
+        timezone: tzinfo,
+    ) -> tuple[str, list[str]]: ...
+    def html[R: str](
+        self,
+        name: str,
+        values: dict[str, object],
+        block_type: type[str],
+        timezone: tzinfo,
+        result: type[R],
+    ) -> R:
+        """``render``, returning ``result(html)``; each replaced address is
+        reported to ``hinoki.ui.templates.unsafe_urls``."""
+    def legacy[R: str](
+        self, legacy: str, values: dict[str, Any], raw: type[R], timezone: tzinfo
+    ) -> R | None:
+        """The component the legacy file name ``legacy`` stands for, rendered
+        from the legacy values (``legacy=`` of the constructor maps each to a
+        parameter: text as ``str()`` shows it, html only as ``raw``, data as
+        given, a flag as the truth of its legacy value); ``None`` when no
+        component stands for it."""
+
+def component_file_name(name: str) -> str:
+    """The component a file of a templates directory defines, from its name
+    relative to the directory (``components/Badge.html`` is ``Badge``); a name
+    outside the grammar raises ``ValueError``."""
+
+def theme_file_name(name: str, stylesheet: bool) -> None:
+    """Validate a relative stylesheet or asset name in a directory theme."""
 
 def append_recent(path: str, batch: list[str], max_bytes: int) -> None: ...
 def read_recent(path: str, limit: int) -> list[dict[str, Any]]: ...

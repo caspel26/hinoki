@@ -59,6 +59,7 @@ from hinoki.db import stored_rows
 from hinoki.http.request import Request
 from hinoki.http.response import Response
 from hinoki.orm.context import current_database
+from hinoki.ui.theme_sources import asset_answer
 
 if typing.TYPE_CHECKING:
     from hinoki.admin.core import Admin
@@ -89,6 +90,12 @@ async def script(self: API, request: Request) -> Response:  # noqa: ARG001
         ],
         "text/javascript; charset=utf-8",
     )
+
+
+async def theme_asset(self: API, request: Request, path: str) -> Response:
+    """A file of a directory theme's ``assets/``: ``<theme>/<file>``."""
+    admin: Admin = self.admin  # type: ignore[attr-defined]
+    return await asset_answer(admin.theme, request, path)
 
 
 async def index(self: API, request: Request, principal: Caller[Any]) -> Response:
@@ -635,6 +642,7 @@ VIEWS: dict[str, Callable[..., Any]] = {
     **AUTH_VIEW_FUNCTIONS,
     "stylesheet": stylesheet,
     "script": script,
+    "theme_asset": theme_asset,
     "index": index,
     "search": search,
     "listing": listing,
@@ -646,7 +654,7 @@ VIEWS: dict[str, Callable[..., Any]] = {
     "delete_submit": delete_submit,
     "bulk": bulk,
 }
-ASSETS = frozenset({"stylesheet", "script"})
+ASSETS = frozenset({"stylesheet", "script", "theme_asset"})
 AUTH_VIEWS = frozenset(
     {"login_form", "login_submit", "logout", "password_form", "password_submit"}
 )
@@ -657,6 +665,7 @@ HASHING_VIEWS = frozenset({"login_submit", "password_submit"})
 ROUTES: list[tuple[str, str, str, bool]] = [
     ("stylesheet", "GET", "/static/admin.css", False),
     ("script", "GET", "/static/admin.js", False),
+    ("theme_asset", "GET", "/static/assets/{*path}", False),
     ("login_form", "GET", "/login", False),
     ("login_submit", "POST", "/login", True),
     ("logout", "POST", "/logout", True),

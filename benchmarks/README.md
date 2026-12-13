@@ -527,3 +527,35 @@ uv run --locked --no-sync python benchmarks/ci_compare.py \
   --cand-python .venv/bin/python \
   --rounds 5 --seconds 2.0 --informational
 ```
+
+## `templatebench.py` — page templates, components and two page renders
+
+Question: what do the template engines, component construction and a page render cost? Micro cases: the admin `navitem` and `shell` templates, `core.UiTemplate`, a `core.MailTemplate` `for` loop over 20 and 50 dict rows, and building a `Schema`, a frozen dataclass and a decorated `ui.Component`. Page probes: `GET /admin/usage` and `GET /p` through the in-process ASGI client over SQLite, each rendering a section and a 50-row table whose cells hold a `Link` and a component. 7 samples; the report gives the median and coefficient of variation per case. A case whose engine no longer exists is skipped.
+
+```sh
+uv run --locked python benchmarks/templatebench.py --output templatebench.json
+```
+
+Run it on both revisions (a separate Cargo target directory per side) and compare at least five samples each; numbers depend on the machine and build profile.
+
+### Paired result: page template engine against 7ba374c8
+
+Release builds of both revisions, one Cargo target directory each, three interleaved runs per side of 7 samples (21 samples per side), Apple M4 Pro, macOS 26.2, CPython 3.13.2. Medians in µs; the page output is byte-identical apart from the asset version hashes.
+
+| Case | 7ba374c8 | Branch | Ratio |
+| --- | --- | --- | --- |
+| `admin_navitem` | 0.486 | 0.527 | 1.08 |
+| `admin_shell` | 1.349 | 1.217 | 0.90 |
+| `ui_template` | 0.151 | 0.154 | 1.02 |
+| `mail_for_20` | 4.448 | 4.431 | 1.00 |
+| `mail_for_50` | 10.437 | 10.267 | 0.98 |
+| `schema_build` | 0.224 | 0.226 | 1.01 |
+| `dataclass_build` | 0.200 | 0.199 | 0.99 |
+| `legacy_component_build` | 0.150 | 0.186 | 1.24 |
+| `page_admin_usage` | 311.4 | 250.1 | 0.80 |
+| `page_ui` | 264.6 | 202.2 | 0.76 |
+
+Both pages render faster, although a table link and the table head and rows are now components rendered by the engine rather than f-string joins: a component's nested context is built only when it renders a slot, and the engine maps the values in Rust. Two micro cases keep a cost the design pays for:
+
+- `admin_navitem` (+41 ns): the legacy `navitem` name renders the `AdminNavItem` component, so its values go through the generic component path (the legacy name's plan, the parameter scope and the check of the `href` address) where the old engine filled a fixed template.
+- `legacy_component_build` (+36 ns): a decorated component is still a `ui.Component`, and `Component` is a `Schema` (§5 of the templating design), so its class has a metaclass and a deeper class chain. CPython does not specialize the construction of a class with a metaclass; the same frozen dataclass with an empty metaclass already costs about 16 ns more on this machine. Construction itself runs no Hinoki code: a class is prepared by the `__init__` it first reaches, not by a metaclass `__call__`.

@@ -50,12 +50,17 @@ P = ParamSpec("P")
 R = TypeVar("R")
 
 ROUTE_ATTR = "__hinoki_route__"
-# On the handler of an ``http.Static`` mount, the mount itself: the only route
-# whose path may end in a ``{*name}`` tail segment.
+# On the handler of an ``http.Static`` mount, the mount itself: with
+# ``THEME_ASSETS_ATTR``, the only routes whose path may end in a ``{*name}``
+# tail segment.
 STATIC_ATTR = "__hinoki_static__"
 # On the handler of a hidden framework route that serves a fixed asset (the
 # stylesheet of ui pages): never an MCP tool.
 ASSET_ATTR = "__hinoki_asset__"
+# On the handler of a framework route that serves a theme's assets from the
+# static manifests built when the theme was read (an admin's, a ui
+# renderer's): its tail names a file in one of them.
+THEME_ASSETS_ATTR = "__hinoki_theme_assets__"
 TAIL_MARK = "{*"
 MIN_STATUS = 200
 MAX_STATUS = 599
@@ -1092,10 +1097,14 @@ class MethodNotAllowed:
 
 
 def refuse_tail_paths(routes: Iterable[Route | WebSocketRoute]) -> None:
-    """A ``{*name}`` tail segment is reserved for ``http.Static``. Checked where
-    routes reach the application, after every prefix has been joined."""
+    """A ``{*name}`` tail segment is reserved for ``http.Static`` and the
+    framework's theme asset routes. Checked where routes reach the
+    application, after every prefix has been joined."""
     for route in routes:
-        if TAIL_MARK in route.path and not getattr(route.handler, STATIC_ATTR, False):
+        if TAIL_MARK in route.path and not (
+            getattr(route.handler, STATIC_ATTR, False)
+            or getattr(route.handler, THEME_ASSETS_ATTR, False)
+        ):
             raise RegistrationError(
                 f"{route.name}: {route.path} uses a {{*...}} segment; tail "
                 "segments are reserved for http.Static"

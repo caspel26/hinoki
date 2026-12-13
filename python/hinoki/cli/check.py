@@ -21,6 +21,7 @@ from hinoki.app import Hinoki
 from hinoki.cli.lanesnapshot import SnapshotError, lane_changes, read_snapshot
 from hinoki.cli.new import add_arguments as add_new_arguments
 from hinoki.cli.reportui import check_summary, check_text, optout_labels
+from hinoki.cli.themecheck import check_theme, report
 from hinoki.errors import RegistrationError
 from hinoki.mail import TemplateError
 from hinoki.orm.drift import unusable_columns, unused_columns
@@ -301,9 +302,13 @@ def render(
 
 
 def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> int:
+    if getattr(args, "theme", None):
+        return check_theme(args.theme)
     try:
         app = build_app(args.target)
         app.load_components()
+        if not templates_checked(app):
+            return 2
         import_project_models(args.target)
         check_resolved()
         rules = build_rules(args.rules, app)
@@ -345,6 +350,17 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
     if not rules.rules:
         print(NO_RULES_WARNING, file=sys.stderr)
     return 1 if failing(found) else 0
+
+
+def templates_checked(app: Hinoki) -> bool:
+    """Compose the configured theme and every template directory; print each
+    problem with its file, line, column and source line when there is one."""
+    try:
+        app.check_templates()
+    except RegistrationError as exc:
+        report(exc)
+        return False
+    return True
 
 
 def lane_report(app: Hinoki, args: argparse.Namespace) -> list[dict[str, str]]:
@@ -392,6 +408,11 @@ def add_arguments(
         "target", nargs="?", help="module:app or module:factory (default: project app)"
     )
     check.add_argument("--rules", help="module:ruleset (default: the app's rules)")
+    check.add_argument(
+        "--theme",
+        metavar="PATH",
+        help="check only the theme directory at PATH (no project is read)",
+    )
     check.add_argument("--package", action="append", help="package to scan (static)")
     check.add_argument("--phase", choices=[p.value for p in Phase])
     check.add_argument("--waivers", help=WAIVERS_HELP)

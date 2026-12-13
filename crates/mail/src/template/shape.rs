@@ -5,10 +5,11 @@
 
 use std::collections::HashSet;
 
-use super::error::{Part, Pos, Problem, Problems, Reason, TemplateError};
-use super::lexer::Path;
+use hinoki_template::lexer::Path;
+use hinoki_template::parser::Node;
+use hinoki_template::{Part, Pos, Problem, Problems, Reason, TemplateError};
+
 use super::limits::MAX_CONTEXT_DEPTH;
-use super::parser::Node;
 
 /// Why a field of the context cannot be used in a template.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

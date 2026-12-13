@@ -1,6 +1,6 @@
 # ADR 0011 — Static files from a startup manifest, context-checked component templates and renderer headers
 
-Status: Accepted · 2026-12-11
+Status: Accepted · 2026-12-11. Decision 2 is superseded in part by [ADR 0012](0012-one-template-language-for-pages-components-and-directory-themes.md) (proposed).
 
 **Context.** Applications need to serve a directory of assets and to render a few read-only HTML pages, and the admin already renders blocks, tables and cards from templates that no one outside the framework can extend. Three constraints shape the design. A request path must never reach the file system, because a file server is the classic route to path traversal and to serving `.env`. A component template that a user writes is rendered into pages that carry a strict `Content-Security-Policy` ([ADR 0007](0007-email-templates.md) already established that escaping alone cannot protect every HTML context). And a `Renderer` could only return bytes, so it could neither set a header nor a status.
 

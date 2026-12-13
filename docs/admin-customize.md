@@ -54,9 +54,16 @@ class PostAdmin(admin.ModelAdmin[Post]):
 | `badges` | Value → `Badge(label, tone, icon)` or `(label, tone[, icon])` | Plain text |
 | `tabs` | One tab per badge of the named column | None |
 | `fieldsets` | `Fieldset`s, or a dict of title → field names | One group |
-| `per_page`, `show_count` | Page size; row count in the sidebar | The site's `Admin(per_page=20, show_count=False)` |
+| `per_page`, `show_count` | Page size (1–500 rows); row count in the sidebar | The site's `Admin(per_page=20, show_count=False)` |
 | `bulk_delete` | Offer bulk delete where `can(principal, "delete")` allows | `True` |
 | `allow_hard_delete` | Offer physical deletion in the Deleted view | `False` |
+
+Use an integer from 1 through 500 for `Admin(per_page=...)` and
+`ModelAdmin.per_page`. For example, `admin.Admin(per_page=50)` sets the
+default for every registered model. Set `per_page = 100` on a model's
+`ModelAdmin` to change that model's page size. Invalid site values raise
+`ValueError` when the site is created, and invalid model values raise
+`RegistrationError` when the model admin is registered.
 
 `Tone` (`NEUTRAL`, `ACCENT`, `OK`, `WARN`, `DANGER`, `INFO`) is the color role of badges, stats and events. Without configuration the label and plural come from the model, the order from `@db.ordered_by` and the "last modified" line from its `@db.timestamps()` column.
 
@@ -515,12 +522,9 @@ A [`ui.Component`](ui-components.md) is a block, so it goes wherever a block doe
 
 ```python
 # blog/components.py
-import dataclasses
-
 from hinoki import ui
 
 
-@dataclasses.dataclass(frozen=True)
 class Meter(ui.Component):
     template = '<span class="meter">{{ label }}: <b>{{ value }}</b>%</span>'
     label: str
@@ -535,7 +539,7 @@ from blog.components import Meter
 @site.page("/usage", title="Usage")
 async def usage(page: admin.PageRequest[None]) -> admin.Page:
     return admin.Page(
-        admin.Section("Disk", Meter("Used", 40)),
+        admin.Section("Disk", Meter(label="Used", value=40)),
         admin.Link("Storage settings", page.admin_url("settings")),
     )
 ```
@@ -836,7 +840,48 @@ One invalid or refused row saves nothing, the parent included. An inline shows a
 
 ## Replace the HTML or the stylesheet
 
-`Admin(templates="admin_ui")` reads `admin_ui/components/NAME.html` before the built-in component of the same name (`shell`, `sidebar`, `table`, `form`, `field`, `auth` for the sign-in page, ...) and appends `admin_ui/admin.css` after the theme. Copy the built-in component from the package as a starting point; keep its `{{ value }}` (escaped) and `{{{ raw }}}` placeholders.
+`Admin(templates="admin_ui")` reads `admin_ui/components/NAME.html` in place of the built-in component it names, and appends `admin_ui/admin.css` after the theme. `NAME` is one of the file names below (`shell`, `sidebar`, `table`, `form`, `field`, `auth` for the sign-in page, ...). An override is plain HTML with placeholders and no logic: `{{ value }}` is escaped, and `{{{ value }}}` places HTML the admin has already rendered. It may leave out any value except `csrf`, and may use only the values its component is given:
+
+| File | Component | Values |
+| --- | --- | --- |
+| `activity.html` | `Activity` | `{{{ items }}}` |
+| `auth.html` | `AdminAuth` | `{{ theme }}`, `{{ title }}`, `{{ site }}`, `{{ stylesheet }}`, `{{{ sprite }}}`, `{{{ logo }}}`, `{{{ notice }}}`, `{{ action }}`, `{{ csrf }}`, `{{{ fields }}}`, `{{ submit }}`, `{{{ links }}}` |
+| `avatar.html` | `Avatar` | `{{ initials }}`, `{{{ name }}}` |
+| `badge.html` | `Badge` | `{{ tone }}`, `{{ icon }}`, `{{ label }}` |
+| `card.html` | `Panel` | `{{ ident }}`, `{{ title }}`, `{{{ tools }}}`, `{{{ body }}}` |
+| `cards.html` | `Cards` | `{{{ items }}}` |
+| `confirm.html` | `AdminConfirm` | `{{ action }}`, `{{ csrf }}`, `{{{ hidden }}}`, `{{ message }}`, `{{ button_class }}`, `{{ button_label }}`, `{{ cancel }}` |
+| `datatable.html` | `DataTable` | `{{ caption }}`, `{{{ head }}}`, `{{{ rows }}}` |
+| `drawer.html` | `AdminDrawer` | `{{ close }}`, `{{ title }}`, `{{{ badge }}}`, `{{{ actions }}}`, `{{{ form }}}` |
+| `empty.html` | `Empty` | `{{ message }}` |
+| `event.html` | `Event` | `{{ tone }}`, `{{ icon }}`, `{{ text }}`, `{{ when }}` |
+| `field.html` | `AdminField` | `{{ name }}`, `{{ label }}`, `{{{ control }}}`, `{{{ help }}}` |
+| `fieldset.html` | `AdminFieldset` | `{{{ open }}}`, `{{ title }}`, `{{{ fields }}}` |
+| `form.html` | `AdminForm` | `{{ action }}`, `{{{ enctype }}}`, `{{ csrf }}`, `{{{ summary }}}`, `{{{ fields }}}`, `{{{ meta }}}`, `{{{ delete }}}`, `{{ cancel }}`, `{{ submit }}` |
+| `navitem.html` | `AdminNavItem` | `{{ href }}`, `{{{ current }}}`, `{{ icon }}`, `{{ label }}`, `{{{ count }}}` |
+| `notice.html` | `Notice` | `{{ tone }}`, `{{ role }}`, `{{ icon }}`, `{{ message }}` |
+| `page.html` | `AdminPage` | `{{ theme }}`, `{{ title }}`, `{{ site }}`, `{{ stylesheet }}`, `{{ script }}`, `{{{ sprite }}}`, `{{{ shell }}}` |
+| `pageheader.html` | `PageHeader` | `{{ title }}`, `{{ subtitle }}`, `{{{ actions }}}` |
+| `pagination.html` | `AdminPagination` | `{{ summary }}`, `{{{ pages }}}` |
+| `search.html` | `AdminSearch` | `{{ action }}`, `{{{ hidden }}}`, `{{ query }}`, `{{ placeholder }}` |
+| `shell.html` | `AdminShell` | `{{ edit }}`, `{{ layout }}`, `{{ list_style }}`, `{{{ sidebar }}}`, `{{{ topbar }}}`, `{{{ header }}}`, `{{{ notice }}}`, `{{{ content }}}`, `{{{ drawer }}}` |
+| `sidebar.html` | `AdminSidebar` | `{{ home }}`, `{{{ logo }}}`, `{{ site }}`, `{{ tagline }}`, `{{{ nav }}}`, `{{{ extra }}}`, `{{{ user }}}` |
+| `statcard.html` | `StatCard` | `{{ tone }}`, `{{ icon }}`, `{{ label }}`, `{{ value }}`, `{{{ spark }}}` |
+| `stats.html` | `Stats` | `{{{ cards }}}` |
+| `tab.html` | `AdminTab` | `{{ href }}`, `{{{ current }}}`, `{{ label }}` |
+| `table.html` | `AdminTable` | `{{ bulk_action }}`, `{{ csrf }}`, `{{{ bulkbar }}}`, `{{ caption }}`, `{{{ head }}}`, `{{{ rows }}}` |
+| `toolbar.html` | `AdminToolbar` | `{{{ tabs }}}`, `{{{ search }}}`, `{{{ actions }}}` |
+| `topbar.html` | `AdminTopbar` | `{{{ crumbs }}}`, `{{ search_action }}`, `{{ query }}`, `{{{ actions }}}` |
+| `usercard.html` | `AdminUserCard` | `{{{ avatar }}}`, `{{ name }}`, `{{ role }}`, `{{{ action }}}` |
+
+```html
+<!-- admin_ui/components/navitem.html -->
+<a class="hn-nav-item" href="{{ href }}"{{{ current }}}><span class="hn-nav-label">{{ label }}</span>{{{ count }}}</a>
+```
+
+The built-in components are templates in the package, `hinoki/ui/assets/components/<Component>.html`; read them for the markup and the `hn-*` classes to keep, but write an override in the syntax above, under the file name from the table. The built-in components check every address they place (a link's `href`, a form's `action`): a value that is not `http`, `https`, `mailto`, `tel` or a relative address is replaced by `about:invalid`, with a warning on the `hinoki.ui` logger.
+
+The bulk action bar that `{{{ bulkbar }}}` places in `table.html` carries the `hidden` attribute; `admin.js` removes it while rows are selected. `base.css` hides every `[hidden]` element with `display: none !important`, so an `admin.css` rule cannot show a hidden element by mistake.
 
 ```css
 /* admin_ui/admin.css */
@@ -844,7 +889,7 @@ One invalid or refused row saves nothing, the parent included. An inline shows a
 .hn-nav-item[aria-current="page"] { font-weight: 800; }
 ```
 
-Hinoki loads the stylesheet and JavaScript when it builds the admin theme and derives each asset's URL version from those bytes. Restart the app after editing `admin_ui/admin.css` to serve the new stylesheet under its new URL.
+The override files are checked when the `Admin` is created. Hinoki reads the built-in components, the stylesheet and the JavaScript when the application starts, not when the `Admin` is created, and derives each asset's URL version from those bytes. Restart the app after editing `admin_ui/admin.css` to serve the new stylesheet under its new URL.
 
 ### Style components in the admin
 
@@ -911,6 +956,8 @@ forest = dataclasses.replace(
 site = admin.Admin(theme=forest)
 ```
 
+A [theme directory](themes.md) holds the tokens, CSS, assets and components of a theme without Python: `Admin(theme="themes/ledger")` reads it when the application starts, and `Admin(theme="ledger")` uses an [installed theme](themes.md#installed-themes). Its components replace the admin's built-in ones of the same name.
+
 `extra_css` is appended after the tokens; `default_mode="dark"` starts dark until the user switches. The text and surface colour pairs of the built-in themes are tested against WCAG AA contrast. Bento was checked in Chromium and Firefox at 1440, 390, 360 and 320 px; WebKit was not run.
 
 ## Errors and edge cases
@@ -925,6 +972,7 @@ All of these fail when the `Admin` is created or the model registered, not on a 
 | A page or action with a bad path root, a reserved or duplicate slug/route shape (also of a model), a nested page with `nav_group=`, a nested page or action missing `permission=` with admin users, an audited action with `atomic=False` or without `Admin(audit=...)`, a missing or unsupported path parameter annotation (`UUID`, `int`, `str`), a sync handler, a `form` that is not a `Schema` or has an unsupported field type, a bad `notices` code, a `permission` no grant can hold, or one declared after the admin is included | `RegistrationError` |
 | A template file that is not a component, an unknown placeholder, `{{ }}` changed to `{{{ }}}`, or a `form`, `table`, `confirm` or `auth` override without `{{ csrf }}` | `TemplateError` |
 | A theme with a missing token, unknown layout or bad name | `ValueError` from the `Theme`, before any page is served |
+| A theme directory that is missing or breaks a [theme rule](themes.md#limits-and-checks) | `RegistrationError` when the application starts |
 | `@site.detail` for a model that is not registered (or registered twice without `slug=`), on a class that is not a `DetailPage` of that model, has no `fields`, makes the wrong method `async`, needs constructor arguments, is already a detail page, or whose address is taken | `RegistrationError` |
 
 These are found while a request is served, as a logged error and a `500`:

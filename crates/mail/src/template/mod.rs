@@ -5,12 +5,8 @@
 //! Values inserted in the html part are escaped, values inserted in the
 //! subject cannot contain a line break, and every size is bounded.
 
-mod context;
 mod error;
-mod escape;
-mod lexer;
 pub mod limits;
-mod parser;
 mod render;
 mod shape;
 mod text;
@@ -19,14 +15,16 @@ mod value;
 #[cfg(test)]
 mod tests;
 
-pub use context::{safe_address, HtmlEvent, HtmlScanner};
-pub use error::{Part, Pos, Problem, Reason, TemplateError};
+pub use hinoki_template::{
+    safe_address, HtmlEvent, HtmlScanner, Part, Pos, Problem, Reason, TemplateError,
+};
 pub use shape::{Refusal, Shape};
 pub use value::{Map, Value};
 
-use lexer::{split_layout, tokens, Token};
+use hinoki_template::context::classify;
+use hinoki_template::lexer::{split_layout, tokens, Dialect, Token};
+use hinoki_template::parser::{parse, Budget, Node};
 use limits::{MAX_BODY_SOURCE_BYTES, MAX_NAME_BYTES, MAX_SUBJECT_SOURCE_BYTES};
-use parser::{parse, Budget, Node};
 
 /// A compiled 1-level layout wrapping a template's html (and optionally text).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -162,13 +160,13 @@ fn compile_part(
     wrapper: Option<&(String, String)>,
     budget: &mut Budget,
 ) -> Result<Vec<Node>, Problem> {
-    let found = wrap_tokens(tokens(src, part)?, wrapper);
+    let found = wrap_tokens(tokens(src, Dialect::Mail, part)?, wrapper);
     let found = if part == Part::Html {
-        context::classify(found)?
+        classify(found)?
     } else {
         found
     };
-    parse(found, part, budget)
+    parse(found, Dialect::Mail, part, budget)
 }
 
 impl Template {
