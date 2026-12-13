@@ -40,6 +40,7 @@ from pathlib import Path
 from types import FrameType
 from typing import Any
 
+from hinoki.project import ProjectError, find_manifest_or_none, load_manifest
 from hinoki.terminal import Style
 
 POLL = 0.25
@@ -59,6 +60,23 @@ def docs_line(url: str, style: Style) -> str:
     """The ``docs:`` line: the address in the brand colour on a colour terminal,
     plain text otherwise."""
     return f"{style.paint('docs:', 'brand', bold=True)} {style.paint(url, 'brand')}"
+
+
+def dev_watch_roots(cwd: Path) -> tuple[Path, ...]:
+    """Watch the working directory and an external app templates directory."""
+    manifest_path = find_manifest_or_none(cwd)
+    if manifest_path is None:
+        return (cwd,)
+    try:
+        directory = load_manifest(manifest_path).templates_directory
+    except ProjectError:
+        # Keep watching the project so a corrected manifest restarts the worker.
+        return (cwd,)
+    if directory is not None:
+        root = directory.resolve()
+        if root.is_dir() and not root.is_relative_to(cwd):
+            return cwd, root
+    return (cwd,)
 
 
 class Supervisor:
@@ -214,7 +232,7 @@ class Supervisor:
         from watchfiles import PythonFilter, watch  # noqa: PLC0415 - optional
 
         yield from watch(
-            Path.cwd(),
+            *dev_watch_roots(Path.cwd().resolve()),
             watch_filter=PythonFilter(
                 extra_extensions=(".toml", ".env", ".html", ".css", ".svg", ".woff2")
             ),
