@@ -397,9 +397,27 @@ def field_specs(cls: type) -> tuple[FieldSpec, ...]:
 # -- loading --------------------------------------------------------------------
 
 
+def relative_template(cls: type, source: str) -> Template:
+    """Resolve a file name against the module that assigned the template."""
+    path = Path(source)
+    if path.is_absolute():
+        raise TemplateError("use ui.Template.file for an absolute template path")
+    owner = next(base for base in cls.__mro__ if "template" in vars(base))
+    try:
+        module_file = inspect.getfile(owner)
+    except TypeError as exc:
+        raise TemplateError(
+            f"cannot resolve the path {source!r} against {class_name(owner)}; "
+            "use ui.Template.file with an absolute path"
+        ) from exc
+    return Template.file(Path(module_file).absolute().parent / path)
+
+
 def template_of(cls: type) -> Template:
     found = getattr(cls, "template", None)
     if isinstance(found, str):
+        if found.endswith(".html") and not any(mark in found for mark in "<>{}\r\n"):
+            return relative_template(cls, found)
         return Template(found)
     if isinstance(found, Template):
         return found
