@@ -725,6 +725,24 @@ GOOD = component(
 )
 
 
+def test_an_explicit_class_template_conflicts_with_an_app_file(project: Path) -> None:
+    declare_components(project, GOOD)
+    manifest = project / "hinoki.toml"
+    with manifest.open("a", encoding="utf-8") as file:
+        file.write('\n[ui]\ntemplates = "templates"\n')
+    template = project / "templates" / "components" / "Hello.html"
+    template.parent.mkdir(parents=True)
+    template.write_text("<em>{{ name }}</em>", encoding="utf-8")
+    app: Hinoki = importlib.import_module("sample.main").app
+    app.include(ui.PageRenderer())
+
+    with pytest.raises(
+        RegistrationError,
+        match=r"sample.widgets.Hello.*Hello.html.*two template sources",
+    ):
+        app.prepare()
+
+
 def test_an_apps_components_module_is_imported_and_checked_at_startup(
     project: Path,
 ) -> None:
