@@ -845,7 +845,7 @@ def test_supervisor_ticks_yield_until_stopping(monkeypatch: pytest.MonkeyPatch) 
 def test_supervisor_file_watch_uses_python_project_filter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from watchfiles import PythonFilter  # noqa: PLC0415
+    from watchfiles import Change, PythonFilter  # noqa: PLC0415
 
     listener = open_listener("127.0.0.1", 0, 8)
     supervisor = Supervisor("app:make", listener, 1, 2.0, reload=True)
@@ -856,6 +856,9 @@ def test_supervisor_file_watch_uses_python_project_filter(
     assert isinstance(options["watch_filter"], PythonFilter)
     assert options["stop_event"] is supervisor.stop
     assert options["yield_on_timeout"] is True
+    for path in ("components/Card.html", "theme.css", "mark.svg", "body.woff2"):
+        assert options["watch_filter"](Change.modified, path)
+    assert not options["watch_filter"](Change.modified, "debug.log")
     listener.close()
 
 
