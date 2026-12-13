@@ -217,6 +217,25 @@ async def pg_client() -> AsyncIterator[ASGIClient]:
 Never point the test URL at a database with real data, and remove the container
 when the run ends (`docker rm -f notes-test-pg`).
 
+To skip the container bookkeeping inside a test, `hinoki.testing.disposable_postgres()` creates a uniquely named database on the server named by `HINOKI_TEST_DATABASE_URL` (or the `server_url` argument; the role needs `CREATEDB`), applies `migrations=` when given, yields the new database's URL and drops it when the block ends:
+
+```python
+# tests/conftest.py
+import pytest
+from hinoki.testing import PostgresUnavailable, disposable_postgres
+
+
+@pytest.fixture
+async def pg_url():
+    try:
+        async with disposable_postgres(migrations=MIGRATIONS) as url:
+            yield url
+    except PostgresUnavailable as error:
+        pytest.skip(str(error))
+```
+
+It raises `PostgresUnavailable` when the variable is unset or not a PostgreSQL URL, so the test runner decides whether that is a skip or a failure.
+
 ## Test email
 
 With `email: settings.EmailSettings` set to `backend=EmailBackend.MEMORY`, every sent message is kept in the worker's `mailer.outbox` and nothing leaves the process; `outbox` entries carry the `Message` and the rendered bytes. A sample test is in [send email](email.md#test-with-the-memory-backend). For SMTP behaviour use a fake server on `127.0.0.1` and synthetic `example.com` addresses. To test a template without sending, call `template.render(context)` (it returns the three parts) or run `hinoki mail preview`; see [email templates](email-templates.md).
