@@ -404,22 +404,28 @@ def component_source(folder: Path, shape: Shape) -> str:
     return source.removesuffix("\n") if shape.inline else source
 
 
+def contract_value(legacy: str, shape: Shape, name: str, value: object) -> object:
+    """One value of a built-in component: text as ``str()`` shows it, html
+    only as a ``Raw`` value, data as given."""
+    if name in shape.text:
+        return value if type(value) is str else str(value)
+    if name in shape.blocks and not isinstance(value, Raw):
+        raise TemplateError(f"{legacy}: {name!r} is raw but not a Raw value")
+    return value
+
+
 def contract_values(
     legacy: str, shape: Shape, values: Mapping[str, object]
 ) -> dict[str, object]:
     """The values of a built-in component from the legacy values of ``legacy``:
     a text value as ``str()`` shows it, an html value as given (``Raw``), and a
-    flag from the markup the legacy value held."""
+    flag from the markup the legacy value held. A name given only for a
+    theme's version may be left out."""
     given: dict[str, object] = {}
     try:
-        for name in shape.text:
-            value = values[name]
-            given[name] = value if type(value) is str else str(value)
-        for name in shape.blocks:
-            value = values[name]
-            if not isinstance(value, Raw):
-                raise TemplateError(f"{legacy}: {name!r} is raw but not a Raw value")
-            given[name] = value
+        for name in (*shape.text, *shape.blocks, *shape.data):
+            if name in values or name not in shape.theme_only:
+                given[name] = contract_value(legacy, shape, name, values[name])
         for flag in shape.flags:
             given[flag.name] = bool(values[flag.legacy])
     except KeyError as exc:
@@ -562,9 +568,13 @@ class Templates:
         name = LEGACY.get(component)
         if name is None:
             raise TemplateError(f"unknown component {component!r}")
-        given = contract_values(component, SHAPES[name], values)
-        page = (self._prepared or self.prepare()).page
-        return self.placed(page.render(name, given, Raw, datetime.UTC))
+        shape = SHAPES[name]
+        given = contract_values(component, shape, values)
+        prepared = self._prepared or self.prepare()
+        read = prepared.params.get(name, {})
+        for unread in (n for n in shape.theme_only if n in given and n not in read):
+            del given[unread]
+        return self.placed(prepared.page.render(name, given, Raw, datetime.UTC))
 
 
 def render_legacy(

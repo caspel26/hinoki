@@ -48,7 +48,9 @@ class Flag:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Shape:
-    """The names one built-in component reads, by kind, in template order."""
+    """The names one built-in component reads, by kind, in template order;
+    ``data`` holds the records, sequences and flags that are not text, html
+    or a removed in-tag value."""
 
     name: str
     legacy: str
@@ -57,16 +59,20 @@ class Shape:
     blocks: tuple[str, ...]
     flags: tuple[Flag, ...]
     inline: bool
+    data: tuple[str, ...] = ()
+    theme_only: tuple[str, ...] = ()
 
 
 class Context:
     """The base of the context classes: ``legacy`` is the file name of the
     template the component replaces (none for an ``inline`` component),
-    ``flags`` the four removed in-tag values."""
+    ``flags`` the four removed in-tag values, and ``theme_only`` the names
+    given for a theme's version that the built-in component does not read."""
 
     legacy: ClassVar[str] = ""
     flags: ClassVar[tuple[Flag, ...]] = ()
     inline: ClassVar[bool] = False
+    theme_only: ClassVar[tuple[str, ...]] = ()
 
 
 CURRENT = (Flag("is_current", "current", ' aria-current="page"'),)
@@ -135,6 +141,7 @@ class UiDocument(Context):
     lang: str
     theme: str
     title: str
+    site: str
     stylesheet: str
     links: Html
     scripts: Html
@@ -146,11 +153,28 @@ class UiDocument(Context):
 # -- the admin's frame ---------------------------------------------------------
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class NavLink:
+    """One link of the admin's navigation, as data for a theme that draws its
+    own: the icon name, whether it is the current page, the row count (when
+    the model shows one) and the heading of its group (empty for none)."""
+
+    href: str
+    label: str
+    icon: str
+    current: bool
+    count: int | None
+    group: str
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class AdminShell(Context):
-    """The admin's frame: sidebar, top bar, main column and drawer."""
+    """The admin's frame: sidebar, top bar, main column and drawer. The
+    brand, the navigation and the user card are given too, for a shell that
+    places them without the sidebar."""
 
     legacy = "shell"
+    theme_only = ("home", "logo", "site", "user", "nav_items", "extra_items")
     edit: str
     layout: str
     list_style: str
@@ -160,13 +184,21 @@ class AdminShell(Context):
     notice: Html
     content: Html
     drawer: Html
+    home: str
+    logo: Html
+    site: str
+    user: Html
+    nav_items: tuple[NavLink, ...]
+    extra_items: tuple[NavLink, ...]
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class AdminSidebar(Context):
-    """The brand, the navigation and the user card."""
+    """The brand, the navigation and the user card; ``nav`` and ``extra``
+    are the rendered links of ``nav_items`` and ``extra_items``."""
 
     legacy = "sidebar"
+    theme_only = ("nav_items", "extra_items")
     home: str
     logo: Html
     site: str
@@ -174,6 +206,8 @@ class AdminSidebar(Context):
     nav: Html
     extra: Html
     user: Html
+    nav_items: tuple[NavLink, ...]
+    extra_items: tuple[NavLink, ...]
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -702,14 +736,19 @@ def shape(context: type[Context]) -> Shape:
     """The names a context class declares, by kind."""
     hints = typing.get_type_hints(context)
     names = tuple(field.name for field in dataclasses.fields(context))  # type: ignore[arg-type]
+    text = tuple(name for name in names if hints[name] is str)
+    blocks = tuple(name for name in names if hints[name] is Html)
+    flags = {flag.name for flag in context.flags}
     return Shape(
         name=context.__name__,
         legacy=context.legacy,
         names=names,
-        text=tuple(name for name in names if hints[name] is str),
-        blocks=tuple(name for name in names if hints[name] is Html),
+        text=text,
+        blocks=blocks,
         flags=context.flags,
         inline=context.inline,
+        data=tuple(n for n in names if n not in {*text, *blocks, *flags}),
+        theme_only=context.theme_only,
     )
 
 
@@ -728,13 +767,15 @@ def legacy_placeholders(name: str) -> set[tuple[str, bool]]:
     """The ``(name, is_raw)`` placeholders the legacy template ``name`` had: a
     text value is plain, an html value and a removed in-tag value are raw."""
     each = SHAPES[LEGACY[name]]
-    found = {(text, False) for text in each.text}
-    found |= {(block, True) for block in each.blocks}
+    found = {(text, False) for text in each.text if text not in each.theme_only}
+    found |= {(block, True) for block in each.blocks if block not in each.theme_only}
     if name == "page":
         found.remove(("scripts", True))
         found.add(("script", False))
     elif name == "auth":
         found.remove(("scripts", True))
+    elif name == "document":
+        found.remove(("site", False))  # its title already ends with the site
     return found | {(flag.legacy, True) for flag in each.flags}
 
 

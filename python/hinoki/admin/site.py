@@ -34,7 +34,8 @@ from hinoki.http.response import Response
 from hinoki.orm import Model, QuerySet, current_database
 from hinoki.orm.queryset import SubQuery
 from hinoki.runtime.binding import to_int
-from hinoki.ui.contexts import Crumb
+from hinoki.ui.contexts import Crumb, NavLink
+from hinoki.ui.fragments import icon_name
 from hinoki.ui.templates import escape
 
 if typing.TYPE_CHECKING:
@@ -199,8 +200,10 @@ class Site:
 
     # -- pieces of the page -------------------------------------------------
 
-    async def nav(self, active: str) -> Raw:
-        items = []
+    async def nav_links(self, active: str) -> tuple[NavLink, ...]:
+        """The navigation as data: the overview, each model the caller may
+        view, then the custom pages they may open (see ``page_links``)."""
+        links = [NavLink(self.url(), "Overview", "house", active == "", None, "")]
         for slug, entry in self.admin.models.items():
             if not entry.can(self.principal, "view"):
                 continue
@@ -209,13 +212,34 @@ class Site:
                 if entry.show_count
                 else None
             )
-            items.append(
-                self.parts.nav_item(
-                    self.url(slug), entry.plural(), entry.icon, count, slug == active
+            links.append(
+                NavLink(
+                    self.url(slug),
+                    entry.plural(),
+                    icon_name(entry.icon),
+                    slug == active,
+                    count,
+                    "",
                 )
             )
-        home = self.parts.nav_item(self.url(), "Overview", "house", None, active == "")
-        return Raw("\n".join([home, *items, *self.page_items(active)]))
+        return (*links, *self.page_links(active))
+
+    def nav_markup(self, links: Sequence[NavLink]) -> Raw:
+        """The built-in links of ``links``, with a heading before each group."""
+        items: list[str] = []
+        group = ""
+        for link in links:
+            if link.group != group:
+                group = link.group
+                items.append(
+                    self.admin.templates.component("AdminNavGroup", label=group)
+                )
+            items.append(
+                self.parts.nav_item(
+                    link.href, link.label, link.icon, link.count, link.current
+                )
+            )
+        return Raw("\n".join(items))
 
     def has_permission(self, permission: str) -> bool:
         """Whether the caller holds ``permission``. For a registered model grant
@@ -258,32 +282,29 @@ class Site:
             return self.admin.users is None
         return self.has_permissions(spec.permissions)
 
-    def page_items(self, active: str) -> list[str]:
+    def page_links(self, active: str) -> list[NavLink]:
         """The top-level pages the caller may open: those without a group first,
-        then each group under its heading, in the order of the group's first page."""
-        groups: dict[str, list[str]] = {"": []}
+        then each group, in the order of the group's first page."""
+        groups: dict[str, list[NavLink]] = {"": []}
         for spec in self.admin.pages.values():
             if not spec.nested and self.may_open(spec):
-                item = self.parts.nav_item(
-                    self.url(spec.root),
-                    spec.title,
-                    spec.icon,
-                    None,
-                    spec.root == active,
+                group = spec.nav_group or ""
+                groups.setdefault(group, []).append(
+                    NavLink(
+                        self.url(spec.root),
+                        spec.title,
+                        icon_name(spec.icon),
+                        spec.root == active,
+                        None,
+                        group,
+                    )
                 )
-                groups.setdefault(spec.nav_group or "", []).append(item)
-        items = groups.pop("")
-        for group, entries in groups.items():
-            items.append(self.admin.templates.component("AdminNavGroup", label=group))
-            items.extend(entries)
-        return items
+        return [link for links in groups.values() for link in links]
 
-    def extra_links(self) -> Raw:
-        return Raw(
-            "\n".join(
-                self.parts.nav_item(link.href, link.label, link.icon, None, False)
-                for link in self.admin.links
-            )
+    def extra_links(self) -> tuple[NavLink, ...]:
+        return tuple(
+            NavLink(link.href, link.label, icon_name(link.icon), False, None, "")
+            for link in self.admin.links
         )
 
     def user_card(self) -> Raw:
@@ -339,18 +360,26 @@ class Site:
         admin = self.admin
         t = admin.templates
         crumb_list = crumbs or [(admin.workspace, self.url()), (title, "")]
+        nav_items = await self.nav_links(active)
+        extra_items = self.extra_links()
+        brand: dict[str, object] = {
+            "home": self.url(),
+            "site": admin.site,
+            "logo": admin.logo_mark,
+            "user": self.user_card(),
+            "nav_items": nav_items,
+            "extra_items": extra_items,
+        }
         sidebar = t.render(
             "sidebar",
-            home=self.url(),
-            site=admin.site,
-            logo=admin.logo_mark,
             tagline=admin.tagline,
-            nav=await self.nav(active),
-            extra=self.extra_links(),
-            user=self.user_card(),
+            nav=self.nav_markup(nav_items),
+            extra=self.nav_markup(extra_items),
+            **brand,
         )
         shell = t.render(
             "shell",
+            **brand,
             edit=admin.theme.edit,
             layout=admin.theme.layout,
             list_style=admin.theme.list_style,
