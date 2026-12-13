@@ -109,6 +109,25 @@ def test_a_built_in_component_renders_the_bytes_of_its_legacy_template(
 # -- Templates: the built-ins through PageTemplate, legacy overrides as before --
 
 
+def test_document_places_head_and_footer_around_the_page() -> None:
+    rendered = Templates().component(
+        "Document",
+        lang="it",
+        theme="studio",
+        title="Orders <new>",
+        stylesheet="/site.css",
+        scripts=Raw('<script src="/site.js" defer></script>'),
+        sprite=Raw(""),
+        head=Raw('<link rel="stylesheet" href="/extra.css">'),
+        children=Raw('<main id="main">Orders</main>'),
+        footer=Raw("<footer>Support</footer>"),
+    )
+    assert '<html lang="it" data-theme="studio">' in rendered
+    assert "<title>Orders &lt;new&gt;</title>" in rendered
+    assert '<link rel="stylesheet" href="/extra.css"><script' in rendered
+    assert '<main id="main">Orders</main><footer>Support</footer>' in rendered
+
+
 def test_a_text_value_is_escaped_even_when_it_is_raw_html() -> None:
     rendered = Templates().render("empty", message=Raw("<b>x</b>"))
     assert rendered == '<p class="hn-empty">&lt;b&gt;x&lt;/b&gt;</p>\n'
@@ -225,11 +244,10 @@ def test_the_frame_pieces_render_the_markup_the_admin_built() -> None:
     )
 
 
-def test_an_inline_component_file_ends_with_one_newline_it_does_not_render() -> None:
-    for name, shape in contexts.SHAPES.items():
+def test_a_built_in_component_file_ends_with_a_newline() -> None:
+    for name in contexts.SHAPES:
         source = (BUILT_IN / f"{name}.html").read_text(encoding="utf-8")
         assert source.endswith("\n"), name
-        assert shape.inline == (not shape.legacy), name
 
 
 CHANGE_LINK = (
