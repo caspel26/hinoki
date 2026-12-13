@@ -515,12 +515,9 @@ A [`ui.Component`](ui-components.md) is a block, so it goes wherever a block doe
 
 ```python
 # blog/components.py
-import dataclasses
-
 from hinoki import ui
 
 
-@dataclasses.dataclass(frozen=True)
 class Meter(ui.Component):
     template = '<span class="meter">{{ label }}: <b>{{ value }}</b>%</span>'
     label: str
@@ -535,7 +532,7 @@ from blog.components import Meter
 @site.page("/usage", title="Usage")
 async def usage(page: admin.PageRequest[None]) -> admin.Page:
     return admin.Page(
-        admin.Section("Disk", Meter("Used", 40)),
+        admin.Section("Disk", Meter(label="Used", value=40)),
         admin.Link("Storage settings", page.admin_url("settings")),
     )
 ```

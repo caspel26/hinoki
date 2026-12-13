@@ -10,13 +10,12 @@ related:
 
 # Build your own components
 
-A `ui.Component` is a block you define: a frozen dataclass whose fields are the values and whose `template` is a small piece of HTML with placeholders. A component goes anywhere a built-in block does: on a [ui page](ui-pages.md), inside a `Section`, in a table cell or a detail value, and on an [admin page](admin-customize.md#use-components-in-admin-pages).
+A `ui.Component` is a block you define: a [`Schema`](schemas.md) whose fields are the values and whose `template` is a small piece of HTML with placeholders. Like any `Schema`, it is built with keyword arguments, frozen, and validated when it is built. A component goes anywhere a built-in block does: on a [ui page](ui-pages.md), inside a `Section`, in a table cell or a detail value, and on an [admin page](admin-customize.md#use-components-in-admin-pages).
 
 There is no logic in a template. It has placeholders and nothing else, and Hinoki checks it when the application starts: every place where escaping cannot protect a value is refused with a message that names the class, the line and the column. That check is why a component is safe to feed with request data.
 
 ```python
 # shop/components.py
-import dataclasses
 from pathlib import Path
 
 from hinoki import ui
@@ -24,7 +23,6 @@ from hinoki import ui
 HERE = Path(__file__).parent
 
 
-@dataclasses.dataclass(frozen=True)
 class Progress(ui.Component):
     template = (
         '<p class="progress">{{ label }}: '
@@ -34,12 +32,11 @@ class Progress(ui.Component):
     value: int
 
 
-@dataclasses.dataclass(frozen=True)
 class Card(ui.Component):
     template = ui.Template.file(HERE / "templates" / "card.html")
     title: str
     url: str
-    body: ui.Block | tuple[ui.Block, ...]
+    body: ui.Children = ()
 ```
 
 ```html
@@ -53,7 +50,11 @@ class Card(ui.Component):
 ```python
 # in a handler that returns a ui.Page
 ui.Page(
-    Card("Packing", f"/orders/{order_id}/label", Progress("Packed", 60)),
+    Card(
+        title="Packing",
+        url=f"/orders/{order_id}/label",
+        body=[Progress(label="Packed", value=60)],
+    ),
     title=f"Order {order_id}",
 )
 ```
@@ -76,20 +77,22 @@ Every field has exactly one kind of placeholder, and every placeholder names a f
 | Field type | Placeholder | Rendered as |
 | --- | --- | --- |
 | `str`, `int`, `float`, `Decimal`, `bool`, `date`, `datetime`, `UUID` or an `Enum`, each optionally with `None` | `{{ field }}`, escaped | the value as text (below) |
-| `ui.Block`, or a `tuple[ui.Block, ...]` or `Sequence[ui.Block]`, optionally with `None` | `{{{ field }}}`, a **slot** | the blocks rendered by Hinoki |
+| `ui.Block`, `ui.Children` (a sequence of blocks), or a `tuple[ui.Block, ...]`, `list[ui.Block]` or `Sequence[ui.Block]`, optionally with `None` | `{{{ field }}}`, a **slot** | the blocks rendered by Hinoki |
 
-A value is rendered as text this way: `None` (an optional field) is empty, a `bool` is `true` or `false`, an `Enum` is its `.value`, a `date` is ISO, a `datetime` is converted to the application's timezone and shown as `YYYY-MM-DD HH:MM` (a naive one is taken as UTC), and everything else is `str(value)`. A `str` subclass such as `Raw` is just a `str`: it is escaped. A value whose type does not match its field is a `TemplateError`, a `500`, that names the field and never the value:
+A value is rendered as text this way: `None` (an optional field) is empty, a `bool` is `true` or `false`, an `Enum` is its `.value`, a `date` is ISO, a `datetime` is converted to the application's timezone and shown as `YYYY-MM-DD HH:MM` (a naive one is taken as UTC), and everything else is `str(value)`. A `str` subclass such as `Raw` is just a `str`: it is escaped.
 
-```text
-TemplateError: build.<locals>.Count.n must be int, not str
+A value whose type does not match its field is a `ValidationError` when the component is built, with the field's path, as for any `Schema`; in a handler that is a `500`:
+
+```python
+Progress(label="Packed", value="sixty")
+# ValidationError: details=[ErrorDetail(path='value', code='type', message=...)]
 ```
 
-A slot takes one block, a tuple or list of blocks, or nothing when it is optional. It holds only `hinoki.ui` blocks and components, never an admin `Form` or `ActionButton`. Slots may hold components that have slots; nesting deeper than 16 levels is a `TemplateError` (`components are nested more than 16 levels deep`). A `{{{ slot }}}` stands in text, between tags; in an attribute it is refused.
+A slot takes one block, a tuple or list of blocks, or nothing when it is optional. A list is kept as a tuple, and a single block given to a field typed `ui.Children` becomes a one-block tuple; anything that is not a block is a `ValidationError` naming the field (`expected a list of ui.Block`). It holds only `hinoki.ui` blocks and components, never an admin `Form` or `ActionButton`. Slots may hold components that have slots; nesting deeper than 16 levels is a `TemplateError` (`components are nested more than 16 levels deep`). A `{{{ slot }}}` stands in text, between tags; in an attribute it is refused.
 
-A class that is not a dataclass, a field of any other type (`dict`, `list[str]`, `Any`), a placeholder with no field, a field with no placeholder, `{{{ text_field }}}` and `{{ slot_field }}` are all refused at startup:
+A field of any other type (`dict`, `list[str]`, `Any`), a placeholder with no field, a field with no placeholder, `{{{ text_field }}}` and `{{ slot_field }}` are all refused at startup:
 
 ```text
-component shop.components.Widget: it is not a dataclass: decorate it with @dataclasses.dataclass(frozen=True)
 component shop.components.Widget: field 'x' has the type dict[str, str]; a component field is text, a number, a date, a UUID, an Enum (optionally | None), or ui.Block or a tuple of them for a slot: templates have no logic, pass text or blocks
 component shop.components.Widget: {{ y }} names no field
 component shop.components.Widget: field 'y' has no placeholder
@@ -98,6 +101,37 @@ component shop.components.Widget: {{ body }} holds blocks: place a slot with {{{
 ```
 
 A subclass of `ui.Component` without a `template` is an abstract base: it is never loaded and cannot render.
+
+## A component is a `Schema`
+
+A component class needs no decorator. It is a `Schema`, so it is keyword-only and frozen, validated when it is built, understood by mypy and the IDE, and it has the `Schema` methods. A subclass adds fields to its base.
+
+```python
+Progress(label="Packed", value=60)  # a block
+Progress("Packed", 60)  # TypeError: ... takes 1 positional argument but 3 were given
+Progress.validate({"label": "Packed", "value": 60})  # from decoded JSON
+```
+
+The class is built the first time it is called, or when the application starts for every component it loads, so that a decorator can still follow the class statement. `dataclasses.fields(Progress)` called before that sees no field: `ui.fields(Progress)` builds the class first.
+
+**Blocks have no JSON form.** A component (or any `Schema`) with a block field, at any depth, holds Python objects only. `validate` and `validate_json` refuse it, and a route that returns it or reads it from a request is refused when it registers, so it never reaches the OpenAPI document or MCP:
+
+```text
+TypeError: Card holds ui.Block fields (body); build it in Python, it cannot be read from JSON
+RegistrationError: order_card: Card is a ui.Component (it holds ui.Block fields); return it inside a ui.Page with a ui.PageRenderer, not as JSON
+```
+
+Return it inside a `ui.Page` with a [`ui.PageRenderer`](ui-pages.md).
+
+### The decorated form
+
+A class decorated with `@dataclasses.dataclass(frozen=True)` (with or without `slots=True`) keeps working as a plain frozen dataclass: it may be built positionally (`Progress("Packed", 60)`; mypy reports the positional call), a value of the wrong type is a `TemplateError` when it is rendered (`Progress.value must be int, not str`), and the `Schema` methods refuse it:
+
+```text
+TypeError: Progress is a dataclass component (it is decorated); remove @dataclasses.dataclass to use it as a Schema
+```
+
+Two forms fail when the module is imported: `@dataclasses.dataclass` without `frozen=True` (`TypeError: cannot inherit non-frozen dataclass from a frozen one`), and `abc.ABC` among the bases (`TypeError: metaclass conflict`).
 
 ## Register components
 
