@@ -147,6 +147,23 @@ def test_values_are_escaped_and_rendered_by_type(templates: Templates) -> None:
     )
 
 
+def test_a_class_template_branches_on_typed_values(templates: Templates) -> None:
+    class Status(ui.Component):
+        template = (
+            "{% if ready %}<strong>{{ label }}</strong>"
+            "{% else %}<em>{{ label }}</em>{% endif %}"
+        )
+        ready: bool
+        label: str
+
+    assert render(templates, Status(ready=True, label="<done>")) == (
+        "<strong>&lt;done&gt;</strong>"
+    )
+    assert render(templates, Status(ready=False, label="<wait>")) == (
+        "<em>&lt;wait&gt;</em>"
+    )
+
+
 def test_raw_and_markup_in_values_are_escaped(templates: Templates) -> None:
     found = render(
         templates, Progress(label=Raw("<img src=x onerror=alert(1)>"), value=1)
