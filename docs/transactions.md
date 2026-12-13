@@ -235,7 +235,20 @@ async def issue(data: InvoiceIn) -> Invoice:
     return invoice
 ```
 
-A send that fails after the commit is logged and does not undo the commit; the callback is not retried. For an email, `current_database().after_commit(lambda: mail.asend(message))` sends only once the data is durable and never on rollback; see [send email](email.md#send-after-a-commit).
+A callback failure is logged and never reported to the client: the commit has already happened, the callback is not retried, and the remaining callbacks still run. Do not use `after_commit` for work whose failure the response must reflect. For an email, `current_database().after_commit(lambda: mail.asend(message))` sends only once the data is durable and never on rollback; see [send email](email.md#send-after-a-commit).
+
+### Observe callback failures with `on_error`
+
+Pass `on_error=` (a sync or async callable taking `BaseException`) to observe or record a post-commit failure — for example incrementing a metric or alerting — in addition to logging it:
+
+```python
+current_database().after_commit(
+    lambda: publish("invoice.issued", invoice.id),
+    on_error=lambda exc: metrics.record_publish_failure(exc),
+)
+```
+
+The callback failure is always logged first; if `on_error` itself raises, that failure is logged too. In all cases the commit stays durable and the remaining callbacks still run.
 
 ## Errors and edge cases
 

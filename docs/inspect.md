@@ -38,10 +38,12 @@ start a server, run architecture rules, connect to a database, or write files.
 
 Pass `--action METHOD:/path` to inspect a single action in one view: its
 effective `access` policy (including whether it was inherited from an `API` class
-or `RouteGroup`), `Access(user=...)` resolver, `atomic`, `tags`, `errors`,
-`renderers`, probe opt-outs (`check_host`, `security_headers`, `request_id`),
-generated CRUD metadata (`RowScope`, `owner`, `CrudErrors`), and its execution
-lane with a plain-language explanation. With `--format json`, `--action` emits
+or `RouteGroup`), `Access(user=...)` resolver and `user_timing`, `atomic` (and
+any `db.NoTransaction` reason), `head`, `cors`, `idempotent`, `rate_limit`,
+route `middleware` count, `tags`, `errors`, `renderers`, probe opt-outs
+(`check_host`, `security_headers`, `request_id`), generated CRUD metadata
+(`RowScope`, `owner`, `CrudErrors`), and its execution lane with a plain-language
+explanation. With `--format json`, `--action` emits
 `{"schema_version": 1, "action": {...}}`.
 
 The report covers manifest validity, Python/native extension and optional

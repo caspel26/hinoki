@@ -50,6 +50,8 @@ Fields inherited from an abstract model are part of the checked constructor. Fie
 
 The return types of the write methods are checked: `aupdate` returns the model, `aupdate_where` and `QuerySet.aupdate` a list of it, and with a literal `returning=False` each returns `int` ([writes that do not read the row back](queries.md#writes-that-do-not-read-the-row-back)). A `returning` value that is a plain `bool` gives the union of both. `acreate` and `insert` return the model either way. `QuerySet.aupdate` and `QuerySet.update` accept any `Mapping[str, Any]` (including `dict[str, str]` and `dict[str, object]`). Because a dictionary could hold `returning`, unpacking a `dict[str, str]` or `dict[str, object]` into `aupdate` or `update` gives the model or `int`, and so does a `returning=` that is not a `bool`; unpacking a `dict[str, Any]` (or `**kwargs: Any`) gives `Any`. Pass `returning=True` explicitly to get the model type.
 
+For generic helpers over models that access a shared primary key such as `id`, bind the type variable to an abstract base such as `Keyed` ([generic helpers](#generic-helpers)).
+
 ## Generic helpers
 
 A `Model` does not promise a column called `id`: the primary key has whatever name and type the model gives it. A helper that reads it binds its type variable to an abstract base that declares it:

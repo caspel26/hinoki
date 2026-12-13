@@ -174,7 +174,9 @@ a worked example.
 `plan --check` fails CI (exit 1) when the models have changes that no migration
 file records, and exits 2 when the database it plans for cannot be resolved; it
 never connects to a database. In a project it imports the application to read
-its database unless `--database` or `HINOKI_DATABASE_URL` is set. Migration
+its database unless `--dialect`, `--database` or `HINOKI_DATABASE_URL` is set.
+`plan --dialect {postgres,sqlite,mysql,mariadb}` selects the SQL dialect
+directly offline and cannot be combined with `--database`. Migration
 safety across apps, destructive changes and the ledger are explained in
 [Migrations](migrations.md).
 
