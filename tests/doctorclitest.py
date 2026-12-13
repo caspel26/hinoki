@@ -10,13 +10,19 @@ from uuid import UUID
 
 import pytest
 
-from hinoki import API, Access, Hinoki, Schema, __main__, crud, errors, http
+from hinoki import API, Access, Hinoki, Schema, __main__, crud, db, errors, http
+from hinoki.ai.mcp import DevProject, tool_explain_action
 from hinoki.crypto import ClaimsJWTAuth, JWTKey
 from hinoki.errors import RegistrationError
+from hinoki.http.cors import Cors
+from hinoki.http.middleware import Middleware
+from hinoki.idempotency import Idempotency
 from hinoki.modules import ModuleContext
 from hinoki.orm import Model, field, pk, uuid_pk
+from hinoki.ratelimit import MemoryLimits, RateLimit
 from hinoki.renderers import JSONRenderer, TextRenderer
 from hinoki.resources import CrudErrors, RowScope, from_user, lookup_user
+from hinoki.rules import RuleSet
 from hinoki.settings import AppSettings
 
 
@@ -409,3 +415,105 @@ def test_doctor_action_handles_bad_selector_and_missing_route(
 
     assert __main__.main(["doctor", "app:app", "--action", "GET:/missing"]) == 1
     assert "no action matching" in capsys.readouterr().err
+
+
+def test_doctor_action_reports_extended_policy_fields_and_mcp_picks_them_up(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class Account(Model, table="doctor_policy_accounts"):
+        id: int = pk()
+        subject: str = field(unique=True)
+
+    class Tokens(ClaimsJWTAuth):
+        keys = (JWTKey("k1", "HS256", b"0123456789abcdef0123456789abcdef"),)
+
+    access = Access(
+        auth=Tokens(),
+        user=lookup_user(Account, "subject"),
+        user_timing="after_binding",
+    )
+
+    @http.post(
+        "/payments",
+        access=access,
+        atomic=db.NoTransaction("waits for remote payment provider"),
+        cors=Cors(origins=("https://app.example.com",), credentials=True),
+        idempotent=Idempotency(required=True, ttl=3600),
+        rate_limit=RateLimit(5, 60, key="caller", storage=MemoryLimits()),
+        middleware=(Middleware(), Middleware()),
+    )
+    async def pay() -> dict[str, bool]:
+        return {"paid": True}
+
+    @http.get("/report", head=False)
+    async def report() -> dict[str, bool]:
+        return {"ok": True}
+
+    app = Hinoki(include=[pay, report])
+    monkeypatch.setattr("hinoki.cli.doctor.build_app", lambda _target: app)
+
+    assert (
+        __main__.main(
+            ["doctor", "app:app", "--action", "POST:/payments", "--format", "json"]
+        )
+        == 0
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["schema_version"] == 1
+    action = payload["action"]
+    assert action["user_timing"] == "after_binding"
+    assert action["no_transaction_reason"] == "waits for remote payment provider"
+    assert action["cors"] == {
+        "origins": ["https://app.example.com"],
+        "credentials": True,
+        "methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "QUERY"],
+    }
+    assert action["idempotent"] == {
+        "header": "Idempotency-Key",
+        "required": True,
+        "scope": "caller",
+        "ttl": 3600,
+    }
+    assert action["rate_limit"] == {
+        "limit": 5,
+        "window": 60.0,
+        "key": "caller",
+        "scope": None,
+        "on_error": "closed",
+    }
+    assert action["middleware_count"] == 2
+    assert action["head"] is None
+
+    assert __main__.main(["doctor", "app:app", "--action", "POST:/payments"]) == 0
+    text = capsys.readouterr().out
+    assert "user_timing:      after_binding" in text
+    assert "no_transaction:   waits for remote payment provider" in text
+    assert "cors:             https://app.example.com (credentials)" in text
+    assert (
+        "idempotent:       Idempotency-Key (scope=caller, ttl=3600s, required)" in text
+    )
+    assert "rate_limit:       5/60s (key=caller, on_error=closed)" in text
+    assert "middleware:       2" in text
+
+    assert (
+        __main__.main(
+            ["doctor", "app:app", "--action", "GET:/report", "--format", "json"]
+        )
+        == 0
+    )
+    report_action = json.loads(capsys.readouterr().out)["action"]
+    assert report_action["head"] is False
+
+    assert __main__.main(["doctor", "app:app", "--action", "GET:/report"]) == 0
+    assert "head:             False" in capsys.readouterr().out
+
+    # MCP explain_action picks up the new policy keys automatically.
+    project = DevProject(app=app, rules=RuleSet())
+    explained = tool_explain_action(project, {"action": "POST:/payments"})
+    assert explained["user_timing"] == "after_binding"
+    assert explained["no_transaction_reason"] == "waits for remote payment provider"
+    assert explained["middleware_count"] == 2
+    assert explained["cors"]["origins"] == ["https://app.example.com"]
+    assert explained["idempotent"]["required"] is True
+    assert explained["rate_limit"]["limit"] == 5
