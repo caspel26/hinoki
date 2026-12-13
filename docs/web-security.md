@@ -182,7 +182,7 @@ Kiso decides these natively; the ASGI and WSGI adapters apply the same rules in 
 
 ## Security headers and HTTPS {#browser-security-headers-and-https}
 
-Every HTTP response gets `X-Content-Type-Options: nosniff`, the configured `X-Frame-Options` and `Referrer-Policy`, including errors, OpenAPI/docs and admin responses. Defaults are `SAMEORIGIN` and `same-origin`, preserving the admin's existing referrer privacy default. These fields are owned by the app security policy: configured values replace same-named headers returned by a route. A `GET` action can [leave some of them out](#route-header-opt-out). To send no `X-Frame-Options` at all, on any answer including those given before routing (an unmatched path, a rejected host, a `405`), set `frame_options` to `None` in code, or to an empty value in the environment (`NOTES_SECURITY__FRAME_OPTIONS=`) or in TOML (`frame_options = ""`). Do it only when another layer owns framing, such as a CSP `frame-ancestors` directive.
+Every HTTP response gets `X-Content-Type-Options: nosniff`, the configured `X-Frame-Options` and `Referrer-Policy`, including errors, OpenAPI/docs and admin responses. Defaults are `SAMEORIGIN` and `same-origin`, preserving the admin's existing referrer privacy default. These fields are owned by the app security policy: configured values replace same-named headers returned by a route. A `GET` action can [leave some of them out](#route-header-opt-out), and a status or a `Mount` can [exclude some](#security-header-exclusions). To send no `X-Frame-Options` at all, on any answer including those given before routing (an unmatched path, a rejected host, a `405`), set `frame_options` to `None` in code, or to an empty value in the environment (`NOTES_SECURITY__FRAME_OPTIONS=`) or in TOML (`frame_options = ""`). Do it only when another layer owns framing, such as a CSP `frame-ancestors` directive.
 
 The choices are enums rather than arbitrary strings, and environment/TOML values must match the listed wire values exactly. `FrameOptions` provides `deny` and `sameorigin`. `ReferrerPolicy` provides `no-referrer`, `no-referrer-when-downgrade`, `same-origin`, `origin`, `strict-origin`, `origin-when-cross-origin`, `strict-origin-when-cross-origin` and `unsafe-url`. `unsafe-url` can disclose the full referring URL to another origin; use it only when that is intended.
 
@@ -227,12 +227,54 @@ def create_app() -> Hinoki:
 | `security_headers` | `X-Frame-Options` and `Referrer-Policy` | `X-Content-Type-Options: nosniff` and, on an HTTPS request when `hsts_seconds` is set, `Strict-Transport-Security` |
 | `request_id` | the `server.request_id_header` header | the ID itself: it is still generated (or trusted inbound), logged, in `ErrorEvent.request_id`, the middleware request and the `request_id` field of the built-in error bodies |
 
-- **Which answers.** Every answer given once the action is chosen, on Kiso, ASGI and WSGI: the handler's answer (a `HEAD` borrows the `GET` action), streams and files (WSGI cannot serve those), and the errors after routing (`401`, `406`, `422`, `429`, a handler's `APIError`, `500`, `504` for a handler that exceeds `request_timeout` and, on Kiso, `503 overloaded`). A `GET` handler never reads the request body, so a `GET` that carries a body above `max_body_bytes` raises no `413`: it is answered by the action like any other request (checked on Kiso and ASGI; WSGI answered the same in a probe). Answers given before an action is chosen keep the application's headers: an unmatched `404`, a `405` for another method on the path, `400 disallowed_host` and `bad_host`, a preflight, the HTTPS redirect, `414`, `431` and `503 not_ready`; so do the startup probe, the OpenAPI document and the documentation pages. The error body and `Allow` of a `404` or `405` are the [error formatter](errors.md#customize-the-error-response-shape)'s to shape; these options do not reach them.
+- **Which answers.** Every answer given once the action is chosen, on Kiso, ASGI and WSGI: the handler's answer (a `HEAD` borrows the `GET` action), streams and files (WSGI cannot serve those), and the errors after routing (`401`, `406`, `422`, `429`, a handler's `APIError`, `500`, `504` for a handler that exceeds `request_timeout` and, on Kiso, `503 overloaded`). A `GET` handler never reads the request body, so a `GET` that carries a body above `max_body_bytes` raises no `413`: it is answered by the action like any other request (checked on Kiso and ASGI; WSGI answered the same in a probe). Answers given before an action is chosen keep the application's headers (a [status rule](#security-header-exclusions) can change them): an unmatched `404`, a `405` for another method on the path, `400 disallowed_host` and `bad_host`, a preflight, the HTTPS redirect, `414`, `431` and `503 not_ready`; so do the startup probe, the OpenAPI document and the documentation pages. The error body and `Allow` of a `404` or `405` are the [error formatter](errors.md#customize-the-error-response-shape)'s to shape; these options do not reach them.
 - **GET only.** `http.get`, `RouteGroup.get` and `@http.get` on an `API` method take them; the other decorators raise `TypeError` and `RouteGroup.post(..., request_id=False)` and the like raise `ValueError`. There is no group or class default, and generated CRUD and the admin never opt out.
 - **The framework still owns the names.** A handler cannot hand the policy names or the request-id header back: `X-Frame-Options`, `Referrer-Policy`, `X-Content-Type-Options` and `Strict-Transport-Security` that it sets are dropped, so a route cannot send `Strict-Transport-Security: max-age=0` and clear a host's pin. The request-id header is never the handler's: a handler that sets `x-request-id` fails with `500`, and a custom `server.request_id_header` name it sets is dropped.
 - **Security trade-off.** Without `X-Frame-Options` the answer can be framed, and without `Referrer-Policy` the browser's default applies to links on it; both matter only for a route that a browser renders. Use the option on machine-read routes, never on one that returns HTML. `nosniff` and HSTS stay because they protect the host and the content type, not one probe. Without the request-id header a client report cannot be matched to a log line from the answer alone (the log and the error body still carry the ID), and the [parity tool](parity.md)'s `x-request-id = "present"` property fails for such a route. Neither option touches the host check, CORS, access policies, rate limits or the error formatter.
 
 [`hinoki check`](inspect.md#check) and [`hinoki routes`](inspect.md#routes) list the actions that opt out.
+
+#### Leave headers out by scope: `excluded_headers`, `Mount` and status {#security-header-exclusions}
+
+Three scopes can name the policy headers an answer leaves out, by their lowercase wire names (`settings.SecurityHeader`: `x-frame-options`, `referrer-policy`, `x-content-type-options`, `strict-transport-security`). The nearest scope that names a set decides it, replacing the wider ones:
+
+1. a status listed in `security.status_exclusions`: the answer leaves out `security.status_excluded_headers`;
+2. otherwise, the innermost `Mount(..., excluded_security_headers=...)` that holds the action;
+3. otherwise, `security.excluded_headers`.
+
+Nothing is excluded by default. A status rule is the only scope that reaches answers given before an action is chosen, such as `400 disallowed_host`, `bad_host` or an unmatched `404` or `405`, because no `Mount` is known there yet. This keeps `X-Frame-Options` on normal answers while the rejected-host answer goes without it:
+
+```toml
+# settings.toml
+[security]
+status_exclusions = [400]
+status_excluded_headers = ["x-frame-options"]
+```
+
+In the environment the lists are comma separated: `NOTES_SECURITY__STATUS_EXCLUSIONS=400,404` and `NOTES_SECURITY__STATUS_EXCLUDED_HEADERS=x-frame-options`. A status rule covers every answer with that status, also those an action gives. Listing statuses with an empty `status_excluded_headers` sends every configured header on them, even where a `Mount` or `excluded_headers` leaves some out.
+
+A `Mount` scopes the set for the actions it holds; an inner `Mount` that names its own replaces the outer one, and `()` sends every configured header again:
+
+```python
+# notes/routes.py
+from hinoki import Includable, Mount
+
+from notes.apps.widgets import embed_routes, settings_routes
+
+routes: list[Includable] = [
+    Mount(
+        "/widgets",
+        embed_routes,
+        Mount("/settings", settings_routes, excluded_security_headers=()),
+        excluded_security_headers=("x-frame-options",),
+    ),
+]
+```
+
+- **Strict names and statuses.** An unknown or repeated name, a bare string instead of a list, a status outside `100` to `599` or a repeated one, and `status_excluded_headers` without `status_exclusions` are refused when the settings load or the `Mount` is built.
+- **Both servers alike.** Kiso and ASGI/WSGI apply the same sets to every answer, `HEAD` and the native lane included, as well as the answers Kiso gives itself (the host check, unmatched paths, the startup probe, the HTTPS redirect).
+- **What it does not add.** An exclusion only leaves out headers the policy sends: `frame_options = None` keeps `X-Frame-Options` off everywhere and `Strict-Transport-Security` still needs `hsts_seconds` and HTTPS. An action with [`security_headers=False`](#route-header-opt-out) still leaves out `X-Frame-Options` and `Referrer-Policy` whatever its scope says.
+- **The same trade-off.** Without `X-Frame-Options` an answer can be framed; exclude it only where a browser does not render the answer or another layer, such as a CSP `frame-ancestors` directive, owns framing.
 
 HSTS defaults off. Hinoki emits it only when the request's effective scheme is HTTPS. Behind TLS termination, configure the exact proxy addresses in `server.trusted_proxies`; an untrusted `X-Forwarded-Proto` does not enable HSTS or suppress the redirect. `hsts_preload` also requires `hsts_include_subdomains` and a `max-age` of at least one year. Use HSTS only after confirming that HTTPS is available for every covered host: browsers retain the policy after the response.
 

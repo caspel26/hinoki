@@ -1,14 +1,15 @@
 """The admin's Users section: a superuser manages the other users."""
 
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlencode
 
 import pytest
 
-from hinoki import Access, Hinoki
-from hinoki.admin import Admin
+from hinoki import Access, Hinoki, Mount
+from hinoki.admin import ActionRequest, Admin, Page, PageRequest, Redirect
 from hinoki.admin.users import (
     AdminAccounts,
     AdminGrant,
@@ -55,16 +56,23 @@ def token_of(reply: Response) -> str:
     return found.group(1) if found else ""
 
 
-@pytest.fixture
-async def world(tmp_path: Path) -> AsyncIterator[tuple[ASGIClient, Database]]:
+@asynccontextmanager
+async def serve(
+    tmp_path: Path,
+    *,
+    trailing_slash: bool = False,
+    setup: Callable[[Admin], None] | None = None,
+) -> AsyncIterator[tuple[ASGIClient, Database]]:
     url = f"sqlite://{tmp_path / 'ui.sqlite3'}"
     database = await Database.connect(url, max_size=2)
     await migrator.apply(database, migrations_path(), namespace="admin")
     await database.aexecute(
         "CREATE TABLE ui_notes (id integer PRIMARY KEY, title text NOT NULL)"
     )
-    site = Admin(users=accounts())
+    site = Admin(users=accounts(), trailing_slash=trailing_slash)
     site.register(UiNote)
+    if setup is not None:
+        setup(site)
     app = Hinoki(
         settings=AppSettings(admin=AdminSettings(secret=Secret("s" * 40))),
         include=[site],
@@ -76,13 +84,20 @@ async def world(tmp_path: Path) -> AsyncIterator[tuple[ASGIClient, Database]]:
     database.close()
 
 
+@pytest.fixture
+async def world(tmp_path: Path) -> AsyncIterator[tuple[ASGIClient, Database]]:
+    async with serve(tmp_path) as found:
+        yield found
+
+
 async def sign_in(
-    client: ASGIClient, username: str, password: str = PASSWORD
+    client: ASGIClient, username: str, password: str = PASSWORD, login: str = ""
 ) -> dict[str, str]:
-    page = await client.get("/admin/login")
+    login = login or "/admin/login"
+    page = await client.get(login)
     csrf = token_of(page)
     reply = await client.post(
-        "/admin/login",
+        login,
         body=urlencode(
             {"username": username, "password": password, "csrf": csrf}
         ).encode(),
@@ -530,3 +545,121 @@ async def test_the_users_add_form_creates_an_active_user_unless_unchecked(
     assert reply.status == 303
     carol = await AdminUser.aget(username="carol")
     assert (carol.is_active, carol.is_superuser) == (active, False)
+
+
+ADMIN_LINK = re.compile(r'(?:href|action)="(/admin[^"]*)"')
+
+
+def admin_links(reply: Response) -> list[str]:
+    """The admin paths a page links to or posts to, without their query."""
+    return [
+        found.split("?")[0].replace("&amp;", "&")
+        for found in ADMIN_LINK.findall(str(reply.body))
+    ]
+
+
+def lookup_page(site: Admin) -> None:
+    @site.page("/lookup", title="Lookup", permission="ui-notes:view")
+    async def lookup(page: PageRequest[None]) -> Page:
+        return Page(page.button("Ping", "/ping"))
+
+    @site.action("/ping", permission="ui-notes:change")
+    async def ping(action: ActionRequest[None]) -> Redirect:
+        return Redirect(to=action.return_to(action.admin_url("ui-notes")))
+
+
+async def test_trailing_slash_serves_every_admin_page_only_at_its_slash_path(
+    tmp_path: Path,
+) -> None:
+    async with serve(tmp_path, trailing_slash=True, setup=lookup_page) as (
+        client,
+        database,
+    ):
+        await accounts().create_user("root", PASSWORD, superuser=True)
+        await database.aexecute("INSERT INTO ui_notes (id, title) VALUES (1, 'a')")
+
+        login = await client.get("/admin/login/")
+        assert login.status == 200
+        assert 'action="/admin/login/"' in str(login.body)
+        assert (await client.get("/admin/login")).status == 404
+        assert (await client.get("/admin")).status == 404
+        away = await client.get("/admin/")
+        assert (away.status, away.headers["location"]) == (303, "/admin/login/")
+
+        csrf = token_of(login)
+        sent = urlencode({"username": "root", "password": PASSWORD, "csrf": csrf})
+        cookie = {**FORM, "cookie": f"hinoki_csrf={csrf}"}
+        slashless = await client.post(
+            "/admin/login", body=sent.encode(), headers=cookie
+        )
+        assert slashless.status == 404
+        signed = await client.post("/admin/login/", body=sent.encode(), headers=cookie)
+        assert (signed.status, signed.headers["location"]) == (303, "/admin/")
+        assert "Path=/admin;" in signed.headers["set-cookie"]
+        root = {
+            "cookie": "hinoki_admin_session="
+            + cookie_of(signed, "hinoki_admin_session")
+        }
+
+        links: set[str] = set()
+        pages = ("/admin/", "/admin/ui-notes/", "/admin/ui-notes/1/delete/")
+        for path in (*pages, "/admin/lookup/"):
+            reply = await client.get(path, headers=root)
+            assert reply.status == 200, path
+            links.update(admin_links(reply))
+        assert {
+            "/admin/",
+            "/admin/ui-notes/",
+            "/admin/ui-notes/1/",
+            "/admin/ui-notes/add/",
+            "/admin/ui-notes/1/delete/",
+            "/admin/password/",
+            "/admin/logout/",
+            "/admin/users/",
+            "/admin/lookup/",
+            "/admin/ping/",
+        } <= links
+        assert [
+            link
+            for link in links
+            if not link.endswith("/") and not link.startswith("/admin/static/")
+        ] == []
+        assert (await client.get("/admin/ui-notes", headers=root)).status == 404
+
+        home = str((await client.get("/admin/", headers=root)).body)
+        css = re.search(r'href="(/admin/static/admin\.css\?v=[^"]+)"', home)
+        assert css is not None
+        assert (await client.get(css[1].split("?")[0])).status == 200
+
+        added = await post(
+            client,
+            "/admin/ui-notes/add/",
+            root,
+            "/admin/ui-notes/add/",
+            ("id", "2"),
+            ("title", "b"),
+        )
+        assert (added.status, added.headers["location"]) == (
+            303,
+            "/admin/ui-notes/?done=created",
+        )
+        assert (await client.get("/admin/lookup", headers=root)).status == 404
+        pinged = await post(
+            client, "/admin/ping/", root, "/admin/lookup/", ("return_to", "")
+        )
+        assert (pinged.status, pinged.headers["location"]) == (303, "/admin/ui-notes/")
+        out = await post(client, "/admin/logout/", root, "/admin/")
+        assert (out.status, out.headers["location"]) == (303, "/admin/login/")
+
+
+async def test_trailing_slash_sign_in_and_routes_for_a_prefixless_admin() -> None:
+    site = Admin(users=accounts(), secret="s" * 32, prefix="", trailing_slash=True)
+    paths = {route.path for route in site.api().routes()}
+    assert {"/", "/login/", "/{model}/{key}/", "/static/assets/{*path}"} <= paths
+    assert "/login" not in paths
+
+
+def test_trailing_slash_refuses_a_prefixless_admin_under_a_mount() -> None:
+    site = Admin(users=accounts(), secret="s" * 32, prefix="", trailing_slash=True)
+    with pytest.raises(RegistrationError, match="trailing_slash"):
+        Hinoki(include=[Mount("/office", site.api())])

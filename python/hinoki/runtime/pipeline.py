@@ -127,10 +127,10 @@ from hinoki.runtime.responses import (
     format_http_error,
 )
 from hinoki.runtime.security import (
-    KEPT_POLICY_HEADERS,
+    HeaderScopes,
     RouteAnswer,
-    headers_for,
     https_redirect,
+    names_of,
 )
 from hinoki.runtime.streaming import (
     Streams,
@@ -319,29 +319,24 @@ def _proxy_policy(
     return policy
 
 
-def bare_policy_of(
-    policy: dict[bool, list[tuple[bytes, bytes]]],
-) -> dict[bool, list[tuple[bytes, bytes]]]:
-    """What stays when a route opts out of ``security_headers``: the
-    content-type sniffing guard and HSTS. Only X-Frame-Options and
-    Referrer-Policy go."""
-    return {
-        secure: [h for h in headers if h[0] in KEPT_POLICY_HEADERS]
-        for secure, headers in policy.items()
-    }
+def route_answer_of(route: Route, default: frozenset[bytes]) -> RouteAnswer | None:
+    """A route's header opt-outs and ``Mount`` exclusion, ``None`` when it
+    answers with the application's headers."""
+    own = route.excluded_security_headers
+    excluded = None if own is None else names_of(own)
+    if excluded == default:
+        excluded = None
+    if route.security_headers and route.request_id and excluded is None:
+        return None
+    return RouteAnswer(route.security_headers, route.request_id, excluded)
 
 
 def route_answers_of(
-    bindings: Sequence[Binding],
+    bindings: Sequence[Binding], default: frozenset[bytes] = frozenset()
 ) -> tuple[list[RouteAnswer | None], bool]:
     """One per action: its header opt-outs, ``None`` when it has none; and
     whether any action has some."""
-    answers = [
-        None
-        if b.route.security_headers and b.route.request_id
-        else RouteAnswer(b.route.security_headers, b.route.request_id)
-        for b in bindings
-    ]
+    answers = [route_answer_of(b.route, default) for b in bindings]
     return answers, any(a is not None for a in answers)
 
 
@@ -419,13 +414,7 @@ class Pipeline:
         ] = {}
         self.request_ids = itertools.count()
         self.request_id_prefix = secrets.token_hex(8)
-        self.policy = {
-            secure: headers_for(self.security, "https" if secure else "")
-            for secure in (True, False)
-        }
-        self.bare_policy = bare_policy_of(self.policy)
-        # Without any opt-out the answer context is never set or read.
-        self.route_answers, self.has_answers = route_answers_of(self.bindings)
+        self._set_header_policy()
         self.executor = SyncExecutor(app.runtime.sync_workers, app.runtime.sync_queue)
         self._base_context: tuple[int, contextvars.Context] | None = None
         self._cached_services: (
@@ -1147,32 +1136,37 @@ class Pipeline:
         return f"{self.request_id_prefix}{next(self.request_ids):016x}"
 
     def shaped_headers(
-        self, response: Response, https: bool, keeps_policy: bool = True
+        self,
+        response: Response,
+        https: bool,
+        keeps_policy: bool = True,
+        excluded: frozenset[bytes] | None = None,
     ) -> tuple[tuple[tuple[bytes, bytes], ...], bool]:
         """The final headers but the request id, and whether the answer set its
         own ``allow_origin``. Fixed by the answer's own headers, the policy and
         the route's headers, so each distinct shape is computed once; a shape
-        beyond the bound (headers that carry per-request values) is not kept."""
+        beyond the bound (headers that carry per-request values) is not kept.
+        ``keeps_policy`` and ``excluded`` are the route's opt-out and ``Mount``
+        exclusion."""
         route_headers = context.route_headers.get()
-        # ``keeps_policy`` is part of the key: a shape kept for one route must
-        # not answer a route that opted out of the policy, nor the reverse.
+        # The headers the policy leaves out are part of the key: a shape kept
+        # for one answer must not serve one with another policy.
+        key: object
+        if self.scoped or not keeps_policy or excluded is not None:
+            dropped = self.scopes.dropped(keeps_policy, excluded, response.status)
+            policy = self.scopes.headers(https, dropped)
+            key = (https, dropped, route_headers, tuple(response.headers))
+        else:
+            policy = self.policy[https]
+            key = (https, route_headers, tuple(response.headers))
         try:
-            if self.has_answers:
-                key: object = (
-                    https,
-                    keeps_policy,
-                    route_headers,
-                    tuple(response.headers),
-                )
-            else:
-                key = (https, route_headers, tuple(response.headers))
             shape = self.header_shapes.get(key)
         except TypeError:  # an unhashable header entry
             key, shape = None, None
         if shape is None:
             headers, has_allow_origin = core.response_headers(
                 response.headers,
-                self.policy[https] if keeps_policy else self.bare_policy[https],
+                policy,
                 route_headers,
                 self.request_id_name,
                 b"",
@@ -1182,6 +1176,24 @@ class Pipeline:
             if key is not None and len(self.header_shapes) < MAX_HEADER_SHAPES:
                 self.header_shapes[key] = shape
         return shape
+
+    def _set_header_policy(self) -> None:
+        """The security header policies of the answers, fixed for the worker."""
+        self.scopes = HeaderScopes(self.security)
+        self.policy = {
+            secure: self.scopes.headers(secure, self.scopes.dropped(True, None, None))
+            for secure in (True, False)
+        }
+        self.bare_policy = {
+            secure: self.scopes.headers(secure, self.scopes.dropped(False, None, None))
+            for secure in (True, False)
+        }
+        # Without any opt-out the answer context is never set or read.
+        self.route_answers, self.has_answers = route_answers_of(
+            self.bindings, self.scopes.default
+        )
+        # Whether an answer's headers depend on more than its scheme.
+        self.scoped = self.has_answers or bool(self.scopes.statuses)
 
     def answer_for(self, action: int | None) -> RouteAnswer | None:
         """The header opt-outs of an action, ``None`` when it has none."""
@@ -1194,6 +1206,7 @@ class Pipeline:
             response,
             scope.get("scheme", "") == "https",
             answer is None or answer.security_headers,
+            None if answer is None else answer.excluded,
         )
         if answer is None or answer.request_id:
             headers = [*shaped, (self.request_id_name, rid.encode("ascii"))]

@@ -1084,6 +1084,12 @@ class _DirectDispatch:
         fallback: Callable[[PreparedRequest], None],
     ) -> None: ...
 
+# A scope's full and ``security_headers=False`` policies, each ``(http, https)``.
+_PolicyPairs = tuple[
+    tuple[list[tuple[bytes, bytes]], list[tuple[bytes, bytes]]],
+    tuple[list[tuple[bytes, bytes]], list[tuple[bytes, bytes]]],
+]
+
 class ServerCore:
     def __init__(
         self,
@@ -1122,6 +1128,8 @@ class ServerCore:
         ] = ...,
         headless: list[int] = ...,
         static_mounts: list[tuple[int, StaticManifest]] = ...,
+        scoped_policies: list[tuple[int, _PolicyPairs]] = ...,
+        status_policies: list[tuple[int, _PolicyPairs]] = ...,
     ) -> None: ...
     def trusts(self, address: str) -> bool: ...
     def set_ready(self, ready: bool) -> None: ...

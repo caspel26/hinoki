@@ -114,14 +114,14 @@ impl CoreBackend {
             ),
             Served::NotModified(own) => Delivery::Whole(Answer {
                 status: 304,
-                headers: self.core.static_head(asked, own, None),
+                headers: self.core.static_head(asked, 304, own, None),
                 body: bytes::Bytes::new(),
             }),
             Served::Body(mut own, file, meta) => {
                 own.push((b"accept-ranges".to_vec(), b"none".to_vec()));
                 Delivery::File(FileAnswer {
                     status: 200,
-                    headers: self.core.static_head(asked, own, Some(meta.len())),
+                    headers: self.core.static_head(asked, 200, own, Some(meta.len())),
                     file: FileBody::from_std(file, meta.len()),
                 })
             }

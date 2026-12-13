@@ -105,7 +105,7 @@ def signin_page(
         request,
         SIGN_IN,
         title="Sign in",
-        action=f"{admin.base}/login",
+        action=admin.href("/login"),
         fields=[
             field(admin, "username", "Username", "text", "username"),
             field(admin, "password", "Password", "password", "current-password"),
@@ -119,7 +119,7 @@ def signin_page(
 async def login_form(self: API, request: Request) -> Response:
     admin: Admin = self.admin  # type: ignore[attr-defined]
     if await admin.accounts.user_for(session_of(admin, request)) is not None:
-        return redirect(admin.base or "/")
+        return redirect(admin.href())
     return signin_page(admin, request)
 
 
@@ -144,7 +144,7 @@ async def login_submit(self: API, request: Request) -> Response:
         secure=secure(admin, request),
         name=admin.session_cookie,
     )
-    return redirect(admin.base or "/", cookie)
+    return redirect(admin.href(), cookie)
 
 
 async def logout(self: API, request: Request, principal: Caller[Any]) -> Response:
@@ -155,7 +155,7 @@ async def logout(self: API, request: Request, principal: Caller[Any]) -> Respons
             request,
             principal.id,
             title="Sign out",
-            action=f"{admin.base}/logout",
+            action=admin.href("/logout"),
             fields=[],
             submit="Sign out",
             problem=EXPIRED,
@@ -163,7 +163,7 @@ async def logout(self: API, request: Request, principal: Caller[Any]) -> Respons
         )
     await admin.accounts.close_session(session_of(admin, request))
     return redirect(
-        f"{admin.base}/login",
+        admin.href("/login"),
         end_cookie(
             admin.base, secure=secure(admin, request), name=admin.session_cookie
         ),
@@ -183,7 +183,7 @@ def password_page(
         request,
         principal.id,
         title=f"Change password for {principal.id}",
-        action=f"{admin.base}/password",
+        action=admin.href("/password"),
         fields=[
             field(admin, "current", "Current password", "password", "current-password"),
             field(
@@ -197,7 +197,7 @@ def password_page(
         ],
         submit="Change password",
         problem=problem,
-        links=f'<a class="hn-btn" href="{escape(admin.base or "/")}">Cancel</a>',
+        links=f'<a class="hn-btn" href="{escape(admin.href())}">Cancel</a>',
         status=status,
     )
 
@@ -227,7 +227,7 @@ async def password_submit(
         secure=secure(admin, request),
         name=admin.session_cookie,
     )
-    return redirect(f"{admin.base or '/'}?done=password", cookie)
+    return redirect(f"{admin.href()}?done=password", cookie)
 
 
 async def change_password(

@@ -239,3 +239,101 @@ async def test_stable_order_false_on_limit_offset_lists(
     assert r.status == 200
     assert any("LIMIT" in s for s in seen)
     assert all("ORDER BY" not in s for s in seen)
+
+
+async def test_pagination_stable_false_threads_through_crud(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_url = f"sqlite://{tmp_path / 'crud_stable.sqlite3'}"
+    await seed(db_url)
+    seen = capture_sql(monkeypatch)
+
+    @crud(
+        Row,
+        path="/page-unstab",
+        read=RowOut,
+        pagination=PageNumberPagination(page_size=2, stable=False),
+    )
+    class PageUnstab(API):
+        def get_queryset(self, principal: Any = None) -> Any:
+            del principal
+            return Row.all().order_by("name")
+
+    @crud(
+        Row,
+        path="/offset-unstab",
+        read=RowOut,
+        pagination=LimitOffsetPagination(limit=2, max_limit=10, stable=False),
+    )
+    class OffsetUnstab(API):
+        def get_queryset(self, principal: Any = None) -> Any:
+            del principal
+            return Row.all().order_by("name")
+
+    plain_unstab = crud(
+        Row,
+        path="/plain-unstab",
+        read=RowOut,
+        name="PlainUnstab",
+        pagination=PageNumberPagination(page_size=2, stable=False),
+    )
+    app = Hinoki(
+        include=[PageUnstab, OffsetUnstab, plain_unstab],
+        modules=[DatabaseModule(db_url)],
+    )
+    pipeline = Pipeline(app)
+    build_server_core(pipeline)
+    by_route = dict(
+        zip(
+            [(b.route.method, b.route.path) for b in pipeline.bindings],
+            pipeline.crud_plan_reasons,
+            strict=True,
+        )
+    )
+    assert by_route[("GET", "/plain-unstab")] == "unordered"
+
+    async with ASGIClient(app) as client:
+        for path, query in [
+            ("/page-unstab", "page=1&page_size=2"),
+            ("/offset-unstab", "limit=2&offset=0"),
+        ]:
+            seen.clear()
+            r = await client.get(path, query=query)
+            assert r.status == 200
+            row_sql = [s for s in seen if "LIMIT" in s and "cc_row" in s]
+            assert len(row_sql) == 1
+            assert 'ORDER BY "name" ASC' in row_sql[0]
+            assert '"id" ASC' not in row_sql[0]
+
+
+async def test_crud_custom_max_number_declines_native_plan_and_enforces_bound(
+    tmp_path: Path,
+) -> None:
+    db_url = f"sqlite://{tmp_path / 'crud_max_num.sqlite3'}"
+    await seed(db_url)
+    resource = crud(
+        Row,
+        path="/capped",
+        read=RowOut,
+        name="CappedRows",
+        pagination=PageNumberPagination(page_size=2, max_number=2),
+    )
+    app = Hinoki(include=[resource], modules=[DatabaseModule(db_url)])
+    pipeline = Pipeline(app)
+    build_server_core(pipeline)
+    by_route = dict(
+        zip(
+            [(b.route.method, b.route.path) for b in pipeline.bindings],
+            pipeline.crud_plan_reasons,
+            strict=True,
+        )
+    )
+    assert by_route[("GET", "/capped")] == "custom_route_or_access_policy"
+
+    async with ASGIClient(app) as client:
+        assert (await client.get("/capped", query="page=2")).status == 200
+        rejected = await client.get("/capped", query="page=3")
+        assert rejected.status == 422
+        assert any(
+            d["path"] == "page" and d["code"] == "le" for d in rejected.body["details"]
+        )

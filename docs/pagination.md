@@ -153,10 +153,58 @@ async def list_notes(page: OffsetParams) -> OffsetPage[NoteOut]:
 
 The envelope callable receives the page and must have a concrete return annotation. Hinoki validates and narrows the returned value against that annotation, which also defines the OpenAPI response. In this example, `NoteEnvelope.items` exposes the fields declared by `NoteOut`. A returned page uses the envelope declared on its `pagination=` strategy. A different per-page envelope is rejected.
 
-* Leaving `page_size`/`limit` or `max_page_size`/`max_limit` as `None` takes `settings.pagination.page_size` and `settings.pagination.max_page_size` when the action is included (`20` and `100` without settings). Pass `max_page_size=` or `max_limit=` explicitly on the strategy to raise or lower the ceiling for one action.
+* Leaving `page_size`/`limit` or `max_page_size`/`max_limit` as `None` takes `settings.pagination.page_size` and `settings.pagination.max_page_size` when the action is included (`20` and `100` without settings). Pass `max_page_size=` or `max_limit=` explicitly on the strategy to raise or lower the ceiling for one action, or pass `max_page_size=MAX_NUMBER` / `max_limit=MAX_NUMBER` (`from hinoki.pagination import MAX_NUMBER`) to lift the cap to the engine's integer limit (`1_000_000_000`, which keeps SQL offsets within signed 64-bit integers). Pass `max_number=` (between `1` and `MAX_NUMBER`) to lower the ceiling accepted for `page` or `offset`.
 * `PageNumberPagination` also accepts `cap_page_size=True` (clamping `page_size` to `max_page_size` before computing `offset`) and `envelope=callable` (reshaping the page response).
 * On `LimitOffsetPagination`, `cap_limit=True` clamps `limit` to `max_limit` instead of raising `422`.
-* `page`, `offset`, and uncapped `limit`/`page_size` accept values up to `1_000_000_000` (`le` `422` above that). Repeated pagination keys (such as `?page=1&page=2` or `?limit=1&limit=2`) are rejected with `422` code `duplicate`, matching ordinary scalar query parameters.
 * Both read only plain digits by default. `coerce=Coerce.LAX` (`from hinoki.schema import Coerce`), as in `LimitOffsetPagination(coerce=Coerce.LAX)`, also reads the integers a [lax `Schema`](schema-validation.md#read-loose-input-coercelax) reads: `?limit=%202%20` and `?limit=%2B2` are `2`, while `2.0` and `two` stay a `422`. The bounds are the same.
-* In generated `crud(...)` routes, plain `PageNumberPagination` without `envelope=` or `cap_page_size=True` uses Kiso's native CRUD lane (`wire_list_rows`). Setting `envelope=`, `cap_page_size=True`, or `LimitOffsetPagination` opts the list route into the Python lane (`python_list_rows`) so the callable can shape the response.
-* Page and offset lists append the primary key as a tie-breaker so pages stay stable. Pass `stable=False` to `QuerySet.apaginate(...)` / `QuerySet.apaginate_offset(...)` or `stable_order=False` to `crud(...)` to opt out for tables that are ordered elsewhere or deliberately unordered; see [Customizing generated paths](crud.md#customizing-generated-paths-schemas-filters-and-responses).
+* In generated `crud(...)` routes, plain `PageNumberPagination` without `envelope=`, `cap_page_size=True`, `stable=False` or a custom `max_number=` uses Kiso's native CRUD lane (`wire_list_rows`). Setting any of those options or `LimitOffsetPagination` opts the list route into the Python lane (`python_list_rows`).
+* Page and offset lists append the primary key as a final tie-breaker by default (`stable=True`) so pages stay stable. Pass `stable=False` on `PageNumberPagination(stable=False)` or `LimitOffsetPagination(stable=False)` (on a route or in `crud(pagination=...)`), or `stable=False` directly to `QuerySet.apaginate(...)` / `QuerySet.apaginate_offset(...)`, or `stable_order=False` to `crud(...)`, to preserve the queryset's own `ORDER BY` without appending the primary key; see [Customizing generated paths](crud.md#customizing-generated-paths-schemas-filters-and-responses). When tie-breaking is off and the `ORDER BY` is not unique (or omitted), rows with equal sort keys may repeat or be skipped across pages.
+
+### Ordering modes example
+
+```python
+from hinoki import http
+from hinoki.pagination import (
+    MAX_NUMBER,
+    LimitOffsetPagination,
+    OffsetPage,
+    OffsetParams,
+    Page,
+    PageNumberPagination,
+    PageParams,
+)
+from notes.apps.notes.models import Note
+from notes.apps.notes.schemas import NoteOut
+
+
+# Default (stable=True): appends the primary key after created_at.
+@http.get("/notes/stable", pagination=PageNumberPagination(page_size=20))
+async def list_notes_stable(page: PageParams) -> Page[NoteOut]:
+    return (await Note.all().order_by("created_at").apaginate(page)).map(
+        NoteOut.from_model
+    )
+
+
+# Opt-in (stable=False, lifted limit): keeps ORDER BY "created_at" ASC exactly.
+# Rows with equal created_at values may repeat or be skipped across pages.
+@http.get(
+    "/notes/raw-order",
+    pagination=LimitOffsetPagination(
+        limit=20,
+        max_limit=MAX_NUMBER,
+        stable=False,
+    ),
+)
+async def list_notes_raw(page: OffsetParams) -> OffsetPage[NoteOut]:
+    return (await Note.all().order_by("created_at").apaginate_offset(page)).map(
+        NoteOut.from_model
+    )
+```
+
+### Parameter bounds, duplicates, envelopes and ordering
+
+| Strategy | Query parameters & accepted range | Repeated query keys | Default response envelope | Ordering rules |
+| --- | --- | --- | --- | --- |
+| `PageNumberPagination` | `page`: `1..max_number` (default `1`, `max_number` defaults to `1_000_000_000`); `page_size`: `1..max_page_size` (default `20`, `max_page_size` defaults to `100`, up to `MAX_NUMBER`; with `cap_page_size=True`, accepts up to `1_000_000_000` and clamps to `max_page_size`). Below min: `422` `ge`; above max: `422` `le`; non-integer: `422` `type`. | Rejected with `422` and error code `duplicate` (e.g. `?page=1&page=2`, `?page_size=10&page_size=20`). | `{"items": [...], "page": int, "page_size": int, "total": int, "pages": int}` (overridable via `envelope=`). | `stable=True` (default): appends primary key `ASC` as final tie-breaker if not already in `order_by`. `stable=False`: preserves `order_by` exactly; non-unique orders may repeat or skip rows across pages. |
+| `LimitOffsetPagination` | `limit`: `1..max_limit` (default `20`, `max_limit` defaults to `100`, up to `MAX_NUMBER`; with `cap_limit=True`, accepts up to `1_000_000_000` and clamps to `max_limit`); `offset`: `0..max_number` (default `0`, `max_number` defaults to `1_000_000_000`). Below min: `422` `ge`; above max: `422` `le`; non-integer: `422` `type`. | Rejected with `422` and error code `duplicate` (e.g. `?limit=1&limit=2`, `?offset=0&offset=5`). | `{"items": [...], "limit": int, "offset": int, "total": int}` (overridable via `envelope=`). | `stable=True` (default): appends primary key `ASC` as final tie-breaker if not already in `order_by`. `stable=False`: preserves `order_by` exactly; non-unique orders may repeat or skip rows across pages. |
+| `CursorPagination` | `limit`: `1..max_page_size` (default `20`, `max_page_size` defaults to `100`, up to `MAX_NUMBER`); `cursor`: opaque string of `1..4096` chars (optional). Invalid/tampered cursor: `422` `invalid`; expired: `422` `expired`; unencodable boundary: `422` `unencodable`. | `limit` rejected with `422` `duplicate`; `cursor` rejected with `422` `invalid`. | `{"items": [...], "next": str \| null, "previous": str \| null, "page_size": int}`. | Always appends primary key as final tie-breaker (`stable_order=False` is refused with `RegistrationError`). |

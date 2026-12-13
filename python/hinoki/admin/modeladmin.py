@@ -10,6 +10,7 @@ from dataclasses import MISSING, dataclass, fields
 from dataclasses import field as dataclass_field
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from hinoki.admin.confirm import Confirmation, ConfirmContext, ConfirmText
 from hinoki.admin.forms import TEXT_KINDS, fields_for, json_shape
 from hinoki.admin.parts import Badge, Extra, Fieldset, Refusal, Stat, Tab
 from hinoki.auth import Caller
@@ -40,7 +41,7 @@ class BulkAction[M: Model]:
 
     name: str
     label: str
-    confirm: str
+    confirm: ConfirmText[M]
     handler: Callable[[tuple[M, ...], Caller[Any]], Awaitable[str | None]]
     notices: Mapping[str, str] = dataclass_field(default_factory=dict)
 
@@ -90,13 +91,16 @@ ACTION_MARK = "__admin_action__"
 def action[F: Callable[..., Any]](
     label: str = "",
     *,
-    confirm: str = "",
+    confirm: ConfirmText[Any] = "",
     notices: Mapping[str, str] = {},
 ) -> Callable[[F], F]:
     """Declare a bulk action on a ``ModelAdmin`` method.
 
         @action(confirm="Publish the selected posts?")
         async def publish(self, rows, principal): ...
+
+    ``confirm`` may also be a function of a ``ConfirmContext`` that returns a
+    ``Confirmation`` built from the selected rows.
 
     The name is the function's (``_`` becomes ``-``) and the permission checked
     by ``ModelAdmin.can``; the label defaults to "Publish selected".
@@ -331,6 +335,14 @@ class ModelAdmin[M: Model]:
         )
         if not gone:
             raise self.model.NotFound(f"{self.model.__name__} not found")
+
+    def delete_confirmation(
+        self, context: ConfirmContext[M], /
+    ) -> Confirmation | Awaitable[Confirmation | None] | None:
+        """The title and text of the page that confirms a delete of
+        ``context.rows``: the row of a delete page, or the rows selected for a
+        bulk delete. ``None`` (the default) keeps the built-in text."""
+        return None
 
     async def ensure_visible(self, row: M, principal: Caller[Any]) -> None:
         key = self.model.__primary_key__
@@ -631,7 +643,7 @@ def _validate_bulk_action(action: BulkAction[Any], slug: str, names: set[str]) -
             f"admin {slug!r}: bulk action {action.name!r} label must contain "
             f"1 to {_MAX_ACTION_LABEL} characters"
         )
-    if (
+    if not callable(action.confirm) and (
         not isinstance(action.confirm, str)
         or not action.confirm.strip()
         or len(action.confirm) > _MAX_ACTION_CONFIRMATION

@@ -86,6 +86,7 @@ from hinoki.settings import (
     DocsSettings,
     EmailSettings,
     ResponseSettings,
+    SecurityHeader,
     Settings,
 )
 from hinoki.ui.components import load_components
@@ -760,7 +761,7 @@ class Hinoki:
         pending: list[Route] = []
         groups: list[RouteGroup] = []
         sockets: list[WebSocketRoute] = []
-        for item, prefix, head in flatten(items):
+        for item, prefix, head, excluded in flatten(items):
             declared = websocket_of(item)
             if declared is not None:
                 sockets.append(self._mounted(declared, prefix).resolved())
@@ -780,7 +781,9 @@ class Hinoki:
                 bind_mount(prefix)  # e.g. the admin builds its links from it
             found = self.routes_of(item)
             refuse_bare_paths(found)
-            pending.extend(self._mounted(route, prefix, head) for route in found)
+            pending.extend(
+                self._mounted(route, prefix, head, excluded) for route in found
+            )
         return pending, groups, sockets
 
     def _group_websockets(self, group: RouteGroup, prefix: str) -> list[WebSocketRoute]:
@@ -794,11 +797,20 @@ class Hinoki:
 
     @staticmethod
     def _mounted[R: (Route, WebSocketRoute)](
-        route: R, prefix: str, implicit_head: bool | None = None
+        route: R,
+        prefix: str,
+        implicit_head: bool | None = None,
+        excluded: tuple[SecurityHeader, ...] | None = None,
     ) -> R:
         changes: dict[str, object] = {}
         if prefix:
             changes["path"] = prefix + ("" if route.path == "/" else route.path)
+        if (
+            isinstance(route, Route)
+            and excluded is not None
+            and route.excluded_security_headers is None
+        ):
+            changes["excluded_security_headers"] = excluded
         if (
             isinstance(route, Route)
             and route.method == "GET"
@@ -1240,11 +1252,13 @@ def refuse_host_exemptions(
 
 
 class MountedItem(NamedTuple):
-    """An included item with the prefix and ``implicit_head`` of its mounts."""
+    """An included item with the prefix, ``implicit_head`` and security header
+    exclusion of its mounts (the nearest mount that names one wins)."""
 
     item: object
     prefix: str
     implicit_head: bool | None
+    excluded_security_headers: tuple[SecurityHeader, ...] | None = None
 
 
 def mount_formatters(
@@ -1265,17 +1279,24 @@ def flatten(
     items: Sequence[object],
     prefix: str = "",
     implicit_head: bool | None = None,
+    excluded: tuple[SecurityHeader, ...] | None = None,
 ) -> Iterator[MountedItem]:
-    """``MountedItem(item, prefix, implicit_head)`` for the items of ``include``:
-    nested lists and tuples are spread in place and a ``Mount`` adds its prefix
-    and ``implicit_head`` to what it holds."""
+    """``MountedItem(item, prefix, implicit_head, excluded)`` for the items of
+    ``include``: nested lists and tuples are spread in place and a ``Mount``
+    adds its prefix, ``implicit_head`` and header exclusion to what it holds."""
     for item in items:
         if isinstance(item, Mount):
             next_head = (
                 implicit_head if item.implicit_head is None else item.implicit_head
             )
-            yield from flatten(item.items, prefix + item.prefix, next_head)
+            own = item.excluded_security_headers
+            yield from flatten(
+                item.items,
+                prefix + item.prefix,
+                next_head,
+                excluded if own is None else own,
+            )
         elif isinstance(item, list | tuple):
-            yield from flatten(item, prefix, implicit_head)
+            yield from flatten(item, prefix, implicit_head, excluded)
         else:
-            yield MountedItem(item, prefix, implicit_head)
+            yield MountedItem(item, prefix, implicit_head, excluded)

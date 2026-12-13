@@ -11,6 +11,13 @@ from typing import Any
 
 from hinoki.admin.authviews import AUTH_VIEW_FUNCTIONS
 from hinoki.admin.components import icon_name
+from hinoki.admin.confirm import (
+    CONFIRM_ROWS,
+    Confirmation,
+    ConfirmContext,
+    Problem,
+    resolve,
+)
 from hinoki.admin.csrf import (
     CONFIRM_EXPIRED,
     CONFIRM_INVALID,
@@ -450,6 +457,16 @@ async def delete_confirm_page(
     token = site.admin.csrf.confirm_token(
         site.principal.id, csrf_nonce(site.token), purpose
     )
+    title = "Delete"
+    message = f"Delete {entry.title_for(site.principal, row)}? This cannot be undone."
+    context = ConfirmContext(
+        site.principal, "delete", rows=(row,), keys=(key,), _site=site
+    )
+    dynamic = await resolve(entry.delete_confirmation, context, optional=True)
+    if isinstance(dynamic, tuple):
+        return await site.problem(*dynamic)
+    if dynamic is not None:
+        title, message = dynamic.title, dynamic.body
     content = site.admin.templates.render(
         "confirm",
         action=site.url(model, key, "delete", **site.state.query(done="")),
@@ -457,14 +474,14 @@ async def delete_confirm_page(
         hidden=Raw(
             f'<input type="hidden" name="{CONFIRMED_FIELD}" value="{escape(token)}">'
         ),
-        message=f"Delete {entry.title_for(site.principal, row)}? This cannot be undone.",
+        message=message,
         button_class="hn-btn hn-danger",
         button_label="Delete",
         cancel=site.url(model, **site.state.query(done="")),
     )
     notice = site.parts.toned_notice(Tone.WARN, CONFIRM_EXPIRED) if expired else Raw("")
     return await site.page(
-        "Delete",
+        title,
         content,
         crumbs=[
             (site.admin.workspace, site.url()),
@@ -696,6 +713,64 @@ def bulk_purpose(
     return f"bulk\x00{model}\x00{selected_action}\x00{int(deleted_view)}\x00{digest}"
 
 
+_BULK_BUILTIN = {
+    "restore": ("Restore selected rows?", "Restore selected", "hn-btn hn-primary"),
+    "hard-delete": (
+        "Permanently delete selected rows?",
+        "Hard-delete selected",
+        "hn-btn hn-danger",
+    ),
+}
+
+
+def bulk_texts(
+    entry: ModelAdmin[Any],
+    count: int,
+    selected_action: str,
+    action: BulkAction[Any] | None,
+) -> tuple[str, str, str, str]:
+    """The fixed title, message, button label and button class of a bulk
+    confirmation."""
+    builtin = _BULK_BUILTIN.get(selected_action)
+    if builtin is not None:
+        question, label, tone = builtin
+        return label, f"{question} ({count} selected)", label, tone
+    if action is None:
+        message = (
+            f"Delete {count} selected {entry.plural().lower()}? This cannot be undone."
+        )
+        return "Delete selected", message, "Delete", "hn-btn hn-danger"
+    text = action.confirm if isinstance(action.confirm, str) else ""
+    message = f"{text} ({count} selected)"
+    return action.label, message, action.label, "hn-btn hn-primary"
+
+
+async def bulk_dynamic_text(
+    site: Site,
+    entry: ModelAdmin[Any],
+    rows: list[Any],
+    ids: list[str],
+    selected_action: str,
+    action: BulkAction[Any] | None,
+) -> Confirmation | Problem | None:
+    """The text a ``confirm`` function or ``delete_confirmation`` builds for the
+    selected rows, ``None`` for a fixed text, or the refusal to show."""
+    if selected_action in _BULK_BUILTIN:
+        return None
+    context = ConfirmContext(
+        site.principal,
+        selected_action,
+        rows=tuple(rows[:CONFIRM_ROWS]),
+        keys=tuple(ids[:CONFIRM_ROWS]),
+        _site=site,
+    )
+    if action is None:
+        return await resolve(entry.delete_confirmation, context, optional=True)
+    if isinstance(action.confirm, str):
+        return None
+    return await resolve(action.confirm, context)
+
+
 async def bulk_confirmation(
     site: Site,
     model: str,
@@ -720,35 +795,14 @@ async def bulk_confirmation(
             f'<input type="hidden" name="ids" value="{escape(item)}">' for item in ids
         )
     )
-    builtin = {
-        "restore": ("Restore selected rows?", "Restore selected", "hn-btn hn-primary"),
-        "hard-delete": (
-            "Permanently delete selected rows?",
-            "Hard-delete selected",
-            "hn-btn hn-danger",
-        ),
-    }.get(selected_action)
-    message = (
-        f"{builtin[0]} ({len(rows)} selected)"
-        if builtin is not None
-        else f"Delete {len(rows)} selected {entry.plural().lower()}? This cannot be undone."
-        if action is None
-        else f"{action.confirm} ({len(rows)} selected)"
+    title, message, button_label, button_class = bulk_texts(
+        entry, len(rows), selected_action, action
     )
-    button_label = (
-        builtin[1]
-        if builtin is not None
-        else "Delete"
-        if action is None
-        else action.label
-    )
-    button_class = (
-        builtin[2]
-        if builtin is not None
-        else "hn-btn hn-danger"
-        if action is None
-        else "hn-btn hn-primary"
-    )
+    dynamic = await bulk_dynamic_text(site, entry, rows, ids, selected_action, action)
+    if isinstance(dynamic, tuple):
+        return await site.problem(*dynamic)
+    if dynamic is not None:
+        title, message = dynamic.title, dynamic.body
     content = site.admin.templates.render(
         "confirm",
         action=site.url(model, "bulk", **site.state.query(done="")),
@@ -758,13 +812,6 @@ async def bulk_confirmation(
         button_class=button_class,
         button_label=button_label,
         cancel=site.url(model, **site.state.query(done="")),
-    )
-    title = (
-        builtin[1]
-        if builtin is not None
-        else "Delete selected"
-        if action is None
-        else action.label
     )
     notice = site.parts.toned_notice(Tone.WARN, CONFIRM_EXPIRED) if expired else Raw("")
     return await site.page(title, content, notice=notice, active=model)

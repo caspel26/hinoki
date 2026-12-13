@@ -660,7 +660,7 @@ impl PreparedRequest {
             idle: seconds("idle_timeout", idle_timeout)?,
             keepalive: seconds("keepalive", keepalive)?,
         };
-        let mut head = self.head_of(headers, &route_headers);
+        let mut head = self.head_of(status, headers, &route_headers);
         if let Some(length) = length {
             head.push((b"content-length".to_vec(), length.to_string().into_bytes()));
         }
@@ -725,7 +725,7 @@ impl PreparedRequest {
         path: PathBuf,
     ) -> PyResult<bool> {
         refuse_bodyless(status)?;
-        let head = self.head_of(headers, &route_headers);
+        let head = self.head_of(status, headers, &route_headers);
         let sent = Sent::File(FileReply {
             status,
             headers: head,
@@ -849,6 +849,7 @@ impl PreparedRequest {
     }
 
     /// The request id for the answer's header, `None` on a route that opted out.
+    /// A status rule keeps the route's choice, so `self.policy` answers it.
     fn id_to_send(&self) -> Option<&[u8]> {
         self.policy
             .send_request_id
@@ -857,13 +858,19 @@ impl PreparedRequest {
 
     /// A head without `content-length`, for a body whose size the connection or
     /// the producer decides.
-    fn head_of(&self, own: Vec<Header>, route_headers: &[(String, String)]) -> Vec<Header> {
+    fn head_of(
+        &self,
+        status: u16,
+        own: Vec<Header>,
+        route_headers: &[(String, String)],
+    ) -> Vec<Header> {
         let cors = self.cors_for(&own, route_headers);
+        let policy = self.policy.at(status);
         head_headers(
             own,
-            &self.policy.native_policy,
+            &policy.native_policy,
             route_headers,
-            (&self.policy.request_id_name, self.id_to_send()),
+            (&policy.request_id_name, self.id_to_send()),
             cors,
         )
     }
@@ -889,10 +896,11 @@ impl PreparedRequest {
         if !self.native_cors.is_empty() || !self.route_headers.is_empty() {
             return Err(body);
         }
-        let Some(policy) = self.policy.compiled_policy.as_deref() else {
+        let request_policy = self.policy.at(status);
+        let Some(policy) = request_policy.compiled_policy.as_deref() else {
             return Err(body);
         };
-        let Some(id_name) = self.policy.compiled_id_name.as_ref() else {
+        let Some(id_name) = request_policy.compiled_id_name.as_ref() else {
             return Err(body);
         };
         let Some(headers) = kiso::headers::final_json_header_map(
@@ -944,11 +952,12 @@ impl PreparedRequest {
         };
         let body_len = body.len();
         let cors = self.cors_for(&own, route_headers);
+        let policy = self.policy.at(status);
         let final_headers = final_headers(
             own,
-            &self.policy.native_policy,
+            &policy.native_policy,
             route_headers,
-            (&self.policy.request_id_name, self.id_to_send()),
+            (&policy.request_id_name, self.id_to_send()),
             cors,
             status,
             body_len,

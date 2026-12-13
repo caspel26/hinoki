@@ -93,7 +93,7 @@ def test_no_tabs_and_no_search_render_neither_control() -> None:
 
 
 def test_a_root_mounted_admin_links_to_the_root() -> None:
-    admin = SimpleNamespace(base="")
+    admin = SimpleNamespace(base="", trailing_slash=False)
     assert Site.url(cast(Site, SimpleNamespace(admin=admin))) == "/"
     assert Site.url(cast(Site, SimpleNamespace(admin=admin)), "notes") == "/notes"
 

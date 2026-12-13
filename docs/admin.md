@@ -256,6 +256,15 @@ An IPv6 address counts by its /64. An IPv4-mapped IPv6 address such as `::ffff:2
 
 The `Mount` prefix decides where the admin lives; links, assets and the cookie path follow it. `Mount("/ops", site)` serves it at `/ops`. `Admin(prefix="/staff")` adds a path of its own after the mount (`/ops/staff`). An admin included without a `Mount` is served at `/admin`; `Admin(prefix="")` serves it at the root of its mount.
 
+`Admin(trailing_slash=True)` serves every admin page at its path with a trailing slash instead: the sign-in page at `/admin/login/`, the overview at `/admin/`, a list at `/admin/posts/`, a row at `/admin/posts/7/`, and pages and actions you add the same way. The path without the slash then answers `404` like any unknown path, with no redirect. Links, form targets, `Location` headers and `site.url(...)` end with `/`; the stylesheet and other files under `/admin/static/` keep their file paths, and the cookie path stays `/admin`. The option is off by default:
+
+```python
+from hinoki import Hinoki, admin
+
+site = admin.Admin(site="Blog Studio", trailing_slash=True)
+app = Hinoki(include=[site])
+```
+
 By default `Admin(implicit_head=None)` inherits implicit `HEAD` from any enclosing `Mount` and from `Hinoki`. When an application sets `Hinoki(implicit_head=False)`, `HEAD /admin/login` answers `405` unless you opt the admin back in:
 
 ```python
@@ -273,6 +282,7 @@ app = Hinoki(implicit_head=False, include=[Mount("/admin", site)])
 | `Admin(access=..., users=...)` | `ValueError`: pass one or the other |
 | `register` of `AdminUser`, `AdminSession` or `AdminGrant` | `RegistrationError`: a plain model admin would show password hashes and let a grant holder promote itself |
 | `register` with a slug that is taken or reserved (`static`, `search`, `login`, `logout`, `password`) | `RegistrationError` |
+| `Admin(trailing_slash=True, prefix="")` inside a `Mount` | `RegistrationError`: the overview would need the mount's own path with a slash; give the admin a prefix such as `prefix="/admin"` |
 | `DatabaseLoginWindow` before `0003-rate-limits` is applied | Sign-in fails with `503 rate_limit_unavailable` on the missing table; apply the migration first |
 | One address racing many sign-ins at the same instant | `429` rather than an uncounted attempt |
 | A form posting a many-to-many key that is unknown, outside the user's view or too long | The form is shown again with one generic message and nothing is saved ([details](admin-customize.md#many-to-many-fields)) |

@@ -6,14 +6,28 @@ Use it as a namespace: ``from hinoki import errors`` then ``errors.NotFound``.
 
 from __future__ import annotations
 
+import copyreg
+import importlib
 import inspect
+import itertools
+import keyword
+import pickle
 import re
 import sys
 import types
-from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import (
+    Awaitable,
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, field, replace
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, ClassVar, cast
+from weakref import WeakValueDictionary
 
 from hinoki.core import UniqueViolation, encode_json
 from hinoki.settings import CookieFormat
@@ -688,6 +702,102 @@ class ErrorRegistrar:
         return handler
 
 
+class _DefinedErrorMeta(type):
+    """Metaclass for ``define`` / ``define_many`` classes so they remain pickleable
+    without binding each generated class at module top level."""
+
+
+_DEFINED_BY_ID: WeakValueDictionary[tuple[str, str, str, int], type[APIError]] = (
+    WeakValueDictionary()
+)
+_DEFINED_BY_CODE: WeakValueDictionary[tuple[str, str, str], type[APIError]] = (
+    WeakValueDictionary()
+)
+_DEFINE_COUNTER = itertools.count(1)
+ERROR_NAME_PART = re.compile(r"[^0-9A-Za-z]+")
+ROW_PAIR_LENGTH = 2
+
+
+def _reconstruct_defined_error(
+    module: str, name: str, code: str, token: int
+) -> _DefinedErrorMeta:
+    found = _DEFINED_BY_ID.get((module, name, code, token))
+    if found is not None:
+        return cast(_DefinedErrorMeta, found)
+    found = _DEFINED_BY_CODE.get((module, name, code))
+    if found is None:
+        importlib.import_module(module)
+        found = _DEFINED_BY_CODE.get((module, name, code))
+    if found is None:
+        raise pickle.UnpicklingError(
+            f"cannot resolve defined error {module}.{name} (code={code!r})"
+        )
+    return cast(_DefinedErrorMeta, found)
+
+
+def _reduce_defined_error(
+    cls: _DefinedErrorMeta,
+) -> tuple[Callable[..., _DefinedErrorMeta], tuple[str, str, str, int]] | str:
+    key = cls.__dict__.get("_defined_error_key")
+    if isinstance(key, tuple):
+        return (_reconstruct_defined_error, key)
+    return cls.__qualname__
+
+
+copyreg.pickle(_DefinedErrorMeta, _reduce_defined_error)
+
+
+def _checked_status(status: int | None) -> int:
+    if status is None or isinstance(status, bool):
+        raise ValueError(
+            f"status must be {MIN_ERROR_STATUS}-{MAX_ERROR_STATUS}, not {status}"
+        )
+    if not MIN_ERROR_STATUS <= int(status) <= MAX_ERROR_STATUS:
+        raise ValueError(
+            f"status must be {MIN_ERROR_STATUS}-{MAX_ERROR_STATUS}, not {status}"
+        )
+    return status
+
+
+def _define(
+    name: str,
+    spec: ErrorSpec,
+    *,
+    base: type[APIError],
+    commit: bool,
+    module: str,
+) -> type[APIError]:
+    checked_details_schema(spec.details)
+    if not (isinstance(base, type) and issubclass(base, APIError)):
+        raise TypeError("base must be an APIError subclass")
+    if not isinstance(commit, bool):
+        raise TypeError("commit must be a bool")
+    if not spec.code:
+        raise ValueError("an error needs a non-empty code")
+    status = _checked_status(spec.status)
+    token = next(_DEFINE_COUNTER)
+    key = (module, name, spec.code, token)
+    attributes: dict[str, object] = {
+        "status": status,
+        "code": spec.code,
+        "message": spec.message,
+        "commit": commit,
+        **({} if spec.details is None else {"details_schema": spec.details}),
+        "__module__": module,
+        "_defined_error_key": key,
+    }
+    meta: type = _DefinedErrorMeta if type(base) is type else type(base)
+    created: type[APIError] = types.new_class(
+        name,
+        (base,),
+        {"metaclass": meta},
+        exec_body=lambda ns: ns.update(attributes),
+    )
+    _DEFINED_BY_ID[key] = created
+    _DEFINED_BY_CODE[(module, name, spec.code)] = created
+    return created
+
+
 def define(
     name: str,
     *,
@@ -704,26 +814,180 @@ def define(
     the OpenAPI document. The class form stays canonical; this is shorthand for
     it, and the class is attributed to the module that calls ``define``.
     ``details=`` is the ``Schema`` of one item of the error's ``details``."""
-    checked_details_schema(details)
+    module = sys._getframe(1).f_globals.get("__name__", __name__)
+    spec = ErrorSpec(code=code, status=status, message=message, details=details)
+    return _define(name, spec, base=base, commit=commit, module=module)
+
+
+@dataclass(frozen=True, slots=True)
+class ErrorSpec:
+    """One row of an ``errors.define_many(...)`` table.
+
+    ``status`` defaults to the table's shared ``status=`` when omitted, and
+    ``commit`` overrides the table's shared ``commit=`` when set. ``name`` sets
+    the generated class name (and the table key when passed in a sequence);
+    without it, a PascalCase class name is derived from the key or ``code``.
+    """
+
+    code: str
+    status: int | None = None
+    message: str = ""
+    commit: bool | None = None
+    details: type[Schema] | None = None
+    base: type[APIError] | None = None
+    name: str | None = None
+
+
+ErrorRow = ErrorSpec | tuple[int, str] | str
+
+
+class ErrorTable(Mapping[str, type[APIError]]):
+    """Read-only table of ``APIError`` subclasses built by ``errors.define_many``.
+
+    Members are accessible both as mapping items (``Errors["not_found"]``) and as
+    attributes (``Errors.not_found`` for valid Python identifiers that do not
+    shadow ``Mapping`` methods). Because it implements
+    ``Mapping[str, type[APIError]]`` and ``__getattr__ -> type[APIError]``, mypy
+    types both lookup forms as ``type[APIError]``.
+    """
+
+    __slots__ = ("_entries",)
+
+    def __init__(self, entries: Mapping[str, type[APIError]]) -> None:
+        self._entries: dict[str, type[APIError]] = dict(entries)
+
+    def __getitem__(self, key: str) -> type[APIError]:
+        return self._entries[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._entries)
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+    def __getattr__(self, name: str) -> type[APIError]:
+        try:
+            return self._entries[name]
+        except KeyError as exc:
+            raise AttributeError(
+                f"{type(self).__name__!r} has no error {name!r}"
+            ) from exc
+
+    def __dir__(self) -> list[str]:
+        names = {k for k in self._entries if k.isidentifier()}
+        return sorted({*super().__dir__(), *names})
+
+    def __repr__(self) -> str:
+        return f"ErrorTable({list(self._entries)!r})"
+
+    def __reduce__(
+        self,
+    ) -> tuple[type[ErrorTable], tuple[dict[str, type[APIError]]]]:
+        return (type(self), (dict(self._entries),))
+
+
+def _error_class_name(raw: str) -> str:
+    parts = [part for part in ERROR_NAME_PART.split(raw) if part]
+    if not parts:
+        return "DefinedError"
+    joined = "".join(part[0].upper() + part[1:] for part in parts)
+    if not joined.isidentifier():
+        return f"Error{joined}"
+    if keyword.iskeyword(joined):
+        return f"{joined}Error"
+    return joined
+
+
+def _normalize_mapping_row(key: object, row: object) -> tuple[str, str, ErrorSpec]:
+    if not isinstance(key, str):
+        raise TypeError(f"error table keys must be str, not {type(key).__name__}")
+    if not key:
+        raise ValueError("an error needs a non-empty code")
+    if isinstance(row, ErrorSpec):
+        return key, row.name or _error_class_name(key), row
+    if isinstance(row, str):
+        return key, _error_class_name(key), ErrorSpec(code=key, message=row)
+    if isinstance(row, tuple) and len(row) == ROW_PAIR_LENGTH:
+        row_status, message = row
+        if not isinstance(message, str):
+            raise TypeError(f"error message for {key!r} must be str")
+        return (
+            key,
+            _error_class_name(key),
+            ErrorSpec(code=key, status=row_status, message=message),
+        )
+    raise TypeError(
+        f"error row for {key!r} must be ErrorSpec, (status, message) or str"
+    )
+
+
+def _normalize_sequence_row(row: object) -> tuple[str, str, ErrorSpec]:
+    if not isinstance(row, ErrorSpec):
+        raise TypeError(
+            f"sequence rows must be ErrorSpec instances, not {type(row).__name__}"
+        )
+    key = row.name or row.code
+    if not key:
+        raise ValueError("an error needs a non-empty code")
+    return key, row.name or _error_class_name(row.code), row
+
+
+def _iter_rows(
+    table: Mapping[str, ErrorRow] | Sequence[ErrorSpec],
+) -> list[tuple[str, str, ErrorSpec]]:
+    if isinstance(table, Mapping):
+        return [_normalize_mapping_row(k, v) for k, v in table.items()]
+    if isinstance(table, Sequence) and not isinstance(table, str | bytes):
+        return [_normalize_sequence_row(row) for row in table]
+    raise TypeError("table must be a mapping or sequence of error rows")
+
+
+def define_many(
+    table: Mapping[str, ErrorRow] | Sequence[ErrorSpec],
+    *,
+    commit: bool = False,
+    status: int | None = None,
+    base: type[APIError] = APIError,
+) -> ErrorTable:
+    """Declare a catalogue of ``APIError`` subclasses with shared defaults.
+
+    ``table`` is either a mapping (``code -> (status, message)``,
+    ``code -> message`` when ``status=`` is set, or ``key -> ErrorSpec(...)``)
+    or a sequence of ``ErrorSpec`` rows. ``commit=`` sets the default ``commit``
+    flag for every row unless an ``ErrorSpec`` overrides it; ``status=`` sets a
+    default HTTP status for rows that omit one; ``base=`` sets the default
+    parent class.
+
+    Returns an ``ErrorTable`` (a read-only ``Mapping[str, type[APIError]]`` that
+    also exposes identifier keys as attributes). Each member is built through
+    ``define`` and attributed to the calling module.
+    """
     if not (isinstance(base, type) and issubclass(base, APIError)):
         raise TypeError("base must be an APIError subclass")
     if not isinstance(commit, bool):
         raise TypeError("commit must be a bool")
-    if not code:
-        raise ValueError("an error needs a non-empty code")
-    if not MIN_ERROR_STATUS <= int(status) <= MAX_ERROR_STATUS:
-        raise ValueError(
-            f"status must be {MIN_ERROR_STATUS}-{MAX_ERROR_STATUS}, not {status}"
+    if status is not None:
+        _checked_status(status)
+    rows = _iter_rows(table)
+    module = sys._getframe(1).f_globals.get("__name__", __name__)
+    entries: dict[str, type[APIError]] = {}
+    seen_codes: set[str] = set()
+    for key, class_name, spec in rows:
+        if spec.code in seen_codes:
+            raise ValueError(f"duplicate error code {spec.code!r}")
+        if key in entries:
+            raise ValueError(f"duplicate error key {key!r}")
+        row_status = _checked_status(status if spec.status is None else spec.status)
+        row_spec = replace(spec, status=row_status)
+        entries[key] = _define(
+            class_name,
+            row_spec,
+            base=base if spec.base is None else spec.base,
+            commit=commit if spec.commit is None else spec.commit,
+            module=module,
         )
-    attributes: dict[str, object] = {
-        "status": status,
-        "code": code,
-        "message": message,
-        "commit": commit,
-        **({} if details is None else {"details_schema": details}),
-        "__module__": sys._getframe(1).f_globals.get("__name__", __name__),
-    }
-    return types.new_class(name, (base,), exec_body=lambda ns: ns.update(attributes))
+        seen_codes.add(spec.code)
+    return ErrorTable(entries)
 
 
 @dataclass(frozen=True, slots=True)

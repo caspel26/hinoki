@@ -557,6 +557,7 @@ def public_route_is_plain(
         and type(resource.pagination) is PageNumberPagination
         and resource.pagination.envelope is None
         and not resource.pagination.cap_page_size
+        and resource.pagination.max_number == pagination_module.MAX_NUMBER
         and owner_is_plain(owner)
         and owner_scope_is_plain(resource)
         and scope_is_plain(resource)

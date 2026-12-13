@@ -325,6 +325,9 @@ pub(super) struct RequestPolicy {
     pub(super) compiled_id_name: Option<kiso::headers::HeaderName>,
     /// `false` for a route that opted out of the request-id header.
     pub(super) send_request_id: bool,
+    /// The policies of the statuses `security.status_exclusions` lists, which
+    /// replace this one for an answer with that status.
+    by_status: Box<[(u16, Arc<RequestPolicy>)]>,
 }
 
 impl RequestPolicy {
@@ -332,6 +335,7 @@ impl RequestPolicy {
         native_policy: Arc<[Header]>,
         id: (&Arc<[u8]>, &Option<kiso::headers::HeaderName>),
         send_request_id: bool,
+        by_status: Box<[(u16, Arc<RequestPolicy>)]>,
     ) -> Arc<Self> {
         Arc::new(Self {
             compiled_policy: kiso::headers::compile_headers(&native_policy).map(Arc::from),
@@ -339,32 +343,98 @@ impl RequestPolicy {
             request_id_name: Arc::clone(id.0),
             compiled_id_name: id.1.clone(),
             send_request_id,
+            by_status,
         })
+    }
+
+    /// The policy of an answer with `status`: a status rule's own, else this.
+    pub(super) fn at(&self, status: u16) -> &Self {
+        self.by_status
+            .iter()
+            .find(|(listed, _)| *listed == status)
+            .map_or(self, |(_, policy)| policy)
     }
 }
 
-/// The header policies of the routes that opted out, by action number: the
-/// opt-outs `(action, security_headers, request_id)` over the `bare` policies
-/// (what stays when `security_headers` is off) and the application's `full` ones.
-fn route_policies(
-    answers: &[(u32, bool, bool)],
-    full: &[Arc<[Header]>; 2],
-    bare: &[Arc<[Header]>; 2],
-    id: (&Arc<[u8]>, &Option<kiso::headers::HeaderName>),
-) -> Vec<Option<[Arc<RequestPolicy>; 2]>> {
-    let len = answers
-        .iter()
-        .map(|(action, ..)| *action as usize + 1)
-        .max();
-    let mut by_action = vec![None; len.unwrap_or(0)];
-    for &(action, security_headers, request_id) in answers {
-        let source = if security_headers { full } else { bare };
-        by_action[action as usize] = Some([
-            RequestPolicy::new(Arc::clone(&source[0]), id, request_id),
-            RequestPolicy::new(Arc::clone(&source[1]), id, request_id),
-        ]);
+/// The full and bare (`security_headers=False`) policy headers of one scope,
+/// for plain HTTP and HTTPS, as Python sends them.
+type PolicySpec = ((Vec<Header>, Vec<Header>), (Vec<Header>, Vec<Header>));
+
+/// The header policies of one exclusion scope: the application's, a
+/// `Mount`'s or a status rule's.
+struct ScopePolicies {
+    full: [Arc<[Header]>; 2],
+    bare: [Arc<[Header]>; 2],
+}
+
+impl ScopePolicies {
+    fn from_spec(((full_http, full_https), (bare_http, bare_https)): PolicySpec) -> Self {
+        Self {
+            full: [full_http.into(), full_https.into()],
+            bare: [bare_http.into(), bare_https.into()],
+        }
     }
-    by_action
+
+    fn pick(&self, security_headers: bool, scheme: usize) -> Arc<[Header]> {
+        let source = if security_headers {
+            &self.full
+        } else {
+            &self.bare
+        };
+        Arc::clone(&source[scheme])
+    }
+}
+
+/// Builds the request policies: each scope's headers with the request-id
+/// name, and the status rules' policies under each.
+struct PolicyBuilder<'a> {
+    id: (&'a Arc<[u8]>, &'a Option<kiso::headers::HeaderName>),
+    statuses: Vec<(u16, ScopePolicies)>,
+}
+
+impl PolicyBuilder<'_> {
+    /// The `[http, https]` policies of a scope for a route's opt-outs.
+    fn pair(
+        &self,
+        scope: &ScopePolicies,
+        security_headers: bool,
+        request_id: bool,
+    ) -> [Arc<RequestPolicy>; 2] {
+        [0, 1].map(|scheme| {
+            let by_status = self
+                .statuses
+                .iter()
+                .map(|(status, rule)| {
+                    let headers = rule.pick(security_headers, scheme);
+                    let policy = RequestPolicy::new(headers, self.id, request_id, Box::new([]));
+                    (*status, policy)
+                })
+                .collect();
+            let headers = scope.pick(security_headers, scheme);
+            RequestPolicy::new(headers, self.id, request_id, by_status)
+        })
+    }
+
+    /// The policies of the routes that opted out or sit in a `Mount` with its
+    /// own exclusion, by action number: the `(action, security_headers,
+    /// request_id)` opt-outs over the route's `Mount` scope, else `global`.
+    fn routes(
+        &self,
+        answers: &[(u32, bool, bool)],
+        global: &ScopePolicies,
+        scoped: &HashMap<u32, ScopePolicies>,
+    ) -> Vec<Option<[Arc<RequestPolicy>; 2]>> {
+        let len = answers
+            .iter()
+            .map(|(action, ..)| *action as usize + 1)
+            .max();
+        let mut by_action = vec![None; len.unwrap_or(0)];
+        for &(action, security_headers, request_id) in answers {
+            let scope = scoped.get(&action).unwrap_or(global);
+            by_action[action as usize] = Some(self.pair(scope, security_headers, request_id));
+        }
+        by_action
+    }
 }
 
 /// The classifier a connection layer drives: ready check, limits, request id,
@@ -388,10 +458,10 @@ pub struct Core {
     pub(super) queue: Queue<PreparedRequest>,
     pub(super) in_flight: InFlight,
     pub(super) ready: AtomicBool,
-    pub(super) policies: [Arc<[Header]>; 2],
     pub(super) request_policies: [Arc<RequestPolicy>; 2],
     /// The policies of the routes that opted out of `security_headers` or
-    /// `request_id`, indexed by action number; `None` for every other action.
+    /// `request_id` or sit in a `Mount` with its own header exclusion, indexed
+    /// by action number; `None` for every other action.
     pub(super) route_policies: Vec<Option<[Arc<RequestPolicy>; 2]>>,
     pub(super) cors: Option<Cors>,
     /// Policies of routes that declare their own CORS, by action number; each
@@ -606,7 +676,8 @@ impl ServerCore {
         error_formatter_statuses=Some(Vec::new()), trust_forwarded_host=false, host_exempt=Vec::new(),
         read_forwarded=false,
         route_answers=Vec::new(), bare_policies=(Vec::new(), Vec::new()),
-        headless=Vec::new(), static_mounts=Vec::new()
+        headless=Vec::new(), static_mounts=Vec::new(), scoped_policies=Vec::new(),
+        status_policies=Vec::new()
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -640,6 +711,8 @@ impl ServerCore {
         bare_policies: (Vec<Header>, Vec<Header>),
         headless: Vec<u32>,
         static_mounts: Vec<(u32, Py<StaticManifest>)>,
+        scoped_policies: Vec<(u32, PolicySpec)>,
+        status_policies: Vec<(u16, PolicySpec)>,
     ) -> PyResult<Self> {
         if redirect_https && hosts.is_none() {
             return Err(PyValueError::new_err(
@@ -677,17 +750,20 @@ impl ServerCore {
         })?;
         let compiled_id_name = kiso::headers::HeaderName::from_bytes(&request_id_name).ok();
         let id_name: Arc<[u8]> = request_id_name.into();
-        let http_policy: Arc<[Header]> = policies.0.into();
-        let https_policy: Arc<[Header]> = policies.1.into();
-        let full = [http_policy, https_policy];
-        let bare: [Arc<[Header]>; 2] = [bare_policies.0.into(), bare_policies.1.into()];
-        let id = (&id_name, &compiled_id_name);
-        let request_policies = [
-            RequestPolicy::new(Arc::clone(&full[0]), id, true),
-            RequestPolicy::new(Arc::clone(&full[1]), id, true),
-        ];
-        let route_policies = route_policies(&route_answers, &full, &bare, id);
-        let [http_policy, https_policy] = full;
+        let global = ScopePolicies::from_spec((policies, bare_policies));
+        let builder = PolicyBuilder {
+            id: (&id_name, &compiled_id_name),
+            statuses: status_policies
+                .into_iter()
+                .map(|(status, spec)| (status, ScopePolicies::from_spec(spec)))
+                .collect(),
+        };
+        let scoped = scoped_policies
+            .into_iter()
+            .map(|(action, spec)| (action, ScopePolicies::from_spec(spec)))
+            .collect();
+        let request_policies = builder.pair(&global, true, true);
+        let route_policies = builder.routes(&route_answers, &global, &scoped);
         let (max_query_bytes, max_header_bytes, max_body_bytes, max_in_flight) = limits;
         let (ws_router, ws_plans) = build_websockets(&websockets)?;
         Ok(Self {
@@ -709,7 +785,6 @@ impl ServerCore {
                 queue: Queue::new(queue_capacity),
                 in_flight: InFlight::new(max_in_flight),
                 ready: AtomicBool::new(false),
-                policies: [http_policy, https_policy],
                 request_policies,
                 route_policies,
                 cors: cors.map(cors_from),

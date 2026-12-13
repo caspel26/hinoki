@@ -12,6 +12,10 @@ from hinoki.schema import Coerce, Schema, SchemaConfig, encode
 
 MIN_SECRET = 32  # bytes; the Rust codec enforces the same floor
 MAX_LOOSE = 64  # characters; a longer value is never converted
+DEFAULT_PAGE_SIZE = 20
+MAX_NUMBER = 1_000_000_000  # the largest page number accepted
+MAX_DIGITS = 18
+DEFAULT_MAX_PAGE_SIZE = 100
 
 
 class _LooseInteger(Schema, config=SchemaConfig(coerce=Coerce.LAX)):
@@ -47,6 +51,18 @@ def check_coerce(coerce: object) -> None:
         raise TypeError("coerce must be a Coerce member")
 
 
+def check_bool(name: str, value: object) -> None:
+    if type(value) is not bool:
+        raise TypeError(f"{name} must be a bool")
+
+
+def check_positive_int(name: str, value: object, *, upper: int = MAX_NUMBER) -> None:
+    if type(value) is not int:
+        raise TypeError(f"{name} must be an int")
+    if not 1 <= value <= upper:
+        raise ValueError(f"need 1 <= {name} <= {upper}")
+
+
 def query_problem(
     name: str, code: str, message: str, *, minimum: int, upper: int
 ) -> ErrorDetail:
@@ -67,16 +83,11 @@ class PageParams:
 
     page: int
     page_size: int
+    stable: bool = True
 
     @property
     def offset(self) -> int:
         return (self.page - 1) * self.page_size
-
-
-DEFAULT_PAGE_SIZE = 20
-MAX_NUMBER = 1_000_000_000  # the largest page number accepted
-MAX_DIGITS = 18
-DEFAULT_MAX_PAGE_SIZE = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,8 +96,12 @@ class PageNumberPagination:
 
     A size left out (``None``) comes from the application's ``pagination``
     settings when the action is included, and from 20 / 100 without settings.
-    A size given here always wins. ``coerce=Coerce.LAX`` also reads the integers
-    a lax ``Schema`` reads, such as ``" 2 "`` and ``"+2"``.
+    A size given here always wins; pass ``max_page_size=MAX_NUMBER`` to lift
+    the size ceiling to the engine's integer limit (1 000 000 000).
+    ``max_number`` bounds ``page`` (defaults to ``MAX_NUMBER``).
+    ``stable=False`` leaves the queryset's ``ORDER BY`` as-is instead of
+    appending the primary key as a tie-breaker. ``coerce=Coerce.LAX`` also
+    reads the integers a lax ``Schema`` reads, such as ``" 2 "`` and ``"+2"``.
     """
 
     page_size: int | None = None
@@ -94,16 +109,24 @@ class PageNumberPagination:
     cap_page_size: bool = False
     envelope: Callable[[Page[Any]], object] | None = None
     coerce: Coerce = Coerce.STRICT
+    stable: bool = True
+    max_number: int = MAX_NUMBER
     names: ClassVar[tuple[str, ...]] = ("page", "page_size")
 
     def __post_init__(self) -> None:
         check_coerce(self.coerce)
+        check_bool("stable", self.stable)
+        check_positive_int("max_number", self.max_number)
+        if self.page_size is not None:
+            check_positive_int("page_size", self.page_size)
+        if self.max_page_size is not None:
+            check_positive_int("max_page_size", self.max_page_size)
         if self.page_size is not None and self.max_page_size is not None:
             self.check(self.page_size, self.max_page_size)
 
     @staticmethod
     def check(page_size: int, max_page_size: int) -> None:
-        if not 1 <= page_size <= max_page_size:
+        if not 1 <= page_size <= max_page_size <= MAX_NUMBER:
             raise ValueError("need 1 <= page_size <= max_page_size")
 
     def sizes(self) -> tuple[int, int]:
@@ -134,6 +157,8 @@ class PageNumberPagination:
             cap_page_size=self.cap_page_size,
             envelope=self.envelope,
             coerce=self.coerce,
+            stable=self.stable,
+            max_number=self.max_number,
         )
 
     def parse(self, query: dict[str, list[str]]) -> PageParams:
@@ -141,14 +166,30 @@ class PageNumberPagination:
         default_size, upper = self.sizes()
         parse_upper = MAX_NUMBER if self.cap_page_size else upper
         query = read_query(query, self.names, self.coerce)
-        page, size, errors = core.parse_page_params(query, default_size, parse_upper)
-        if errors:
-            raise ValidationError(
-                [query_problem(*err, minimum=1, upper=parse_upper) for err in errors]
+        if self.max_number == MAX_NUMBER:
+            page, size, errors = core.parse_page_params(
+                query, default_size, parse_upper
             )
+            if errors:
+                raise ValidationError(
+                    [
+                        query_problem(
+                            *err,
+                            minimum=1,
+                            upper=self.max_number if err[0] == "page" else parse_upper,
+                        )
+                        for err in errors
+                    ]
+                )
+        else:
+            details: list[ErrorDetail] = []
+            page = self.number(query, "page", 1, self.max_number, details)
+            size = self.number(query, "page_size", default_size, parse_upper, details)
+            if details:
+                raise ValidationError(details)
         if self.cap_page_size and size > upper:
             size = upper
-        return PageParams(page, size)
+        return PageParams(page, size, stable=self.stable)
 
     @staticmethod
     def number(
@@ -231,6 +272,10 @@ class CursorPagination:
     names: ClassVar[tuple[str, ...]] = ("cursor", "limit")
 
     def __post_init__(self) -> None:
+        if self.page_size is not None:
+            check_positive_int("page_size", self.page_size)
+        if self.max_page_size is not None:
+            check_positive_int("max_page_size", self.max_page_size)
         if self.page_size is not None and self.max_page_size is not None:
             PageNumberPagination.check(self.page_size, self.max_page_size)
         if self.secret is not None and len(self.secret.encode()) < MIN_SECRET:
@@ -327,6 +372,7 @@ class OffsetParams:
 
     limit: int
     offset: int
+    stable: bool = True
 
     @property
     def page_size(self) -> int:
@@ -373,17 +419,31 @@ class OffsetPage[T]:
 @dataclass(frozen=True, slots=True)
 class LimitOffsetPagination:
     """Strategy: ``?limit=N&offset=M`` with an upper bound on ``limit``.
-    ``coerce=Coerce.LAX`` as in ``PageNumberPagination``."""
+
+    Pass ``max_limit=MAX_NUMBER`` to lift the limit ceiling to the engine's
+    integer limit (1 000 000 000). ``max_number`` bounds ``offset`` (defaults
+    to ``MAX_NUMBER``). ``stable=False`` preserves the queryset's ``ORDER BY``
+    without appending a primary-key tie-breaker. ``coerce=Coerce.LAX`` as in
+    ``PageNumberPagination``.
+    """
 
     limit: int | None = None
     max_limit: int | None = None
     cap_limit: bool = False
     envelope: Callable[[OffsetPage[Any]], object] | None = None
     coerce: Coerce = Coerce.STRICT
+    stable: bool = True
+    max_number: int = MAX_NUMBER
     names: ClassVar[tuple[str, ...]] = ("limit", "offset")
 
     def __post_init__(self) -> None:
         check_coerce(self.coerce)
+        check_bool("stable", self.stable)
+        check_positive_int("max_number", self.max_number)
+        if self.limit is not None:
+            check_positive_int("limit", self.limit)
+        if self.max_limit is not None:
+            check_positive_int("max_limit", self.max_limit)
         if self.limit is not None and self.max_limit is not None:
             PageNumberPagination.check(self.limit, self.max_limit)
 
@@ -410,6 +470,8 @@ class LimitOffsetPagination:
             cap_limit=self.cap_limit,
             envelope=self.envelope,
             coerce=self.coerce,
+            stable=self.stable,
+            max_number=self.max_number,
         )
 
     def parse(self, query: dict[str, list[str]]) -> OffsetParams:
@@ -420,12 +482,12 @@ class LimitOffsetPagination:
         limit = PageNumberPagination.number(
             query, "limit", default_size, limit_upper, errors
         )
-        offset = _non_negative_number(query, "offset", 0, MAX_NUMBER, errors)
+        offset = _non_negative_number(query, "offset", 0, self.max_number, errors)
         if errors:
             raise ValidationError(errors)
         if self.cap_limit and limit > upper:
             limit = upper
-        return OffsetParams(limit, offset)
+        return OffsetParams(limit, offset, stable=self.stable)
 
 
 def _is_negative_int(raw: str) -> bool:

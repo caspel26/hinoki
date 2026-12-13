@@ -2434,6 +2434,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         and {"create": create, "update": update, "delete": delete}.get(action, True)
     }
     checked_errors = check_crud_errors(errors, active)
+    effective_stable = stable_order and getattr(pagination, "stable", True)
     config = _CrudConfig(
         model=model,
         read=read,
@@ -2461,7 +2462,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         link_scopes=row_link_scopes,
         item_name=checked_item_name,
         operation_ids=checked_op_ids,
-        stable_order=stable_order,
+        stable_order=effective_stable,
         errors=checked_errors,
     )
     return CrudDeclaration(config, path, declaring_module(), name or "")

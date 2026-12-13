@@ -51,7 +51,7 @@ class AdminSessionAuth(BaseAuth["AdminUser"]):
                 "Sign in to continue.",
                 status=303,
                 code="login_required",
-                headers={"location": f"{self.admin.base}/login"},
+                headers={"location": self.admin.href("/login")},
             )
         grants = frozenset() if user.is_superuser else await accounts.grants(user.id)
         return Caller(

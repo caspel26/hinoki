@@ -12,22 +12,91 @@ from typing import Any, NamedTuple, Protocol, cast
 from hinoki import core
 from hinoki.runtime.requests import Scope
 from hinoki.runtime.responses import Response
-from hinoki.settings import AppSettings, FrameOptions, SecuritySettings
+from hinoki.settings import (
+    AppSettings,
+    FrameOptions,
+    SecurityHeader,
+    SecuritySettings,
+)
+
+type Header = tuple[bytes, bytes]
+# ``((http, https), (http, https))``: a scope's full and bare policies.
+type PolicyPairs = tuple[
+    tuple[list[Header], list[Header]], tuple[list[Header], list[Header]]
+]
 
 FRAME = b"x-frame-options"
 REFERRER = b"referrer-policy"
 NOSNIFF = b"x-content-type-options"
 HSTS = b"strict-transport-security"
 POLICY_HEADERS = frozenset({FRAME, REFERRER, NOSNIFF, HSTS})
-# What a route with ``security_headers=False`` still sends.
-KEPT_POLICY_HEADERS = frozenset({NOSNIFF, HSTS})
+# What a route with ``security_headers=False`` leaves out.
+ROUTE_DROPPED = frozenset({FRAME, REFERRER})
 
 
 class RouteAnswer(NamedTuple):
-    """The header opt-outs of one route (``None`` elsewhere means no opt-out)."""
+    """The header opt-outs of one route (``None`` elsewhere means no opt-out)
+    and the exclusion of its nearest ``Mount`` (``None``: the global one)."""
 
     security_headers: bool
     request_id: bool
+    excluded: frozenset[bytes] | None = None
+
+
+def names_of(headers: tuple[SecurityHeader, ...]) -> frozenset[bytes]:
+    """The wire names of ``SecurityHeader`` values."""
+    return frozenset(header.value.encode("ascii") for header in headers)
+
+
+class HeaderScopes:
+    """Which security headers each answer carries. The nearest scope that
+    names an exclusion decides what the policy for the answer's scheme leaves
+    out: a ``security.status_exclusions`` status, else the route's ``Mount``,
+    else ``security.excluded_headers``. A route with ``security_headers=False``
+    also leaves out ``X-Frame-Options`` and ``Referrer-Policy``."""
+
+    def __init__(self, settings: SecuritySettings) -> None:
+        self.base = {
+            secure: headers_for(settings, "https" if secure else "")
+            for secure in (True, False)
+        }
+        self.default = names_of(settings.excluded_headers)
+        status_names = names_of(settings.status_excluded_headers)
+        self.statuses = dict.fromkeys(settings.status_exclusions, status_names)
+        # At most two schemes times the subsets of four names.
+        self._built: dict[tuple[bool, frozenset[bytes]], list[Header]] = {}
+
+    def dropped(
+        self, keeps_policy: bool, excluded: frozenset[bytes] | None, status: int | None
+    ) -> frozenset[bytes]:
+        """The names an answer leaves out."""
+        scope = None if status is None else self.statuses.get(status)
+        if scope is None:
+            scope = self.default if excluded is None else excluded
+        return scope if keeps_policy else scope | ROUTE_DROPPED
+
+    def headers(self, https: bool, dropped: frozenset[bytes]) -> list[Header]:
+        """The policy for a scheme without the ``dropped`` names."""
+        key = (https, dropped)
+        found = self._built.get(key)
+        if found is None:
+            found = [h for h in self.base[https] if h[0] not in dropped]
+            self._built[key] = found
+        return found
+
+    def pairs(
+        self, excluded: frozenset[bytes] | None, status: int | None
+    ) -> PolicyPairs:
+        """The full policy of a scope and the one of a route with
+        ``security_headers=False``, for the server."""
+        full, bare = (
+            (
+                self.headers(False, self.dropped(keeps, excluded, status)),
+                self.headers(True, self.dropped(keeps, excluded, status)),
+            )
+            for keeps in (True, False)
+        )
+        return full, bare
 
 
 class _RedirectLocationFn(Protocol):

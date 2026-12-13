@@ -101,8 +101,9 @@ ceiling, else `ValueError` is raised:
 - `DatabaseCache`: 16 MiB on SQLite and PostgreSQL, or 32,767 bytes on MySQL
   and MariaDB (where `value_hex text` holds 65,535 hex characters; default
   `max_value_bytes` also clamps to 32,767 bytes on MySQL/MariaDB)
-- `RedisCache`: `16 MiB - 64` bytes (`16,777,152` bytes, reserving headroom for
-  RESP2 reply framing within the 16 MiB client reply budget)
+- `RedisCache`: `MAX_REDIS_VALUE_BYTES` (`16 MiB - 64` = `16,777,152` bytes,
+  reserving headroom for RESP2 reply framing within the 16 MiB client reply
+  budget)
 
 `aset_schema` stores the schema's declared fields only: `@computed_field` values
 are omitted and recomputed when `aget_schema` validates the value again, so
@@ -398,22 +399,50 @@ out-of-range `max_value_bytes` overrides and non-JSON values raise `ValueError`
 or `TypeError` before the backend is called. A route that wants a best-effort
 fallback should catch `CacheError` explicitly.
 
-- `CacheUnavailable` carries a typed `cause` attribute: `"io"`, `"timeout"`,
+- `CacheUnavailable` carries a typed `cause` attribute (`"io"`, `"timeout"`,
   `"tls"`, `"auth"`, `"loading"`, `"protocol"`, `"contention"`, `"backend"`, or
-  `"unconfigured"` (for example `current_cache()` outside a cache context or an
-  unbound `DatabaseCache`). Redis `LOADING`, `BUSY`, `MASTERDOWN`, `TRYAGAIN`
-  and `CLUSTERDOWN` replies map to `cause="loading"`; `AUTH`/`SELECT` handshake
-  errors and `WRONGPASS`/`NOAUTH` replies map to `cause="auth"`.
+  `"unconfigured"`, for example `current_cache()` outside a cache context or an
+  unbound `DatabaseCache`) and a `reply_code: str | None` attribute. Redis
+  `LOADING`, `BUSY`, `MASTERDOWN`, `TRYAGAIN` and `CLUSTERDOWN` replies map to
+  `cause="loading"` with `reply_code` set to that `CacheReplyCode`; `AUTH`/`SELECT`
+  handshake errors and `WRONGPASS`/`NOAUTH` replies map to `cause="auth"` with
+  `reply_code` set to the normalized reply code. Failures without a Redis error
+  reply (transport, timeout, TLS, protocol, contention, backend or unconfigured)
+  set `reply_code=None`.
 - `CacheCommandError` (500, `code="cache_command_error"`) is raised when Redis
   rejects a command with another error reply (such as `NOPERM`, `WRONGTYPE`,
-  `READONLY` or `OOM`). It is a `CacheError` but not a `CacheUnavailable`, and
-  exposes `kind` normalized to `^[A-Z][A-Z0-9_]{0,31}$` (otherwise `"ERR"`).
-  Neither `cause` nor `kind` is placed in public `details`, and error messages
-  and logs never include keys, payloads or credentials. `aping()` returns
-  `False` on both `CacheUnavailable` and `CacheCommandError` (for example when
-  an ACL user lacks `PING`). On Redis 6, `EVAL` (`aupdate_bytes`) reports inner
-  `WRONGTYPE` or `NOPERM` errors as `kind="ERR"`; Redis 7+ surfaces the inner
-  error kind directly.
+  `READONLY`, `OOM` or `ERR`). It is a `CacheError` but not a
+  `CacheUnavailable`, and exposes both `kind` and `reply_code` normalized to
+  `^[A-Z][A-Z0-9_]{0,31}$` (otherwise `CacheReplyCode.ERR`). Well-known codes
+  are members of the `CacheReplyCode` `StrEnum`. Neither `cause`, `kind` nor
+  `reply_code` is placed in public `details`, and error messages, `repr`/`str`
+  and logs never include keys, payloads, reply text or credentials. `aping()`
+  returns `False` on both `CacheUnavailable` and `CacheCommandError` (for
+  example when an ACL user lacks `PING`). On Redis 6, `EVAL` (`aupdate_bytes`)
+  reports inner `WRONGTYPE` or `NOPERM` errors as `kind="ERR"`; Redis 7+
+  surfaces the inner error kind directly.
+
+```python
+from hinoki.cache import (
+    Cache,
+    CacheCommandError,
+    CacheReplyCode,
+    CacheUnavailable,
+)
+
+
+async def read_or_fallback(cache: Cache, key: str) -> bytes | None:
+    try:
+        return await cache.aget_bytes(key)
+    except CacheUnavailable as err:
+        if err.reply_code in {CacheReplyCode.LOADING, CacheReplyCode.BUSY}:
+            return None
+        raise
+    except CacheCommandError as err:
+        if err.reply_code == CacheReplyCode.WRONGTYPE:
+            return None
+        raise
+```
 
 Cache injection does not add a `Request` parameter and is excluded from the
 OpenAPI document and MCP input schema. A route that uses a cache still follows

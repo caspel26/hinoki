@@ -91,6 +91,38 @@ async def read_idp(idp_id: int) -> IdpOut:
 
 `status` must be 400 to 599 and `code` must not be empty. `base=` picks another parent class and `commit=True` makes the error [keep the transaction's writes](transactions.md#keep-writes-and-still-answer-an-error).
 
+### Define a table of errors
+
+When a feature declares many errors that share defaults (such as `commit=True`, a common `status`, or a common `base`), `errors.define_many` builds them in one call and returns an `errors.ErrorTable`:
+
+```python
+from hinoki import errors, http
+
+SessionErrors = errors.define_many(
+    {
+        "expired": (401, "The session has expired."),
+        "revoked": (401, "The session was revoked."),
+        "locked": errors.ErrorSpec(
+            "locked", 423, "The account is locked.", commit=False
+        ),
+    },
+    commit=True,
+)
+
+
+@http.post(
+    "/sessions/refresh",
+    errors=(SessionErrors.expired, SessionErrors["revoked"], SessionErrors.locked),
+    atomic=True,
+)
+async def refresh_session() -> dict[str, str]:
+    raise SessionErrors.expired()
+```
+
+* `table` accepts either a mapping (`code -> (status, message)`, `code -> message` when `status=` is set, or `key -> errors.ErrorSpec(...)`) or a sequence of `errors.ErrorSpec(code, status, message, commit=None, details=None, base=None, name=None)` rows. Per-row `commit`, `status` and `base` override the table defaults.
+* Every row goes through the same validation and class construction as `errors.define`: codes must be non-empty and unique, statuses must be 400 to 599, `commit` must be a `bool`, `base` an `APIError` subclass and `details` a `Schema` subclass. Each generated class is attributed to the calling module, stays identity-stable per call and supports pickling.
+* `ErrorTable` implements `Mapping[str, type[APIError]]` and exposes identifier keys as attributes via `__getattr__ -> type[APIError]`, so mypy types both `SessionErrors.expired` and `SessionErrors["expired"]` as `type[APIError]`. Use indexing (`Table["011_001"]`) for codes that are not Python identifiers or that share a name with a `Mapping` method, and `tuple(Table.values())` to declare every error in the table on an action.
+
 ### Typed error details
 
 `details` is public data: a JSON array under the `details` key of the answer. To say what one item contains, set `details_schema` on the class to a `Schema`. Raise the error with one instance of that schema, or a list of them; Hinoki dumps each one (aliases applied), so only declared fields reach the wire:

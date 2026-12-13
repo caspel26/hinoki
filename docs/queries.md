@@ -106,8 +106,9 @@ These methods return a new `QuerySet` without touching the database.
 | `await qs.acount()` | `qs.count()` | `int` | Count matching rows (ignores `order_by`). |
 | `await qs.aexists()` | `qs.exists()` | `bool` | `True` if at least one row matches. |
 | `await qs.aproject(Schema)` | `qs.project(Schema)` | `list[S]` | Project matching rows to a `Schema` via the lazy Rust row path when eligible. |
-| `await qs.apaginate(params=None, *, concurrent=False)` | `qs.paginate(...)` | `Page[M]` | Offset page plus `total`. `concurrent=True` runs rows and count concurrently outside a transaction. |
-| `await qs.apaginate_as(Schema, params=None, *, concurrent=False)` | `qs.paginate_as(...)` | `Page[S]` | Offset page projected to `Schema` via the lazy Rust row path. |
+| `await qs.apaginate(params=None, *, concurrent=False, stable=None)` | `qs.paginate(...)` | `Page[M]` | Offset page plus `total`. `concurrent=True` runs rows and count concurrently outside a transaction. `stable` defaults to `params.stable` (`True`); `stable=False` preserves the queryset's `order_by` without appending the primary key. |
+| `await qs.apaginate_as(Schema, params=None, *, concurrent=False, stable=None)` | `qs.paginate_as(...)` | `Page[S]` | Offset page projected to `Schema` via the lazy Rust row path (falls back to Python mapping when `stable=False`). |
+| `await qs.apaginate_offset(params=None, *, envelope=None, stable=None)` | — | `OffsetPage[M]` | Limit/offset slice plus `total`. `stable` defaults to `params.stable` (`True`). |
 | `await qs.apaginate_cursor(params)` | `qs.paginate_cursor(params)` | `CursorPage[M]` | Keyset page using a signed cursor, with no `COUNT` query. |
 
 * `apaginate` runs the count and the page as two statements; concurrent writes
@@ -639,16 +640,8 @@ per_hour = await (
 ```
 
 - `TruncDay` returns a `date` under `<column>__day`; `TruncHour` returns an
-  aware `datetime` (`tzinfo=tz or UTC`, `fold=0`) under `<column>__hour`. Only
-  buckets that have rows appear.
-- When `tz` is omitted (`None`) or `ZoneInfo("UTC")`, buckets use UTC; `tz=None`
-  does not fall back to `settings.timezone`. Any other `tzinfo` or a keyless
-  `ZoneInfo` is rejected with `FieldError`.
-- Non-UTC `ZoneInfo` buckets are supported on PostgreSQL (using local wall-clock
-  time: DST days are 23 or 25 hours, a skipped spring-forward hour produces no
-  bucket, and a repeated autumn-fallback hour merges into one bucket with
-  `fold=0`). SQLite and MySQL support UTC only and raise `FieldError` for other
-  zones before running the query.
+  aware `datetime` under `<column>__hour`. Only buckets that have rows appear.
+  [Group by local day or hour](#group-by-local-day-or-hour) covers `tz`.
 - A related key keeps the rows that have no related row, grouped under `None`.
   A soft-deleted related row counts as absent. Reverse and many-to-many
   relations, and paths through two relations, raise `FieldError`.
@@ -659,6 +652,71 @@ per_hour = await (
   it stores as text.
 - An aggregate cannot be named like a key, and a key's result name is limited
   to 63 characters. Both raise `FieldError`.
+
+### Group by local day or hour
+
+`TruncDay(column, tz=...)` and `TruncHour(column, tz=...)` group a `datetime`
+column by the calendar day or the hour in a named IANA zone. Pass a
+`ZoneInfo` from the standard library:
+
+```python
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from hinoki.orm import Count, Model, TruncDay, TruncHour, field
+
+
+class Order(Model, table="orders"):
+    id: int = field(primary_key=True)
+    created_at: datetime
+
+
+rome = ZoneInfo("Europe/Rome")
+
+# inside an async operation or handler
+per_day = await (
+    Order.all()
+    .group_by(TruncDay("created_at", tz=rome))
+    .order_by("created_at__day")
+    .aaggregate(Count())
+)
+# [{"created_at__day": date(2026, 3, 29), "count": 3}, ...]
+
+per_hour = await (
+    Order.all()
+    .group_by(TruncHour("created_at", tz=rome))
+    .order_by("created_at__hour")
+    .aaggregate(Count())
+)
+# [{"created_at__hour": datetime(2026, 3, 29, 0, tzinfo=rome), "count": 1}, ...]
+```
+
+The bucket values are wall-clock values in that zone:
+
+- `TruncDay` gives a `date`: the local calendar day.
+- `TruncHour` gives an aware `datetime` whose `tzinfo` is the zone and whose
+  `fold` is `0`: the local hour.
+- On a spring-forward day (2026-03-29 in Rome) the day is one bucket of
+  23 hours, and the skipped 02:00 hour has no bucket: a row at 01:30 UTC is
+  counted under 03:00.
+- On an autumn-fallback day (2026-10-25 in Rome) the day is one bucket of 25
+  hours. The repeated 02:00 hour is one bucket that counts the rows of both
+  occurrences, with `fold=0`.
+
+The zone is set per key, and the backend decides what it accepts:
+
+| Backend | `tz=None` or `ZoneInfo("UTC")` | Any other `ZoneInfo` |
+| --- | --- | --- |
+| PostgreSQL | UTC | Buckets in that zone, computed by PostgreSQL |
+| SQLite, MySQL, MariaDB | UTC | `FieldError` before the query runs |
+
+- `tz=None` means UTC. It does not fall back to `settings.timezone`.
+- `tz` must be `None` or a named `ZoneInfo`, such as `ZoneInfo("Europe/Rome")`
+  or `ZoneInfo("UTC")`. A `datetime.timezone` (including `datetime.UTC`), a zone
+  name string or a `ZoneInfo` loaded from a file without a name raises
+  `FieldError` when the key is created.
+- The column must be a `datetime`. Timestamps are stored in UTC, so the buckets
+  are computed from the stored UTC instant.
 
 ## See also
 

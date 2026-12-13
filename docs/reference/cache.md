@@ -20,10 +20,14 @@
 
 ::: hinoki.cache.CacheCommandError
 
+::: hinoki.cache.CacheReplyCode
+
 ::: hinoki.cache.InvalidCacheKey
 
 ::: hinoki.cache.CacheValueTooLarge
 
 ::: hinoki.cache.CacheDecodeError
+
+::: hinoki.cache.MAX_REDIS_VALUE_BYTES
 
 ::: hinoki.cache.migrations_path

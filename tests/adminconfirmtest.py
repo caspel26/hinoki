@@ -7,7 +7,7 @@ import re
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 from urllib.parse import urlencode
 
 import pytest
@@ -745,3 +745,203 @@ def test_confirm_registration_rejects_form_files_and_reserved_field() -> None:
             action: admin.ActionRequest[None],
         ) -> admin.Redirect:
             return admin.Redirect(to=action.admin_url())
+
+
+# --- Confirmation text built from the confirmed rows -----------------------
+
+HOSTILE = "<script>alert(1)</script>"
+
+
+def names(context: admin.ConfirmContext[ConfirmItem]) -> str:
+    return ", ".join(row.name for row in context.rows)
+
+
+def dynamic_app(url: str, calls: list[tuple[str, int]]) -> Hinoki:
+    site = admin.Admin(access=Access(auth=HeaderAuth(), permissions=[]), secret=SECRET)
+
+    async def mark(rows: tuple[ConfirmItem, ...], _principal: Caller[Any]) -> None:
+        calls.extend(("mark", row.id) for row in rows)
+
+    def explode(_context: admin.ConfirmContext[ConfirmItem]) -> admin.Confirmation:
+        raise RuntimeError("secret detail")
+
+    def refuse(_context: admin.ConfirmContext[ConfirmItem]) -> admin.Confirmation:
+        raise admin.Refusal("Pick fewer rows.")
+
+    @site.admin(ConfirmItem)
+    class HiddenGamma(ModelAdmin[ConfirmItem]):
+        columns = ("name",)
+        bulk_delete = True
+        bulk_actions = (
+            BulkAction(
+                "mark-done",
+                "Mark done",
+                lambda context: admin.Confirmation(
+                    f"Mark {context.count} items",
+                    f"Mark {names(context)} ({', '.join(context.keys)})?",
+                ),
+                mark,
+            ),
+            BulkAction("explode", "Explode", explode, mark),
+            BulkAction("refuse", "Refuse", refuse, mark),
+            BulkAction("wrong", "Wrong", cast(Any, lambda _context: "text"), mark),
+        )
+
+        def queryset(self, principal: Caller[Any]) -> Any:
+            return ConfirmItem.exclude(name="gamma")
+
+        async def delete_confirmation(
+            self, context: admin.ConfirmContext[ConfirmItem]
+        ) -> admin.Confirmation:
+            return admin.Confirmation("Remove", f"Remove {names(context)} for good?")
+
+    async def purge_text(
+        context: admin.ConfirmContext[ConfirmItem],
+    ) -> admin.Confirmation:
+        row = await context.row(ConfirmItem, context.params["key"])
+        return admin.Confirmation(f"Purge {row.id}", f"Purge {row.name}?")
+
+    @site.action("/items/{key}/purge", confirm=purge_text, notices={"done": "Ok."})
+    async def purge(action: admin.ActionRequest[None], key: int) -> admin.Redirect:
+        calls.append(("purge", key))
+        return admin.Redirect(to=action.admin_url(), notice="done")
+
+    return Hinoki(include=[site], modules=[DatabaseModule(url)])
+
+
+@pytest.fixture
+async def dynamic_db(items_db: str) -> str:
+    opened = await Database.connect(items_db)
+    await opened.aexecute(
+        "INSERT INTO confirm_items (id, name, done) VALUES (4, ?, 0)", HOSTILE
+    )
+    opened.close()
+    return items_db
+
+
+BULK = "/admin/confirm-items/bulk"
+
+
+async def ask_bulk(
+    client: ASGIClient, action: str, ids: list[str]
+) -> tuple[Any, list[tuple[str, str]], dict[str, str]]:
+    csrf, hdrs = await _csrf_session(client, "/admin/confirm-items")
+    pairs = [("csrf", csrf), ("action", action), *(("ids", item) for item in ids)]
+    return await _post_form(client, BULK, pairs, hdrs), pairs, hdrs
+
+
+async def test_a_bulk_confirmation_is_built_from_the_selected_rows(
+    dynamic_db: str,
+) -> None:
+    calls: list[tuple[str, int]] = []
+    async with ASGIClient(dynamic_app(dynamic_db, calls)) as client:
+        asked, pairs, hdrs = await ask_bulk(client, "mark-done", ["1", "2", "4"])
+        html = asked.raw.decode()
+        assert asked.status == 200, html
+        assert "<title>Mark 3 items" in html
+        assert (
+            "Mark alpha, beta, &lt;script&gt;alert(1)&lt;/script&gt; (1, 2, 4)?" in html
+        )
+        assert HOSTILE not in html
+        token = fields(html, BULK)["_confirmed"]
+
+        tampered = [*pairs[:2], ("_confirmed", token), ("ids", "1"), ("ids", "2")]
+        refused = await _post_form(client, BULK, tampered, hdrs)
+        assert refused.status == 403
+        assert calls == []
+
+        done = await _post_form(client, BULK, [*pairs, ("_confirmed", token)], hdrs)
+        assert done.status == 303, done.raw
+        assert calls == [("mark", 1), ("mark", 2), ("mark", 4)]
+
+
+async def test_a_bulk_confirmation_never_sees_a_row_out_of_scope(
+    dynamic_db: str,
+) -> None:
+    async with ASGIClient(dynamic_app(dynamic_db, [])) as client:
+        hidden, _, _ = await ask_bulk(client, "mark-done", ["1", "3"])
+        assert hidden.status == 404
+        assert "gamma" not in hidden.raw.decode()
+
+        deleting, _, _ = await ask_bulk(client, "delete", ["1", "3"])
+        html = deleting.raw.decode()
+        assert deleting.status == 200, html
+        assert "Remove alpha for good?" in html
+        assert "gamma" not in html
+
+
+@pytest.mark.parametrize(
+    ("action", "shown"),
+    [
+        ("explode", "This confirmation could not be prepared."),
+        ("refuse", "Pick fewer rows."),
+        ("wrong", "This confirmation could not be prepared."),
+    ],
+)
+async def test_a_failing_confirmation_is_refused_without_details(
+    dynamic_db: str, action: str, shown: str
+) -> None:
+    calls: list[tuple[str, int]] = []
+    async with ASGIClient(dynamic_app(dynamic_db, calls)) as client:
+        reply, _, _ = await ask_bulk(client, action, ["1"])
+    html = reply.raw.decode()
+    assert reply.status == 409
+    assert shown in html
+    assert "secret detail" not in html and "Traceback" not in html
+    assert "_confirmed" not in html
+    assert calls == []
+
+
+async def test_a_delete_confirmation_is_built_from_the_row(dynamic_db: str) -> None:
+    async with ASGIClient(dynamic_app(dynamic_db, [])) as client:
+        shown = await client.get("/admin/confirm-items/4/delete")
+        hidden = await client.get("/admin/confirm-items/3/delete")
+    html = shown.raw.decode()
+    assert shown.status == 200, html
+    assert "<title>Remove" in html
+    assert "Remove &lt;script&gt;alert(1)&lt;/script&gt; for good?" in html
+    assert HOSTILE not in html
+    assert "_confirmed" in fields(html, "/admin/confirm-items/4/delete")
+    assert hidden.status == 404
+
+
+async def test_an_action_confirmation_reads_its_row_in_scope(dynamic_db: str) -> None:
+    calls: list[tuple[str, int]] = []
+    async with ASGIClient(dynamic_app(dynamic_db, calls)) as client:
+        csrf, hdrs = await _csrf_session(client, "/admin/confirm-items")
+        asked = await _post_form(client, "/admin/items/4/purge", [("csrf", csrf)], hdrs)
+        html = asked.raw.decode()
+        assert asked.status == 200, html
+        assert "<title>Purge 4" in html
+        assert "Purge &lt;script&gt;alert(1)&lt;/script&gt;?" in html
+        token = fields(html, "/admin/items/4/purge")["_confirmed"]
+
+        other = await _post_form(
+            client,
+            "/admin/items/1/purge",
+            [("csrf", csrf), ("_confirmed", token)],
+            hdrs,
+        )
+        assert other.status == 403
+        hidden = await _post_form(
+            client, "/admin/items/3/purge", [("csrf", csrf)], hdrs
+        )
+        assert hidden.status == 404
+        assert "gamma" not in hidden.raw.decode()
+        assert calls == []
+
+        done = await _post_form(
+            client,
+            "/admin/items/4/purge",
+            [("csrf", csrf), ("_confirmed", token)],
+            hdrs,
+        )
+        assert done.status == 303, done.raw
+        assert calls == [("purge", 4)]
+
+
+def test_a_confirmation_text_is_bounded() -> None:
+    with pytest.raises(ValueError, match="body"):
+        admin.Confirmation("Title", "x" * 2001)
+    with pytest.raises(ValueError, match="title"):
+        admin.Confirmation(" ", "Body")
