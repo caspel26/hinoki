@@ -37,7 +37,7 @@ _MEDIA_TYPE_RE = re.compile(
 class Renderer:
     """Base class of response renderers."""
 
-    media_type: ClassVar[str] = ""
+    media_type: str = ""
     # True when ``render`` can take schema instances, UUIDs and datetimes as
     # they are; otherwise it receives the JSON-compatible form.
     consumes_objects: ClassVar[bool] = False
@@ -256,7 +256,7 @@ class BytesRenderer(Renderer):
     unless ``allow_json=True`` is passed explicitly.
     """
 
-    media_type: ClassVar[str] = "application/octet-stream"
+    media_type: str = "application/octet-stream"
     consumes_objects = True
 
     def __init__(
@@ -266,10 +266,7 @@ class BytesRenderer(Renderer):
         allow_json: bool = False,
     ) -> None:
         allow = _flag("allow_json", allow_json)
-        # The type is per instance, unlike the other renderers' class constant.
-        self.media_type = _checked_bytes_media_type(  # type: ignore[misc]
-            media_type, allow_json=allow
-        )
+        self.media_type = _checked_bytes_media_type(media_type, allow_json=allow)
 
     def render(self, value: object, request: Request) -> bytes:  # noqa: ARG002
         direct = _extract_bytes(value)

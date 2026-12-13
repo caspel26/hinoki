@@ -44,6 +44,8 @@ def test_default_and_normalized_media_type() -> None:
     assert pdf.media_type == "application/pdf"
     assert pdf.content_type == "application/pdf"
     assert is_native_renderer(pdf)
+    assert "media_type" in vars(pdf)
+    assert BytesRenderer.media_type == "application/octet-stream"
 
 
 @pytest.mark.parametrize(

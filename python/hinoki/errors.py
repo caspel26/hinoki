@@ -268,6 +268,7 @@ class APIError(Exception):
     message: str = "Internal server error."
     commit: bool = False
     details_schema: ClassVar[type[Schema] | None] = None
+    _detail_items: tuple[Schema, ...] | None = None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)

@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from hinoki.http.request import Request
     from hinoki.http.stream import Streamed
     from hinoki.renderers import Renderer
+    from hinoki.schema.base import Schema
 
 log = logging.getLogger("hinoki.runtime")
 
@@ -144,13 +145,20 @@ class HTTPError(Exception):
             (b"content-type", renderer.content_type.encode()),
             *self.extra_headers,
         ]
-        payload = (
-            {**self.body, "details": list(self.api_error._detail_items)}
-            if self.api_error is not None and self.api_error._detail_items is not None
-            else self.body
-        )
+        items = _wire_detail_items(self.api_error)
+        payload = {**self.body, "details": items} if items is not None else self.body
         body = renderer.render(payload, cast("Request", None))
         return Response(self.status, body, head)
+
+
+def _wire_detail_items(error: APIError | None) -> list[Schema] | None:
+    """Typed ``details`` instances for wire encoding when ``error.details`` still
+    matches them; ``None`` if the error has none or ``details`` was changed."""
+    if error is None or error._detail_items is None or error.details is None:
+        return None
+    if error.details != [item.dump() for item in error._detail_items]:
+        return None
+    return list(error._detail_items)
 
 
 def decode_headers(headers: Headers) -> tuple[tuple[str, str], ...]:
@@ -216,16 +224,14 @@ def _allowed_methods(headers: Headers) -> tuple[str, ...]:
 def _event_details(
     err: HTTPError, formatter: ErrorFormatter
 ) -> list[dict[str, Any]] | None:
+    items = _wire_detail_items(err.api_error)
     if (
         isinstance(formatter, WireFormatter)
         and formatter.renderer.wire is not None
         and not is_wire_only(formatter)
-        and err.api_error is not None
-        and err.api_error._detail_items is not None
+        and items is not None
     ):
-        encoded = core.encode_json(
-            list(err.api_error._detail_items), wire=formatter.renderer.wire
-        )
+        encoded = core.encode_json(items, wire=formatter.renderer.wire)
         return cast("list[dict[str, Any]]", core.decode_json(encoded))
     return err.details
 
