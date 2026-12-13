@@ -215,7 +215,9 @@ class Supervisor:
 
         yield from watch(
             Path.cwd(),
-            watch_filter=PythonFilter(extra_extensions=(".toml", ".env")),
+            watch_filter=PythonFilter(
+                extra_extensions=(".toml", ".env", ".html", ".css", ".svg", ".woff2")
+            ),
             stop_event=self.stop,
             yield_on_timeout=True,
             rust_timeout=int(POLL * 1000),
