@@ -9,8 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from hinoki import ui
-from hinoki.admin import Admin
+from hinoki import Access, Hinoki, ui
+from hinoki.admin import Admin, Link, Page, PageRequest, Section
+from hinoki.auth import BaseAuth, Caller
+from hinoki.db import DatabaseModule
+from hinoki.settings import AdminSettings, AppSettings, Secret
+from hinoki.testing import ASGIClient
 from hinoki.ui import templates as ui_templates
 from hinoki.ui.templates import Raw, TemplateError
 
@@ -283,3 +287,63 @@ def test_a_theme_names_its_components_after_the_contract(tmp_path: Path) -> None
     root = write_theme(tmp_path / "ledger", "ledger", navitem="<a>{{ label }}</a>")
     with pytest.raises(TemplateError, match="AdminNavItem"):
         ui.PageRenderer(theme=ui.Theme.load(root)).prepare()
+
+
+def test_a_theme_document_reads_the_site_of_a_ui_page(tmp_path: Path) -> None:
+    root = write_theme(
+        tmp_path / "ledger",
+        "ledger",
+        Document="{% use parent %}{{ children }}{% section footer %}<p>{{ site }}</p>"
+        "{% endsection %}{% enduse %}",
+    )
+    html = page_html(ui.PageRenderer(site="Support", theme=ui.Theme.load(root)))
+    assert "<title>T · Support</title>" in html
+    assert "<p>Support</p></body>" in html
+
+
+class Open(BaseAuth[str]):
+    async def authenticate(self, credentials: object) -> Caller[str]:
+        return Caller(id="ops", user="ops", permissions=frozenset({"*"}))
+
+
+NAV_DATA = (
+    "{% for item in nav_items %}[{{ item.group }}|{{ item.label }}|{{ item.href }}|"
+    "{{ item.icon }}{% if item.current %}|current{% endif %}]{% endfor %}"
+    "{% for item in extra_items %}({{ item.label }}|{{ item.href }}){% endfor %}"
+)
+
+
+@pytest.mark.parametrize("component", ["AdminShell", "AdminSidebar"])
+async def test_a_theme_reads_the_navigation_as_data(
+    tmp_path: Path, component: str
+) -> None:
+    main = '<main id="main" tabindex="-1">{{ content }}</main>'
+    source = NAV_DATA + main if component == "AdminShell" else NAV_DATA
+    root = write_theme(tmp_path / "ledger", "ledger", **{component: source})
+    secret = Secret("s" * 40)
+    site = Admin(
+        access=Access(auth=Open(), permissions=[]),
+        secret=secret,
+        theme=ui.Theme.load(root),
+        links=(Link("Docs", "/docs", "file-text"),),
+    )
+
+    @site.page("/usage", title="Usage", icon="layers")
+    async def usage(page: PageRequest[None]) -> Page:
+        return Page(Section("Usage"))
+
+    @site.page("/lookup", title="Lookup", nav_group="Support")
+    async def lookup(page: PageRequest[None]) -> Page:
+        return Page(Section("Lookup"))
+
+    app = Hinoki(
+        settings=AppSettings(admin=AdminSettings(secret=secret)),
+        include=[site],
+        modules=[DatabaseModule(f"sqlite://{tmp_path / 'nav.sqlite3'}", max_size=1)],
+    )
+    async with ASGIClient(app) as client:
+        html = str((await client.get("/admin/usage")).body)
+    assert (
+        "[|Overview|/admin|house][|Usage|/admin/usage|layers|current]"
+        "[Support|Lookup|/admin/lookup|file-text](Docs|/docs)"
+    ) in html

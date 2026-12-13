@@ -52,7 +52,7 @@ def test_every_legacy_name_maps_to_a_component() -> None:
 def test_a_built_in_component_reads_exactly_its_context(component: str) -> None:
     shape = contexts.SHAPES[component]
     parameters = dict(built_in().parameters(component))
-    assert set(parameters) == set(shape.names)
+    assert set(parameters) == set(shape.names) - set(shape.theme_only)
     # Every name of a legacy component is required, except a flag, which is
     # only tested.
     optional = {name for name, required in parameters.items() if not required}
@@ -84,9 +84,19 @@ def values(
     shape: contexts.Shape, *, on: bool
 ) -> tuple[dict[str, object], dict[str, object]]:
     """The same synthetic values for the component and its legacy template."""
-    new: dict[str, object] = {name: HOSTILE + name for name in shape.text}
-    new.update({name: Raw(f"<i>{name}</i>") for name in shape.blocks})
+    new: dict[str, object] = {
+        name: HOSTILE + name for name in shape.text if name not in shape.theme_only
+    }
+    new.update(
+        {
+            name: Raw(f"<i>{name}</i>")
+            for name in shape.blocks
+            if name not in shape.theme_only
+        }
+    )
     old = dict(new)
+    if shape.name == "UiDocument":
+        old["title"] = f"{new['title']} · {old.pop('site')}"
     if shape.name == "AdminPage":
         old["script"] = "/admin.js"
         new["scripts"] = Raw('<script src="/admin.js"></script>\n')
