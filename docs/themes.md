@@ -157,3 +157,10 @@ Stylesheets use UTF-8. CSS imports, escapes and cross-origin URLs are
 refused. A relative URL must name a file of the theme's asset inventory.
 The asset directory accepts CSS, WOFF, WOFF2, PNG, JPEG, WebP, GIF, ICO,
 AVIF and SVG. A theme holds no Python and no JavaScript.
+
+`hinoki check --theme PATH` runs these checks without a project and lists
+every problem with its file, line and column
+([check](inspect.md#check)). `hinoki theme new NAME --from THEME` writes a
+starting copy of a theme and `--blank` a theme that extends nothing
+([theme](cli.md#theme)). `hinoki dev` reloads when a file of the configured
+theme changes ([serving](serving.md)).
