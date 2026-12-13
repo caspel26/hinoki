@@ -52,6 +52,7 @@ See the [documentation](https://hinoki.caspel.dev/) and runnable [examples](exam
 These are directions, not commitments, and none of them is available today.
 
 - An optional `Schema`-typed Redis module (`RedisModule`) owning a per-worker connection pool in its lifespan: adds `RedisSessionStore` and `RedisRateLimit` alongside the existing `RedisCache` through the `0.1.0` cache, session and rate-limit protocols without changing handler signatures, and exposes a `Schema`-typed client for structured Redis commands (such as `hget` and `hset`).
+- Per-`Mount` error formatters, pre-routing `X-Frame-Options` opt-out, optional lossy query decoding, and an S3 `FileStorage` backend with presigned URLs.
 
 ## Planned for a later release
 

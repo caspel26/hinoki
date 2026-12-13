@@ -205,7 +205,7 @@ app = Hinoki(error_formatter=format_error)
 * `ErrorEvent` carries `method`, `path`, `route`, `query` and `allowed_methods`:
   * `method`: HTTP method (e.g. `"GET"`), or `""` when the answer was made without a request: the [early answers Kiso renders at startup](#early-answers), and `503 not_ready` on ASGI and WSGI. `path` and `query` are then `""` too.
   * `path`: raw requested path (e.g. `"/items/42"`).
-  * `route`: registered route template (e.g. `"/items/{item_id}"`), or `None` before routing or when no route matched (unmatched `404` and `405`).
+  * `route`: registered route template (e.g. `"/items/{item_id}"`), including on a routed `405` (the matched path's template), or `None` before routing or when no route matched (unmatched `404`, startup probe `405`).
   * `query`: raw query string without a leading `?`. Because query strings may carry user-supplied values, Hinoki never emits `query` automatically in default error responses or logs.
   * `allowed_methods`: tuple of allowed HTTP methods on `405` responses (from the router's `Allow` header), or `()` otherwise.
 * `ErrorEvent.error` is the `APIError` being answered, and `ErrorEvent.exc` the original exception. It is set for an `APIError` a handler raised, one an `app.error_handler` returned (`exc` is then the exception it translated), the built-in translations (`NotFound`, `Conflict` and the like, from `ObjectNotFound`, a unique or foreign-key violation, `ProtectedError`), the `401 Unauthorized` and `403 Forbidden` of an `Access` policy (on Kiso these are the [early answers](#early-answers) rendered once at startup, so the event has the error but no method, path or query) and a generated CRUD mapping. It is `None` for the framework's own bodies: `422 validation_error`, an unmatched `404`, `405`, `413`, `415`, `400` request errors and `500 internal_error`. A formatter can reshape by catalogue entry:
@@ -227,6 +227,22 @@ app = Hinoki(error_formatter=format_error)
 * The formatter shapes the framework's answers on Kiso, ASGI and WSGI, including those given before an action runs. Kiso gives some of them without entering Python: see [early answers](#early-answers).
 * A formatter registered or configured during `on_startup` is rendered after startup and is active before the worker starts serving. A matched request that fails inside the pipeline carries its method, decoded path, route template and raw query to the formatter, including for a request execution timeout (`504`).
 * Generated `crud(...)` write/validation errors fall back to the Python lane when `error_formatter` is set so every `400`/`403`/`422` uses your formatter; `2xx` native handlers stay on Kiso's native lane. Non-default [JSON wire settings](codecs.md#match-another-stacks-json-bytes) write the default error body in their form and keep generated CRUD on the Python lane for the same reason.
+* Narrow a formatter to specific HTTP statuses with `errors.scoped(formatter, statuses)` so Kiso keeps generated CRUD routes (statuses `400`, `401`, `403`, `404`, `408`, `409`, `413`, `415`, `422`, `504`), static mounts (`304`, `404`, `416`), and unmatched answers outside that set on the native lane:
+
+  ```python
+  from hinoki import Hinoki, errors
+  from hinoki.errors import ErrorEvent
+  from hinoki.http import Response
+
+
+  def format_405(event: ErrorEvent) -> Response | None:
+      return Response(404, b'{"error":"not_found"}', content_type="application/json")
+
+
+  app = Hinoki(error_formatter=errors.scoped(format_405, (405,)))
+  ```
+
+  `errors.scoped(...)` returns a callable that answers `None` for any status outside `statuses` and works with `Hinoki(error_formatter=...)`, `app.errors.set_formatter(...)` and `Profile(error_formatter=...)`. Scoping by path or `Mount` is not part of `0.1.x` (planned for `0.2.0`).
 
 ### Early answers and middleware {#early-answers}
 
@@ -239,7 +255,7 @@ On ASGI and WSGI the formatter runs for each request and receives its `method`, 
 
 For the second row, keep the formatter a function of the event: a timestamp or a counter in it is frozen at startup. `request_id` is a placeholder that Kiso replaces with each request's ID in the headers and in the body, so do not transform it (no truncation or case change). In the body Kiso escapes the ID for your `Content-Type`: as a JSON string for `application/json` and `+json` types, as HTML entities (`& < > \" '`) for any other; generated IDs are hexadecimal and read the same either way. A [trusted inbound ID](web-security.md#reverse-proxies-and-request-ids) is client text: where your formatter runs per request it receives the ID as sent and must escape it itself (`html.escape` for HTML), and neither escaping makes it safe inside a script or style block; a body may repeat it up to 64 times, and a worker whose formatter repeats it more often does not start.
 
-The body of an unmatched `404` and of a `405` is the formatter's to shape on every server, and `Allow` lists the methods registered for the path (`HEAD` is added when the path's `GET` [answers it](endpoints.md#turn-off-head)), unless the formatter returns its own. With a formatter that reads the event, Kiso sends each unmatched `404` and `405` through Python so the event has the real path and method, instead of answering natively from a pre-rendered body; a worker that is scanned for paths then pays that cost. These answers are given before an action is chosen, so they keep the application's security headers and request ID whatever a route's [header opt-outs](web-security.md#route-header-opt-out) say.
+The body of an unmatched `404` and of a `405` is the formatter's to shape on every server, and `Allow` lists the methods registered for the path in declaration order (`HEAD` appears right after `GET` when the path's `GET` [answers it](endpoints.md#turn-off-head)), unless the formatter returns its own. With an unscoped formatter, or a scoped one that includes `404` or `405`, Kiso sends those unmatched answers through Python so the event has the real path and method, instead of answering natively from a pre-rendered body; a worker that is scanned for paths then pays that cost. These answers are given before an action is chosen, so they keep the application's security headers and request ID whatever a route's [header opt-outs](web-security.md#route-header-opt-out) say.
 
 None of the early answers, and no unmatched `404` or `405`, reaches a [middleware](middleware.md#order-and-what-stays-outside) on any server. A malformed query string on a matched route does: its `400 invalid_query` is raised inside the action's middleware.
 
