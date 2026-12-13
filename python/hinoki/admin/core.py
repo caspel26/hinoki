@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import types
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -56,9 +57,10 @@ from hinoki.orm import Model
 from hinoki.orm.naming import table_names_conflict
 from hinoki.parsers import FormParser, MultiPartParser, Parser
 from hinoki.renderers import HTMLRenderer
-from hinoki.routing import Options, RouteDeclaration
+from hinoki.routing import THEME_ASSETS_ATTR, Options, RouteDeclaration
 from hinoki.schema import Schema
 from hinoki.settings import MAX_BODY_LIMIT, AdminSettings
+from hinoki.ui.theme_sources import ThemeChoice, ThemeRequest, choose
 
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]*")
 RESERVED = frozenset({"static", "search", "login", "logout", "password"})
@@ -120,7 +122,7 @@ class Admin:
         manage_users: bool = True,
         secret: SecretInput | None = None,
         prefix: str | None = None,
-        theme: str | Theme | None = None,
+        theme: str | os.PathLike[str] | Theme | None = None,
         templates: str | None = None,
         site: str = "Admin",
         per_page: int = 20,
@@ -173,24 +175,45 @@ class Admin:
         self._templates_directory = templates
         self._app_templates: tuple[TemplatesDirectory, ...] = ()
         self._theme_given = theme is not None
+        self._theme_from_settings = False
+        self.theme_base: Path | None = None  # where a relative theme path is read
         self.models: dict[str, ModelAdmin[Any]] = {}
         self.pages: dict[str, PageSpec] = {}
         self.actions: dict[str, ActionSpec] = {}
         self._custom_shapes: set[tuple[str, tuple[str, ...]]] = set()
         self._param_names: dict[tuple[str, ...], str] = {}
         self.manage_users = manage_users
-        self.use_theme(theme or "studio")
+        self.use_theme("studio" if theme is None else theme, "Admin(theme=...)")
 
-    def use_theme(self, theme: str | Theme) -> None:
-        """Use ``theme``: the override directory is checked now, the built-in
-        components and assets are read when the application starts
-        (``prepare``) or on first use."""
+    def use_theme(
+        self, theme: str | os.PathLike[str] | ThemeChoice, origin: str = "admin"
+    ) -> None:
+        """Use ``theme``: the override directory is checked now; a theme name
+        or directory, the built-in components and the assets are read when
+        the application starts (``prepare``) or on first use."""
+        choice = theme if isinstance(theme, ThemeRequest) else choose(theme, origin)
         self.templates = Templates(
-            self._templates_directory, theme, directories=self._app_templates
+            self._templates_directory,
+            choice,
+            directories=self._app_templates,
+            theme_base=self.theme_base,
         )
-        self.theme = self.templates.theme
         self.parts = Components(self.templates, self.timezone)
         self._digests: dict[str, str] | None = None
+
+    @property
+    def theme(self) -> Theme:
+        """The theme; a name or directory is read the first time it is needed."""
+        return self.templates.theme
+
+    def bind_theme(self, choice: ThemeChoice | None, base: Path | None) -> None:
+        """Called by ``Hinoki.prepare()``: ``[ui] theme`` when neither
+        ``theme=`` nor the ``admin.theme`` setting chose one, and the directory
+        a relative theme path is read from."""
+        self.theme_base = base
+        self.templates.theme_base = base
+        if choice is not None and not (self._theme_given or self._theme_from_settings):
+            self.use_theme(choice)
 
     def bind_app_templates(self, directory: Path | TemplatesDirectory) -> None:
         """Read the app's templates directory too, above the built-in
@@ -247,7 +270,8 @@ class Admin:
         if self.users is not None and settings is not None:
             self.users.bind(settings)
         if settings is not None and settings.theme and not self._theme_given:
-            self.use_theme(settings.theme)
+            self.use_theme(settings.theme, "the admin.theme setting")
+            self._theme_from_settings = True
         if self._csrf is not None:
             return
         if settings is None or settings.secret is None:
@@ -587,7 +611,10 @@ class Admin:
             if name in AUTH_VIEWS and self.users is None:
                 continue
             declare = RouteDeclaration(method, path, self.route_options(name, write))
-            namespace[name] = declare(clone(VIEWS[name], name))
+            view = clone(VIEWS[name], name)
+            if name == "theme_asset":
+                setattr(view, THEME_ASSETS_ATTR, True)  # its tail names a theme asset
+            namespace[name] = declare(view)
         self.declare_pages(namespace)
         self.declare_actions(namespace)
         namespace["bind_mount"] = staticmethod(self.bind_mount)

@@ -8,9 +8,10 @@
 
     app = Hinoki(include=[pages, user_card])
 
-The renderer is included in the application: it serves its theme stylesheet
-from one literal route, ``GET {assets}/{theme}.css``, built when each worker
-starts (never at import). Every page is sent with a strict
+The renderer is included in the application: under ``{assets}`` it serves its
+theme stylesheet, ``{assets}/{theme}.css``, built when each worker starts
+(never at import), and the files of a directory theme's ``assets/``,
+``{assets}/assets/{theme}/{file}``. Every page is sent with a strict
 ``Content-Security-Policy`` and ``Cache-Control: no-store``; the page holds
 no inline script or style, so the policy blocks nothing it needs.
 """
@@ -34,14 +35,21 @@ from hinoki.http.request import Request
 from hinoki.http.response import HTML, Response
 from hinoki.http.static import class_name
 from hinoki.renderers import Renderer
-from hinoki.routing import ASSET_ATTR, Options, RouteDeclaration
+from hinoki.routing import ASSET_ATTR, THEME_ASSETS_ATTR, Options, RouteDeclaration
 from hinoki.ui.blocks import Block, Details, Section, Table
 from hinoki.ui.components import Component
 from hinoki.ui.fragments import LOGO_PATH, Fragments
 from hinoki.ui.parts import Link
 from hinoki.ui.render import RENDERERS, Context, render_blocks
 from hinoki.ui.templates import ASSETS, Raw, Templates, TemplatesDirectory, escape
-from hinoki.ui.themes import Theme, resolve
+from hinoki.ui.theme_sources import (
+    ThemeChoice,
+    ThemeRequest,
+    asset_answer,
+    choose,
+    shown,
+)
+from hinoki.ui.themes import THEMES, Theme
 from hinoki.ui.uses import Use
 
 CONTENT_SECURITY_POLICY = (
@@ -143,9 +151,16 @@ class Prepared:
     __slots__ = ("stylesheet", "templates", "token")
 
     def __init__(
-        self, theme: Theme, directories: Sequence[TemplatesDirectory], owner: str
+        self,
+        choice: ThemeChoice,
+        directories: Sequence[TemplatesDirectory],
+        owner: str,
+        theme_base: Path | None = None,
     ) -> None:
-        self.templates = Templates(None, theme, directories=directories, owner=owner)
+        self.templates = Templates(
+            None, choice, directories=directories, owner=owner, theme_base=theme_base
+        )
+        theme = self.templates.theme
         self.templates.prepare()
         css = [
             (ASSETS / name).read_text(encoding="utf-8")
@@ -161,11 +176,18 @@ class PageRenderer(Renderer):
     """Renders a ``ui.Page`` as a complete HTML document with a theme.
 
     Include it in the application (``include=[pages, ...]``): it serves its
-    stylesheet at ``{assets}/{theme}.css`` under the mount around it. A route
+    stylesheet at ``{assets}/{theme}.css`` under the mount around it, and a
+    directory theme's assets at ``{assets}/assets/{theme}/{file}``. A route
     that renders with a renderer the application does not include stops
     startup. ``site`` is added to every ``<title>``; ``stylesheets`` and
-    ``scripts`` are same-origin paths on every page. Use one renderer per look:
-    two with the same ``assets`` and theme serve the same path.
+    ``scripts`` are same-origin paths on every page. Each renderer owns its
+    ``assets`` path: two renderers need two ``assets`` paths.
+
+    ``theme`` is a built-in name, a ``ui.Theme``, the name of an installed
+    theme or the path of a theme directory; a name or path is read when the
+    renderer starts, a relative path against the directory of ``hinoki.toml``.
+    Without one, the renderer uses ``[ui] theme`` from ``hinoki.toml``, else
+    ``studio``.
 
     ``respond(page, status=404)`` answers another status with the same
     headers; annotate the route ``-> ui.Page | http.HTML``.
@@ -184,7 +206,7 @@ class PageRenderer(Renderer):
         self,
         *,
         assets: str = "/_ui",
-        theme: str | Theme = "studio",
+        theme: str | os.PathLike[str] | Theme | None = None,
         site: str = "",
         stylesheets: Sequence[str] = (),
         scripts: Sequence[str] = (),
@@ -203,7 +225,13 @@ class PageRenderer(Renderer):
         if not isinstance(lang, str) or not LANG.fullmatch(lang):
             raise ValueError(f"lang must be a language tag such as 'en', got {lang!r}")
         self.assets = assets
-        self.theme = resolve(theme)
+        self._theme_given = theme is not None
+        self.choice: ThemeChoice = (
+            choose(theme, "ui.PageRenderer(theme=...)")
+            if theme is not None
+            else THEMES["studio"]
+        )
+        self.theme_base: Path | None = None
         self.site = site
         self.stylesheets = same_origin_paths("stylesheets", stylesheets)
         self.scripts = same_origin_paths("scripts", scripts)
@@ -219,7 +247,23 @@ class PageRenderer(Renderer):
         self._lock = threading.Lock()
 
     def __repr__(self) -> str:
-        return f"ui.PageRenderer(theme={self.theme.name!r}, assets={self.assets!r})"
+        return f"ui.PageRenderer(theme={shown(self.choice)!r}, assets={self.assets!r})"
+
+    @property
+    def theme(self) -> Theme:
+        """The theme, once read; a name or path is read when the renderer starts."""
+        if self._prepared is not None:
+            return self._prepared.templates.theme
+        if isinstance(self.choice, ThemeRequest):
+            raise RuntimeError(f"{self!r} reads its theme when the application starts")
+        return self.choice
+
+    def bind_theme(self, choice: ThemeChoice | None, base: Path | None) -> None:
+        """Called by ``Hinoki.prepare()``: ``[ui] theme`` when the renderer was
+        given none, and the directory a relative theme path is read from."""
+        if choice is not None and not self._theme_given:
+            self.choice = choice
+        self.theme_base = base
 
     @property
     def stylesheet_path(self) -> str:
@@ -285,7 +329,9 @@ class PageRenderer(Renderer):
         """Read the templates and build the stylesheet, once per process."""
         with self._lock:
             if self._prepared is None:
-                self._prepared = Prepared(self.theme, self.directories(), repr(self))
+                self._prepared = Prepared(
+                    self.choice, self.directories(), repr(self), self.theme_base
+                )
 
     @property
     def prepared(self) -> Prepared:
@@ -308,26 +354,31 @@ class PageRenderer(Renderer):
                 head=True,
             )
 
-            async def stylesheet(_api: API, request: Request) -> Response:
-                """The theme stylesheet; ``immutable`` only for the current ``v``."""
-                return renderer.stylesheet_response(request.GET.get("v"))
+            async def serve(_api: API, request: Request, path: str) -> Response:
+                """The theme stylesheet (``immutable`` only for the current
+                ``v``) or one of the theme's assets."""
+                return await renderer.answer(request, path)
 
-            setattr(stylesheet, ASSET_ATTR, True)  # never an MCP tool
-            name = f"{self.theme.name}.css"
+            setattr(serve, ASSET_ATTR, True)  # never an MCP tool
+            setattr(serve, THEME_ASSETS_ATTR, True)  # its tail names a theme asset
             namespace: dict[str, Any] = {
                 "hide_from_docs": True,
-                "stylesheet": RouteDeclaration("GET", f"/{name}", options)(stylesheet),
+                "serve": RouteDeclaration("GET", "/{*path}", options)(serve),
             }
             self._api = types.new_class(
-                class_name(f"{self.assets}/{self.theme.name}").replace(
-                    "Static", "PageRenderer", 1
-                ),
+                class_name(self.assets).replace("Static", "PageRenderer", 1),
                 (API,),
                 {"path": self.assets},
                 lambda ns: ns.update(namespace),
             )
             self._api.__module__ = __name__
         return self._api
+
+    async def answer(self, request: Request, path: str) -> Response:
+        if path == f"{self.theme.name}.css":
+            return self.stylesheet_response(request.GET.get("v"))
+        file = path.removeprefix("assets/") if path.startswith("assets/") else ""
+        return await asset_answer(self.theme, request, file)
 
     def stylesheet_response(self, version: str | None) -> Response:
         prepared = self.prepared

@@ -1436,14 +1436,14 @@ class AdminSettings(Settings):
     session_hours: int = 12  # a session ends this long after sign-in, whatever else
     idle_minutes: int = 120  # ... or this long after its last request
     min_password_length: int = 12
-    theme: str | None = None  # a built-in theme for an Admin that names none
+    theme: str | None = None  # a theme name or directory for an Admin that names none
 
     def validate(self) -> None:
         if self.theme is not None:
-            # Circular: hinoki.admin itself imports this module.
-            from hinoki.admin.themes import resolve  # noqa: PLC0415
+            # Circular: hinoki.ui imports this module.
+            from hinoki.ui.theme_sources import choose  # noqa: PLC0415
 
-            resolve(self.theme)
+            choose(self.theme, "the admin.theme setting")
         if self.secret is not None:
             items = self.secret if isinstance(self.secret, tuple) else (self.secret,)
             if not all(isinstance(item, Secret) for item in items):

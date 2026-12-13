@@ -11,7 +11,9 @@ Above the built-ins, a renderer may read directories of template-only
 components, ``components/<Name>.html`` in the page syntax (``TemplatesDirectory``):
 a ``ui.PageRenderer``'s own ``templates=`` directory (profile ``override``),
 then the app's templates directory (``[ui] templates`` in ``hinoki.toml``,
-profile ``component``). They are read and composed with the built-ins in
+profile ``component``). A directory theme's ``components/`` (profile
+``theme``, with the components of the directory themes it extends under it)
+sit between the two. They are read and composed with the built-ins in
 ``prepare()``; a call site that names an unknown component or parameter stops
 it. ``PREPARED`` holds every prepared ``Templates`` of the process, which
 ``ui.use`` checks its names against.
@@ -36,6 +38,7 @@ import datetime
 import difflib
 import functools
 import logging
+import re
 import threading
 import weakref
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -44,7 +47,8 @@ from typing import Any
 
 from hinoki import core
 from hinoki.ui.contexts import LEGACY, SHAPES, Shape, legacy_placeholders
-from hinoki.ui.themes import Theme, resolve
+from hinoki.ui.theme_sources import ThemeChoice, ThemeRequest, choose, load
+from hinoki.ui.themes import Theme
 
 ASSETS = Path(__file__).parent / "assets"
 log = logging.getLogger("hinoki.ui")
@@ -146,15 +150,14 @@ def component_files(directory: TemplatesDirectory) -> Iterator[Path]:
     yield from sorted(folder.rglob("*.html"))
 
 
-def directory_source(directory: TemplatesDirectory, path: Path) -> tuple[str, str, str]:
-    """``(name, file, source)`` of one component file, or ``TemplateError``
-    for a link, a name outside the grammar, a file too large or not UTF-8."""
+def component_file(root: Path, path: Path, owner: str) -> tuple[str, str, str]:
+    """``(name, file, source)`` of the component file ``path`` under ``root``,
+    or ``TemplateError`` for a link, an old admin file name, a name outside
+    the grammar, a file too large or not UTF-8."""
     where = shown(path)
     if path.is_symlink():
-        raise TemplateError(
-            f"{where}: a symbolic link is refused in a templates directory"
-        )
-    relative = path.relative_to(directory.path).as_posix()
+        raise TemplateError(f"{where}: a symbolic link is refused in a {owner}")
+    relative = path.relative_to(root).as_posix()
     stem = relative.removeprefix("components/").removesuffix(".html")
     if relative.startswith("components/") and stem in LEGACY:
         raise TemplateError(
@@ -164,18 +167,100 @@ def directory_source(directory: TemplatesDirectory, path: Path) -> tuple[str, st
     try:
         name = core.component_file_name(relative)
     except ValueError as exc:
-        raise TemplateError(f"{shown(directory.path)}/{exc}") from None
-    if name in SHAPES:
-        raise TemplateError(
-            f"{where}: {name} is a built-in component; a templates directory adds "
-            "components and does not replace a built-in one"
-        )
+        raise TemplateError(f"{shown(root)}/{exc}") from None
     if path.stat().st_size > MAX_SOURCE_BYTES:
         raise TemplateError(f"{where}: a template is at most {MAX_SOURCE_BYTES} bytes")
     try:
         return name, where, path.read_bytes().decode("utf-8")
     except UnicodeDecodeError:
         raise TemplateError(f"{where}: not valid UTF-8") from None
+
+
+def directory_source(directory: TemplatesDirectory, path: Path) -> tuple[str, str, str]:
+    """``(name, file, source)`` of one file of a templates directory, which
+    adds components and replaces no built-in one."""
+    name, where, source = component_file(directory.path, path, "templates directory")
+    if name in SHAPES:
+        raise TemplateError(
+            f"{where}: {name} is a built-in component; a templates directory adds "
+            "components and does not replace a built-in one"
+        )
+    return name, where, source
+
+
+def theme_level(
+    root: Path, name: str
+) -> tuple[str, str, list[tuple[str, str, str]]] | None:
+    """The level of the components of the directory theme at ``root``: every
+    ``.html`` file under ``components/``, no link anywhere."""
+    folder = root / "components"
+    if folder.is_symlink():
+        raise TemplateError(f"{shown(folder)}: a symbolic link is refused in a theme")
+    if not folder.exists():
+        return None
+    files: list[tuple[str, str, str]] = []
+    for path in sorted(folder.rglob("*")):
+        if path.is_symlink():
+            raise TemplateError(f"{shown(path)}: a symbolic link is refused in a theme")
+        if path.suffix != ".html" or path.is_dir():
+            continue
+        if len(files) >= MAX_DIRECTORY_FILES:
+            raise TemplateError(
+                f"{shown(folder)}: a theme holds at most {MAX_DIRECTORY_FILES} "
+                "components"
+            )
+        files.append(contract_padded(*component_file(root, path, "theme")))
+    return f"theme {name}", "theme", files
+
+
+SECTION = re.compile(r"\{%-?\s*section\s+([A-Za-z_]\w*)")
+
+
+def contract_padded(name: str, file: str, source: str) -> tuple[str, str, str]:
+    """A theme's built-in component takes every value of its contract, as its
+    callers give them, while it reads any subset: each contract name it does
+    not fill as a section is read by an empty ``if`` after the source."""
+    shape = SHAPES.get(name)
+    if shape is None:
+        return name, file, source
+    filled = set(SECTION.findall(source))
+    padding = "".join(
+        f"{{% if {each} %}}{{% endif %}}" for each in shape.names if each not in filled
+    )
+    return name, file, source + padding
+
+
+def check_theme_contract(
+    page: core.PageTemplate,
+    levels: list[tuple[str, str, list[tuple[str, str, str]]]],
+) -> None:
+    """A theme's built-in component reads only the names of its contract."""
+    for _, kind, files in levels:
+        for name, file, _ in files if kind == "theme" else ():
+            shape = SHAPES.get(name)
+            if shape is None:
+                continue
+            read = {each for each, _ in page.parameters(name)}
+            extra = sorted(read - set(shape.names))
+            if extra:
+                raise TemplateError(
+                    f"{file}: {name} reads {', '.join(extra)}, which its contract "
+                    f"does not give; its values are {', '.join(shape.names)}"
+                )
+
+
+def levels_of(
+    theme: Theme, directories: Sequence[TemplatesDirectory]
+) -> list[tuple[str, str, list[tuple[str, str, str]]]]:
+    """The levels above the built-ins, top first: a renderer's own directory,
+    the theme's chain (child first), then the app's templates."""
+    levels = [directory_level(each) for each in directories if each.kind == "override"]
+    for each in theme.chain:
+        level = theme_level(each.root, each.name)
+        if level is not None:
+            levels.append(level)
+    levels += [directory_level(each) for each in directories if each.kind != "override"]
+    return levels
 
 
 def directory_level(
@@ -228,8 +313,7 @@ class Prepared:
             (name, f"{BUILT_IN} components/{name}.html", source)
             for name, source in sources.items()
         ]
-        levels = [directory_level(each) for each in directories]
-        self.page, self.params = compose_levels(levels, files)
+        self.page, self.params = compose_levels(levels_of(theme, directories), files)
         self.names = frozenset(self.params)
         self.sprite = Raw(read(ASSETS / "icons.svg"))
         parts = [read(ASSETS / "base.css")] if theme.base_styles else []
@@ -253,7 +337,10 @@ def compose_levels(
 
     names = {name for _, _, files in levels for name, _, _ in files}
     overrides = {
-        name for _, kind, files in levels if kind == "override" for name, _, _ in files
+        name
+        for _, kind, files in levels
+        if kind in {"override", "theme"}
+        for name, _, _ in files
     }
     specs = file_class_specs(names, overrides)
     blocks = {
@@ -261,6 +348,7 @@ def compose_levels(
         for name, fields in specs.items()
     }
     page = core.PageTemplate([*levels, (BUILT_IN, "override", builtins)], blocks=blocks)
+    check_theme_contract(page, levels)
     params = {
         name: dict(page.parameters(name))
         for name in names.union(name for name, _, _ in builtins)
@@ -313,15 +401,19 @@ class Templates:
     def __init__(
         self,
         directory: str | Path | None = None,
-        theme: str | Theme = "studio",
+        theme: str | ThemeChoice = "studio",
         *,
         directories: Sequence[TemplatesDirectory] = (),
         owner: str = "admin",
+        theme_base: Path | None = None,
     ) -> None:
         self.directory = Path(directory) if directory else None
         self.directories = tuple(directories)  # above the built-ins, top first
         self.owner = owner
-        self.theme = resolve(theme)
+        self.choice = theme if isinstance(theme, ThemeRequest) else choose(theme, owner)
+        self.theme_base = theme_base  # where a relative theme path is read from
+        self._theme = self.choice if isinstance(self.choice, Theme) else None
+        self._theme_lock = threading.Lock()
         self.check_overrides()
         self.overrides = self.read_overrides()
         self._legacy = {
@@ -329,6 +421,17 @@ class Templates:
         }
         self._prepared: Prepared | None = None
         self._lock = threading.Lock()
+
+    @property
+    def theme(self) -> Theme:
+        """The theme, read from its directory the first time it is needed."""
+        theme = self._theme
+        if theme is None:
+            with self._theme_lock:
+                if self._theme is None:
+                    self._theme = load(self.choice, self.theme_base)
+                theme = self._theme
+        return theme
 
     def check_overrides(self) -> None:
         """Refuse a bad override now, not on the first request: a file that names

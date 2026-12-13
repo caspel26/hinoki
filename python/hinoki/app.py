@@ -91,6 +91,7 @@ from hinoki.settings import (
 from hinoki.ui.components import load_components
 from hinoki.ui.page import PageRenderer
 from hinoki.ui.templates import TemplateError, Templates, TemplatesDirectory
+from hinoki.ui.theme_sources import ThemeChoice, choose
 from hinoki.utils import Clock, _read_utc, utc_now, utc_today
 from hinoki.waivers import EXPIRED, WaiverError, apply_waivers, read_waivers
 from hinoki.websocket import WebSocketRoute, websocket_of
@@ -152,6 +153,14 @@ def bind_templates(item: object, directory: TemplatesDirectory | None) -> None:
     bind = getattr(item, "bind_app_templates", None)
     if directory is not None and callable(bind):
         bind(directory)
+
+
+def bind_theme(item: object, theme: ThemeChoice | None, base: Path | None) -> None:
+    """Give an included admin or page renderer ``[ui] theme`` and the
+    directory a relative theme path is read from."""
+    bind = getattr(item, "bind_theme", None)
+    if callable(bind):
+        bind(theme, base)
 
 
 def bind_app_timezones(
@@ -961,24 +970,39 @@ class Hinoki:
         loaded and checked too (``load_components``), and each included admin
         reads its built-in components, stylesheet, script and icons. The app's
         templates directory (``[ui] templates`` in ``hinoki.toml``) is given
-        to every page renderer and admin first; a template that cannot be
-        composed stops startup with a ``RegistrationError``."""
+        to every page renderer and admin first, with ``[ui] theme`` for
+        those given no theme; a template that cannot be composed, or a theme
+        that cannot be read, stops startup with a ``RegistrationError``."""
         for static in self._statics:
             static.prepare()
         app_templates = self.app_templates()
         try:
+            theme, base = self.app_theme()
             self.load_components()
             for admin in self._admins:
+                bind_theme(admin, theme, base)
                 bind_templates(admin, app_templates)
                 prepare = getattr(admin, "prepare", None)
                 if callable(prepare):
                     prepare()
             self._check_page_renderers()
             for renderer in self._page_renderers:
+                bind_theme(renderer, theme, base)
                 bind_templates(renderer, app_templates)
                 renderer.prepare()
-        except TemplateError as exc:
+        except (TemplateError, ValueError) as exc:
             raise RegistrationError(str(exc)) from exc
+
+    def app_theme(self) -> tuple[ThemeChoice | None, Path | None]:
+        """``[ui] theme`` in the ``hinoki.toml`` that declares this
+        application, unread, and that file's directory; else ``None``."""
+        manifest = manifest_declaring(*self._origin)
+        if manifest is None:
+            return None, None
+        if not manifest.ui_theme:
+            return None, manifest.root
+        origin = f"[ui] theme in {manifest.path.name}"
+        return choose(manifest.ui_theme, origin), manifest.root
 
     def _check_page_renderers(self) -> None:
         for route in self._routes:
@@ -1137,12 +1161,12 @@ def refuse_shared_names(routes: Sequence[Route]) -> None:
 
 
 def shared_name_hint(route: Route) -> str:
-    """How to tell two same-named actions apart: a ``ui.PageRenderer``'s
-    stylesheet is named after its path, so only another path does."""
+    """How to tell two same-named actions apart: a ``ui.PageRenderer`` is
+    named after its ``assets`` path, so only another path does."""
     if getattr(route.handler, ASSET_ATTR, False):
         return (
-            f"two ui.PageRenderer serve {route.path}; include one renderer per "
-            "assets path and theme, or give one another assets="
+            f"two ui.PageRenderer serve {route.path.removesuffix('/{*path}')}; "
+            "give each renderer its own assets="
         )
     return "give one a distinct class name, or crud(..., name=...)"
 

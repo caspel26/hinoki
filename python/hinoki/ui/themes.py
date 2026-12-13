@@ -30,6 +30,8 @@ import dataclasses
 from collections.abc import Mapping
 from pathlib import Path
 
+from hinoki import core
+
 LAYOUTS = {"sidebar", "topbar", "index", "rail"}
 LIST_STYLES = {"table", "rows", "cards"}
 COLOR_TOKENS = (
@@ -51,6 +53,23 @@ SYSTEM_FONT = (
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class ThemeDirectory:
+    """One directory theme of a chain: its name, its root, its checked
+    ``assets/`` files, the static manifest that answers for them and their
+    bytes, read when the theme loaded."""
+
+    name: str
+    root: Path
+    asset_names: tuple[str, ...] = ()
+    manifest: core.StaticManifest | None = dataclasses.field(
+        default=None, compare=False, repr=False
+    )
+    files: Mapping[str, bytes] = dataclasses.field(
+        default_factory=dict, compare=False, repr=False
+    )
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class Theme:
     name: str
     label: str
@@ -66,6 +85,7 @@ class Theme:
     base_styles: bool = True
     root: Path | None = None
     asset_names: tuple[str, ...] = ()
+    chain: tuple[ThemeDirectory, ...] = ()  # the directory themes, this one first
 
     @classmethod
     def load(cls, path: str | Path) -> Theme:
