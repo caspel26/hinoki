@@ -12,9 +12,6 @@ and Playwright, which is deliberately not a project dependency.
     uvx --from playwright python tests/browser/verify.py \
         --base http://127.0.0.1:8765 --out docs/screenshots
 
-Run once more with ``theme="bento"`` in ``examples/blog/blog/apps/blog/adminsite.py`` to include
-the Bento card-title check.
-
 With ``--theme PATH`` the script serves the blog itself, from ``examples/blog``
 on a free port, with that theme directory for the admin and for a ui page at
 ``/ui/report`` (``tests/browser/themedblog.py``), and stops it afterwards; seed
@@ -36,7 +33,9 @@ creates, edits and deletes through real form submissions; a forged CSRF token is
 refused; the bulk action bar shows only while rows are selected; there is no
 horizontal page scroll at 1440x900, 390x844, 360x740 and
 320x640; every input has a label; a user card's top rule spans the box it
-sits in; headers and sidebars keep the hue of the page background in both
+sits in; a user name is not broken inside a word; sidebar icon buttons keep a
+readable icon; row and card titles fit inside their cells; a list's header row is
+not drawn as a card; headers and sidebars keep the hue of the page background in both
 schemes; the skip link and keyboard path work; focus is visible. Screenshots
 (Chromium only) go to --out. Exit status is 1 on any failure.
 """
@@ -129,14 +128,81 @@ def clipped_row_titles(page: Page) -> list[str]:
         page.evaluate(
             """() => [...document.querySelectorAll('.hn-list-cards a.hn-rowlink, .hn-list-rows a.hn-rowlink')]
               .filter(link => {
-                const row = link.closest('tr');
-                const bounds = row.getBoundingClientRect();
+                const bounds = link.closest('td').getBoundingClientRect();
                 const range = document.createRange();
                 range.selectNodeContents(link);
                 return [...range.getClientRects()].some(rect =>
                   rect.left < bounds.left - 1 || rect.right > bounds.right + 1);
               })
               .map(link => link.textContent || '')"""
+        )
+    )
+
+
+def cramped_user_names(page: Page) -> list[str]:
+    """One-word user names that wrap onto several lines."""
+    return list(
+        page.evaluate(
+            """() => [...document.querySelectorAll('.hn-user-text strong')]
+              .filter(name => {
+                if (/\\s/.test((name.textContent || '').trim())) return false;
+                const range = document.createRange();
+                range.selectNodeContents(name);
+                const lines = new Set([...range.getClientRects()].map(r => Math.round(r.top)));
+                return lines.size > 1;
+              })
+              .map(name => name.textContent || '')"""
+        )
+    )
+
+
+def header_row_shadows(page: Page) -> int:
+    """List header rows drawn as a card: a border or a shadow on the column row."""
+    return int(
+        page.evaluate(
+            """() => [...document.querySelectorAll('.hn-table thead tr')].filter(row => {
+                const style = getComputedStyle(row);
+                return style.boxShadow !== 'none'
+                  || (style.display === 'flex' && parseFloat(style.borderTopWidth) > 0);
+              }).length"""
+        )
+    )
+
+
+def washed_icon_buttons(page: Page) -> list[str]:
+    """Icon buttons in the sidebar whose icon is under 3:1 against its button."""
+    return list(
+        page.evaluate(
+            """() => {
+              const canvas = document.createElement('canvas');
+              canvas.width = canvas.height = 1;
+              const context = canvas.getContext('2d', { willReadFrequently: true });
+              const rgba = color => {
+                context.clearRect(0, 0, 1, 1);
+                context.fillStyle = '#000';
+                context.fillStyle = color;
+                context.fillRect(0, 0, 1, 1);
+                return [...context.getImageData(0, 0, 1, 1).data];
+              };
+              const light = ([r, g, b]) => [r, g, b]
+                .map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; })
+                .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+              const backdrop = el => {
+                for (let node = el; node; node = node.parentElement) {
+                  const color = rgba(getComputedStyle(node).backgroundColor);
+                  if (color[3] > 0 && getComputedStyle(node).backgroundColor !== 'rgba(0, 0, 0, 0)')
+                    return color;
+                }
+                return [255, 255, 255, 255];
+              };
+              return [...document.querySelectorAll('.hn-sidebar .hn-iconbtn')]
+                .filter(button => {
+                  const a = light(backdrop(button));
+                  const b = light(rgba(getComputedStyle(button).color));
+                  return (Math.max(a, b) + .05) / (Math.min(a, b) + .05) < 3;
+                })
+                .map(button => button.getAttribute('aria-label') || button.title || button.outerHTML.slice(0, 40));
+            }"""
         )
     )
 
@@ -235,13 +301,22 @@ def layout(browser: Browser, base: str, shots: Path | None, name: str) -> None:
                 stray_user_rules(page) == 0,
                 f"{where}: the user card's rule spans the box it sits in",
             )
-            if (
-                path == "/admin/posts"
-                and page.locator('html[data-theme="bento"]').count()
-            ):
+            check(
+                cramped_user_names(page) == [],
+                f"{where}: the user name is not broken inside a word",
+            )
+            check(
+                washed_icon_buttons(page) == [],
+                f"{where}: sidebar icon buttons keep a readable icon",
+            )
+            if path == "/admin/posts":
                 check(
                     clipped_row_titles(page) == [],
-                    f"{where}: card titles fit inside their cards",
+                    f"{where}: row and card titles fit inside their cells",
+                )
+                check(
+                    header_row_shadows(page) == 0,
+                    f"{where}: the list header row is not drawn as a card",
                 )
         page.close()
 
