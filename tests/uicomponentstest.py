@@ -164,6 +164,15 @@ def test_a_class_template_branches_on_typed_values(templates: Templates) -> None
     )
 
 
+def test_a_typed_block_in_an_attribute_is_refused_when_loaded() -> None:
+    class InvalidBlock(ui.Component):
+        template = '<p title="{{ body }}">{% if body %}Body{% endif %}</p>'
+        body: ui.Block
+
+    with pytest.raises(TemplateError, match=r"body.*block.*outside text"):
+        components.loaded(InvalidBlock)
+
+
 def test_raw_and_markup_in_values_are_escaped(templates: Templates) -> None:
     found = render(
         templates, Progress(label=Raw("<img src=x onerror=alert(1)>"), value=1)
