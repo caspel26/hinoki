@@ -10,7 +10,7 @@ import inspect
 import re
 import sys
 import types
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, ClassVar, cast
@@ -413,8 +413,9 @@ class ErrorEvent:
     - ``method``: HTTP method (e.g. ``"GET"``), or ``""`` for startup/transport-level
       early answers without a matched request context.
     - ``path``: raw requested path (e.g. ``"/items/42"``).
-    - ``route``: registered route template (e.g. ``"/items/{item_id}"``), or ``None``
-      before routing or when no route matched (unmatched 404, 405).
+    - ``route``: registered route template (e.g. ``"/items/{item_id}"``), including
+      on a routed ``405`` (the matched path's template), or ``None`` before routing
+      or when no route matched (unmatched ``404``, startup probe ``405``).
     - ``query``: raw query string without a leading ``?``. May contain user-supplied
       values and is never emitted automatically in default error responses or logs.
     - ``allowed_methods``: allowed HTTP methods on ``405`` responses (from the
@@ -494,6 +495,125 @@ def is_wire_only(formatter: object) -> bool:
     """Whether ``formatter`` only carries the JSON response settings: the
     application wrote no formatter of its own."""
     return isinstance(formatter, WireFormatter) and formatter.inner is None
+
+
+class ScopedFormatter:
+    """An ``ErrorFormatter`` restricted to a fixed set of HTTP status codes."""
+
+    __slots__ = ("inner", "statuses")
+
+    def __init__(self, inner: ErrorFormatter, statuses: frozenset[int]) -> None:
+        self.inner = inner
+        self.statuses = statuses
+
+    def __call__(self, event: ErrorEvent) -> Response | None:
+        if event.status not in self.statuses:
+            return None
+        return self.inner(event)
+
+
+class MountFormatter:
+    """The formatters of ``Mount(error_formatter=...)`` placed in front of the
+    application's formatter: the one of the longest prefix that holds the request
+    path answers first, and a ``None`` answer falls through to the application's."""
+
+    __slots__ = ("base", "mounts")
+
+    def __init__(
+        self,
+        base: ErrorFormatter | None,
+        mounts: Sequence[tuple[str, ErrorFormatter]],
+    ) -> None:
+        self.base = base
+        self.mounts = tuple(sorted(mounts, key=lambda mount: -len(mount[0])))
+
+    def __call__(self, event: ErrorEvent) -> Response | None:
+        path = event.path
+        for prefix, formatter in self.mounts:
+            if path == prefix or path.startswith(prefix + "/"):
+                answer = formatter(event)
+                if answer is not None:
+                    return answer
+        return None if self.base is None else self.base(event)
+
+    def statuses(self) -> frozenset[int] | None:
+        """The statuses the formatters can reshape, ``None`` if one is unscoped."""
+        found: set[int] = set()
+        for formatter in (*(f for _, f in self.mounts), self.base):
+            scope = formatter_statuses(formatter)
+            if scope is None:
+                return None
+            found |= scope
+        return frozenset(found)
+
+
+_MIN_HTTP_STATUS = 100
+_MAX_HTTP_STATUS = 599
+
+
+def _checked_statuses(statuses: Collection[int]) -> frozenset[int]:
+    if isinstance(statuses, (str, bytes)) or not isinstance(statuses, Collection):
+        raise TypeError("statuses must be a collection of HTTP status codes")
+    parsed: list[int] = []
+    for code in statuses:
+        if (
+            isinstance(code, bool)
+            or not isinstance(code, int)
+            or not (_MIN_HTTP_STATUS <= code <= _MAX_HTTP_STATUS)
+        ):
+            raise ValueError(
+                f"status code must be an integer from 100 to 599, got {code!r}"
+            )
+        parsed.append(int(code))
+    if not parsed:
+        raise ValueError("statuses must not be empty")
+    return frozenset(parsed)
+
+
+def scoped(formatter: ErrorFormatter, statuses: Collection[int]) -> ErrorFormatter:
+    """Wrap ``formatter`` so it runs only for ``statuses`` and returns ``None``
+    for every other status.
+
+    Kiso uses the declared status set to keep generated CRUD routes, static
+    mounts and unmatched answers on the native lane when their statuses are
+    outside the scope.
+    """
+    checked = checked_formatter(formatter)
+    if checked is None:
+        raise TypeError("error_formatter must be a synchronous function of ErrorEvent")
+    return ScopedFormatter(checked, _checked_statuses(statuses))
+
+
+def _narrowed(
+    scope: frozenset[int] | None, inner: frozenset[int] | None
+) -> frozenset[int] | None:
+    if inner is None:
+        return scope
+    return inner if scope is None else scope & inner
+
+
+def formatter_statuses(formatter: object) -> frozenset[int] | None:
+    """The HTTP status codes ``formatter`` can reshape, or ``None`` if unscoped.
+
+    Returns an empty ``frozenset`` when no application formatter is set (``None``
+    or a wire-only ``WireFormatter``). Unwraps ``WireFormatter``,
+    ``CookieFormatter``, ``MountFormatter`` and nested ``ScopedFormatter`` wrappers.
+    """
+    scope: frozenset[int] | None = None
+    current: object = formatter
+    while True:
+        if isinstance(current, (WireFormatter, CookieFormatter)):
+            current = current.inner
+        elif isinstance(current, ScopedFormatter):
+            scope = current.statuses if scope is None else scope & current.statuses
+            current = current.inner
+        elif isinstance(current, MountFormatter):
+            return _narrowed(scope, current.statuses())
+        else:
+            break
+    if current is None:
+        return frozenset()
+    return scope
 
 
 def checked_formatter(formatter: object) -> ErrorFormatter | None:
@@ -810,6 +930,7 @@ class ErrorRegistry:
             CascadeTooLarge: cascade_too_large_conflict,
         }
         self._formatter: ErrorFormatter | None = None
+        self._mounts: list[tuple[str, ErrorFormatter]] = []
         self._wire: JSONRenderer | None = None
         self._cookie_format: CookieFormat | None = None
         self._bound: ErrorFormatter | None = None
@@ -837,6 +958,8 @@ class ErrorRegistry:
 
     def _bind(self) -> None:
         formatter = self._formatter
+        if self._mounts:
+            formatter = MountFormatter(formatter, self._mounts)
         if formatter is not None and self._cookie_format is not None:
             formatter = CookieFormatter(formatter, self._cookie_format)
         wire = self._wire
@@ -847,6 +970,23 @@ class ErrorRegistry:
 
     def set_formatter(self, formatter: ErrorFormatter | None) -> None:
         self.formatter = checked_formatter(formatter)
+
+    def check_mounts(self, mounts: Sequence[tuple[str, ErrorFormatter]]) -> None:
+        """Refuse a prefix that already has a mount formatter."""
+        known = {prefix for prefix, _ in self._mounts}
+        for prefix, _ in mounts:
+            if prefix in known:
+                raise ValueError(
+                    f"a Mount at {prefix!r} already has an error_formatter"
+                )
+            known.add(prefix)
+
+    def add_mounts(self, mounts: Sequence[tuple[str, ErrorFormatter]]) -> None:
+        """Answer errors under each prefix with its formatter first."""
+        self.check_mounts(mounts)
+        if mounts:
+            self._mounts.extend(mounts)
+            self._bind()
 
     def handle(self, kind: type[Exception]) -> ErrorRegistrar:
         return ErrorRegistrar(self, kind)

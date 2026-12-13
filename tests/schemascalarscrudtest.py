@@ -62,8 +62,10 @@ async def worker(
     dialect, url = request.param
     url = url or f"sqlite:///{tmp_path / 'blobs.db'}"
     database = await Database.connect(url, max_size=1, wait=1)
-    await database.execute(f"DROP TABLE IF EXISTS {Blob.__table__}")
-    await database.execute(create_table_sql(Blob.__table__, table_state(Blob), dialect))
+    await database.aexecute(f"DROP TABLE IF EXISTS {Blob.__table__}")
+    await database.aexecute(
+        create_table_sql(Blob.__table__, table_state(Blob), dialect)
+    )
     app = Hinoki(
         settings=AppSettings(
             server=ServerSettings(trusted_proxies=("127.0.0.1",), trust_request_id=True)
@@ -77,7 +79,7 @@ async def worker(
         yield started, database
     finally:
         await started.stop()
-        await database.execute(f"DROP TABLE IF EXISTS {Blob.__table__}")
+        await database.aexecute(f"DROP TABLE IF EXISTS {Blob.__table__}")
         database.close()
 
 
@@ -96,7 +98,7 @@ async def test_bytes_are_written_and_read_as_base64(
     )
     assert created[0] == 201, created
     assert created[2]["content"] == "AAH+/w=="
-    stored = await database.fetch_one(
+    stored = await database.afetch_one(
         f"SELECT content, preview FROM {Blob.__table__} WHERE id = 1"  # noqa: S608 - fixed test table
     )
     assert stored is not None
@@ -122,7 +124,7 @@ async def test_a_stored_row_beyond_the_wire_default_reads_back(
     started, database = worker
     big = b"\x07" * (MAX_BYTES_LENGTH + 1)
     placeholder = "$1" if database.dialect == "postgres" else "?"
-    await database.execute(
+    await database.aexecute(
         f"INSERT INTO {Blob.__table__} (id, name, content) "  # noqa: S608 - fixed test table
         f"VALUES (5, 'big', {placeholder})",
         big,

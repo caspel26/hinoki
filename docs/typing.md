@@ -37,18 +37,29 @@ Hinoki separates three checks: a preserved handler signature for the type checke
 
 ## ORM method signatures
 
-Model construction and common instance operations are typed. Some ORM methods that accept arbitrary model field names still have broad keyword signatures, so a checker may not catch a misspelled field passed to these methods:
+Model construction and common instance operations are typed. The keyword arguments of the write methods (`acreate`, `aupdate`, `assign` and similar) and the plain `field=value` conditions of `filter`, `aget` and similar are checked by an optional mypy plugin; without it a checker sees only broad keyword signatures and does not catch a misspelled field:
+
+```toml
+[tool.mypy]
+plugins = ["hinoki.mypy_plugin"]
+```
 
 ```python
 task = Task(title="Write docs")  # constructor fields and values are checked
 await task.asave()
+await Task.acreate(titel="x")  # with the plugin: Unexpected field "titel" for "Task"
+await Task.aget(title=3)  # with the plugin: incompatible type, expected "str"
 ```
+
+The plugin reports a keyword that is not a column of the model and a value whose type does not fit the column. It stays quiet for `Any` and `object` values, for query expressions such as `F("views") + 1`, for lookups (`title__contains`) and for relation names, since reverse relations are not known statically. `returning` is accepted on the write methods.
 
 Fields inherited from an abstract model are part of the checked constructor. Fields that come from a plain (non-model) mixin exist at run time but are not constructor arguments for a type checker; use an abstract model when you need them checked.
 
-`Model.acreate(**values)` and some filter/update keyword calls cannot currently verify each field name against the model class. Use the constructor plus `asave()` when you want field-level checking on insertion. This limitation does not affect runtime validation of model fields or database constraints. For the same reason a dictionary unpacks into `acreate`, `create`, `aupdate` and `update` whatever its value type (`dict[str, str]`, `dict[str, object]`), and a `returning=` argument that is not a `bool` is not reported as an error.
+Without the plugin, use the constructor plus `asave()` for field-level checking on insertion. Runtime validation of model fields and database constraints applies either way. A dictionary unpacks into `acreate`, `create`, `aupdate` and `update` whatever its value type (`dict[str, str]`, `dict[str, object]`), and a `returning=` argument that is not a `bool` is not reported as an error.
 
 The return types of the write methods are checked: `aupdate` returns the model, `aupdate_where` and `QuerySet.aupdate` a list of it, and with a literal `returning=False` each returns `int` ([writes that do not read the row back](queries.md#writes-that-do-not-read-the-row-back)). A `returning` value that is a plain `bool` gives the union of both. `acreate` and `insert` return the model either way. `QuerySet.aupdate` and `QuerySet.update` accept any `Mapping[str, Any]` (including `dict[str, str]` and `dict[str, object]`). Because a dictionary could hold `returning`, unpacking a `dict[str, str]` or `dict[str, object]` into `aupdate` or `update` gives the model or `int`, and so does a `returning=` that is not a `bool`; unpacking a `dict[str, Any]` (or `**kwargs: Any`) gives `Any`. Pass `returning=True` explicitly to get the model type.
+
+For generic helpers over models that access a shared primary key such as `id`, bind the type variable to an abstract base such as `Keyed` ([generic helpers](#generic-helpers)).
 
 ## Generic helpers
 

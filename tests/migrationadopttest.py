@@ -64,7 +64,7 @@ def run_sql(url: str, statements_: list[str]) -> None:
         database = await Database.connect(url)
         try:
             for statement in statements_:
-                await database.execute(statement)
+                await database.aexecute(statement)
         finally:
             database.close()
 
@@ -81,7 +81,7 @@ def tables_of(url: str) -> set[str]:
     async def go() -> set[str]:
         database = await Database.connect(url)
         try:
-            rows = await database.fetch(
+            rows = await database.afetch(
                 "SELECT table_name FROM information_schema.tables "
                 "WHERE table_schema = 'public'"
             )
@@ -104,7 +104,7 @@ def count_rows(url: str, table: str) -> int:
         database = await Database.connect(url)
         try:
             query = f"SELECT count(*) AS n FROM {table}"  # noqa: S608 - a test table
-            rows = await database.fetch(query)
+            rows = await database.afetch(query)
         finally:
             database.close()
         return int(rows[0]["n"])

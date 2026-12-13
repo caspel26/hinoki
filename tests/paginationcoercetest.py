@@ -49,8 +49,22 @@ def test_lax_pagination_keeps_its_bounds(raw: str, code: str) -> None:
 
 
 def test_a_repeated_value_is_still_refused() -> None:
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as page_err:
+        PageNumberPagination().parse({"page": ["1", "2"]})
+    assert [(d.path, d.code) for d in page_err.value.details] == [("page", "duplicate")]
+
+    with pytest.raises(ValidationError) as lax_page_err:
         LAX_PAGES.parse({"page": ["1", "2"]})
+    assert [(d.path, d.code) for d in lax_page_err.value.details] == [
+        ("page", "duplicate")
+    ]
+
+    with pytest.raises(ValidationError) as slice_err:
+        LimitOffsetPagination().parse({"limit": ["1", "2"], "offset": ["0", "1"]})
+    assert [(d.path, d.code) for d in slice_err.value.details] == [
+        ("limit", "duplicate"),
+        ("offset", "duplicate"),
+    ]
 
 
 @pytest.mark.parametrize("strategy", [PageNumberPagination, LimitOffsetPagination])
@@ -83,8 +97,8 @@ class ParcelOut(Schema):
 async def test_a_generated_list_reads_padded_integers_on_kiso(tmp_path: Path) -> None:
     url = f"sqlite://{tmp_path}/p.sqlite3"
     database = await Database.connect(url)
-    await database.execute("CREATE TABLE pc_parcel (id INTEGER PRIMARY KEY)")
-    await database.execute("INSERT INTO pc_parcel VALUES (1), (2), (3)")
+    await database.aexecute("CREATE TABLE pc_parcel (id INTEGER PRIMARY KEY)")
+    await database.aexecute("INSERT INTO pc_parcel VALUES (1), (2), (3)")
     database.close()
     resource = crud(Parcel, path="/parcels", read=ParcelOut, pagination=LAX_PAGES)
     app = Hinoki(include=[resource], modules=[DatabaseModule(url)])

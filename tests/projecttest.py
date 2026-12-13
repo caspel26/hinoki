@@ -1379,7 +1379,7 @@ async def test_app_migrations_with_same_filename_have_separate_sqlite_ledger_ent
         assert await migrator.status(database, root_app) == [
             ("0001-initial", "applied")
         ]
-        rows = await database.fetch("SELECT name FROM hinoki_migrations ORDER BY name")
+        rows = await database.afetch("SELECT name FROM hinoki_migrations ORDER BY name")
         assert [row["name"] for row in rows] == [
             "0001-initial",
             "accounts:0001-initial",

@@ -209,6 +209,8 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(modelrows::read_stored_timestamp, m)?)?;
     m.add_class::<links::PyLinkSpec>()?;
     m.add_function(wrap_pyfunction!(request::parse_query_string, m)?)?;
+    m.add_function(wrap_pyfunction!(request::set_lossy_query_enabled, m)?)?;
+    m.add_function(wrap_pyfunction!(request::lossy_query_enabled, m)?)?;
     m.add_function(wrap_pyfunction!(xml::parse_xml_body, m)?)?;
     m.add_function(wrap_pyfunction!(xml_encode::encode_xml, m)?)?;
     m.add_function(wrap_pyfunction!(xml_encode::xml_name_ok, m)?)?;

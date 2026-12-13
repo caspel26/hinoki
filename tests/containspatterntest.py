@@ -74,15 +74,15 @@ async def database(
         pytest.skip("HINOKI_TEST_DATABASE_URL is not set")
     else:
         db = await Database.connect(URL, max_size=2)
-        await db.execute("DROP TABLE IF EXISTS contains_pattern")
-    await db.execute(
+        await db.aexecute("DROP TABLE IF EXISTS contains_pattern")
+    await db.aexecute(
         "CREATE TABLE contains_pattern (id INTEGER PRIMARY KEY, title TEXT)"
     )
     for number, title in enumerate(TITLES):
         sql = "INSERT INTO contains_pattern VALUES ($1, $2)"
-        await db.execute(sql, number, title)
+        await db.aexecute(sql, number, title)
     yield db
-    await db.execute("DROP TABLE contains_pattern")
+    await db.aexecute("DROP TABLE contains_pattern")
     db.close()
 
 
@@ -95,7 +95,7 @@ async def titles(database: Database, op: str, column: str, needle: str) -> list[
         order=[("id", False)],
         dialect=database.dialect,
     )
-    return [row["title"] for row in await database.fetch(sql, *params)]
+    return [row["title"] for row in await database.afetch(sql, *params)]
 
 
 @pytest.mark.parametrize("needle", list(CASES))

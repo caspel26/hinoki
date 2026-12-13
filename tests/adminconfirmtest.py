@@ -4,15 +4,22 @@ colours the notice shown after it."""
 from __future__ import annotations
 
 import re
+import time
+from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import urlencode
 
 import pytest
 
-from hinoki import Access, Hinoki, admin
+from hinoki import Access, Hinoki, Schema, admin, db
 from hinoki.admin import Tone
+from hinoki.admin.modeladmin import BulkAction, ModelAdmin
+from hinoki.auth import BaseAuth, Caller, Credentials
 from hinoki.db import Database, DatabaseModule
+from hinoki.errors import RegistrationError
+from hinoki.http import UploadedFile
+from hinoki.orm import Model, pk
 from hinoki.testing import ASGIClient
 from tests.adminpagestest import SECRET, Open
 
@@ -155,3 +162,586 @@ async def test_a_made_up_notice_shows_nothing(database: str, done: str) -> None:
     html = await get(application(database, []), "/admin/vouchers", f"done={done}")
 
     assert "hn-notice" not in html
+
+
+# --- Server-enforced confirmation tests (WP4 / RR-04) ----------------------
+
+
+@db.soft_delete()
+class ConfirmItem(Model, table="confirm_items"):
+    id: int = pk()
+    name: str
+    done: bool = False
+    deleted_at: datetime | None = None
+
+
+class HeaderAuth(BaseAuth[str]):
+    async def authenticate(self, credentials: Credentials) -> Caller[str]:
+        user = credentials.headers.get("x-user", "alice")
+        perms = set(credentials.headers.get("x-perms", "*").split(","))
+        return Caller(id=user, user=user, permissions=perms)
+
+
+def cancel_href(html: str) -> str:
+    match = re.search(r'<a class="hn-btn" href="([^"]+)">Cancel</a>', html)
+    assert match is not None
+    return match[1]
+
+
+def confirmed_app(
+    url: str,
+    calls: list[tuple[str, int]],
+    *,
+    secret: str | tuple[str, ...] = SECRET,
+) -> Hinoki:
+    site = admin.Admin(
+        access=Access(auth=HeaderAuth(), permissions=[]),
+        secret=secret,
+    )
+
+    async def _mark_bulk_done(
+        rows: tuple[ConfirmItem, ...], _principal: Caller[Any]
+    ) -> None:
+        for row in rows:
+            row.done = True
+            await row.asave()
+
+    @site.admin(ConfirmItem)
+    class ConfirmItemAdmin(ModelAdmin[ConfirmItem]):
+        columns = ("name", "done")
+        bulk_delete = True
+        allow_hard_delete = True
+        bulk_actions = (
+            BulkAction(
+                "mark-done",
+                "Mark done",
+                "Mark selected items as done?",
+                _mark_bulk_done,
+            ),
+        )
+
+    @site.page("/items", title="Items", permission="items:view")
+    async def items_page(page: admin.PageRequest[None]) -> admin.Page:
+        return admin.Page(
+            page.button("Purge", purge_item, key=1),
+            page.button("Purge 2", purge_item, key=2),
+        )
+
+    @site.action(
+        "/items/{key}/purge",
+        permission="items:purge",
+        confirm="Permanently purge <this> item?",
+        notices={"done": "Purged."},
+    )
+    async def purge_item(action: admin.ActionRequest[None], key: int) -> admin.Redirect:
+        calls.append(("purge", key))
+        back = action.return_to(action.admin_url("items"))
+        return admin.Redirect(to=back, notice="done")
+
+    @site.action(
+        "/items/{key}/archive",
+        permission="items:purge",
+        confirm="Archive item?",
+        notices={"done": "Archived."},
+    )
+    async def archive_item(
+        action: admin.ActionRequest[None], key: int
+    ) -> admin.Redirect:
+        calls.append(("archive", key))
+        return admin.Redirect(to=action.admin_url("items"), notice="done")
+
+    return Hinoki(include=[site], modules=[DatabaseModule(url)])
+
+
+@pytest.fixture
+async def items_db(tmp_path: Path) -> str:
+    url = f"sqlite://{tmp_path / 'confirm_items.sqlite3'}"
+    opened = await Database.connect(url)
+    await opened.aexecute(
+        "CREATE TABLE confirm_items ("
+        "id INTEGER PRIMARY KEY, name TEXT NOT NULL, "
+        "done INTEGER NOT NULL DEFAULT 0, deleted_at TEXT NULL)"
+    )
+    await opened.aexecute(
+        "INSERT INTO confirm_items (id, name, done) VALUES "
+        "(1, 'alpha', 0), (2, 'beta', 0), (3, 'gamma', 0)"
+    )
+    opened.close()
+    return url
+
+
+async def _csrf_session(
+    client: ASGIClient,
+    path: str = "/admin/items",
+    headers: dict[str, str] | None = None,
+) -> tuple[str, dict[str, str]]:
+    req_headers = headers or {}
+    shown = await client.get(path, headers=req_headers)
+    assert shown.status == 200, shown.raw
+    csrf = re.search(r'name="csrf" value="([^"]+)"', shown.raw.decode())
+    assert csrf is not None
+    return csrf[1], {**req_headers, "cookie": f"hinoki_csrf={csrf[1]}"}
+
+
+async def _post_form(
+    client: ASGIClient,
+    path: str,
+    pairs: list[tuple[str, str]],
+    headers: dict[str, str],
+    *,
+    query: str = "",
+) -> Any:
+    return await client.post(
+        path,
+        body=urlencode(pairs).encode(),
+        query=query,
+        headers={**FORM, **headers},
+    )
+
+
+async def test_declared_confirm_always_asks_with_declared_text(
+    items_db: str,
+) -> None:
+    calls: list[tuple[str, int]] = []
+    app = confirmed_app(items_db, calls)
+    async with ASGIClient(app) as client:
+        csrf, hdrs = await _csrf_session(client)
+        # No _confirmed and no _confirm (button without confirm=), plus spoofed _confirm
+        reply = await _post_form(
+            client,
+            "/admin/items/1/purge",
+            [("csrf", csrf), ("_confirm", "Spoofed text!")],
+            hdrs,
+        )
+        html = reply.raw.decode()
+        assert reply.status == 200, html
+        assert calls == []
+        assert "Permanently purge &lt;this&gt; item?" in html
+        assert "Spoofed text!" not in html
+        hidden = fields(html, "/admin/items/1/purge")
+        assert "_confirmed" in hidden and hidden["_confirmed"].startswith("v1.")
+
+        # Also a button without confirm= on an action that declares confirm=
+        plain = await _post_form(client, "/admin/items/2/purge", [("csrf", csrf)], hdrs)
+        assert plain.status == 200
+        assert calls == []
+        assert "Permanently purge &lt;this&gt; item?" in plain.raw.decode()
+
+
+async def test_declared_confirm_cancel_link_respects_safe_return_to(
+    items_db: str,
+) -> None:
+    app = confirmed_app(items_db, [])
+    async with ASGIClient(app) as client:
+        csrf, hdrs = await _csrf_session(client)
+        safe = await _post_form(
+            client,
+            "/admin/items/1/purge",
+            [("csrf", csrf), ("return_to", "/admin/items?page=2")],
+            hdrs,
+        )
+        assert cancel_href(safe.raw.decode()) == "/admin/items?page=2"
+        saved_fields = fields(safe.raw.decode(), "/admin/items/1/purge")
+        assert saved_fields["return_to"] == "/admin/items?page=2"
+
+        offsite = await _post_form(
+            client,
+            "/admin/items/1/purge",
+            [("csrf", csrf), ("return_to", "https://evil.example/")],
+            hdrs,
+        )
+        assert cancel_href(offsite.raw.decode()) == "/admin"
+        assert "evil.example" not in offsite.raw.decode()
+
+
+async def test_declared_confirm_with_rendered_token_runs_once(items_db: str) -> None:
+    calls: list[tuple[str, int]] = []
+    app = confirmed_app(items_db, calls)
+    async with ASGIClient(app) as client:
+        csrf, hdrs = await _csrf_session(client)
+        asked = await _post_form(
+            client,
+            "/admin/items/1/purge",
+            [("csrf", csrf), ("return_to", "/admin/items")],
+            hdrs,
+        )
+        assert asked.status == 200
+        token = fields(asked.raw.decode(), "/admin/items/1/purge")["_confirmed"]
+
+        done = await _post_form(
+            client,
+            "/admin/items/1/purge",
+            [("csrf", csrf), ("_confirmed", token), ("return_to", "/admin/items")],
+            hdrs,
+        )
+        assert done.status == 303
+        assert (
+            dict(done.headers)["location"]
+            == "/admin/items?done=act%3Aitems%2F%7Bkey%7D%2Fpurge%3Adone"
+        )
+        assert calls == [("purge", 1)]
+
+
+async def test_declared_confirm_checks_permission_and_csrf_first(
+    items_db: str,
+) -> None:
+    calls: list[tuple[str, int]] = []
+    app = confirmed_app(items_db, calls)
+    async with ASGIClient(app) as client:
+        # Bad CSRF -> 403 before confirm page
+        bad_csrf = await _post_form(
+            client, "/admin/items/1/purge", [("csrf", "0" * 65)], {}
+        )
+        assert bad_csrf.status == 403
+        assert "Permanently purge" not in bad_csrf.raw.decode()
+
+        # No grant -> 404 and question never shown
+        no_perm_hdrs = {"x-user": "bob", "x-perms": "items:view"}
+        csrf, hdrs = await _csrf_session(client, headers=no_perm_hdrs)
+        denied = await _post_form(
+            client, "/admin/items/1/purge", [("csrf", csrf)], hdrs
+        )
+        assert denied.status == 404
+        assert "Permanently purge" not in denied.raw.decode()
+        assert calls == []
+
+
+async def test_tampered_confirm_token_is_403_and_does_not_mutate(
+    items_db: str,
+) -> None:
+    calls: list[tuple[str, int]] = []
+    app = confirmed_app(items_db, calls)
+    async with ASGIClient(app) as client:
+        csrf, hdrs = await _csrf_session(client)
+        asked = await _post_form(client, "/admin/items/1/purge", [("csrf", csrf)], hdrs)
+        token = fields(asked.raw.decode(), "/admin/items/1/purge")["_confirmed"]
+        flipped = token[:-1] + ("0" if token[-1] != "0" else "1")
+
+        for path, tok in (
+            ("/admin/items/1/purge", flipped),  # flipped MAC
+            ("/admin/items/1/purge", "malformed"),  # malformed
+            ("/admin/items/2/purge", token),  # other row
+            ("/admin/items/1/archive", token),  # other action
+        ):
+            r = await _post_form(
+                client, path, [("csrf", csrf), ("_confirmed", tok)], hdrs
+            )
+            assert r.status == 403, (path, r.status)
+            assert "The confirmation is invalid" in r.raw.decode()
+
+        # Other user
+        bob_csrf, bob_hdrs = await _csrf_session(
+            client, headers={"x-user": "bob", "x-perms": "*"}
+        )
+        r_bob = await _post_form(
+            client,
+            "/admin/items/1/purge",
+            [("csrf", bob_csrf), ("_confirmed", token)],
+            bob_hdrs,
+        )
+        assert r_bob.status == 403
+
+        # After CSRF cookie change (new CSRF token / nonce)
+        new_csrf, new_hdrs = await _csrf_session(client)
+        assert new_csrf != csrf
+        r_cookie = await _post_form(
+            client,
+            "/admin/items/1/purge",
+            [("csrf", new_csrf), ("_confirmed", token)],
+            new_hdrs,
+        )
+        assert r_cookie.status == 403
+        assert calls == []
+
+
+async def test_expired_confirm_token_reasks_with_warning_and_rotated_key_verifies(
+    items_db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, int]] = []
+    now = 1_700_000_000.0
+    monkeypatch.setattr(time, "time", lambda: now)
+
+    app = confirmed_app(items_db, calls)
+    async with ASGIClient(app) as client:
+        csrf, hdrs = await _csrf_session(client)
+        asked = await _post_form(client, "/admin/items/1/purge", [("csrf", csrf)], hdrs)
+        token = fields(asked.raw.decode(), "/admin/items/1/purge")["_confirmed"]
+
+        # Advance past 10-minute TTL
+        now += 601.0
+        reasked = await _post_form(
+            client,
+            "/admin/items/1/purge",
+            [("csrf", csrf), ("_confirmed", token)],
+            hdrs,
+        )
+        assert reasked.status == 200
+        html = reasked.raw.decode()
+        assert "The confirmation expired; confirm again." in html
+        assert "Permanently purge &lt;this&gt; item?" in html
+        assert calls == []
+
+    # Key rotation: token issued with old key still verifies when old key is secondary
+    old_secret = "old-" + SECRET
+    new_secret = "new-" + SECRET
+    app_old = confirmed_app(items_db, calls, secret=old_secret)
+    app_rotated = confirmed_app(items_db, calls, secret=(new_secret, old_secret))
+    async with ASGIClient(app_old) as client_old:
+        csrf_old, hdrs_old = await _csrf_session(client_old)
+        asked_old = await _post_form(
+            client_old, "/admin/items/1/purge", [("csrf", csrf_old)], hdrs_old
+        )
+        old_token = fields(asked_old.raw.decode(), "/admin/items/1/purge")["_confirmed"]
+
+    async with ASGIClient(app_rotated) as client_rot:
+        done_rot = await _post_form(
+            client_rot,
+            "/admin/items/1/purge",
+            [("csrf", csrf_old), ("_confirmed", old_token)],
+            hdrs_old,
+        )
+        assert done_rot.status == 303
+        assert calls == [("purge", 1)]
+
+
+async def test_bulk_confirmation_token_and_lifecycle_variants(items_db: str) -> None:
+    app = confirmed_app(items_db, [])
+    db_conn = await Database.connect(items_db)
+    try:
+        async with ASGIClient(app) as client:
+            csrf, hdrs = await _csrf_session(client, "/admin/confirm-items")
+
+            # No token -> confirm page
+            ask = await _post_form(
+                client,
+                "/admin/confirm-items/bulk",
+                [("csrf", csrf), ("action", "mark-done"), ("ids", "1"), ("ids", "2")],
+                hdrs,
+            )
+            assert ask.status == 200
+            token = fields(ask.raw.decode(), "/admin/confirm-items/bulk")["_confirmed"]
+
+            # IDs altered after confirming -> 403
+            altered = await _post_form(
+                client,
+                "/admin/confirm-items/bulk",
+                [
+                    ("csrf", csrf),
+                    ("action", "mark-done"),
+                    ("_confirmed", token),
+                    ("ids", "1"),
+                    ("ids", "3"),
+                ],
+                hdrs,
+            )
+            assert altered.status == 403
+            rows = await db_conn.afetch(
+                "SELECT id, done FROM confirm_items ORDER BY id"
+            )
+            assert [(r["id"], r["done"]) for r in rows] == [(1, 0), (2, 0), (3, 0)]
+
+            # Valid token runs
+            done = await _post_form(
+                client,
+                "/admin/confirm-items/bulk",
+                [
+                    ("csrf", csrf),
+                    ("action", "mark-done"),
+                    ("_confirmed", token),
+                    ("ids", "1"),
+                    ("ids", "2"),
+                ],
+                hdrs,
+            )
+            assert done.status == 303
+            rows = await db_conn.afetch(
+                "SELECT id, done FROM confirm_items ORDER BY id"
+            )
+            assert [(r["id"], r["done"]) for r in rows] == [(1, 1), (2, 1), (3, 0)]
+
+            # Bulk soft-delete (default delete action)
+            ask_del = await _post_form(
+                client,
+                "/admin/confirm-items/bulk",
+                [("csrf", csrf), ("action", "delete"), ("ids", "1")],
+                hdrs,
+            )
+            assert ask_del.status == 200
+            del_tok = fields(ask_del.raw.decode(), "/admin/confirm-items/bulk")[
+                "_confirmed"
+            ]
+            done_del = await _post_form(
+                client,
+                "/admin/confirm-items/bulk",
+                [
+                    ("csrf", csrf),
+                    ("action", "delete"),
+                    ("_confirmed", del_tok),
+                    ("ids", "1"),
+                ],
+                hdrs,
+            )
+            assert done_del.status == 303
+            del_row = await db_conn.afetch_one(
+                "SELECT deleted_at FROM confirm_items WHERE id = 1"
+            )
+            assert del_row is not None and del_row["deleted_at"] is not None
+
+            # Bulk restore from deleted view
+            ask_res = await _post_form(
+                client,
+                "/admin/confirm-items/bulk",
+                [("csrf", csrf), ("action", "restore"), ("ids", "1")],
+                hdrs,
+                query="deleted=1",
+            )
+            assert ask_res.status == 200
+            res_tok = fields(
+                ask_res.raw.decode(), "/admin/confirm-items/bulk?deleted=1"
+            )["_confirmed"]
+            done_res = await _post_form(
+                client,
+                "/admin/confirm-items/bulk",
+                [
+                    ("csrf", csrf),
+                    ("action", "restore"),
+                    ("_confirmed", res_tok),
+                    ("ids", "1"),
+                ],
+                hdrs,
+                query="deleted=1",
+            )
+            assert done_res.status == 303
+            res_row = await db_conn.afetch_one(
+                "SELECT deleted_at FROM confirm_items WHERE id = 1"
+            )
+            assert res_row is not None and res_row["deleted_at"] is None
+
+            # Soft-delete again, then hard-delete
+            await db_conn.aexecute(
+                "UPDATE confirm_items "
+                "SET deleted_at = '2026-12-01T00:00:00Z' WHERE id = 1"
+            )
+            ask_hd = await _post_form(
+                client,
+                "/admin/confirm-items/bulk",
+                [("csrf", csrf), ("action", "hard-delete"), ("ids", "1")],
+                hdrs,
+                query="deleted=1",
+            )
+            assert ask_hd.status == 200
+            hd_tok = fields(ask_hd.raw.decode(), "/admin/confirm-items/bulk?deleted=1")[
+                "_confirmed"
+            ]
+            done_hd = await _post_form(
+                client,
+                "/admin/confirm-items/bulk",
+                [
+                    ("csrf", csrf),
+                    ("action", "hard-delete"),
+                    ("_confirmed", hd_tok),
+                    ("ids", "1"),
+                ],
+                hdrs,
+                query="deleted=1",
+            )
+            assert done_hd.status == 303
+            assert (
+                await db_conn.afetch_one("SELECT id FROM confirm_items WHERE id = 1")
+                is None
+            )
+    finally:
+        db_conn.close()
+
+
+async def test_delete_requires_signed_confirm_token(items_db: str) -> None:
+    app = confirmed_app(items_db, [])
+    db_conn = await Database.connect(items_db)
+    try:
+        async with ASGIClient(app) as client:
+            csrf, hdrs = await _csrf_session(client, "/admin/confirm-items/1/delete")
+
+            # Direct POST without _confirmed -> confirm page (200), row survives
+            direct = await _post_form(
+                client, "/admin/confirm-items/1/delete", [("csrf", csrf)], hdrs
+            )
+            assert direct.status == 200
+            row1 = await db_conn.afetch_one(
+                "SELECT deleted_at FROM confirm_items WHERE id = 1"
+            )
+            assert row1 is not None and row1["deleted_at"] is None
+
+            # Token for key 1 cannot delete key 2 -> 403
+            form1 = await client.get("/admin/confirm-items/1/delete", headers=hdrs)
+            tok1 = fields(form1.raw.decode(), "/admin/confirm-items/1/delete")[
+                "_confirmed"
+            ]
+            cross = await _post_form(
+                client,
+                "/admin/confirm-items/2/delete",
+                [("csrf", csrf), ("_confirmed", tok1)],
+                hdrs,
+            )
+            assert cross.status == 403
+            row2 = await db_conn.afetch_one(
+                "SELECT deleted_at FROM confirm_items WHERE id = 2"
+            )
+            assert row2 is not None and row2["deleted_at"] is None
+
+            # Token from delete_form deletes row 1
+            done = await _post_form(
+                client,
+                "/admin/confirm-items/1/delete",
+                [("csrf", csrf), ("_confirmed", tok1)],
+                hdrs,
+            )
+            assert done.status == 303
+            gone1 = await db_conn.afetch_one(
+                "SELECT deleted_at FROM confirm_items WHERE id = 1"
+            )
+            assert gone1 is not None and gone1["deleted_at"] is not None
+    finally:
+        db_conn.close()
+
+
+def test_confirm_registration_rejects_form_files_and_reserved_field() -> None:
+    class NoteForm(Schema):
+        note: str
+
+    class ReservedForm(Schema):
+        _confirmed: str
+
+    site = admin.Admin(access=Access(auth=Open(), permissions=[]), secret=SECRET)
+
+    with pytest.raises(RegistrationError, match="form"):
+
+        @site.action("/a", form=NoteForm, confirm="Run?")
+        async def with_form(
+            action: admin.ActionRequest[None], data: NoteForm
+        ) -> admin.Redirect:
+            return admin.Redirect(to=action.admin_url())
+
+    with pytest.raises(RegistrationError, match="file"):
+
+        @site.action("/b", confirm="Upload?")
+        async def with_file(
+            action: admin.ActionRequest[None],
+            upload: Annotated[UploadedFile, admin.File()],
+        ) -> admin.Redirect:
+            return admin.Redirect(to=action.admin_url())
+
+    with pytest.raises(RegistrationError, match="_confirmed"):
+
+        @site.action("/c", form=ReservedForm)
+        async def with_reserved(
+            action: admin.ActionRequest[None], data: ReservedForm
+        ) -> admin.Redirect:
+            return admin.Redirect(to=action.admin_url())
+
+    with pytest.raises(RegistrationError, match="confirm"):
+
+        @site.action("/d", confirm="   ")
+        async def with_blank_confirm(
+            action: admin.ActionRequest[None],
+        ) -> admin.Redirect:
+            return admin.Redirect(to=action.admin_url())

@@ -136,7 +136,7 @@ CONVERTERS: dict[object, Callable[[str], object]] = {
 def parse_query(raw: bytes) -> dict[str, list[str]]:
     """Parse a query string (in Rust); malformed input raises ``InvalidBody``."""
     try:
-        return core.parse_query_string(raw, MAX_FIELDS)
+        return core.parse_query_string(raw, MAX_FIELDS, core.lossy_query_enabled())
     except ValueError:
         raise InvalidBody("invalid_query", "malformed query string") from None
 

@@ -290,7 +290,7 @@ async def test_a_mismatch_in_a_transaction_rolls_the_write_back(
 ) -> None:
     url = f"sqlite://{tmp_path / 'validated.sqlite3'}"
     database = await Database.connect(url, max_size=1)
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE validated_rows (id integer PRIMARY KEY, title text NOT NULL)"
     )
 

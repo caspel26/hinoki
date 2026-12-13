@@ -662,15 +662,15 @@ def test_mutated_schema_validator_methods_fail_closed(
 async def test_wire_page_matches_python_oracle_byte_for_byte(pool: Pool) -> None:
     assert URL is not None
     admin = await Database.connect(URL)
-    await admin.execute("DROP TABLE IF EXISTS row_wire_records")
-    await admin.execute(
+    await admin.aexecute("DROP TABLE IF EXISTS row_wire_records")
+    await admin.aexecute(
         "CREATE TABLE row_wire_records (id uuid PRIMARY KEY, name text NOT NULL, "
         "count bigint NOT NULL, score float8 NOT NULL, active boolean NOT NULL, "
         "created timestamptz NOT NULL, nullable text NULL)"
     )
     ident = uuid4()
     timestamp = datetime(2026, 11, 16, 10, 11, 12, 123000, tzinfo=UTC)
-    await admin.execute(
+    await admin.aexecute(
         "INSERT INTO row_wire_records VALUES ($1, $2, $3, $4, $5, $6, $7)",
         ident,
         "Hinoki\n🌲",
@@ -698,14 +698,14 @@ async def test_wire_page_matches_python_oracle_byte_for_byte(pool: Pool) -> None
     projected_client = await pool.start(projected)
     _, projected_end = await raw_request(projected_client, "GET", "/new-hook")
     assert b'"displayName":"projected by instance hook"' in projected_end["body"]
-    await admin.execute("DROP TABLE row_wire_records")
+    await admin.aexecute("DROP TABLE row_wire_records")
 
-    await admin.execute("DROP TABLE IF EXISTS row_wire_hidden_timestamp")
-    await admin.execute(
+    await admin.aexecute("DROP TABLE IF EXISTS row_wire_hidden_timestamp")
+    await admin.aexecute(
         "CREATE TABLE row_wire_hidden_timestamp ("
         "id integer PRIMARY KEY, hidden timestamptz NOT NULL)"
     )
-    await admin.execute(
+    await admin.aexecute(
         "INSERT INTO row_wire_hidden_timestamp VALUES (1, '0001-01-01 BC')"
     )
     hidden_fast = Hinoki(
@@ -732,7 +732,7 @@ async def test_wire_page_matches_python_oracle_byte_for_byte(pool: Pool) -> None
     hidden_fast_error.pop("request_id")
     hidden_oracle_error.pop("request_id")
     assert hidden_fast_error == hidden_oracle_error
-    await admin.execute("DROP TABLE row_wire_hidden_timestamp")
+    await admin.aexecute("DROP TABLE row_wire_hidden_timestamp")
     admin.close()
 
 
@@ -742,13 +742,13 @@ async def test_mutated_checks_fall_back_before_count_and_wire_fetch(
 ) -> None:
     assert URL is not None
     admin = await Database.connect(URL)
-    await admin.execute("DROP TABLE IF EXISTS row_wire_records")
-    await admin.execute(
+    await admin.aexecute("DROP TABLE IF EXISTS row_wire_records")
+    await admin.aexecute(
         "CREATE TABLE row_wire_records (id uuid PRIMARY KEY, name text NOT NULL, "
         "count bigint NOT NULL, score float8 NOT NULL, active boolean NOT NULL, "
         "created timestamptz NOT NULL, nullable text NULL)"
     )
-    await admin.execute(
+    await admin.aexecute(
         "INSERT INTO row_wire_records VALUES ($1, $2, $3, $4, $5, $6, $7)",
         uuid4(),
         "check mutation",
@@ -778,8 +778,8 @@ async def test_mutated_checks_fall_back_before_count_and_wire_fetch(
     )
     monkeypatch.setattr(
         Database,
-        "fetch",
-        MethodObserver("fetch", Database.fetch, [], mode="selects", records=selects),
+        "afetch",
+        MethodObserver("fetch", Database.afetch, [], mode="selects", records=selects),
     )
     monkeypatch.setattr(
         Database,
@@ -811,7 +811,7 @@ async def test_mutated_checks_fall_back_before_count_and_wire_fetch(
     finally:
         WireRecordOut.__checks__ = original_checks
         del WireRecordOut.observed_check  # type: ignore[attr-defined]
-        await admin.execute("DROP TABLE row_wire_records")
+        await admin.aexecute("DROP TABLE row_wire_records")
         admin.close()
 
 
@@ -822,13 +822,13 @@ async def test_field_descriptor_added_after_include_uses_python_path_before_quer
 ) -> None:
     assert URL is not None
     admin = await Database.connect(URL)
-    await admin.execute("DROP TABLE IF EXISTS row_wire_records")
-    await admin.execute(
+    await admin.aexecute("DROP TABLE IF EXISTS row_wire_records")
+    await admin.aexecute(
         "CREATE TABLE row_wire_records (id uuid PRIMARY KEY, name text NOT NULL, "
         "count bigint NOT NULL, score float8 NOT NULL, active boolean NOT NULL, "
         "created timestamptz NOT NULL, nullable text NULL)"
     )
-    await admin.execute(
+    await admin.aexecute(
         "INSERT INTO row_wire_records VALUES ($1, $2, $3, $4, $5, $6, $7)",
         uuid4(),
         "descriptor mutation",
@@ -858,8 +858,8 @@ async def test_field_descriptor_added_after_include_uses_python_path_before_quer
     )
     monkeypatch.setattr(
         Database,
-        "fetch",
-        MethodObserver("fetch", Database.fetch, [], mode="selects", records=selects),
+        "afetch",
+        MethodObserver("fetch", Database.afetch, [], mode="selects", records=selects),
     )
     monkeypatch.setattr(
         Database,
@@ -889,7 +889,7 @@ async def test_field_descriptor_added_after_include_uses_python_path_before_quer
         assert len(selects) == 2
         assert wire_calls == []
     finally:
-        await admin.execute("DROP TABLE row_wire_records")
+        await admin.aexecute("DROP TABLE row_wire_records")
         admin.close()
 
 
@@ -899,11 +899,11 @@ async def test_invalid_sqlite_cell_falls_back_without_a_second_select(
     path = tmp_path / "row-wire.sqlite"
     url = f"sqlite:///{path}"
     admin = await Database.connect(url)
-    await admin.execute(
+    await admin.aexecute(
         "CREATE TABLE row_wire_dynamic ("
         "id INTEGER PRIMARY KEY, number INTEGER NOT NULL)"
     )
-    await admin.execute("INSERT INTO row_wire_dynamic VALUES (?, ?)", 1, "wrong")
+    await admin.aexecute("INSERT INTO row_wire_dynamic VALUES (?, ?)", 1, "wrong")
     app = Hinoki(include=[DynamicRecords], modules=[DatabaseModule(url, max_size=2)])
     oracle = Hinoki(include=[DynamicRecords], modules=[DatabaseModule(url, max_size=2)])
     oracle._bindings[0] = dataclasses.replace(oracle._bindings[0], row_wire=None)
@@ -924,8 +924,8 @@ async def test_invalid_sqlite_cell_falls_back_without_a_second_select(
     )
     monkeypatch.setattr(
         Database,
-        "fetch",
-        MethodObserver("fetch", Database.fetch, [], mode="selects", records=selects),
+        "afetch",
+        MethodObserver("fetch", Database.afetch, [], mode="selects", records=selects),
     )
     monkeypatch.setattr(
         Database,
@@ -945,7 +945,7 @@ async def test_invalid_sqlite_cell_falls_back_without_a_second_select(
     fast_error.pop("request_id")
     slow_error.pop("request_id")
     assert fast_error == slow_error
-    await admin.execute("DROP TABLE row_wire_dynamic")
+    await admin.aexecute("DROP TABLE row_wire_dynamic")
     admin.close()
 
 
@@ -954,18 +954,18 @@ async def test_custom_model_all_keeps_python_hydration_semantics(
 ) -> None:
     url = f"sqlite:///{tmp_path / 'custom-all.sqlite'}"
     admin = await Database.connect(url)
-    await admin.execute(
+    await admin.aexecute(
         "CREATE TABLE row_wire_alternate_all ("
         "id INTEGER PRIMARY KEY, number INTEGER NOT NULL)"
     )
-    await admin.execute("INSERT INTO row_wire_alternate_all VALUES (1, 2)")
+    await admin.aexecute("INSERT INTO row_wire_alternate_all VALUES (1, 2)")
     app = Hinoki(include=[CustomAllRecords], modules=[DatabaseModule(url, max_size=2)])
     assert app.bindings[0].row_wire is None
     client = await pool.start(app)
     start, end = await raw_request(client, "GET", "/custom-all")
     assert start["status"] == 200
     assert json.loads(end["body"])["items"] == [{"id": 1, "number": 102}]
-    await admin.execute("DROP TABLE row_wire_alternate_all")
+    await admin.aexecute("DROP TABLE row_wire_alternate_all")
     admin.close()
 
 
@@ -992,11 +992,11 @@ async def test_queryset_customizations_after_include_use_python_path(
 ) -> None:
     url = f"sqlite:///{tmp_path / f'queryset-{method_name}.sqlite'}"
     admin = await Database.connect(url)
-    await admin.execute(
+    await admin.aexecute(
         "CREATE TABLE row_wire_dynamic ("
         "id INTEGER PRIMARY KEY, number INTEGER NOT NULL)"
     )
-    await admin.execute("INSERT INTO row_wire_dynamic VALUES (1, 2)")
+    await admin.aexecute("INSERT INTO row_wire_dynamic VALUES (1, 2)")
     app = Hinoki(include=[DynamicRecords], modules=[DatabaseModule(url, max_size=2)])
     assert app.bindings[0].row_wire is not None
     original = getattr(QuerySet, method_name)
@@ -1022,7 +1022,7 @@ async def test_queryset_customizations_after_include_use_python_path(
     assert json.loads(end["body"])["items"] == [{"id": 1, "number": 2}]
     assert calls
     assert wire_calls == []
-    await admin.execute("DROP TABLE row_wire_dynamic")
+    await admin.aexecute("DROP TABLE row_wire_dynamic")
     admin.close()
 
 
@@ -1031,11 +1031,11 @@ async def test_queryset_build_patch_after_include_preserves_custom_rows(
 ) -> None:
     url = f"sqlite:///{tmp_path / 'queryset-build.sqlite'}"
     admin = await Database.connect(url)
-    await admin.execute(
+    await admin.aexecute(
         "CREATE TABLE row_wire_dynamic ("
         "id INTEGER PRIMARY KEY, number INTEGER NOT NULL)"
     )
-    await admin.execute("INSERT INTO row_wire_dynamic VALUES (1, 2)")
+    await admin.aexecute("INSERT INTO row_wire_dynamic VALUES (1, 2)")
     app = Hinoki(include=[DynamicRecords], modules=[DatabaseModule(url, max_size=2)])
     original = QuerySet.build
     monkeypatch.setattr(
@@ -1047,7 +1047,7 @@ async def test_queryset_build_patch_after_include_preserves_custom_rows(
     start, end = await raw_request(client, "GET", "/dynamic")
     assert start["status"] == 200
     assert json.loads(end["body"])["items"] == [{"id": 1, "number": 102}]
-    await admin.execute("DROP TABLE row_wire_dynamic")
+    await admin.aexecute("DROP TABLE row_wire_dynamic")
     admin.close()
 
 
@@ -1056,11 +1056,11 @@ async def test_custom_queryset_limit_keeps_count_before_window(
 ) -> None:
     url = f"sqlite:///{tmp_path / 'queryset-limit.sqlite'}"
     admin = await Database.connect(url)
-    await admin.execute(
+    await admin.aexecute(
         "CREATE TABLE row_wire_dynamic ("
         "id INTEGER PRIMARY KEY, number INTEGER NOT NULL)"
     )
-    await admin.execute("INSERT INTO row_wire_dynamic VALUES (1, 2)")
+    await admin.aexecute("INSERT INTO row_wire_dynamic VALUES (1, 2)")
     app = Hinoki(include=[DynamicRecords], modules=[DatabaseModule(url, max_size=2)])
     original = QuerySet.limit
     monkeypatch.setattr(
@@ -1078,7 +1078,7 @@ async def test_custom_queryset_limit_keeps_count_before_window(
         "total": 1,
         "pages": 1,
     }
-    await admin.execute("DROP TABLE row_wire_dynamic")
+    await admin.aexecute("DROP TABLE row_wire_dynamic")
     admin.close()
 
 

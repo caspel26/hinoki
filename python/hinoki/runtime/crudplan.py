@@ -19,7 +19,12 @@ from hinoki import context, core
 from hinoki import pagination as pagination_module
 from hinoki.crypto import ClaimsJWTAuth
 from hinoki.db import Database, DatabaseModule
-from hinoki.errors import ErrorDetail, ErrorRegistry, is_wire_only
+from hinoki.errors import (
+    ErrorDetail,
+    ErrorRegistry,
+    WireFormatter,
+    formatter_statuses,
+)
 from hinoki.events import (
     AuthRejected,
     Created,
@@ -329,30 +334,31 @@ PAGINATION_DEFAULTS = (
 )
 
 
+CRUD_ERROR_STATUSES = frozenset({400, 401, 403, 404, 408, 409, 413, 415, 422, 504})
+
+
 def formatter_reason(formatter: object) -> str:
     """Why a custom error formatter keeps a route off the native lane: JSON response
     settings alone ("response_options", the Rust encoders write the default form
-    only) or an application formatter."""
-    return "response_options" if is_wire_only(formatter) else "error_formatter"
+    only), an application formatter whose scope intersects CRUD errors, or ``""``."""
+    if formatter is None:
+        return ""
+    statuses = formatter_statuses(formatter)
+    if statuses is None or bool(statuses & CRUD_ERROR_STATUSES):
+        return "error_formatter"
+    return "response_options" if isinstance(formatter, WireFormatter) else ""
 
 
 def select_crud_plan(
     binding: Binding, pipeline: Any
 ) -> tuple[CrudPlanSelection | None, str]:
     """Build a dark native plan, or return a stable reason for lane C."""
-    if (
-        binding.route.middleware
-        or binding.route.deprecated
-        or pipeline.app.errors.formatter is not None
-    ):
+    fmt_reason = formatter_reason(pipeline.app.errors.formatter)
+    if binding.route.middleware or binding.route.deprecated or fmt_reason:
         reason = (
             "middleware"
             if binding.route.middleware
-            else (
-                "deprecated"
-                if binding.route.deprecated
-                else formatter_reason(pipeline.app.errors.formatter)
-            )
+            else ("deprecated" if binding.route.deprecated else fmt_reason)
         )
         return None, reason
     candidate, reason = crud_candidate(binding)
@@ -1339,6 +1345,7 @@ def error_handlers_snapshot(app: Any) -> tuple[object, ...]:
         tuple(handlers.items()),
         tuple(errors.defaults.items()),
         id(errors.formatter),
+        formatter_statuses(errors.formatter),
     )
 
 
@@ -1394,7 +1401,7 @@ def database_is_plain(app: Any, module: DatabaseModule, model: type[Model]) -> b
 def error_registry_is_plain(errors: Any) -> bool:
     return (
         type(errors) is ErrorRegistry
-        and errors.formatter is None
+        and not formatter_reason(errors.formatter)
         and static_state_matches(
             ErrorRegistry, ERROR_REGISTRY_METHODS, ERROR_REGISTRY_METHODS_ORIGINAL
         )

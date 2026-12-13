@@ -79,7 +79,7 @@ async def cache(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterator
         return
     if request.param == "database":
         database = await Database.connect(f"sqlite://{tmp_path}/blocking.sqlite3")
-        await database.execute(
+        await database.aexecute(
             "CREATE TABLE hinoki_cache (cache_key varchar(256) PRIMARY KEY, "
             "value_hex text NOT NULL, expires_at text NOT NULL)"
         )
@@ -224,4 +224,4 @@ async def test_a_stored_value_that_is_not_a_hash_is_refused() -> None:
 async def test_a_secret_nested_in_a_list_cannot_be_cached() -> None:
     account = Account(credentials=[Credentials(password=Secret("x"))])
     with pytest.raises(ValueError, match=r"Credentials\.password is a Secret"):
-        await MemoryCache().set_schema("k", account, ttl=60)
+        await MemoryCache().aset_schema("k", account, ttl=60)

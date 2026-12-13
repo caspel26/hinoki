@@ -26,12 +26,13 @@ pub use self::multipart::{
 };
 #[allow(unused_imports)]
 pub use self::parse::{
-    decode_path_parameter, join_headers, lookup_header, negotiate, parse_cookies, parse_query,
+    decode_path_parameter, join_headers, lookup_header, lossy_query, negotiate, parse_cookies,
+    parse_query, parse_query_with, parse_request_query, set_lossy_query,
 };
 #[allow(unused_imports)]
 pub use self::pyapi::{
-    header_dict, headers_and_size, joined_header_dict, parse_cookie_header, parse_query_string,
-    request_headers, response_headers,
+    header_dict, headers_and_size, joined_header_dict, lossy_query_enabled, parse_cookie_header,
+    parse_query_string, request_headers, response_headers, set_lossy_query_enabled,
 };
 
 #[cfg(test)]

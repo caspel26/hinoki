@@ -160,11 +160,11 @@ async def get(port: int, target: str) -> Response:
 async def worker(tmp_path: Path) -> AsyncIterator[KisoWorker]:
     url = f"sqlite:///{tmp_path / 'filters.db'}"
     database = await Database.connect(url, max_size=1, wait=1)
-    await database.execute(
+    await database.aexecute(
         create_table_sql(Invoice.__table__, table_state(Invoice), "sqlite")
     )
     for row in ROWS:
-        await database.execute(
+        await database.aexecute(
             "INSERT INTO filter_invoices (id, reference, customer_name, status, "
             "paid, issued, discount, owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             *row,

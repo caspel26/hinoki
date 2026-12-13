@@ -37,7 +37,7 @@ class ItemRead(Schema):
 async def create_table(db_url: str) -> None:
     opened = await db.Database.connect(db_url)
     try:
-        await opened.execute(
+        await opened.aexecute(
             "CREATE TABLE lax_item (id INTEGER PRIMARY KEY, quantity INTEGER NOT NULL)"
         )
     finally:

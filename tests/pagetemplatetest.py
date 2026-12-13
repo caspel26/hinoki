@@ -573,7 +573,7 @@ async def db(tmp_path: Path) -> AsyncIterator[Database]:
     database = await Database.connect(f"sqlite:///{tmp_path / 'pt.sqlite3'}")
     try:
         state = table_state(PtArticle)
-        await database.execute(
+        await database.aexecute(
             create_table_sql(PtArticle.__table__, state, database.dialect)
         )
         with use_database(database):
@@ -588,7 +588,7 @@ async def db(tmp_path: Path) -> AsyncIterator[Database]:
 def queries(db: Database, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     seen: list[str] = []
     for name in (
-        "fetch",
+        "afetch",
         "fetch_projected_one",
         "fetch_projected_list",
         "fetch_projected_page",

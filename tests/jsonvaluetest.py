@@ -164,7 +164,7 @@ async def url(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterator[s
     database = await Database.connect(found, max_size=1)
     await drop(database)
     for model in TABLES:
-        await database.execute(
+        await database.aexecute(
             create_table_sql(model.__table__, table_state(model), backend)
         )
     database.close()
@@ -176,7 +176,7 @@ async def url(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterator[s
 
 async def drop(database: Database) -> None:
     for model in reversed(TABLES):
-        await database.execute(f"DROP TABLE IF EXISTS {model.__table__}")
+        await database.aexecute(f"DROP TABLE IF EXISTS {model.__table__}")
 
 
 @pytest.fixture
@@ -209,10 +209,10 @@ async def insert_outside(db: Database, key: int, text: str) -> None:
     """A row another program writes: JSON text in a literal, as the type of a
     JSON column differs per backend."""
     quoted = text.replace("'", "''")
-    await db.execute(
+    await db.aexecute(
         f"INSERT INTO json_value_holders (id, payload) VALUES ({key}, '{quoted}')"  # noqa: S608 - synthetic literals
     )
-    await db.execute(
+    await db.aexecute(
         "INSERT INTO json_value_dated (id, day, payload) "  # noqa: S608 - synthetic literals
         f"VALUES ({key}, '2026-01-02', '{quoted}')"
     )
@@ -275,16 +275,16 @@ async def test_writes_round_trip_every_kind(db: Database) -> None:
 async def test_db_fetch_returns_a_plain_string(db: Database) -> None:
     await Holder.acreate(id=1, payload="text")
     read = "SELECT payload FROM json_value_holders"
-    outside = await db.fetch(read)
+    outside = await db.afetch(read)
     async with db.atomic():
-        inside = await db.fetch(read)
+        inside = await db.afetch(read)
     assert [type(rows[0]["payload"]) for rows in (outside, inside)] == [str, str]
     assert outside[0]["payload"] == "text"
     # A raw row is JSON text to ``from_row``: refused, or silently decoded.
     with pytest.raises(FieldError, match="not valid JSON"):
         Holder.from_row({"id": 1, "payload": outside[0]["payload"]})
     await Holder.acreate(id=2, payload="5")
-    raw = (await db.fetch(f"{read} WHERE id = 2"))[0]["payload"]
+    raw = (await db.afetch(f"{read} WHERE id = 2"))[0]["payload"]
     assert (raw, Holder.from_row({"id": 2, "payload": raw}).payload) == ("5", 5)
     assert (await Holder.aget(id=2)).payload == "5"
 
@@ -303,12 +303,12 @@ async def test_text_columns_over_json_columns_read_their_own_type(url: str) -> N
     database = await Database.connect(url, max_size=1)
     kind = "jsontext" if database.dialect == "sqlite" else "jsonb"
     try:
-        await database.execute("DROP TABLE IF EXISTS json_value_adopted")
-        await database.execute(
+        await database.aexecute("DROP TABLE IF EXISTS json_value_adopted")
+        await database.aexecute(
             "CREATE TABLE json_value_adopted "
             f"(id bigint PRIMARY KEY, name {kind}, color {kind}, day text)"
         )
-        await database.execute(
+        await database.aexecute(
             "INSERT INTO json_value_adopted "
             "VALUES (1, '\"ada\"', '\"blue\"', '2026-01-02')"
         )
@@ -319,7 +319,7 @@ async def test_text_columns_over_json_columns_read_their_own_type(url: str) -> N
             assert row.color is Color.BLUE
             assert row.changes == {}
     finally:
-        await database.execute("DROP TABLE IF EXISTS json_value_adopted")
+        await database.aexecute("DROP TABLE IF EXISTS json_value_adopted")
         database.close()
 
 
@@ -391,8 +391,8 @@ async def test_a_postgres_json_column_cannot_compare_values(url: str) -> None:
         database.close()
         pytest.skip("the json type is PostgreSQL's")
     try:
-        await database.execute("DROP TABLE json_value_holders CASCADE")
-        await database.execute(
+        await database.aexecute("DROP TABLE json_value_holders CASCADE")
+        await database.aexecute(
             "CREATE TABLE json_value_holders (id bigint PRIMARY KEY, "
             "payload json NOT NULL, extra json, options json)"
         )
@@ -490,7 +490,7 @@ async def test_a_large_float_keeps_its_value(db: Database) -> None:
 
 async def test_none_is_json_null_unless_the_column_is_optional(db: Database) -> None:
     await Holder.acreate(id=1, payload=None, extra=None)
-    rows = await db.fetch(
+    rows = await db.afetch(
         "SELECT payload IS NULL AS payload, extra IS NULL AS extra "
         "FROM json_value_holders"
     )
@@ -499,7 +499,7 @@ async def test_none_is_json_null_unless_the_column_is_optional(db: Database) -> 
     assert await Holder.filter(payload__ne=None).acount() == 0
     assert await Holder.filter(extra=None).acount() == 1
     assert await Holder.filter(extra__isnull=True).acount() == 1
-    await db.execute("UPDATE json_value_holders SET extra = 'null'")
+    await db.aexecute("UPDATE json_value_holders SET extra = 'null'")
     assert (await Holder.aget(id=1)).extra is None
     assert await Holder.filter(extra=None).acount() == 0
     # Inside ``__in`` of an optional column ``None`` is SQL NULL: it matches nothing.
@@ -692,10 +692,10 @@ async def test_a_new_column_is_filled_by_the_database_not_by_python(
     database = await Database.connect(url, max_size=1)
     try:
         for table in ("json_value_grown", "hinoki_migrations"):
-            await database.execute(f"DROP TABLE IF EXISTS {table}")
+            await database.aexecute(f"DROP TABLE IF EXISTS {table}")
         plan([declared({})], tmp_path, "initial", dialect=dialect)
         await migrator.apply(database, tmp_path)
-        await database.execute("INSERT INTO json_value_grown (id) VALUES (1)")
+        await database.aexecute("INSERT INTO json_value_grown (id) VALUES (1)")
         required = declared({"value": (JsonValue, "x")})
         with pytest.raises(DestructiveMigration):
             plan([required], tmp_path, "required", dialect=dialect)
@@ -706,7 +706,7 @@ async def test_a_new_column_is_filled_by_the_database_not_by_python(
             assert (await grown.aget(id=1)).value is None
     finally:
         for table in ("json_value_grown", "hinoki_migrations"):
-            await database.execute(f"DROP TABLE IF EXISTS {table}")
+            await database.aexecute(f"DROP TABLE IF EXISTS {table}")
         database.close()
 
 

@@ -631,7 +631,7 @@ async def test_atomic_model_return_rolls_back_before_response(tmp_path: Path) ->
     db_url = f"sqlite:///{tmp_path / 'atomic_rollback.sqlite3'}"
     db = await Database.connect(db_url, max_size=1, wait=1)
     try:
-        await db.execute(create_table_sql("ds_authors", table_state(Author), "sqlite"))
+        await db.aexecute(create_table_sql("ds_authors", table_state(Author), "sqlite"))
     finally:
         db.close()
 
@@ -662,7 +662,7 @@ async def test_kiso_atomic_model_return_rolls_back_before_response(
     db_url = f"sqlite:///{tmp_path / 'kiso_atomic_rollback.sqlite3'}"
     db = await Database.connect(db_url, max_size=1, wait=1)
     try:
-        await db.execute(create_table_sql("ds_authors", table_state(Author), "sqlite"))
+        await db.aexecute(create_table_sql("ds_authors", table_state(Author), "sqlite"))
     finally:
         db.close()
 

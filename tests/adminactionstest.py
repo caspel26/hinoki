@@ -36,7 +36,9 @@ from hinoki.admin import (
     Table,
     Text,
     Tone,
+    action,
 )
+from hinoki.admin.csrf import CONFIRM_FIELD as CONFIRMED_FIELD
 from hinoki.admin.users import migrations_path
 from hinoki.auth import BaseAuth
 from hinoki.db import Database, DatabaseModule, UniqueViolation
@@ -450,24 +452,24 @@ def register_report_routes(site: Admin) -> None:
 
 
 async def _create_test_tables(database: Database) -> None:
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE act_teams (id text PRIMARY KEY, name text NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE act_accounts (id text PRIMARY KEY, label text NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE act_team_members ("
         "id text PRIMARY KEY, team_id text NOT NULL, "
         "account_id text NOT NULL, role text NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE act_metric_ratings (id text PRIMARY KEY, score integer NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE act_metric_operations (id text PRIMARY KEY, kind text NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE act_audit_logs ("
         "id text PRIMARY KEY, action text NOT NULL, actor text NOT NULL, "
         "target_type text NOT NULL, target_id text NOT NULL, "
@@ -1406,6 +1408,172 @@ async def test_action_row_narrows_and_locks_the_lookup(
     assert reply.status == status
     expected = "Renamed" if status == 303 else "Alpha"
     assert (await Team.aget(id=t1.id)).name == expected
+
+
+class NoticeItem(Model, table="act_notice_items"):
+    id: int = field(primary_key=True, default=0)
+    name: str
+
+
+async def _post_bulk_archive(
+    client: ASGIClient,
+    site: Admin,
+    actor_headers: dict[str, str],
+    ids: list[int],
+) -> str:
+    list_page = await client.get("/admin/teams", headers=actor_headers)
+    csrf = token_of(list_page)
+    confirm_page = await client.post(
+        "/admin/teams/bulk",
+        body=urlencode(
+            [("csrf", csrf), ("action", "archive")] + [("ids", str(i)) for i in ids]
+        ).encode(),
+        headers={
+            **actor_headers,
+            "content-type": "application/x-www-form-urlencoded",
+            "cookie": f"{actor_headers['cookie']}; {site.csrf.cookie}={csrf}",
+        },
+    )
+    assert confirm_page.status == 200
+    confirm_body = text(confirm_page)
+    marker = f'name="{CONFIRMED_FIELD}" value="'
+    start = confirm_body.index(marker) + len(marker)
+    end = confirm_body.index('"', start)
+    confirmed = confirm_body[start:end]
+    confirm_csrf = token_of(confirm_page)
+    cookie = f"{actor_headers['cookie']}; {site.csrf.cookie}={confirm_csrf}"
+    reply = await client.post(
+        "/admin/teams/bulk",
+        body=urlencode(
+            [
+                ("csrf", confirm_csrf),
+                ("action", "archive"),
+                (CONFIRMED_FIELD, confirmed),
+            ]
+            + [("ids", str(i)) for i in ids]
+        ).encode(),
+        headers={
+            **actor_headers,
+            "content-type": "application/x-www-form-urlencoded",
+            "cookie": cookie,
+        },
+    )
+    assert reply.status == 303
+    return reply.headers["location"]
+
+
+async def test_bulk_action_notices_and_permissions(tmp_path: Path) -> None:
+    class ItemAdmin(ModelAdmin[NoticeItem]):
+        slug = "teams"
+        columns = ("name",)
+
+        def can(
+            self, principal: Any, action: str, row: NoticeItem | None = None
+        ) -> bool:
+            if action == "archive":
+                return super().can(principal, "change", row)
+            return super().can(principal, action, row)
+
+        @action(
+            "Archive",
+            confirm="Archive selected?",
+            notices={
+                "archived": "Archived {count} teams.",
+                "noop": "Nothing to archive.",
+            },
+        )
+        async def archive(
+            self, rows: tuple[NoticeItem, ...], principal: Any
+        ) -> str | None:
+            mode = rows[0].name
+            if mode == "known":
+                return "archived"
+            if mode == "unknown":
+                return "secret free text that must not reach url"
+            return None
+
+    class OtherAdmin(ModelAdmin[Account]):
+        slug = "accounts"
+        columns = ("label",)
+
+    site = Admin(users=accounts(), secret=SECRET)
+    site.register(ItemAdmin)
+    site.register(OtherAdmin)
+    url = f"sqlite://{tmp_path / 'bulk_notices.sqlite3'}"
+    database = await Database.connect(url, max_size=2)
+    await migrator.apply(database, migrations_path(), namespace="admin")
+    await _create_test_tables(database)
+    await database.aexecute(
+        "CREATE TABLE act_notice_items "
+        "(id integer PRIMARY KEY AUTOINCREMENT, name text NOT NULL)"
+    )
+    app = Hinoki(
+        include=[site],
+        modules=[DatabaseModule(url, max_size=2)],
+    )
+    try:
+        with use_database(database):
+            async with ASGIClient(app) as client:
+                t_known_1 = await NoticeItem.acreate(id=1, name="known")
+                t_known_2 = await NoticeItem.acreate(id=2, name="known")
+                t_none = await NoticeItem.acreate(id=3, name="none")
+                t_unknown = await NoticeItem.acreate(id=4, name="unknown")
+
+                actor_headers = await login_with_grants(
+                    client, site, "actor", [("teams", "view"), ("teams", "change")]
+                )
+                viewer_headers = await login_with_grants(
+                    client, site, "otherviewer", [("accounts", "view")]
+                )
+
+                async def follow(location: str) -> Any:
+                    path, _, query = location.partition("?")
+                    return await client.get(path, query=query, headers=actor_headers)
+
+                # 1. Known code fills {count} and appears in URL as code, not free text
+                loc1 = await _post_bulk_archive(
+                    client, site, actor_headers, [t_known_1.id, t_known_2.id]
+                )
+                assert "done=action:teams:archive:archived:2" in unquote(loc1)
+                page1 = await follow(loc1)
+                assert "Archived 2 teams." in text(page1)
+
+                # 2. None => today's default notice
+                loc2 = await _post_bulk_archive(
+                    client, site, actor_headers, [t_none.id]
+                )
+                assert "done=action:teams:archive&" in unquote(loc2) or unquote(
+                    loc2
+                ).endswith("done=action:teams:archive")
+                page2 = await follow(loc2)
+                assert "Archive completed." in text(page2)
+
+                # 3. Unknown returned code => never reaches URL, safe default notice
+                loc3 = await _post_bulk_archive(
+                    client, site, actor_headers, [t_unknown.id]
+                )
+                assert "secret" not in unquote(loc3)
+                page3 = await follow(loc3)
+                assert "Archive completed." in text(page3)
+
+                # 4. Tampered unknown code in URL => safe default notice
+                tampered = await client.get(
+                    "/admin/teams",
+                    query="done=action:teams:archive:bogus:2",
+                    headers=actor_headers,
+                )
+                assert "Archive completed." in text(tampered)
+
+                # 5. Caller who cannot view the model sees nothing
+                hidden = await client.get(
+                    "/admin/accounts",
+                    query="done=action:teams:archive:archived:2",
+                    headers=viewer_headers,
+                )
+                assert "Archived 2 teams." not in text(hidden)
+                assert "Archive completed." not in text(hidden)
+    finally:
+        database.close()
 
 
 def touch_app(tmp_path: Path, **button: Any) -> Hinoki:

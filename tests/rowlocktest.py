@@ -242,14 +242,14 @@ async def test_writes_ignore_the_lock(db: Database) -> None:
     assert await locked.adelete() == 1
     soft = Shelf.filter(id=1).for_update()
     state = table_state(Shelf, db.dialect)
-    await db.execute("DROP TABLE IF EXISTS lk_shelves")
-    await db.execute(create_table_sql("lk_shelves", state, db.dialect))
+    await db.aexecute("DROP TABLE IF EXISTS lk_shelves")
+    await db.aexecute(create_table_sql("lk_shelves", state, db.dialect))
     try:
         assert await soft.adelete() == 0
         assert await soft.arestore() == 0
         assert await soft.ahard_delete() == 0
     finally:
-        await db.execute("DROP TABLE lk_shelves")
+        await db.aexecute("DROP TABLE lk_shelves")
 
 
 @pytest.mark.parametrize("scope", [Tag.all(), Tag.filter(name="x")])

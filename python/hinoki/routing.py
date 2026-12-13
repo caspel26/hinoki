@@ -11,14 +11,21 @@ captures the final callable.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable, Coroutine, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Coroutine, Iterable, Mapping, Sequence
 from dataclasses import dataclass, fields, replace
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, ParamSpec, Protocol, TypedDict, TypeVar, Unpack
 
 from hinoki.access import Access
 from hinoki.auth import Public
-from hinoki.errors import APIError, RegistrationError, TooManyRequests
+from hinoki.errors import (
+    APIError,
+    ErrorFormatter,
+    RegistrationError,
+    TooManyRequests,
+    checked_formatter,
+    scoped,
+)
 from hinoki.fields import UNSET, Unset
 from hinoki.pagination import Pagination
 from hinoki.parsers import DEFAULT_PARSERS, Parser, check_parsers
@@ -292,8 +299,10 @@ def merge_defaults(label: str, bases: Iterable[ActionDefaults]) -> ActionDefault
 def _plain_changes(route: Route, defaults: ActionDefaults) -> dict[str, object]:
     """The defaults taken as they are by an action that did not state them."""
     names = ["cors", "include_in_schema"]
-    if route.method == "GET":
-        names.append("head")  # only a GET has a HEAD to turn off
+    if route.method == "GET" and not (
+        route.atomic or route.no_transaction_reason is not None
+    ):
+        names.append("head")  # only a non-atomic GET inherits HEAD
     return {
         name: getattr(defaults, name)
         for name in names
@@ -388,6 +397,12 @@ class RouteDeclaration:
             raise ValueError(f"{fn.__qualname__} already declares an HTTP route")
         options = self.options
         atomic, no_transaction_reason = _transaction(options.atomic)
+        if not isinstance(options.head, Unset):
+            head: bool | None = check_flag("head", options.head)
+        elif self.method == "GET" and (atomic or no_transaction_reason is not None):
+            head = False
+        else:
+            head = None
         route = Route(
             self.method,
             self.path,
@@ -430,11 +445,7 @@ class RouteDeclaration:
             explicit=options.explicit,
             validation_mapped=options.validation_mapped,
             no_transaction_reason=no_transaction_reason,
-            head=(
-                None
-                if isinstance(options.head, Unset)
-                else check_flag("head", options.head)
-            ),
+            head=head,
         )
         if self.defaults is not None:
             route = apply_defaults(route, self.defaults)
@@ -829,15 +840,39 @@ class Mount:
     The feature keeps paths relative to itself (``/`` and ``/{id}``) and the root
     declaration shows where each feature lives. Items are anything ``include``
     accepts, including lists and other mounts; prefixes join outside in.
+
+    ``error_formatter`` answers the errors raised under the prefix, including an
+    unmatched path there, before the application's formatter; ``error_statuses``
+    restricts it to those status codes (see ``errors.scoped``). A formatter that
+    returns ``None`` leaves the answer to the application's.
     """
 
-    def __init__(self, prefix: str, *items: object) -> None:
+    def __init__(
+        self,
+        prefix: str,
+        *items: object,
+        implicit_head: bool | None = None,
+        error_formatter: ErrorFormatter | None = None,
+        error_statuses: Collection[int] | None = None,
+    ) -> None:
         if not prefix.startswith("/") or prefix.endswith("/") or prefix == "":
             raise ValueError("a mount prefix starts with '/' and does not end with one")
         if not items:
             raise ValueError("a Mount needs at least one item")
         self.prefix = prefix
         self.items = items
+        self.implicit_head: bool | None = (
+            None
+            if implicit_head is None
+            else check_flag("implicit_head", implicit_head)
+        )
+        checked = checked_formatter(error_formatter)
+        if error_statuses is not None and checked is None:
+            raise ValueError("error_statuses needs an error_formatter")
+        if checked is not None and error_statuses is not None:
+            checked = scoped(checked, error_statuses)
+        # Answers errors under the full prefix; ``None`` leaves them to the app.
+        self.error_formatter: ErrorFormatter | None = checked
 
 
 class GroupActionOptions(TypedDict, total=False):

@@ -93,15 +93,15 @@ def sync_awaitable() -> object:
 async def seeded() -> AsyncIterator[None]:
     assert URL is not None
     database = await Database.connect(URL, max_size=2)
-    await database.execute(DROP)
-    await database.execute(
+    await database.aexecute(DROP)
+    await database.aexecute(
         "CREATE TABLE sa_items (id int primary key, name varchar(40) not null, "
         "hits int not null default 0)"
     )
     with use_database(database):
         await Item.acreate(id=1, name="tok")
         yield
-    await database.execute(DROP)
+    await database.aexecute(DROP)
     database.close()
 
 

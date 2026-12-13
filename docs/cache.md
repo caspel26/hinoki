@@ -20,11 +20,11 @@ class Summary(Schema):
 
 @http.get("/summary")
 async def summary(cache: Cache) -> Summary:
-    cached = await cache.get_schema("summary", Summary)
+    cached = await cache.aget_schema("summary", Summary)
     if cached is not None:
         return cached
     fresh = Summary(total=await calculate_total())
-    await cache.set_schema("summary", fresh, ttl=timedelta(seconds=60))
+    await cache.aset_schema("summary", fresh, ttl=timedelta(seconds=60))
     return fresh
 
 
@@ -37,7 +37,7 @@ app = Hinoki(
 The API follows the `a` prefix rule of [sync and async code](sync-async.md): an
 awaitable method has the prefix (`aget`, `aset`, `adelete`, `aget_bytes`,
 `aset_bytes`) and the same name without it is the blocking twin (`get`, `set`,
-`delete`, `get_bytes`, `set_bytes`). `get_schema`, `set_schema` and `get_or_set`
+`delete`, `get_bytes`, `set_bytes`). `aget_schema`, `aset_schema` and `aget_or_set`
 are async only. A sync handler uses the blocking methods. The memory backend calls
 its Rust cache directly; the database backend bridges its blocking methods to the
 worker event loop, so use those in a Hinoki sync handler, hook or command, or
@@ -72,16 +72,48 @@ keys and enforces the same full-key limit. The view delegates to its cache, so a
 namespace taken from a `DatabaseCache` follows that cache's worker binding and
 cleanup.
 
-`set_schema` stores the schema's declared fields only: `@computed_field` values
-are omitted and recomputed when `get_schema` validates the value again, so
+### Per-namespace and per-call value size bounds
+
+Values default to at most 1 MiB (`max_value_bytes`). To store or read larger
+records without raising the backend-wide default, pass `max_value_bytes=` to
+`cache.namespace(...)` or to an individual byte, JSON, schema or `aupdate_bytes`
+call:
+
+```python
+exports = cache.namespace("exports", max_value_bytes=2 * 1024 * 1024)
+await exports.aset_bytes("report", payload, ttl=300)
+await exports.aget_bytes("report")
+
+# Or for one call on the base cache:
+await cache.aset_bytes("big", payload, ttl=300, max_value_bytes=2 * 1024 * 1024)
+await cache.aget_bytes("big", max_value_bytes=2 * 1024 * 1024)
+```
+
+The effective limit resolves as per-call override, then namespace limit (nested
+namespaces inherit their parent's limit unless overridden), then the backend's
+`max_value_bytes`. Reads and pops obey the same resolved limit without deleting
+an oversized entry, so reading or popping a 2 MiB value through the base cache
+or a narrower namespace view raises `CacheValueTooLarge` (413) and leaves the
+stored key intact. Any override must be positive and within the backend's hard
+ceiling, else `ValueError` is raised:
+
+- `MemoryCache`: `MemoryCache.max_bytes`
+- `DatabaseCache`: 16 MiB on SQLite and PostgreSQL, or 32,767 bytes on MySQL
+  and MariaDB (where `value_hex text` holds 65,535 hex characters; default
+  `max_value_bytes` also clamps to 32,767 bytes on MySQL/MariaDB)
+- `RedisCache`: `16 MiB - 64` bytes (`16,777,152` bytes, reserving headroom for
+  RESP2 reply framing within the 16 MiB client reply budget)
+
+`aset_schema` stores the schema's declared fields only: `@computed_field` values
+are omitted and recomputed when `aget_schema` validates the value again, so
 schemas with the default `extra="forbid"` round-trip. A schema containing a
 `Secret` field, including in a nested schema, is rejected with `ValueError`
 instead of caching a masked or plain secret.
 
-`get_or_set` reads, calls its factory on a miss and writes the result. It does
+`aget_or_set` reads, calls its factory on a miss and writes the result. It does
 not coalesce concurrent misses, so applications with expensive factories may
 need their own single-flight or locking policy. Schema validation mismatches in
-`get_schema` delete the stale value and return a miss; malformed JSON raises
+`aget_schema` delete the stale value and return a miss; malformed JSON raises
 `CacheDecodeError`.
 
 ## Backends and ownership
@@ -360,10 +392,28 @@ never include stored field values in exception messages.
 ## Failures
 
 Cache failures are visible by default. `CacheUnavailable` is 503,
-`InvalidCacheKey` is 400, `CacheConflict` is 409, `CacheValueTooLarge` is 413 and `CacheDecodeError` is
-500. Invalid TTLs and non-JSON values raise `ValueError` or `TypeError` before
-the backend is called. Backend database errors become `CacheUnavailable`; a
-route that wants a best-effort fallback should catch `CacheError` explicitly.
+`CacheCommandError` is 500, `InvalidCacheKey` is 400, `CacheConflict` is 409,
+`CacheValueTooLarge` is 413 and `CacheDecodeError` is 500. Invalid TTLs,
+out-of-range `max_value_bytes` overrides and non-JSON values raise `ValueError`
+or `TypeError` before the backend is called. A route that wants a best-effort
+fallback should catch `CacheError` explicitly.
+
+- `CacheUnavailable` carries a typed `cause` attribute: `"io"`, `"timeout"`,
+  `"tls"`, `"auth"`, `"loading"`, `"protocol"`, `"contention"`, `"backend"`, or
+  `"unconfigured"` (for example `current_cache()` outside a cache context or an
+  unbound `DatabaseCache`). Redis `LOADING`, `BUSY`, `MASTERDOWN`, `TRYAGAIN`
+  and `CLUSTERDOWN` replies map to `cause="loading"`; `AUTH`/`SELECT` handshake
+  errors and `WRONGPASS`/`NOAUTH` replies map to `cause="auth"`.
+- `CacheCommandError` (500, `code="cache_command_error"`) is raised when Redis
+  rejects a command with another error reply (such as `NOPERM`, `WRONGTYPE`,
+  `READONLY` or `OOM`). It is a `CacheError` but not a `CacheUnavailable`, and
+  exposes `kind` normalized to `^[A-Z][A-Z0-9_]{0,31}$` (otherwise `"ERR"`).
+  Neither `cause` nor `kind` is placed in public `details`, and error messages
+  and logs never include keys, payloads or credentials. `aping()` returns
+  `False` on both `CacheUnavailable` and `CacheCommandError` (for example when
+  an ACL user lacks `PING`). On Redis 6, `EVAL` (`aupdate_bytes`) reports inner
+  `WRONGTYPE` or `NOPERM` errors as `kind="ERR"`; Redis 7+ surfaces the inner
+  error kind directly.
 
 Cache injection does not add a `Request` parameter and is excluded from the
 OpenAPI document and MCP input schema. A route that uses a cache still follows

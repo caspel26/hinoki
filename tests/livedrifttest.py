@@ -539,7 +539,7 @@ def test_check_live_reports_a_drift_on_postgresql(
         database = await Database.connect(POSTGRES_URL)
         try:
             for statement in statements:
-                await database.execute(statement)
+                await database.aexecute(statement)
         finally:
             database.close()
 
@@ -666,11 +666,11 @@ def test_sqlite_decimal_drift_checks_text_affinity(declared_type: str) -> None:
 async def test_sqlite_decimal_reads_integer_without_rounding(tmp_path: Path) -> None:
     database = await Database.connect(f"sqlite:///{tmp_path / 'amounts.sqlite3'}")
     try:
-        await database.execute(
+        await database.aexecute(
             "CREATE TABLE legacy_decimal_prices "
             "(id INTEGER PRIMARY KEY, amount DECIMAL NOT NULL)"
         )
-        await database.execute(
+        await database.aexecute(
             "INSERT INTO legacy_decimal_prices VALUES (1, 9007199254740993), (2, 0.1)"
         )
         with use_database(database):

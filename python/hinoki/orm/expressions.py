@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import re
 from collections.abc import Iterable, Mapping
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Literal
+from zoneinfo import ZoneInfo
 
 from hinoki.errors import FieldError
 
@@ -233,12 +235,44 @@ class Q:
         return f"{prefix}Q({', '.join(parts)}, connector={self.connector!r})"
 
 
+_ZONE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$")
+
+
+def _validate_zone(tz: ZoneInfo | None) -> None:
+    if tz is None:
+        return
+    if not isinstance(tz, ZoneInfo):
+        raise FieldError(f"tz must be a ZoneInfo or None, got {type(tz).__name__}")
+    if tz.key is None or not _ZONE_RE.fullmatch(tz.key):
+        raise FieldError(f"tz must be a named IANA ZoneInfo, got {tz!r}")
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class TruncDay:
-    """A ``group_by`` key: the UTC calendar day of a ``datetime`` column. The
-    result rows hold it as a ``date`` under ``<column>__day``."""
+    """A ``group_by`` key: the calendar day of a ``datetime`` column (UTC when
+    ``tz`` is ``None`` or ``ZoneInfo('UTC')``; PostgreSQL supports any named
+    IANA ``ZoneInfo``). The result rows hold it as a ``date`` under
+    ``<column>__day``."""
 
     column: str
+    tz: ZoneInfo | None = None
+
+    def __post_init__(self) -> None:
+        _validate_zone(self.tz)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class TruncHour:
+    """A ``group_by`` key: the calendar hour of a ``datetime`` column (UTC when
+    ``tz`` is ``None`` or ``ZoneInfo('UTC')``; PostgreSQL supports any named
+    IANA ``ZoneInfo``). The result rows hold it as an aware ``datetime``
+    (``tzinfo=tz or UTC``, ``fold=0``) under ``<column>__hour``."""
+
+    column: str
+    tz: ZoneInfo | None = None
+
+    def __post_init__(self) -> None:
+        _validate_zone(self.tz)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

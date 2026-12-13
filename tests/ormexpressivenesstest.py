@@ -67,7 +67,7 @@ async def sqlite_db(tmp_path: Path) -> AsyncIterator[Database]:
     database = await Database.connect(f"sqlite://{db_file}")
     models: list[type[Model]] = [Category, Tag, Item, DecimalOrder]
     for model in models:
-        await database.execute(
+        await database.aexecute(
             create_table_sql(model.__table__, table_state(model), "sqlite")
         )
     try:

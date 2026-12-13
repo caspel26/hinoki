@@ -53,7 +53,7 @@ class OwnTitle(ByCaller):
 async def database(tmp_path: Path) -> AsyncIterator[tuple[str, Database]]:
     url = f"sqlite://{tmp_path / 'display.sqlite3'}"
     opened = await Database.connect(url)
-    await opened.execute(
+    await opened.aexecute(
         "CREATE TABLE ad_contacts (id integer PRIMARY KEY, email text NOT NULL)"
     )
     try:

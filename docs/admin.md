@@ -256,6 +256,15 @@ An IPv6 address counts by its /64. An IPv4-mapped IPv6 address such as `::ffff:2
 
 The `Mount` prefix decides where the admin lives; links, assets and the cookie path follow it. `Mount("/ops", site)` serves it at `/ops`. `Admin(prefix="/staff")` adds a path of its own after the mount (`/ops/staff`). An admin included without a `Mount` is served at `/admin`; `Admin(prefix="")` serves it at the root of its mount.
 
+By default `Admin(implicit_head=None)` inherits implicit `HEAD` from any enclosing `Mount` and from `Hinoki`. When an application sets `Hinoki(implicit_head=False)`, `HEAD /admin/login` answers `405` unless you opt the admin back in:
+
+```python
+from hinoki import Hinoki, Mount, admin
+
+site = admin.Admin(site="Blog Studio", implicit_head=True)
+app = Hinoki(implicit_head=False, include=[Mount("/admin", site)])
+```
+
 ## Errors and edge cases
 
 | When | What fails |

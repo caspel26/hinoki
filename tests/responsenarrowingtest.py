@@ -155,7 +155,7 @@ QUERIES = {"/projected-page": "page=1&page_size=2"}
 async def url(tmp_path: Path) -> str:
     url = f"sqlite:///{tmp_path / 'narrowing.sqlite3'}"
     database = await Database.connect(url)
-    await database.execute(
+    await database.aexecute(
         create_table_sql("narrow_rows", table_state(NarrowRow), database.dialect)
     )
     with use_database(database):

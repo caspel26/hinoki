@@ -230,13 +230,39 @@ pub struct AggregateSpec {
     pub alias: String,
 }
 
+/// Unit for timestamp truncation in `GROUP BY`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TruncUnit {
+    Day,
+    Hour,
+}
+
+impl TruncUnit {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "day" => Some(Self::Day),
+            "hour" => Some(Self::Hour),
+            _ => None,
+        }
+    }
+}
+
+/// Timestamp truncation in `GROUP BY`: unit (`day` or `hour`) and optional IANA
+/// time zone (`None` or `"UTC"` uses UTC).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trunc {
+    pub unit: TruncUnit,
+    pub tz: Option<String>,
+}
+
 /// One grouping key. `alias` is its name in the result rows and in the order;
-/// with `day` the key is the UTC calendar day of a timestamp, as `YYYY-MM-DD`.
+/// with `trunc` the key is the calendar day (`YYYY-MM-DD`) or hour
+/// (`YYYY-MM-DDTHH`) of a timestamp.
 #[derive(Debug, Clone)]
 pub struct Group {
     pub column: String,
     pub alias: String,
-    pub day: bool,
+    pub trunc: Option<Trunc>,
 }
 
 #[derive(Debug, Clone)]
@@ -1231,18 +1257,60 @@ fn aggregate_expr(
     ))
 }
 
+fn is_zone_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'-')
+}
+
+/// Validates an IANA time zone name against
+/// `^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$` before writing it into SQL.
+fn is_valid_zone(zone: &str) -> bool {
+    let mut parts = zone.split('/');
+    let Some(first) = parts.next() else {
+        return false;
+    };
+    let first_ok = first
+        .as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphabetic)
+        && first.bytes().all(is_zone_char);
+    first_ok && parts.all(|p| !p.is_empty() && p.bytes().all(is_zone_char))
+}
+
 /// The expression a key groups on. Its literals are written into the statement:
 /// as parameters, PostgreSQL would not see the selected and the grouped
 /// expression as the same one. Timestamps are stored in UTC on every database.
 fn group_expr(group: &Group, base: Option<&str>, dialect: Dialect) -> Result<String, QueryError> {
     let column = column_ref(&group.column, base, dialect)?;
-    if !group.day {
+    let Some(trunc) = &group.trunc else {
         return Ok(column);
-    }
-    Ok(match dialect {
-        Dialect::Postgres => format!("to_char({column} AT TIME ZONE 'UTC', 'YYYY-MM-DD')"),
-        Dialect::Sqlite => format!("strftime('%Y-%m-%d', {column})"),
-        Dialect::Mysql => format!("DATE_FORMAT({column}, '%Y-%m-%d')"),
+    };
+    let zone = match trunc.tz.as_deref() {
+        None | Some("UTC") => None,
+        Some(z) => {
+            if !is_valid_zone(z) {
+                return Err(QueryError::BadIdentifier(z.to_owned()));
+            }
+            if dialect != Dialect::Postgres {
+                return Err(QueryError::Unsupported(
+                    "zone not supported on this database",
+                ));
+            }
+            Some(z)
+        }
+    };
+    Ok(match (dialect, trunc.unit) {
+        (Dialect::Postgres, TruncUnit::Day) => {
+            let z = zone.unwrap_or("UTC");
+            format!("to_char({column} AT TIME ZONE '{z}', 'YYYY-MM-DD')")
+        }
+        (Dialect::Postgres, TruncUnit::Hour) => {
+            let z = zone.unwrap_or("UTC");
+            format!("to_char({column} AT TIME ZONE '{z}', 'YYYY-MM-DD\"T\"HH24')")
+        }
+        (Dialect::Sqlite, TruncUnit::Day) => format!("strftime('%Y-%m-%d', {column})"),
+        (Dialect::Sqlite, TruncUnit::Hour) => format!("strftime('%Y-%m-%dT%H', {column})"),
+        (Dialect::Mysql, TruncUnit::Day) => format!("DATE_FORMAT({column}, '%Y-%m-%d')"),
+        (Dialect::Mysql, TruncUnit::Hour) => format!("DATE_FORMAT({column}, '%Y-%m-%dT%H')"),
     })
 }
 
@@ -2227,7 +2295,7 @@ mod tests {
             group_by: vec![Group {
                 column: "status".into(),
                 alias: "status".into(),
-                day: false,
+                trunc: None,
             }],
             aggregates: vec![
                 AggregateSpec {
@@ -2264,7 +2332,10 @@ mod tests {
             group_by: vec![Group {
                 column: "cast_at".into(),
                 alias: "cast_at__day".into(),
-                day: true,
+                trunc: Some(Trunc {
+                    unit: TruncUnit::Day,
+                    tz: None,
+                }),
             }],
             aggregates: vec![AggregateSpec {
                 func: AggFunc::CountDistinct,
@@ -2290,6 +2361,100 @@ mod tests {
             assert!(sql.starts_with(&format!("SELECT {day} AS ")), "{sql}");
             assert!(sql.contains(&format!(" GROUP BY {day} ORDER BY ")), "{sql}");
             assert!(sql.contains("COUNT(DISTINCT "), "{sql}");
+        }
+    }
+
+    #[test]
+    fn aggregate_trunc_hour_and_zones_compile_per_dialect_and_reject_injection() {
+        let make = |unit: TruncUnit, tz: Option<&str>| -> AggregateSelect<i32> {
+            AggregateSelect {
+                table: "votes".into(),
+                group_by: vec![Group {
+                    column: "cast_at".into(),
+                    alias: "bucket".into(),
+                    trunc: Some(Trunc {
+                        unit,
+                        tz: tz.map(str::to_owned),
+                    }),
+                }],
+                aggregates: vec![AggregateSpec {
+                    func: AggFunc::Count,
+                    column: None,
+                    alias: "n".into(),
+                }],
+                joins: vec![],
+                filters: vec![],
+                subfilters: vec![],
+                order: vec![],
+                limit: None,
+                offset: None,
+            }
+        };
+
+        // UTC hour per dialect (tz=None and tz=Some("UTC") produce identical SQL).
+        for tz in [None, Some("UTC")] {
+            let agg = make(TruncUnit::Hour, tz);
+            for (dialect, expected) in [
+                (
+                    Dialect::Postgres,
+                    "to_char(\"cast_at\" AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24')",
+                ),
+                (Dialect::Sqlite, "strftime('%Y-%m-%dT%H', \"cast_at\")"),
+                (Dialect::Mysql, "DATE_FORMAT(`cast_at`, '%Y-%m-%dT%H')"),
+            ] {
+                let (sql, _) = compile_aggregate_with(&agg, dialect, &mut i32::from_count).unwrap();
+                assert!(sql.starts_with(&format!("SELECT {expected} AS ")), "{sql}");
+                assert!(sql.ends_with(&format!("GROUP BY {expected}")), "{sql}");
+            }
+        }
+
+        // Non-UTC day & hour on PostgreSQL.
+        let (pg_day, _) = compile_aggregate_with(
+            &make(TruncUnit::Day, Some("Europe/Rome")),
+            Dialect::Postgres,
+            &mut i32::from_count,
+        )
+        .unwrap();
+        assert!(
+            pg_day.contains("to_char(\"cast_at\" AT TIME ZONE 'Europe/Rome', 'YYYY-MM-DD')"),
+            "{pg_day}"
+        );
+        let (pg_hour, _) = compile_aggregate_with(
+            &make(TruncUnit::Hour, Some("Asia/Kolkata")),
+            Dialect::Postgres,
+            &mut i32::from_count,
+        )
+        .unwrap();
+        assert!(
+            pg_hour.contains(
+                "to_char(\"cast_at\" AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD\"T\"HH24')"
+            ),
+            "{pg_hour}"
+        );
+
+        // Non-UTC zone refused on SQLite and MySQL.
+        for dialect in [Dialect::Sqlite, Dialect::Mysql] {
+            let err = compile_aggregate_with(
+                &make(TruncUnit::Day, Some("Europe/Rome")),
+                dialect,
+                &mut i32::from_count,
+            )
+            .unwrap_err();
+            assert_eq!(
+                err,
+                QueryError::Unsupported("zone not supported on this database")
+            );
+        }
+
+        // SQL injection attempt refused on every dialect.
+        for bad in ["Europe/Rome'; --", "", "/UTC", "Europe/", "123/Rome"] {
+            let err = compile_aggregate_with(
+                &make(TruncUnit::Day, Some(bad)),
+                Dialect::Postgres,
+                &mut i32::from_count,
+            )
+            .unwrap_err();
+            assert!(matches!(err, QueryError::BadIdentifier(_)), "{bad}: {err}");
         }
     }
 

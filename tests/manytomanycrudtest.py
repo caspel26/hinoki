@@ -173,7 +173,7 @@ async def database(
 async def drop_tables(connection: Database) -> None:
     quote = "`" if connection.dialect in {"mysql", "mariadb"} else '"'
     for table in TABLES:
-        await connection.execute(f"DROP TABLE IF EXISTS {quote}{table}{quote}")
+        await connection.aexecute(f"DROP TABLE IF EXISTS {quote}{table}{quote}")
 
 
 @pytest.fixture
@@ -313,7 +313,7 @@ async def test_the_list_loads_links_with_a_constant_number_of_queries(
     for number in range(6):
         await post_row(client, title=f"p{number}", tag_ids=[str(tag.id)])
     calls = 0
-    original = Database.fetch
+    original = Database.afetch
     original_models = Database.fetch_models
 
     async def counted(self: Database, *args: Any, **kwargs: Any) -> Any:
@@ -326,7 +326,7 @@ async def test_the_list_loads_links_with_a_constant_number_of_queries(
         calls += 1
         return await original_models(self, *args, **kwargs)
 
-    monkeypatch.setattr(Database, "fetch", counted)
+    monkeypatch.setattr(Database, "afetch", counted)
     monkeypatch.setattr(Database, "fetch_models", counted_models)
     reply = await send(client, "GET", "/posts", ANN)
     assert reply.status == 200

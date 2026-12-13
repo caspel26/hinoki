@@ -62,15 +62,15 @@ EXTRA: tuple[type[Model], ...] = (Parent, Offspring, Draft, Document)
 async def db(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterator[Database]:
     async for database in prepared(backend_url(request.param, tmp_path)):
         for model in reversed(EXTRA):
-            await database.execute(f"DROP TABLE IF EXISTS {model.__table__}")
+            await database.aexecute(f"DROP TABLE IF EXISTS {model.__table__}")
         for model in EXTRA:
             state = table_state(model, database.dialect)
-            await database.execute(
+            await database.aexecute(
                 create_table_sql(model.__table__, state, database.dialect)
             )
         yield database
         for model in reversed(EXTRA):
-            await database.execute(f"DROP TABLE IF EXISTS {model.__table__}")
+            await database.aexecute(f"DROP TABLE IF EXISTS {model.__table__}")
 
 
 async def seed() -> None:
@@ -366,7 +366,7 @@ async def test_exclude_reads_the_current_database(tmp_path: Path) -> None:
     database = await Database.connect(f"sqlite://{tmp_path / 'one.sqlite3'}")
     try:
         state = table_state(Author, "sqlite")
-        await database.execute(create_table_sql("lk_authors", state, "sqlite"))
+        await database.aexecute(create_table_sql("lk_authors", state, "sqlite"))
         with use_database(database):
             await Author.acreate(id=1, country="IT")
             assert await Author.exclude(country="IT").acount() == 0

@@ -216,15 +216,15 @@ async def test_queryset_soft_delete_join_errors_and_sync_wrappers(
 ) -> None:
     db = await Database.connect(f"sqlite://{tmp_path / 'qs.sqlite3'}")
     try:
-        await db.execute(
+        await db.aexecute(
             "CREATE TABLE cov_mid_parents (id INTEGER PRIMARY KEY, name TEXT)"
         )
-        await db.execute(
+        await db.aexecute(
             "CREATE TABLE cov_mid_children "
             "(id INTEGER PRIMARY KEY, parent_id INTEGER, deleted_at TEXT, name TEXT)"
         )
-        await db.execute("INSERT INTO cov_mid_parents VALUES (1, 'p')")
-        await db.execute("INSERT INTO cov_mid_children VALUES (1, 1, NULL, 'c')")
+        await db.aexecute("INSERT INTO cov_mid_parents VALUES (1, 'p')")
+        await db.aexecute("INSERT INTO cov_mid_children VALUES (1, 1, NULL, 'c')")
 
         with use_database(db):
             joined = _Child.filter(id=1, parent__name="p")
@@ -240,16 +240,16 @@ async def test_sync_orm_and_cache_wrappers(tmp_path: Path) -> None:
     db_url = f"sqlite://{tmp_path / 'qs_sync.sqlite3'}"
     db = await Database.connect(db_url)
     try:
-        await db.execute(
+        await db.aexecute(
             "CREATE TABLE cov_mid_parents (id INTEGER PRIMARY KEY, name TEXT)"
         )
-        await db.execute("INSERT INTO cov_mid_parents VALUES (1, 'p')")
+        await db.aexecute("INSERT INTO cov_mid_parents VALUES (1, 'p')")
         sql_text = (cache_migrations_path() / "0001-initial.sql").read_text(
             encoding="utf-8"
         )
         sql_body = sql_text[sql_text.index("CREATE TABLE") :]
         for stmt in [s.strip() for s in sql_body.split(";") if s.strip()]:
-            await db.execute(stmt)
+            await db.aexecute(stmt)
     finally:
         db.close()
 

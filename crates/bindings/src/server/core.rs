@@ -123,7 +123,7 @@ pub(super) fn prepare_native_inputs(
     let parsed = if query.is_empty() {
         Vec::new()
     } else {
-        match request::parse_query(query, 1000) {
+        match request::parse_request_query(query, 1000) {
             Ok(parsed) => parsed,
             Err(_) => {
                 return Some(NativeInput::failed(native_error(
@@ -427,9 +427,34 @@ pub struct Core {
     /// NativeLane object + eligible direct action numbers for zero-wakeup inline
     /// dispatch from the Tokio thread (eliminates socketpair ping-pong).
     pub(super) inline_lane: RwLock<Option<(Py<PyAny>, HashSet<u32>)>>,
-    pub(super) has_error_formatter: bool,
+    pub(super) error_formatter: FormatterScope,
     /// The manifests of the public static mounts Rust answers, by action.
     pub(super) static_mounts: HashMap<u32, Arc<Manifest>>,
+}
+
+/// Which HTTP statuses the application's error formatter can reshape.
+pub(super) enum FormatterScope {
+    None,
+    All,
+    Statuses(HashSet<u16>),
+}
+
+impl FormatterScope {
+    pub(super) fn from_option(statuses: Option<Vec<u16>>) -> Self {
+        match statuses {
+            None => Self::All,
+            Some(list) if list.is_empty() => Self::None,
+            Some(list) => Self::Statuses(list.into_iter().collect()),
+        }
+    }
+
+    pub(super) fn matches(&self, status: u16) -> bool {
+        match self {
+            Self::None => false,
+            Self::All => true,
+            Self::Statuses(statuses) => statuses.contains(&status),
+        }
+    }
 }
 
 impl Core {
@@ -578,7 +603,7 @@ impl ServerCore {
         cors=None, trusted_proxies=Vec::new(), startup_path=None, startup_body=Vec::new(),
         hosts=None, redirect_https=false, static_pages=Vec::new(), route_auth=Vec::new(),
         route_cors=Vec::new(), websockets=Vec::new(), ws_connections=1000,
-        has_error_formatter=false, trust_forwarded_host=false, host_exempt=Vec::new(),
+        error_formatter_statuses=Some(Vec::new()), trust_forwarded_host=false, host_exempt=Vec::new(),
         read_forwarded=false,
         route_answers=Vec::new(), bare_policies=(Vec::new(), Vec::new()),
         headless=Vec::new(), static_mounts=Vec::new()
@@ -607,7 +632,7 @@ impl ServerCore {
         route_cors: Vec<RouteCorsSpec>,
         websockets: Vec<Py<WebSocketSpec>>,
         ws_connections: usize,
-        has_error_formatter: bool,
+        error_formatter_statuses: Option<Vec<u16>>,
         trust_forwarded_host: bool,
         host_exempt: Vec<String>,
         read_forwarded: bool,
@@ -732,7 +757,7 @@ impl ServerCore {
                 ws_plans,
                 ws_slots: Arc::new(Semaphore::new(ws_connections)),
                 inline_lane: RwLock::new(None),
-                has_error_formatter,
+                error_formatter: FormatterScope::from_option(error_formatter_statuses),
                 static_mounts: static_mounts
                     .into_iter()
                     .map(|(action, manifest)| (action, Arc::clone(&manifest.get().inner)))

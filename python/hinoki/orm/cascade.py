@@ -108,7 +108,7 @@ async def keys_where(
             limit=(MAX_CASCADE_ROWS if limit is None else limit) + 1,
             dialect=database.dialect,
         )
-        found.extend(row[key] for row in await database.fetch(sql + suffix, *params))
+        found.extend(row[key] for row in await database.afetch(sql + suffix, *params))
     return found
 
 
@@ -229,7 +229,7 @@ async def cascade_delete(
         limit=limit + 1,
         dialect=database.dialect,
     )
-    rows = await database.fetch(sql + lock_clause(database.dialect), *params)
+    rows = await database.afetch(sql + lock_clause(database.dialect), *params)
     roots = [row[key] for row in rows]
     if not roots:
         return 0

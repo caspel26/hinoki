@@ -433,8 +433,8 @@ def test_crud_omit_skips_create_and_update_schema_checks_when_omitted() -> None:
 async def memos(pool: Pool) -> AsyncIterator[Client]:
     assert URL is not None
     admin = await Database.connect(URL, max_size=1)
-    await admin.execute("DROP TABLE IF EXISTS crud_memos")
-    await admin.execute(
+    await admin.aexecute("DROP TABLE IF EXISTS crud_memos")
+    await admin.aexecute(
         "CREATE TABLE crud_memos (id uuid PRIMARY KEY, owner varchar(20) NOT NULL, "
         "title varchar(40) NOT NULL, body text NOT NULL)"
     )
@@ -450,7 +450,7 @@ async def memos(pool: Pool) -> AsyncIterator[Client]:
             url=URL,
         )
     )
-    await admin.execute("DROP TABLE IF EXISTS crud_memos")
+    await admin.aexecute("DROP TABLE IF EXISTS crud_memos")
     admin.close()
 
 
@@ -485,7 +485,7 @@ async def test_a_stored_row_the_read_schema_refuses_is_a_server_error(
     key = uuid4()
     assert URL is not None
     admin = await Database.connect(URL, max_size=1)
-    await admin.execute(
+    await admin.aexecute(
         "INSERT INTO crud_memos VALUES ($1, 'ann', 'too long', '')", key
     )
     admin.close()
@@ -539,7 +539,7 @@ async def test_sync_schema_hook_does_not_saturate_executor_for_full_page(
     assert URL is not None
     admin = await Database.connect(URL, max_size=1)
     for index in range(100):
-        await admin.execute(
+        await admin.aexecute(
             "INSERT INTO crud_memos (id, owner, title, body) VALUES ($1, $2, $3, $4)",
             uuid4(),
             "ann",
@@ -607,13 +607,13 @@ async def test_hooks_cannot_commit_server_assigned_owner_changes(memos: Client) 
     assert patch.status == 500
     admin = await Database.connect(URL, max_size=1)
     try:
-        rows = await admin.fetch(
+        rows = await admin.afetch(
             "SELECT owner, title FROM crud_memos WHERE id = $1",
             UUID(original["id"]),
         )
         assert rows[0]["owner"] == "ann"
         assert rows[0]["title"] == "original"
-        assert await admin.fetch("SELECT id FROM crud_memos WHERE title = 'new'") == []
+        assert await admin.afetch("SELECT id FROM crud_memos WHERE title = 'new'") == []
     finally:
         admin.close()
 
@@ -734,13 +734,13 @@ class Scoped(API):
 async def scoped(pool: Pool) -> AsyncIterator[tuple[Client, Database]]:
     assert URL is not None
     admin = await Database.connect(URL, max_size=1)
-    await admin.execute("DROP TABLE IF EXISTS crud_hidden")
-    await admin.execute(
+    await admin.aexecute("DROP TABLE IF EXISTS crud_hidden")
+    await admin.aexecute(
         "CREATE TABLE crud_hidden (id uuid PRIMARY KEY, owner varchar(20) NOT NULL, "
         "hidden boolean NOT NULL)"
     )
     yield await pool.start(app_for(Scoped, url=URL)), admin
-    await admin.execute("DROP TABLE IF EXISTS crud_hidden")
+    await admin.aexecute("DROP TABLE IF EXISTS crud_hidden")
     admin.close()
 
 
@@ -751,7 +751,9 @@ async def test_rows_outside_the_base_query_are_not_found_for_every_action(
     client, admin = scoped
     mine, theirs = uuid4(), uuid4()
     for key, owner in ((mine, "ann"), (theirs, "bob")):
-        await admin.execute("INSERT INTO crud_hidden VALUES ($1, $2, true)", key, owner)
+        await admin.aexecute(
+            "INSERT INTO crud_hidden VALUES ($1, $2, true)", key, owner
+        )
     for key in (mine, theirs):
         path = f"/scoped/{key}"
         assert (await client.request("GET", path)).status == 404
@@ -760,7 +762,7 @@ async def test_rows_outside_the_base_query_are_not_found_for_every_action(
         )
         assert patch.status == 404
         assert (await client.request("DELETE", path, headers=ANN)).status == 404
-    rows = await admin.fetch("SELECT id FROM crud_hidden")
+    rows = await admin.afetch("SELECT id FROM crud_hidden")
     assert len(rows) == 2
 
 
@@ -829,12 +831,12 @@ async def test_a_change_that_hides_the_row_still_answers_and_persists(
 ) -> None:
     client, admin = scoped
     key = uuid4()
-    await admin.execute("INSERT INTO crud_hidden VALUES ($1, 'ann', false)", key)
+    await admin.aexecute("INSERT INTO crud_hidden VALUES ($1, 'ann', false)", key)
     patch = await client.request(
         "PATCH", f"/scoped/{key}", body(hidden=True), content_type=JSON, headers=ANN
     )
     assert (patch.status, patch.body["hidden"]) == (200, True)
-    rows = await admin.fetch("SELECT hidden FROM crud_hidden WHERE id = $1", key)
+    rows = await admin.afetch("SELECT hidden FROM crud_hidden WHERE id = $1", key)
     assert rows[0]["hidden"] is True
 
 
@@ -844,8 +846,8 @@ async def test_writes_carry_the_base_query_and_report_missing_as_404(
 ) -> None:
     _, admin = scoped
     hidden, shown = uuid4(), uuid4()
-    await admin.execute("INSERT INTO crud_hidden VALUES ($1, 'ann', true)", hidden)
-    await admin.execute("INSERT INTO crud_hidden VALUES ($1, 'ann', false)", shown)
+    await admin.aexecute("INSERT INTO crud_hidden VALUES ($1, 'ann', true)", hidden)
+    await admin.aexecute("INSERT INTO crud_hidden VALUES ($1, 'ann', false)", shown)
     with use_database(admin):
         ann = Caller(id="ann", user="ann", permissions=frozenset())
         api: Any = Scoped()
@@ -854,7 +856,7 @@ async def test_writes_carry_the_base_query_and_report_missing_as_404(
         with pytest.raises(Hidden.NotFound):
             await api.refuse(hidden, ann)
         assert isinstance(await api.refuse(shown, ann), Forbidden)
-        assert len(await admin.fetch("SELECT id FROM crud_hidden")) == 2
+        assert len(await admin.afetch("SELECT id FROM crud_hidden")) == 2
 
 
 class _BaseUser:
@@ -1109,7 +1111,7 @@ async def test_from_user_and_attrgetter_assign_work_end_to_end(
     db_url = f"sqlite:///{tmp_path / 'crud_assign.db'}"
     database = await Database.connect(db_url, max_size=1, wait=1)
     try:
-        await database.execute(
+        await database.aexecute(
             "CREATE TABLE crud_assigned_memos "
             "(id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL)"
         )
@@ -1322,11 +1324,11 @@ async def test_inherited_api_base_hooks_are_not_shadowed_by_crud_base(
 
     url = f"sqlite://{tmp_path / 'tenant-hooks.sqlite3'}"
     database = await Database.connect(url)
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE crud_tenant_items (id integer PRIMARY KEY, owner text NOT NULL, "
         "title text NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "INSERT INTO crud_tenant_items (id, owner, title) VALUES "
         "(1, 'writer', 'mine'), (2, 'bob', 'theirs')"
     )

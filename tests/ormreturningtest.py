@@ -47,10 +47,10 @@ class Recorder:
     def __init__(self, database: Database, monkeypatch: pytest.MonkeyPatch) -> None:
         self.calls: list[tuple[str, str]] = []
         for method in ("fetch", "execute"):
-            monkeypatch.setattr(database, method, self.wrap(method, database))
+            monkeypatch.setattr(database, f"a{method}", self.wrap(method, database))
 
     def wrap(self, method: str, database: Database) -> Callable[..., Any]:
-        original = getattr(database, method)
+        original = getattr(database, f"a{method}")
 
         async def recorded(sql: str, *params: Any) -> Any:
             self.calls.append((method, sql))
@@ -67,19 +67,19 @@ class Recorder:
 async def postgres() -> AsyncIterator[Database]:
     assert URL is not None
     database = await Database.connect(URL, max_size=2)
-    await database.execute(f"DROP TABLE IF EXISTS {TABLE}")
-    await database.execute(f"CREATE TABLE {TABLE} ({COLUMNS})")
+    await database.aexecute(f"DROP TABLE IF EXISTS {TABLE}")
+    await database.aexecute(f"CREATE TABLE {TABLE} ({COLUMNS})")
     with use_database(database):
         yield database
-    await database.execute(f"DROP TABLE IF EXISTS {TABLE}")
-    await database.execute("DROP FUNCTION IF EXISTS ret_notes_upper()")
+    await database.aexecute(f"DROP TABLE IF EXISTS {TABLE}")
+    await database.aexecute("DROP FUNCTION IF EXISTS ret_notes_upper()")
     database.close()
 
 
 @pytest.fixture
 async def sqlite(tmp_path: Path) -> AsyncIterator[Database]:
     database = await Database.connect(f"sqlite://{tmp_path / 'returning.sqlite3'}")
-    await database.execute(
+    await database.aexecute(
         f'CREATE TABLE {TABLE} ("id" UUID PRIMARY KEY, "title" TEXT NOT NULL, '
         '"stars" INTEGER NOT NULL, "data" JSONB NOT NULL, '
         '"updated_at" TIMESTAMPTZ NOT NULL)'
@@ -183,11 +183,11 @@ async def test_postgres_opt_out_sends_no_returning_and_counts_rows(
 async def test_postgres_opt_out_does_not_see_database_side_changes(
     postgres: Database,
 ) -> None:
-    await postgres.execute(
+    await postgres.aexecute(
         "CREATE FUNCTION ret_notes_upper() RETURNS trigger AS $$ BEGIN "
         "NEW.title := upper(NEW.title); RETURN NEW; END $$ LANGUAGE plpgsql"
     )
-    await postgres.execute(
+    await postgres.aexecute(
         f"CREATE TRIGGER ret_notes_upper BEFORE INSERT OR UPDATE ON {TABLE} "
         "FOR EACH ROW EXECUTE FUNCTION ret_notes_upper()"
     )
@@ -220,11 +220,11 @@ class MySQLDouble:
         self.row = row
         self.calls: list[str] = []
 
-    async def execute(self, sql: str, *params: Any) -> int:
+    async def aexecute(self, sql: str, *params: Any) -> int:
         self.calls.append(f"execute {sql}")
         return 1
 
-    async def fetch(self, sql: str, *params: Any) -> list[dict[str, Any]]:
+    async def afetch(self, sql: str, *params: Any) -> list[dict[str, Any]]:
         self.calls.append(f"fetch {sql}")
         return [self.row]
 
@@ -331,7 +331,7 @@ class LockingMySQLDouble(MySQLDouble):
         super().__init__(row)
         self.keys = keys
 
-    async def fetch(self, sql: str, *params: Any) -> list[dict[str, Any]]:
+    async def afetch(self, sql: str, *params: Any) -> list[dict[str, Any]]:
         self.calls.append(f"fetch {sql}")
         return self.keys if sql.endswith("FOR UPDATE") else [self.row]
 

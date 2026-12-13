@@ -92,13 +92,13 @@ async def database(
     connection = await Database.connect(url, max_size=2, wait=0.5)
     quote = "`" if connection.dialect in {"mysql", "mariadb"} else '"'
     for table in TABLES:
-        await connection.execute(f"DROP TABLE IF EXISTS {quote}{table}{quote}")
+        await connection.aexecute(f"DROP TABLE IF EXISTS {quote}{table}{quote}")
     plan(MODELS, tmp_path, "initial", dialect=connection.dialect)
     await migrator.apply(connection, tmp_path)
     with use_database(connection):
         yield url, connection
     for table in TABLES:
-        await connection.execute(f"DROP TABLE IF EXISTS {quote}{table}{quote}")
+        await connection.aexecute(f"DROP TABLE IF EXISTS {quote}{table}{quote}")
     connection.close()
 
 

@@ -81,7 +81,7 @@ TABLES = [
 async def drop_tables(database: Database) -> None:
     quote = "`" if database.dialect in {"mysql", "mariadb"} else '"'
     for table in TABLES:
-        await database.execute(f"DROP TABLE IF EXISTS {quote}{table}{quote}")
+        await database.aexecute(f"DROP TABLE IF EXISTS {quote}{table}{quote}")
 
 
 @pytest.fixture(params=["sqlite", "postgres", "mysql", "mariadb"])
@@ -319,7 +319,7 @@ async def test_prefetch_loads_every_owner_with_one_extra_query(
     await first.tags.aadd(red, blue)
     await second.tags.aadd(blue)
     calls = 0
-    for name in ("fetch", "fetch_models"):
+    for name in ("afetch", "fetch_models"):
         original = getattr(Database, name)
 
         async def counted(
@@ -384,7 +384,7 @@ async def test_prefetch_matches_two_query_oracle_for_scoped_targets(
         filters=[(side.near, "in", [first.id, second.id, empty.id])],
         dialect=db.dialect,
     )
-    pairs = await db.fetch(sql, *params)
+    pairs = await db.afetch(sql, *params)
     scope = Tag.filter(active=True, posts__title="selected")
     target_ids = [row[side.far] for row in pairs]
     targets = await scope.filter(id__in=target_ids).order_by("id")

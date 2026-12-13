@@ -32,7 +32,7 @@ def url(tmp_path: Path) -> str:
 @pytest.fixture
 async def database(url: str) -> AsyncIterator[Database]:
     opened = await Database.connect(url, max_size=2)
-    await opened.execute(f"CREATE TABLE {TABLE} (name text PRIMARY KEY)")
+    await opened.aexecute(f"CREATE TABLE {TABLE} (name text PRIMARY KEY)")
     try:
         with use_database(opened):
             yield opened
@@ -41,12 +41,12 @@ async def database(url: str) -> AsyncIterator[Database]:
 
 
 async def names(database: Database) -> list[str]:
-    rows = await database.fetch(f"SELECT name FROM {TABLE} ORDER BY name")  # noqa: S608
+    rows = await database.afetch(f"SELECT name FROM {TABLE} ORDER BY name")  # noqa: S608
     return [row["name"] for row in rows]
 
 
 async def insert(name: str) -> None:
-    await current_database().execute(INSERT, name)
+    await current_database().aexecute(INSERT, name)
 
 
 @http.post("/keyword", atomic=True)
@@ -282,23 +282,23 @@ def test_a_route_that_commits_on_error_still_satisfies_the_rule() -> None:
 async def test_a_failing_commit_replaces_the_error(tmp_path: Path) -> None:
     opened = await Database.connect(f"sqlite://{tmp_path / 'fk.sqlite3'}", max_size=1)
     try:
-        await opened.execute("PRAGMA foreign_keys = ON")
-        await opened.execute("CREATE TABLE fk_parent (id INTEGER PRIMARY KEY)")
-        await opened.execute(
+        await opened.aexecute("PRAGMA foreign_keys = ON")
+        await opened.aexecute("CREATE TABLE fk_parent (id INTEGER PRIMARY KEY)")
+        await opened.aexecute(
             "CREATE TABLE fk_child (id INTEGER PRIMARY KEY, parent_id INTEGER "
             "NOT NULL REFERENCES fk_parent(id) DEFERRABLE INITIALLY DEFERRED)"
         )
 
         async def write_then_fail() -> None:
             async with db.atomic():
-                await opened.execute(
+                await opened.aexecute(
                     "INSERT INTO fk_child (id, parent_id) VALUES (1, 9)"
                 )
                 raise errors.Unauthorized("expired", commit=True)
 
         with use_database(opened), pytest.raises(db.ForeignKeyViolation):
             await write_then_fail()
-        rows = await opened.fetch("SELECT id FROM fk_child")
+        rows = await opened.afetch("SELECT id FROM fk_child")
         assert list(rows) == []
     finally:
         opened.close()

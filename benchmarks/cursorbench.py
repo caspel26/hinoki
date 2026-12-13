@@ -55,15 +55,15 @@ def arguments() -> argparse.Namespace:
 
 
 async def seed(database: Database, rows: int, *, index: bool) -> None:
-    await database.execute(create_table_sql(Row.__table__, table_state(Row), "sqlite"))
-    await database.execute(
+    await database.aexecute(create_table_sql(Row.__table__, table_state(Row), "sqlite"))
+    await database.aexecute(
         "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) "
         "INSERT INTO cursor_bench (id, rank, name) "
         "SELECT i, i % 1000, 'row' || i FROM n",
         rows,
     )
     if index:
-        await database.execute(
+        await database.aexecute(
             "CREATE INDEX cursor_bench_order ON cursor_bench (rank DESC, id ASC)"
         )
 

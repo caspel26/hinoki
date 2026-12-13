@@ -42,11 +42,11 @@ def envelope(page: Page[Any] | OffsetPage[Any]) -> dict[str, Any]:
 async def seed(db_url: str, rows: int = 5) -> None:
     opened = await Database.connect(db_url)
     try:
-        await opened.execute(
+        await opened.aexecute(
             "CREATE TABLE cc_row (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"
         )
         for idx in range(1, rows + 1):
-            await opened.execute(
+            await opened.aexecute(
                 "INSERT INTO cc_row (id, name) VALUES (?, ?)", idx, f"row-{idx}"
             )
     finally:
@@ -157,7 +157,7 @@ def capture_sql(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
         monkeypatch.setattr(Database, name, spy)
 
-    for name in ("fetch", "fetch_models", "_fetch_page_wire"):
+    for name in ("afetch", "fetch_models", "_fetch_page_wire"):
         spy_on(name, "sql")
     for name in ("fetch_page_models", "fetch_page_rows"):
         spy_on(name, "rows_sql")

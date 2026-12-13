@@ -65,7 +65,7 @@ async def database(tmp_path: Path) -> AsyncIterator[Database]:
         extra = (
             ", slug text NOT NULL, fail_in text NOT NULL" if "entries" in table else ""
         )
-        await connected.execute(
+        await connected.aexecute(
             f"CREATE TABLE {table} (id integer PRIMARY KEY, title text NOT NULL{extra})"
         )
     with use_database(connected):
@@ -74,7 +74,7 @@ async def database(tmp_path: Path) -> AsyncIterator[Database]:
 
 
 async def rows(database: Database) -> list[dict[str, Any]]:
-    return [dict(row) for row in await database.fetch("SELECT * FROM hook_entries")]
+    return [dict(row) for row in await database.afetch("SELECT * FROM hook_entries")]
 
 
 def test_only_overridden_hooks_are_recorded() -> None:
@@ -245,7 +245,7 @@ async def test_models_without_hooks_write_without_a_transaction(
     await Entry.acreate(id=1, title="hooked")
 
     assert opened == ["atomic"]  # only the hooked model opened one
-    assert [dict(r) for r in await database.fetch("SELECT * FROM hook_plain")] == [
+    assert [dict(r) for r in await database.afetch("SELECT * FROM hook_plain")] == [
         {"id": 1, "title": "y"}
     ]
 
@@ -257,7 +257,7 @@ async def test_a_hook_assigned_after_the_class_exists_still_runs(
         id: int = pk()
         title: str
 
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE hook_late (id integer PRIMARY KEY, title text NOT NULL)"
     )
 

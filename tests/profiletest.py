@@ -623,11 +623,11 @@ class RowOut(Schema):
 async def seed(db_url: str, rows: int = 5) -> None:
     opened = await Database.connect(db_url)
     try:
-        await opened.execute(
+        await opened.aexecute(
             "CREATE TABLE pf_row (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"
         )
         for idx in range(1, rows + 1):
-            await opened.execute(
+            await opened.aexecute(
                 "INSERT INTO pf_row (id, name) VALUES (?, ?)", idx, f"row-{idx}"
             )
     finally:

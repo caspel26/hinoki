@@ -8,13 +8,22 @@ from collections.abc import Mapping
 from typing import Any
 
 from hinoki.admin.forms import (
+    FieldProblem,
     FormField,
     Typed,
+    convert_text,
     fields_for,
     input_text,
     render_field,
 )
-from hinoki.admin.linkfields import link_form_fields, link_lists, lock_unviewable
+from hinoki.admin.linkfields import (
+    SEARCH_LENGTH,
+    bounded_choices,
+    link_form_fields,
+    link_lists,
+    lock_unviewable,
+    narrow_note,
+)
 from hinoki.admin.lists import list_page
 from hinoki.admin.modeladmin import ModelAdmin
 from hinoki.admin.pages import action_button_html
@@ -29,12 +38,28 @@ COLLECTIONS = frozenset({"choices", "links"})
 SHOWN_DEFAULTS = (bool, int, float, str, decimal.Decimal)
 
 
+def _chosen_fk_keys(site: Site, field: FormField, raw: Any) -> list[Any]:
+    if raw is None or raw == "":
+        return []
+    if isinstance(raw, str):
+        try:
+            return [convert_text(field, raw, site.admin.timezone)]
+        except FieldProblem:
+            return []
+    return [raw]
+
+
 async def option_lists(
-    site: Site, fields: list[FormField]
+    site: Site,
+    fields: list[FormField],
+    entry: ModelAdmin[Any] | None = None,
+    values: Mapping[str, Any] | None = None,
 ) -> tuple[list[FormField], dict[str, list[tuple[str, str]]]]:
-    """Foreign keys become selects when the related table is small enough."""
+    """Foreign keys become selects when the related table is small enough,
+    or when listed in ``autocomplete_fields``."""
     lists: dict[str, list[tuple[str, str]]] = {}
     updated = []
+    autocomplete = frozenset(entry.autocomplete_fields) if entry is not None else ()
     for field in fields:
         target = field.references
         if target is None:
@@ -50,7 +75,18 @@ async def option_lists(
             continue
         rows = await related.queryset(site.principal).limit(OPTION_LIMIT + 1)
         if len(rows) > OPTION_LIMIT:
-            updated.append(field)
+            if field.name not in autocomplete:
+                updated.append(field)
+                continue
+            chosen = _chosen_fk_keys(
+                site, field, values.get(field.name) if values else None
+            )
+            search = site.request.GET.get(f"q_{field.name}", "")[:SEARCH_LENGTH]
+            lists[field.name], more = await bounded_choices(
+                site, related, target, chosen, search, max_chosen=1
+            )
+            note = narrow_note(f"q_{field.name}", more)
+            updated.append(dataclasses.replace(field, select=True, note=note))
             continue
         lists[field.name] = [
             (
@@ -141,7 +177,7 @@ def error_summary(site: Site, view: FormView) -> Raw:
 async def form_response(site: Site, view: FormView) -> Response:
     entry, slug, row = view.entry, view.slug, view.row
     view.fields = lock_unviewable(site, entry, view.fields)
-    fields, options = await option_lists(site, view.fields)
+    fields, options = await option_lists(site, view.fields, view.entry, view.values)
     fields, link_options = await link_lists(site, entry, fields, view.values)
     options.update(link_options)
     t = site.admin.templates
@@ -160,6 +196,9 @@ async def form_response(site: Site, view: FormView) -> Response:
         meta = Raw(
             f'<p class="hn-meta"><svg class="hn-icon" aria-hidden="true"><use href="#i-clock"/></svg><span>{escape(entry.modified_label)}: {escape(when)} {escape(str(site.admin.timezone))}</span></p>'
         )
+    if row is not None and site.admin.history is not None:
+        href = escape(site.url(slug, key, "history"))
+        meta = Raw(f'{meta}<p class="hn-meta"><a href="{href}">History</a></p>')
     delete = Raw("")
     if row is not None and entry.can(site.principal, "delete", row):
         href = escape(site.url(slug, key, "delete", **site.state.query(done="")))

@@ -188,11 +188,11 @@ async def create_gadgets(db_url: str) -> None:
     """Create and fill the table the generated list reads."""
     database = await Database.connect(db_url, max_size=1, wait=1)
     try:
-        await database.execute(
+        await database.aexecute(
             "CREATE TABLE wire_gadgets (id INTEGER PRIMARY KEY, name TEXT NOT NULL, "
             "seen_at TIMESTAMP NOT NULL)"
         )
-        await database.execute(
+        await database.aexecute(
             "INSERT INTO wire_gadgets VALUES "
             "(1, 'caf\u00e9', '2026-01-02T03:04:05.678901Z'), "
             "(2, 'two', '2026-03-04T05:06:07.000000Z')"

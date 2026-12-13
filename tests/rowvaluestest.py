@@ -117,7 +117,7 @@ async def db() -> AsyncIterator[Database]:
 async def test_a_uuid_read_from_the_database_behaves_like_a_python_uuid(
     db: Database,
 ) -> None:
-    rows = await db.fetch(f"SELECT '{SAMPLE}'::uuid AS id")
+    rows = await db.afetch(f"SELECT '{SAMPLE}'::uuid AS id")
     loaded = rows[0]["id"]
     expected = UUID(SAMPLE)
 
@@ -140,7 +140,7 @@ async def test_a_uuid_read_from_the_database_behaves_like_a_python_uuid(
 @needs_database
 async def test_uuid_parameters_round_trip_through_the_database(db: Database) -> None:
     sent = uuid4()
-    rows = await db.fetch("SELECT $1::uuid AS id, $1::uuid::text AS text", sent)
+    rows = await db.afetch("SELECT $1::uuid AS id, $1::uuid::text AS text", sent)
 
     assert rows[0]["id"] == sent
     assert rows[0]["text"] == str(sent)
@@ -165,7 +165,7 @@ def test_dump_leaves_a_uuid_subclass_as_it_was() -> None:
 async def test_database_uuids_are_built_without_running_uuid_init(
     db: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    await db.fetch("SELECT gen_random_uuid() AS id")  # the one-time self-check
+    await db.afetch("SELECT gen_random_uuid() AS id")  # the one-time self-check
     calls: list[int] = []
     original = UUID.__init__
 
@@ -174,7 +174,7 @@ async def test_database_uuids_are_built_without_running_uuid_init(
         original(self, *args, **kwargs)
 
     monkeypatch.setattr(UUID, "__init__", counting)
-    rows = await db.fetch("SELECT gen_random_uuid() AS a, gen_random_uuid() AS b")
+    rows = await db.afetch("SELECT gen_random_uuid() AS a, gen_random_uuid() AS b")
 
     assert type(rows[0]["a"]) is UUID
     assert calls == []

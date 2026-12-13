@@ -39,14 +39,14 @@ class ScriptNote(Model, table="script_note"):
 async def prepare(url: str) -> None:
     database = await Database.connect(url)
     try:
-        await database.execute(
+        await database.aexecute(
             "CREATE TABLE script_note (id INTEGER PRIMARY KEY, title TEXT NOT NULL)"
         )
         migration = (migrations_path() / "0001-initial.sql").read_text()
         sql = "\n".join(x for x in migration.splitlines() if not x.startswith("--"))
         for statement in sql.split(";"):
             if statement.strip():
-                await database.execute(statement)
+                await database.aexecute(statement)
     finally:
         database.close()
 

@@ -60,7 +60,7 @@ async def world(tmp_path: Path) -> AsyncIterator[tuple[ASGIClient, Database]]:
     url = f"sqlite://{tmp_path / 'ui.sqlite3'}"
     database = await Database.connect(url, max_size=2)
     await migrator.apply(database, migrations_path(), namespace="admin")
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE ui_notes (id integer PRIMARY KEY, title text NOT NULL)"
     )
     site = Admin(users=accounts())
@@ -101,9 +101,13 @@ async def post(
     page_path: str,
     *pairs: tuple[str, str],
 ) -> Response:
-    """POST a form with the CSRF token of the page at ``page_path``."""
-    csrf = token_of(await client.get(page_path, headers=headers))
+    """POST a form with the CSRF token (and any confirmation token) of ``page_path``."""
+    page = await client.get(page_path, headers=headers)
+    csrf = token_of(page)
     fields = [("csrf", csrf), *pairs]
+    confirmed = re.search(r'name="_confirmed" value="([^"]+)"', str(page.body))
+    if confirmed is not None and not any(name == "_confirmed" for name, _ in pairs):
+        fields.append(("_confirmed", confirmed[1]))
     return await client.post(
         path,
         body=urlencode(fields).encode(),

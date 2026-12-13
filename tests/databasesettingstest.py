@@ -268,7 +268,7 @@ async def test_fields_connect_to_a_real_postgresql() -> None:
     )
     db = await Database.connect(database.url.reveal())
     try:
-        assert await db.fetch("SELECT 1 AS one") == [{"one": 1}]
+        assert await db.afetch("SELECT 1 AS one") == [{"one": 1}]
     finally:
         db.close()
 

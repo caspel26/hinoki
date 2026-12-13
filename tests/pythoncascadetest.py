@@ -83,13 +83,13 @@ DDL = (
 async def database(tmp_path: Path) -> AsyncIterator[Database]:
     opened = await Database.connect(f"sqlite://{tmp_path / 'cascade.sqlite3'}")
     for statement in DDL:
-        await opened.execute(statement)
-    await opened.execute("INSERT INTO pc_org (id, name) VALUES (1, 'a'), (2, 'b')")
-    await opened.execute("INSERT INTO pc_team (id, org_id) VALUES (10, 1), (20, 2)")
-    await opened.execute(
+        await opened.aexecute(statement)
+    await opened.aexecute("INSERT INTO pc_org (id, name) VALUES (1, 'a'), (2, 'b')")
+    await opened.aexecute("INSERT INTO pc_team (id, org_id) VALUES (10, 1), (20, 2)")
+    await opened.aexecute(
         "INSERT INTO pc_member (id, team_id) VALUES (100, 10), (101, 10), (200, 20)"
     )
-    await opened.execute("INSERT INTO pc_note (id, org_id) VALUES (1, 1), (2, 2)")
+    await opened.aexecute("INSERT INTO pc_note (id, org_id) VALUES (1, 1), (2, 2)")
     try:
         with use_database(opened):
             yield opened
@@ -98,7 +98,7 @@ async def database(tmp_path: Path) -> AsyncIterator[Database]:
 
 
 async def ids(database: Database, table: str) -> list[int]:
-    rows = await database.fetch(f"SELECT id FROM {table} ORDER BY id")  # noqa: S608
+    rows = await database.afetch(f"SELECT id FROM {table} ORDER BY id")  # noqa: S608
     return [row["id"] for row in rows]
 
 
@@ -110,7 +110,7 @@ async def test_cascade_deletes_two_levels_and_nulls_set_null(
     assert await ids(database, "pc_org") == [2]
     assert await ids(database, "pc_team") == [20]
     assert await ids(database, "pc_member") == [200]
-    notes = await database.fetch("SELECT id, org_id FROM pc_note ORDER BY id")
+    notes = await database.afetch("SELECT id, org_id FROM pc_note ORDER BY id")
     assert [(r["id"], r["org_id"]) for r in notes] == [(1, None), (2, 2)]
 
 
@@ -130,8 +130,8 @@ async def test_delete_without_a_transaction_is_an_error(database: Database) -> N
 
 
 async def test_restrict_refuses_and_deletes_nothing(database: Database) -> None:
-    await database.execute("INSERT INTO pc_vendor (id) VALUES (1), (2)")
-    await database.execute("INSERT INTO pc_bill (id, vendor_id) VALUES (7, 1)")
+    await database.aexecute("INSERT INTO pc_vendor (id) VALUES (1), (2)")
+    await database.aexecute("INSERT INTO pc_bill (id, vendor_id) VALUES (7, 1)")
     async with db.atomic():
         with pytest.raises(cascade.ProtectedError, match=r"Bill\.vendor_id"):
             await Vendor.filter(id__in=[1, 2]).adelete()
@@ -149,10 +149,10 @@ async def test_protected_deep_in_a_cascade_leaves_everything(
             Member, on_delete=OnDelete.RESTRICT, enforce="python"
         )
 
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE pc_guard (id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL)"
     )
-    await database.execute("INSERT INTO pc_guard (id, member_id) VALUES (1, 100)")
+    await database.aexecute("INSERT INTO pc_guard (id, member_id) VALUES (1, 100)")
     try:
         async with db.atomic():
             with pytest.raises(cascade.ProtectedError):
@@ -160,7 +160,7 @@ async def test_protected_deep_in_a_cascade_leaves_everything(
         assert await ids(database, "pc_org") == [1, 2]
         assert await ids(database, "pc_team") == [10, 20]
         assert await ids(database, "pc_member") == [100, 101, 200]
-        notes = await database.fetch("SELECT org_id FROM pc_note ORDER BY id")
+        notes = await database.afetch("SELECT org_id FROM pc_note ORDER BY id")
         assert [r["org_id"] for r in notes] == [1, 2]
     finally:
         Member.__referrers__ = ()
@@ -208,7 +208,7 @@ async def test_database_enforcement_is_unchanged_by_default(
     assert meta.enforce == "database"
     state = column_state(PlainChild, "plain_id", int, meta)
     assert state["references"]["on_delete"] == "cascade"
-    await database.execute("INSERT INTO pc_plain (id) VALUES (1)")
+    await database.aexecute("INSERT INTO pc_plain (id) VALUES (1)")
     # no transaction is needed and Python touches no child rows
     assert await Plain.filter(id=1).adelete() == 1
 
@@ -254,9 +254,9 @@ async def test_generated_crud_delete_cascades_and_declines_the_native_plan(
     url = f"sqlite://{tmp_path / 'crud.sqlite3'}"
     opened = await Database.connect(url)
     for statement in DDL[:5]:
-        await opened.execute(statement)
-    await opened.execute("INSERT INTO pc_org (id, name) VALUES (1, 'a')")
-    await opened.execute("INSERT INTO pc_team (id, org_id) VALUES (10, 1)")
+        await opened.aexecute(statement)
+    await opened.aexecute("INSERT INTO pc_org (id, name) VALUES (1, 'a')")
+    await opened.aexecute("INSERT INTO pc_team (id, org_id) VALUES (10, 1)")
     opened.close()
     resource = crud(Org, path="/orgs", read=OrgOut, delete=True, public_writes=True)
     app = Hinoki(include=[resource], modules=[DatabaseModule(url)])
@@ -285,10 +285,10 @@ async def test_sync_handler_cascade_rolls_back_on_root_delete_failure_with_commi
     url = f"sqlite://{tmp_path / 'sync-cascade.sqlite3'}"
     opened = await Database.connect(url)
     for statement in DDL[:5]:
-        await opened.execute(statement)
-    await opened.execute("INSERT INTO pc_org (id, name) VALUES (1, 'a')")
-    await opened.execute("INSERT INTO pc_team (id, org_id) VALUES (10, 1)")
-    await opened.execute("INSERT INTO pc_member (id, team_id) VALUES (100, 10)")
+        await opened.aexecute(statement)
+    await opened.aexecute("INSERT INTO pc_org (id, name) VALUES (1, 'a')")
+    await opened.aexecute("INSERT INTO pc_team (id, org_id) VALUES (10, 1)")
+    await opened.aexecute("INSERT INTO pc_member (id, team_id) VALUES (100, 10)")
     opened.close()
 
     real_delete_rows = QuerySet.delete_rows
@@ -331,7 +331,7 @@ async def test_cascade_deletes_only_collected_root_keys(
         kind: str, model: type[Model], column: str, keys: list[Any], **kwargs: Any
     ) -> None:
         await real_run_step(kind, model, column, keys, **kwargs)
-        await database.execute("UPDATE pc_org SET name = 'a' WHERE id = 2")
+        await database.aexecute("UPDATE pc_org SET name = 'a' WHERE id = 2")
 
     monkeypatch.setattr(cascade, "run_step", mutate_other_org)
     async with db.atomic():
@@ -358,26 +358,26 @@ async def test_inherited_python_enforced_fk_on_concrete_subclass_cascades_and_re
     class SubRestrict(BaseRestrict, table="pc_sub_restrict"):
         extra: str = ""
 
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE pc_base_cascade (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE pc_sub_cascade ("
         "id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, extra TEXT NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE pc_base_restrict ("
         "id INTEGER PRIMARY KEY, vendor_id INTEGER NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE pc_sub_restrict ("
         "id INTEGER PRIMARY KEY, vendor_id INTEGER NOT NULL, extra TEXT NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "INSERT INTO pc_sub_cascade (id, org_id, extra) VALUES (1, 1, 'x')"
     )
-    await database.execute("INSERT INTO pc_vendor (id) VALUES (1)")
-    await database.execute(
+    await database.aexecute("INSERT INTO pc_vendor (id) VALUES (1)")
+    await database.aexecute(
         "INSERT INTO pc_sub_restrict (id, vendor_id, extra) VALUES (1, 1, 'y')"
     )
     try:
@@ -406,12 +406,14 @@ async def test_restrict_allows_cascade_when_restricting_row_is_also_deleted(
         org_id: int = foreign_key(Org, on_delete=OnDelete.CASCADE, enforce="python")
         team_id: int = foreign_key(Team, on_delete=OnDelete.RESTRICT, enforce="python")
 
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE pc_doc (id INTEGER PRIMARY KEY, "
         "org_id INTEGER NOT NULL REFERENCES pc_org(id) ON DELETE NO ACTION, "
         "team_id INTEGER NOT NULL REFERENCES pc_team(id) ON DELETE NO ACTION)"
     )
-    await database.execute("INSERT INTO pc_doc (id, org_id, team_id) VALUES (1, 1, 10)")
+    await database.aexecute(
+        "INSERT INTO pc_doc (id, org_id, team_id) VALUES (1, 1, 10)"
+    )
     try:
         async with db.atomic():
             with pytest.raises(cascade.ProtectedError, match=r"Doc\.team_id"):
@@ -432,11 +434,11 @@ async def test_protected_and_cascade_too_large_translate_to_409_by_default(
     url = f"sqlite://{tmp_path / 'http-409.sqlite3'}"
     opened = await Database.connect(url)
     for statement in DDL:
-        await opened.execute(statement)
-    await opened.execute("INSERT INTO pc_vendor (id) VALUES (1)")
-    await opened.execute("INSERT INTO pc_bill (id, vendor_id) VALUES (7, 1)")
-    await opened.execute("INSERT INTO pc_org (id, name) VALUES (1, 'a')")
-    await opened.execute("INSERT INTO pc_team (id, org_id) VALUES (10, 1)")
+        await opened.aexecute(statement)
+    await opened.aexecute("INSERT INTO pc_vendor (id) VALUES (1)")
+    await opened.aexecute("INSERT INTO pc_bill (id, vendor_id) VALUES (7, 1)")
+    await opened.aexecute("INSERT INTO pc_org (id, name) VALUES (1, 'a')")
+    await opened.aexecute("INSERT INTO pc_team (id, org_id) VALUES (10, 1)")
     opened.close()
 
     @http.delete("/vendors/{vendor_id}", atomic=True)
@@ -464,9 +466,9 @@ async def test_a_models_own_bound_covers_its_generated_delete(
     url = f"sqlite://{tmp_path / 'crud-bound.sqlite3'}"
     opened = await Database.connect(url)
     for statement in DDL:
-        await opened.execute(statement)
-    await opened.execute("INSERT INTO pc_org (id, name) VALUES (1, 'a')")
-    await opened.execute("INSERT INTO pc_team (id, org_id) VALUES (10, 1)")
+        await opened.aexecute(statement)
+    await opened.aexecute("INSERT INTO pc_org (id, name) VALUES (1, 'a')")
+    await opened.aexecute("INSERT INTO pc_team (id, org_id) VALUES (10, 1)")
     opened.close()
     monkeypatch.setattr(Org, "__max_cascade_rows__", 1)
 
@@ -487,13 +489,13 @@ async def test_a_models_own_bound_covers_its_generated_delete(
 async def test_set_null_updates_by_child_primary_key_not_fk_value(
     database: Database,
 ) -> None:
-    await database.execute("INSERT INTO pc_org (id, name) VALUES (10, 'x'), (99, 'y')")
-    await database.execute(
+    await database.aexecute("INSERT INTO pc_org (id, name) VALUES (10, 'x'), (99, 'y')")
+    await database.aexecute(
         "INSERT INTO pc_note (id, org_id) VALUES (99, 10), (200, 99)"
     )
     async with db.atomic():
         assert await Org.filter(id=10).adelete() == 1
-    notes = await database.fetch(
+    notes = await database.afetch(
         "SELECT id, org_id FROM pc_note WHERE id IN (99, 200) ORDER BY id"
     )
     assert [(r["id"], r["org_id"]) for r in notes] == [(99, None), (200, 99)]

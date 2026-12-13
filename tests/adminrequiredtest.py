@@ -31,8 +31,8 @@ async def test_a_required_key_to_an_unregistered_model_is_refused_on_the_form(
     site.register(Item, slug="items")  # Owner is not registered: read-only field
     url = f"sqlite://{tmp_path / 'required.sqlite3'}"
     database = await Database.connect(url, max_size=2)
-    await database.execute("CREATE TABLE rq_owners (id integer PRIMARY KEY)")
-    await database.execute(
+    await database.aexecute("CREATE TABLE rq_owners (id integer PRIMARY KEY)")
+    await database.aexecute(
         "CREATE TABLE rq_items (id integer PRIMARY KEY, owner_id integer NOT NULL)"
     )
     app = Hinoki(include=[site], modules=[DatabaseModule(url, max_size=2)])

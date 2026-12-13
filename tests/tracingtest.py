@@ -84,7 +84,7 @@ async def test_end_to_end_trace_propagation_across_http_orm_and_client(
         assert isinstance(db, DatabaseModule)
         raw_db = await Database.connect(f"sqlite://{db_path}")
         try:
-            await raw_db.execute(
+            await raw_db.aexecute(
                 'CREATE TABLE IF NOT EXISTS "traced_items" '
                 '("id" TEXT PRIMARY KEY, "note" TEXT NOT NULL)'
             )

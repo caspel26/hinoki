@@ -95,7 +95,7 @@ EXPECTED: dict[str, object] = {
 async def url(tmp_path: Path) -> str:
     url = f"sqlite:///{tmp_path / 'nested.sqlite3'}"
     database = await Database.connect(url)
-    await database.execute(
+    await database.aexecute(
         create_table_sql(
             "nested_projection_gadgets", table_state(Gadget), database.dialect
         )

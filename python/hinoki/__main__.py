@@ -126,10 +126,16 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help="fail if model changes are missing from migration files",
     )
-    planner.add_argument(
+    target = planner.add_mutually_exclusive_group()
+    target.add_argument(
         "--database",
         help=f"target database URL (default: {URL_VARIABLE}, the app's database "
         "setting, then local SQLite)",
+    )
+    target.add_argument(
+        "--dialect",
+        choices=("postgres", "sqlite", "mysql", "mariadb"),
+        help="target SQL dialect without resolving a database URL",
     )
     for name, text in (("apply", "apply pending migrations"), ("status", "list them")):
         sub = actions.add_parser(name, help=text)
@@ -263,6 +269,10 @@ def migration_plans(args: argparse.Namespace) -> list[tuple[str | None, Plan]]:
 
 def plan_dialect(args: argparse.Namespace, manifest: ProjectManifest | None) -> str:
     """Resolve and report the database whose SQL dialect the plan uses."""
+    explicit: str | None = getattr(args, "dialect", None)
+    if explicit is not None:
+        print(f"dialect: {explicit} (from --dialect)", file=sys.stderr)
+        return explicit
     target = migration_database(args, manifest)
     print(target.describe(), file=sys.stderr)
     return database_dialect(target.url)

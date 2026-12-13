@@ -45,11 +45,11 @@ class _Seed(Module):
     @asynccontextmanager
     async def lifespan(self, ctx: ModuleContext) -> AsyncIterator[None]:
         db = ctx.get(Database)
-        await db.execute(
+        await db.aexecute(
             "create table if not exists proj_crud_items "
             "(id integer primary key, tenant_id text not null, title text not null)"
         )
-        await db.execute(
+        await db.aexecute(
             "insert or replace into proj_crud_items (id, tenant_id, title) "
             "values (?, ?, ?), (?, ?, ?), (?, ?, ?)",
             1,
@@ -155,7 +155,7 @@ async def test_scoped_row_wire_incompatible_stored_row_is_500(
     async with ASGIClient(app) as client:
         db = await Database.connect(db_url)
         try:
-            await db.execute(
+            await db.aexecute(
                 "insert into proj_crud_items (id, tenant_id, title) values (?, ?, ?)",
                 4,
                 "t-a",

@@ -112,8 +112,8 @@ MODELS: tuple[type[Model], ...] = (
 
 async def create_tables(database: Database) -> None:
     for model in MODELS:
-        await database.execute(f"DROP TABLE IF EXISTS {model.__table__}")
-        await database.execute(
+        await database.aexecute(f"DROP TABLE IF EXISTS {model.__table__}")
+        await database.aexecute(
             create_table_sql(model.__table__, table_state(model), database.dialect)
         )
 

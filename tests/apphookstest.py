@@ -285,7 +285,7 @@ async def test_models_reach_the_database_inside_a_hook(tmp_path: Path) -> None:
     counts: list[int] = []
 
     async def seed(ctx: ModuleContext) -> None:
-        await ctx.get(Database).execute(
+        await ctx.get(Database).aexecute(
             "CREATE TABLE hook_visits (id text PRIMARY KEY, place text NOT NULL)"
         )
         await Visit(place="home").asave()
@@ -460,7 +460,7 @@ class Item(Model, table="exit_items"):
     value: str = ""
 
 async def startup(ctx: ModuleContext) -> None:
-    await ctx.get(Database).execute(
+    await ctx.get(Database).aexecute(
         "CREATE TABLE exit_items (id text PRIMARY KEY, value text NOT NULL)"
     )
     await Item(value="one").asave()

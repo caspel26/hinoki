@@ -12,7 +12,7 @@ from datetime import UTC, datetime, tzinfo
 from functools import partial
 from pathlib import Path
 from types import FrameType, ModuleType
-from typing import Any, Literal, cast
+from typing import Any, Literal, NamedTuple, cast
 from zoneinfo import ZoneInfo
 
 from hinoki.api import API
@@ -170,8 +170,8 @@ def bind_app_timezones(
     env_prefix: str = "",
 ) -> None:
     """Bind integrations after the app has validated all routes."""
-    for item, _prefix in flatten(items):
-        bind_app_timezone(item, timezone, settings, env_prefix)
+    for mounted in flatten(items):
+        bind_app_timezone(mounted.item, timezone, settings, env_prefix)
 
 
 def check_hooks(option: str, hooks: Sequence[Hook]) -> tuple[Hook, ...]:
@@ -674,6 +674,8 @@ class Hinoki:
         All-or-nothing per call: on conflict the application is unchanged.
         """
         self._check_mutable()
+        mounts = list(mount_formatters(items))
+        self.errors.check_mounts(mounts)
         pending, groups, sockets = self._collect_routes(items)
         refuse_tail_paths([*pending, *sockets])
         refuse_static_overlap([*self._routes, *pending], [*self._websockets, *sockets])
@@ -693,8 +695,8 @@ class Hinoki:
         bind_app_timezones(
             items, self._timezone, self.admin_settings(), self._env_prefix()
         )
-        for item, _prefix in flatten(items):
-            self._register_included(item)
+        for mounted in flatten(items):
+            self._register_included(mounted.item)
         self.has_admin = bool(self._admins)
         self._router = staged
         self._ws_router = ws_router
@@ -704,6 +706,7 @@ class Hinoki:
         for group in groups:
             group._include()
         self._included_groups.update(groups)
+        self.errors.add_mounts(mounts)
 
     def _register_included(self, item: object) -> None:
         """Remember an included admin, static mount or page renderer. A page
@@ -757,7 +760,7 @@ class Hinoki:
         pending: list[Route] = []
         groups: list[RouteGroup] = []
         sockets: list[WebSocketRoute] = []
-        for item, prefix in flatten(items):
+        for item, prefix, head in flatten(items):
             declared = websocket_of(item)
             if declared is not None:
                 sockets.append(self._mounted(declared, prefix).resolved())
@@ -777,7 +780,7 @@ class Hinoki:
                 bind_mount(prefix)  # e.g. the admin builds its links from it
             found = self.routes_of(item)
             refuse_bare_paths(found)
-            pending.extend(self._mounted(route, prefix) for route in found)
+            pending.extend(self._mounted(route, prefix, head) for route in found)
         return pending, groups, sockets
 
     def _group_websockets(self, group: RouteGroup, prefix: str) -> list[WebSocketRoute]:
@@ -790,11 +793,20 @@ class Hinoki:
         return collected
 
     @staticmethod
-    def _mounted[R: (Route, WebSocketRoute)](route: R, prefix: str) -> R:
-        if not prefix:
-            return route
-        path = prefix + ("" if route.path == "/" else route.path)
-        return dataclasses.replace(route, path=path)
+    def _mounted[R: (Route, WebSocketRoute)](
+        route: R, prefix: str, implicit_head: bool | None = None
+    ) -> R:
+        changes: dict[str, object] = {}
+        if prefix:
+            changes["path"] = prefix + ("" if route.path == "/" else route.path)
+        if (
+            isinstance(route, Route)
+            and route.method == "GET"
+            and route.head is None
+            and implicit_head is not None
+        ):
+            changes["head"] = implicit_head
+        return dataclasses.replace(route, **changes) if changes else route  # type: ignore[arg-type]
 
     def _stage_router(self, pending: list[Route]) -> Router:
         staged = Router()
@@ -905,6 +917,20 @@ class Hinoki:
         if self._automatic_cache in replaced:
             self._automatic_cache = None
 
+    def _lookup_method_not_allowed(
+        self, method: str, path: str, allowed: list[str]
+    ) -> Found | MethodNotAllowed:
+        # Method names are case-sensitive: only an exact HEAD borrows GET,
+        # which is also the only spelling the adapter strips the body for.
+        get = self.lookup("GET", path) if "GET" in allowed else None
+        if isinstance(get, Found) and self._routes[get.action].head is not False:
+            if method == "HEAD":
+                return get
+            if "HEAD" not in allowed:
+                index = allowed.index("GET") + 1
+                return MethodNotAllowed([*allowed[:index], "HEAD", *allowed[index:]])
+        return MethodNotAllowed(list(allowed))
+
     def lookup(self, method: str, path: str) -> Found | MethodNotAllowed | None:
         """Distinguish a match, a wrong method and an unknown path.
 
@@ -919,16 +945,7 @@ class Hinoki:
         if isinstance(head, int) and isinstance(tail, dict):
             return Found(head, tail)
         if isinstance(head, str) and isinstance(tail, list):
-            # Method names are case-sensitive: only an exact HEAD borrows GET,
-            # which is also the only spelling the adapter strips the body for.
-            get = self.lookup("GET", path) if "GET" in tail else None
-            serves_head = (
-                isinstance(get, Found) and self._routes[get.action].head is not False
-            )
-            if method == "HEAD" and serves_head:
-                return get
-            allowed = [*tail, "HEAD"] if serves_head else tail
-            return MethodNotAllowed(sorted(allowed))
+            return self._lookup_method_not_allowed(method, path, tail)
         raise RuntimeError("unexpected router answer")
 
     def resolve(self, method: str, path: str) -> tuple[Route, dict[str, str]] | None:
@@ -1222,13 +1239,43 @@ def refuse_host_exemptions(
             )
 
 
-def flatten(items: Sequence[object], prefix: str = "") -> Iterator[tuple[object, str]]:
-    """``(item, prefix)`` for the items of ``include``: nested lists and tuples are
-    spread in place and a ``Mount`` adds its prefix to what it holds."""
+class MountedItem(NamedTuple):
+    """An included item with the prefix and ``implicit_head`` of its mounts."""
+
+    item: object
+    prefix: str
+    implicit_head: bool | None
+
+
+def mount_formatters(
+    items: Sequence[object], prefix: str = ""
+) -> Iterator[tuple[str, ErrorFormatter]]:
+    """``(full prefix, formatter)`` of each ``Mount`` with an ``error_formatter``."""
     for item in items:
         if isinstance(item, Mount):
-            yield from flatten(item.items, prefix + item.prefix)
+            full = prefix + item.prefix
+            if item.error_formatter is not None:
+                yield full, item.error_formatter
+            yield from mount_formatters(item.items, full)
         elif isinstance(item, list | tuple):
-            yield from flatten(item, prefix)
+            yield from mount_formatters(item, prefix)
+
+
+def flatten(
+    items: Sequence[object],
+    prefix: str = "",
+    implicit_head: bool | None = None,
+) -> Iterator[MountedItem]:
+    """``MountedItem(item, prefix, implicit_head)`` for the items of ``include``:
+    nested lists and tuples are spread in place and a ``Mount`` adds its prefix
+    and ``implicit_head`` to what it holds."""
+    for item in items:
+        if isinstance(item, Mount):
+            next_head = (
+                implicit_head if item.implicit_head is None else item.implicit_head
+            )
+            yield from flatten(item.items, prefix + item.prefix, next_head)
+        elif isinstance(item, list | tuple):
+            yield from flatten(item, prefix, implicit_head)
         else:
-            yield item, prefix
+            yield MountedItem(item, prefix, implicit_head)

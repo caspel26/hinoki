@@ -60,11 +60,11 @@ async def database(
 ) -> AsyncIterator[Database]:
     dialect, url = request.param
     db = await Database.connect(url or f"sqlite:///{tmp_path / 'bulk.db'}", max_size=2)
-    await db.execute(f"DROP TABLE IF EXISTS {Tag.__table__}")
-    await db.execute(create_table_sql(Tag.__table__, table_state(Tag), dialect))
+    await db.aexecute(f"DROP TABLE IF EXISTS {Tag.__table__}")
+    await db.aexecute(create_table_sql(Tag.__table__, table_state(Tag), dialect))
     with use_database(db):
         yield db
-    await db.execute(f"DROP TABLE IF EXISTS {Tag.__table__}")
+    await db.aexecute(f"DROP TABLE IF EXISTS {Tag.__table__}")
     db.close()
 
 
@@ -227,14 +227,14 @@ class Audited(Model, table="bulk_audited"):
 
     async def after_create(self) -> None:
         async with db.atomic():
-            await current_database().execute(
+            await current_database().aexecute(
                 "UPDATE bulk_audited SET id = id WHERE id = ?", self.id
             )
 
 
 async def test_a_sync_bulk_lets_a_hook_open_its_own_scope(tmp_path: Path) -> None:
     opened = await Database.connect(f"sqlite:///{tmp_path / 'hooks.db'}", max_size=2)
-    await opened.execute(
+    await opened.aexecute(
         create_table_sql(Audited.__table__, table_state(Audited), "sqlite")
     )
     try:

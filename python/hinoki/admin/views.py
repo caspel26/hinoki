@@ -2,12 +2,31 @@
 
 from __future__ import annotations
 
+import csv
+import hashlib
+import io
 import typing
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any
 
 from hinoki.admin.authviews import AUTH_VIEW_FUNCTIONS
 from hinoki.admin.components import icon_name
+from hinoki.admin.csrf import (
+    CONFIRM_EXPIRED,
+    CONFIRM_INVALID,
+    csrf_nonce,
+)
+from hinoki.admin.csrf import (
+    CONFIRM_FIELD as CONFIRMED_FIELD,
+)
+from hinoki.admin.csrf import (
+    FIELD as CSRF_FIELD,
+)
+from hinoki.admin.exports import (
+    StreamDownload,
+    spreadsheet_text,
+    stream_download_response,
+)
 from hinoki.admin.formpages import (
     FormView,
     check_references,
@@ -20,14 +39,20 @@ from hinoki.admin.formpages import (
 from hinoki.admin.forms import (
     collect,
 )
+from hinoki.admin.history import (
+    changed_field_names,
+    record_model_audit,
+    secret_field_names,
+)
 from hinoki.admin.inlines import (
+    InlineForm,
     invalid,
     load_inlines,
     parse_inlines,
     render_inlines,
-    save_with_inlines,
+    save_inlines,
 )
-from hinoki.admin.linkfields import load_links, lock_unviewable, take_links
+from hinoki.admin.linkfields import load_links, lock_unviewable, save_row, take_links
 from hinoki.admin.lists import (
     list_page,
     listed,
@@ -36,10 +61,9 @@ from hinoki.admin.lists import (
 )
 from hinoki.admin.lists import search as find
 from hinoki.admin.modeladmin import BulkAction, ModelAdmin
-from hinoki.admin.parts import Avatar, Badge, Event, Fieldset, Link, Stat, Tab
+from hinoki.admin.parts import Avatar, Badge, Event, Fieldset, Link, Stat, Tab, Tone
 from hinoki.admin.relatedcolumns import load_related
 from hinoki.admin.site import (
-    DASHBOARD_STATS,
     MAX_QUERY,
     OPTION_LIMIT,
     RECENT,
@@ -55,10 +79,10 @@ from hinoki.admin.site import (
 from hinoki.admin.templates import Raw, escape
 from hinoki.api import API
 from hinoki.auth import Caller
-from hinoki.db import stored_rows
+from hinoki.db import Database, stored_rows
 from hinoki.http.request import Request
 from hinoki.http.response import Response
-from hinoki.orm.context import current_database
+from hinoki.orm.context import current_database, use_database
 from hinoki.ui.theme_sources import asset_answer
 
 if typing.TYPE_CHECKING:
@@ -104,8 +128,8 @@ async def index(self: API, request: Request, principal: Caller[Any]) -> Response
     stats: list[Stat] = []
     for each in admin.models.values():
         if each.can(principal, "view"):
-            stats.extend(await each.stats(principal))
-    cards = Raw("".join(admin.parts.stat(s) for s in stats[:DASHBOARD_STATS]))
+            stats.extend(await each.dashboard_stats(principal, request))
+    cards = Raw("".join(admin.parts.stat(s) for s in stats[: admin.dashboard_stats]))
     blocks = [admin.templates.render("stats", cards=cards)] if stats else []
     slugs = admin.dashboard or tuple(list(admin.models)[:1])
     for slug in slugs:
@@ -207,6 +231,86 @@ async def listing(
     return await list_page(site, model, entry)
 
 
+EXPORT_CHUNK = 500
+
+
+def _export_cell(value: Any) -> Any:
+    if isinstance(value, Badge):
+        return value.label
+    if isinstance(value, Avatar):
+        return value.name
+    if isinstance(value, Link):
+        return value.label
+    return value
+
+
+def _csv_chunk(
+    entry: ModelAdmin[Any],
+    principal: Caller[Any],
+    columns: list[str],
+    rows: list[Any],
+) -> bytes:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    for row in rows:
+        writer.writerow(
+            [
+                spreadsheet_text(_export_cell(entry.display_for(principal, row, col)))
+                for col in columns
+            ]
+        )
+    return buf.getvalue().encode("utf-8")
+
+
+async def _export_chunks(
+    entry: ModelAdmin[Any],
+    principal: Caller[Any],
+    columns: list[str],
+    database: Database,
+) -> AsyncIterator[bytes]:
+    head_buf = io.StringIO()
+    csv.writer(head_buf).writerow(columns)
+    yield head_buf.getvalue().encode("utf-8")
+    pk = entry.model.__primary_key__
+    scope = entry.active_scope(principal)
+    last_key: Any = None
+    while True:
+        page_query = scope.order_by(pk)
+        if last_key is not None:
+            page_query = page_query.filter(**{f"{pk}__gt": last_key})
+        with use_database(database):
+            batch = await page_query.limit(EXPORT_CHUNK)
+            if not batch:
+                break
+            await load_related(entry, principal, batch)
+        visible = [row for row in batch if entry.can(principal, "view", row)]
+        if visible:
+            yield _csv_chunk(entry, principal, columns, visible)
+        last_key = getattr(batch[-1], pk)
+        if len(batch) < EXPORT_CHUNK:
+            break
+
+
+async def export_csv(
+    self: API, request: Request, principal: Caller[Any], model: str
+) -> Response:
+    site = Site(self.admin, request, principal)  # type: ignore[attr-defined]
+    entry = site.entry(model)
+    if entry is None or not entry.export or not entry.can(principal, "view"):
+        return await site.problem(404, "No such model.")
+    hidden = secret_field_names(entry)
+    columns = [col for col in entry.shown_columns() if col not in hidden]
+    database = current_database()
+    return stream_download_response(
+        site,
+        StreamDownload(
+            _export_chunks(entry, principal, columns, database),
+            f"{model}.csv",
+            "text/csv; charset=utf-8",
+        ),
+    )
+
+
 async def add_form(
     self: API, request: Request, principal: Caller[Any], model: str
 ) -> Response:
@@ -219,6 +323,22 @@ async def add_form(
     view = FormView(model, entry, None, fields, values)
     view.inlines = await render_inlines(site, await load_inlines(site, entry, None))
     return await form_response(site, view)
+
+
+async def save_and_audit(  # noqa: PLR0913, PLR0917 - internal view helper
+    site: Site,
+    entry: ModelAdmin[Any],
+    model: str,
+    operation: str,
+    values: dict[str, Any],
+    links: dict[str, frozenset[str]],
+    row: Any,
+    forms: list[InlineForm],
+    fields: tuple[str, ...],
+) -> None:
+    saved = await save_row(site, entry, values, links, row)
+    await save_inlines(site, forms, saved, created=row is None)
+    await record_model_audit(site, entry, model, operation, saved, fields)
 
 
 async def add_submit(
@@ -240,7 +360,10 @@ async def add_submit(
     forms, message = await parse_inlines(site, entry, None, request.POST)
     blocked = bool(errors or message) or invalid(forms)
     if not blocked:
-        write = save_with_inlines(site, entry, values, links, None, forms)
+        added_fields = changed_field_names(entry, values, None, links)
+        write = save_and_audit(
+            site, entry, model, "add", values, links, None, forms, added_fields
+        )
         message = await guarded(write)
     if blocked or message:
         view = FormView(
@@ -298,7 +421,10 @@ async def edit_submit(
     forms, message = await parse_inlines(site, entry, row, request.POST)
     blocked = bool(errors or message) or invalid(forms)
     if not blocked:
-        write = save_with_inlines(site, entry, values, links, row, forms)
+        changed_fields = changed_field_names(entry, values, original, links)
+        write = save_and_audit(
+            site, entry, model, "change", values, links, row, forms, changed_fields
+        )
         message = await guarded(write)
     if blocked or message:
         view = FormView(
@@ -311,23 +437,32 @@ async def edit_submit(
     )
 
 
-async def delete_form(
-    self: API, request: Request, principal: Caller[Any], model: str, key: str
+async def delete_confirm_page(
+    site: Site,
+    entry: ModelAdmin[Any],
+    model: str,
+    key: str,
+    row: Any,
+    *,
+    expired: bool = False,
 ) -> Response:
-    site = Site(self.admin, request, principal)  # type: ignore[attr-defined]
-    entry, row = await open_row(site, model, key, "delete")
-    if entry is None:
-        return await site.problem(404, "Not found.")
+    purpose = f"delete\x00{model}\x00{key}"
+    token = site.admin.csrf.confirm_token(
+        site.principal.id, csrf_nonce(site.token), purpose
+    )
     content = site.admin.templates.render(
         "confirm",
         action=site.url(model, key, "delete", **site.state.query(done="")),
         csrf=site.token,
-        hidden=Raw(""),
-        message=f"Delete {entry.title_for(principal, row)}? This cannot be undone.",
+        hidden=Raw(
+            f'<input type="hidden" name="{CONFIRMED_FIELD}" value="{escape(token)}">'
+        ),
+        message=f"Delete {entry.title_for(site.principal, row)}? This cannot be undone.",
         button_class="hn-btn hn-danger",
         button_label="Delete",
         cancel=site.url(model, **site.state.query(done="")),
     )
+    notice = site.parts.toned_notice(Tone.WARN, CONFIRM_EXPIRED) if expired else Raw("")
     return await site.page(
         "Delete",
         content,
@@ -336,8 +471,60 @@ async def delete_form(
             (entry.plural(), site.url(model)),
             ("Delete", ""),
         ],
+        notice=notice,
         active=model,
     )
+
+
+HISTORY_LIMIT = 50
+
+
+async def history_page(
+    self: API, request: Request, principal: Caller[Any], model: str, key: str
+) -> Response:
+    site = Site(self.admin, request, principal)  # type: ignore[attr-defined]
+    source = site.admin.history
+    entry, row = await open_row(site, model, key, "view")
+    if entry is None or source is None:
+        return await site.problem(404, "Not found.")
+    pk = str(getattr(row, entry.model.__primary_key__))
+    found = await source(model, pk, HISTORY_LIMIT)
+    zone = site.admin.timezone
+    lines = "".join(
+        f"<tr><td>{escape(item.occurred_at.astimezone(zone).strftime('%Y-%m-%d %H:%M'))}"
+        f"</td><td>{escape(item.actor)}</td><td>{escape(item.action)}</td>"
+        f"<td>{escape(item.summary)}</td></tr>"
+        for item in list(found)[:HISTORY_LIMIT]
+    )
+    content = Raw(
+        '<table class="hn-table"><caption class="hn-visually-hidden">Changes to this row, newest '
+        'first</caption><thead><tr><th scope="col">When</th><th scope="col">Who</th>'
+        '<th scope="col">Action</th><th scope="col">Summary</th></tr></thead>'
+        f"<tbody>{lines or '<tr><td colspan=4>No changes recorded.</td></tr>'}"
+        "</tbody></table>"
+    )
+    title = entry.title_for(site.principal, row)
+    return await site.page(
+        "History",
+        content,
+        crumbs=[
+            (site.admin.workspace, site.url()),
+            (entry.plural(), site.url(model)),
+            (title, site.url(model, key)),
+            ("History", ""),
+        ],
+        active=model,
+    )
+
+
+async def delete_form(
+    self: API, request: Request, principal: Caller[Any], model: str, key: str
+) -> Response:
+    site = Site(self.admin, request, principal)  # type: ignore[attr-defined]
+    entry, row = await open_row(site, model, key, "delete")
+    if entry is None:
+        return await site.problem(404, "Not found.")
+    return await delete_confirm_page(site, entry, model, key, row)
 
 
 async def delete_submit(
@@ -351,7 +538,25 @@ async def delete_submit(
         return await site.problem(
             403, "The form expired or is invalid. Reload and try again."
         )
-    message = await guarded(entry.remove(row, principal))
+    if CONFIRMED_FIELD not in request.POST:
+        return await delete_confirm_page(site, entry, model, key, row)
+    nonce = csrf_nonce(request.POST.get(CSRF_FIELD, ""))
+    status = site.admin.csrf.confirm_check(
+        request.POST[CONFIRMED_FIELD],
+        site.principal.id,
+        nonce,
+        f"delete\x00{model}\x00{key}",
+    )
+    if status == "invalid":
+        return await site.problem(403, CONFIRM_INVALID)
+    if status == "expired":
+        return await delete_confirm_page(site, entry, model, key, row, expired=True)
+
+    async def delete_and_audit() -> None:
+        await entry.remove(row, principal)
+        await record_model_audit(site, entry, model, "delete", row)
+
+    message = await guarded(delete_and_audit())
     if message:
         return await site.problem(409, message)
     return Response(
@@ -360,11 +565,17 @@ async def delete_submit(
 
 
 async def remove_all(
-    entry: ModelAdmin[Any], rows: list[Any], principal: Caller[Any]
+    entry: ModelAdmin[Any],
+    rows: list[Any],
+    principal: Caller[Any],
+    site: Site | None = None,
+    model: str = "",
 ) -> None:
     """All deletions in one savepoint: either every row goes or none does."""
     for row in rows:
         await entry.remove(row, principal)
+        if site is not None:
+            await record_model_audit(site, entry, model, "delete", row)
 
 
 def bulk_keys(
@@ -478,6 +689,13 @@ def authorized_bulk_action(
     return False, action
 
 
+def bulk_purpose(
+    model: str, selected_action: str, deleted_view: bool, ids: Sequence[str]
+) -> str:
+    digest = hashlib.sha256("\x00".join(sorted(ids)).encode()).hexdigest()
+    return f"bulk\x00{model}\x00{selected_action}\x00{int(deleted_view)}\x00{digest}"
+
+
 async def bulk_confirmation(
     site: Site,
     model: str,
@@ -485,13 +703,21 @@ async def bulk_confirmation(
     rows: list[Any],
     selected_action: str,
     action: BulkAction[Any] | None,
+    *,
+    expired: bool = False,
 ) -> Response:
+    pk_name = entry.model.__primary_key__
+    ids = [str(getattr(row, pk_name)) for row in rows]
+    deleted_view = bool(getattr(getattr(site, "state", None), "deleted", False))
+    resolved_purpose = bulk_purpose(model, selected_action, deleted_view, ids)
+    token = site.admin.csrf.confirm_token(
+        site.principal.id, csrf_nonce(site.token), resolved_purpose
+    )
     hidden = Raw(
-        '<input type="hidden" name="confirmed" value="1">'
+        f'<input type="hidden" name="{CONFIRMED_FIELD}" value="{escape(token)}">'
         f'<input type="hidden" name="action" value="{escape(selected_action)}">'
         + "".join(
-            f'<input type="hidden" name="ids" value="{escape(getattr(row, entry.model.__primary_key__))}">'
-            for row in rows
+            f'<input type="hidden" name="ids" value="{escape(item)}">' for item in ids
         )
     )
     builtin = {
@@ -540,23 +766,36 @@ async def bulk_confirmation(
         if action is None
         else action.label
     )
-    return await site.page(title, content, active=model)
+    notice = site.parts.toned_notice(Tone.WARN, CONFIRM_EXPIRED) if expired else Raw("")
+    return await site.page(title, content, notice=notice, active=model)
 
 
-async def run_bulk_action(
+async def run_bulk_action(  # noqa: PLR0913, PLR0917 - preserves monkeypatch signature
     entry: ModelAdmin[Any],
     rows: list[Any],
     principal: Caller[Any],
     action: BulkAction[Any] | None,
     selected_action: str,
+    notice_out: list[str | None] | None = None,
+    site: Site | None = None,
+    model: str = "",
 ) -> str:
     if selected_action in {"restore", "hard-delete"}:
         return await guarded(
-            lifecycle_bulk_write(entry, rows, principal, selected_action)
+            lifecycle_bulk_write(entry, rows, principal, selected_action, site, model)
         )
     if action is None:
-        return await guarded(remove_all(entry, rows, principal))
-    return await guarded(action.handler(tuple(rows), principal))
+        return await guarded(remove_all(entry, rows, principal, site, model))
+
+    async def invoke() -> None:
+        result = await action.handler(tuple(rows), principal)
+        if site is not None:
+            for row in rows:
+                await record_model_audit(site, entry, model, action.name, row)
+        if notice_out is not None and isinstance(result, str):
+            notice_out.append(result)
+
+    return await guarded(invoke())
 
 
 async def lifecycle_bulk_write(
@@ -564,6 +803,8 @@ async def lifecycle_bulk_write(
     rows: list[Any],
     principal: Caller[Any],
     selected_action: str,
+    site: Site | None = None,
+    model: str = "",
 ) -> None:
     """Apply one built-in action to deleted rows within the caller's scope."""
     key = entry.model.__primary_key__
@@ -574,6 +815,8 @@ async def lifecycle_bulk_write(
             await query.arestore()
         else:
             await query.ahard_delete()
+        if site is not None:
+            await record_model_audit(site, entry, model, selected_action, row)
 
 
 async def bulk(
@@ -622,16 +865,39 @@ async def finish_bulk(
         return Response(
             303, headers=[("location", site.url(model, **site.state.query()))]
         )
-    if site.request.POST.get("confirmed") != "1":
+    pk_name = entry.model.__primary_key__
+    deleted_view = bool(getattr(getattr(site, "state", None), "deleted", False))
+    purpose = bulk_purpose(
+        model,
+        selected_action,
+        deleted_view,
+        [str(getattr(row, pk_name)) for row in rows],
+    )
+    if CONFIRMED_FIELD not in site.request.POST:
         return await bulk_confirmation(
             site, model, entry, rows, selected_action, action
         )
-    failed = await run_bulk_action(entry, rows, site.principal, action, selected_action)
+    nonce = csrf_nonce(site.request.POST.get(CSRF_FIELD, ""))
+    status = site.admin.csrf.confirm_check(
+        site.request.POST[CONFIRMED_FIELD], site.principal.id, nonce, purpose
+    )
+    if status == "invalid":
+        return await site.problem(403, CONFIRM_INVALID)
+    if status == "expired":
+        return await bulk_confirmation(
+            site, model, entry, rows, selected_action, action, expired=True
+        )
+    notice_out: list[str | None] = []
+    failed = await run_bulk_action(
+        entry, rows, site.principal, action, selected_action, notice_out, site, model
+    )
     if failed:
         return await site.problem(409, failed)
     done = "deleted" if action is None else f"action:{model}:{action.name}"
     if selected_action in {"restore", "hard-delete"}:
         done = f"action:{model}:{selected_action}"
+    elif action is not None and notice_out and notice_out[0] in action.notices:
+        done = f"action:{model}:{action.name}:{notice_out[0]}:{len(rows)}"
     return Response(
         303,
         headers=[("location", site.url(model, **site.state.query(done=done)))],
@@ -646,9 +912,11 @@ VIEWS: dict[str, Callable[..., Any]] = {
     "index": index,
     "search": search,
     "listing": listing,
+    "export_csv": export_csv,
     "add_form": add_form,
     "add_submit": add_submit,
     "edit_form": edit_form,
+    "history_page": history_page,
     "edit_submit": edit_submit,
     "delete_form": delete_form,
     "delete_submit": delete_submit,
@@ -674,11 +942,13 @@ ROUTES: list[tuple[str, str, str, bool]] = [
     ("index", "GET", "/", False),
     ("search", "GET", "/search", False),
     ("listing", "GET", "/{model}", False),
+    ("export_csv", "GET", "/{model}/export.csv", False),
     ("add_form", "GET", "/{model}/add", False),
     ("add_submit", "POST", "/{model}/add", True),
     ("bulk", "POST", "/{model}/bulk", True),
     ("edit_form", "GET", "/{model}/{key}", False),
     ("edit_submit", "POST", "/{model}/{key}", True),
+    ("history_page", "GET", "/{model}/{key}/history", False),
     ("delete_form", "GET", "/{model}/{key}/delete", False),
     ("delete_submit", "POST", "/{model}/{key}/delete", True),
 ]

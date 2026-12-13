@@ -167,14 +167,14 @@ class DatabaseIdempotency:
         database = self._db()
         now = int(time.time())
         p1, p2, p3, p4, p5, p6 = _placeholders(database.dialect, 6)
-        await database.execute(
+        await database.aexecute(
             f"DELETE FROM {self.table} "  # noqa: S608 - validated table identifier
             f"WHERE storage_key = {p1} AND expires_at <= {p2}",
             storage_key,
             now,
         )
         try:
-            await database.execute(
+            await database.aexecute(
                 f"INSERT INTO {self.table} "  # noqa: S608 - validated table identifier
                 "(storage_key, request_hash, status, headers_json, "
                 "body_b64, expires_at) "
@@ -194,7 +194,7 @@ class DatabaseIdempotency:
         self, database: Database, storage_key: str, request_hash: str, now: int
     ) -> tuple[ClaimOutcome, IdempotencyRecord | None]:
         p1 = _placeholders(database.dialect, 1)[0]
-        row = await database.fetch_one(
+        row = await database.afetch_one(
             f"SELECT request_hash, status, headers_json, body_b64, expires_at "  # noqa: S608
             f"FROM {self.table} WHERE storage_key = {p1}",
             storage_key,
@@ -231,7 +231,7 @@ class DatabaseIdempotency:
         database = self._db()
         now = int(time.time())
         p1, p2, p3, p4, p5, p6 = _placeholders(database.dialect, 6)
-        await database.execute(
+        await database.aexecute(
             f"UPDATE {self.table} SET status = {p1}, headers_json = {p2}, "  # noqa: S608
             f"body_b64 = {p3}, expires_at = {p4} "
             f"WHERE storage_key = {p5} AND request_hash = {p6}",
@@ -246,7 +246,7 @@ class DatabaseIdempotency:
     async def release(self, storage_key: str, request_hash: str) -> None:
         database = self._db()
         p1, p2 = _placeholders(database.dialect, 2)
-        await database.execute(
+        await database.aexecute(
             f"DELETE FROM {self.table} "  # noqa: S608 - validated table identifier
             f"WHERE storage_key = {p1} AND request_hash = {p2} AND status = 0",
             storage_key,

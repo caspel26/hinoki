@@ -53,7 +53,7 @@ def backend_url(name: str, tmp_path: Path) -> str:
 
 
 async def count(database: Database) -> int:
-    rows = await database.fetch("SELECT COUNT(*) AS n FROM hinoki_rate_limits")
+    rows = await database.afetch("SELECT COUNT(*) AS n FROM hinoki_rate_limits")
     return int(rows[0]["n"])
 
 
@@ -63,7 +63,7 @@ async def database(
 ) -> AsyncIterator[Database]:
     connected = await Database.connect(backend_url(request.param, tmp_path), max_size=4)
     await migrator.apply(connected, MIGRATIONS, namespace="ratelimit")
-    await connected.execute("DELETE FROM hinoki_rate_limits")
+    await connected.aexecute("DELETE FROM hinoki_rate_limits")
     yield connected
     connected.close()
 
@@ -134,7 +134,7 @@ async def test_the_state_column_is_indexed(database: Database) -> None:
         "WHERE table_schema = DATABASE() AND table_name = 'hinoki_rate_limits' "
         "AND column_name = 'state'"
     )
-    rows = await database.fetch(queries.get(database.dialect, mysql))
+    rows = await database.afetch(queries.get(database.dialect, mysql))
 
     assert int(rows[0]["n"]) >= 1
 
@@ -159,7 +159,7 @@ async def test_an_unknown_client_has_a_wider_shared_quota(database: Database) ->
 async def test_stored_buckets_are_digests_not_addresses(database: Database) -> None:
     await RateLimit(5, 60, clock=clock()).adecide(context(database, "203.0.113.55"))
 
-    rows = await database.fetch("SELECT bucket FROM hinoki_rate_limits")
+    rows = await database.afetch("SELECT bucket FROM hinoki_rate_limits")
     assert len(rows) == 1
     bucket = str(rows[0]["bucket"])
     assert len(bucket) == 64 and "203" not in bucket

@@ -55,7 +55,7 @@ def checksum(path: Path) -> str:
 
 
 async def recorded(database: Database, namespace: str = "") -> dict[str, str]:
-    rows = await database.fetch(SELECT_LEDGER)
+    rows = await database.afetch(SELECT_LEDGER)
     prefix = f"{namespace}:" if namespace else ""
     return {
         row["name"][len(prefix) :]: row["checksum"]
@@ -65,7 +65,7 @@ async def recorded(database: Database, namespace: str = "") -> dict[str, str]:
 
 
 async def ensure_ledger(database: Database) -> None:
-    await database.execute(
+    await database.aexecute(
         CREATE_SQLITE_LEDGER
         if database.dialect == "sqlite"
         else CREATE_MYSQL_LEDGER
@@ -76,7 +76,7 @@ async def ensure_ledger(database: Database) -> None:
 
 async def ledger_exists(database: Database) -> bool:
     dialect = "mysql" if database.dialect == "mariadb" else database.dialect
-    return bool(await database.fetch(LEDGER_EXISTS[dialect]))
+    return bool(await database.afetch(LEDGER_EXISTS[dialect]))
 
 
 async def status(
@@ -125,13 +125,13 @@ async def apply_one(database: Database, path: Path, *, namespace: str = "") -> b
     """One file, one transaction. False when it was already applied."""
     async with database.migration():
         if database.dialect == "postgres":
-            await database.fetch("SELECT pg_advisory_xact_lock($1)", LOCK_KEY)
+            await database.afetch("SELECT pg_advisory_xact_lock($1)", LOCK_KEY)
         applied = await recorded(database, namespace)
         if path.stem in applied:
             return False
         try:
             for statement in statements(path.read_text(encoding="utf-8")):
-                await database.execute(statement)
+                await database.aexecute(statement)
         except DatabaseError as error:
             detail = (
                 "failed; DDL may be partially applied and was not rolled back"
@@ -139,14 +139,14 @@ async def apply_one(database: Database, path: Path, *, namespace: str = "") -> b
                 else "failed and was rolled back"
             )
             raise MigrationError(f"{path.stem} {detail}") from error
-        if database.dialect == "sqlite" and await database.fetch(
+        if database.dialect == "sqlite" and await database.afetch(
             "PRAGMA foreign_key_check"
         ):
             raise MigrationError(
                 f"{path.stem} violates SQLite foreign key constraints "
                 "and was rolled back"
             )
-        await database.execute(
+        await database.aexecute(
             INSERT_SQLITE_LEDGER
             if database.dialect == "sqlite"
             else INSERT_MYSQL_LEDGER

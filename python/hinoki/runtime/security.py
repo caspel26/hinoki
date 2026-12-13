@@ -12,7 +12,7 @@ from typing import Any, NamedTuple, Protocol, cast
 from hinoki import core
 from hinoki.runtime.requests import Scope
 from hinoki.runtime.responses import Response
-from hinoki.settings import AppSettings, SecuritySettings
+from hinoki.settings import AppSettings, FrameOptions, SecuritySettings
 
 FRAME = b"x-frame-options"
 REFERRER = b"referrer-policy"
@@ -57,15 +57,19 @@ _security_headers = cast("_SecurityHeadersFn", _native.security_headers)
 
 
 def headers_for(settings: SecuritySettings, scheme: str) -> list[tuple[bytes, bytes]]:
-    """Return the framework-owned policy headers for one effective scheme."""
-    return _security_headers(
-        settings.frame_options.value,
+    """Return the framework-owned policy headers for one effective scheme.
+    ``frame_options=None`` leaves ``X-Frame-Options`` out of every answer."""
+    headers = _security_headers(
+        (settings.frame_options or FrameOptions.SAMEORIGIN).value,
         settings.referrer_policy.value,
         settings.hsts_seconds,
         settings.hsts_include_subdomains,
         settings.hsts_preload,
         scheme,
     )
+    if settings.frame_options is None:
+        return [header for header in headers if header[0] != FRAME]
+    return headers
 
 
 def https_redirect(

@@ -1,8 +1,8 @@
 """``Model``, ``field``, ``pk`` and ``foreign_key``: single-table Active Record models.
 
 Typing note: construction (``Post(title=...)``) is checked statically;
-keyword-style helpers such as ``Post.acreate(**values)`` are not (see
-docs/typing.md) until generated stubs exist.
+keyword-style helpers such as ``Post.acreate(**values)`` are checked by the
+optional ``hinoki.mypy_plugin`` (see docs/typing.md).
 """
 
 from __future__ import annotations
@@ -2020,7 +2020,7 @@ class Model:
             dialect=database.dialect,
         )
         if not returning:
-            await database.execute(sql, *params)
+            await database.aexecute(sql, *params)
             return
         key = cls.__primary_key__
         # The Hinoki primary key is materialized before the write, so the
@@ -2673,7 +2673,7 @@ async def _run_single_upsert[M: Model](
     if returning and database.dialect not in NO_RETURNING:
         rows = await stored_rows(database, sql, params)
         return model.from_row(rows[0]) if rows else None
-    affected = await database.execute(sql, *params)
+    affected = await database.aexecute(sql, *params)
     if not returning or affected == 0:
         return None
     lookup = {col: row_map[col] for col in targets}
@@ -2703,5 +2703,5 @@ async def _upsert_batches(
             returning=None,
             dialect=database.dialect,
         )
-        total += await database.execute(sql, *params)
+        total += await database.aexecute(sql, *params)
     return total

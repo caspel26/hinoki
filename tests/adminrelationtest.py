@@ -80,11 +80,11 @@ ROWS = (
 async def database(tmp_path: Path) -> AsyncIterator[str]:
     url = f"sqlite://{tmp_path / 'relations.sqlite3'}"
     opened = await Database.connect(url)
-    await opened.execute(
+    await opened.aexecute(
         "CREATE TABLE ar_resellers (id integer PRIMARY KEY, name text NOT NULL, "
         "tenant text NOT NULL, secret_code text NOT NULL)"
     )
-    await opened.execute(
+    await opened.aexecute(
         "CREATE TABLE ar_orgs (id integer PRIMARY KEY, title text NOT NULL, "
         "reseller_id integer)"
     )
@@ -196,7 +196,7 @@ async def test_a_title_skips_a_relation_that_is_not_loaded(
         ("columns", "missing__name"),
         ("columns", "reseller__orgs__title"),
         ("search", "reseller__id"),
-        ("ordering", "reseller__name"),
+        ("ordering", "reseller__missing"),
     ],
 )
 def test_a_relation_path_that_cannot_work_is_refused(option: str, name: str) -> None:

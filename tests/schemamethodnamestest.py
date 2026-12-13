@@ -201,7 +201,7 @@ async def test_generated_crud_and_its_mcp_tool_read_model_columns(
     url = f"sqlite:///{tmp_path / 'names.sqlite3'}"
     database = await Database.connect(url, max_size=1, wait=1)
     try:
-        await database.execute(
+        await database.aexecute(
             create_table_sql("method_name_docs", table_state(Doc), "sqlite")
         )
     finally:

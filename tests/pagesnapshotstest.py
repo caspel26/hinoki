@@ -143,11 +143,11 @@ async def database(tmp_path: Path) -> AsyncIterator[tuple[Database, str]]:
     url = f"sqlite://{tmp_path / 'pages.sqlite3'}"
     db = await Database.connect(url, max_size=2)
     await migrator.apply(db, migrations_path(), namespace="admin")
-    await db.execute(
+    await db.aexecute(
         "CREATE TABLE snap_notes (id integer PRIMARY KEY, title text NOT NULL, "
         "done boolean NOT NULL DEFAULT 0)"
     )
-    await db.execute(
+    await db.aexecute(
         "INSERT INTO snap_notes (id, title, done) "
         "VALUES (1, 'Write docs', 0), (2, 'Ship it', 1)"
     )

@@ -226,15 +226,15 @@ def ensure_empty_output(path: Path) -> None:
 async def seed_database(row_count: int) -> None:
     database = await Database.connect(DATABASE_URL, max_size=1)
     try:
-        await database.execute("DROP TABLE IF EXISTS row_wire_bench_records")
-        await database.execute(
+        await database.aexecute("DROP TABLE IF EXISTS row_wire_bench_records")
+        await database.aexecute(
             "CREATE TABLE row_wire_bench_records ("
             "id integer PRIMARY KEY, title text NOT NULL, count bigint NOT NULL, "
             "ratio double precision NOT NULL, active boolean NOT NULL, "
             "created_at timestamptz NOT NULL, nullable text NULL, "
             "hidden integer NOT NULL)"
         )
-        await database.execute(
+        await database.aexecute(
             "INSERT INTO row_wire_bench_records "
             "SELECT n, 'record-' || n, n::bigint, n::double precision / 10, "
             "(n % 2 = 0), timestamptz '2026-01-01 00:00:00+00' "
@@ -250,7 +250,7 @@ async def seed_database(row_count: int) -> None:
 async def postgres_version() -> str:
     database = await Database.connect(DATABASE_URL, max_size=1)
     try:
-        rows = await database.fetch("SELECT version() AS version")
+        rows = await database.afetch("SELECT version() AS version")
         return str(rows[0]["version"])
     finally:
         database.close()
@@ -342,7 +342,7 @@ async def inspect_variant(
             patch.object(
                 Database,
                 "fetch",
-                TrackedDatabaseCall("fetch", Database.fetch, events),
+                TrackedDatabaseCall("fetch", Database.afetch, events),
             ),
             patch.object(
                 Database,

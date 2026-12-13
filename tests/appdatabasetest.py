@@ -57,8 +57,8 @@ class Count(Schema):
 @http.post("/visits", status=201, atomic=True)
 async def visit() -> Count:
     database = current_database()
-    await database.execute("INSERT INTO visits DEFAULT VALUES")
-    rows = await database.fetch("SELECT COUNT(*) AS count FROM visits")
+    await database.aexecute("INSERT INTO visits DEFAULT VALUES")
+    rows = await database.afetch("SELECT COUNT(*) AS count FROM visits")
     return Count(count=rows[0]["count"])
 
 
@@ -142,7 +142,7 @@ def test_failed_replacement_keeps_the_automatic_module_replaceable() -> None:
 async def test_the_automatic_pool_serves_transactional_actions(tmp_path: Path) -> None:
     url = f"sqlite://{tmp_path / 'visits.sqlite3'}"
     setup = await Database.connect(url)
-    await setup.execute("CREATE TABLE visits (id INTEGER PRIMARY KEY)")
+    await setup.aexecute("CREATE TABLE visits (id INTEGER PRIMARY KEY)")
     setup.close()
     app = Hinoki(
         settings=settings_with(url), include=[visit], modules=[NeedsDatabase()]

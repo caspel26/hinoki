@@ -28,7 +28,7 @@ uv run hinoki migrations apply
 | | `hinoki dev` / `serve` | Run with reload / run for production, on Kiso or Granian; `--interface wsgi` serves a WSGI callable. | [Serve](serving.md) |
 | | `hinoki worker` | Run the persistent background job worker sharing the application's `Module` lifespan (`--queues`, `--concurrency`). | [Jobs](jobs.md) |
 | | `hinoki shell` | Python shell with the app, its settings and models, top-level `await`. | [Shell](shell.md) |
-| Inspect | `hinoki check` | Run the architecture rules; `--theme PATH` checks one theme directory without a project. | [Inspect](inspect.md#check) |
+| Inspect | `hinoki check` | Run the architecture rules and report public, host-exempt, header opt-out, untransacted and atomic-GET-with-`head=True` actions (`atomic_get_head` in JSON); `--theme PATH` checks one theme directory without a project. | [Inspect](inspect.md#check) |
 | | `hinoki doctor` | Environment, manifest and app diagnostics. | [Inspect](inspect.md#doctor) |
 | | `hinoki routes` | Every route with its access policy and server lane, why and how to change it; writes or checks a lane snapshot. | [Inspect](inspect.md#routes) |
 | | `hinoki events` | Every event handler in execution order, the event limits and the apps' `events` targets. | [Inspect](inspect.md#events) |
@@ -196,7 +196,9 @@ a worked example.
 `plan --check` fails CI (exit 1) when the models have changes that no migration
 file records, and exits 2 when the database it plans for cannot be resolved; it
 never connects to a database. In a project it imports the application to read
-its database unless `--database` or `HINOKI_DATABASE_URL` is set. Migration
+its database unless `--dialect`, `--database` or `HINOKI_DATABASE_URL` is set.
+`plan --dialect {postgres,sqlite,mysql,mariadb}` selects the SQL dialect
+directly offline and cannot be combined with `--database`. Migration
 safety across apps, destructive changes and the ledger are explained in
 [Migrations](migrations.md).
 

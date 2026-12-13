@@ -62,6 +62,25 @@ struct Node {
     /// The `{*name}` tail of this node and the actions it serves by method.
     tail: Option<(String, HashMap<String, u32>)>,
     actions: HashMap<String, u32>,
+    slash_actions: HashMap<String, u32>,
+}
+
+impl Node {
+    fn actions_for(&self, trailing: bool) -> &HashMap<String, u32> {
+        if trailing {
+            &self.slash_actions
+        } else {
+            &self.actions
+        }
+    }
+
+    fn actions_for_mut(&mut self, trailing: bool) -> &mut HashMap<String, u32> {
+        if trailing {
+            &mut self.slash_actions
+        } else {
+            &mut self.actions
+        }
+    }
 }
 
 /// One segment of a route template.
@@ -77,13 +96,23 @@ pub struct Router {
     root: Node,
 }
 
-fn segments(template: &str) -> Option<Vec<&str>> {
+fn segments(template: &str) -> Option<(Vec<&str>, bool)> {
     let rest = template.strip_prefix('/')?;
     if rest.is_empty() {
-        return Some(Vec::new());
+        return Some((Vec::new(), false));
     }
-    let parts: Vec<&str> = rest.split('/').collect();
-    parts.iter().all(|s| !s.is_empty()).then_some(parts)
+    let (body, trailing) = match rest.strip_suffix('/') {
+        Some(trimmed) => (trimmed, true),
+        None => (rest, false),
+    };
+    if body.is_empty() {
+        return None;
+    }
+    let parts: Vec<&str> = body.split('/').collect();
+    parts
+        .iter()
+        .all(|s| !s.is_empty())
+        .then_some((parts, trailing))
 }
 
 fn segment(seg: &str) -> Result<Segment<'_>, ()> {
@@ -101,19 +130,20 @@ fn segment(seg: &str) -> Result<Segment<'_>, ()> {
     }
 }
 
-/// The parsed segments of a template; a tail is allowed only last.
-fn parsed(template: &str) -> Option<Vec<Segment<'_>>> {
-    let parts = segments(template)?
+/// The parsed segments of a template; a tail is allowed only last and never
+/// with a trailing slash.
+fn parsed(template: &str) -> Option<(Vec<Segment<'_>>, bool)> {
+    let (raw, trailing) = segments(template)?;
+    let parts = raw
         .into_iter()
         .map(segment)
         .collect::<Result<Vec<_>, ()>>()
         .ok()?;
-    let early_tail = parts
+    let bad_tail = parts
         .iter()
-        .rev()
-        .skip(1)
-        .any(|part| matches!(part, Segment::Tail(_)));
-    (!early_tail).then_some(parts)
+        .enumerate()
+        .any(|(i, part)| matches!(part, Segment::Tail(_)) && (trailing || i + 1 < parts.len()));
+    (!bad_tail).then_some((parts, trailing))
 }
 
 impl Router {
@@ -123,7 +153,7 @@ impl Router {
 
     /// The parameter names encoded in a route template, in path order.
     pub fn parameter_names(template: &str) -> Result<Vec<String>, RouteError> {
-        let parts =
+        let (parts, _) =
             parsed(template).ok_or_else(|| RouteError::InvalidTemplate(template.to_owned()))?;
         Ok(parts
             .into_iter()
@@ -135,7 +165,7 @@ impl Router {
     }
 
     pub fn add(&mut self, method: &str, template: &str, action: u32) -> Result<(), RouteError> {
-        let parts =
+        let (parts, trailing) =
             parsed(template).ok_or_else(|| RouteError::InvalidTemplate(template.to_owned()))?;
         let method = method.to_ascii_uppercase();
         let mut node = &mut self.root;
@@ -163,7 +193,7 @@ impl Router {
             };
             return Self::insert(actions, method, template, action);
         }
-        Self::insert(&mut node.actions, method, template, action)
+        Self::insert(node.actions_for_mut(trailing), method, template, action)
     }
 
     /// The `{name}` child of `node`, created when it is the first parameter
@@ -227,21 +257,26 @@ impl Router {
     }
 
     pub fn find(&self, method: &str, path: &str) -> Match {
-        let Some(segs) = segments(path) else {
+        let Some((segs, trailing)) = segments(path) else {
             return Match::NotFound;
         };
         let method = method.to_ascii_uppercase();
         let mut params = Vec::new();
-        if let Some(action) = Self::walk(&self.root, &segs, &method, &mut params) {
+        if let Some(action) = Self::walk(&self.root, &segs, trailing, &method, &mut params) {
             return Match::Found { action, params };
         }
-        let mut allowed = Vec::new();
-        Self::collect_methods(&self.root, &segs, &mut allowed);
-        if allowed.is_empty() {
+        let mut pairs = Vec::new();
+        Self::collect_methods(&self.root, &segs, trailing, &mut pairs);
+        if pairs.is_empty() {
             return Match::NotFound;
         }
-        allowed.sort();
-        allowed.dedup();
+        pairs.sort_by_key(|(_, action)| *action);
+        let mut allowed: Vec<String> = Vec::with_capacity(pairs.len());
+        for (method, _) in pairs {
+            if !allowed.contains(&method) {
+                allowed.push(method);
+            }
+        }
         Match::MethodNotAllowed { allowed }
     }
 
@@ -249,58 +284,74 @@ impl Router {
     fn walk(
         node: &Node,
         segs: &[&str],
+        trailing: bool,
         method: &str,
         params: &mut Vec<(String, String)>,
     ) -> Option<u32> {
         let Some((head, tail)) = segs.split_first() else {
-            return node.actions.get(method).copied();
+            return node.actions_for(trailing).get(method).copied();
         };
         if let Some(action) = node
             .literals
             .get(*head)
-            .and_then(|child| Self::walk(child, tail, method, params))
+            .and_then(|child| Self::walk(child, tail, trailing, method, params))
         {
             return Some(action);
         }
         if let Some((name, child)) = node.param.as_ref() {
             params.push((name.clone(), (*head).to_owned()));
-            let found = Self::walk(child, tail, method, params);
+            let found = Self::walk(child, tail, trailing, method, params);
             if found.is_some() {
                 return found;
             }
             params.pop();
         }
-        Self::tail_match(node, segs, method, params)
+        Self::tail_match(node, segs, trailing, method, params)
     }
 
     /// The tail of `node`, the last resort: it takes every remaining segment
-    /// (there is at least one), joined with `/` as they came.
+    /// (there is at least one), joined with `/` as they came. Never matches a
+    /// path ending in `/`.
     fn tail_match(
         node: &Node,
         segs: &[&str],
+        trailing: bool,
         method: &str,
         params: &mut Vec<(String, String)>,
     ) -> Option<u32> {
+        if trailing {
+            return None;
+        }
         let (name, actions) = node.tail.as_ref()?;
         let action = actions.get(method).copied()?;
         params.push((name.clone(), segs.join("/")));
         Some(action)
     }
 
-    /// Methods of every route whose path shape matches, over all branches.
-    fn collect_methods(node: &Node, segs: &[&str], out: &mut Vec<String>) {
+    /// `(method, action)` pairs of every route whose path shape matches, over all branches.
+    fn collect_methods(node: &Node, segs: &[&str], trailing: bool, out: &mut Vec<(String, u32)>) {
         let Some((head, tail)) = segs.split_first() else {
-            out.extend(node.actions.keys().cloned());
+            out.extend(
+                node.actions_for(trailing)
+                    .iter()
+                    .map(|(method, action)| (method.clone(), *action)),
+            );
             return;
         };
         if let Some(child) = node.literals.get(*head) {
-            Self::collect_methods(child, tail, out);
+            Self::collect_methods(child, tail, trailing, out);
         }
         if let Some((_, child)) = node.param.as_ref() {
-            Self::collect_methods(child, tail, out);
+            Self::collect_methods(child, tail, trailing, out);
         }
-        if let Some((_, actions)) = node.tail.as_ref() {
-            out.extend(actions.keys().cloned());
+        if !trailing {
+            if let Some((_, actions)) = node.tail.as_ref() {
+                out.extend(
+                    actions
+                        .iter()
+                        .map(|(method, action)| (method.clone(), *action)),
+                );
+            }
         }
     }
 }
@@ -366,11 +417,21 @@ mod tests {
     }
 
     #[test]
-    fn reports_method_not_allowed_with_sorted_methods() {
+    fn reports_method_not_allowed_in_registration_order() {
         assert_eq!(
             router().find("DELETE", "/posts"),
             Match::MethodNotAllowed {
                 allowed: vec!["GET".into(), "POST".into()]
+            }
+        );
+        let mut r = Router::new();
+        r.add("POST", "/items", 1).unwrap();
+        r.add("GET", "/items", 2).unwrap();
+        r.add("DELETE", "/items", 3).unwrap();
+        assert_eq!(
+            r.find("PUT", "/items"),
+            Match::MethodNotAllowed {
+                allowed: vec!["POST".into(), "GET".into(), "DELETE".into()]
             }
         );
     }
@@ -384,11 +445,11 @@ mod tests {
             r.find("DELETE", "/posts/featured"),
             found(7, &[("post_id", "featured")])
         );
-        // 405 lists the methods of every branch matching the path.
+        // 405 lists the methods of every branch matching the path in registration order.
         assert_eq!(
             r.find("PATCH", "/posts/featured"),
             Match::MethodNotAllowed {
-                allowed: vec!["DELETE".into(), "GET".into()]
+                allowed: vec!["GET".into(), "DELETE".into()]
             }
         );
     }
@@ -533,11 +594,73 @@ mod tests {
             r.add("get", "/posts", 9),
             Err(RouteError::Duplicate { .. })
         ));
-        for bad in ["posts", "/a//b", "/a/{}", "/a/{x", "/a/x}y", "/a/{b{c}}"] {
+        for bad in [
+            "posts",
+            "//",
+            "/login//",
+            "/a//b",
+            "/a/{}",
+            "/a/{x",
+            "/a/x}y",
+            "/a/{b{c}}",
+            "/files/{*p}/",
+        ] {
             assert!(
                 matches!(r.add("GET", bad, 9), Err(RouteError::InvalidTemplate(_))),
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn trailing_slash_routes_are_distinct_and_exact() {
+        let mut r = Router::new();
+        r.add("GET", "/", 1).unwrap();
+        r.add("GET", "/login", 2).unwrap();
+        r.add("POST", "/login", 3).unwrap();
+        r.add("GET", "/login/", 4).unwrap();
+        r.add("PUT", "/login/", 5).unwrap();
+        r.add("GET", "/users/{id}/", 6).unwrap();
+
+        assert_eq!(r.find("GET", "/"), found(1, &[]));
+        assert_eq!(r.find("GET", "//"), Match::NotFound);
+        assert_eq!(r.find("GET", "/login"), found(2, &[]));
+        assert_eq!(r.find("POST", "/login"), found(3, &[]));
+        assert_eq!(r.find("GET", "/login/"), found(4, &[]));
+        assert_eq!(r.find("PUT", "/login/"), found(5, &[]));
+        assert_eq!(r.find("GET", "/login//"), Match::NotFound);
+
+        // Separate 405 Allow lists for /login vs /login/.
+        assert_eq!(
+            r.find("DELETE", "/login"),
+            Match::MethodNotAllowed {
+                allowed: vec!["GET".into(), "POST".into()]
+            }
+        );
+        assert_eq!(
+            r.find("DELETE", "/login/"),
+            Match::MethodNotAllowed {
+                allowed: vec!["GET".into(), "PUT".into()]
+            }
+        );
+
+        // Parameter capture on trailing-slash route; non-slash misses.
+        assert_eq!(r.find("GET", "/users/42/"), found(6, &[("id", "42")]));
+        assert_eq!(r.find("GET", "/users/42"), Match::NotFound);
+        assert_eq!(Router::parameter_names("/users/{id}/").unwrap(), ["id"]);
+
+        // Duplicate on trailing-slash template is refused.
+        assert!(matches!(
+            r.add("GET", "/login/", 99),
+            Err(RouteError::Duplicate { .. })
+        ));
+    }
+
+    #[test]
+    fn tail_route_never_matches_trailing_slash() {
+        let r = tail_router();
+        assert_eq!(r.find("GET", "/static/a/"), Match::NotFound);
+        assert_eq!(r.find("POST", "/static/a/"), Match::NotFound);
+        assert_eq!(r.find("GET", "/static/a/b/"), Match::NotFound);
     }
 }

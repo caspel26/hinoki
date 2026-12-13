@@ -14,17 +14,22 @@ is JSON, else text.
 from __future__ import annotations
 
 import asyncio
+import os
 import secrets
 import threading
 from collections.abc import AsyncIterator, Coroutine, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from pathlib import Path
 from types import TracebackType
 from typing import Any, TypeVar
+from urllib.parse import urlsplit, urlunsplit
 
 from hinoki import core
 from hinoki.app import Hinoki
+from hinoki.db import Database
+from hinoki.orm import migrator
 from hinoki.resources import GENERATED
 from hinoki.runtime.origins import IN_PROCESS
 from hinoki.utils import _read_utc
@@ -65,6 +70,52 @@ FRAMEWORK_CODES = frozenset(
         "cors_origin_denied",
     }
 )
+
+
+POSTGRES_URL_VARIABLE = "HINOKI_TEST_DATABASE_URL"
+POSTGRES_SCHEMES = ("postgres://", "postgresql://")
+
+
+class PostgresUnavailable(RuntimeError):
+    """No PostgreSQL server is configured for tests (the variable is unset or the
+    URL is not a PostgreSQL one). A test runner may turn it into a skip."""
+
+
+@asynccontextmanager
+async def disposable_postgres(
+    server_url: str | None = None, *, migrations: Path | None = None
+) -> AsyncIterator[str]:
+    """A fresh, empty PostgreSQL database for one test; yields its URL.
+
+    ``server_url`` defaults to ``$HINOKI_TEST_DATABASE_URL`` and must point at a
+    disposable server whose role may create databases. A uniquely named database
+    is created on it, migrated from ``migrations`` when given, and dropped when
+    the block ends, so tests never share rows. Raises ``PostgresUnavailable``
+    when no PostgreSQL URL is configured.
+    """
+    url = server_url or os.environ.get(POSTGRES_URL_VARIABLE, "")
+    if not url.startswith(POSTGRES_SCHEMES):
+        raise PostgresUnavailable(
+            f"{POSTGRES_URL_VARIABLE} is not set to a PostgreSQL URL"
+        )
+    name = f"hinoki_test_{secrets.token_hex(8)}"
+    parts = urlsplit(url)
+    fresh = urlunsplit(parts._replace(path=f"/{name}"))
+    admin = await Database.connect(url, max_size=1)
+    try:
+        await admin.aexecute(f'CREATE DATABASE "{name}"')
+        try:
+            if migrations is not None:
+                target = await Database.connect(fresh, max_size=1)
+                try:
+                    await migrator.apply(target, migrations)
+                finally:
+                    target.close()
+            yield fresh
+        finally:
+            await admin.aexecute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+    finally:
+        admin.close()
 
 
 @dataclass(frozen=True, slots=True)

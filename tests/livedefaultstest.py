@@ -560,19 +560,19 @@ async def test_postgres_identity_and_default_findings() -> None:
     database = await Database.connect(POSTGRES_URL)
     try:
         for table in tables:
-            await database.execute(f"DROP TABLE IF EXISTS {table}")
-        await database.execute(
+            await database.aexecute(f"DROP TABLE IF EXISTS {table}")
+        await database.aexecute(
             "CREATE TABLE dflt_generated (id bigint GENERATED ALWAYS AS IDENTITY "
             "PRIMARY KEY, total integer)"
         )
-        await database.execute(
+        await database.aexecute(
             "CREATE TABLE dflt_unused (id uuid PRIMARY KEY, "
             "created_at timestamptz NOT NULL DEFAULT now(), note text)"
         )
         live = await introspect(POSTGRES_URL, set(tables), "public")
     finally:
         for table in tables:
-            await database.execute(f"DROP TABLE IF EXISTS {table}")
+            await database.aexecute(f"DROP TABLE IF EXISTS {table}")
         database.close()
     assert sorted(messages(Generated, live)) == ["id"]
     assert "database default now()" in messages(Unused, live)["created_at"]

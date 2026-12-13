@@ -358,11 +358,11 @@ def test_every_code_the_lane_can_give_has_words() -> None:
         re.MULTILINE,
     )
     formatter = re.findall(
-        r'return "([a-z_]+)" if is_wire_only\(.*\) else "([a-z_]+)"',
+        r'return "(error_formatter|response_options)"',
         Path(crudplan.__file__).read_text(),
     )
-    assert formatter == [("response_options", "error_formatter")]
-    emitted = {*gates, *proofs, *codes, *plans, *formatter[0]}
+    assert set(formatter) == {"response_options", "error_formatter"}
+    emitted = {*gates, *proofs, *codes, *plans, *formatter}
     emitted |= {"sync_handler", "unsupported_input"}
     emitted.discard(
         "not_generated_crud_action"

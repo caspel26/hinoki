@@ -47,7 +47,7 @@ class WidgetAdmin(ModelAdmin[Widget]):
 async def client(tmp_path: Path) -> AsyncIterator[ASGIClient]:
     url = f"sqlite://{tmp_path / 'fields.sqlite3'}"
     database = await Database.connect(url)
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE af_widgets (id integer PRIMARY KEY, name text NOT NULL, "
         "extra text NOT NULL, settings text NOT NULL, tags text, raw text, note text)"
     )

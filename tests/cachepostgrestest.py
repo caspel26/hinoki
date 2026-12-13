@@ -24,15 +24,15 @@ pytestmark = pytest.mark.skipif(
 async def cache() -> AsyncIterator[DatabaseCache]:
     assert URL is not None
     database = await Database.connect(URL)
-    await database.execute("DROP TABLE IF EXISTS hinoki_cache")
-    await database.execute(
+    await database.aexecute("DROP TABLE IF EXISTS hinoki_cache")
+    await database.aexecute(
         "CREATE TABLE hinoki_cache (cache_key varchar(256) PRIMARY KEY, "
         "value_hex text NOT NULL, expires_at varchar(64) NOT NULL)"
     )
     try:
         yield DatabaseCache(database)
     finally:
-        await database.execute("DROP TABLE hinoki_cache")
+        await database.aexecute("DROP TABLE hinoki_cache")
         database.close()
 
 

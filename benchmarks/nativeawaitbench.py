@@ -25,7 +25,7 @@ async def timed(db: Database, sql: str, expected_rows: int) -> float:
 
     async def worker() -> None:
         for _ in range(per_task):
-            rows = await db.fetch(sql)
+            rows = await db.afetch(sql)
             if len(rows) != expected_rows:
                 raise AssertionError(f"{len(rows)} rows, expected {expected_rows}")
 
@@ -36,9 +36,9 @@ async def timed(db: Database, sql: str, expected_rows: int) -> float:
 async def measure(rounds: int) -> dict[str, dict[str, float]]:
     with tempfile.TemporaryDirectory() as tmp:
         db = await Database.connect(f"sqlite://{Path(tmp) / 'b.sqlite3'}", max_size=8)
-        await db.execute("create table t (id integer primary key, v text)")
+        await db.aexecute("create table t (id integer primary key, v text)")
         for n in range(100):
-            await db.execute("insert into t (v) values (?)", f"value-{n}")
+            await db.aexecute("insert into t (v) values (?)", f"value-{n}")
         cases = {
             "fetch_1": ("select id, v from t where id = 1", 1),
             "fetch_100": ("select id, v from t", 100),

@@ -27,6 +27,7 @@ or activate `.venv`.
 hinoki migrations plan                  # a project with one app
 hinoki migrations plan billing          # one app of several
 hinoki migrations plan billing --name add-invoice-index
+hinoki migrations plan billing --dialect postgres
 ```
 
 `plan` writes two files into the app's migration package:
@@ -39,9 +40,11 @@ In a project with several apps, `plan` needs the app name; `--check` and
 
 !!! warning "Plan for the backend you deploy"
     The SQL uses the dialect of the [selected database](#which-database):
-    usually the application's own `database` setting. Point it at the
-    production backend (a disposable database of the same kind) before
-    planning. The state file is backend-neutral.
+    usually the application's own `database` setting. Pass `--dialect`
+    (`postgres`, `sqlite`, `mysql`, or `mariadb`) to plan SQL for a target
+    backend offline without resolving a database URL (mutually exclusive with
+    `--database`), or point `--database` / `HINOKI_DATABASE_URL` at the target
+    backend. The state file is backend-neutral.
 
 ## Review before applying
 

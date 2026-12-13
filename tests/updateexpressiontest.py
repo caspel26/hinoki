@@ -131,8 +131,8 @@ class Spender(Model, table="lk_spenders"):
 async def test_a_hook_of_a_task_that_cannot_nest_is_not_lent_the_transaction(
     db: Database,
 ) -> None:
-    await db.execute("DROP TABLE IF EXISTS lk_spenders")
-    await db.execute(
+    await db.aexecute("DROP TABLE IF EXISTS lk_spenders")
+    await db.aexecute(
         create_table_sql("lk_spenders", table_state(Spender, db.dialect), db.dialect)
     )
     try:
@@ -144,7 +144,7 @@ async def test_a_hook_of_a_task_that_cannot_nest_is_not_lent_the_transaction(
         await asyncio.create_task(Spender.acreate(id=3))  # no open transaction
         assert (await stored()).stock == 3
     finally:
-        await db.execute("DROP TABLE lk_spenders")
+        await db.aexecute("DROP TABLE lk_spenders")
 
 
 async def test_timestamps_and_status_tracking(db: Database) -> None:

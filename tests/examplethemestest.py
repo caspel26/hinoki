@@ -79,10 +79,10 @@ def build_app(theme: Path, url: str) -> Hinoki:
 async def database(tmp_path: Path) -> AsyncIterator[tuple[Database, str]]:
     url = f"sqlite://{tmp_path / 'themes.sqlite3'}"
     db = await Database.connect(url, max_size=2)
-    await db.execute(
+    await db.aexecute(
         "CREATE TABLE example_theme_notes (id integer PRIMARY KEY, title text NOT NULL)"
     )
-    await db.execute(
+    await db.aexecute(
         "INSERT INTO example_theme_notes (id, title) VALUES (1, 'Audit'), (2, 'Close')"
     )
     yield db, url

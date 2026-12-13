@@ -142,7 +142,7 @@ async def database(
 async def drop(connection: Database) -> None:
     quote = "`" if connection.dialect in {"mysql", "mariadb"} else '"'
     for table in TABLES:
-        await connection.execute(f"DROP TABLE IF EXISTS {quote}{table}{quote}")
+        await connection.aexecute(f"DROP TABLE IF EXISTS {quote}{table}{quote}")
 
 
 async def two_step_oracle(
@@ -160,7 +160,7 @@ async def two_step_oracle(
         filters=[(side.near, "in", ids)],
         dialect=database.dialect,
     )
-    pairs = await database.fetch(sql, *params)
+    pairs = await database.afetch(sql, *params)
     query = side.target.all() if scope is None else scope
     key = side.target.__primary_key__
     order = list(query.order)
@@ -413,7 +413,7 @@ async def test_prefetch_uses_one_query_per_owner_chunk(
     (oracle_item,) = await Item.filter(id=item.id)
     database = current_database()
     calls = 0
-    original_fetch = database.fetch
+    original_fetch = database.afetch
     original_models = database.fetch_models
 
     async def fetch(*args: object, **kwargs: object) -> object:
@@ -426,7 +426,7 @@ async def test_prefetch_uses_one_query_per_owner_chunk(
         calls += 1
         return await original_models(*args, **kwargs)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(database, "fetch", fetch)
+    monkeypatch.setattr(database, "afetch", fetch)
     monkeypatch.setattr(database, "fetch_models", fetch_models)
     await Holder.__links__["items"].prefetch([first, second, empty], None)
     assert calls == 3

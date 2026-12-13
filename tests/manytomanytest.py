@@ -84,13 +84,13 @@ async def db(tmp_path: Path) -> AsyncIterator[Database]:
     database = await Database.connect(URL, max_size=2, wait=0.5)
     tables = ("m2m_post_tags", "m2m_tags", "m2m_posts", "hinoki_migrations")
     for table in tables:
-        await database.execute(f"DROP TABLE IF EXISTS {table}")
+        await database.aexecute(f"DROP TABLE IF EXISTS {table}")
     plan([Post, Tag, PostTag], tmp_path, "initial")
     await migrator.apply(database, tmp_path)
     with use_database(database):
         yield database
     for table in tables:
-        await database.execute(f"DROP TABLE IF EXISTS {table}")
+        await database.aexecute(f"DROP TABLE IF EXISTS {table}")
     database.close()
 
 

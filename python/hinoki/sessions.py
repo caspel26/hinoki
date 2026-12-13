@@ -277,13 +277,13 @@ class DatabaseSessionStore(SessionStore):
 
     async def _execute(self, sql: str, *params: Param) -> int:
         database = self.database
-        return await database.execute(
+        return await database.aexecute(
             numbered_placeholders(database.dialect, sql), *params
         )
 
     async def _fetch_one(self, sql: str, *params: Param) -> Row | None:
         database = self.database
-        return await database.fetch_one(
+        return await database.afetch_one(
             numbered_placeholders(database.dialect, sql), *params
         )
 

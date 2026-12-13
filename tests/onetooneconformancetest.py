@@ -127,7 +127,7 @@ async def clear_one_to_one_tables(database: Database) -> None:
         "one_to_one_owners",
         "hinoki_migrations",
     ):
-        await database.execute(f"DROP TABLE IF EXISTS {table}")
+        await database.aexecute(f"DROP TABLE IF EXISTS {table}")
 
 
 async def check_one_to_one_behavior(database: Database) -> UUID:

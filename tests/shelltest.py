@@ -726,10 +726,10 @@ def test_shell_orm_query_uses_installed_sqlite_module(tmp_path: Path) -> None:
 
     async def seed() -> None:
         database = runtime.context.get(Database)
-        await database.execute(
+        await database.aexecute(
             "CREATE TABLE shell_notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL)"
         )
-        await database.execute("INSERT INTO shell_notes (title) VALUES (?)", "sample")
+        await database.aexecute("INSERT INTO shell_notes (title) VALUES (?)", "sample")
 
     try:
         runtime._submit(seed()).result()

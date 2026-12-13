@@ -271,12 +271,12 @@ async def test_generated_crud_delete_soft_deletes_and_reads_as_404(
 ) -> None:
     url = f"sqlite://{tmp_path / 'crud-soft-delete.sqlite3'}"
     database = await Database.connect(url)
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE crud_soft_items (id integer PRIMARY KEY, name text NOT NULL, "
         "deleted_at text)"
     )
-    await database.execute("INSERT INTO crud_soft_items VALUES (1, 'visible', NULL)")
-    await database.execute("INSERT INTO crud_soft_items VALUES (2, 'sync', NULL)")
+    await database.aexecute("INSERT INTO crud_soft_items VALUES (1, 'visible', NULL)")
+    await database.aexecute("INSERT INTO crud_soft_items VALUES (2, 'sync', NULL)")
     database.close()
 
     app = Hinoki(include=[SoftCrudAPI, SoftSyncAPI], modules=[DatabaseModule(url)])
@@ -1045,13 +1045,13 @@ async def _crud_http_request(
 async def test_native_list_retrieve_and_head_match_forced_python_lane() -> None:
     assert DATABASE_URL is not None
     database = await Database.connect(DATABASE_URL, max_size=2, wait=1)
-    await database.execute("DROP TABLE IF EXISTS crud_plan_items")
-    await database.execute(
+    await database.aexecute("DROP TABLE IF EXISTS crud_plan_items")
+    await database.aexecute(
         "CREATE TABLE crud_plan_items ("
         "id uuid PRIMARY KEY, name text NOT NULL, label text NOT NULL)"
     )
     item_id = uuid4()
-    await database.execute(
+    await database.aexecute(
         "INSERT INTO crud_plan_items (id, name, label) VALUES ($1, $2, $3)",
         item_id,
         "native 🌲",
@@ -1116,7 +1116,7 @@ async def test_native_list_retrieve_and_head_match_forced_python_lane() -> None:
     finally:
         await worker.stop()
         cleanup = await Database.connect(DATABASE_URL, max_size=1, wait=1)
-        await cleanup.execute("DROP TABLE IF EXISTS crud_plan_items")
+        await cleanup.aexecute("DROP TABLE IF EXISTS crud_plan_items")
         cleanup.close()
 
 
@@ -1260,8 +1260,8 @@ async def test_native_writes_match_forced_python_lane(
     assert DATABASE_URL is not None
     require_sql_trace()
     database = await Database.connect(DATABASE_URL, max_size=2, wait=1)
-    await database.execute("DROP TABLE IF EXISTS crud_plan_items")
-    await database.execute(
+    await database.aexecute("DROP TABLE IF EXISTS crud_plan_items")
+    await database.aexecute(
         "CREATE TABLE crud_plan_items ("
         "id uuid PRIMARY KEY, name text NOT NULL UNIQUE, label text NOT NULL)"
     )
@@ -1297,7 +1297,7 @@ async def test_native_writes_match_forced_python_lane(
         assert native_results[4][0] == 409
         worker.core._disarm_crud_plans()
         reset = await Database.connect(DATABASE_URL, max_size=1, wait=1)
-        await reset.execute("TRUNCATE TABLE crud_plan_items")
+        await reset.aexecute("TRUNCATE TABLE crud_plan_items")
         reset.close()
         for name, value in originals.items():
             monkeypatch.setattr(PlanItems, name, value)
@@ -1309,7 +1309,7 @@ async def test_native_writes_match_forced_python_lane(
     finally:
         await worker.stop()
         cleanup = await Database.connect(DATABASE_URL, max_size=1, wait=1)
-        await cleanup.execute("DROP TABLE IF EXISTS crud_plan_items")
+        await cleanup.aexecute("DROP TABLE IF EXISTS crud_plan_items")
         cleanup.close()
 
 
@@ -1319,7 +1319,7 @@ async def test_native_writes_match_forced_python_lane_on_sqlite(
     require_sql_trace()
     database_url = f"sqlite:///{tmp_path / 'native-writes.db'}"
     database = await Database.connect(database_url, max_size=2, wait=1)
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE crud_plan_items ("
         "id UUID PRIMARY KEY, name TEXT NOT NULL UNIQUE, label TEXT NOT NULL)"
     )
@@ -1355,7 +1355,7 @@ async def test_native_writes_match_forced_python_lane_on_sqlite(
         assert native_results[4][0] == 409
         worker.core._disarm_crud_plans()
         reset = await Database.connect(database_url, max_size=1, wait=1)
-        await reset.execute("DELETE FROM crud_plan_items")
+        await reset.aexecute("DELETE FROM crud_plan_items")
         reset.close()
         for name, value in originals.items():
             monkeypatch.setattr(PlanItems, name, value)
@@ -1372,16 +1372,16 @@ async def test_native_writes_match_forced_python_lane_on_sqlite(
 async def test_native_write_timeout_rolls_back_before_504() -> None:
     assert DATABASE_URL is not None
     database = await Database.connect(DATABASE_URL, max_size=2, wait=1)
-    await database.execute("DROP TABLE IF EXISTS crud_plan_items")
-    await database.execute(
+    await database.aexecute("DROP TABLE IF EXISTS crud_plan_items")
+    await database.aexecute(
         "CREATE TABLE crud_plan_items ("
         "id uuid PRIMARY KEY, name text NOT NULL UNIQUE, label text NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE FUNCTION hinoki_slow_crud_insert() RETURNS trigger "
         "LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.5); RETURN NEW; END $$"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TRIGGER hinoki_slow_crud_insert BEFORE INSERT ON crud_plan_items "
         "FOR EACH ROW EXECUTE FUNCTION hinoki_slow_crud_insert()"
     )
@@ -1402,14 +1402,14 @@ async def test_native_write_timeout_rolls_back_before_504() -> None:
         assert asyncio.get_running_loop().time() - started < 0.4
         await asyncio.sleep(0.55)
         inspection = await Database.connect(DATABASE_URL, max_size=1, wait=1)
-        remaining = await inspection.fetch("SELECT id FROM crud_plan_items")
+        remaining = await inspection.afetch("SELECT id FROM crud_plan_items")
         inspection.close()
         assert remaining == []
     finally:
         await worker.stop()
         cleanup = await Database.connect(DATABASE_URL, max_size=1, wait=1)
-        await cleanup.execute("DROP TABLE IF EXISTS crud_plan_items")
-        await cleanup.execute("DROP FUNCTION IF EXISTS hinoki_slow_crud_insert()")
+        await cleanup.aexecute("DROP TABLE IF EXISTS crud_plan_items")
+        await cleanup.aexecute("DROP FUNCTION IF EXISTS hinoki_slow_crud_insert()")
         cleanup.close()
 
 
@@ -1417,8 +1417,8 @@ async def test_native_write_timeout_rolls_back_before_504() -> None:
 async def test_native_write_survives_client_disconnect() -> None:
     assert DATABASE_URL is not None
     database = await Database.connect(DATABASE_URL, max_size=2, wait=1)
-    await database.execute("DROP TABLE IF EXISTS crud_plan_items")
-    await database.execute(
+    await database.aexecute("DROP TABLE IF EXISTS crud_plan_items")
+    await database.aexecute(
         "CREATE TABLE crud_plan_items ("
         "id uuid PRIMARY KEY, name text NOT NULL, label text NOT NULL)"
     )
@@ -1446,7 +1446,7 @@ async def test_native_write_survives_client_disconnect() -> None:
         deadline = asyncio.get_running_loop().time() + 2
         rows: list[dict[str, Any]] = []
         while not rows and asyncio.get_running_loop().time() < deadline:
-            rows = await inspection.fetch(
+            rows = await inspection.afetch(
                 "SELECT name FROM crud_plan_items WHERE name = $1", "disconnected"
             )
             if not rows:
@@ -1456,7 +1456,7 @@ async def test_native_write_survives_client_disconnect() -> None:
     finally:
         await worker.stop()
         cleanup = await Database.connect(DATABASE_URL, max_size=1, wait=1)
-        await cleanup.execute("DROP TABLE IF EXISTS crud_plan_items")
+        await cleanup.aexecute("DROP TABLE IF EXISTS crud_plan_items")
         cleanup.close()
 
 
@@ -2185,13 +2185,13 @@ def auth_cases() -> list[tuple[str, tuple[tuple[str, str], ...]]]:
 async def test_native_claims_auth_answers_like_the_python_lane() -> None:
     assert DATABASE_URL is not None
     database = await Database.connect(DATABASE_URL, max_size=2, wait=1)
-    await database.execute("DROP TABLE IF EXISTS crud_plan_items")
-    await database.execute(
+    await database.aexecute("DROP TABLE IF EXISTS crud_plan_items")
+    await database.aexecute(
         "CREATE TABLE crud_plan_items ("
         "id uuid PRIMARY KEY, name text NOT NULL, label text NOT NULL)"
     )
     item_id = uuid4()
-    await database.execute(
+    await database.aexecute(
         "INSERT INTO crud_plan_items (id, name, label) VALUES ($1, $2, $3)",
         item_id,
         "seed",
@@ -2264,7 +2264,7 @@ async def test_native_claims_auth_answers_like_the_python_lane() -> None:
     finally:
         await worker.stop()
         cleanup = await Database.connect(DATABASE_URL, max_size=1, wait=1)
-        await cleanup.execute("DROP TABLE IF EXISTS crud_plan_items")
+        await cleanup.aexecute("DROP TABLE IF EXISTS crud_plan_items")
         cleanup.close()
 
 
@@ -2505,7 +2505,7 @@ async def owned_scenario(  # noqa: PLR0915 - one linear request script
     finally:
         await worker.stop()
     database = await Database.connect(url, max_size=1, wait=1)
-    rows = await database.fetch(
+    rows = await database.afetch(
         "SELECT owner_id, title FROM crud_owned_notes ORDER BY title"
     )
     database.close()
@@ -2544,8 +2544,8 @@ async def test_native_owner_scope_answers_like_the_python_lane(
         else:
             url = os.environ[f"HINOKI_TEST_{backend.upper()}_URL"]
         database = await Database.connect(url, max_size=1, wait=1)
-        await database.execute("DROP TABLE IF EXISTS crud_owned_notes")
-        await database.execute(
+        await database.aexecute("DROP TABLE IF EXISTS crud_owned_notes")
+        await database.aexecute(
             create_table_sql("crud_owned_notes", table_state(OwnedNote), backend)
         )
         database.close()
@@ -2747,7 +2747,7 @@ async def test_native_filtered_list_matches_python_lane_on_sqlite(
 
     database_url = f"sqlite:///{tmp_path / 'native-filters.db'}"
     database = await Database.connect(database_url, max_size=2, wait=1)
-    await database.execute(
+    await database.aexecute(
         create_table_sql("crud_native_filter_invoices", table_state(Invoice), "sqlite")
     )
     rows = [
@@ -2757,7 +2757,7 @@ async def test_native_filtered_list_matches_python_lane_on_sqlite(
         (4, "INV-400", "void", 10, 5.0, None),
     ]
     for row in rows:
-        await database.execute(
+        await database.aexecute(
             "INSERT INTO crud_native_filter_invoices "
             "(id, reference, status, amount, rate, note) "
             "VALUES (?, ?, ?, ?, ?, ?)",
@@ -2997,7 +2997,7 @@ async def test_lifecycle_columns_match_forced_python_lane_on_sqlite(
     require_sql_trace()
     database_url = f"sqlite:///{tmp_path / 'native-rich.db'}"
     database = await Database.connect(database_url, max_size=2, wait=1)
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE crud_rich_items (deleted_at TEXT, id UUID PRIMARY KEY, "
         "name TEXT NOT NULL, share TEXT NOT NULL UNIQUE, price TEXT NOT NULL, "
         "due TEXT)"
@@ -3033,7 +3033,7 @@ async def test_lifecycle_columns_match_forced_python_lane_on_sqlite(
         )
         worker.core._disarm_crud_plans()
         reset = await Database.connect(database_url, max_size=1, wait=1)
-        await reset.execute("DELETE FROM crud_rich_items")
+        await reset.aexecute("DELETE FROM crud_rich_items")
         reset.close()
         for name, value in originals.items():
             monkeypatch.setattr(RichPlanItems, name, value)

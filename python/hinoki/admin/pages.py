@@ -56,6 +56,7 @@ from hinoki.admin.actions import (
     schema_defaults,
 )
 from hinoki.admin.actions import read_form as read_schema_form
+from hinoki.admin.exports import StreamDownload, stream_download_response
 from hinoki.admin.forms import FormField, render_field
 from hinoki.admin.modeladmin import OutOfScope
 from hinoki.admin.parts import Refusal, Tone
@@ -83,7 +84,7 @@ from hinoki.ui.charts import Chart, chart_html
 from hinoki.ui.fragments import icon_name
 from hinoki.ui.render import Context
 
-type Handler = Callable[..., Awaitable[Page | Redirect | Download]]
+type Handler = Callable[..., Awaitable[Page | Redirect | Download | StreamDownload]]
 
 
 # -- content blocks ----------------------------------------------------------
@@ -98,6 +99,7 @@ class Form(Block):
 
     submit: str = "Save"
     initial: Mapping[str, Any] = dataclasses.field(default_factory=dict)
+    cancel: str = ""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -557,6 +559,15 @@ def render_form(view: View, block: Form) -> Raw:
     )
     fields = view.loaded.get("", spec.fields)
     form_action = view.path or site.url(spec.root)
+    cancel = form_action
+    if block.cancel:
+        safe_cancel = safe_admin_path(site.admin.base, block.cancel)
+        if safe_cancel is None:
+            raise ValueError(
+                f"admin page {spec.path}: Form(cancel={block.cancel!r}) "
+                "must stay inside the admin"
+            )
+        cancel = safe_cancel
     form = site.admin.templates.render(
         "form",
         action=form_action,
@@ -566,7 +577,7 @@ def render_form(view: View, block: Form) -> Raw:
         fields=Raw(render_inputs(site, fields, values, view.errors)),
         meta=Raw(""),
         delete=Raw(""),
-        cancel=form_action,
+        cancel=cancel,
         submit=block.submit,
     )
     return (
@@ -753,6 +764,8 @@ async def answer(
 ) -> Response:
     if isinstance(result, Download):
         return download_response(view.site, result)
+    if isinstance(result, StreamDownload):
+        return stream_download_response(view.site, result)
     if isinstance(result, Redirect):
         return redirect(
             view.site,
@@ -764,7 +777,7 @@ async def answer(
         return await show(view, result, status, notice)
     raise TypeError(
         f"admin page {view.spec.path} returned {type(result).__name__}; "
-        "return Page(...), Redirect(...), or Download(...)"
+        "return Page(...), Redirect(...), Download(...), or StreamDownload(...)"
     )
 
 
