@@ -8,6 +8,7 @@ import os
 import re
 from collections.abc import AsyncIterator, Callable, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Annotated, Any, ClassVar
 from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import UUID, uuid4
@@ -38,8 +39,9 @@ from hinoki.admin import (
     Table,
     Text,
 )
+from hinoki.admin.pages import View, render_form
 from hinoki.admin.site import allows, check_narrowed, row_permission
-from hinoki.admin.templates import Raw
+from hinoki.admin.templates import Raw, Templates
 from hinoki.admin.users import AdminUser, migrations_path
 from hinoki.auth import BaseAuth, Caller
 from hinoki.db import Database, DatabaseModule
@@ -1737,3 +1739,41 @@ async def test_a_row_that_narrow_filters_out_is_404(
     reply = await fetch(client, headers, f"doc/{ids['locked']}?narrow=exclude")
 
     assert reply.status == 404
+
+
+def test_form_cancel_accepts_safe_admin_path_and_refuses_outside_urls() -> None:
+    class DummyForm(Schema):
+        title: str
+
+    admin = Admin(users=accounts())
+
+    @admin.page("/edit-item", title="Edit item", form=DummyForm)
+    async def edit_item(page: PageRequest[DummyForm]) -> Page:
+        return Page(Form())
+
+    spec = admin.pages["edit-item"]
+    site = SimpleNamespace(
+        admin=SimpleNamespace(
+            base="/admin", templates=Templates(), timezone=datetime.UTC
+        ),
+        token="csrf-placeholder",  # noqa: S106 - test fixture value
+        parts=SimpleNamespace(notice=lambda tone, msg: f"[{tone}:{msg}]"),
+        url=lambda *parts: "/admin/" + "/".join(parts),
+    )
+    view = View(
+        site=site,  # type: ignore[arg-type]
+        spec=spec,
+        values=None,
+        errors={},
+        path="/admin/edit-item",
+    )
+
+    default_html = str(render_form(view, Form()))
+    assert 'href="/admin/edit-item"' in default_html
+
+    safe_html = str(render_form(view, Form(cancel="/admin/notes")))
+    assert 'href="/admin/notes"' in safe_html
+
+    for bad in ("https://evil.example/phish", "//evil.example/phish", "/outside"):
+        with pytest.raises(ValueError, match="must stay inside the admin"):
+            render_form(view, Form(cancel=bad))

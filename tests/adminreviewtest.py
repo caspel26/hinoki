@@ -1,6 +1,7 @@
 """Regressions for the second independent review of the admin."""
 
 import os
+import re
 from collections.abc import AsyncIterator
 from typing import Any, ClassVar
 from urllib.parse import urlencode
@@ -215,8 +216,23 @@ async def test_bulk_delete_is_all_or_nothing(
     await db.execute("INSERT INTO arv_parents VALUES (1, 'a'), (2, 'b'), (3, 'c')")
     await db.execute("INSERT INTO arv_kids VALUES (1, 3)")  # parent 3 cannot be deleted
     token, headers = await session(client, "/admin/parents")
+    ask_body = urlencode(
+        [("csrf", token), ("ids", "1"), ("ids", "2"), ("ids", "3")]
+    ).encode()
+    ask = await client.request(
+        "POST", "/admin/parents/bulk", ask_body, content_type=FORM, headers=headers
+    )
+    assert ask.status == 200
+    confirmed = re.search(r'name="_confirmed" value="([^"]+)"', ask.body)
+    assert confirmed is not None
     body = urlencode(
-        [("csrf", token), ("confirmed", "1"), ("ids", "1"), ("ids", "2"), ("ids", "3")]
+        [
+            ("csrf", token),
+            ("_confirmed", confirmed[1]),
+            ("ids", "1"),
+            ("ids", "2"),
+            ("ids", "3"),
+        ]
     ).encode()
     reply = await client.request(
         "POST", "/admin/parents/bulk", body, content_type=FORM, headers=headers

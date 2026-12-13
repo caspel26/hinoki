@@ -5,15 +5,18 @@ from datetime import datetime
 from types import SimpleNamespace
 from typing import Any, cast
 
+import pytest
+
 from hinoki import db
 from hinoki.admin import components, templates
 from hinoki.admin.components import Components
-from hinoki.admin.lists import render_toolbar, tab_bar
+from hinoki.admin.lists import apply_state, render_toolbar, tab_bar, table_head
 from hinoki.admin.modeladmin import ModelAdmin
 from hinoki.admin.parts import Tab
 from hinoki.admin.site import ListState, Site
 from hinoki.admin.templates import Templates
-from hinoki.orm import Model, field, pk
+from hinoki.errors import RegistrationError
+from hinoki.orm import Model, OnDelete, field, foreign_key, pk
 
 
 @db.soft_delete()
@@ -26,6 +29,19 @@ class Draft(Model, table="admin_ux_drafts"):
 class Plain(Model, table="admin_ux_plain"):
     id: int = pk()
     qty: int
+
+
+class Writer(Model, table="admin_ux_writers"):
+    id: int = pk()
+    name: str
+
+
+class Story(Model, table="admin_ux_stories"):
+    id: int = pk()
+    title: str
+    writer_id: int | None = foreign_key(
+        Writer, on_delete=OnDelete.SET_NULL, default=None
+    )
 
 
 def site_for(state: ListState) -> Site:
@@ -86,3 +102,48 @@ def test_ui_resources_are_read_on_first_use_not_on_import() -> None:
     assert "toolbar" in templates.component_names()
     assert "search" in components.icon_names()
     assert Components is not None
+
+
+def test_sort_fields_validation_at_registration() -> None:
+    bad_key = entry_of(
+        Story, columns=("title",), sort_fields={"writer__name": "writer_id"}
+    )
+    with pytest.raises(RegistrationError, match="sort_fields"):
+        bad_key.validate_config("stories")
+
+    bad_target = entry_of(
+        Story, columns=("title", "writer__name"), sort_fields={"writer__name": "nope"}
+    )
+    with pytest.raises(RegistrationError, match="sort_fields"):
+        bad_target.validate_config("stories")
+
+
+def test_sort_fields_header_and_query_ordering() -> None:
+    entry = entry_of(
+        Story,
+        columns=("title", "writer__name", "writer__id"),
+        sort_fields={"writer__name": "writer_id"},
+    )
+    entry.validate_config("stories")
+
+    asc_head = str(
+        table_head(
+            site_for(ListState(sort="writer__name", direction="asc")),
+            "stories",
+            entry,
+            bulk=False,
+        )
+    )
+    assert 'aria-sort="ascending"' in asc_head
+    assert "sort=writer__name" in asc_head
+    assert '<th scope="col">Writer</th>' in asc_head
+
+    desc_query = apply_state(
+        entry, Story.all(), ListState(sort="writer__name", direction="desc")
+    )
+    assert desc_query.order == (("writer_id", True),)
+
+    asc_query = apply_state(
+        entry, Story.all(), ListState(sort="writer__name", direction="asc")
+    )
+    assert asc_query.order == (("writer_id", False),)

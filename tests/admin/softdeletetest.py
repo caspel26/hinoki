@@ -12,6 +12,7 @@ import pytest
 from hinoki import db
 from hinoki.admin import views
 from hinoki.admin.components import Components
+from hinoki.admin.csrf import Csrf, csrf_nonce
 from hinoki.admin.lists import bulk_controls, table_rows
 from hinoki.admin.modeladmin import BulkAction, ModelAdmin
 from hinoki.admin.site import ListState, Site
@@ -20,6 +21,7 @@ from hinoki.admin.views import (
     authorize_bulk_rows,
     authorized_bulk_action,
     bulk_confirmation,
+    bulk_purpose,
     finish_bulk,
     run_bulk_action,
 )
@@ -30,7 +32,9 @@ from hinoki.orm import Model, OnDelete, field, foreign_key, pk, use_database
 
 
 def fake_site(state: ListState, principal: Caller[Any]) -> Site:
-    async def page(_title: str, content: Any, *, active: str = "") -> Response:
+    async def page(
+        _title: str, content: Any, *, notice: Any = "", active: str = ""
+    ) -> Response:
         return Response(200, str(content))
 
     def url(*parts: str, **query: str) -> str:
@@ -41,19 +45,31 @@ def fake_site(state: ListState, principal: Caller[Any]) -> Site:
     async def problem(status: int, message: str) -> Response:
         return Response(status, message)
 
+    csrf = Csrf("s" * 32)
+    token = csrf.mint(principal.id)
     return cast(
         Site,
         SimpleNamespace(
-            admin=SimpleNamespace(templates=Templates(), models={}),
+            admin=SimpleNamespace(templates=Templates(), models={}, csrf=csrf),
             principal=principal,
             state=state,
-            token="x",  # noqa: S106 - synthetic request token
+            token=token,
             parts=Components(Templates()),
             url=url,
             page=page,
             problem=problem,
         ),
     )
+
+
+def confirmed_post(
+    site: Any, model: str, action: str, ids: list[str]
+) -> SimpleNamespace:
+    purpose = bulk_purpose(model, action, bool(site.state.deleted), ids)
+    tok = site.admin.csrf.confirm_token(
+        site.principal.id, csrf_nonce(site.token), purpose
+    )
+    return SimpleNamespace(POST={"csrf": site.token, "_confirmed": tok})
 
 
 @db.track_status("status", changed_at="status_changed_at")
@@ -194,7 +210,7 @@ async def test_admin_restrict_hard_delete_becomes_conflict_and_keeps_deleted_vie
     await row.asoft_delete()
     await DependentRow.acreate(id=1, row_id=row.id)
     site: Any = fake_site(ListState(deleted=True), principal)
-    site.request = SimpleNamespace(POST={"confirmed": "1"})
+    site.request = confirmed_post(site, "audited-rows", "hard-delete", ["20"])
     result = await finish_bulk(
         site, PurgingAdmin(), "audited-rows", ["20"], "hard-delete", None, False
     )
@@ -245,7 +261,7 @@ async def test_restore_redirect_preserves_deleted_view_and_notice(
     )
     await row.asoft_delete()
     site: Any = fake_site(ListState(deleted=True), principal)
-    site.request = SimpleNamespace(POST={"confirmed": "1"})
+    site.request = confirmed_post(site, "audited-rows", "restore", ["40"])
     response = await finish_bulk(
         site, ScopedAdmin(), "audited-rows", ["40"], "restore", None, False
     )
@@ -321,7 +337,7 @@ async def test_cross_tenant_restore_and_hard_delete_do_not_touch_other_rows(
     assert await AuditedRow.with_deleted().filter(id=61).aexists()
 
     site: Any = fake_site(ListState(deleted=True), attacker)
-    site.request = SimpleNamespace(POST={"confirmed": "1"})
+    site.request = confirmed_post(site, "audited-rows", "restore", ["61"])
     response = await finish_bulk(
         site, entry, "audited-rows", ["61"], "restore", None, False
     )
@@ -353,7 +369,7 @@ async def test_deleted_view_bulk_rejects_delete_and_custom_actions(
         site.csrf_ok = lambda: True
         monkeypatch.setattr(views, "Site", lambda *_args, _site=site: _site)
         request = SimpleNamespace(
-            POST=PostForm({"action": [action], "ids": ["70"], "confirmed": ["1"]})
+            POST=PostForm({"action": [action], "ids": ["70"], "_confirmed": ["1"]})
         )
         api: Any = SimpleNamespace(admin=SimpleNamespace())
         response = await views.bulk(api, cast(Any, request), principal, "audited-rows")

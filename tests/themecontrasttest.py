@@ -7,14 +7,19 @@ import pytest
 from hinoki.admin.themes import THEMES, Theme
 
 AA = 4.5
+AA_NON_TEXT = 3.0
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
 PAIRS = [
     ("text", "bg"), ("text", "surface"), ("text", "surface-2"), ("text", "sidebar-bg"),
-    ("text", "hover"), ("muted", "bg"), ("muted", "surface"), ("muted", "sidebar-bg"),
-    ("accent-ink", "accent"), ("accent-ink", "accent-hover"), ("accent-text", "bg"),
-    ("accent-text", "surface"), ("accent-soft-ink", "accent-soft"),
-    ("ok-ink", "ok-bg"), ("warn-ink", "warn-bg"), ("danger-ink", "danger-bg"),
+    ("text", "hover"), ("muted", "bg"), ("muted", "surface"), ("muted", "surface-2"),
+    ("muted", "sidebar-bg"), ("accent-ink", "accent"), ("accent-ink", "accent-hover"),
+    ("accent-text", "bg"), ("accent-text", "surface"), ("accent-text", "surface-2"),
+    ("accent-soft-ink", "accent-soft"), ("ok-ink", "ok-bg"), ("warn-ink", "warn-bg"),
+    ("danger-ink", "danger-bg"), ("danger-ink", "surface"), ("danger-ink", "bg"),
     ("danger-on", "danger"), ("avatar-ink", "avatar-bg"), ("text", "accent-soft"),
+]  # fmt: skip
+NON_TEXT_PAIRS = [
+    ("focus", "bg"), ("focus", "surface"), ("line-strong", "surface"),
 ]  # fmt: skip
 
 
@@ -50,10 +55,28 @@ def failures(theme: Theme, scheme: str) -> list[str]:
     return found
 
 
+def non_text_failures(theme: Theme, scheme: str) -> list[str]:
+    tokens = theme.light if scheme == "light" else theme.dark
+    found = []
+    for foreground, background in NON_TEXT_PAIRS:
+        for fg in colors(tokens[foreground]):
+            for bg in colors(tokens[background]):
+                ratio = contrast(fg, bg)
+                if ratio < AA_NON_TEXT:
+                    found.append(f"{foreground} {fg} on {background} {bg}: {ratio:.2f}")
+    return found
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("name", sorted(THEMES))
 def test_every_pair_reaches_wcag_aa(name: str, scheme: str) -> None:
     assert failures(THEMES[name], scheme) == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("name", sorted(THEMES))
+def test_focus_and_borders_reach_wcag_non_text_contrast(name: str, scheme: str) -> None:
+    assert non_text_failures(THEMES[name], scheme) == []
 
 
 def test_the_formula_matches_published_values() -> None:

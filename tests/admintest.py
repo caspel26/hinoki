@@ -71,7 +71,7 @@ from hinoki.admin.views import (
 )
 from hinoki.db import Database, DatabaseError, DatabaseModule
 from hinoki.errors import ErrorDetail, ModelValidationError, RegistrationError
-from hinoki.http import Response
+from hinoki.http import Request, Response
 from hinoki.orm import (
     Model,
     OnDelete,
@@ -890,6 +890,107 @@ async def test_admin_dashboard_skips_hidden_entry_and_renders_activity(
     assert "Changed a note" in response.body.decode()
 
 
+async def test_dashboard_stats_receives_request_and_preserves_old_stats_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen_requests: list[object] = []
+
+    class LegacyStatsAdmin(ModelAdmin[Note]):
+        async def stats(self, principal: Caller[Any]) -> list[Stat]:
+            return [Stat("Legacy", 7)]
+
+    class RequestStatsAdmin(ModelAdmin[Note]):
+        async def dashboard_stats(
+            self, principal: Caller[Any], request: Request
+        ) -> list[Stat]:
+            seen_requests.append(request)
+            return [Stat("With request", 3)]
+
+    admin = Admin(access=staff, secret=SECRET, dashboard=("hidden",))
+    admin.register(LegacyStatsAdmin, slug="legacy")
+    admin.register(RequestStatsAdmin, slug="reqstats")
+
+    class FakeSite:
+        def __init__(self, *_args: object) -> None:
+            self.admin = admin
+
+        def entry(self, _slug: str) -> None:
+            return None
+
+        def header(self, *_args: object) -> str:
+            return "header"
+
+        def done_notice(self) -> str:
+            return ""
+
+        async def page(self, _title: str, content: Raw, **_kwargs: object) -> Response:
+            return Response(200, str(content))
+
+    monkeypatch.setattr(admin_views, "Site", FakeSite)
+    caller = Caller(id="staff", user="staff")
+    fake_request = cast(Any, SimpleNamespace(marker="req-1"))
+    fake_self = SimpleNamespace(admin=admin)
+    response = await index(cast(Any, fake_self), fake_request, caller)
+    body = response.body.decode()
+    assert response.status == 200
+    assert "Legacy" in body and "7" in body
+    assert "With request" in body and "3" in body
+    assert seen_requests == [fake_request]
+
+
+async def test_dashboard_stats_limit_validation_and_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for bad in (0, -1, 25, True):
+        with pytest.raises(ValueError, match="dashboard_stats"):
+            Admin(access=staff, secret=SECRET, dashboard_stats=bad)
+
+    default_admin = Admin(access=staff, secret=SECRET)
+    assert default_admin.dashboard_stats == 6
+
+    class ManyStatsAdmin(ModelAdmin[Note]):
+        async def dashboard_stats(
+            self, principal: Caller[Any], request: Request
+        ) -> list[Stat]:
+            return [Stat(f"Metric {i}", i) for i in range(1, 9)]
+
+    for limit in (1, 8, 24):
+        admin = Admin(
+            access=staff, secret=SECRET, dashboard=("hidden",), dashboard_stats=limit
+        )
+        assert admin.dashboard_stats == limit
+        admin.register(ManyStatsAdmin, slug="many")
+
+        class FakeSite:
+            def __init__(self, site_admin: Admin, *_args: object) -> None:
+                self.admin = site_admin
+
+            def entry(self, _slug: str) -> None:
+                return None
+
+            def header(self, *_args: object) -> str:
+                return "header"
+
+            def done_notice(self) -> str:
+                return ""
+
+            async def page(
+                self, _title: str, content: Raw, **_kwargs: object
+            ) -> Response:
+                return Response(200, str(content))
+
+        monkeypatch.setattr(admin_views, "Site", FakeSite)
+        caller = Caller(id="staff", user="staff")
+        response = await index(
+            cast(Any, SimpleNamespace(admin=admin)), cast(Any, None), caller
+        )
+        body = response.body.decode()
+        expected = min(limit, 8)
+        assert f"Metric {expected}" in body
+        if expected < 8:
+            assert f"Metric {expected + 1}" not in body
+
+
 def test_admin_bulk_row_authorization_fails_closed_for_custom_actions() -> None:
     principal = Caller(id="admin", user="admin")
     key = uuid4()
@@ -945,13 +1046,20 @@ async def test_admin_bulk_views_report_bad_targets_empty_sets_and_failures(
         return "action refused"
 
     monkeypatch.setattr("hinoki.admin.views.run_bulk_action", failed_action)
+    ask = await submit(
+        client,
+        "/admin/notes/bulk",
+        {"csrf": token, "action": "mark-done", "ids": str(key)},
+        headers,
+    )
+    assert ask.status == 200
     failed = await submit(
         client,
         "/admin/notes/bulk",
         {
             "csrf": token,
             "action": "mark-done",
-            "confirmed": "1",
+            "_confirmed": confirmed_of(ask.body),
             "ids": str(key),
         },
         headers,
@@ -972,9 +1080,13 @@ async def test_admin_delete_guard_failure_is_reported_as_conflict(
         raise OutOfScope
 
     monkeypatch.setattr("tests.admintest.NoteAdmin.remove", refuse_remove)
-    token, headers = await session(client, f"/admin/notes/{key}")
+    token, headers = await session(client, f"/admin/notes/{key}/delete")
+    ask = await client.request("GET", f"/admin/notes/{key}/delete", headers=headers)
     response = await submit(
-        client, f"/admin/notes/{key}/delete", {"csrf": token}, headers
+        client,
+        f"/admin/notes/{key}/delete",
+        {"csrf": token, "_confirmed": confirmed_of(ask.body)},
+        headers,
     )
     assert response.status == 409
     assert "move the row out" in response.body
@@ -1216,6 +1328,12 @@ async def submit(
     )
 
 
+def confirmed_of(body: str) -> str:
+    found = re.search(r'name="_confirmed" value="([^"]+)"', body)
+    assert found is not None, body
+    return found.group(1)
+
+
 async def note_id(db: Database, title: str = "n") -> UUID:
     key = uuid4()
     await db.execute(
@@ -1371,7 +1489,12 @@ async def test_create_edit_and_delete_round_trip_with_csrf(
     ).status == 403
     assert len(await db.fetch("SELECT id FROM admin_notes")) == 1
     assert (
-        await submit(client, path + "/delete", {"csrf": token3}, headers3)
+        await submit(
+            client,
+            path + "/delete",
+            {"csrf": token3, "_confirmed": confirmed_of(confirm.body)},
+            headers3,
+        )
     ).status == 303
     assert await db.fetch("SELECT id FROM admin_notes") == []
 
@@ -1622,7 +1745,7 @@ async def test_bulk_delete_asks_first_and_deletes_only_what_is_listed(
         "POST",
         "/admin/notes/bulk",
         urlencode(
-            [("csrf", "0" * 65), ("ids", str(keys[0])), ("confirmed", "1")]
+            [("csrf", "0" * 65), ("ids", str(keys[0])), ("_confirmed", "1")]
         ).encode(),
         content_type=FORM,
         headers=headers,
@@ -1636,7 +1759,7 @@ async def test_bulk_delete_asks_first_and_deletes_only_what_is_listed(
                 ("csrf", token),
                 ("ids", str(keys[0])),
                 ("ids", str(keys[1])),
-                ("confirmed", "1"),
+                ("_confirmed", confirmed_of(ask.body)),
             ]
         ).encode(),
         content_type=FORM,
@@ -1681,7 +1804,7 @@ async def test_custom_bulk_action_confirms_then_shows_a_success_notice(
         {
             "csrf": token,
             "action": "mark-done",
-            "confirmed": "1",
+            "_confirmed": confirmed_of(ask.body),
             "ids": str(selected[0]),
         },
         headers,
@@ -1712,6 +1835,12 @@ async def test_custom_bulk_action_holds_row_lock_through_the_handler(
     key = await note_id(db, "race")
     client = await pool.start(build(note_admin=RaceNoteAdmin), host=TEST_HOST)
     token, headers = await session(client, "/admin/notes")
+    ask_race = await submit(
+        client,
+        "/admin/notes/bulk",
+        {"csrf": token, "action": "race-update", "ids": str(key)},
+        headers,
+    )
     RaceActionState.started = asyncio.Event()
     RaceActionState.release = asyncio.Event()
     writer = await Database.connect(URL or "", max_size=1)
@@ -1722,7 +1851,7 @@ async def test_custom_bulk_action_holds_row_lock_through_the_handler(
             {
                 "csrf": token,
                 "action": "race-update",
-                "confirmed": "1",
+                "_confirmed": confirmed_of(ask_race.body),
                 "ids": str(key),
             },
             headers,
@@ -1854,7 +1983,7 @@ async def test_custom_bulk_action_rechecks_permissions_on_confirmation_and_rolls
         {
             "csrf": token,
             "action": "mark-done",
-            "confirmed": "1",
+            "_confirmed": confirmed_of(ask.body),
             "ids": str(changed),
         },
         headers,
@@ -1878,7 +2007,7 @@ async def test_custom_bulk_action_rechecks_permissions_on_confirmation_and_rolls
         {
             "csrf": token,
             "action": "fail-after-marking",
-            "confirmed": "1",
+            "_confirmed": confirmed_of(failed.body),
             "ids": str(failing),
         },
         headers,
@@ -2167,7 +2296,7 @@ async def test_an_action_method_confirms_and_runs_like_a_bulk_action(
         {
             "csrf": token,
             "action": "mark-all-done",
-            "confirmed": "1",
+            "_confirmed": confirmed_of(ask.body),
             "ids": str(chosen),
         },
         headers,
