@@ -221,3 +221,29 @@ def test_abc_is_refused_at_import() -> None:
 
         class Abstract(ui.Component, abc.ABC):  # type: ignore[metaclass]
             label: str
+
+
+def test_a_tuple_field_takes_a_tuple_not_a_list() -> None:
+    class Tags(ui.Component):
+        template = "<i>{{ tags }}</i>"
+        tags: tuple[str, ...]
+
+    assert Tags(tags=("a",)).tags == ("a",)
+    with pytest.raises(ValidationError) as found:
+        Tags(tags=["a"])  # type: ignore[arg-type]
+    assert [detail.path for detail in found.value.details] == ["tags"]
+
+
+def test_a_field_named_like_a_schema_method_is_refused_with_its_message() -> None:
+    class Dumped(ui.Component):
+        template = "<i>{{ dump }}</i>"
+        dump: str  # type: ignore[assignment]
+
+    with pytest.raises(RegistrationError, match=r"Dumped\.dump: field name conflicts"):
+        Dumped(dump="a")
+
+    class Checked(ui.Component):
+        template = "<i>{{ validate }}</i>"
+        validate: str  # type: ignore[assignment]
+
+    assert Checked(validate="a").validate == "a"
