@@ -883,6 +883,102 @@ def test_dev_watches_an_external_template_directory_from_the_manifest(
     assert watch.call_args.args == (project.resolve(), external.resolve())
 
 
+def write_watched_theme(root: Path, name: str, extends: str = "studio") -> Path:
+    root.mkdir(parents=True)
+    (root / "theme.toml").write_text(
+        f'[theme]\nname = "{name}"\nlabel = "{name}"\ncontract = 1\n'
+        f'extends = "{extends}"\n',
+        encoding="utf-8",
+    )
+    return root
+
+
+def watched_roots(project: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, ...]:
+    monkeypatch.chdir(project)
+    watch = Mock(return_value=iter([]))
+    monkeypatch.setattr("watchfiles.watch", watch)
+    with open_listener("127.0.0.1", 0, 8) as listener:
+        supervisor = Supervisor("does_not_exist:app", listener, 1, 2.0, reload=True)
+        assert not list(supervisor.changes())
+    assert "does_not_exist" not in sys.modules
+    return tuple(watch.call_args.args)
+
+
+def dev_project(tmp_path: Path, manifest: str) -> Path:
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "hinoki.toml").write_text(
+        '[project]\napplication = "does_not_exist:app"\n' + manifest,
+        encoding="utf-8",
+    )
+    return project
+
+
+def test_dev_watches_the_ui_theme_directory_and_its_directory_parents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = dev_project(tmp_path, '[ui]\ntheme = "../themes/ledger"\n')
+    base = write_watched_theme(tmp_path / "themes" / "base", "base")
+    ledger = write_watched_theme(tmp_path / "themes" / "ledger", "ledger", "../base")
+    assert watched_roots(project, monkeypatch) == (
+        project.resolve(),
+        ledger.resolve(),
+        base.resolve(),
+    )
+
+
+def test_dev_watches_the_admin_theme_of_the_settings_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = dev_project(tmp_path, "")
+    (project / "settings.toml").write_text(
+        '[admin]\ntheme = "../themes/back-office"\n', encoding="utf-8"
+    )
+    office = write_watched_theme(tmp_path / "themes" / "back-office", "back-office")
+    assert watched_roots(project, monkeypatch) == (project.resolve(), office.resolve())
+
+
+def test_dev_watches_an_installed_theme_without_importing_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hinoki.ui import theme_sources  # noqa: PLC0415
+
+    project = dev_project(tmp_path, '[ui]\ntheme = "ledger"\n')
+    package = write_watched_theme(tmp_path / "site" / "ledger_theme", "ledger")
+    (package / "__init__.py").write_text("raise RuntimeError('imported')\n")
+    monkeypatch.syspath_prepend(str(tmp_path / "site"))
+    entry = SimpleNamespace(
+        name="ledger", value="ledger_theme", dist=SimpleNamespace(name="ledger")
+    )
+    monkeypatch.setattr(theme_sources, "entry_points", lambda **_: [entry])
+    assert watched_roots(project, monkeypatch) == (project.resolve(), package.resolve())
+    assert "ledger_theme" not in sys.modules
+
+
+def test_dev_does_not_add_a_theme_inside_the_project_or_a_broken_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = dev_project(tmp_path, '[ui]\ntheme = "themes/ledger"\n')
+    write_watched_theme(project / "themes" / "ledger", "ledger", "../../missing")
+    (project / "settings.toml").write_text('[admin]\ntheme = "unknown-name"\n')
+    assert watched_roots(project, monkeypatch) == (project.resolve(),)
+
+
+def test_dev_reloads_on_every_theme_asset_type(monkeypatch: pytest.MonkeyPatch) -> None:
+    from watchfiles import Change  # noqa: PLC0415
+
+    watch = Mock(return_value=iter([]))
+    monkeypatch.setattr("watchfiles.watch", watch)
+    with open_listener("127.0.0.1", 0, 8) as listener:
+        supervisor = Supervisor("app:make", listener, 1, 2.0, reload=True)
+        assert not list(supervisor.changes())
+    accepts = watch.call_args.kwargs["watch_filter"]
+    for name in ("theme.toml", "a.woff", "a.png", "a.jpg", "a.jpeg", "a.webp"):
+        assert accepts(Change.modified, f"/p/themes/ledger/assets/{name}")
+    for name in ("a.gif", "a.ico", "a.avif"):
+        assert accepts(Change.modified, f"/p/themes/ledger/assets/{name}")
+
+
 def test_supervisor_supervise_stops_on_a_failed_worker(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
