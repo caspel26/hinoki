@@ -761,6 +761,26 @@ def test_app_file_and_class_names_cannot_differ_only_in_case(project: Path) -> N
         app.prepare()
 
 
+def test_a_default_app_file_checks_class_block_fields_at_startup(project: Path) -> None:
+    declare_components(
+        project,
+        HEAD + "class Banner(ui.Component):\n    body: ui.Block\n",
+    )
+    manifest = project / "hinoki.toml"
+    with manifest.open("a", encoding="utf-8") as file:
+        file.write('\n[ui]\ntemplates = "templates"\n')
+    template = project / "templates" / "components" / "Banner.html"
+    template.parent.mkdir(parents=True)
+    template.write_text('<p title="{{ body }}">Banner</p>', encoding="utf-8")
+    app: Hinoki = importlib.import_module("sample.main").app
+    app.include(ui.PageRenderer())
+
+    with pytest.raises(
+        RegistrationError, match=r"Banner.html.*body.*block.*outside text"
+    ):
+        app.prepare()
+
+
 def test_an_apps_components_module_is_imported_and_checked_at_startup(
     project: Path,
 ) -> None:
