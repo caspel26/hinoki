@@ -242,13 +242,19 @@ def test_a_renderer_without_the_component_refuses_it_when_rendered(
         page_html(other, use)
 
 
+@pytest.mark.parametrize("stricter_first", [False, True])
 def test_differing_required_parameters_are_warned_when_prepared(
-    fresh_registry: None, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    fresh_registry: None,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    stricter_first: bool,
 ) -> None:
     first = write_components(tmp_path / "a", Tag="<b>{{ label }}</b>")
     second = write_components(
         tmp_path / "b", Tag='<b title="{{ hint }}">{{ label }}</b>'
     )
+    if stricter_first:
+        first, second = second, first
     kept = prepared(first)
     with caplog.at_level(logging.WARNING, logger="hinoki.ui"):
         other = ui.PageRenderer(assets="/_other")
