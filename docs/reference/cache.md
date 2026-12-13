@@ -18,6 +18,8 @@
 
 ::: hinoki.cache.CacheUnavailable
 
+::: hinoki.cache.CacheCommandError
+
 ::: hinoki.cache.InvalidCacheKey
 
 ::: hinoki.cache.CacheValueTooLarge
