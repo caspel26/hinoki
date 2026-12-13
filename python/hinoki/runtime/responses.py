@@ -19,6 +19,7 @@ from hinoki.errors import (
     InvalidBody,
     ValidationError,
     WireFormatter,
+    is_wire_only,
 )
 
 if TYPE_CHECKING:
@@ -143,7 +144,12 @@ class HTTPError(Exception):
             (b"content-type", renderer.content_type.encode()),
             *self.extra_headers,
         ]
-        body = renderer.render(self.body, cast("Request", None))
+        payload = (
+            {**self.body, "details": list(self.api_error._detail_items)}
+            if self.api_error is not None and self.api_error._detail_items is not None
+            else self.body
+        )
+        body = renderer.render(payload, cast("Request", None))
         return Response(self.status, body, head)
 
 
@@ -207,6 +213,23 @@ def _allowed_methods(headers: Headers) -> tuple[str, ...]:
     return tuple(methods)
 
 
+def _event_details(
+    err: HTTPError, formatter: ErrorFormatter
+) -> list[dict[str, Any]] | None:
+    if (
+        isinstance(formatter, WireFormatter)
+        and formatter.renderer.wire is not None
+        and not is_wire_only(formatter)
+        and err.api_error is not None
+        and err.api_error._detail_items is not None
+    ):
+        encoded = core.encode_json(
+            list(err.api_error._detail_items), wire=formatter.renderer.wire
+        )
+        return cast("list[dict[str, Any]]", core.decode_json(encoded))
+    return err.details
+
+
 def format_http_error(
     err: HTTPError,
     formatter: ErrorFormatter | None,
@@ -224,7 +247,7 @@ def format_http_error(
         status=err.status,
         code=err.code,
         message=err.message,
-        details=err.details,
+        details=_event_details(err, formatter),
         request_id=err.rid,
         headers=decode_headers(err.extra_headers),
         exc=exc,
