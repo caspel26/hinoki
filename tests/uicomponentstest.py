@@ -743,6 +743,24 @@ def test_an_explicit_class_template_conflicts_with_an_app_file(project: Path) ->
         app.prepare()
 
 
+def test_app_file_and_class_names_cannot_differ_only_in_case(project: Path) -> None:
+    declare_components(project, GOOD)
+    manifest = project / "hinoki.toml"
+    with manifest.open("a", encoding="utf-8") as file:
+        file.write('\n[ui]\ntemplates = "templates"\n')
+    template = project / "templates" / "components" / "HELLO.html"
+    template.parent.mkdir(parents=True)
+    template.write_text("<em>{{ name }}</em>", encoding="utf-8")
+    app: Hinoki = importlib.import_module("sample.main").app
+    app.include(ui.PageRenderer())
+
+    with pytest.raises(
+        RegistrationError,
+        match=r"sample.widgets.Hello.*HELLO.html.*differ only in case",
+    ):
+        app.prepare()
+
+
 def test_an_apps_components_module_is_imported_and_checked_at_startup(
     project: Path,
 ) -> None:
