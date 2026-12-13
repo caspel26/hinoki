@@ -27,7 +27,7 @@ from hinoki import (
 )
 from hinoki.auth import BearerAuth
 from hinoki.db import Database, DatabaseModule
-from hinoki.errors import Forbidden, RegistrationError
+from hinoki.errors import FieldError, Forbidden, RegistrationError
 from hinoki.filters import Eq, FilterSet, Search
 from hinoki.orm import (
     ManyToMany,
@@ -904,3 +904,26 @@ async def test_for_caller_manual_actions_and_bulk_writes(
             # Direct for_caller with missing caller raises Forbidden.
             with pytest.raises(Forbidden):
                 scope_2.for_caller(None)
+
+            # User-written relation filters remain forbidden on bulk writes even
+            # when combined with a relation-path RowScope.
+            alice_caller: Caller[FakeUser] = Caller(id="alice", user=USERS["alice"])
+            board_scope = owned_by(RelBoard, "user_id", key=from_user("id"))
+            with pytest.raises(FieldError, match="cannot filter across a relation"):
+                await (
+                    board_scope.for_caller(alice_caller)
+                    .filter(cards__title="bulk")
+                    .adelete()
+                )
+            with pytest.raises(FieldError, match="cannot filter across a relation"):
+                await (
+                    board_scope.for_caller(alice_caller)
+                    .filter(cards__title="bulk")
+                    .aupdate({"name": "nope"})
+                )
+            with pytest.raises(FieldError, match="cannot filter across a relation"):
+                await (
+                    scope_1.for_caller(alice_caller)
+                    .filter(remote__tenant="t-a")
+                    .ahard_delete()
+                )

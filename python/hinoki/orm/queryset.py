@@ -108,6 +108,7 @@ class SubQuery:
     checks: tuple[tuple[str, str, list[Any]], ...] = ()
     """The filters on ``model``'s own columns, for the SQLite Decimal check."""
     subfilters: tuple[SubQuery, ...] = ()
+    is_scope: bool = False
 
     def raw(self) -> core._RawSub:
         inner = (
@@ -917,6 +918,9 @@ class QuerySet[M: Model]:
             raise MultipleObjectsReturned(f"{self.model.__name__}: several rows match")
         return rows[0]
 
+    def _has_user_subfilters(self) -> bool:
+        return any(not sub.is_scope for sub in self.subfilters)
+
     def _raw_subfilters(self, dialect: str) -> list[core._RawSub] | None:
         if not self.subfilters:
             return None
@@ -954,7 +958,7 @@ class QuerySet[M: Model]:
         for name in values:
             self.model.check_field(name)
         values, deltas = update_values(self.model, values)
-        if self.loading.joined:
+        if self.loading.joined or self._has_user_subfilters():
             raise FieldError("updates cannot filter across a relation")
         database = current_database()
         raw_subs = self._raw_subfilters(database.dialect)
@@ -1001,7 +1005,7 @@ class QuerySet[M: Model]:
         if not self.has_explicit_write_filter():
             raise FieldError("adelete needs at least one condition")
         self.refuse_window("adelete")
-        if self.loading.joined:
+        if self.loading.joined or self._has_user_subfilters():
             raise FieldError(
                 "adelete cannot filter across a relation; look the keys up first"
             )
@@ -1062,7 +1066,7 @@ class QuerySet[M: Model]:
         if not self.has_explicit_write_filter():
             raise FieldError("arestore needs at least one explicit condition")
         self.refuse_window("arestore")
-        if self.loading.joined:
+        if self.loading.joined or self._has_user_subfilters():
             raise FieldError("arestore cannot filter across a relation")
         filters = [*self.filters, (column, "notnull", [])]
         return await self.update_deleted_marker(column, None, filters)
@@ -1073,7 +1077,7 @@ class QuerySet[M: Model]:
         if not self.has_explicit_write_filter():
             raise FieldError("ahard_delete needs at least one explicit condition")
         self.refuse_window("ahard_delete")
-        if self.loading.joined:
+        if self.loading.joined or self._has_user_subfilters():
             raise FieldError("ahard_delete cannot filter across a relation")
         if self.model.__referrers__:
             # local import: cascade imports this module

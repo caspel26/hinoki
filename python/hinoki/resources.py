@@ -535,6 +535,7 @@ class RowScope[M: Model, U]:
             joins,
             tuple(filters),
             (leaf_filter,),
+            is_scope=True,
         )
 
     async def target_in_scope(self, fk_value: Any, caller: Caller[U] | None) -> bool:
