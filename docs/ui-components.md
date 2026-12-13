@@ -84,7 +84,7 @@ Progress(label="Packed", value="sixty")
 # ValidationError: details=[ErrorDetail(path='value', code='type', message=...)]
 ```
 
-A slot takes one block, a tuple or list of blocks, or nothing when it is optional. A list is kept as a tuple, and a single block given to a field typed `ui.Children` becomes a one-block tuple; anything that is not a block is a `ValidationError` naming the field (`expected a list of ui.Block`). It holds only `hinoki.ui` blocks and components, never an admin `Form` or `ActionButton`. Slots may hold components that have slots; nesting deeper than 16 levels is a `TemplateError` (`components are nested more than 16 levels deep`). A `{{{ slot }}}` stands in text, between tags; in an attribute it is refused.
+A slot takes one block, a tuple or list of blocks, or nothing when it is optional. A list is kept as a tuple, and a single block given to a field typed `ui.Children` becomes a one-block tuple; a mismatch raises a `ValidationError` naming the field. A slot can require a specific block subclass, such as `body: ui.Text` or `links: tuple[ui.Link, ...]`. When the field is a union of sequence types, all items must fit the same union member. It holds only `hinoki.ui` blocks and components, never an admin `Form` or `ActionButton`. Slots may hold components that have slots; nesting deeper than 16 levels is a `TemplateError` (`components are nested more than 16 levels deep`). A `{{{ slot }}}` stands in text, between tags; in an attribute it is refused.
 
 A field of any other type (`dict`, `list[str]`, `Any`), a placeholder with no field, a field with no placeholder, `{{{ text_field }}}` and `{{ slot_field }}` are all refused at startup:
 
