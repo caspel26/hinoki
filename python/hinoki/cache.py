@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from datetime import date, datetime, timedelta
 from datetime import time as dt_time
+from enum import StrEnum
 from functools import cached_property
 from pathlib import Path
 from types import UnionType
@@ -64,6 +65,7 @@ MAX_KEY_BYTES = 256
 DEFAULT_MAX_VALUE_BYTES = 1024 * 1024
 MAX_BULK_BYTES = 16 * 1024 * 1024
 MAX_REDIS_VALUE_BYTES = MAX_BULK_BYTES - 64
+"""Hard per-value byte ceiling for ``RedisCache`` (16 MiB - 64 = 16,777,152 bytes)."""
 MAX_DATABASE_VALUE_BYTES = 16 * 1024 * 1024
 # MySQL/MariaDB TEXT holds at most 65,535 bytes; value_hex stores 2 hex chars per byte.
 MAX_MYSQL_VALUE_BYTES = 65_535 // 2
@@ -83,15 +85,42 @@ type CacheUnavailableCause = Literal[
     "backend",
     "unconfigured",
 ]
+
+
+class CacheReplyCode(StrEnum):
+    """Well-known Redis error reply codes surfaced on cache exceptions."""
+
+    LOADING = "LOADING"
+    BUSY = "BUSY"
+    MASTERDOWN = "MASTERDOWN"
+    TRYAGAIN = "TRYAGAIN"
+    CLUSTERDOWN = "CLUSTERDOWN"
+    WRONGPASS = "WRONGPASS"
+    NOAUTH = "NOAUTH"
+    WRONGTYPE = "WRONGTYPE"
+    NOPERM = "NOPERM"
+    READONLY = "READONLY"
+    OOM = "OOM"
+    ERR = "ERR"
+
+
+_KNOWN_REPLY_CODES: dict[str, CacheReplyCode] = {
+    code.value: code for code in CacheReplyCode
+}
 _LOADING_COMMANDS = frozenset(
-    {"LOADING", "BUSY", "MASTERDOWN", "TRYAGAIN", "CLUSTERDOWN"}
+    {
+        CacheReplyCode.LOADING,
+        CacheReplyCode.BUSY,
+        CacheReplyCode.MASTERDOWN,
+        CacheReplyCode.TRYAGAIN,
+        CacheReplyCode.CLUSTERDOWN,
+    }
 )
-_AUTH_COMMANDS = frozenset({"WRONGPASS", "NOAUTH"})
+_AUTH_COMMANDS = frozenset({CacheReplyCode.WRONGPASS, CacheReplyCode.NOAUTH})
 _UNAVAILABLE_PREFIXES: dict[str, CacheUnavailableCause] = {
     "io": "io",
     "timeout": "timeout",
     "tls": "tls",
-    "auth": "auth",
     "resp_protocol": "protocol",
     "protocol": "protocol",
 }
@@ -108,7 +137,9 @@ SQLITE_UPSERT = (
 
 
 def _normalize_command_kind(kind: str) -> str:
-    return kind if _COMMAND_KIND_RE.fullmatch(kind) else "ERR"
+    if not _COMMAND_KIND_RE.fullmatch(kind):
+        return CacheReplyCode.ERR
+    return _KNOWN_REPLY_CODES.get(kind, kind)
 
 
 class CacheError(APIError):
@@ -131,9 +162,13 @@ class CacheUnavailable(CacheError):
         message: str | None = None,
         *,
         cause: CacheUnavailableCause = "backend",
+        reply_code: str | None = None,
     ) -> None:
         super().__init__(message)
         self.cause: CacheUnavailableCause = cause
+        self.reply_code: str | None = (
+            None if reply_code is None else _normalize_command_kind(reply_code)
+        )
 
 
 class CacheCommandError(CacheError):
@@ -147,10 +182,19 @@ class CacheCommandError(CacheError):
         self,
         message: str | None = None,
         *,
-        kind: str = "ERR",
+        kind: str | None = None,
+        reply_code: str | None = None,
     ) -> None:
         super().__init__(message)
-        self.kind: str = _normalize_command_kind(kind)
+        raw_kind = (
+            kind
+            if kind is not None
+            else (reply_code if reply_code is not None else CacheReplyCode.ERR)
+        )
+        self.kind: str = _normalize_command_kind(raw_kind)
+        self.reply_code: str = (
+            self.kind if reply_code is None else _normalize_command_kind(reply_code)
+        )
 
 
 class InvalidCacheKey(CacheError):
@@ -2007,14 +2051,17 @@ def _check_attempts(attempts: int) -> None:
 
 def _classify(error: Exception) -> tuple[CacheError, str]:
     prefix, _, rest = str(error).partition(":")
+    if prefix == "auth":
+        code = _normalize_command_kind(rest.split(" ", 1)[0])
+        return CacheUnavailable(cause="auth", reply_code=code), f"auth:{code}"
     if prefix in _UNAVAILABLE_PREFIXES:
         return CacheUnavailable(cause=_UNAVAILABLE_PREFIXES[prefix]), prefix
     if prefix == "command":
         kind = _normalize_command_kind(rest.split(" ", 1)[0])
         if kind in _LOADING_COMMANDS:
-            exc: CacheError = CacheUnavailable(cause="loading")
+            exc: CacheError = CacheUnavailable(cause="loading", reply_code=kind)
         elif kind in _AUTH_COMMANDS:
-            exc = CacheUnavailable(cause="auth")
+            exc = CacheUnavailable(cause="auth", reply_code=kind)
         else:
             exc = CacheCommandError(kind=kind)
         return exc, f"command:{kind}"
@@ -2544,6 +2591,7 @@ def migrations_path() -> Path:
 
 
 __all__ = [
+    "MAX_REDIS_VALUE_BYTES",
     "Cache",
     "CacheCommandError",
     "CacheConflict",
@@ -2551,7 +2599,9 @@ __all__ = [
     "CacheError",
     "CacheModule",
     "CacheRecordNotFound",
+    "CacheReplyCode",
     "CacheUnavailable",
+    "CacheUnavailableCause",
     "CacheValueTooLarge",
     "DatabaseCache",
     "HashRecord",

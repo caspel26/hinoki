@@ -9,12 +9,14 @@ from contextlib import asynccontextmanager
 
 import pytest
 
+from hinoki import cache as cache_module
 from hinoki import core
 from hinoki.cache import (
     MAX_ARRAY_ITEMS,
     MAX_REDIS_VALUE_BYTES,
     CacheCommandError,
     CacheError,
+    CacheReplyCode,
     CacheUnavailable,
     CacheValueTooLarge,
     RedisCache,
@@ -534,3 +536,162 @@ async def test_redis_ceiling_boundary_round_trips() -> None:
             )
         finally:
             await cache.aclose()
+
+
+def test_public_exports_and_redis_ceiling_constant() -> None:
+    assert "MAX_REDIS_VALUE_BYTES" in cache_module.__all__
+    assert "CacheReplyCode" in cache_module.__all__
+    assert MAX_REDIS_VALUE_BYTES == 16_777_152
+    assert MAX_REDIS_VALUE_BYTES == MAX_BULK_BYTES - 64
+    with pytest.raises(ValueError, match="max_value_bytes"):
+        RedisCache("redis://127.0.0.1:1", max_value_bytes=MAX_REDIS_VALUE_BYTES + 1)
+
+
+@pytest.mark.parametrize(
+    ("code", "expected_cause"),
+    [
+        (CacheReplyCode.LOADING, "loading"),
+        (CacheReplyCode.BUSY, "loading"),
+        (CacheReplyCode.MASTERDOWN, "loading"),
+        (CacheReplyCode.TRYAGAIN, "loading"),
+        (CacheReplyCode.CLUSTERDOWN, "loading"),
+        (CacheReplyCode.WRONGPASS, "auth"),
+        (CacheReplyCode.NOAUTH, "auth"),
+    ],
+)
+async def test_unavailable_reply_codes_and_redaction(
+    code: CacheReplyCode,
+    expected_cause: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    detail = "key_alpha payload_beta_value"
+    reply = f"-{code} {detail}\r\n".encode()
+    async with _fake_redis(lambda _: reply) as port:
+        cache = RedisCache(f"redis://127.0.0.1:{port}", timeout=1.0)
+        try:
+            with pytest.raises(CacheUnavailable) as exc_info:
+                await cache.aget_bytes("key_alpha")
+            err = exc_info.value
+            assert err.cause == expected_cause
+            assert err.reply_code == code
+            assert isinstance(err.reply_code, CacheReplyCode)
+            for sensitive in ("key_alpha", "payload_beta_value"):
+                assert sensitive not in (err.reply_code or "")
+                assert sensitive not in str(err)
+                assert sensitive not in repr(err)
+                assert sensitive not in caplog.text
+        finally:
+            await cache.aclose()
+
+
+async def test_wrongpass_handshake_exposes_reply_code_without_leaking_secret(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    reply = b"-WRONGPASS invalid username-password pair topsecretpw\r\n"
+    async with _fake_redis(lambda _: reply) as port:
+        cache = RedisCache(f"redis://user:topsecretpw@127.0.0.1:{port}/0", timeout=1.0)
+        try:
+            with pytest.raises(CacheUnavailable) as exc_info:
+                await cache.aget_bytes("secret_key_alpha")
+            err = exc_info.value
+            assert err.cause == "auth"
+            assert err.reply_code == CacheReplyCode.WRONGPASS
+            assert isinstance(err.reply_code, CacheReplyCode)
+            for sensitive in ("topsecretpw", "invalid", "secret_key_alpha"):
+                assert sensitive not in (err.reply_code or "")
+                assert sensitive not in str(err)
+                assert sensitive not in repr(err)
+                assert sensitive not in caplog.text
+        finally:
+            await cache.aclose()
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        CacheReplyCode.WRONGTYPE,
+        CacheReplyCode.NOPERM,
+        CacheReplyCode.READONLY,
+        CacheReplyCode.OOM,
+        CacheReplyCode.ERR,
+    ],
+)
+async def test_command_error_reply_codes_and_redaction(
+    code: CacheReplyCode,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    reply = f"-{code} key=secret_key_gamma payload=secret_payload_delta\r\n".encode()
+    async with _fake_redis(lambda _: reply) as port:
+        cache = RedisCache(f"redis://127.0.0.1:{port}", timeout=1.0)
+        try:
+            with pytest.raises(CacheCommandError) as exc_info:
+                await cache.aget_bytes("secret_key_gamma")
+            err = exc_info.value
+            assert err.kind == code
+            assert err.reply_code == code
+            assert isinstance(err.reply_code, CacheReplyCode)
+            for sensitive in ("secret_key_gamma", "secret_payload_delta"):
+                assert sensitive not in err.reply_code
+                assert sensitive not in str(err)
+                assert sensitive not in repr(err)
+                assert sensitive not in caplog.text
+        finally:
+            await cache.aclose()
+
+
+async def test_unknown_and_invalid_reply_codes(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async with _fake_redis(lambda _: b"-NOSCRIPT secret_script_payload\r\n") as port:
+        cache = RedisCache(f"redis://127.0.0.1:{port}", timeout=1.0)
+        try:
+            with pytest.raises(CacheCommandError) as exc_info:
+                await cache.aget_bytes("secret_key")
+            err = exc_info.value
+            assert err.kind == "NOSCRIPT"
+            assert err.reply_code == "NOSCRIPT"
+            assert not isinstance(err.reply_code, CacheReplyCode)
+            for sensitive in ("secret_script_payload", "secret_key"):
+                assert sensitive not in err.reply_code
+                assert sensitive not in str(err)
+                assert sensitive not in repr(err)
+                assert sensitive not in caplog.text
+        finally:
+            await cache.aclose()
+
+    async with _fake_redis(lambda _: b"-bad_code secret_payload\r\n") as port:
+        cache = RedisCache(f"redis://127.0.0.1:{port}", timeout=1.0)
+        try:
+            with pytest.raises(CacheCommandError) as exc_info:
+                await cache.aget_bytes("secret_key")
+            err = exc_info.value
+            assert err.kind == CacheReplyCode.ERR
+            assert err.reply_code == CacheReplyCode.ERR
+            for sensitive in ("bad_code", "secret_payload", "secret_key"):
+                assert sensitive not in err.reply_code
+                assert sensitive not in str(err)
+                assert sensitive not in repr(err)
+                assert sensitive not in caplog.text
+        finally:
+            await cache.aclose()
+
+
+async def test_transport_and_direct_errors_have_none_or_normalized_reply_code() -> None:
+    async with _fake_redis(lambda _: None) as port:
+        cache = RedisCache(f"redis://127.0.0.1:{port}", timeout=1.0)
+        try:
+            with pytest.raises(CacheUnavailable) as exc_info:
+                await cache.aget_bytes("k")
+            assert exc_info.value.cause == "io"
+            assert exc_info.value.reply_code is None
+        finally:
+            await cache.aclose()
+
+    assert CacheUnavailable(cause="backend").reply_code is None
+    assert CacheUnavailable(cause="auth", reply_code="WRONGPASS secret").reply_code == (
+        CacheReplyCode.ERR
+    )
+    cmd_err = CacheCommandError(reply_code="NOPERM")
+    assert cmd_err.kind == CacheReplyCode.NOPERM
+    assert cmd_err.reply_code == CacheReplyCode.NOPERM
+    assert CacheCommandError(reply_code="bad secret").reply_code == CacheReplyCode.ERR
