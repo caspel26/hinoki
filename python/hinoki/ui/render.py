@@ -75,8 +75,10 @@ def cell(ctx: Context, value: object) -> Raw:
         rendered = ctx.fragments.avatar(value.name)
     elif isinstance(value, Link):
         rendered = link_html(ctx.templates, value)
-    elif isinstance(value, Component | Use):
-        rendered = render_block(ctx, value)
+    elif isinstance(value, Component):
+        rendered = render_component(ctx, value)
+    elif isinstance(value, Use):
+        rendered = render_use(ctx, value)
     elif ctx.cell_hook is not None:
         rendered = ctx.cell_hook(ctx, value)
     if rendered is not None:
@@ -151,13 +153,18 @@ def render_link(ctx: Context, block: Link) -> Raw:
     return ctx.templates.component("PageLink", link=link_html(ctx.templates, block))
 
 
-def nested(ctx: Context) -> Context:
-    """The context of the blocks a component holds: one level deeper, without
-    the owner's own blocks; deeper than ``MAX_DEPTH`` is a ``TemplateError``."""
+def check_depth(ctx: Context) -> None:
+    """Deeper than ``MAX_DEPTH`` components is a ``TemplateError``."""
     if ctx.depth >= MAX_DEPTH:
         raise TemplateError(
             f"{ctx.owner}: components are nested more than {MAX_DEPTH} levels deep"
         )
+
+
+def nested(ctx: Context) -> Context:
+    """The context of the blocks a component holds: one level deeper, without
+    the owner's own blocks; deeper than ``MAX_DEPTH`` is a ``TemplateError``."""
+    check_depth(ctx)
     return dataclasses.replace(ctx, depth=ctx.depth + 1, extra=EMPTY, cell_hook=None)
 
 
@@ -211,18 +218,21 @@ RENDERERS: Mapping[type, BlockRenderer] = types.MappingProxyType(
 )
 
 
-def component_value(
-    ctx: Context, spec: Loaded, field: FieldSpec, value: object
-) -> object:
-    native = isinstance(spec.template, core.PageTemplate)
+def page_value(ctx: Context, spec: Loaded, field: FieldSpec, value: object) -> object:
+    """A field value as a page template reads it: a slot rendered with the
+    nested context, a value checked and passed as it is."""
     if field.slot:
-        html = render_blocks(ctx, slot_blocks(spec, field, value))
-        return Placed(html) if native else html
-    if not native:
-        return field_text(spec, field, value, ctx.fragments.timezone)
+        return Placed(render_blocks(nested(ctx), slot_blocks(spec, field, value)))
     if field.types:
         field_text(spec, field, value, ctx.fragments.timezone)
     return str.__str__(value) if isinstance(value, str) else value
+
+
+def text_value(ctx: Context, spec: Loaded, field: FieldSpec, value: object) -> str:
+    """A field value as a component's own template reads it: text."""
+    if field.slot:
+        return render_blocks(nested(ctx), slot_blocks(spec, field, value))
+    return field_text(spec, field, value, ctx.fragments.timezone)
 
 
 def class_template(templates: Templates, cls: type[Component]) -> Loaded:
@@ -243,9 +253,10 @@ def class_template(templates: Templates, cls: type[Component]) -> Loaded:
 def render_component(ctx: Context, component: Component) -> Raw:
     """Render a class component with its values and rendered child blocks."""
     spec = class_template(ctx.templates, type(component))
-    inner = nested(ctx)
+    check_depth(ctx)  # the nested context itself is built only for a slot
+    value = page_value if isinstance(spec.template, core.PageTemplate) else text_value
     values = {
-        field.name: component_value(inner, spec, field, getattr(component, field.name))
+        field.name: value(ctx, spec, field, getattr(component, field.name))
         for field in spec.fields
     }
     return render_with(spec, values, ctx.fragments.timezone)
