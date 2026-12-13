@@ -13,7 +13,10 @@ pre-1.0 break policy.
 - Outbound email over SMTP (plus `console` and `memory` backends) from a per-worker mailer, with the message rendering, the SMTP conversation, TLS, the pool and retries in Rust. No queue, no delivery guarantee and no HTTP providers. Email templates are a small fixed language with typed contexts, rendered in Rust and checked when a worker starts. See [send email](docs/email.md) and [email templates](docs/email-templates.md).
 - The Rust extension currently provides path matching, selected request parsing, schema validation/serialization, cryptography, and PostgreSQL, SQLite, MySQL and MariaDB ORM execution. The ASGI adapter and application handlers run in Python, except that, on Kiso (the default), an `async def` handler whose only awaits are ORM reads and stock writes the framework can prove safe (guarded, body and `atomic` routes included) is driven from Rust without an asyncio task; eligible generated `create`, `update` and `delete` actions (public or guarded by `ClaimsJWTAuth`) run their transaction in Rust. SQLite is the local-development default.
 - Sync and async handlers, settings, modules, migrations, OpenAPI, MCP tools, model lifecycle hooks, `bulk_*`/`abulk_*` writes, atomic writes (`atomic=True` on actions, `db.atomic` as a block or decorator in application code), response checks against annotations, route rate limit policies, and a built-in admin with four themes, explicit mounting and its own users.
-- Typed `Resource` injection into handlers with startup provider checks; bounded file storage, application sessions with CSRF and `SessionAuth`, and cache backends (worker-local Rust memory or shared database).
+- Typed `Resource` injection into handlers with startup provider checks; bounded file storage, application sessions with CSRF and `SessionAuth`, and cache backends (`MemoryCache`, `DatabaseCache` and `RedisCache`, a Rust RESP2 client). See [cache values](docs/cache.md).
+- Outbound HTTP/1.1 clients in Rust (`HTTPClient` with `ClientsModule`, bounded pooling, mandatory timeouts, retries, TLS/mTLS, secret redaction and `HTTPClient.fake(...)`). See [HTTP clients](docs/http-clients.md).
+- W3C Trace Context (`traceparent` and `tracestate`) validation and propagation across Kiso, ORM queries and `HTTPClient`, with bounded async span export via `TracingModule` (applications supply a `SpanExporter`; no OTLP exporter is shipped in core). See [W3C tracing](docs/tracing.md).
+- Persistent `Schema`-typed background jobs (`Job` with transactional outbox enqueueing, `FOR UPDATE SKIP LOCKED` claiming, retries, dead-letter state and `hinoki worker`) and declarative `Idempotency-Key` handling (`Idempotency`). See [background jobs](docs/jobs.md) and [idempotent requests](docs/idempotency.md).
 - Typed `http.Middleware` that runs identically on Kiso and Granian (it moves the matched routes onto the Python lane), and WSGI callables served by Kiso with `--interface wsgi` through a bounded thread pool and a streamed response. The WSGI path crosses Python objects and is not native.
 - Streaming responses: `Stream`, `EventStream` (server-sent events) and `File` on Kiso and Granian, with a bounded buffer, an idle timeout, keep-alive comments and a disconnect check. The application's iterator is Python on both servers; Kiso frames and queues the pieces in Rust and sends a `File` without its bytes entering Python. See [stream a response](docs/streaming.md).
 - Optional response compression on Kiso only (`compression.enabled`, off by default): brotli and gzip negotiated, applied and bounded in Rust, with only the settings in Python. See [compress responses](docs/compression.md).
@@ -48,7 +51,7 @@ See the [documentation](https://hinoki.caspel.dev/) and runnable [examples](exam
 
 These are directions, not commitments, and none of them is available today.
 
-- An optional `Schema`-typed Redis module (`RedisModule`) owning a per-worker connection pool in its lifespan: backs `RedisCache`, `RedisSessionStore`, and `RedisRateLimit` through the `0.1.0` cache, session and rate-limit protocols without changing handler signatures, and exposes a `Schema`-typed client for structured Redis commands (such as `hget` and `hset`).
+- An optional `Schema`-typed Redis module (`RedisModule`) owning a per-worker connection pool in its lifespan: adds `RedisSessionStore` and `RedisRateLimit` alongside the existing `RedisCache` through the `0.1.0` cache, session and rate-limit protocols without changing handler signatures, and exposes a `Schema`-typed client for structured Redis commands (such as `hget` and `hset`).
 
 ## Planned for a later release
 
@@ -56,9 +59,9 @@ These are directions, not commitments, and none of them is available today.
 
 - Moving more of the request path into the Rust core, before new features.
 - A durable email queue and HTTP email providers (outbound email is SMTP only today).
-- Built-in one-time credentials, with the secrets hashed or encrypted at rest and attempts bounded: single-use tokens for links (password reset, email verification, invitations), one-time codes sent by email, TOTP (RFC 6238) with recovery codes, and two-factor sign-in for the admin. They depend on rate limit storage shared by workers and on key rotation.
+- Built-in one-time credentials, with the secrets hashed or encrypted at rest and attempts bounded: single-use tokens for links (password reset, email verification, invitations), one-time codes sent by email, TOTP (RFC 6238) with recovery codes, and two-factor sign-in for the admin. They depend on general encryption-at-rest key rotation (shared `RateLimit` database storage and signing key rings for CSRF, sessions, admin and JWTs already exist).
 - Filters across relations and on the admin lists, and cursor pagination in the admin.
-- Tracing, an outbound HTTP client with timeouts and retries, and key rotation.
+- General encryption-at-rest key rotation (signing key rings for CSRF, sessions and admin, plus `KeySet`/`JWKSSource` for JWTs, are available today).
 - Range filters and ordering for `Decimal` on SQLite.
 - Distributing as a single package, `hinoki-api` (import and CLI stay `hinoki`), with the admin remaining an optional built-in app of that package, activated explicitly, rather than a separate distribution.
 
