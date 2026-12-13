@@ -115,6 +115,7 @@ class AdminAuth(Context):
     title: str
     site: str
     stylesheet: str
+    scripts: Html
     sprite: Html
     logo: Html
     notice: Html
@@ -732,6 +733,8 @@ def legacy_placeholders(name: str) -> set[tuple[str, bool]]:
     if name == "page":
         found.remove(("scripts", True))
         found.add(("script", False))
+    elif name == "auth":
+        found.remove(("scripts", True))
     return found | {(flag.legacy, True) for flag in each.flags}
 
 

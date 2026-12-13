@@ -6,10 +6,11 @@
 <meta name="color-scheme" content="light dark">
 <title>{{ title }} · {{ site }}</title>
 <link rel="stylesheet" href="{{ stylesheet }}">
-</head>
+{{ scripts }}</head>
 <body class="hn-auth">
 {{ sprite }}
-<main class="hn-auth-card" id="main">
+<a class="hn-skip" href="#main">Skip to content</a>
+<main class="hn-auth-card" id="main" tabindex="-1">
 <header class="hn-auth-head">
 <span class="hn-auth-mark">{{ logo }}</span>
 <h1>{{ site }}</h1>
