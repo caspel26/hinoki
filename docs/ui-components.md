@@ -81,7 +81,10 @@ class Status(ui.Component):
 ```
 
 The `if` reads the Boolean field directly, and the renderer escapes `label`
-in either branch. See [page templates](templates.md) for conditional syntax.
+in either branch. In a template that uses page syntax, `{{ body }}`
+places a block field in text. Hinoki refuses a block placement inside an
+attribute when it loads the component. See [page templates](templates.md)
+for conditional syntax.
 
 In a placeholder-only template, every field has exactly one kind of
 placeholder, and every placeholder names a field.
