@@ -99,6 +99,20 @@ below it, the parent theme's or else the built-in one:
     {% section footer %}<footer class="lg-footer">{{ site }}</footer>{% endsection %}
     {% enduse %}
 
+The admin's `AdminShell` and `AdminSidebar` also receive the navigation
+as data: `nav_items` holds the overview, the models and the registered
+pages, and `extra_items` the extra links. Each item has `href`, `label`,
+`icon`, `current`, `count` (the row count, or none) and `group` (the
+heading of its page group, or empty). `AdminShell` receives the brand
+too (`home`, `logo`, `site` and `user`), so a shell can place the
+navigation without the sidebar. A ui page's `UiDocument` passes the
+renderer's `site` to `Document`.
+
+    {# themes/ledger/components/AdminShell.html #}
+    <nav class="lg-nav" aria-label="Models">
+      {% for item in nav_items %}{% use Pill href=item.href label=item.label active=item.current count=item.count /%}{% endfor %}
+    </nav>
+
 Theme components hold no `<script>`, event handler attributes or `style`
 attributes. The old lowercase admin names (`shell.html`, ...) are refused
 with the component name to use. A component is found in this order:
@@ -147,6 +161,25 @@ refused. Use the name wherever a theme is chosen:
 
     [ui]
     theme = "ledger"
+
+## Examples
+
+The repository holds two complete themes under
+[`examples/themes`](https://github.com/caspel26/hinoki/tree/main/examples/themes):
+
+- `ledger` extends `studio`. It sets tokens, ships the Inter font as an
+  asset, adds a `Pill` component, adds a footer to `Document` and
+  replaces `AdminShell` with a header navigation and no sidebar.
+- `blank` extends `"none"`. One short stylesheet styles the admin and
+  ui pages with no base stylesheet; the bulk action bar stays hidden
+  through its `hidden` attribute.
+
+Check them and use one in an app:
+
+    hinoki check --theme examples/themes/ledger
+    hinoki check --theme examples/themes/blank
+
+    site = Admin(theme=Path("examples/themes/ledger"))
 
 ## Limits and checks
 
