@@ -20,7 +20,7 @@ from uuid import UUID
 
 import pytest
 
-from hinoki import Hinoki, http, ui
+from hinoki import Hinoki, Schema, http, ui
 from hinoki.__main__ import main
 from hinoki.errors import RegistrationError
 from hinoki.scaffold import create
@@ -162,6 +162,25 @@ def test_a_class_template_branches_on_typed_values(templates: Templates) -> None
     assert render(templates, Status(ready=False, label="<wait>")) == (
         "<em>&lt;wait&gt;</em>"
     )
+
+
+class StatusLine(Schema):
+    label: str
+
+
+def test_a_class_template_iterates_over_schema_records(templates: Templates) -> None:
+    class StatusList(ui.Component):
+        template = (
+            "<ul>{% for line in lines %}<li>{{ line.label }}</li>"
+            "{% empty %}<li>No results</li>{% endfor %}</ul>"
+        )
+        lines: tuple[StatusLine, ...]
+
+    assert (
+        render(templates, StatusList(lines=(StatusLine(label="<one>"),)))
+        == "<ul><li>&lt;one&gt;</li></ul>"
+    )
+    assert render(templates, StatusList(lines=())) == "<ul><li>No results</li></ul>"
 
 
 def test_a_typed_block_in_an_attribute_is_refused_when_loaded() -> None:
