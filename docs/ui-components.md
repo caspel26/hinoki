@@ -97,7 +97,7 @@ class LedgerValue(ui.Component):
 ```
 
 `LedgerValue(label="Balance")` validates the field in Python and the renderer
-places it using the file. If an app template file and its class both declare
+places it using the file. For a module-level component, startup checks that the file reads declared fields and places block fields in text. If an app template file and its class both declare
 a template for the same name, startup and `hinoki check` report the two
 sources. Remove the class's `template` assignment to use the app file. Match the file name's capitalization to the class name on every platform. A `Schema` component can also iterate over validated
 records. For example, with `rows: tuple[Order, ...]`, where `Order` is a
