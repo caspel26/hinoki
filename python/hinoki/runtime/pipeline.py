@@ -51,6 +51,7 @@ from hinoki.errors import (
     ValidationError,
 )
 from hinoki.events import RateLimited, events_var, listener
+from hinoki.http.answer import Answer
 from hinoki.http.middleware import MiddlewareRequest
 from hinoki.http.request import Request, media_type
 from hinoki.http.response import Response as HandlerResponse
@@ -80,6 +81,7 @@ from hinoki.renderers import (
     negotiate,
 )
 from hinoki.routing import Found, MethodNotAllowed, Route
+from hinoki.runtime.answers import answer_headers, answer_status, other_body
 from hinoki.runtime.binding import (
     BODY_METHODS,
     Binding,
@@ -91,6 +93,7 @@ from hinoki.runtime.crudfailures import crud_error_plan
 from hinoki.runtime.deprecation import Reminders
 from hinoki.runtime.executor import ExecutorSaturated, SyncExecutor
 from hinoki.runtime.inline import RequestDeadline, run_inline
+from hinoki.runtime.inputerrors import input_answer
 from hinoki.runtime.lifespan import Lifespan
 from hinoki.runtime.origins import (
     ALLOW_ORIGIN,
@@ -1260,6 +1263,41 @@ class Pipeline:
                 self._default_error(exc), rid, self.app.errors, self.debug
             )
 
+    def _bound(
+        self,
+        scope: Scope,
+        binding: Binding,
+        path_params: dict[str, str],
+        headers: dict[str, str],
+        raw_body: bytes,
+        principal: Caller[Any] | None,
+        query: dict[str, list[str]] | None,
+    ) -> tuple[Request | None, dict[str, object]]:
+        """The request object and the handler arguments; a binding failure
+        answers as the route's ``input_errors`` say."""
+        try:
+            request: Request | None = None
+            if binding.needs_request:
+                request, data = build_request(
+                    scope, binding, path_params, headers, raw_body, principal, query
+                )
+            else:
+                data = plain_data(scope, path_params, principal, query)
+            return request, binding.collect(data)
+        except ValidationError as exc:
+            mapped = self._input_error(binding, exc)
+            if mapped is exc:
+                raise
+            raise mapped from exc
+
+    def _input_error(self, binding: Binding, error: ValidationError) -> Exception:
+        """The answer of a binding failure: a generated CRUD action's mapping
+        first, then the route's ``input_errors``, else ``error`` itself."""
+        if binding.route.input_errors is None:
+            return error
+        mapped = self._crud_error(binding, error)
+        return mapped if mapped is not error else input_answer(binding, error)
+
     def _crud_error(self, binding: Binding, error: Exception) -> Exception:
         """The mapped answer of a generated CRUD action's resource, else ``error``."""
         plan = self.crud_errors.get(id(binding))
@@ -1519,14 +1557,9 @@ class Pipeline:
 
         async def invoke() -> Response:
             try:
-                request: Request | None = None
-                if binding.needs_request:
-                    request, data = build_request(
-                        scope, binding, path_params, headers, raw_body, principal, query
-                    )
-                else:
-                    data = plain_data(scope, path_params, principal, query)
-                collected = binding.collect(data)
+                request, collected = self._bound(
+                    scope, binding, path_params, headers, raw_body, principal, query
+                )
                 await self._resolve_post_binding_user(
                     binding, principal, request, collected
                 )
@@ -2114,9 +2147,7 @@ class Pipeline:
         if isinstance(result, Streamed):
             return await self._streamed(binding, result)
         if isinstance(result, HandlerResponse):
-            return Response(
-                result.status, result.body, result.headers_in(self.cookie_format)
-            )
+            return self._handed(binding, request, renderer, result)
         exact = enforce_response(binding, result)
         if result is not None and route.status not in BODYLESS:
             # a built-in renderer encodes the declared fields itself (one type
@@ -2140,6 +2171,60 @@ class Pipeline:
             )
         no_content = route.status == HTTPStatus.OK
         return Response(HTTPStatus.NO_CONTENT if no_content else route.status)
+
+    def _handed(
+        self,
+        binding: Binding,
+        request: Request | None,
+        renderer: Renderer,
+        result: HandlerResponse,
+    ) -> Response:
+        """A ``Response`` the action built, or an ``http.Answer`` to render."""
+        if isinstance(result, Answer):
+            return self._typed_answer(binding, request, renderer, result)
+        return Response(
+            result.status, result.body, result.headers_in(self.cookie_format)
+        )
+
+    def _typed_answer(
+        self,
+        binding: Binding,
+        request: Request | None,
+        renderer: Renderer,
+        answer: Answer,
+    ) -> Response:
+        """An ``http.Answer`` checked against the annotation or ``responses=``
+        and rendered like a plain result, with its own headers."""
+        route = binding.route
+        status = answer_status(route, binding.return_hint, answer)
+        headers = answer_headers(route, answer.headers_in(self.cookie_format))
+        view = renderer.consumes_objects and (
+            type(renderer) not in BUILTIN_OBJECTS or binding.wire_view
+        )
+        value = answer.value
+        if status == route.status:
+            exact = enforce_response(binding, value)
+            if value is not None and status not in BODYLESS:
+                value = shape_result(binding, value, exact, view)
+        elif (body := other_body(route, status, value)) is not None:
+            value = narrow_instance(body, cast("Schema", value), view)
+        if value is None or status in BODYLESS:
+            return Response(status, b"", headers)
+        shown = value if renderer.consumes_objects else encode(value)
+        if request is None:  # only the stock JSON renderer runs without one
+            content = core.encode_json(shown, None, False, None)
+        else:
+            content = renderer.render(shown, request)
+        many = len(route.renderers) > 1
+        rendered = Response.rendered(
+            status,
+            content,
+            renderer.content_type,
+            many,
+            renderer.response_headers(shown),
+        )
+        rendered.headers.extend(headers)
+        return rendered
 
     async def _native_authorize(
         self,
@@ -2184,6 +2269,23 @@ class Pipeline:
         return args if name is None else {**args, name: principal}
 
     async def _native_arguments(
+        self,
+        binding: Binding,
+        args: dict[str, object],
+        input_error: NativeInputError | None,
+        body: NativeBody | None,
+    ) -> dict[str, object]:
+        """``_native_inputs``, with a binding failure answered as the route's
+        ``input_errors`` say."""
+        try:
+            return await self._native_inputs(binding, args, input_error, body)
+        except ValidationError as exc:
+            mapped = self._input_error(binding, exc)
+            if mapped is exc:
+                raise
+            raise mapped from exc
+
+    async def _native_inputs(
         self,
         binding: Binding,
         args: dict[str, object],
@@ -2352,6 +2454,8 @@ class Pipeline:
     async def _plain_response(
         self, binding: Binding, result: HandlerResponse
     ) -> Response:
+        if isinstance(result, Answer):  # gated off this lane when the action names it
+            answer_status(binding.route, binding.return_hint, result)
         if isinstance(result, Streamed):  # a native handler is never annotated
             return await self._streamed(binding, result)  # pragma: no cover
         return Response(

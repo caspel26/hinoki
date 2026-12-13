@@ -21,6 +21,7 @@ from hinoki.events import AuthRejected, EventBus
 from hinoki.parsers import is_native_parser
 from hinoki.renderers import is_native_renderer
 from hinoki.routing import STATIC_ATTR
+from hinoki.runtime.answers import returns_answer
 from hinoki.runtime.binding import (
     BODY_METHODS,
     EMPTY,
@@ -260,6 +261,16 @@ def owner_headers(owner: type) -> tuple[tuple[str, str], ...]:
     return tuple(getattr(owner, "response_headers", ()))
 
 
+def contract_gates(binding: Binding) -> list[tuple[str, str]]:
+    """Forbidden query keys and typed replies are checked in Python."""
+    gates = []
+    if binding.route.forbidden_query:
+        gates.append(("forbidden_query", ", ".join(binding.route.forbidden_query)))
+    if returns_answer(binding.return_hint):
+        gates.append(("typed_answers", ""))
+    return gates
+
+
 def route_gates(binding: Binding) -> list[tuple[str, str]]:
     """The route-level reasons the native response path is closed."""
     route = binding.route
@@ -272,6 +283,7 @@ def route_gates(binding: Binding) -> list[tuple[str, str]]:
         gates.append(("post_binding_user", ""))
     if binding.streams:
         gates.append(("streamed_response", ""))
+    gates.extend(contract_gates(binding))
     if needs_cookie_origin(binding):
         gates.append(("cookie_origin_check", ""))
     owner = route.owner

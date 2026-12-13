@@ -22,7 +22,7 @@ from hinoki import core
 from hinoki.errors import RegistrationError
 from hinoki.fieldtypes import python_only_fields
 from hinoki.http.response import Response
-from hinoki.jsonvalue import JsonValue
+from hinoki.jsonvalue import JsonObject, JsonValue
 from hinoki.orm.model import Model
 from hinoki.orm.projection import _ProjectedList, _ProjectedPage
 from hinoki.pagination import CursorPage, OffsetPage, Page
@@ -186,7 +186,7 @@ def unwrap(annotation: object) -> object:
     (``type Items = list[Item]`` is ``list[Item]``, ``Box[Item]`` of
     ``type Box[T] = list[T]`` too)."""
     while True:
-        if annotation is JsonValue:  # recursive: checked by value, not expanded
+        if annotation in {JsonValue, JsonObject}:  # checked by value, not expanded
             return annotation
         origin = typing.get_origin(annotation)
         if origin is typing.Annotated:
@@ -245,14 +245,24 @@ def arm_check(name: str, arm: object) -> Check:
     return simple if simple is not None else collection_check(name, arm)
 
 
+def is_json_object(value: object) -> bool:
+    """A ``dict`` whose keys are strings and whose values are any ``JsonValue``."""
+    return isinstance(value, dict) and core.json_value_fault(value, "") is None
+
+
+SPECIAL_CHECKS: dict[object, Check] = {
+    Any: lambda _value: True,
+    object: lambda _value: True,
+    type(None): lambda value: value is None,
+    JsonValue: lambda value: core.json_value_fault(value, "") is None,
+    JsonObject: is_json_object,
+}
+
+
 def simple_check(arm: object) -> Check | None:
     """The check of a plain class, ``None`` or an accept-anything arm."""
-    if arm is Any or arm is object:
-        return lambda _value: True
-    if arm is type(None):
-        return lambda value: value is None
-    if arm is JsonValue:
-        return lambda value: core.json_value_fault(value, "") is None
+    if (special := SPECIAL_CHECKS.get(arm)) is not None:
+        return special
     return class_check(arm) if isinstance(arm, type) else None
 
 
@@ -264,16 +274,23 @@ def class_check(arm: type) -> Check | None:
     return None
 
 
+def dict_check(name: str, value_annotation: object) -> Check:
+    """The check of ``dict[str, V]``."""
+    if unwrap(value_annotation) is JsonValue:
+        return is_json_object
+    values = compile_item(name, value_annotation)
+    return lambda value: (
+        isinstance(value, dict)
+        and all(type(key) is str and values(item) for key, item in value.items())
+    )
+
+
 def collection_check(name: str, arm: object) -> Check:
     """``list[X]``, ``dict[str, X]`` or ``Page[X]`` of a checkable item type."""
     origin = typing.get_origin(arm)
     args = typing.get_args(arm)
     if origin is dict and len(args) == PAIR and args[0] is str:
-        values = compile_item(name, args[1])
-        return lambda value: (
-            isinstance(value, dict)
-            and all(type(key) is str and values(item) for key, item in value.items())
-        )
+        return dict_check(name, args[1])
     if origin not in {list, Page, OffsetPage, CursorPage} or len(args) != 1:
         raise RegistrationError(
             f"{name}: the return type {arm!r} cannot be checked; use a Schema, "

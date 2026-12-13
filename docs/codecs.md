@@ -19,6 +19,7 @@ A **parser** turns a request body into Python data; a **renderer** turns a handl
 | `BytesParser` | — | Hands `request.data` the raw `bytes` of an `application/octet-stream` body |
 | `JSONRenderer` | Encodes `dict`, `list`, `Schema`, UUID, datetime and `dump()` objects | `prepare(value, request)` and `default` callbacks run in Python; `indent`, `sort_keys`, `media_type`, and the [byte-form options](#match-another-stacks-json-bytes) |
 | `HTMLRenderer`, `TextRenderer` | — | Type-check and UTF-8 encode strings in Python; `media_type` |
+| `BytesRenderer` | — | Sends raw `bytes` (or an object with a `bytes` `.body`) unchanged under `media_type` (default `application/octet-stream`); refuses JSON media types unless `allow_json=True` |
 | `XMLRenderer` | Encodes what `JSONRenderer` encodes (`dict`, `list`, `Schema`, UUID, datetime, `dump()` objects) as UTF-8 XML, with the GIL held; ASCII element names, U+FFFD for characters XML 1.0 forbids, depth limit 200 | `root`, `item` |
 
 Content negotiation (`Accept`, quality values, wildcards) also runs in Rust; with nothing acceptable the answer is 406 before the handler runs.
@@ -66,6 +67,23 @@ async def report() -> InvoiceReport: ...
 @invoices.post("/hook", parsers=[JSONParser(), TextParser()], atomic=True)
 async def hook(request: Request) -> HookReceipt: ...  # request.data is a dict or a str
 ```
+
+## Answer binary bytes
+
+`BytesRenderer` sends raw binary responses under a declared `media_type` (default `application/octet-stream`). The handler returns `bytes` (sent without copying), a `bytearray` or `memoryview`, or an object whose `.body` attribute holds bytes; anything else fails with `TypeError` (`500`). Negotiation, `406` responses, `Content-Type`, `Vary: accept` on multi-renderer routes and `HEAD` work the same as for the other built-in renderers, and an action stays on the native handler lane:
+
+```python
+from hinoki import http
+from hinoki.renderers import BytesRenderer
+
+
+@http.get("/invoices/{invoice_id}.pdf", renderers=[BytesRenderer("application/pdf")])
+async def invoice_pdf(invoice_id: int) -> bytes:
+    return b"%PDF-1.7\n..."
+```
+
+* `media_type` must be a valid `type/subtype` token pair (at most 127 characters, no wildcards, whitespace or parameters) and is normalized to lower case. JSON media types (`*/json` and `*/*+json`) are refused with `ValueError` unless `allow_json=True` is passed explicitly.
+* The OpenAPI document describes each `BytesRenderer` media type with `{"type": "string", "format": "binary"}`.
 
 ## Answer XML
 

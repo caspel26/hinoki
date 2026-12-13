@@ -26,6 +26,7 @@ from hinoki.errors import (
     ErrorFormatter,
     ErrorRegistrar,
     ErrorRegistry,
+    InputErrors,
     RegistrationError,
 )
 from hinoki.events import EventBus, Handlers
@@ -62,6 +63,7 @@ from hinoki.routing import (
     Route,
     RouteGroup,
     check_flag,
+    check_input_errors,
     refuse_static_overlap,
     refuse_tail_paths,
     route_of,
@@ -224,6 +226,10 @@ class Hinoki:
 
     ``waivers`` names the owner's waiver file applied to the startup rules; it
     must exist. Without it, ``hinoki-rules.toml`` at the project root is used.
+
+    ``input_errors`` (an ``errors.InputErrors``) answers request validation
+    failures of every route that states none itself, in its class or group, or
+    in a ``Mount``.
     """
 
     def __init__(
@@ -256,6 +262,7 @@ class Hinoki:
         error_contract: ErrorContract | None = None,
         profile: Profile | None = None,
         implicit_head: bool = True,
+        input_errors: InputErrors | None = None,
     ) -> None:
         caller = sys._getframe(1)
         # Where this application is built: hinoki.toml's ``components`` modules
@@ -290,6 +297,9 @@ class Hinoki:
         self.middleware = check_middleware(middleware)
         # What a GET action that does not say ``head=`` does with ``HEAD``.
         self.implicit_head = check_flag("implicit_head", implicit_head)
+        # What request validation failures answer where no action, class,
+        # group or ``Mount`` states it; ``None`` keeps ``422 validation_error``.
+        self.input_errors = check_input_errors(input_errors)
         self._configure_runtime(built_in, runtime)
         self._configure_docs(
             docs,
@@ -761,7 +771,7 @@ class Hinoki:
         pending: list[Route] = []
         groups: list[RouteGroup] = []
         sockets: list[WebSocketRoute] = []
-        for item, prefix, head, excluded in flatten(items):
+        for item, prefix, head, excluded, inputs in flatten(items):
             declared = websocket_of(item)
             if declared is not None:
                 sockets.append(self._mounted(declared, prefix).resolved())
@@ -776,15 +786,25 @@ class Hinoki:
                     raise RegistrationError("a RouteGroup can be included only once")
                 groups.append(item)
                 sockets.extend(self._group_websockets(item, prefix))
-            bind_mount = getattr(item, "bind_mount", None)
-            if callable(bind_mount):
-                bind_mount(prefix)  # e.g. the admin builds its links from it
-            found = self.routes_of(item)
-            refuse_bare_paths(found)
-            pending.extend(
-                self._mounted(route, prefix, head, excluded) for route in found
-            )
+            pending.extend(self._routes_in(item, prefix, head, excluded, inputs))
         return pending, groups, sockets
+
+    def _routes_in(
+        self,
+        item: object,
+        prefix: str,
+        head: bool | None,
+        excluded: tuple[SecurityHeader, ...] | None,
+        inputs: InputErrors | None,
+    ) -> list[Route]:
+        """The routes of one included item under its prefix and mount scope."""
+        bind_mount = getattr(item, "bind_mount", None)
+        if callable(bind_mount):
+            bind_mount(prefix)  # e.g. the admin builds its links from it
+        found = self.routes_of(item)
+        refuse_bare_paths(found)
+        scoped = inputs if inputs is not None else self.input_errors
+        return [self._mounted(route, prefix, head, excluded, scoped) for route in found]
 
     def _group_websockets(self, group: RouteGroup, prefix: str) -> list[WebSocketRoute]:
         collected: list[WebSocketRoute] = []
@@ -801,6 +821,7 @@ class Hinoki:
         prefix: str,
         implicit_head: bool | None = None,
         excluded: tuple[SecurityHeader, ...] | None = None,
+        input_errors: InputErrors | None = None,
     ) -> R:
         changes: dict[str, object] = {}
         if prefix:
@@ -811,6 +832,12 @@ class Hinoki:
             and route.excluded_security_headers is None
         ):
             changes["excluded_security_headers"] = excluded
+        if (
+            isinstance(route, Route)
+            and input_errors is not None
+            and route.input_errors is None
+        ):
+            changes["input_errors"] = input_errors
         if (
             isinstance(route, Route)
             and route.method == "GET"
@@ -1259,6 +1286,7 @@ class MountedItem(NamedTuple):
     prefix: str
     implicit_head: bool | None
     excluded_security_headers: tuple[SecurityHeader, ...] | None = None
+    input_errors: InputErrors | None = None
 
 
 def mount_formatters(
@@ -1280,10 +1308,12 @@ def flatten(
     prefix: str = "",
     implicit_head: bool | None = None,
     excluded: tuple[SecurityHeader, ...] | None = None,
+    input_errors: InputErrors | None = None,
 ) -> Iterator[MountedItem]:
-    """``MountedItem(item, prefix, implicit_head, excluded)`` for the items of
-    ``include``: nested lists and tuples are spread in place and a ``Mount``
-    adds its prefix, ``implicit_head`` and header exclusion to what it holds."""
+    """``MountedItem(item, prefix, implicit_head, excluded, input_errors)`` for
+    the items of ``include``: nested lists and tuples are spread in place and a
+    ``Mount`` adds its prefix, ``implicit_head``, header exclusion and
+    ``input_errors`` to what it holds."""
     for item in items:
         if isinstance(item, Mount):
             next_head = (
@@ -1295,8 +1325,9 @@ def flatten(
                 prefix + item.prefix,
                 next_head,
                 excluded if own is None else own,
+                input_errors if item.input_errors is None else item.input_errors,
             )
         elif isinstance(item, list | tuple):
-            yield from flatten(item, prefix, implicit_head, excluded)
+            yield from flatten(item, prefix, implicit_head, excluded, input_errors)
         else:
-            yield MountedItem(item, prefix, implicit_head, excluded)
+            yield MountedItem(item, prefix, implicit_head, excluded, input_errors)

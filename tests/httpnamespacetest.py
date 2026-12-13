@@ -14,6 +14,8 @@ VERBS = {"delete", "get", "patch", "post", "put", "query"}
 HTTP_TYPES = {
     "Request",
     "Response",
+    "Answer",
+    "ResponseSpec",
     "Cors",
     "Middleware",
     "MiddlewareRequest",

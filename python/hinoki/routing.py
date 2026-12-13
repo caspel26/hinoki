@@ -21,6 +21,7 @@ from hinoki.auth import Public
 from hinoki.errors import (
     APIError,
     ErrorFormatter,
+    InputErrors,
     RegistrationError,
     TooManyRequests,
     checked_formatter,
@@ -34,6 +35,7 @@ from hinoki.settings import SecurityHeader, security_headers_of
 
 if TYPE_CHECKING:
     from hinoki.api import API
+    from hinoki.http.answer import ResponseSpec
     from hinoki.http.cors import Cors
     from hinoki.http.middleware import Middleware
     from hinoki.idempotency import Idempotency
@@ -157,6 +159,13 @@ class Route:
     # The security headers its answers leave out, from the nearest ``Mount``
     # that names some; ``None`` follows ``security.excluded_headers``.
     excluded_security_headers: tuple[SecurityHeader, ...] | None = None
+    # How request validation failures answer, from the action, its class or
+    # group, its nearest ``Mount`` or the application; ``None``: ``422``.
+    input_errors: InputErrors | None = None
+    # Query keys refused with ``extra_forbidden``; other unknown keys are ignored.
+    forbidden_query: tuple[str, ...] = ()
+    # The other statuses the action answers with an ``http.Answer``.
+    responses: tuple[tuple[int, ResponseSpec], ...] = ()
 
     @property
     def is_async(self) -> bool:
@@ -194,6 +203,9 @@ class Options:
     validation_mapped: bool = False
     idempotent: Idempotency | Unset | None = UNSET
     head: bool | Unset = UNSET
+    input_errors: InputErrors | None = None
+    forbidden_query: Collection[str] = ()
+    responses: Mapping[int, type[Schema] | ResponseSpec | None] | None = None
 
     @property
     def explicit(self) -> frozenset[str]:
@@ -222,6 +234,8 @@ class ActionDefaults:
     include_in_schema: bool | Unset = UNSET
     idempotent: Idempotency | Unset | None = UNSET
     head: bool | Unset = UNSET
+    input_errors: InputErrors | None = None
+    forbidden_query: tuple[str, ...] = ()
 
     def stated(self) -> dict[str, object]:
         """The fields that are set, as the class keywords that would state them."""
@@ -244,6 +258,8 @@ class ActionDefaults:
         include_in_schema: bool | Unset = UNSET,
         idempotent: Idempotency | Unset | None = UNSET,
         head: bool | Unset = UNSET,
+        input_errors: InputErrors | None = None,
+        forbidden_query: Collection[str] | Unset = UNSET,
     ) -> ActionDefaults:
         """These defaults with the given options replaced (``label`` names the
         class or group in refusals)."""
@@ -271,7 +287,19 @@ class ActionDefaults:
             changes["cors"] = check_cors(cors)
         if not isinstance(idempotent, Unset):
             changes["idempotent"] = idempotent
+        self._apply_inputs(changes, input_errors, forbidden_query)
         return replace(self, **changes)  # type: ignore[arg-type]
+
+    @staticmethod
+    def _apply_inputs(
+        changes: dict[str, object],
+        input_errors: InputErrors | None,
+        forbidden_query: Collection[str] | Unset,
+    ) -> None:
+        if input_errors is not None:
+            changes["input_errors"] = check_input_errors(input_errors)
+        if not isinstance(forbidden_query, Unset):
+            changes["forbidden_query"] = check_forbidden_query(forbidden_query)
 
     @staticmethod
     def _apply_flag(changes: dict[str, object], name: str, value: bool | Unset) -> None:
@@ -330,6 +358,12 @@ def _default_changes(route: Route, defaults: ActionDefaults) -> dict[str, object
         changes["errors"] = check_errors((*defaults.errors, *route.errors))
     if defaults.tags:
         changes["tags"] = check_tags((*defaults.tags, *route.tags))
+    if defaults.input_errors is not None and route.input_errors is None:
+        changes["input_errors"] = defaults.input_errors
+    if defaults.forbidden_query:
+        changes["forbidden_query"] = check_forbidden_query(
+            (*defaults.forbidden_query, *route.forbidden_query)
+        )
     return changes
 
 
@@ -450,6 +484,9 @@ class RouteDeclaration:
             validation_mapped=options.validation_mapped,
             no_transaction_reason=no_transaction_reason,
             head=head,
+            input_errors=check_input_errors(options.input_errors),
+            forbidden_query=check_forbidden_query(options.forbidden_query),
+            responses=_check_responses(fn, options),
         )
         if self.defaults is not None:
             route = apply_defaults(route, self.defaults)
@@ -535,6 +572,37 @@ def check_errors(errors: Sequence[type[APIError]]) -> tuple[type[APIError], ...]
     return tuple(found)
 
 
+def check_input_errors(value: object) -> InputErrors | None:
+    if value is not None and not isinstance(value, InputErrors):
+        raise ValueError(f"input_errors=... takes an errors.InputErrors, got {value!r}")
+    return value
+
+
+def check_forbidden_query(names: Collection[str]) -> tuple[str, ...]:
+    """The refused query keys: non-empty strings, in order, without repeats."""
+    if isinstance(names, str):
+        raise ValueError(
+            f"forbidden_query=... takes a list of names, not the string {names!r}"
+        )
+    for name in names:
+        if not isinstance(name, str) or not name:
+            raise ValueError(
+                f"forbidden_query=... takes non-empty strings, got {name!r}"
+            )
+    return tuple(dict.fromkeys(names))
+
+
+def _check_responses(
+    fn: Callable[..., object], options: Options
+) -> tuple[tuple[int, ResponseSpec], ...]:
+    if options.responses is None:
+        return ()
+    # Local import avoids circular dependency with hinoki.http.__init__.
+    from hinoki.http.answer import check_responses  # noqa: PLC0415
+
+    return check_responses(fn.__qualname__, options.status, options.responses)
+
+
 def get(
     path: str,
     *,
@@ -557,6 +625,9 @@ def get(
     security_headers: bool = True,
     request_id: bool = True,
     head: bool | None = None,
+    input_errors: InputErrors | None = None,
+    forbidden_query: Collection[str] = (),
+    responses: Mapping[int, type[Schema] | ResponseSpec | None] | None = None,
 ) -> RouteDeclaration:
     """Declare a GET action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
@@ -592,6 +663,9 @@ def get(
         security_headers,
         request_id,
         head=UNSET if head is None else head,
+        input_errors=input_errors,
+        forbidden_query=forbidden_query,
+        responses=responses,
     )
     return RouteDeclaration("GET", path, options)
 
@@ -615,6 +689,9 @@ def post(
     deprecated: bool | date = False,
     operation_id: str | None = None,
     idempotent: Idempotency | Unset | None = UNSET,
+    input_errors: InputErrors | None = None,
+    forbidden_query: Collection[str] = (),
+    responses: Mapping[int, type[Schema] | ResponseSpec | None] | None = None,
 ) -> RouteDeclaration:
     """Declare a POST action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
@@ -639,6 +716,9 @@ def post(
         access_explicit,
         public_reason,
         idempotent=idempotent,
+        input_errors=input_errors,
+        forbidden_query=forbidden_query,
+        responses=responses,
     )
     return RouteDeclaration("POST", path, options)
 
@@ -662,6 +742,9 @@ def put(
     deprecated: bool | date = False,
     operation_id: str | None = None,
     idempotent: Idempotency | Unset | None = UNSET,
+    input_errors: InputErrors | None = None,
+    forbidden_query: Collection[str] = (),
+    responses: Mapping[int, type[Schema] | ResponseSpec | None] | None = None,
 ) -> RouteDeclaration:
     """Declare a PUT action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
@@ -686,6 +769,9 @@ def put(
         access_explicit,
         public_reason,
         idempotent=idempotent,
+        input_errors=input_errors,
+        forbidden_query=forbidden_query,
+        responses=responses,
     )
     return RouteDeclaration("PUT", path, options)
 
@@ -709,6 +795,9 @@ def patch(
     deprecated: bool | date = False,
     operation_id: str | None = None,
     idempotent: Idempotency | Unset | None = UNSET,
+    input_errors: InputErrors | None = None,
+    forbidden_query: Collection[str] = (),
+    responses: Mapping[int, type[Schema] | ResponseSpec | None] | None = None,
 ) -> RouteDeclaration:
     """Declare a PATCH action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
@@ -733,6 +822,9 @@ def patch(
         access_explicit,
         public_reason,
         idempotent=idempotent,
+        input_errors=input_errors,
+        forbidden_query=forbidden_query,
+        responses=responses,
     )
     return RouteDeclaration("PATCH", path, options)
 
@@ -756,6 +848,9 @@ def delete(
     deprecated: bool | date = False,
     operation_id: str | None = None,
     idempotent: Idempotency | Unset | None = UNSET,
+    input_errors: InputErrors | None = None,
+    forbidden_query: Collection[str] = (),
+    responses: Mapping[int, type[Schema] | ResponseSpec | None] | None = None,
 ) -> RouteDeclaration:
     """Declare a DELETE action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
@@ -780,6 +875,9 @@ def delete(
         access_explicit,
         public_reason,
         idempotent=idempotent,
+        input_errors=input_errors,
+        forbidden_query=forbidden_query,
+        responses=responses,
     )
     return RouteDeclaration("DELETE", path, options)
 
@@ -802,6 +900,9 @@ def query(
     tags: Sequence[str] = (),
     deprecated: bool | date = False,
     operation_id: str | None = None,
+    input_errors: InputErrors | None = None,
+    forbidden_query: Collection[str] = (),
+    responses: Mapping[int, type[Schema] | ResponseSpec | None] | None = None,
 ) -> RouteDeclaration:
     """Declare a QUERY action: a safe, idempotent request that carries a body
     (a search too large or too structured for a query string). It binds its
@@ -828,6 +929,9 @@ def query(
         operation_id,
         access_explicit,
         public_reason,
+        input_errors=input_errors,
+        forbidden_query=forbidden_query,
+        responses=responses,
     )
     return RouteDeclaration("QUERY", path, options)
 
@@ -855,6 +959,10 @@ class Mount:
     in place of ``security.excluded_headers``; ``()`` sends them all. A nested
     ``Mount`` that names its own replaces it, and ``security.status_exclusions``
     replaces both for the statuses it lists.
+
+    ``input_errors`` (an ``errors.InputErrors``) answers request validation
+    failures of the routes under it that state none of their own, their class's
+    or their group's; a nested ``Mount`` that states one replaces it.
     """
 
     def __init__(
@@ -865,6 +973,7 @@ class Mount:
         error_formatter: ErrorFormatter | None = None,
         error_statuses: Collection[int] | None = None,
         excluded_security_headers: Collection[SecurityHeader | str] | None = None,
+        input_errors: InputErrors | None = None,
     ) -> None:
         if not prefix.startswith("/") or prefix.endswith("/") or prefix == "":
             raise ValueError("a mount prefix starts with '/' and does not end with one")
@@ -891,6 +1000,7 @@ class Mount:
                 excluded_security_headers, "excluded_security_headers"
             )
         )
+        self.input_errors: InputErrors | None = check_input_errors(input_errors)
 
 
 class GroupActionOptions(TypedDict, total=False):
@@ -916,6 +1026,9 @@ class GroupActionOptions(TypedDict, total=False):
     request_id: bool  # GET actions only
     idempotent: Idempotency | None
     head: bool | None  # GET actions only
+    input_errors: InputErrors | None
+    forbidden_query: Collection[str]
+    responses: Mapping[int, type[Schema] | ResponseSpec | None] | None
 
 
 class RouteGroup:
@@ -943,7 +1056,10 @@ class RouteGroup:
     application's policy). ``include_in_schema=False`` leaves every action out of
     the OpenAPI document unless it says ``include_in_schema=True``, and ``tags`` come
     before the tags of each action. ``head=False`` stops every GET of the group
-    from answering ``HEAD`` unless it says ``head=True``.
+    from answering ``HEAD`` unless it says ``head=True``. ``input_errors`` (an
+    ``errors.InputErrors``) answers request validation failures of every action
+    that does not state its own, and ``forbidden_query`` keys are added to each
+    action's own.
     The result is an ordinary action: rules, OpenAPI and the MCP see no difference.
     """
 
@@ -959,6 +1075,8 @@ class RouteGroup:
         tags: Sequence[str] = (),
         idempotent: Idempotency | Unset | None = UNSET,
         head: bool | None = None,
+        input_errors: InputErrors | None = None,
+        forbidden_query: Collection[str] = (),
     ) -> None:
         if prefix and (not prefix.startswith("/") or prefix.endswith("/")):
             raise ValueError("a prefix starts with '/' and does not end with one")
@@ -973,6 +1091,8 @@ class RouteGroup:
             include_in_schema=include_in_schema,
             idempotent=idempotent,
             head=UNSET if head is None else head,
+            input_errors=input_errors,
+            forbidden_query=forbidden_query,
         )
         self.access = access
         self.atomic = atomic
@@ -1039,6 +1159,9 @@ class RouteGroup:
             request_id=options.pop("request_id", True),
             idempotent=options.pop("idempotent", UNSET),
             head=UNSET if head is None else head,
+            input_errors=options.pop("input_errors", None),
+            forbidden_query=options.pop("forbidden_query", ()),
+            responses=options.pop("responses", None),
         )
         if options:
             raise TypeError(f"unknown action options {sorted(options)}")

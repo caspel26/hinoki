@@ -32,6 +32,8 @@ description: API reference for `Schema`, its fields and the checks that run on i
 
 ::: hinoki.schema.JsonValue
 
+::: hinoki.schema.JsonObject
+
 ::: hinoki.fields.Secret
 
 ::: hinoki.errors.ValidationError

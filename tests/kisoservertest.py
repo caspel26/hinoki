@@ -1140,7 +1140,7 @@ def test_only_builtin_renderers_with_their_options_are_native() -> None:
     assert not is_native_renderer(JSONShape())
     assert not is_native_renderer(OwnRenderer())
     changed = HTMLRenderer()
-    changed.media_type = "text/x-other"  # type: ignore[misc]
+    changed.media_type = "text/x-other"
     assert not is_native_renderer(changed)
 
 

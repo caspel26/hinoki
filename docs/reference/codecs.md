@@ -36,4 +36,6 @@ A renderer may also add headers to the successful answer it wrote: override `Ren
 
 ::: hinoki.renderers.TextRenderer
 
+::: hinoki.renderers.BytesRenderer
+
 ::: hinoki.renderers.XMLRenderer

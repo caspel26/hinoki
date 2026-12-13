@@ -19,6 +19,7 @@ from hinoki.errors import (
     InvalidBody,
     ValidationError,
     WireFormatter,
+    is_wire_only,
 )
 
 if TYPE_CHECKING:
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from hinoki.http.request import Request
     from hinoki.http.stream import Streamed
     from hinoki.renderers import Renderer
+    from hinoki.schema.base import Schema
 
 log = logging.getLogger("hinoki.runtime")
 
@@ -143,8 +145,20 @@ class HTTPError(Exception):
             (b"content-type", renderer.content_type.encode()),
             *self.extra_headers,
         ]
-        body = renderer.render(self.body, cast("Request", None))
+        items = _wire_detail_items(self.api_error)
+        payload = {**self.body, "details": items} if items is not None else self.body
+        body = renderer.render(payload, cast("Request", None))
         return Response(self.status, body, head)
+
+
+def _wire_detail_items(error: APIError | None) -> list[Schema] | None:
+    """Typed ``details`` instances for wire encoding when ``error.details`` still
+    matches them; ``None`` if the error has none or ``details`` was changed."""
+    if error is None or error._detail_items is None or error.details is None:
+        return None
+    if error.details != [item.dump() for item in error._detail_items]:
+        return None
+    return list(error._detail_items)
 
 
 def decode_headers(headers: Headers) -> tuple[tuple[str, str], ...]:
@@ -207,6 +221,21 @@ def _allowed_methods(headers: Headers) -> tuple[str, ...]:
     return tuple(methods)
 
 
+def _event_details(
+    err: HTTPError, formatter: ErrorFormatter
+) -> list[dict[str, Any]] | None:
+    items = _wire_detail_items(err.api_error)
+    if (
+        isinstance(formatter, WireFormatter)
+        and formatter.renderer.wire is not None
+        and not is_wire_only(formatter)
+        and items is not None
+    ):
+        encoded = core.encode_json(items, wire=formatter.renderer.wire)
+        return cast("list[dict[str, Any]]", core.decode_json(encoded))
+    return err.details
+
+
 def format_http_error(
     err: HTTPError,
     formatter: ErrorFormatter | None,
@@ -224,7 +253,7 @@ def format_http_error(
         status=err.status,
         code=err.code,
         message=err.message,
-        details=err.details,
+        details=_event_details(err, formatter),
         request_id=err.rid,
         headers=decode_headers(err.extra_headers),
         exc=exc,

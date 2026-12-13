@@ -170,6 +170,38 @@ The answer (default formatter), as run:
 * The dumped details are encoded as JSON when the error is created: a value the encoder refuses (an object inside a `dict[str, Any]` field) is a `TypeError`, so every server answers `500 internal_error` instead of failing while the answer is written. Building the item is your code: `LockInfo(locked_by=user_input)` that fails validation raises a `ValidationError` before the error exists, and the framework answers it as it answers any `ValidationError` from an action (`422 validation_error`, naming the fields of the item). Build items from values you trust, or catch the `ValidationError` and raise another error.
 * `details_schema` that is not a `Schema` subclass raises `TypeError` when the class is created (or when `define` is called). A class without `details_schema` takes `details` as given, as before.
 * A generated CRUD resource cannot map validation to a class that has a `details_schema`: the problems are its details, so `crud(...)` refuses it with a `RegistrationError`.
+* `datetime` fields inside typed `details` follow the application's [`ResponseSettings`](codecs.md#match-another-stacks-json-bytes) (`datetime_utc="+00:00"` by default; set `ResponseSettings(datetime_utc="Z")` to write UTC offsets with `Z` and `datetime_precision="ms"` to truncate fractional seconds to milliseconds). Non-UTC offsets and naive datetimes keep their text unchanged. This applies to `APIError` subclasses, `errors.define`, `errors.define_many`, and the `event.details` passed to a custom `error_formatter`:
+
+```python
+from datetime import UTC, datetime
+
+from hinoki import Hinoki, Schema, errors, http
+from hinoki.settings import AppSettings, ResponseSettings
+
+
+class LockInfo(Schema):
+    locked_at: datetime
+
+
+class InvoiceLocked(errors.Conflict):
+    code = "invoice_locked"
+    details_schema = LockInfo
+
+
+class Settings(AppSettings):
+    response: ResponseSettings = ResponseSettings(datetime_utc="Z")
+
+
+@http.post("/invoices/lock", errors=(InvoiceLocked,))
+async def lock_invoice() -> dict[str, str]:
+    raise InvoiceLocked(
+        details=LockInfo(locked_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC))
+    )
+
+
+app = Hinoki(settings=Settings(), include=[lock_invoice])
+# details[0]["locked_at"] is written as "2026-01-02T03:04:05Z"
+```
 
 The OpenAPI document lists the typed details only for the actions that declare the error (see [below](#describe-the-error-body-in-openapi)), and an MCP tool description names the schema and its fields: `409 invoice_locked (details: list of LockInfo with invoice_id, locked_by)`. With [`rules.Actions.require_consistent_errors()`](rules.md#an-opt-in-rule-consistent-error-codes) (`HNK-API-004`) `hinoki check` reports two declared errors that share a code but not a status or a `details_schema`.
 
@@ -406,6 +438,38 @@ The consistency rule and the documentation see only the classes an action declar
 ## Validation and binding errors
 
 Input that does not match a path, query, header or body annotation fails before the handler runs. Schema validation is strict and reports field paths with `422`. Unsupported content types receive `415`; an empty JSON body receives `400` with `code: "missing_body"`, while non-empty malformed supported content receives a parser error (`code: "invalid_json"` for JSON). Hinoki follows RFC 9110 here: `400` indicates missing or syntactically malformed request content, whereas `422` indicates syntactically valid content that fails `Schema` validation (porting profiles such as `hinoki.porting.fastapi` rewrite both `missing_body` and `invalid_json` to `422`). A body larger than `execution.max_body_bytes`, or a multipart part larger than its parser's `max_part_bytes`, receives `413 payload_too_large`. Query strings over `execution.max_query_bytes` receive `414 uri_too_long`; combined headers over `execution.max_header_bytes` receive `431 headers_too_large`. A `Host` outside the `allowed_hosts` setting receives `400 disallowed_host`, and a CORS preflight from an origin outside `cors.origins` receives `403 cors_origin_denied` ([hosts, CORS and HTTPS](web-security.md#debug-allowed-hosts-and-cors)). These are framework-level failures and do not need to be listed in the action's `errors=`.
+
+### Answer validation failures with your own error
+
+`input_errors=errors.InputErrors(...)` answers request validation failures with an `APIError` class of your own instead of `422 validation_error`, per input source: `body`, `query` (query parameters, `Query[...]`, filters and pagination) and `path`, with `default` for a source left unnamed. The answer keeps the problems as `details` (`path`, `code`, `message`). A route takes it on its decorator, a `RouteGroup` or an `API` class for its actions, a `Mount` for what it mounts, and `Hinoki(...)` for the whole application; the nearest scope wins (route, then class or group, then `Mount`, then the application), and a route without one keeps the default answer.
+
+```python
+from hinoki import errors, http
+from hinoki.routing import RouteGroup
+
+
+class BadPayload(errors.APIError):
+    status = 400
+    code = "invalid_payload"
+    message = "Invalid payload."
+
+
+class BadParams(errors.APIError):
+    status = 422
+    code = "invalid_parameters"
+    message = "Invalid parameters."
+
+
+orders = RouteGroup(
+    "/orders",
+    input_errors=errors.InputErrors(body=BadPayload, query=BadParams, path=BadParams),
+)
+```
+
+- A request with problems in several sources answers the class of the first one in the order path, query, body, with every problem in `details`.
+- The class is an `APIError` subclass with a `4XX` status and no `details_schema`; anything else raises `TypeError`. A `ValidationError` the action raises itself is not remapped.
+- The OpenAPI document lists each class under its status with the problems as `details`, and drops the default `422` when every source is mapped. `ASGIClient(..., strict_errors=True)` accepts these codes.
+- A generated CRUD action takes `input_errors=` from its `Mount` or the application; its own [`CrudErrors(validation=...)`](crud.md#choose-the-error-answers) wins for the body of a write. On [Kiso](kiso.md) a hand-written action keeps its lane; a generated CRUD plan with `input_errors=` or `forbidden_query=` runs in Python (reason `input_errors` or `forbidden_query`).
 
 When `security.redirect_https` is enabled, a plain HTTP request receives `308` with an HTTPS `Location` before routing or body parsing. The redirect requires an explicit `allowed_hosts` list and preserves the request method and target. A target that is not a path, such as `OPTIONS *`, is not redirected. See [browser security settings](web-security.md#browser-security-headers-and-https).
 

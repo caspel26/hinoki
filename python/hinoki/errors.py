@@ -268,6 +268,7 @@ class APIError(Exception):
     message: str = "Internal server error."
     commit: bool = False
     details_schema: ClassVar[type[Schema] | None] = None
+    _detail_items: tuple[Schema, ...] | None = None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -294,7 +295,18 @@ class APIError(Exception):
         self.details: list[dict[str, Any]] | None = normalized_details(
             type(self).details_schema, details
         )
+        self._detail_items: tuple[Schema, ...] | None = _detail_items(
+            type(self).details_schema, details
+        )
         self.headers = headers or {}
+
+
+def _detail_items(
+    schema: type[Schema] | None, details: Any
+) -> tuple[Schema, ...] | None:
+    if schema is None or details is None:
+        return None
+    return tuple(_items(details))
 
 
 def checked_details_schema(schema: object) -> None:
@@ -988,6 +1000,73 @@ def define_many(
         )
         seen_codes.add(spec.code)
     return ErrorTable(entries)
+
+
+INPUT_SOURCES = ("path", "query", "body")
+
+
+@dataclass(frozen=True, slots=True)
+class InputErrors:
+    """How an action answers request input that fails validation, per source.
+
+    Each field takes an ``APIError`` subclass with a 4xx status and no
+    ``details_schema``; the answer is that class built with the validation
+    problems as its ``details``. ``body`` covers the body and uploaded files,
+    ``query`` the query string (scalars, ``Query[Schema]``, filters and
+    pagination), ``path`` the path parameters, and ``default`` any source left
+    unset. A source without a class keeps the ``422 validation_error`` answer.
+    When several sources fail, the first of path, query and body picks the
+    class; the details list every problem.
+
+        class BadPayload(errors.APIError):
+            status, code, message = 400, "bad_payload", "Invalid payload."
+
+        @http.post("/items", input_errors=errors.InputErrors(body=BadPayload))
+    """
+
+    body: type[APIError] | None = None
+    query: type[APIError] | None = None
+    path: type[APIError] | None = None
+    default: type[APIError] | None = None
+
+    def __post_init__(self) -> None:
+        for name in (*INPUT_SOURCES, "default"):
+            checked_input_error(name, getattr(self, name))
+
+    def answer_for(self, source: str | None) -> type[APIError] | None:
+        """The class that answers a failure of ``source`` (``None``: unknown)."""
+        own = getattr(self, source) if source in INPUT_SOURCES else None
+        return own if own is not None else self.default
+
+    @property
+    def classes(self) -> tuple[type[APIError], ...]:
+        """The distinct classes, in field order."""
+        found = (getattr(self, n) for n in (*INPUT_SOURCES, "default"))
+        return tuple(dict.fromkeys(c for c in found if c is not None))
+
+
+def checked_input_error(name: str, cls: object) -> None:
+    """``TypeError`` unless ``cls`` is ``None`` or an ``APIError`` subclass that
+    answers a 4xx status without committing and takes the problems as details."""
+    if cls is None:
+        return
+    label = f"InputErrors({name}=...)"
+    if not (isinstance(cls, type) and issubclass(cls, APIError)):
+        raise TypeError(f"{label} takes an APIError subclass, got {cls!r}")
+    if cls.details_schema is not None:
+        raise TypeError(f"{label}: {cls.__name__} has a details_schema")
+    try:
+        sample = cls(details=[])
+    except Exception as exc:
+        raise TypeError(
+            f"{label}: {cls.__name__}(details=[]) fails ({type(exc).__name__})"
+        ) from None
+    status = sample.status
+    client_errors = range(HTTPStatus.BAD_REQUEST, HTTPStatus.INTERNAL_SERVER_ERROR)
+    if isinstance(status, bool) or status not in client_errors:
+        raise TypeError(f"{label}: {cls.__name__} must answer a 4xx status")
+    if sample.commit:
+        raise TypeError(f"{label}: {cls.__name__} commits (commit=True)")
 
 
 @dataclass(frozen=True, slots=True)

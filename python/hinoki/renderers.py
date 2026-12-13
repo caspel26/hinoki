@@ -9,6 +9,7 @@ result and returns bytes. Error bodies are always JSON.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
     from hinoki.http.request import Request
 
 __all__ = [
+    "BytesRenderer",
     "HTMLRenderer",
     "JSONRenderer",
     "Renderer",
@@ -26,12 +28,16 @@ __all__ = [
 ]
 
 MAX_INDENT = 16
+MAX_MEDIA_TYPE = 127
+_MEDIA_TYPE_RE = re.compile(
+    r"^[!#$%&'+\-.^_`|~0-9A-Za-z]+/[!#$%&'+\-.^_`|~0-9A-Za-z]+$"
+)
 
 
 class Renderer:
     """Base class of response renderers."""
 
-    media_type: ClassVar[str] = ""
+    media_type: str = ""
     # True when ``render`` can take schema instances, UUIDs and datetimes as
     # they are; otherwise it receives the JSON-compatible form.
     consumes_objects: ClassVar[bool] = False
@@ -213,6 +219,68 @@ class XMLRenderer(Renderer):
         return core.encode_xml(value, self.root, self.item)
 
 
+def _checked_bytes_media_type(media_type: object, *, allow_json: bool) -> str:
+    if (
+        not isinstance(media_type, str)
+        or len(media_type) > MAX_MEDIA_TYPE
+        or not _MEDIA_TYPE_RE.fullmatch(media_type)
+    ):
+        raise ValueError(
+            "media_type must be a valid 'type/subtype' without wildcards or parameters"
+        )
+    normalized = media_type.lower()
+    _, subtype = normalized.split("/", 1)
+    if not allow_json and (subtype == "json" or subtype.endswith("+json")):
+        raise ValueError(
+            f"{normalized!r} is a JSON media type; use JSONRenderer or pass "
+            "allow_json=True"
+        )
+    return normalized
+
+
+def _extract_bytes(value: object) -> bytes | None:
+    if type(value) is bytes:
+        return value
+    if isinstance(value, bytes | bytearray | memoryview):
+        return bytes(value)
+    return None
+
+
+class BytesRenderer(Renderer):
+    """A handler that returns ``bytes`` (or an object whose ``body`` attribute
+    is ``bytes``) answers with those raw bytes under ``media_type`` (default
+    ``application/octet-stream``).
+
+    ``media_type`` must be a valid ``type/subtype`` token pair without wildcards
+    or parameters. JSON media types (``*/json`` and ``*/*+json``) are refused
+    unless ``allow_json=True`` is passed explicitly.
+    """
+
+    media_type: str = "application/octet-stream"
+    consumes_objects = True
+
+    def __init__(
+        self,
+        media_type: str = "application/octet-stream",
+        *,
+        allow_json: bool = False,
+    ) -> None:
+        allow = _flag("allow_json", allow_json)
+        self.media_type = _checked_bytes_media_type(media_type, allow_json=allow)
+
+    def render(self, value: object, request: Request) -> bytes:  # noqa: ARG002
+        direct = _extract_bytes(value)
+        if direct is not None:
+            return direct
+        body = _extract_bytes(getattr(value, "body", None))
+        if body is not None:
+            return body
+        raise TypeError(
+            "BytesRenderer needs the handler to return bytes "
+            "(or an object with a bytes body)"
+        )
+
+
 JSON_RENDERER_STATE = {
     "indent",
     "sort_keys",
@@ -227,6 +295,7 @@ _PLAIN_RENDERER_STATE: dict[type[Renderer], set[str]] = {
     HTMLRenderer: set(),
     TextRenderer: set(),
     XMLRenderer: {"root", "item"},
+    BytesRenderer: {"media_type"},
 }
 
 

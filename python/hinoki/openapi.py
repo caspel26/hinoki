@@ -25,8 +25,10 @@ from hinoki.filters import (
     FilterSet,
 )
 from hinoki.handlerhints import hints_of
+from hinoki.http.answer import Answer
 from hinoki.http.response import HTML, Redirect, Response
 from hinoki.http.stream import EventStream, Streamed
+from hinoki.jsonvalue import JsonObject
 from hinoki.pagination import (
     MAX_NUMBER,
     MAX_TOKEN,
@@ -38,7 +40,9 @@ from hinoki.pagination import (
     Pagination,
 )
 from hinoki.ratelimit import RateLimit
+from hinoki.renderers import BytesRenderer, Renderer
 from hinoki.runtime.binding import Binding, Param
+from hinoki.runtime.inputerrors import mapped_classes
 from hinoki.runtime.queryparams import VALUE
 from hinoki.runtime.responsecheck import union_arms
 from hinoki.schema import Coerce, Schema, SchemaExtra
@@ -55,6 +59,14 @@ SCALAR_TYPES: dict[type, dict[str, Any]] = {
     float: {"type": "number"},
     bool: {"type": "boolean"},
 }
+
+
+def _renderer_schema(renderer: Renderer, default: dict[str, Any]) -> dict[str, Any]:
+    if isinstance(renderer, BytesRenderer):
+        return {"type": "string", "format": "binary"}
+    return default
+
+
 KIND_SCHEMAS: dict[str, dict[str, Any]] = {
     "str": {"type": "string"},
     "int": {"type": "integer"},
@@ -301,10 +313,13 @@ class OpenAPIBuilder:
         operation["responses"] = self.responses(binding)
         if route.access is not None:
             self.secure(operation, route.access)
+        # The classes ``input_errors`` answers with carry the problems as details.
+        mapped, _ = mapped_classes(binding)
         self.declare_errors(
             operation["responses"],
-            route.errors,
-            problems=route.validation_mapped and self.app.errors.contract is None,
+            tuple(dict.fromkeys((*route.errors, *mapped))),
+            problems=(route.validation_mapped or bool(mapped))
+            and self.app.errors.contract is None,
         )
         if isinstance(route.rate_limit, RateLimit):
             self.document_rate_limit(operation["responses"], route.rate_limit)
@@ -552,15 +567,16 @@ class OpenAPIBuilder:
         elif not empty:
             schema = self.annotation(annotation)
             success["content"] = {
-                renderer.media_type: {"schema": schema} for renderer in route.renderers
+                renderer.media_type: {"schema": _renderer_schema(renderer, schema)}
+                for renderer in route.renderers
             }
         responses: dict[str, Any] = {str(status): success}
         self.document_redirect_and_html(annotation, str(status), responses)
-        has_inputs = any(
-            p.source in INPUTS or p.source in {"body", "file"} for p in binding.params
-        )
-        # A generated action whose ``crud(errors=...)`` maps validation documents
-        # that class (declared in ``route.errors``) instead of the default answer.
+        self.document_answers(binding, responses)
+        # A generated action whose ``crud(errors=...)`` maps validation, or whose
+        # ``input_errors`` map every input source, documents those classes
+        # instead of the default answer.
+        _, has_inputs = mapped_classes(binding)
         if has_inputs and not route.validation_mapped:
             self.components.setdefault(VALIDATION_ERROR, self.validation_component())
             contract = self.app.errors.contract
@@ -570,6 +586,28 @@ class OpenAPIBuilder:
                 "content": {"application/json": {"schema": ref(VALIDATION_ERROR)}},
             }
         return responses
+
+    def document_answers(self, binding: Binding, responses: dict[str, Any]) -> None:
+        """The statuses of ``responses=``: their bodies under the route's media
+        types, their headers and descriptions; the declared status gains its
+        headers and description."""
+        for status, spec in binding.route.responses:
+            entry = responses.setdefault(
+                str(status), {"description": HTTPStatus(status).phrase}
+            )
+            if spec.description is not None:
+                entry["description"] = spec.description
+            if spec.body is not None:
+                schema = self.component(spec.body)
+                entry["content"] = {
+                    renderer.media_type: {"schema": schema}
+                    for renderer in binding.route.renderers
+                }
+            if spec.headers:
+                entry["headers"] = {
+                    name: {"description": text, "schema": {"type": "string"}}
+                    for name, text in spec.headers.items()
+                }
 
     @staticmethod
     def document_redirect_and_html(
@@ -600,14 +638,14 @@ class OpenAPIBuilder:
             self.annotation(arm)
             for arm in union_arms(annotation)
             if arm not in {Response, None, type(None)}
-            and not is_class_of(arm, (HTML, Redirect))
+            and not is_class_of(arm, (HTML, Redirect, Answer))
             and not (isinstance(arm, type) and issubclass(arm, Streamed))
         ]
         if not schemas:
             return {}
         schema = schemas[0] if len(schemas) == 1 else {"anyOf": schemas}
         return {
-            renderer.media_type: {"schema": schema}
+            renderer.media_type: {"schema": _renderer_schema(renderer, schema)}
             for renderer in binding.route.renderers
         }
 
@@ -620,13 +658,17 @@ class OpenAPIBuilder:
         generic = self.generic(get_origin(annotation), get_args(annotation))
         if generic is not None:
             return generic
-        return dict(SCALAR_TYPES.get(annotation, {}))  # type: ignore[call-overload]
+        return (
+            {"type": "object", "additionalProperties": True}
+            if annotation is JsonObject
+            else dict(SCALAR_TYPES.get(annotation, {}))  # type: ignore[call-overload]
+        )
 
     def union_annotation(self, annotation: object) -> dict[str, Any]:
         typed = [
             arm
             for arm in union_arms(annotation)
-            if arm is not Response and not is_class_of(arm, (HTML, Redirect))
+            if arm is not Response and not is_class_of(arm, (HTML, Redirect, Answer))
         ]
         if len(typed) == 1:  # ``T | Response``: a Response documents itself
             return self.annotation(typed[0])

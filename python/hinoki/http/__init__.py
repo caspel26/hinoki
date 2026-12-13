@@ -12,6 +12,7 @@ package is the public surface for the verbs and HTTP request/response types.
 ``hinoki.websocket``). ``Static`` serves a directory of files.
 """
 
+from hinoki.http.answer import Answer, ResponseSpec
 from hinoki.http.cors import Cors
 from hinoki.http.middleware import Middleware, MiddlewareRequest, Next
 from hinoki.http.request import Request
@@ -26,6 +27,7 @@ from hinoki.websocket import CloseCode, WebSocket, WebSocketClosed, websocket
 __all__ = [
     "HTML",
     "XML",
+    "Answer",
     "CloseCode",
     "Cors",
     "Event",
@@ -39,6 +41,7 @@ __all__ = [
     "Redirect",
     "Request",
     "Response",
+    "ResponseSpec",
     "Static",
     "Stream",
     "UploadedFile",

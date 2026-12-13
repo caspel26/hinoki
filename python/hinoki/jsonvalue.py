@@ -13,6 +13,10 @@ type JsonValue = (
 Numbers are finite, object keys are strings, and a value nests at most 127
 containers."""
 
+type JsonObject = dict[str, JsonValue]
+"""A JSON object whose keys are strings decided at runtime and whose values are
+any ``JsonValue`` (nested at most 127 containers, finite numbers, no NUL)."""
+
 
 class DecodedText(str):
     """A top-level JSON string a database driver has already decoded, as a row of

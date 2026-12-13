@@ -373,6 +373,40 @@ Things the scope does not check:
 * **Collation.** MySQL and MariaDB compare text case- and accent-insensitively by default, so `owner_id = ?` can match a subject that differs in case or accents. This holds for every `RowScope`, not only `owned_by`. Give the scope column a binary collation such as `utf8mb4_bin`.
 * **Client-chosen unique values.** When a client chooses the primary key or another unique column, a `create` that collides with another owner's row answers `409 unique_conflict`. That tells the client the value exists (an existence oracle) and lets it squat a value. Keep primary keys server-generated and make uniqueness per owner, for example a composite unique constraint on `(owner_id, slug)`.
 
+### Scoping through forward relations
+
+When ownership or tenant membership lives on a related model, `RowScope.by`, `RowScope.by_claim`, `RowScope.by_caller` and `owned_by` accept a `__`-separated forward relation path of one or two hops (foreign key or one-to-one) ending in a column on the target model:
+
+```python
+from hinoki import API, crud
+from hinoki.resources import from_user, owned_by
+
+card_scope = owned_by(Card, "board__user_id", key=from_user("id"))
+comment_scope = owned_by(Comment, "card__board__user_id", key=from_user("id"))
+
+
+@crud(
+    Card,
+    path="/cards",
+    read=CardOut,
+    create=CardIn,  # declares board_id
+    update=CardPatch,
+    delete=True,
+    access=member,
+    scope=card_scope,
+)
+class Cards(API):
+    pass
+```
+
+At registration, Hinoki verifies that every hop is a forward `ForeignKey` or `OneToOne` relation on the current model, that the path has at most two hops, and that the final column exists on the target model with a compatible type (`text` for `by_caller`, or `text`, `int`, `uuid` or `bool` for `by` and `by_claim`). Invalid hops, reverse or many-to-many relations, deeper paths and incompatible final columns raise `RegistrationError`.
+
+Every mandatory boundary guarantee holds for relation-path scopes:
+
+* **reads, filters, ordering and pagination**: Hinoki applies the relation path as a SQL subquery boundary (`AND`) on every query, including soft-delete checks on intermediate models. Rows whose parent or grandparent is outside the scope or soft-deleted are invisible (`404` on retrieve, update and delete).
+* **create and update**: unlike a direct column, a relation path cannot be server-assigned. Instead, `create` requires the first-hop foreign-key column (such as `board_id`) to reference a target row that is itself inside the caller's scope; an omitted, null, missing, soft-deleted or foreign target answers `422` with `code="unknown_reference"` on the foreign-key field (the same shape as a hidden many-to-many target). An `update` that changes the foreign-key column runs the same target-in-scope check and also constrains the `UPDATE` statement to rows currently in scope.
+* **hooks, `links=` and handwritten actions**: `card_scope.for_caller(caller)` and `card_scope.apply(query, caller)` enforce the same boundary on reads and bulk writes (`aupdate` / `adelete`), and `links={"cards": card_scope}` scopes many-to-many targets through the relation path. Relation-path scopes run on the Python lane.
+
 ### Generate or hand-write
 
 Each action is generated **or** handwritten, never both. Omit any action via `omit=` (or leave `create=`, `update=`, or `delete=True` out) and declare an explicit method on the class:

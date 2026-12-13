@@ -27,7 +27,7 @@ from uuid import UUID
 from hinoki import core
 from hinoki.errors import RegistrationError
 from hinoki.fields import FieldInfo, Secret, Unset
-from hinoki.jsonvalue import JsonValue
+from hinoki.jsonvalue import JsonObject, JsonValue
 from hinoki.objecttypes import generated_schema, is_object_type
 
 if TYPE_CHECKING:
@@ -651,8 +651,18 @@ def build(
         item = parse_annotation(
             get_args(base)[0], f"{where}[]", input_bounds=input_bounds
         )
-    elif base is dict or get_origin(base) in {dict, set, frozenset, tuple}:
-        grouped = build_grouped(base, info, where, input_bounds)
+    elif base in {dict, JsonObject} or get_origin(base) in {
+        dict,
+        set,
+        frozenset,
+        tuple,
+    }:
+        grouped = build_grouped(
+            dict[str, JsonValue] if base is JsonObject else base,
+            info,
+            where,
+            input_bounds,
+        )
         return dataclasses.replace(
             grouped, nullable=nullable, allows_unset=allows_unset
         )

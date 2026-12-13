@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from hinoki.errors import APIError
 from hinoki.handlerhints import hints_of
 from hinoki.imports import imports_of, package_modules, within
+from hinoki.jsonvalue import JsonObject, JsonValue
 from hinoki.mail import EmailModule, TemplateBase, TemplateError
 from hinoki.routing import Route
 from hinoki.schema import Schema
@@ -367,9 +368,23 @@ def is_open(annotation: object) -> bool:
     return any(is_open(argument) for argument in typing.get_args(annotation))
 
 
+def is_json_dict(annotation: object) -> bool:
+    """``JsonObject`` or ``dict[str, JsonValue]``: an explicit dynamic JSON
+    object return, distinct from an arbitrary ``dict``."""
+    if annotation is JsonObject:
+        return True
+    return typing.get_origin(annotation) is dict and typing.get_args(annotation) == (
+        str,
+        JsonValue,
+    )
+
+
 def is_opaque(annotation: object) -> bool:
     """A return that exposure cannot be traced through: an open annotation or a
-    ``dict``, whose keys no annotation describes."""
+    ``dict``, whose keys no annotation describes. ``JsonObject`` and
+    ``dict[str, JsonValue]`` are explicit dynamic JSON returns."""
+    if is_json_dict(annotation):
+        return False
     if is_open(annotation) or (typing.get_origin(annotation) or annotation) is dict:
         return True
     return any(is_opaque(argument) for argument in typing.get_args(annotation))
