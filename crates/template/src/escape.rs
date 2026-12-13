@@ -6,18 +6,24 @@ pub fn refused_in_subject(ch: char) -> bool {
     (ch.is_control() && ch != '\t') || matches!(ch, '\u{2028}' | '\u{2029}')
 }
 
-/// Appends `text` with `& < > " '` replaced by character references.
+/// Appends `text` with `& < > " '` replaced by character references. The
+/// five are ASCII, so the text between them is copied in runs.
 pub fn escape_html_into(out: &mut String, text: &str) {
-    for ch in text.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#x27;"),
-            other => out.push(other),
-        }
+    let mut start = 0;
+    for (at, byte) in text.bytes().enumerate() {
+        let reference = match byte {
+            b'&' => "&amp;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'"' => "&quot;",
+            b'\'' => "&#x27;",
+            _ => continue,
+        };
+        out.push_str(&text[start..at]);
+        out.push_str(reference);
+        start = at + 1;
     }
+    out.push_str(&text[start..]);
 }
 
 #[cfg(test)]

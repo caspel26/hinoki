@@ -983,11 +983,21 @@ impl Reader {
     }
 }
 
+/// Whether `value` holds a control character (`char::is_control`); ASCII
+/// text is read byte by byte.
+pub(crate) fn has_control(value: &str) -> bool {
+    if value.is_ascii() {
+        value.bytes().any(|byte| byte.is_ascii_control())
+    } else {
+        value.chars().any(char::is_control)
+    }
+}
+
 /// Whether `value` may be the value of an address attribute: no scheme, or one
 /// of `SCHEMES`.
 pub fn safe_address(value: &str) -> bool {
     // A browser drops tabs and line breaks inside a scheme, so none is allowed.
-    if value.chars().any(char::is_control) {
+    if has_control(value) {
         return false;
     }
     let value = value.trim_start();

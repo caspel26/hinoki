@@ -7,7 +7,7 @@
 use crate::error::{Part, Pos, Problem, Reason};
 use crate::lexer::{Path, Tag, Token};
 use crate::limits::MAX_DEPTH;
-use crate::scanner::{safe_address, split, HtmlScanner, Need, Reader, SCHEMES};
+use crate::scanner::{has_control, safe_address, split, HtmlScanner, Need, Reader, SCHEMES};
 
 /// The attributes that load a resource, where a literal `cid:` before a value
 /// names an inline image of the message (`<img src="cid:{{ name }}">`). A
@@ -62,12 +62,39 @@ impl Address {
 
     /// Whether `value`, followed by the literal suffix, is a safe address.
     pub fn allows(&self, value: &str) -> bool {
-        let full = format!("{}{value}{}", self.prefix, self.suffix);
+        if self.prefix.is_empty() && self.suffix.is_empty() {
+            return self.allows_whole(value);
+        }
+        if !self.inline && settles_relative(&self.prefix) {
+            // A `/`, `?` or `#` before any `:` makes the address relative and
+            // closes its scheme, whatever follows: `safe_address` then refuses
+            // only a control character.
+            return !has_control(&self.prefix) && !has_control(value) && !has_control(&self.suffix);
+        }
+        let mut full = String::with_capacity(self.prefix.len() + value.len() + self.suffix.len());
+        full.push_str(&self.prefix);
+        full.push_str(value);
+        full.push_str(&self.suffix);
+        self.allows_whole(&full)
+    }
+
+    /// Whether `full`, the whole attribute value, is a safe address.
+    fn allows_whole(&self, full: &str) -> bool {
         if self.inline {
             return !full.chars().any(char::is_control);
         }
-        safe_address(&full) && (!self.open || closes_scheme(&full))
+        safe_address(full) && (!self.open || closes_scheme(full))
     }
+}
+
+/// Whether `prefix`, read from its first non-blank character, holds `/`, `?`
+/// or `#` before any `:`.
+fn settles_relative(prefix: &str) -> bool {
+    prefix
+        .trim_start()
+        .chars()
+        .find(|ch| matches!(ch, '/' | '?' | '#' | ':'))
+        .is_some_and(|ch| ch != ':')
 }
 
 /// The literal text before a value, as the url parser reads it: a browser
