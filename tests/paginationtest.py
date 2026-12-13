@@ -1,10 +1,21 @@
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from hinoki import Hinoki, http
+from hinoki.db import Database, DatabaseModule
 from hinoki.errors import RegistrationError, ValidationError
-from hinoki.pagination import Page, PageNumberPagination, PageParams
+from hinoki.orm import Model, field
+from hinoki.pagination import (
+    MAX_NUMBER,
+    LimitOffsetPagination,
+    OffsetPage,
+    OffsetParams,
+    Page,
+    PageNumberPagination,
+    PageParams,
+)
 from hinoki.schema import Schema, encode
 from hinoki.settings import AppSettings, SettingsError
 from hinoki.testing import ASGIClient
@@ -238,3 +249,248 @@ def test_a_huge_page_number_is_a_validation_error_not_a_crash() -> None:
             strategy.parse({"page": [huge]})
         assert {d.path: d.code for d in info.value.details} == {"page": "le"}
     assert strategy.parse({"page": ["1000000000"]}).page == 1_000_000_000
+
+
+def test_defaults_are_unchanged_for_page_number_and_limit_offset() -> None:
+    pages = PageNumberPagination()
+    offsets = LimitOffsetPagination()
+    assert pages.sizes() == (20, 100)
+    assert offsets.sizes() == (20, 100)
+    assert pages.stable is True
+    assert offsets.stable is True
+    assert pages.max_number == MAX_NUMBER
+    assert offsets.max_number == MAX_NUMBER
+    assert pages.parse({"page_size": ["100"]}).page_size == 100
+    assert offsets.parse({"limit": ["100"]}).limit == 100
+    with pytest.raises(ValidationError) as page_err:
+        pages.parse({"page_size": ["101"]})
+    assert [(d.path, d.code) for d in page_err.value.details] == [("page_size", "le")]
+    with pytest.raises(ValidationError) as offset_err:
+        offsets.parse({"limit": ["101"]})
+    assert [(d.path, d.code) for d in offset_err.value.details] == [("limit", "le")]
+
+
+def test_custom_max_limit_and_max_number_at_boundaries() -> None:
+    offsets = LimitOffsetPagination(max_limit=250, max_number=50)
+    assert offsets.parse({"limit": ["250"], "offset": ["50"]}) == OffsetParams(250, 50)
+    with pytest.raises(ValidationError) as offset_err:
+        offsets.parse({"limit": ["251"], "offset": ["51"]})
+    assert [(d.path, d.code, d.ctx) for d in offset_err.value.details] == [
+        ("limit", "le", {"le": 250}),
+        ("offset", "le", {"le": 50}),
+    ]
+
+    lifted_offset = LimitOffsetPagination(max_limit=MAX_NUMBER)
+    assert lifted_offset.parse({"limit": [str(MAX_NUMBER)]}).limit == MAX_NUMBER
+    with pytest.raises(ValidationError) as lifted_err:
+        lifted_offset.parse({"limit": [str(MAX_NUMBER + 1)]})
+    assert [(d.path, d.code) for d in lifted_err.value.details] == [("limit", "le")]
+
+    lifted_page = PageNumberPagination(max_page_size=MAX_NUMBER)
+    assert lifted_page.parse({"page_size": [str(MAX_NUMBER)]}).page_size == MAX_NUMBER
+    with pytest.raises(ValidationError) as lifted_page_err:
+        lifted_page.parse({"page_size": [str(MAX_NUMBER + 1)]})
+    assert [(d.path, d.code) for d in lifted_page_err.value.details] == [
+        ("page_size", "le")
+    ]
+
+    bounded_page = PageNumberPagination(page_size=10, max_page_size=20, max_number=5)
+    assert bounded_page.parse({"page": ["5"]}) == PageParams(5, 10)
+    with pytest.raises(ValidationError) as page_err:
+        bounded_page.parse({"page": ["6"]})
+    assert [(d.path, d.code, d.ctx) for d in page_err.value.details] == [
+        ("page", "le", {"le": 5})
+    ]
+
+    resolved_page = PageNumberPagination(stable=False, max_number=7).resolved(10, 50)
+    assert (resolved_page.stable, resolved_page.max_number) == (False, 7)
+    resolved_offset = LimitOffsetPagination(stable=False, max_number=7).resolved(10, 50)
+    assert (resolved_offset.stable, resolved_offset.max_number) == (False, 7)
+
+
+def test_openapi_reflects_custom_max_number() -> None:
+    @http.get("/p", pagination=PageNumberPagination(max_number=5))
+    def p(page: PageParams) -> Page[int]:
+        return Page.of([], page)
+
+    @http.get("/o", pagination=LimitOffsetPagination(max_limit=250, max_number=50))
+    def o(page: OffsetParams) -> OffsetPage[int]:
+        return OffsetPage([], page.limit, page.offset, 0)
+
+    doc = Hinoki(include=[p, o]).openapi()
+    p_params = {x["name"]: x["schema"] for x in doc["paths"]["/p"]["get"]["parameters"]}
+    o_params = {x["name"]: x["schema"] for x in doc["paths"]["/o"]["get"]["parameters"]}
+    assert p_params["page"]["maximum"] == 5
+    assert o_params["limit"]["maximum"] == 250
+    assert o_params["offset"]["maximum"] == 50
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"page_size": 0},
+        {"page_size": -1},
+        {"max_page_size": 0},
+        {"max_page_size": -5},
+        {"max_page_size": MAX_NUMBER + 1},
+        {"max_number": 0},
+        {"max_number": -1},
+        {"max_number": MAX_NUMBER + 1},
+    ],
+)
+def test_page_number_pagination_refuses_invalid_bounds(kwargs: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="need 1 <="):
+        PageNumberPagination(**kwargs)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"limit": 0},
+        {"limit": -1},
+        {"max_limit": 0},
+        {"max_limit": -5},
+        {"max_limit": MAX_NUMBER + 1},
+        {"max_number": 0},
+        {"max_number": -1},
+        {"max_number": MAX_NUMBER + 1},
+    ],
+)
+def test_limit_offset_pagination_refuses_invalid_bounds(kwargs: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="need 1 <="):
+        LimitOffsetPagination(**kwargs)
+
+
+@pytest.mark.parametrize(
+    ("cls", "kwargs"),
+    [
+        (PageNumberPagination, {"page_size": True}),
+        (PageNumberPagination, {"max_page_size": True}),
+        (PageNumberPagination, {"max_number": True}),
+        (PageNumberPagination, {"stable": "no"}),
+        (LimitOffsetPagination, {"limit": True}),
+        (LimitOffsetPagination, {"max_limit": True}),
+        (LimitOffsetPagination, {"max_number": True}),
+        (LimitOffsetPagination, {"stable": 0}),
+    ],
+)
+def test_pagination_refuses_non_int_and_non_bool_options(
+    cls: type[PageNumberPagination] | type[LimitOffsetPagination],
+    kwargs: dict[str, Any],
+) -> None:
+    with pytest.raises(TypeError):
+        cls(**kwargs)
+
+
+class OrderedItem(Model, table="pg_ordered_item"):
+    id: int = field(primary_key=True)
+    group_key: str
+
+
+class OrderedItemOut(Schema):
+    id: int
+    group_key: str
+
+
+async def test_stable_false_on_route_preserves_non_unique_order_by(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_url = f"sqlite://{tmp_path / 'order.sqlite3'}"
+    db = await Database.connect(db_url)
+    try:
+        await db.aexecute(
+            "CREATE TABLE pg_ordered_item "
+            "(id INTEGER PRIMARY KEY, group_key TEXT NOT NULL)"
+        )
+        await db.aexecute(
+            "INSERT INTO pg_ordered_item (id, group_key) "
+            "VALUES (1, 'a'), (2, 'a'), (3, 'b'), (4, 'b')"
+        )
+    finally:
+        db.close()
+
+    seen: list[str] = []
+    for name in ("afetch", "fetch_models", "fetch_projected_page"):
+        original = getattr(Database, name)
+
+        async def wrapped(
+            self: Database,
+            *args: Any,
+            _orig: Any = original,
+            **kwargs: Any,
+        ) -> Any:
+            seen.append(str(args[0]))
+            return await _orig(self, *args, **kwargs)
+
+        monkeypatch.setattr(Database, name, wrapped)
+
+    @http.get("/default-page", pagination=PageNumberPagination(page_size=2))
+    async def default_page(page: PageParams) -> Page[OrderedItemOut]:
+        return (await OrderedItem.all().order_by("group_key").apaginate(page)).map(
+            OrderedItemOut.from_model
+        )
+
+    @http.get(
+        "/unstable-page",
+        pagination=PageNumberPagination(page_size=2, stable=False),
+    )
+    async def unstable_page(page: PageParams) -> Page[OrderedItemOut]:
+        return (await OrderedItem.all().order_by("group_key").apaginate(page)).map(
+            OrderedItemOut.from_model
+        )
+
+    @http.get(
+        "/unstable-projected",
+        pagination=PageNumberPagination(page_size=2, stable=False),
+    )
+    async def unstable_projected(page: PageParams) -> Page[OrderedItemOut]:
+        return (
+            await OrderedItem.all()
+            .order_by("group_key")
+            .apaginate_as(OrderedItemOut, page)
+        )
+
+    @http.get("/default-offset", pagination=LimitOffsetPagination(limit=2))
+    async def default_offset(page: OffsetParams) -> OffsetPage[OrderedItemOut]:
+        return (
+            await OrderedItem.all().order_by("group_key").apaginate_offset(page)
+        ).map(OrderedItemOut.from_model)
+
+    @http.get(
+        "/unstable-offset",
+        pagination=LimitOffsetPagination(limit=2, stable=False),
+    )
+    async def unstable_offset(page: OffsetParams) -> OffsetPage[OrderedItemOut]:
+        return (
+            await OrderedItem.all().order_by("group_key").apaginate_offset(page)
+        ).map(OrderedItemOut.from_model)
+
+    app = Hinoki(
+        include=[
+            default_page,
+            unstable_page,
+            unstable_projected,
+            default_offset,
+            unstable_offset,
+        ],
+        modules=[DatabaseModule(db_url)],
+    )
+    async with ASGIClient(app) as client:
+        for path, expect_pk in [
+            ("/default-page", True),
+            ("/unstable-page", False),
+            ("/unstable-projected", False),
+            ("/default-offset", True),
+            ("/unstable-offset", False),
+        ]:
+            seen.clear()
+            response = await client.get(path)
+            assert response.status == 200
+            row_queries = [s for s in seen if "LIMIT" in s and "pg_ordered_item" in s]
+            assert len(row_queries) == 1
+            sql = row_queries[0]
+            assert 'ORDER BY "group_key" ASC' in sql
+            if expect_pk:
+                assert '"group_key" ASC, "id" ASC' in sql
+            else:
+                assert '"id" ASC' not in sql

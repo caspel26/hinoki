@@ -1021,7 +1021,7 @@ def page_parameters(strategy: Pagination) -> list[dict[str, Any]]:
                 "schema": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": MAX_NUMBER,
+                    "maximum": strategy.max_number,
                     "default": 0,
                 },
             },
@@ -1034,7 +1034,7 @@ def page_parameters(strategy: Pagination) -> list[dict[str, Any]]:
             "schema": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": MAX_NUMBER,
+                "maximum": strategy.max_number,
                 "default": 1,
             },
         },

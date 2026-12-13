@@ -1214,9 +1214,13 @@ class QuerySet[M: Model]:
         return run_sync(self.aexists())
 
     def paginate(
-        self, params: PageParams | None = None, *, concurrent: bool = False
+        self,
+        params: PageParams | None = None,
+        *,
+        concurrent: bool = False,
+        stable: bool | None = None,
     ) -> Page[M]:
-        return run_sync(self.apaginate(params, concurrent=concurrent))
+        return run_sync(self.apaginate(params, concurrent=concurrent, stable=stable))
 
     def project[S: Schema](self, schema: type[S]) -> builtins.list[S]:
         """Sync ``aproject``."""
@@ -1236,9 +1240,12 @@ class QuerySet[M: Model]:
         params: PageParams | None = None,
         *,
         concurrent: bool = False,
+        stable: bool | None = None,
     ) -> Page[S]:
         """Sync ``apaginate_as``."""
-        return run_sync(self.apaginate_as(schema, params, concurrent=concurrent))
+        return run_sync(
+            self.apaginate_as(schema, params, concurrent=concurrent, stable=stable)
+        )
 
     def stably_ordered(self) -> QuerySet[M]:
         """The queryset with the primary key as the last sort key, so rows with
@@ -1289,13 +1296,19 @@ class QuerySet[M: Model]:
         params: PageParams | None = None,
         *,
         concurrent: bool = False,
+        stable: bool | None = None,
     ) -> Page[S]:
         """Paginate and project matching rows directly to ``schema`` in Rust
         when eligible, returning a lazy ``Page[S]`` that emits pre-encoded JSON
         and materializes ``.items`` transparently without a second query."""
         self.refuse_lock("apaginate_as")
-        _, _, paginate_projected, _, _ = _projection_hooks()
         resolved = PageParams(1, DEFAULT_PAGE_SIZE) if params is None else params
+        use_stable = resolved.stable if stable is None else stable
+        if not use_stable:
+            return (
+                await self.apaginate(resolved, concurrent=concurrent, stable=False)
+            ).map(schema.from_model)
+        _, _, paginate_projected, _, _ = _projection_hooks()
         page: Page[S] = await paginate_projected(
             self, schema, resolved, current_database(), concurrent=concurrent
         )
@@ -1306,10 +1319,10 @@ class QuerySet[M: Model]:
         params: PageParams | None = None,
         *,
         concurrent: bool = False,
-        stable: bool = True,
+        stable: bool | None = None,
     ) -> Page[M]:
         """One page plus the total. The primary key is the final sort key so
-        pages are stable.
+        pages are stable unless ``stable=False`` (here or on the strategy).
 
         With ``concurrent=True``, the row and count queries run together on
         pools with capacity for at least two connections (outside an active
@@ -1318,7 +1331,8 @@ class QuerySet[M: Model]:
         """
         self.refuse_lock("apaginate")
         resolved = PageParams(1, DEFAULT_PAGE_SIZE) if params is None else params
-        ordered = self.stably_ordered() if stable else self
+        use_stable = resolved.stable if stable is None else stable
+        ordered = self.stably_ordered() if use_stable else self
         if not concurrent:
             total = await self.acount()
             window = ordered.limit(resolved.page_size).offset(resolved.offset)
@@ -1332,13 +1346,14 @@ class QuerySet[M: Model]:
         params: OffsetParams | None = None,
         *,
         envelope: Callable[[OffsetPage[Any]], object] | None = None,
-        stable: bool = True,
+        stable: bool | None = None,
     ) -> OffsetPage[M]:
         """One limit/offset slice plus the total, ordered stably by primary key
-        (unless ``stable`` is false)."""
+        unless ``stable=False`` (here or on the strategy)."""
         self.refuse_lock("apaginate_offset")
         resolved = OffsetParams(DEFAULT_PAGE_SIZE, 0) if params is None else params
-        ordered = self.stably_ordered() if stable else self
+        use_stable = resolved.stable if stable is None else stable
+        ordered = self.stably_ordered() if use_stable else self
         total = await self.acount()
         window = ordered.limit(resolved.limit).offset(resolved.offset)
         return OffsetPage(
