@@ -97,7 +97,10 @@ They come from the application's `server` settings group; flags override them:
 
 The connection limits and timeouts (`max_connections`, `header_read_timeout`, `body_read_timeout`, `write_timeout`), `native_dispatch`, the TLS files and `http2`, and `trusted_proxies` are described under [Kiso](kiso.md) and in the [settings table](settings.md#built-in-fields-and-defaults). Left unset, they are `None` in `hinoki settings` and Kiso applies its own defaults (for example 10000 connections and a 10-second header timeout), so that Granian can refuse the Kiso-only ones only when you set them.
 
-`dev` always runs one worker with reload. `hinoki settings` shows what is in
+`dev` always runs one worker with reload. With Kiso, editing an `.html`,
+`.css`, `.svg` or `.woff2` file in the watched project also restarts the
+worker. For example, save `templates/components/Card.html` and refresh the
+browser after the worker starts. `hinoki settings` shows what is in
 effect ([Inspect an application](inspect.md#settings)).
 
 Before serving a deployment, narrow [`allowed_hosts`](web-security.md#allowed_hosts)
