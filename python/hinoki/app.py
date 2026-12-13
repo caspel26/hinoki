@@ -1029,7 +1029,9 @@ class Hinoki:
             manifest = manifest_declaring(*self._origin)
             if manifest is not None:
                 manifest.import_components()
-            load_components()
+            load_components(
+                manifest.templates_directory if manifest is not None else None
+            )
         except (ProjectError, TemplateError) as exc:
             raise RegistrationError(str(exc)) from exc
 

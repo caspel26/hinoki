@@ -582,12 +582,25 @@ def startup_components() -> list[type[Component]]:
     return sorted(found, key=class_name)
 
 
-def load_components() -> list[type[Component]]:
+def check_app_source(cls: type[Component], directory: Path) -> None:
+    if "template" not in vars(cls):
+        return
+    candidate = directory / "components" / f"{cls.__name__}.html"
+    if candidate.is_file():
+        raise TemplateError(
+            f"component {class_name(cls)} and {candidate} provide two template "
+            "sources; remove the class template to use the app file"
+        )
+
+
+def load_components(app_templates: Path | None = None) -> list[type[Component]]:
     """Load and check every component reachable at module level; the first
     bad one raises ``TemplateError`` naming the class, the file and the
     position. Returns the components checked."""
     found = startup_components()
     for cls in found:
+        if app_templates is not None:
+            check_app_source(cls, app_templates)
         loaded(cls)
     return found
 
