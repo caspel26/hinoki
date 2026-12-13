@@ -12,7 +12,7 @@ from datetime import UTC, datetime, tzinfo
 from functools import partial
 from pathlib import Path
 from types import FrameType, ModuleType
-from typing import Any, Literal, cast
+from typing import Any, Literal, NamedTuple, cast
 from zoneinfo import ZoneInfo
 
 from hinoki.api import API
@@ -154,8 +154,8 @@ def bind_app_timezones(
     env_prefix: str = "",
 ) -> None:
     """Bind integrations after the app has validated all routes."""
-    for item, _prefix in flatten(items):
-        bind_app_timezone(item, timezone, settings, env_prefix)
+    for mounted in flatten(items):
+        bind_app_timezone(mounted.item, timezone, settings, env_prefix)
 
 
 def check_hooks(option: str, hooks: Sequence[Hook]) -> tuple[Hook, ...]:
@@ -677,8 +677,8 @@ class Hinoki:
         bind_app_timezones(
             items, self._timezone, self.admin_settings(), self._env_prefix()
         )
-        for item, _prefix in flatten(items):
-            self._register_included(item)
+        for mounted in flatten(items):
+            self._register_included(mounted.item)
         self.has_admin = bool(self._admins)
         self._router = staged
         self._ws_router = ws_router
@@ -741,7 +741,7 @@ class Hinoki:
         pending: list[Route] = []
         groups: list[RouteGroup] = []
         sockets: list[WebSocketRoute] = []
-        for item, prefix in flatten(items):
+        for item, prefix, head in flatten(items):
             declared = websocket_of(item)
             if declared is not None:
                 sockets.append(self._mounted(declared, prefix).resolved())
@@ -761,7 +761,7 @@ class Hinoki:
                 bind_mount(prefix)  # e.g. the admin builds its links from it
             found = self.routes_of(item)
             refuse_bare_paths(found)
-            pending.extend(self._mounted(route, prefix) for route in found)
+            pending.extend(self._mounted(route, prefix, head) for route in found)
         return pending, groups, sockets
 
     def _group_websockets(self, group: RouteGroup, prefix: str) -> list[WebSocketRoute]:
@@ -774,11 +774,20 @@ class Hinoki:
         return collected
 
     @staticmethod
-    def _mounted[R: (Route, WebSocketRoute)](route: R, prefix: str) -> R:
-        if not prefix:
-            return route
-        path = prefix + ("" if route.path == "/" else route.path)
-        return dataclasses.replace(route, path=path)
+    def _mounted[R: (Route, WebSocketRoute)](
+        route: R, prefix: str, implicit_head: bool | None = None
+    ) -> R:
+        changes: dict[str, object] = {}
+        if prefix:
+            changes["path"] = prefix + ("" if route.path == "/" else route.path)
+        if (
+            isinstance(route, Route)
+            and route.method == "GET"
+            and route.head is None
+            and implicit_head is not None
+        ):
+            changes["head"] = implicit_head
+        return dataclasses.replace(route, **changes) if changes else route  # type: ignore[arg-type]
 
     def _stage_router(self, pending: list[Route]) -> Router:
         staged = Router()
@@ -1128,13 +1137,29 @@ def refuse_host_exemptions(
             )
 
 
-def flatten(items: Sequence[object], prefix: str = "") -> Iterator[tuple[object, str]]:
-    """``(item, prefix)`` for the items of ``include``: nested lists and tuples are
-    spread in place and a ``Mount`` adds its prefix to what it holds."""
+class MountedItem(NamedTuple):
+    """An included item with the prefix and ``implicit_head`` of its mounts."""
+
+    item: object
+    prefix: str
+    implicit_head: bool | None
+
+
+def flatten(
+    items: Sequence[object],
+    prefix: str = "",
+    implicit_head: bool | None = None,
+) -> Iterator[MountedItem]:
+    """``MountedItem(item, prefix, implicit_head)`` for the items of ``include``:
+    nested lists and tuples are spread in place and a ``Mount`` adds its prefix
+    and ``implicit_head`` to what it holds."""
     for item in items:
         if isinstance(item, Mount):
-            yield from flatten(item.items, prefix + item.prefix)
+            next_head = (
+                implicit_head if item.implicit_head is None else item.implicit_head
+            )
+            yield from flatten(item.items, prefix + item.prefix, next_head)
         elif isinstance(item, list | tuple):
-            yield from flatten(item, prefix)
+            yield from flatten(item, prefix, implicit_head)
         else:
-            yield item, prefix
+            yield MountedItem(item, prefix, implicit_head)

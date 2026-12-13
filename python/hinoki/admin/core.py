@@ -55,7 +55,7 @@ from hinoki.orm import Model
 from hinoki.orm.naming import table_names_conflict
 from hinoki.parsers import FormParser, MultiPartParser, Parser
 from hinoki.renderers import HTMLRenderer
-from hinoki.routing import Options, RouteDeclaration
+from hinoki.routing import Options, RouteDeclaration, check_flag
 from hinoki.schema import Schema
 from hinoki.settings import MAX_BODY_LIMIT, AdminSettings
 
@@ -124,6 +124,7 @@ class Admin:
         dashboard: tuple[str, ...] = (),
         secure_cookies: bool | None = None,
         logo: str = "",
+        implicit_head: bool | None = None,
     ) -> None:
         if prefix and (not prefix.startswith("/") or prefix.endswith("/")):
             raise ValueError("prefix must start with '/' and not end with '/'")
@@ -166,6 +167,11 @@ class Admin:
         self._custom_shapes: set[tuple[str, tuple[str, ...]]] = set()
         self._param_names: dict[tuple[str, ...], str] = {}
         self.manage_users = manage_users
+        self.implicit_head: bool | None = (
+            None
+            if implicit_head is None
+            else check_flag("implicit_head", implicit_head)
+        )
         self.use_theme(theme or "studio")
 
     def use_theme(self, theme: str | Theme) -> None:
@@ -551,8 +557,11 @@ class Admin:
         self.declare_pages(namespace)
         self.declare_actions(namespace)
         namespace["bind_mount"] = staticmethod(self.bind_mount)
+        keywords: dict[str, object] = {"path": self.prefix}
+        if self.implicit_head is not None:
+            keywords["head"] = self.implicit_head
         return types.new_class(
-            "AdminSite", (API,), {"path": self.prefix}, lambda ns: ns.update(namespace)
+            "AdminSite", (API,), keywords, lambda ns: ns.update(namespace)
         )
 
     def add_user_admin(self) -> None:

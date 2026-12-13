@@ -181,12 +181,33 @@ def host_exempt_text(exempt: list[dict[str, str]]) -> list[str]:
     ]
 
 
+def atomic_head_actions(app: Hinoki) -> list[dict[str, str]]:
+    """The atomic GET actions declared ``head=True``, for the report."""
+    return [
+        {"method": route.method, "path": route.path, "handler": qualified(route)}
+        for route in app.routes
+        if route.method == "GET"
+        and (route.atomic or route.no_transaction_reason is not None)
+        and route.head is True
+    ]
+
+
+def atomic_head_text(actions: list[dict[str, str]]) -> list[str]:
+    if not actions:
+        return []
+    return [
+        "Atomic GET actions answering HEAD:",
+        *(f"  {item['method']} {item['path']} ({item['handler']})" for item in actions),
+    ]
+
+
 # The actions a report lists on their own: ``check_host=False`` ones, those with
-# ``security_headers=False`` or ``request_id=False``, the lane changes and those
-# with ``atomic=db.NoTransaction(...)``.
+# ``security_headers=False`` or ``request_id=False``, the lane changes, those
+# with ``atomic=db.NoTransaction(...)``, and atomic GETs with ``head=True``.
 RouteNotes = tuple[
     list[dict[str, str]],
     list[dict[str, Any]],
+    list[dict[str, str]],
     list[dict[str, str]],
     list[dict[str, str]],
 ]
@@ -262,7 +283,13 @@ def render(
 ) -> str:
     totals = summary(diagnostics)
     public = public or []
-    host_exempt, header_optouts, lanes, untransacted = routes or ([], [], [], [])
+    host_exempt, header_optouts, lanes, untransacted, atomic_head = routes or (
+        [],
+        [],
+        [],
+        [],
+        [],
+    )
     if fmt == "json":
         report: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
@@ -277,12 +304,14 @@ def render(
             "header_optouts": header_optouts,
             "lane_changes": lanes,
             "without_transaction": untransacted,
+            "atomic_get_head": atomic_head,
         }
         report.update({key: found for key, found in optional.items() if found})
         return jsontext.dumps(report, indent=2)
     extra = [
         *public_text(public),
         *untransacted_text(untransacted),
+        *atomic_head_text(atomic_head),
         *host_exempt_text(host_exempt),
         *header_optout_text(header_optouts),
         *profile_text(profile),
@@ -335,6 +364,7 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
                 header_optout_actions(app),
                 lanes,
                 untransacted_actions(app),
+                atomic_head_actions(app),
             ),
         )
     )
