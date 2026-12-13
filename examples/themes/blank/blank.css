@@ -7,3 +7,11 @@ body { font: 16px/1.5 system-ui, sans-serif; margin: 0; }
 .hn-table { border-collapse: collapse; width: 100%; }
 .hn-table td, .hn-table th { border-bottom: 1px solid #eee; padding: .5rem; text-align: left; }
 .hn-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.hn-icon { width: 1.1em; height: 1.1em; vertical-align: -.15em; }
+svg, img { max-width: 100%; }
+.hn-scroll { overflow-x: auto; }
+input, select, textarea { max-width: 100%; box-sizing: border-box; }
+@media (max-width: 48rem) {
+  .hn-shell { grid-template-columns: minmax(0, 1fr); }
+  .hn-sidebar { border-right: 0; border-bottom: 1px solid #ddd; }
+}

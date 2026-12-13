@@ -1,5 +1,7 @@
 /* themes/ledger/theme.css */
 @font-face { font-family: Inter; src: url("assets/inter.woff2") format("woff2"); font-display: swap; }
+/* one column: the header takes the sidebar's place above the content */
+.lg-shell { grid-template-columns: minmax(0, 1fr); align-content: start; }
 .lg-header { display: flex; align-items: center; gap: 1.5rem; padding: .75rem 1.5rem;
   background: var(--hn-surface); border-bottom: 1px solid var(--hn-line); }
 .lg-nav { display: flex; flex-wrap: wrap; gap: .25rem; }
