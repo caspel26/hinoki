@@ -35,8 +35,10 @@ pages render the application's document; the admin lists, searches, validates,
 creates, edits and deletes through real form submissions; a forged CSRF token is
 refused; the bulk action bar shows only while rows are selected; there is no
 horizontal page scroll at 1440x900, 390x844, 360x740 and
-320x640; every input has a label; the skip link and keyboard path work; focus is
-visible. Screenshots (Chromium only) go to --out. Exit status is 1 on any failure.
+320x640; every input has a label; a user card's top rule spans the box it
+sits in; headers and sidebars keep the hue of the page background in both
+schemes; the skip link and keyboard path work; focus is visible. Screenshots
+(Chromium only) go to --out. Exit status is 1 on any failure.
 """
 
 import argparse
@@ -139,6 +141,60 @@ def clipped_row_titles(page: Page) -> list[str]:
     )
 
 
+def stray_user_rules(page: Page) -> int:
+    """User cards whose top rule is narrower than the box they sit in: the
+    sidebar's divider drawn in a header or a bar."""
+    return int(
+        page.evaluate(
+            """() => [...document.querySelectorAll('.hn-user')].filter(card => {
+                const style = getComputedStyle(card);
+                if (parseFloat(style.borderTopWidth) === 0 ||
+                    style.borderTopStyle === 'none') return false;
+                const parent = card.parentElement;
+                const box = getComputedStyle(parent);
+                const inner = parent.clientWidth - parseFloat(box.paddingLeft)
+                  - parseFloat(box.paddingRight);
+                return card.getBoundingClientRect().width < inner - 2;
+              }).length"""
+        )
+    )
+
+
+def chrome_hue_mismatches(page: Page) -> list[str]:
+    """Headers and sidebars tinted with a hue far from the page background's,
+    each laid over the page background; near-greys have no hue to compare."""
+    return list(
+        page.evaluate(
+            """() => {
+              const rgba = c => (c.match(/[\\d.]+/g) || []).map(Number);
+              const over = (top, under) => {
+                const a = top.length > 3 ? top[3] : 1;
+                return [0, 1, 2].map(i => top[i] * a + under[i] * (1 - a));
+              };
+              const hue = ([r, g, b]) => {
+                const max = Math.max(r, g, b), min = Math.min(r, g, b), c = max - min;
+                if (c < 5) return null;
+                const h = max === r ? ((g - b) / c) % 6 : max === g ? (b - r) / c + 2 : (r - g) / c + 4;
+                return (h * 60 + 360) % 360;
+              };
+              const page = rgba(getComputedStyle(document.body).backgroundColor);
+              const base = hue(page);
+              if (base === null) return [];
+              return [...document.querySelectorAll('.hn-shell header, .hn-sidebar')]
+                .filter(el => {
+                  const own = rgba(getComputedStyle(el).backgroundColor);
+                  if (own.length > 3 && own[3] === 0) return false;
+                  const tint = hue(over(own, page));
+                  if (tint === null) return false;
+                  const gap = Math.abs(tint - base);
+                  return Math.min(gap, 360 - gap) > 45;
+                })
+                .map(el => el.className);
+            }"""
+        )
+    )
+
+
 def docs(browser: Browser, base: str, shots: Path | None, name: str) -> None:
     print(f"  [{name}] API documentation")
     page = context(browser, base, VIEWPORTS["desktop"]).new_page()
@@ -174,6 +230,10 @@ def layout(browser: Browser, base: str, shots: Path | None, name: str) -> None:
             check(
                 main_share(page) >= 0.5,
                 f"{where}: the main region takes at least half the width",
+            )
+            check(
+                stray_user_rules(page) == 0,
+                f"{where}: the user card's rule spans the box it sits in",
             )
             if (
                 path == "/admin/posts"
@@ -361,8 +421,16 @@ def dark(browser: Browser, base: str, shots: Path | None, name: str) -> None:
     page = context(browser, base, VIEWPORTS["desktop"], "dark").new_page()
     page.goto(f"{base}/admin/posts")
     background = page.evaluate("getComputedStyle(document.body).backgroundColor")
+    check(
+        chrome_hue_mismatches(page) == [],
+        "dark: headers and sidebars keep the page background's hue",
+    )
     page.emulate_media(color_scheme="light")
     light = page.evaluate("getComputedStyle(document.body).backgroundColor")
+    check(
+        chrome_hue_mismatches(page) == [],
+        "light: headers and sidebars keep the page background's hue",
+    )
     page.emulate_media(color_scheme="dark")
     if DARK["styled"]:
         check(background != light, "dark mode changes the background")
