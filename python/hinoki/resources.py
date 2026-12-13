@@ -35,6 +35,7 @@ from hinoki.errors import (
     ValidationError,
 )
 from hinoki.fields import UNSET, Unset
+from hinoki.fieldtypes import FieldType
 from hinoki.filters import FilterSet
 from hinoki.handlerhints import hints_of, signature_of
 from hinoki.http.cors import Cors
@@ -44,8 +45,14 @@ from hinoki.orm import Model, QuerySet
 from hinoki.orm.context import current_database
 from hinoki.orm.keyset import CursorRequest, cursor_order, fetch_request, prepare
 from hinoki.orm.model import MARK, FieldMeta
-from hinoki.orm.queryset import TEXT_DECIMAL_OPERATORS, column_kind
-from hinoki.orm.relations import LinkEnd
+from hinoki.orm.queryset import (
+    MAX_NAME,
+    SEPARATOR,
+    TEXT_DECIMAL_OPERATORS,
+    SubQuery,
+    column_kind,
+)
+from hinoki.orm.relations import ALIAS_PREFIX, LinkEnd, Relation
 from hinoki.pagination import (
     CursorPage,
     CursorPagination,
@@ -306,9 +313,93 @@ def _coerce_uuid_scope(raw: Any) -> UUID | None:
     return resolved
 
 
+MAX_SCOPE_HOPS = 2
+SCOPE_COLUMN_KINDS = frozenset({"str", "int", "uuid", "bool"})
+
+
+def _resolve_scope_hop(
+    root: type[Model], current: type[Model], path: str, hop: str
+) -> Relation:
+    if hop in current.__links__:
+        raise RegistrationError(
+            f"{root.__name__}: RowScope path {path!r} cannot cross many-to-many "
+            f"relation {hop!r} on {current.__name__}; only forward foreign-key "
+            "or one-to-one relations are allowed"
+        )
+    rel = current.__relations__.get(hop)
+    if rel is None:
+        raise RegistrationError(
+            f"{root.__name__}: RowScope path {path!r}: {current.__name__} "
+            f"has no relation {hop!r}"
+        )
+    if not rel.forward:
+        raise RegistrationError(
+            f"{root.__name__}: RowScope path {path!r} cannot cross reverse "
+            f"relation {hop!r} on {current.__name__}; only forward foreign-key "
+            "or one-to-one relations are allowed"
+        )
+    if rel.model.__abstract__:
+        raise RegistrationError(
+            f"{root.__name__}: RowScope path {path!r} references abstract "
+            f"model {rel.model.__name__}"
+        )
+    return rel
+
+
+def _resolve_scope_path(
+    model: type[Model], column: str
+) -> tuple[tuple[Relation, ...], type[Model], str, FieldType]:
+    """Validate a direct column or forward relation path (at most 2 hops) for
+    ``RowScope`` and return ``(hops, target_model, target_column, field_type)``."""
+    if not isinstance(column, str) or not column:
+        raise RegistrationError(
+            f"{model.__name__}: invalid RowScope column path {column!r}"
+        )
+    parts = column.split(SEPARATOR)
+    if any(not part for part in parts):
+        raise RegistrationError(
+            f"{model.__name__}: invalid RowScope column path {column!r}"
+        )
+    if len(parts) == 1:
+        field_type = model.__field_types__.get(column)
+        if field_type is None:
+            raise RegistrationError(
+                f"{model.__name__} has no column {column!r} for RowScope"
+            )
+        return (), model, column, field_type
+    if len(parts) - 1 > MAX_SCOPE_HOPS:
+        raise RegistrationError(
+            f"{model.__name__}: RowScope path {column!r} exceeds the maximum "
+            f"of {MAX_SCOPE_HOPS} relation hops"
+        )
+    cur = model
+    rels: list[Relation] = []
+    for hop in parts[:-1]:
+        rel = _resolve_scope_hop(model, cur, column, hop)
+        rels.append(rel)
+        cur = rel.model
+    if len(rels) == MAX_SCOPE_HOPS and len(f"{ALIAS_PREFIX}{rels[1].name}") > MAX_NAME:
+        raise RegistrationError(
+            f"{model.__name__}: RowScope path {column!r} join alias exceeds "
+            f"{MAX_NAME} characters"
+        )
+    leaf = parts[-1]
+    field_type = cur.__field_types__.get(leaf)
+    if field_type is None:
+        raise RegistrationError(
+            f"{model.__name__}: RowScope path {column!r}: {cur.__name__} "
+            f"has no column {leaf!r}"
+        )
+    return tuple(rels), cur, leaf, field_type
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class RowScope[M: Model, U]:
     """Declarative mandatory row boundary for CRUD, manual actions, and links.
+
+    ``column`` may be a direct column of ``model`` or a ``__``-separated path
+    across one or two forward relations (foreign-key or one-to-one), for
+    example ``"remote__user_id"`` or ``"remote__workspace__user_id"``.
 
     Instantiate via :meth:`by`, :meth:`by_claim`, or :meth:`by_caller`.
     """
@@ -317,6 +408,14 @@ class RowScope[M: Model, U]:
     column: str
     _source: Literal["user", "claim", "caller"]
     _key: UserAttr | Callable[[U], Any] | str | None = None
+    _hops: tuple[Relation, ...] = dataclasses.field(
+        init=False, repr=False, compare=False
+    )
+    _target_model: type[Model] = dataclasses.field(
+        init=False, repr=False, compare=False
+    )
+    _target_column: str = dataclasses.field(init=False, repr=False, compare=False)
+    _target_kind: str = dataclasses.field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not (isinstance(self.model, type) and issubclass(self.model, Model)):
@@ -325,10 +424,13 @@ class RowScope[M: Model, U]:
             raise RegistrationError(
                 f"{self.model.__name__} is abstract; RowScope requires a concrete Model"
             )
-        field_type = self.model.__field_types__.get(self.column)
-        if field_type is None:
+        hops, target_model, target_column, field_type = _resolve_scope_path(
+            self.model, self.column
+        )
+        if field_type.kind not in SCOPE_COLUMN_KINDS:
             raise RegistrationError(
-                f"{self.model.__name__} has no column {self.column!r} for RowScope"
+                f"RowScope({self.model.__name__}, {self.column!r}) requires a "
+                f"text, integer, uuid, or boolean column, got {field_type.kind}"
             )
         if self._source == "caller" and field_type.kind != "str":
             raise RegistrationError(
@@ -345,6 +447,21 @@ class RowScope[M: Model, U]:
             raise RegistrationError(
                 "RowScope.by requires a callable key or from_user(...)"
             )
+        object.__setattr__(self, "_hops", hops)
+        object.__setattr__(self, "_target_model", target_model)
+        object.__setattr__(self, "_target_column", target_column)
+        object.__setattr__(self, "_target_kind", field_type.kind)
+
+    @property
+    def is_relation_path(self) -> bool:
+        """True when this scope traverses one or two forward relations."""
+        return bool(self._hops)
+
+    @property
+    def fk_column(self) -> str | None:
+        """The local foreign-key column of the first hop, or ``None`` for a
+        direct column scope."""
+        return self._hops[0].column if self._hops else None
 
     @classmethod
     def by(
@@ -378,11 +495,65 @@ class RowScope[M: Model, U]:
             if caller.user is None:
                 raise Forbidden("You cannot access this item.")
             raw = cast(Callable[[U], Any], self._key)(caller.user)
-        kind = self.model.__field_types__[self.column].kind
-        value = _coerce_scope_value(kind, raw)
+        value = _coerce_scope_value(self._target_kind, raw)
         if value is None:
             raise Forbidden("You cannot access this item.")
         return value
+
+    def _subquery(self, value: Any) -> SubQuery:
+        first = self._hops[0]
+        filters: list[tuple[str, str, list[Any]]] = []
+        if first.model.__soft_delete__ is not None:
+            filters.append((first.model.__soft_delete__, "isnull", []))
+        if len(self._hops) == 1:
+            joins: tuple[
+                tuple[str, str, str, str, bool, list[str], str | None], ...
+            ] = ()
+            leaf_filter = (self._target_column, "eq", [value])
+        else:
+            second = self._hops[1]
+            alias = f"{ALIAS_PREFIX}{second.name}"
+            joins = (
+                (
+                    second.model.__table__,
+                    alias,
+                    second.column,
+                    second.model.__primary_key__,
+                    True,
+                    [],
+                    second.model.__soft_delete__,
+                ),
+            )
+            leaf_filter = (f"{alias}.{self._target_column}", "eq", [value])
+        filters.append(leaf_filter)
+        return SubQuery(
+            first.column,
+            False,
+            first.model.__table__,
+            first.model.__primary_key__,
+            first.model,
+            joins,
+            tuple(filters),
+            (leaf_filter,),
+        )
+
+    async def target_in_scope(self, fk_value: Any, caller: Caller[U] | None) -> bool:
+        """Return whether ``fk_value`` identifies a live related row inside
+        this relation-path scope for ``caller``."""
+        value = self.value_for(caller)
+        if fk_value is None:
+            return False
+        first = self._hops[0]
+        lookup = (
+            self._target_column
+            if len(self._hops) == 1
+            else f"{self._hops[1].name}{SEPARATOR}{self._target_column}"
+        )
+        return await (
+            first.model.all()
+            .filter(**{first.model.__primary_key__: fk_value, lookup: value})
+            .aexists()
+        )
 
     def apply(self, query: QuerySet[M], caller: Caller[U] | None) -> QuerySet[M]:
         """AND the mandatory row scope onto ``query`` for ``caller``."""
@@ -394,7 +565,10 @@ class RowScope[M: Model, U]:
                 f"RowScope({self.model.__name__}, {self.column!r}) expected a "
                 f"{self.model.__name__} QuerySet, got {got}"
             )
-        return query.filter(**{self.column: self.value_for(caller)})
+        value = self.value_for(caller)
+        if self._hops:
+            return query.with_subfilters((self._subquery(value),))
+        return query.filter(**{self.column: value})
 
     def for_caller(self, caller: Caller[U] | None) -> QuerySet[M]:
         """Return ``model.all()`` filtered by this scope for ``caller``."""
@@ -408,7 +582,8 @@ def owned_by[M: Model](
     claim: str | None = None,
     key: UserAttr | Callable[[Any], Any] | None = None,
 ) -> RowScope[M, Any]:
-    """The rows of ``model`` whose ``column`` holds the calling principal.
+    """The rows of ``model`` whose ``column`` (or forward relation path, up to
+    two hops, such as ``"remote__user_id"``) holds the calling principal.
 
     A preset that picks the :class:`RowScope` constructor and adds no
     enforcement of its own. By default the owner is ``Caller.id``
@@ -423,13 +598,15 @@ def owned_by[M: Model](
         return RowScope.by(model, column, key)
     if claim is not None:
         return RowScope.by_claim(model, column, claim)
-    kind = getattr(model, "__field_types__", {}).get(column)
-    if kind is not None and kind.kind != "str":
-        raise RegistrationError(
-            f"owned_by({model.__name__}, {column!r}): a Caller.id is text, but the "
-            f"column is {kind.kind}; for a column that references your user model "
-            'pass key=from_user("id") with Access(user=lookup_user(...))'
-        )
+    if isinstance(model, type) and issubclass(model, Model) and not model.__abstract__:
+        _, _, _, field_type = _resolve_scope_path(model, column)
+        if field_type.kind in SCOPE_COLUMN_KINDS and field_type.kind != "str":
+            raise RegistrationError(
+                f"owned_by({model.__name__}, {column!r}): a Caller.id is text, "
+                f"but the column is {field_type.kind}; for a column that "
+                'references your user model pass key=from_user("id") with '
+                "Access(user=lookup_user(...))"
+            )
     return RowScope.by_caller(model, column)
 
 
@@ -739,14 +916,16 @@ class _CrudConfig:
 
     def server_columns(self) -> set[str]:
         cols = set(self.assigned())
-        if self.row_scope is not None:
+        if self.row_scope is not None and not self.row_scope.is_relation_path:
             cols.add(self.row_scope.column)
         return cols
 
     def assign_values(self, principal: Any) -> dict[str, Any]:
         assigned_values: dict[str, Any] = {}
         if self.row_scope is not None:
-            assigned_values[self.row_scope.column] = self.row_scope.value_for(principal)
+            scope_value = self.row_scope.value_for(principal)
+            if not self.row_scope.is_relation_path:
+                assigned_values[self.row_scope.column] = scope_value
         for column, derive in self.assigned().items():
             assigned_values[column] = (
                 self.owner_of(principal)
@@ -793,7 +972,9 @@ class _CrudConfig:
             raise RegistrationError(
                 f"{name}: scope= belongs to {scope.model.__name__}, not {name}"
             )
-        if scope.column not in columns or scope.column == self.model.__primary_key__:
+        if not scope.is_relation_path and (
+            scope.column not in columns or scope.column == self.model.__primary_key__
+        ):
             raise RegistrationError(
                 f"{name}: scope= column {scope.column!r} must be a "
                 "non-primary-key column"
@@ -807,11 +988,11 @@ class _CrudConfig:
             raise RegistrationError(
                 f"{name}: scope= needs an access policy on every active action"
             )
-        if self.owner and scope.column == self.owner:
+        if not scope.is_relation_path and self.owner and scope.column == self.owner:
             raise RegistrationError(
                 f"{name}: scope= column {scope.column!r} cannot also be owner="
             )
-        if scope.column in self.assign:
+        if not scope.is_relation_path and scope.column in self.assign:
             raise RegistrationError(
                 f"{name}: assign= cannot set scope column {scope.column!r}"
             )
@@ -1422,6 +1603,18 @@ async def retrieve_row(
     return await self.call_hook("to_schema", item)
 
 
+async def _check_scope_target(
+    scope: RowScope[Any, Any], fk_value: Any, principal: Any
+) -> None:
+    """Reject a relation-path foreign key outside ``scope`` with the same 422
+    ``unknown_reference`` shape as a missing target."""
+    if not await scope.target_in_scope(fk_value, principal):
+        fk_col = cast(str, scope.fk_column)
+        raise ValidationError(
+            [ErrorDetail(fk_col, "unknown_reference", "does not exist")]
+        )
+
+
 async def create_row(
     self: CrudBase, request: Request, data: Any, principal: Any = None
 ) -> Any:
@@ -1429,10 +1622,19 @@ async def create_row(
     values = resource.values(data)
     assigned_values = resource.assign_values(principal)
     values.update(assigned_values)
+    row_scope = resource.row_scope
+    if row_scope is not None and row_scope.is_relation_path:
+        fk_col = cast(str, row_scope.fk_column)
+        if fk_col in values or type(self).store is CrudBase.store:
+            await _check_scope_target(row_scope, values.get(fk_col), principal)
     created = await self.call_hook("store", values, principal)
     self.check_written(created)
     if any(getattr(created, key) != value for key, value in assigned_values.items()):
         raise RegistrationError("store changed a server-assigned field")
+    if row_scope is not None and row_scope.is_relation_path:
+        fk_col = cast(str, row_scope.fk_column)
+        if not await row_scope.target_in_scope(getattr(created, fk_col), principal):
+            raise RegistrationError("store created a row outside scope")
     await write_links(self, created, resource.create, data, principal)
     key = getattr(created, created.__primary_key__)
     item = await self.reload_written(key, principal)
@@ -1460,6 +1662,11 @@ async def update_row(
     ):
         raise Forbidden("You cannot change this item.")
     values = resource.values(data)
+    row_scope = resource.row_scope
+    if row_scope is not None and row_scope.is_relation_path:
+        fk_col = cast(str, row_scope.fk_column)
+        if fk_col in values:
+            await _check_scope_target(row_scope, values[fk_col], principal)
     scoped = query.filter(**{resource.model.__primary_key__: item_id})
     if resource.owner:
         scoped = scoped.filter(**{resource.owner: resource.owner_of(principal)})

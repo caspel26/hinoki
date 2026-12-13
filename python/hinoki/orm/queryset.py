@@ -464,31 +464,14 @@ class QuerySet[M: Model]:
         return query
 
     def with_condition(self, key: str, value: Any) -> QuerySet[M]:
-        if SEPARATOR not in key:
+        resolved = _resolve_relation_condition(self.model, key, value)
+        if resolved is None:
             return self.derive(
                 filters=(*self.filters, condition(self.model, key, value))
             )
-        relation_name, _, rest = key.partition(SEPARATOR)
-        relation = self.model.__relations__.get(relation_name)
-        if relation is None or not rest:
-            return self.derive(
-                filters=(*self.filters, condition(self.model, key, value))
-            )
-        if not relation.forward:
-            raise FieldError(
-                f"cannot filter {self.model.__name__} across the reverse relation "
-                f"{relation_name!r}; query {relation.model.__name__} instead"
-            )
-        name, op, values = condition(relation.model, rest, value)
-        added = (f"{ALIAS_PREFIX}{relation_name}.{name}", op, values)
+        added, join_paths = resolved
         cur = self.loading
-        joined = (
-            (relation_name,)
-            if not cur.joined
-            else cur.joined
-            if relation_name in cur.joined
-            else (*cur.joined, relation_name)
-        )
+        joined = tuple(dict.fromkeys((*cur.joined, *join_paths)))
         return self.derive(
             filters=(*self.filters, added),
             loading=Loading(joined, cur.selected, cur.prefetched, cur.scoped),
@@ -667,26 +650,10 @@ class QuerySet[M: Model]:
             )
         )
         names = dict.fromkeys(wanted)
-        result = []
-        for name in names:
-            relation = self.forward(name)
-            columns = (
-                list(relation.model.__columns__)
-                if name in self.loading.selected
-                else []
-            )
-            result.append(
-                (
-                    relation.model.__table__,
-                    f"{ALIAS_PREFIX}{name}",
-                    relation.column,
-                    relation.model.__primary_key__,
-                    True,
-                    columns,
-                    relation.model.__soft_delete__,
-                )
-            )
-        return result
+        return [
+            _join_spec(self.model, name, name in self.loading.selected)
+            for name in names
+        ]
 
     def _compile_cached(
         self,
@@ -950,6 +917,13 @@ class QuerySet[M: Model]:
             raise MultipleObjectsReturned(f"{self.model.__name__}: several rows match")
         return rows[0]
 
+    def _raw_subfilters(self, dialect: str) -> list[core._RawSub] | None:
+        if not self.subfilters:
+            return None
+        for sub in self.subfilters:
+            refuse_unsupported_columns(sub.model, sub.checks, (), dialect)
+        return [sub.raw() for sub in self.subfilters]
+
     @overload
     async def aupdate(
         self, values: Mapping[str, Any], *, returning: Literal[True] = ...
@@ -980,9 +954,10 @@ class QuerySet[M: Model]:
         for name in values:
             self.model.check_field(name)
         values, deltas = update_values(self.model, values)
-        if self.loading.joined or self.subfilters:
+        if self.loading.joined:
             raise FieldError("updates cannot filter across a relation")
         database = current_database()
+        raw_subs = self._raw_subfilters(database.dialect)
         sql, params = write_statement(
             self.model,
             "update",
@@ -991,17 +966,29 @@ class QuerySet[M: Model]:
             returning=returning or checks_rows(self.model, deltas, database),
             dialect=database.dialect,
             offsets=deltas,
+            subfilters=raw_subs,
         )
         by_key = self.model.__primary_key__ not in values
         if checks_rows(self.model, deltas, database):
             written = await checked_rows(
-                self.model, sql, params, list(self.filters), deltas, by_key=by_key
+                self.model,
+                sql,
+                params,
+                list(self.filters),
+                deltas,
+                by_key=by_key,
+                subfilters=raw_subs,
             )
             return written if returning else len(written)
         if not returning:
             return await database.aexecute(sql, *params)
         rows = await written_rows(
-            self.model, sql, params, list(self.filters), by_key=by_key
+            self.model,
+            sql,
+            params,
+            list(self.filters),
+            by_key=by_key,
+            subfilters=raw_subs,
         )
         return [self.model.from_row(row) for row in rows]
 
@@ -1014,7 +1001,7 @@ class QuerySet[M: Model]:
         if not self.has_explicit_write_filter():
             raise FieldError("adelete needs at least one condition")
         self.refuse_window("adelete")
-        if self.loading.joined or self.subfilters:
+        if self.loading.joined:
             raise FieldError(
                 "adelete cannot filter across a relation; look the keys up first"
             )
@@ -1030,6 +1017,7 @@ class QuerySet[M: Model]:
         ``on_delete`` rules."""
         database = current_database()
         refuse_unsupported_columns(self.model, self.filters, (), database.dialect)
+        raw_subs = self._raw_subfilters(database.dialect)
         soft_column = self.model.__soft_delete__
         if soft_column is not None:
             assignments = [
@@ -1050,6 +1038,7 @@ class QuerySet[M: Model]:
                 filters,
                 returning=False,
                 dialect=database.dialect,
+                subfilters=raw_subs,
             )
         else:
             filters = list(self.filters)
@@ -1057,6 +1046,7 @@ class QuerySet[M: Model]:
                 "delete",
                 self.model.__table__,
                 filters=filters,
+                subfilters=raw_subs,
                 dialect=database.dialect,
             )
         bus = events.listener(events.Deleted, self.model)
@@ -1072,7 +1062,7 @@ class QuerySet[M: Model]:
         if not self.has_explicit_write_filter():
             raise FieldError("arestore needs at least one explicit condition")
         self.refuse_window("arestore")
-        if self.loading.joined or self.subfilters:
+        if self.loading.joined:
             raise FieldError("arestore cannot filter across a relation")
         filters = [*self.filters, (column, "notnull", [])]
         return await self.update_deleted_marker(column, None, filters)
@@ -1083,7 +1073,7 @@ class QuerySet[M: Model]:
         if not self.has_explicit_write_filter():
             raise FieldError("ahard_delete needs at least one explicit condition")
         self.refuse_window("ahard_delete")
-        if self.loading.joined or self.subfilters:
+        if self.loading.joined:
             raise FieldError("ahard_delete cannot filter across a relation")
         if self.model.__referrers__:
             # local import: cascade imports this module
@@ -1096,10 +1086,12 @@ class QuerySet[M: Model]:
         """The physical delete itself, without python-enforced ``on_delete``."""
         database = current_database()
         refuse_unsupported_columns(self.model, self.filters, (), database.dialect)
+        raw_subs = self._raw_subfilters(database.dialect)
         sql, params = core.compile_query(
             "delete",
             self.model.__table__,
             filters=list(self.filters),
+            subfilters=raw_subs,
             dialect=database.dialect,
         )
         bus = events.listener(events.Deleted, self.model)
@@ -1113,6 +1105,7 @@ class QuerySet[M: Model]:
         """Update deletion state and return affected rows."""
         database = current_database()
         refuse_unsupported_columns(self.model, filters, (), database.dialect)
+        raw_subs = self._raw_subfilters(database.dialect)
         assignments = [(column, value)]
         if self.model.__updated_at__ is not None:
             assignments.append(
@@ -1125,6 +1118,7 @@ class QuerySet[M: Model]:
             filters,
             returning=False,
             dialect=database.dialect,
+            subfilters=raw_subs,
         )
         return await database.aexecute(sql, *params)
 
@@ -1596,15 +1590,80 @@ def decimal_value(model: type[Model], name: str, value: Any) -> Decimal:
     return number
 
 
+def _resolve_relation_condition(
+    model: type[Model], key: str, value: Any
+) -> tuple[Filter, tuple[str, ...]] | None:
+    """Resolve one or more forward relation hops in ``key`` into a joined
+    ``Filter`` and the ordered join paths needed, or ``None`` for a direct
+    column."""
+    if SEPARATOR not in key:
+        return None
+    cur_model = model
+    hops: list[str] = []
+    rest = key
+    while SEPARATOR in rest:
+        head, _, tail = rest.partition(SEPARATOR)
+        rel = cur_model.__relations__.get(head)
+        if rel is None or not tail:
+            break
+        if not rel.forward:
+            raise FieldError(
+                f"cannot filter {cur_model.__name__} across the reverse relation "
+                f"{head!r}; query {rel.model.__name__} instead"
+            )
+        hops.append(head)
+        cur_model = rel.model
+        rest = tail
+    if not hops:
+        return None
+    name, op, values = condition(cur_model, rest, value)
+    alias = f"{ALIAS_PREFIX}{SEPARATOR.join(hops)}"
+    paths = tuple(SEPARATOR.join(hops[: i + 1]) for i in range(len(hops)))
+    return (f"{alias}.{name}", op, values), paths
+
+
+def _join_spec(
+    model: type[Model], path: str, selected: bool
+) -> tuple[str, str, str, str, bool, list[str], str | None]:
+    """Build one Rust join tuple for a 1-hop or multi-hop forward relation path."""
+    parts = path.split(SEPARATOR)
+    cur_model = model
+    for hop in parts[:-1]:
+        cur_model = cur_model.__relations__[hop].model
+    rel = cur_model.__relations__.get(parts[-1])
+    if rel is None or not rel.forward:
+        known = sorted(cur_model.__relations__) or "none"
+        raise FieldError(
+            f"{cur_model.__name__} has no forward relation {parts[-1]!r} "
+            f"(relations: {known})"
+        )
+    local = (
+        rel.column
+        if len(parts) == 1
+        else f"{ALIAS_PREFIX}{SEPARATOR.join(parts[:-1])}.{rel.column}"
+    )
+    columns = list(rel.model.__columns__) if selected else []
+    return (
+        rel.model.__table__,
+        f"{ALIAS_PREFIX}{path}",
+        local,
+        rel.model.__primary_key__,
+        True,
+        columns,
+        rel.model.__soft_delete__,
+    )
+
+
 def column_kind(model: type[Model], column: str) -> str:
-    """The field kind of ``column`` (own, or ``rel_<name>.<column>`` through a
+    """The field kind of ``column`` (own, or ``rel_<path>.<column>`` through a
     join)."""
     owner, _, name = column.rpartition(".")
     if owner:
-        relation = model.__relations__.get(owner.removeprefix(ALIAS_PREFIX))
-        if relation is None:
-            return ""  # pragma: no cover - callers pass valid relation names
-        model = relation.model
+        for part in owner.removeprefix(ALIAS_PREFIX).split(SEPARATOR):
+            relation = model.__relations__.get(part)
+            if relation is None:
+                return ""  # pragma: no cover - callers pass valid relation names
+            model = relation.model
     field_type = model.__field_types__.get(name)
     return "" if field_type is None else field_type.kind
 
@@ -1652,26 +1711,20 @@ def leaf_conditions(
 
 
 def _q_leaf(model: type[Model], key: str, value: Any, joined: list[str]) -> Filter:
-    name, _, rest = key.partition(SEPARATOR)
+    name, _, _ = key.partition(SEPARATOR)
     if name in model.__links__:
         raise FieldError(
             f"Q(...) cannot cross many-to-many relation {name!r}; "
             "filter the related ids first and use id__in"
         )
-    if SEPARATOR not in key:
+    resolved = _resolve_relation_condition(model, key, value)
+    if resolved is None:
         return condition(model, key, value)
-    relation = model.__relations__.get(name)
-    if relation is None or not rest:
-        return condition(model, key, value)
-    if not relation.forward:
-        raise FieldError(
-            f"cannot filter {model.__name__} across the reverse relation "
-            f"{name!r}; query {relation.model.__name__} instead"
-        )
-    col, op, values = condition(relation.model, rest, value)
-    if name not in joined:
-        joined.append(name)
-    return (f"{ALIAS_PREFIX}{name}.{col}", op, values)
+    added, join_paths = resolved
+    for path in join_paths:
+        if path not in joined:
+            joined.append(path)
+    return added
 
 
 def _compile_q_node(model: type[Model], q_obj: Q, joined: list[str]) -> Filter | None:
@@ -2079,7 +2132,7 @@ def refuse_null_member(key: str, values: list[Any]) -> None:
 Filter = tuple[str, str, list[Any]]
 
 
-def write_statement(
+def write_statement(  # noqa: PLR0913 - one keyword per write compilation slot
     model: type[Model],
     kind: str,
     assignments: list[tuple[str, Any]],
@@ -2088,6 +2141,7 @@ def write_statement(
     returning: bool,
     dialect: str,
     offsets: Mapping[str, Delta] | None = None,
+    subfilters: list[core._RawSub] | None = None,
 ) -> tuple[str, list[Any]]:
     """An INSERT or UPDATE that returns every column when ``returning`` is set
     and the dialect supports it, and nothing otherwise. ``offsets`` are the
@@ -2110,6 +2164,7 @@ def write_statement(
         assignments=assignments,
         filters=filters,
         returning=list(model.__columns__) if reads else [],
+        subfilters=subfilters,
         dialect=dialect,
         offsets=[
             (target, delta.column, delta.sign == "-", delta.amount)
@@ -2184,6 +2239,7 @@ async def checked_rows[M: Model](
     deltas: Mapping[str, Delta],
     *,
     by_key: bool,
+    subfilters: list[core._RawSub] | None = None,
 ) -> list[M]:
     """Run an update with expressions and check the rows it wrote before it may
     commit. It needs a transaction or savepoint of its own: without one, a
@@ -2197,7 +2253,9 @@ async def checked_rows[M: Model](
             "update from the owning task, or with the sync update methods"
         )
     async with write_transaction(database):
-        rows = await written_rows(model, sql, params, filters, by_key=by_key)
+        rows = await written_rows(
+            model, sql, params, filters, by_key=by_key, subfilters=subfilters
+        )
         return [checked_row(model, row, deltas, database.dialect) for row in rows]
 
 
@@ -2242,6 +2300,7 @@ async def written_rows(
     filters: list[Filter],
     *,
     by_key: bool = False,
+    subfilters: list[core._RawSub] | None = None,
 ) -> list[Row]:
     """The stored rows after a write compiled by ``write_statement``. MySQL and
     MariaDB have no RETURNING: the rows are selected on the same transaction
@@ -2254,11 +2313,16 @@ async def written_rows(
     async with write_transaction(database):
         key = model.__primary_key__
         # A key lookup cannot leave its own filter, so it needs no pre-read.
-        if by_key and any(name != key or op != "eq" for name, op, _ in filters):
-            keys = await locked_keys(model, filters, database.dialect)
+        if by_key and (
+            subfilters or any(name != key or op != "eq" for name, op, _ in filters)
+        ):
+            keys = await locked_keys(
+                model, filters, database.dialect, subfilters=subfilters
+            )
             if not keys:
                 return []
             filters = [(key, "in", keys)]
+            subfilters = None
         await database.aexecute(sql, *params)
         rows: list[Row] = []
         for group in read_back_groups(key, filters):
@@ -2267,6 +2331,7 @@ async def written_rows(
                 model.__table__,
                 columns=list(model.__columns__),
                 filters=group,
+                subfilters=subfilters,
                 dialect=database.dialect,
             )
             rows.extend(await stored_rows(database, select_sql, select_params))
@@ -2285,7 +2350,11 @@ def read_back_groups(key: str, filters: list[Filter]) -> list[list[Filter]]:
 
 
 async def locked_keys(
-    model: type[Model], filters: list[Filter], dialect: str
+    model: type[Model],
+    filters: list[Filter],
+    dialect: str,
+    *,
+    subfilters: list[core._RawSub] | None = None,
 ) -> list[Any]:
     """The primary keys ``filters`` match, locked in key order so two writers
     cannot take the same rows in opposite orders, until the transaction ends."""
@@ -2295,6 +2364,7 @@ async def locked_keys(
         model.__table__,
         columns=[key],
         filters=filters,
+        subfilters=subfilters,
         order=[(key, False)],
         dialect=dialect,
     )

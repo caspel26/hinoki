@@ -225,6 +225,7 @@ async def cascade_delete(
         model.__table__,
         columns=[key],
         filters=list(query.filters),
+        subfilters=[sub.raw() for sub in query.subfilters] or None,
         order=[(key, False)],
         limit=limit + 1,
         dialect=database.dialect,
