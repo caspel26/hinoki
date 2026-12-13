@@ -515,6 +515,28 @@ async def test_the_app_templates_reach_every_included_renderer(
     assert '<a class="pill" href="/x">X</a>' in found.body
 
 
+async def test_a_class_without_an_inline_template_uses_the_app_file(
+    fresh_registry: None, project: Path
+) -> None:
+    class LedgerValue(ui.Component):
+        label: str
+
+    declare_templates(project)
+    write_components(project / "templates", LedgerValue="<b>{{ label }}</b>")
+    pages = ui.PageRenderer()
+
+    @http.get("/typed-value", renderers=[pages])
+    async def typed_value() -> ui.Page:
+        return ui.Page(LedgerValue(label="<quoted>"), title="Typed value")
+
+    app: Hinoki = importlib.import_module("sample.main").app
+    app.include(pages, typed_value)
+    async with ASGIClient(app) as client:
+        reply = await client.get("/typed-value")
+    assert reply.status == 200
+    assert "<b>&lt;quoted&gt;</b>" in reply.body
+
+
 def test_a_missing_declared_directory_stops_startup(
     fresh_registry: None, project: Path
 ) -> None:
