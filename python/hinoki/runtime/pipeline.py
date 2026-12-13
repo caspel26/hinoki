@@ -1931,6 +1931,14 @@ class Pipeline:
             scope["method"] in {"GET", "HEAD"} and scope["path"] == self.app.openapi_url
         )
 
+    def _route_for_405(self, path: str, allowed: list[str]) -> str | None:
+        if not allowed:
+            return None
+        resolved = self.app.lookup(allowed[0], path)
+        if isinstance(resolved, Found):
+            return self.bindings[resolved.action].route.path
+        return None
+
     def _route(self, scope: Scope) -> tuple[int, dict[str, str]]:
         raw_path = scope.get("raw_path")
         path = scope["path"] if raw_path is None else self.raw_target(raw_path)
@@ -1938,6 +1946,12 @@ class Pipeline:
         if found is None:
             raise HTTPError(HTTPStatus.NOT_FOUND, "not_found")
         if isinstance(found, MethodNotAllowed):
+            matched_route = self._route_for_405(path, found.allowed)
+            if matched_route is not None:
+                req_method, req_path, _, query_str = context.request_meta.get()
+                context.request_meta.set(
+                    (req_method, req_path, matched_route, query_str)
+                )
             allow = ", ".join(found.allowed).encode()
             raise HTTPError(
                 HTTPStatus.METHOD_NOT_ALLOWED, "method_not_allowed", [(b"allow", allow)]

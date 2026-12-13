@@ -247,8 +247,10 @@ LANE_HINTS: dict[str, tuple[str, str | None]] = {
         None,
     ),
     "error_formatter": (
-        "the application sets its own error formatter, which only Python runs",
-        "remove `error_formatter`, or keep the Python lane for generated routes",
+        "the application's error formatter covers statuses this lane answers, "
+        "and only Python runs it",
+        "narrow it with `errors.scoped(formatter, statuses)`, remove "
+        "`error_formatter`, or keep the Python lane",
     ),
     "response_options": (
         "JSON response settings change the answer, which Rust writes in the default "

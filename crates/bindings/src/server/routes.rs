@@ -419,11 +419,16 @@ impl Core {
             return self.websocket(head, asked, action, params);
         }
         let (action, params) = match self.resolve(method, path) {
-            // A raw target the server cannot read as a plain path, and the
-            // documentation pages, are the Python pipeline's to answer.
-            _ if !path.is_ascii() || self.is_python_path(method, path) => (None, Vec::new()),
+            // A raw target the server cannot read as a plain path, a startup
+            // probe handed to Python for its 405, and the documentation pages,
+            // are the Python pipeline's to answer.
+            _ if !path.is_ascii() || is_startup_probe || self.is_python_path(method, path) => {
+                (None, Vec::new())
+            }
             Resolved::Route(action, params) => (Some(action), params),
-            Resolved::Missing(_, _) if self.has_error_formatter => (None, Vec::new()),
+            Resolved::Missing(early, _) if self.error_formatter.matches(early.status()) => {
+                (None, Vec::new())
+            }
             Resolved::Missing(early, extra) => return self.answer(&asked, early, extra),
         };
         if let Some(trace) = trace {
@@ -1097,15 +1102,16 @@ impl Core {
             Match::Found { action, params } => Resolved::Route(action, params),
             Match::NotFound => Resolved::Missing(Early::NotFound, Vec::new()),
             Match::MethodNotAllowed { allowed } => {
-                let has_get = allowed.iter().any(|m| m == "GET");
-                let serves_head = has_get && self.serves_head(path);
+                let get_pos = allowed.iter().position(|m| m == "GET");
+                let serves_head = get_pos.is_some() && self.serves_head(path);
                 if method == "HEAD" && serves_head {
                     return self.resolve("GET", path);
                 }
                 let mut allowed = allowed;
-                if serves_head && !allowed.iter().any(|m| m == "HEAD") {
-                    allowed.push("HEAD".to_owned());
-                    allowed.sort();
+                if let Some(pos) = get_pos {
+                    if serves_head && !allowed.iter().any(|m| m == "HEAD") {
+                        allowed.insert(pos + 1, "HEAD".to_owned());
+                    }
                 }
                 let allow = (b"allow".to_vec(), allowed.join(", ").into_bytes());
                 Resolved::Missing(Early::MethodNotAllowed, vec![allow])
@@ -1135,7 +1141,7 @@ impl Core {
     }
 
     fn answer_startup_probe(&self, is_probe: bool, method: &str) -> bool {
-        is_probe && (!self.has_error_formatter || matches!(method, "GET" | "HEAD"))
+        is_probe && (!self.error_formatter.matches(405) || matches!(method, "GET" | "HEAD"))
     }
 
     /// The same answer as a bare reply.

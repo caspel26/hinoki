@@ -898,6 +898,20 @@ class Hinoki:
         if self._automatic_cache in replaced:
             self._automatic_cache = None
 
+    def _lookup_method_not_allowed(
+        self, method: str, path: str, allowed: list[str]
+    ) -> Found | MethodNotAllowed:
+        # Method names are case-sensitive: only an exact HEAD borrows GET,
+        # which is also the only spelling the adapter strips the body for.
+        get = self.lookup("GET", path) if "GET" in allowed else None
+        if isinstance(get, Found) and self._routes[get.action].head is not False:
+            if method == "HEAD":
+                return get
+            if "HEAD" not in allowed:
+                index = allowed.index("GET") + 1
+                return MethodNotAllowed([*allowed[:index], "HEAD", *allowed[index:]])
+        return MethodNotAllowed(list(allowed))
+
     def lookup(self, method: str, path: str) -> Found | MethodNotAllowed | None:
         """Distinguish a match, a wrong method and an unknown path.
 
@@ -912,16 +926,7 @@ class Hinoki:
         if isinstance(head, int) and isinstance(tail, dict):
             return Found(head, tail)
         if isinstance(head, str) and isinstance(tail, list):
-            # Method names are case-sensitive: only an exact HEAD borrows GET,
-            # which is also the only spelling the adapter strips the body for.
-            get = self.lookup("GET", path) if "GET" in tail else None
-            serves_head = (
-                isinstance(get, Found) and self._routes[get.action].head is not False
-            )
-            if method == "HEAD" and serves_head:
-                return get
-            allowed = [*tail, "HEAD"] if serves_head else tail
-            return MethodNotAllowed(sorted(allowed))
+            return self._lookup_method_not_allowed(method, path, tail)
         raise RuntimeError("unexpected router answer")
 
     def resolve(self, method: str, path: str) -> tuple[Route, dict[str, str]] | None:

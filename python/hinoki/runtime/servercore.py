@@ -16,7 +16,7 @@ from typing import Any
 from hinoki import core
 from hinoki.auth import cookie_auth
 from hinoki.context import request_id
-from hinoki.errors import ErrorFormatter, Forbidden, Unauthorized, is_wire_only
+from hinoki.errors import ErrorFormatter, Forbidden, Unauthorized, formatter_statuses
 from hinoki.events import AuthRejected, EventBus
 from hinoki.parsers import is_native_parser
 from hinoki.renderers import is_native_renderer
@@ -337,10 +337,14 @@ def native_handler_eligible(binding: Binding) -> bool:
     return not native_handler_blockers(binding)
 
 
-def custom_error_formatter(pipeline: Pipeline) -> bool:
-    """Whether the application formats errors with code only Python runs."""
-    formatter = pipeline.app.errors.formatter
-    return formatter is not None and not is_wire_only(formatter)
+STATIC_ERROR_STATUSES = frozenset({304, 404, 416})
+
+
+def error_formatter_statuses(pipeline: Pipeline) -> list[int] | None:
+    """The HTTP status codes the application's formatter covers, or ``None``
+    when unscoped (``[]`` when no custom formatter is set)."""
+    statuses = formatter_statuses(pipeline.app.errors.formatter)
+    return None if statuses is None else sorted(statuses)
 
 
 def static_blockers(binding: Binding, pipeline: Pipeline) -> list[tuple[str, str]]:
@@ -354,7 +358,8 @@ def static_blockers(binding: Binding, pipeline: Pipeline) -> list[tuple[str, str
         gates.append(("middleware", ""))
     if route.rate_limit is not None:
         gates.append(("rate_limit", ""))
-    if custom_error_formatter(pipeline):
+    statuses = formatter_statuses(pipeline.app.errors.formatter)
+    if statuses is None or bool(statuses & STATIC_ERROR_STATUSES):
         gates.append(("error_formatter", ""))
     return gates
 
@@ -543,6 +548,6 @@ def build_server_core(
         ws_connections=runtime.max_websockets,
         trust_forwarded_host=pipeline.proxy_policy.trusts_forwarded_host(),
         read_forwarded=pipeline.proxy_policy.reads_forwarded(),
-        has_error_formatter=custom_error_formatter(pipeline),
+        error_formatter_statuses=error_formatter_statuses(pipeline),
         static_mounts=static_mounts_of(pipeline),
     )
