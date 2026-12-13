@@ -582,13 +582,18 @@ def startup_components() -> list[type[Component]]:
     return sorted(found, key=class_name)
 
 
-def file_class_specs(names: set[str]) -> dict[str, tuple[FieldSpec, ...]]:
+def file_class_specs(
+    names: set[str], overrides: set[str]
+) -> dict[str, tuple[FieldSpec, ...]]:
     """Field placements of module-level component classes resolved by file name."""
     found: dict[str, tuple[FieldSpec, ...]] = {}
     if not names:
         return found
     for cls in subclasses(Component):
-        if cls.__name__ not in names or getattr(cls, "template", None) is not None:
+        name = cls.__name__
+        if name not in names:
+            continue
+        if name not in overrides and getattr(cls, "template", None) is not None:
             continue
         if module_level(cls):
             kind = prepare_class(cls)

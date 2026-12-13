@@ -227,7 +227,7 @@ def component_value(
 
 def class_template(templates: Templates, cls: type[Component]) -> Loaded:
     """Resolve the default file through the renderer that places the class."""
-    if getattr(cls, "template", None) is not None or cls.__name__ in SHAPES:
+    if not templates.directories or cls.__name__ in SHAPES:
         return loaded(cls)
     prepared = templates.prepare()
     name = cls.__name__

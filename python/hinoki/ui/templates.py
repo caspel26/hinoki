@@ -251,7 +251,10 @@ def compose_levels(
     )
 
     names = {name for _, _, files in levels for name, _, _ in files}
-    specs = file_class_specs(names)
+    overrides = {
+        name for _, kind, files in levels if kind == "override" for name, _, _ in files
+    }
+    specs = file_class_specs(names, overrides)
     blocks = {
         name: [field.name for field in fields if field.slot]
         for name, fields in specs.items()
