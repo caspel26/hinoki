@@ -207,7 +207,7 @@ class Prepared:
     """What the built-in components read from disk, once: the compiled
     components, the icon sprite, the stylesheet and the admin script."""
 
-    __slots__ = ("names", "page", "script", "sources", "sprite", "stylesheet")
+    __slots__ = ("names", "page", "params", "script", "sources", "sprite", "stylesheet")
 
     def __init__(
         self,
@@ -233,6 +233,8 @@ class Prepared:
             [*sources, *(name for _, _, given in levels for name, _, _ in given)]
         )
         self.page = core.PageTemplate([*levels, (BUILT_IN, "builtin", files)])
+        # What ui.use checks on every call, read once.
+        self.params = {name: dict(self.page.parameters(name)) for name in self.names}
         self.sprite = Raw(read(ASSETS / "icons.svg"))
         parts = [read(ASSETS / "base.css"), theme.tokens_css()]
         if directory is not None and (directory / "admin.css").is_file():
@@ -349,10 +351,7 @@ class Templates:
     def parameters(self, name: str) -> dict[str, bool] | None:
         """The parameters of the component ``name`` here, as ``{name:
         required}``, or ``None`` when no component has that name."""
-        prepared = self.prepare()
-        if name not in prepared.names:
-            return None
-        return dict(prepared.page.parameters(name))
+        return self.prepare().params.get(name)
 
     def use(
         self, name: str, values: dict[str, object], timezone: datetime.tzinfo
