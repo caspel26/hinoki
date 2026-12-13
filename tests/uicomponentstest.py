@@ -453,6 +453,22 @@ def test_a_file_template_is_read_when_loaded(
     assert render(templates, FromFile(x="<")) == "<p>\n  <i>&lt;</i></p>"
 
 
+def test_a_relative_template_is_read_from_the_declaring_module(
+    define: Any, tmp_path: Path, templates: Templates
+) -> None:
+    module = define(
+        "relativecomponent",
+        HEAD
+        + "class Relative(ui.Component):\n"
+        + "    template = 'parts/card.html'\n"
+        + "    x: str\n",
+    )
+    folder = tmp_path / "parts"
+    folder.mkdir()
+    (folder / "card.html").write_text("<p>{{ x }}</p>", encoding="utf-8")
+    assert render(templates, module.Relative(x="<")) == "<p>&lt;</p>"
+
+
 @pytest.mark.parametrize(
     ("content", "message"),
     [
