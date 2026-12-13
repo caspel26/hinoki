@@ -553,8 +553,8 @@
           <h1 id="collections-and-unions">Collections and unions<a class="headerlink" href="#collections-and-unions" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:07:03 UTC">December 3, 2026</span></span>
-            <span>6 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 18:26:16 UTC">December 13, 2026</span></span>
+            <span>7 min read</span>
           </p>
           
         </header>
@@ -701,6 +701,35 @@ checks nothing.</p>
 <li>As a model column: <a href="../models/#json-columns">JSON columns</a>. In an email
   template context it is refused, like <code>Any</code>.</li>
 </ul>
+<h3 id="jsonobject"><code>JsonObject</code><a class="headerlink" href="#jsonobject" title="Permanent link">&para;</a></h3>
+<p><code>hinoki.schema.JsonObject</code> (<code>dict[str, JsonValue]</code>) types a JSON object whose
+keys are decided at runtime, such as sparse <code>?fields=</code> selection, per-row JSON
+keys, <code>/user/me</code> payloads or dynamic settings.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">http</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">JsonObject</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/settings"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_settings</span><span class="p">(</span><span class="n">fields</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">JsonObject</span><span class="p">:</span>
+    <span class="n">all_settings</span><span class="p">:</span> <span class="n">JsonObject</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"theme"</span><span class="p">:</span> <span class="s2">"light"</span><span class="p">,</span> <span class="s2">"page_size"</span><span class="p">:</span> <span class="mi">25</span><span class="p">,</span> <span class="s2">"compact"</span><span class="p">:</span> <span class="kc">False</span><span class="p">}</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">fields</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">all_settings</span>
+    <span class="n">wanted</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">fields</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">","</span><span class="p">)</span> <span class="k">if</span> <span class="n">name</span><span class="o">.</span><span class="n">strip</span><span class="p">()}</span>
+    <span class="k">return</span> <span class="p">{</span><span class="n">key</span><span class="p">:</span> <span class="n">value</span> <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">all_settings</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">wanted</span><span class="p">}</span>
+
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">Hinoki</span><span class="p">(</span><span class="n">include</span><span class="o">=</span><span class="p">[</span><span class="n">read_settings</span><span class="p">])</span>
+</code></pre></div>
+<ul>
+<li>Response checking verifies in Rust that the returned value is a <code>dict</code> with
+  valid string keys (no NUL or lone surrogates) and <code>JsonValue</code> values (finite
+  numbers, no NUL, nested at most 127 containers), and rejects non-JSON values
+  and non-dict results with <code>500 internal_error</code>.</li>
+<li>Encoded natively as compact UTF-8 JSON on both ASGI and Kiso.</li>
+<li>Accepted by <code>HNK-API-002</code> (<code>require_return_type</code>) and <code>HNK-SCH-001</code>
+  (<code>forbid_exposure</code>), unlike an arbitrary <code>dict</code>.</li>
+<li><strong>OpenAPI:</strong> <code>{"type": "object", "additionalProperties": true}</code>.</li>
+</ul>
 <h2 id="discriminated-unions">Discriminated unions<a class="headerlink" href="#discriminated-unions" title="Permanent link">&para;</a></h2>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
 
@@ -797,13 +826,15 @@ checks nothing.</p>
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#sets-and-tuples">Sets and tuples</a></li><li><a href="#dictionary-fields">Dictionary fields</a></li><li><a href="#plain-unions-and-any">Plain unions and Any</a></li><li><a href="#jsonvalue">JsonValue</a></li><li><a href="#discriminated-unions">Discriminated unions</a></li><li><a href="#typeddict-and-dataclass-fields">TypedDict and dataclass fields</a></li><li><a href="#see-also">See also</a></li></ul>
+            <ul><li><a href="#sets-and-tuples">Sets and tuples</a></li><li><a href="#dictionary-fields">Dictionary fields</a></li><li><a href="#plain-unions-and-any">Plain unions and Any</a></li><li><a href="#jsonvalue">JsonValue</a>
+            <ul><li><a href="#jsonobject">JsonObject</a></li></ul>
+          </li><li><a href="#discriminated-unions">Discriminated unions</a></li><li><a href="#typeddict-and-dataclass-fields">TypedDict and dataclass fields</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 15:07:03 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 18:26:16 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/schema-collections.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -553,8 +553,8 @@
           <h1 id="parsers-and-renderers">Parsers and renderers<a class="headerlink" href="#parsers-and-renderers" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 14:14:27 UTC">December 2, 2026</span></span>
-            <span>10 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 18:26:16 UTC">December 13, 2026</span></span>
+            <span>11 min read</span>
           </p>
           
         </header>
@@ -625,6 +625,11 @@
 <td>Type-check and UTF-8 encode strings in Python; <code>media_type</code></td>
 </tr>
 <tr>
+<td><code>BytesRenderer</code></td>
+<td>—</td>
+<td>Sends raw <code>bytes</code> (or an object with a <code>bytes</code> <code>.body</code>) unchanged under <code>media_type</code> (default <code>application/octet-stream</code>); refuses JSON media types unless <code>allow_json=True</code></td>
+</tr>
+<tr>
 <td><code>XMLRenderer</code></td>
 <td>Encodes what <code>JSONRenderer</code> encodes (<code>dict</code>, <code>list</code>, <code>Schema</code>, UUID, datetime, <code>dump()</code> objects) as UTF-8 XML, with the GIL held; ASCII element names, U+FFFD for characters XML 1.0 forbids, depth limit 200</td>
 <td><code>root</code>, <code>item</code></td>
@@ -666,6 +671,20 @@
 <span class="nd">@invoices</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/hook"</span><span class="p">,</span> <span class="n">parsers</span><span class="o">=</span><span class="p">[</span><span class="n">JSONParser</span><span class="p">(),</span> <span class="n">TextParser</span><span class="p">()],</span> <span class="n">atomic</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">hook</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">HookReceipt</span><span class="p">:</span> <span class="o">...</span>  <span class="c1"># request.data is a dict or a str</span>
 </code></pre></div>
+<h2 id="answer-binary-bytes">Answer binary bytes<a class="headerlink" href="#answer-binary-bytes" title="Permanent link">&para;</a></h2>
+<p><code>BytesRenderer</code> sends raw binary responses under a declared <code>media_type</code> (default <code>application/octet-stream</code>). The handler returns <code>bytes</code> (sent without copying), a <code>bytearray</code> or <code>memoryview</code>, or an object whose <code>.body</code> attribute holds bytes; anything else fails with <code>TypeError</code> (<code>500</code>). Negotiation, <code>406</code> responses, <code>Content-Type</code>, <code>Vary: accept</code> on multi-renderer routes and <code>HEAD</code> work the same as for the other built-in renderers, and an action stays on the native handler lane:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.renderers</span><span class="w"> </span><span class="kn">import</span> <span class="n">BytesRenderer</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/invoices/</span><span class="si">{invoice_id}</span><span class="s2">.pdf"</span><span class="p">,</span> <span class="n">renderers</span><span class="o">=</span><span class="p">[</span><span class="n">BytesRenderer</span><span class="p">(</span><span class="s2">"application/pdf"</span><span class="p">)])</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">invoice_pdf</span><span class="p">(</span><span class="n">invoice_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span><span class="p">:</span>
+    <span class="k">return</span> <span class="sa">b</span><span class="s2">"%PDF-1.7</span><span class="se">\n</span><span class="s2">..."</span>
+</code></pre></div>
+<ul>
+<li><code>media_type</code> must be a valid <code>type/subtype</code> token pair (at most 127 characters, no wildcards, whitespace or parameters) and is normalized to lower case. JSON media types (<code>*/json</code> and <code>*/*+json</code>) are refused with <code>ValueError</code> unless <code>allow_json=True</code> is passed explicitly.</li>
+<li>The OpenAPI document describes each <code>BytesRenderer</code> media type with <code>{"type": "string", "format": "binary"}</code>.</li>
+</ul>
 <h2 id="answer-xml">Answer XML<a class="headerlink" href="#answer-xml" title="Permanent link">&para;</a></h2>
 <p><code>XMLRenderer</code> renders the handler's result as <code>application/xml; charset=utf-8</code> with an XML declaration. It is written by the Rust encoder, which accepts what the JSON encoder accepts: <code>dict</code>, <code>list</code>, <code>tuple</code>, <code>str</code>, <code>int</code>, <code>float</code>, <code>bool</code>, <code>None</code>, <code>Schema</code> instances, UUIDs, datetimes and <code>dump()</code> objects, at any depth. <code>date</code>, <code>time</code>, <code>timedelta</code>, <code>Decimal</code>, <code>bytes</code>, sets and frozensets, IP addresses and networks, <code>PurePath</code>, <code>Secret</code> (written masked) and enum members are written in their wire form at any depth, as in <code>JSONRenderer</code>: a <code>Decimal</code> as its text, <code>bytes</code> as base64, a set as a sorted list, an enum member as its value. A <code>JSONRenderer</code>'s own options (<code>default</code>, <code>prepare</code>, <code>sort_keys</code>) do not apply to it:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.renderers</span><span class="w"> </span><span class="kn">import</span> <span class="n">JSONRenderer</span><span class="p">,</span> <span class="n">XMLRenderer</span>
@@ -781,7 +800,7 @@
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#upload-files">Upload files</a></li><li><a href="#choose-them">Choose them</a></li><li><a href="#answer-xml">Answer XML</a>
+            <ul><li><a href="#upload-files">Upload files</a></li><li><a href="#choose-them">Choose them</a></li><li><a href="#answer-binary-bytes">Answer binary bytes</a></li><li><a href="#answer-xml">Answer XML</a>
             <ul><li><a href="#what-a-round-trip-keeps">What a round trip keeps</a></li></ul>
           </li><li><a href="#configure-the-rust-json-encoder">Configure the Rust JSON encoder</a></li><li><a href="#match-another-stacks-json-bytes">Match another stack's JSON bytes</a></li><li><a href="#inherit-and-override">Inherit and override</a></li></ul>
           
@@ -789,7 +808,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 14:14:27 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 18:26:16 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/codecs.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

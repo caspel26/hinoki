@@ -301,7 +301,7 @@
           <h1 id="parsers-and-renderers">Parsers and renderers<a class="headerlink" href="#parsers-and-renderers" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 18:26:16 UTC">December 13, 2026</span></span>
             <span>4 min read</span>
           </p>
           
@@ -892,6 +892,7 @@ use it as a path.</p>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
   </span>
 
 <a href="#hinoki.renderers.Renderer.media_type" class="headerlink" title="Permanent link">&para;</a></h3>
@@ -1198,6 +1199,64 @@ as is: escape untrusted data before putting it in.</p>
 
 
 
+<h2 id="hinoki.renderers.BytesRenderer" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.renderers.BytesRenderer</span>
+
+
+<a href="#hinoki.renderers.BytesRenderer" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">BytesRenderer</span><span class="p">(</span>
+    <span class="n">media_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"application/octet-stream"</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">allow_json</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.renderers.Renderer" href="#hinoki.renderers.Renderer">Renderer</a></code></p>
+
+
+
+        <p>A handler that returns <code>bytes</code> (or an object whose <code>body</code> attribute
+is <code>bytes</code>) answers with those raw bytes under <code>media_type</code> (default
+<code>application/octet-stream</code>).</p>
+<p><code>media_type</code> must be a valid <code>type/subtype</code> token pair without wildcards
+or parameters. JSON media types (<code>*/json</code> and <code>*/*+json</code>) are refused
+unless <code>allow_json=True</code> is passed explicitly.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
 <h2 id="hinoki.renderers.XMLRenderer" class="doc doc-heading">
             <span class="doc doc-object-name doc-class-name">hinoki.renderers.XMLRenderer</span>
 
@@ -1275,13 +1334,13 @@ the root element and the list item.</p>
             <ul><li><a href="#hinoki.renderers.Renderer.media_type">media_type</a></li><li><a href="#hinoki.renderers.Renderer.consumes_objects">consumes_objects</a></li><li><a href="#hinoki.renderers.Renderer.content_type">content_type</a></li><li><a href="#hinoki.renderers.Renderer.render">render</a></li><li><a href="#hinoki.renderers.Renderer.response_headers">response_headers</a></li></ul>
           </li><li><a href="#hinoki.renderers.JSONRenderer">JSONRenderer</a>
             <ul><li><a href="#hinoki.renderers.JSONRenderer.prepare">prepare</a></li></ul>
-          </li><li><a href="#hinoki.renderers.HTMLRenderer">HTMLRenderer</a></li><li><a href="#hinoki.renderers.TextRenderer">TextRenderer</a></li><li><a href="#hinoki.renderers.XMLRenderer">XMLRenderer</a></li></ul>
+          </li><li><a href="#hinoki.renderers.HTMLRenderer">HTMLRenderer</a></li><li><a href="#hinoki.renderers.TextRenderer">TextRenderer</a></li><li><a href="#hinoki.renderers.BytesRenderer">BytesRenderer</a></li><li><a href="#hinoki.renderers.XMLRenderer">XMLRenderer</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 18:26:16 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/codecs.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

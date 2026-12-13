@@ -553,8 +553,8 @@
           <h1 id="requests-and-responses">Requests and responses<a class="headerlink" href="#requests-and-responses" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></span>
-            <span>22 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 18:41:06 UTC">December 13, 2026</span></span>
+            <span>25 min read</span>
           </p>
           
         </header>
@@ -737,6 +737,14 @@ allow: GET
 <li>A path parameter takes neither <code>| None</code> nor <code>Field(...)</code>: nothing would enforce it. The path and query parameters of a <a href="../websockets/">WebSocket</a> route take no <code>Field(...)</code> either; validate inside the handler.</li>
 <li>OpenAPI describes the constraints on the parameter. On <a href="../kiso/#what-is-native-and-what-still-runs-in-python">Kiso</a>, a route with a <code>Field(...)</code> on a query parameter, even one with only a <code>description</code>, is served by the Python pipeline (<code>hinoki routes --lanes</code> shows <code>constrained_query_parameter</code>).</li>
 </ul>
+<h3 id="refuse-specific-query-keys">Refuse specific query keys<a class="headerlink" href="#refuse-specific-query-keys" title="Permanent link">&para;</a></h3>
+<p>Unknown query keys are ignored, except the ones named in <code>forbidden_query=</code>: each one present answers <code>422 validation_error</code> with an <code>extra_forbidden</code> problem under its name. A <code>RouteGroup</code> or an <code>API</code> class takes the option too, and an action adds its own names to theirs.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
+<span class="nd">@invoices</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/open"</span><span class="p">,</span> <span class="n">forbidden_query</span><span class="o">=</span><span class="p">(</span><span class="s2">"page"</span><span class="p">,))</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">open_invoices</span><span class="p">(</span><span class="n">limit</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">20</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">InvoiceOut</span><span class="p">]:</span>
+    <span class="k">return</span> <span class="n">InvoiceOut</span><span class="o">.</span><span class="n">from_models</span><span class="p">(</span><span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">paid</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="n">limit</span><span class="p">))</span>
+</code></pre></div>
+<p><code>?page=2</code> is a <code>422</code> whose detail is <code>{"path": "page", "code": "extra_forbidden", "message": "Extra inputs are not permitted"}</code>; <code>?other=1</code> is still ignored. A name the action reads itself (a query parameter, a field or alias of its <code>Query[...]</code>, a pagination or <code>FilterSet</code> parameter), including one inherited from the group or class, raises <code>RegistrationError</code> when the routes are bound. On <a href="../kiso/#what-is-native-and-what-still-runs-in-python">Kiso</a> such a route is served by the Python pipeline (<code>lane_reason</code> <code>forbidden_query</code>).</p>
 <h2 id="form-bodies">Form bodies<a class="headerlink" href="#form-bodies" title="Permanent link">&para;</a></h2>
 <p>A plain <code>Schema</code> parameter is a strict JSON body. Wrap it in <code>Form[...]</code> to read the same <code>Schema</code> from a form, whose values are all text:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
@@ -906,6 +914,50 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
 <li><strong><code>Response</code>.</strong> <code>-&gt; Response</code> and <code>InvoiceOut | Response</code> are accepted: a returned <code>Response</code> carries its own status, headers and body and is not checked. The OpenAPI document describes <code>InvoiceOut | Response</code> by its typed arm, <code>InvoiceOut</code>. <code>Redirect</code> and <code>HTML</code> are <code>Response</code> subclasses: <code>-&gt; http.Redirect</code> is documented as a <code>3XX</code> with a <code>Location</code> header and <code>-&gt; http.HTML</code> as <code>text/html</code>. Actions with a bodyless status (<code>204</code>, <code>304</code>) are not checked.</li>
 <li><strong>What it does not check.</strong> A <code>Schema</code> instance is valid by construction, so the check is about the shape of the result, not the field values. A custom renderer or a <code>dump()</code> override can still change the bytes afterwards.</li>
 </ul>
+<h3 id="answer-several-statuses">Answer several statuses<a class="headerlink" href="#answer-several-statuses" title="Permanent link">&para;</a></h3>
+<p>An action that answers more than one status declares the other statuses in <code>responses=</code>, each with its body <code>Schema</code> (or <code>None</code> for no body), and returns an <code>http.Answer</code> for them. <code>ResponseSpec</code> adds the headers a status sends and a description; on the declared status it may only add those, because its body is the return annotation. The annotation names <code>http.Answer</code> beside the typed result:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.http</span><span class="w"> </span><span class="kn">import</span> <span class="n">ResponseSpec</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Health</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">status</span><span class="p">:</span> <span class="nb">str</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Gone</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">reason</span><span class="p">:</span> <span class="nb">str</span>
+
+
+<span class="nd">@invoices</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/health"</span><span class="p">,</span> <span class="n">responses</span><span class="o">=</span><span class="p">{</span><span class="mi">503</span><span class="p">:</span> <span class="n">Health</span><span class="p">})</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">health</span><span class="p">(</span><span class="n">up</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Health</span> <span class="o">|</span> <span class="n">http</span><span class="o">.</span><span class="n">Answer</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">up</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">Health</span><span class="p">(</span><span class="n">status</span><span class="o">=</span><span class="s2">"ok"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">http</span><span class="o">.</span><span class="n">Answer</span><span class="p">(</span><span class="n">Health</span><span class="p">(</span><span class="n">status</span><span class="o">=</span><span class="s2">"down"</span><span class="p">),</span> <span class="n">status</span><span class="o">=</span><span class="mi">503</span><span class="p">)</span>
+
+
+<span class="n">CACHE</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"Cache-Control"</span><span class="p">:</span> <span class="s2">"How long the answer may be cached."</span><span class="p">}</span>
+
+
+<span class="nd">@invoices</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
+    <span class="s2">"/</span><span class="si">{invoice_id}</span><span class="s2">/summary"</span><span class="p">,</span>
+    <span class="n">responses</span><span class="o">=</span><span class="p">{</span>
+        <span class="mi">200</span><span class="p">:</span> <span class="n">ResponseSpec</span><span class="p">(</span><span class="n">headers</span><span class="o">=</span><span class="n">CACHE</span><span class="p">),</span>
+        <span class="mi">404</span><span class="p">:</span> <span class="n">ResponseSpec</span><span class="p">(</span><span class="n">Gone</span><span class="p">,</span> <span class="n">headers</span><span class="o">=</span><span class="n">CACHE</span><span class="p">),</span>
+    <span class="p">},</span>
+<span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">invoice_summary</span><span class="p">(</span><span class="n">invoice_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">InvoiceOut</span> <span class="o">|</span> <span class="n">http</span><span class="o">.</span><span class="n">Answer</span><span class="p">:</span>
+    <span class="n">cache</span> <span class="o">=</span> <span class="p">[(</span><span class="s2">"cache-control"</span><span class="p">,</span> <span class="s2">"max-age=60"</span><span class="p">)]</span>
+    <span class="n">row</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">invoice_id</span><span class="p">)</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">row</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">http</span><span class="o">.</span><span class="n">Answer</span><span class="p">(</span><span class="n">Gone</span><span class="p">(</span><span class="n">reason</span><span class="o">=</span><span class="s2">"no such invoice"</span><span class="p">),</span> <span class="n">status</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">headers</span><span class="o">=</span><span class="n">cache</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">http</span><span class="o">.</span><span class="n">Answer</span><span class="p">(</span><span class="n">InvoiceOut</span><span class="o">.</span><span class="n">from_model</span><span class="p">(</span><span class="n">row</span><span class="p">),</span> <span class="n">headers</span><span class="o">=</span><span class="n">cache</span><span class="p">)</span>
+</code></pre></div>
+<ul>
+<li><code>http.Answer(value, status=None, headers=())</code>: without <code>status</code> the value is checked against the return annotation like a plain result; with another status the value must be an instance of the <code>Schema</code> declared for it (or <code>None</code> where <code>None</code> is declared). Headers and cookies are sent as on a <code>Response</code>; <code>Content-Type</code> comes from the renderer, so a <code>Content-Type</code> in the headers of an <code>http.Answer</code> or a <code>ResponseSpec</code> raises <code>ValueError</code>, and one added to the answer afterwards is a <code>500 internal_error</code>.</li>
+<li>A status not in <code>responses=</code>, a value of another type, or an <code>http.Answer</code> returned by an action whose annotation does not name it is a <code>500 internal_error</code>, as for <a href="#the-response-is-checked-against-the-annotation">the response check</a>. <code>responses=</code> without an <code>http.Answer</code> arm in the annotation raises <code>RegistrationError</code> when the routes are bound; a body on <code>204</code> or <code>304</code> raises <code>ValueError</code>.</li>
+<li>The OpenAPI document lists each status with its body under the action's media types, its headers and description.</li>
+<li>On <a href="../kiso/#what-is-native-and-what-still-runs-in-python">Kiso</a> an action whose annotation names <code>http.Answer</code> is served by the Python pipeline (<code>lane_reason</code> <code>typed_answers</code>).</li>
+</ul>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../errors/">Errors</a></li>
@@ -934,15 +986,17 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#declare-an-action">Declare an action</a></li><li><a href="#turn-off-head">Turn off HEAD</a></li><li><a href="#read-with-a-body-httpquery">Read with a body: @http.query</a></li><li><a href="#bind-request-values">Bind request values</a></li><li><a href="#query-strings-as-a-schema">Query strings as a Schema</a></li><li><a href="#optional-and-constrained-query-parameters">Optional and constrained query parameters</a></li><li><a href="#form-bodies">Form bodies</a></li><li><a href="#xml-bodies">XML bodies</a></li><li><a href="#upload-files">Upload files</a></li><li><a href="#responses">Responses</a>
-            <ul><li><a href="#rate-limit-an-action">Rate limit an action</a></li><li><a href="#the-response-is-checked-against-the-annotation">The response is checked against the annotation</a></li></ul>
+            <ul><li><a href="#declare-an-action">Declare an action</a></li><li><a href="#turn-off-head">Turn off HEAD</a></li><li><a href="#read-with-a-body-httpquery">Read with a body: @http.query</a></li><li><a href="#bind-request-values">Bind request values</a></li><li><a href="#query-strings-as-a-schema">Query strings as a Schema</a></li><li><a href="#optional-and-constrained-query-parameters">Optional and constrained query parameters</a>
+            <ul><li><a href="#refuse-specific-query-keys">Refuse specific query keys</a></li></ul>
+          </li><li><a href="#form-bodies">Form bodies</a></li><li><a href="#xml-bodies">XML bodies</a></li><li><a href="#upload-files">Upload files</a></li><li><a href="#responses">Responses</a>
+            <ul><li><a href="#rate-limit-an-action">Rate limit an action</a></li><li><a href="#the-response-is-checked-against-the-annotation">The response is checked against the annotation</a></li><li><a href="#answer-several-statuses">Answer several statuses</a></li></ul>
           </li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 18:41:06 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/endpoints.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

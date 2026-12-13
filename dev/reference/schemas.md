@@ -24,6 +24,8 @@
 
 - `hinoki.schema.JsonValue`: Type alias. [reference](https://hinoki.caspel.dev/dev/reference/schemas/#hinoki.schema.JsonValue)
 
+- `hinoki.schema.JsonObject`: Type alias. [reference](https://hinoki.caspel.dev/dev/reference/schemas/#hinoki.schema.JsonObject)
+
 - `hinoki.fields.Secret(value: 'str') -> 'None'`: Text that never shows itself: ``repr``, ``str``, ``dump()`` and JSON responses give ``**********``; ``reveal()`` returns the text. [reference](https://hinoki.caspel.dev/dev/reference/schemas/#hinoki.fields.Secret)
 
 - `hinoki.errors.ValidationError(details: 'list[ErrorDetail]') -> 'None'`: Input does not match a schema. [reference](https://hinoki.caspel.dev/dev/reference/schemas/#hinoki.errors.ValidationError)

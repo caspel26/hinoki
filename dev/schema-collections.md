@@ -152,6 +152,38 @@ except ValidationError as error:
 * As a model column: [JSON columns](https://hinoki.caspel.dev/dev/models.md#json-columns). In an email
   template context it is refused, like `Any`.
 
+### `JsonObject`
+
+`hinoki.schema.JsonObject` (`dict[str, JsonValue]`) types a JSON object whose
+keys are decided at runtime, such as sparse `?fields=` selection, per-row JSON
+keys, `/user/me` payloads or dynamic settings.
+
+```python
+from hinoki import Hinoki, http
+from hinoki.schema import JsonObject
+
+
+@http.get("/settings")
+async def read_settings(fields: str = "") -> JsonObject:
+    all_settings: JsonObject = {"theme": "light", "page_size": 25, "compact": False}
+    if not fields:
+        return all_settings
+    wanted = {name.strip() for name in fields.split(",") if name.strip()}
+    return {key: value for key, value in all_settings.items() if key in wanted}
+
+
+app = Hinoki(include=[read_settings])
+```
+
+* Response checking verifies in Rust that the returned value is a `dict` with
+  valid string keys (no NUL or lone surrogates) and `JsonValue` values (finite
+  numbers, no NUL, nested at most 127 containers), and rejects non-JSON values
+  and non-dict results with `500 internal_error`.
+* Encoded natively as compact UTF-8 JSON on both ASGI and Kiso.
+* Accepted by `HNK-API-002` (`require_return_type`) and `HNK-SCH-001`
+  (`forbid_exposure`), unlike an arbitrary `dict`.
+* **OpenAPI:** `{"type": "object", "additionalProperties": true}`.
+
 ## Discriminated unions
 
 ```python

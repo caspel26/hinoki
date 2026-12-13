@@ -553,8 +553,8 @@
           <h1 id="errors">Errors<a class="headerlink" href="#errors" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></span>
-            <span>21 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 18:26:19 UTC">December 13, 2026</span></span>
+            <span>24 min read</span>
           </p>
           
         </header>
@@ -735,7 +735,37 @@
 <li>The dumped details are encoded as JSON when the error is created: a value the encoder refuses (an object inside a <code>dict[str, Any]</code> field) is a <code>TypeError</code>, so every server answers <code>500 internal_error</code> instead of failing while the answer is written. Building the item is your code: <code>LockInfo(locked_by=user_input)</code> that fails validation raises a <code>ValidationError</code> before the error exists, and the framework answers it as it answers any <code>ValidationError</code> from an action (<code>422 validation_error</code>, naming the fields of the item). Build items from values you trust, or catch the <code>ValidationError</code> and raise another error.</li>
 <li><code>details_schema</code> that is not a <code>Schema</code> subclass raises <code>TypeError</code> when the class is created (or when <code>define</code> is called). A class without <code>details_schema</code> takes <code>details</code> as given, as before.</li>
 <li>A generated CRUD resource cannot map validation to a class that has a <code>details_schema</code>: the problems are its details, so <code>crud(...)</code> refuses it with a <code>RegistrationError</code>.</li>
+<li><code>datetime</code> fields inside typed <code>details</code> follow the application's <a href="../codecs/#match-another-stacks-json-bytes"><code>ResponseSettings</code></a> (<code>datetime_utc="+00:00"</code> by default; set <code>ResponseSettings(datetime_utc="Z")</code> to write UTC offsets with <code>Z</code> and <code>datetime_precision="ms"</code> to truncate fractional seconds to milliseconds). Non-UTC offsets and naive datetimes keep their text unchanged. This applies to <code>APIError</code> subclasses, <code>errors.define</code>, <code>errors.define_many</code>, and the <code>event.details</code> passed to a custom <code>error_formatter</code>:</li>
 </ul>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">UTC</span><span class="p">,</span> <span class="n">datetime</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">errors</span><span class="p">,</span> <span class="n">http</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.settings</span><span class="w"> </span><span class="kn">import</span> <span class="n">AppSettings</span><span class="p">,</span> <span class="n">ResponseSettings</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">LockInfo</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">locked_at</span><span class="p">:</span> <span class="n">datetime</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">InvoiceLocked</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">Conflict</span><span class="p">):</span>
+    <span class="n">code</span> <span class="o">=</span> <span class="s2">"invoice_locked"</span>
+    <span class="n">details_schema</span> <span class="o">=</span> <span class="n">LockInfo</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Settings</span><span class="p">(</span><span class="n">AppSettings</span><span class="p">):</span>
+    <span class="n">response</span><span class="p">:</span> <span class="n">ResponseSettings</span> <span class="o">=</span> <span class="n">ResponseSettings</span><span class="p">(</span><span class="n">datetime_utc</span><span class="o">=</span><span class="s2">"Z"</span><span class="p">)</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/invoices/lock"</span><span class="p">,</span> <span class="n">errors</span><span class="o">=</span><span class="p">(</span><span class="n">InvoiceLocked</span><span class="p">,))</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">lock_invoice</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+    <span class="k">raise</span> <span class="n">InvoiceLocked</span><span class="p">(</span>
+        <span class="n">details</span><span class="o">=</span><span class="n">LockInfo</span><span class="p">(</span><span class="n">locked_at</span><span class="o">=</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2026</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="n">tzinfo</span><span class="o">=</span><span class="n">UTC</span><span class="p">))</span>
+    <span class="p">)</span>
+
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">Hinoki</span><span class="p">(</span><span class="n">settings</span><span class="o">=</span><span class="n">Settings</span><span class="p">(),</span> <span class="n">include</span><span class="o">=</span><span class="p">[</span><span class="n">lock_invoice</span><span class="p">])</span>
+<span class="c1"># details[0]["locked_at"] is written as "2026-01-02T03:04:05Z"</span>
+</code></pre></div>
 <p>The OpenAPI document lists the typed details only for the actions that declare the error (see <a href="#describe-the-error-body-in-openapi">below</a>), and an MCP tool description names the schema and its fields: <code>409 invoice_locked (details: list of LockInfo with invoice_id, locked_by)</code>. With <a href="../rules/#an-opt-in-rule-consistent-error-codes"><code>rules.Actions.require_consistent_errors()</code></a> (<code>HNK-API-004</code>) <code>hinoki check</code> reports two declared errors that share a code but not a status or a <code>details_schema</code>.</p>
 <h2 id="exceptions-you-cannot-change">Exceptions you cannot change<a class="headerlink" href="#exceptions-you-cannot-change" title="Permanent link">&para;</a></h2>
 <p>A library or the database raises its own exception, which is not an HTTP error, and the client would receive <code>500 internal_error</code>. Answer it with a function on the app. The function receives the exception and returns the <code>APIError</code> to send; an instance can set its own <code>status</code>:</p>
@@ -957,6 +987,35 @@
 <p><code>code_field=None</code> is for a body that carries no code, such as <code>{"detail": "text"}</code>: an action's declared errors then refer to the <code>Error</code> component and list no <code>enum</code>. <a href="../migrating-from-django-ninja/#the-profile">The <code>django-ninja</code> profile</a> sets it.</p>
 <h2 id="validation-and-binding-errors">Validation and binding errors<a class="headerlink" href="#validation-and-binding-errors" title="Permanent link">&para;</a></h2>
 <p>Input that does not match a path, query, header or body annotation fails before the handler runs. Schema validation is strict and reports field paths with <code>422</code>. Unsupported content types receive <code>415</code>; an empty JSON body receives <code>400</code> with <code>code: "missing_body"</code>, while non-empty malformed supported content receives a parser error (<code>code: "invalid_json"</code> for JSON). Hinoki follows RFC 9110 here: <code>400</code> indicates missing or syntactically malformed request content, whereas <code>422</code> indicates syntactically valid content that fails <code>Schema</code> validation (porting profiles such as <code>hinoki.porting.fastapi</code> rewrite both <code>missing_body</code> and <code>invalid_json</code> to <code>422</code>). A body larger than <code>execution.max_body_bytes</code>, or a multipart part larger than its parser's <code>max_part_bytes</code>, receives <code>413 payload_too_large</code>. Query strings over <code>execution.max_query_bytes</code> receive <code>414 uri_too_long</code>; combined headers over <code>execution.max_header_bytes</code> receive <code>431 headers_too_large</code>. A <code>Host</code> outside the <code>allowed_hosts</code> setting receives <code>400 disallowed_host</code>, and a CORS preflight from an origin outside <code>cors.origins</code> receives <code>403 cors_origin_denied</code> (<a href="../web-security/#debug-allowed-hosts-and-cors">hosts, CORS and HTTPS</a>). These are framework-level failures and do not need to be listed in the action's <code>errors=</code>.</p>
+<h3 id="answer-validation-failures-with-your-own-error">Answer validation failures with your own error<a class="headerlink" href="#answer-validation-failures-with-your-own-error" title="Permanent link">&para;</a></h3>
+<p><code>input_errors=errors.InputErrors(...)</code> answers request validation failures with an <code>APIError</code> class of your own instead of <code>422 validation_error</code>, per input source: <code>body</code>, <code>query</code> (query parameters, <code>Query[...]</code>, filters and pagination) and <code>path</code>, with <code>default</code> for a source left unnamed. The answer keeps the problems as <code>details</code> (<code>path</code>, <code>code</code>, <code>message</code>). A route takes it on its decorator, a <code>RouteGroup</code> or an <code>API</code> class for its actions, a <code>Mount</code> for what it mounts, and <code>Hinoki(...)</code> for the whole application; the nearest scope wins (route, then class or group, then <code>Mount</code>, then the application), and a route without one keeps the default answer.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span><span class="p">,</span> <span class="n">http</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.routing</span><span class="w"> </span><span class="kn">import</span> <span class="n">RouteGroup</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">BadPayload</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">APIError</span><span class="p">):</span>
+    <span class="n">status</span> <span class="o">=</span> <span class="mi">400</span>
+    <span class="n">code</span> <span class="o">=</span> <span class="s2">"invalid_payload"</span>
+    <span class="n">message</span> <span class="o">=</span> <span class="s2">"Invalid payload."</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">BadParams</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">APIError</span><span class="p">):</span>
+    <span class="n">status</span> <span class="o">=</span> <span class="mi">422</span>
+    <span class="n">code</span> <span class="o">=</span> <span class="s2">"invalid_parameters"</span>
+    <span class="n">message</span> <span class="o">=</span> <span class="s2">"Invalid parameters."</span>
+
+
+<span class="n">orders</span> <span class="o">=</span> <span class="n">RouteGroup</span><span class="p">(</span>
+    <span class="s2">"/orders"</span><span class="p">,</span>
+    <span class="n">input_errors</span><span class="o">=</span><span class="n">errors</span><span class="o">.</span><span class="n">InputErrors</span><span class="p">(</span><span class="n">body</span><span class="o">=</span><span class="n">BadPayload</span><span class="p">,</span> <span class="n">query</span><span class="o">=</span><span class="n">BadParams</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="n">BadParams</span><span class="p">),</span>
+<span class="p">)</span>
+</code></pre></div>
+<ul>
+<li>A request with problems in several sources answers the class of the first one in the order path, query, body, with every problem in <code>details</code>.</li>
+<li>The class is an <code>APIError</code> subclass with a <code>4XX</code> status and no <code>details_schema</code>; anything else raises <code>TypeError</code>. A <code>ValidationError</code> the action raises itself is not remapped.</li>
+<li>The OpenAPI document lists each class under its status with the problems as <code>details</code>, and drops the default <code>422</code> when every source is mapped. <code>ASGIClient(..., strict_errors=True)</code> accepts these codes.</li>
+<li>A generated CRUD action takes <code>input_errors=</code> from its <code>Mount</code> or the application; its own <a href="../crud/#choose-the-error-answers"><code>CrudErrors(validation=...)</code></a> wins for the body of a write. On <a href="../kiso/">Kiso</a> a hand-written action keeps its lane; a generated CRUD plan with <code>input_errors=</code> or <code>forbidden_query=</code> runs in Python (reason <code>input_errors</code> or <code>forbidden_query</code>).</li>
+</ul>
 <p>When <code>security.redirect_https</code> is enabled, a plain HTTP request receives <code>308</code> with an HTTPS <code>Location</code> before routing or body parsing. The redirect requires an explicit <code>allowed_hosts</code> list and preserves the request method and target. A target that is not a path, such as <code>OPTIONS *</code>, is not redirected. See <a href="../web-security/#browser-security-headers-and-https">browser security settings</a>.</p>
 <p><code>ModelValidationError</code> is raised before an ORM insert or update when a Model field constraint or custom validator refuses a value. In an HTTP request it uses the same <code>422 validation_error</code> response shape as Schema validation, including field paths, codes and messages. The admin displays the field messages in its form. Keep Schema validation at the request boundary; Model checks also cover non-HTTP writes. See <a href="../models/#model-field-constraints-and-validators">Model field constraints and validators</a>.</p>
 <p>Every HTTP request receives a request ID in the configured <code>server.request_id_header</code> header (<code>x-request-id</code> by default). Hinoki generates the ID unless <code>server.trust_request_id=True</code> and the request comes from a configured trusted proxy with a valid inbound ID. Built-in error bodies also include <code>request_id</code>. A <code>GET</code> action may <a href="../web-security/#route-header-opt-out">leave the header out</a> (the ID stays in the body and the log). Use the ID to connect a client report with the server log entry. Unhandled exceptions are logged with the ID and returned as <code>500 internal_error</code> without exposing exception text. The <code>debug</code> setting adds the exception type, message and traceback to that answer for development.</p>
@@ -984,13 +1043,15 @@
             <ul><li><a href="#define-an-error-in-one-call">Define an error in one call</a></li><li><a href="#define-a-table-of-errors">Define a table of errors</a></li><li><a href="#typed-error-details">Typed error details</a></li></ul>
           </li><li><a href="#exceptions-you-cannot-change">Exceptions you cannot change</a></li><li><a href="#customize-the-error-response-shape">Customize the error response shape</a>
             <ul><li><a href="#early-answers">Early answers and middleware</a></li><li><a href="#structured-validation-problems">Structured validation problems</a></li><li><a href="#describe-the-error-body-in-openapi">Describe the error body in OpenAPI</a></li></ul>
-          </li><li><a href="#validation-and-binding-errors">Validation and binding errors</a></li><li><a href="#check-the-contract">Check the contract</a></li></ul>
+          </li><li><a href="#validation-and-binding-errors">Validation and binding errors</a>
+            <ul><li><a href="#answer-validation-failures-with-your-own-error">Answer validation failures with your own error</a></li></ul>
+          </li><li><a href="#check-the-contract">Check the contract</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 18:26:19 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/errors.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

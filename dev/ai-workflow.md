@@ -65,7 +65,7 @@ A test runs this block against the installed package, so the names and syntax ab
 | Rule | Promise |
 | --- | --- |
 | `HNK-ACC-001`, `HNK-ACC-002` | Every action names an access policy and a permission |
-| `HNK-API-001`, `HNK-API-002` | Responses are concrete `Schema` types |
+| `HNK-API-001`, `HNK-API-002` | Responses are concrete `Schema` types (or `hinoki.schema.JsonObject` when keys are decided at runtime) |
 | `HNK-API-003` | Lists are paginated |
 | `HNK-TXN-001` | Writes run in a transaction |
 | `HNK-SCH-001` | Fields such as `password_hash` never appear in a response `Schema` |
