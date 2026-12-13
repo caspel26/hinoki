@@ -156,7 +156,7 @@ async def test_head_is_still_answered_elsewhere(server: Send, path: str) -> None
 
 @pytest.mark.parametrize(
     ("path", "allow"),
-    [("/redeem/abc", "DELETE, GET"), ("/read", "GET, HEAD")],
+    [("/redeem/abc", "GET, DELETE"), ("/read", "GET, HEAD")],
 )
 async def test_a_wrong_method_advertises_head_only_where_it_is_answered(
     server: Send, path: str, allow: str
