@@ -259,7 +259,7 @@ def compose_levels(
         name: [field.name for field in fields if field.slot]
         for name, fields in specs.items()
     }
-    page = core.PageTemplate([*levels, (BUILT_IN, "builtin", builtins)], blocks=blocks)
+    page = core.PageTemplate([*levels, (BUILT_IN, "override", builtins)], blocks=blocks)
     params = {
         name: dict(page.parameters(name))
         for name in names.union(name for name, _, _ in builtins)

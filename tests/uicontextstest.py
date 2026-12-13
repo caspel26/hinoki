@@ -28,7 +28,7 @@ def built_in() -> core.PageTemplate:
         (path.stem, f"components/{path.name}", path.read_text(encoding="utf-8"))
         for path in sorted(BUILT_IN.glob("*.html"))
     ]
-    return core.PageTemplate([("built-in", "builtin", files)])
+    return core.PageTemplate([("built-in", "override", files)])
 
 
 def test_every_built_in_component_file_has_a_published_context() -> None:

@@ -439,19 +439,19 @@ def test_an_override_keeps_the_legacy_script_line_a_theme_does_not() -> None:
     assert any(problem[1] == "refused_element" for problem in error.problems)
 
 
-def test_the_built_in_level_holds_documents_and_forms_without_required_elements() -> (
+def test_the_built_in_level_kind_is_gone_and_hinokis_markup_passes_as_an_override() -> (
     None
 ):
+    with pytest.raises(ValueError, match='unknown kind "builtin"'):
+        core.PageTemplate([level("built-in", "builtin", {"Card": "<p>a</p>"})])
     sign_in = (
         '<!doctype html><html lang="en"><head><link rel="stylesheet" href="{{ css }}">'
         '</head><body><form method="post" action="{{ action }}">'
         '<input type="hidden" name="csrf" value="{{ csrf }}"></form></body></html>'
     )
-    template = core.PageTemplate([level("built-in", "builtin", {"AdminAuth": sign_in})])
-    assert 'name="csrf" value="t"' in html(
-        template, "AdminAuth", css="/a.css", action="/in", csrf="t"
-    )
-    error = refused(level("built-in", "builtin", {"Card": '<p onclick="x()">a</p>'}))
+    error = refused(level("built-in", "override", {"AdminAuth": sign_in}))
+    assert {problem[1] for problem in error.problems} == {"required_element"}
+    error = refused(level("built-in", "override", {"Card": '<p onclick="x()">a</p>'}))
     assert error.problems[0][1] == "refused_attribute"
 
 

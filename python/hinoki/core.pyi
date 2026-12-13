@@ -1273,8 +1273,8 @@ class UiTemplate:
 class PageTemplate:
     """The page components of one renderer: every source compiled under the
     profile of its level's kind (``"component"``, ``"override"``,
-    ``"theme"`` or ``"builtin"``, Hinoki's own markup: what an override may
-    hold, without the required-element checks) and composed through the
+    or ``"theme"``; Hinoki's own markup is an ``"override"`` level) and composed
+    through the
     levels, top first. A refused set
     raises ``hinoki.ui.TemplateError`` whose ``problems`` are ``(template,
     code, line, column, message)``; a malformed set of levels raises
