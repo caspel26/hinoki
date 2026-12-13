@@ -862,6 +862,27 @@ def test_supervisor_file_watch_uses_python_project_filter(
     listener.close()
 
 
+def test_dev_watches_an_external_template_directory_from_the_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    external = tmp_path / "templates"
+    external.mkdir()
+    (project / "hinoki.toml").write_text(
+        '[project]\napplication = "does_not_exist:app"\n'
+        '[ui]\ntemplates = "../templates"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(project)
+    watch = Mock(return_value=iter([]))
+    monkeypatch.setattr("watchfiles.watch", watch)
+    with open_listener("127.0.0.1", 0, 8) as listener:
+        supervisor = Supervisor("does_not_exist:app", listener, 1, 2.0, reload=True)
+        assert not list(supervisor.changes())
+    assert watch.call_args.args == (project.resolve(), external.resolve())
+
+
 def test_supervisor_supervise_stops_on_a_failed_worker(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
