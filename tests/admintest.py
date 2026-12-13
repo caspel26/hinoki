@@ -2209,6 +2209,35 @@ def test_a_model_admin_with_no_settings_gets_working_defaults() -> None:
     assert (entry.per_page, entry.show_count, entry.bulk_delete) == (20, False, True)
 
 
+@pytest.mark.parametrize("size", [0, -1, 501, True, 2.5])
+def test_admin_rejects_an_invalid_page_size(size: int) -> None:
+    with pytest.raises(ValueError, match=r"Admin.*per_page.*1.*500"):
+        Admin(per_page=size)
+
+
+@pytest.mark.parametrize("size", [0, -1, 501, True, 2.5])
+def test_model_admin_rejects_an_invalid_page_size(size: int) -> None:
+    class InvalidPageSize(ModelAdmin[Stamped], model=Stamped):
+        per_page = size
+
+    site = Admin()
+    with pytest.raises(RegistrationError, match=r"InvalidPageSize.*per_page.*1.*500"):
+        site.register(InvalidPageSize)
+    assert not site.models
+
+
+@pytest.mark.parametrize(("site_size", "model_size"), [(1, 500), (500, 1)])
+def test_admin_accepts_both_page_size_bounds(site_size: int, model_size: int) -> None:
+    class ExplicitPageSize(ModelAdmin[Stamped], model=Stamped):
+        per_page = model_size
+
+    site = Admin(per_page=site_size)
+    site.register(Stamped, slug="inherited-size")
+    site.register(ExplicitPageSize, slug="explicit-size")
+    assert site.models["inherited-size"].per_page == site_size
+    assert site.models["explicit-size"].per_page == model_size
+
+
 def test_explicit_settings_win_over_the_defaults() -> None:
     class Own(ModelAdmin, model=Stamped):  # type: ignore[type-arg]
         search = ("note",)
