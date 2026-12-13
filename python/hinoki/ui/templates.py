@@ -443,13 +443,16 @@ def warn_differences(templates: Templates) -> None:
         for name in sorted(prepared.names & other.prepare().names):
             mine = required_names(templates, name) or frozenset()
             theirs = required_names(other, name) or frozenset()
-            for extra in sorted(mine - theirs):
+            for extra in sorted(mine ^ theirs):
+                needs, peer = (
+                    (templates, other) if extra in mine else (other, templates)
+                )
                 log.warning(
                     "%s needs %s in %s but not in %s; ui.use calls must pass it",
                     name,
                     extra,
-                    describe(templates),
-                    describe(other),
+                    describe(needs),
+                    describe(peer),
                 )
 
 
