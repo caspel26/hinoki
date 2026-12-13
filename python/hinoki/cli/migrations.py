@@ -287,7 +287,8 @@ def plan_project(
     ]
     history = _project_migration_history(manifest, directories)
     if dialect is None:
-        dialect = database_dialect(migration_database_url(args, manifest))
+        explicit: str | None = getattr(args, "dialect", None)
+        dialect = explicit or database_dialect(migration_database_url(args, manifest))
     candidate = state_of(
         models[app.name],
         dialect,

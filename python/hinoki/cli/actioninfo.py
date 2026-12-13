@@ -8,6 +8,9 @@ from typing import Any
 from hinoki.app import Hinoki
 from hinoki.cli.lanesnapshot import decisions_of
 from hinoki.cli.routes import access_of, lane_fields
+from hinoki.http.cors import Cors
+from hinoki.idempotency import Idempotency
+from hinoki.ratelimit import RateLimit, RateLimitPolicy
 from hinoki.resources import (
     GENERATED,
     CrudBase,
@@ -138,6 +141,48 @@ def _lane_summary(decision: LaneDecision | None) -> str:
     return f"{decision.lane} ({decision.mode}): {reason}"
 
 
+def _describe_cors(cors: Cors | None) -> dict[str, Any] | None:
+    if cors is None:
+        return None
+    return {
+        "origins": list(cors.origins),
+        "credentials": cors.credentials,
+        "methods": list(cors.methods),
+    }
+
+
+def _describe_idempotency(policy: Idempotency | None) -> dict[str, Any] | None:
+    if policy is None:
+        return None
+    return {
+        "header": policy.header,
+        "required": policy.required,
+        "scope": policy.scope,
+        "ttl": policy.ttl,
+    }
+
+
+def _describe_rate_limit(policy: RateLimitPolicy | None) -> dict[str, Any] | None:
+    if policy is None:
+        return None
+    if isinstance(policy, RateLimit):
+        key = policy.key if isinstance(policy.key, str) else _callable_label(policy.key)
+        return {
+            "limit": policy.limit,
+            "window": policy.window,
+            "key": key,
+            "scope": policy.scope,
+            "on_error": policy.on_error,
+        }
+    return {"policy": type(policy).__name__}
+
+
+def _user_timing(route: Route) -> str | None:
+    if route.access is None or route.access.user is None:
+        return None
+    return route.access.user_timing
+
+
 def action_policy_fields(route: Route, decision: LaneDecision | None) -> dict[str, Any]:
     """Effective policy, CRUD metadata, and plain-language lane summary."""
     return {
@@ -146,6 +191,13 @@ def action_policy_fields(route: Route, decision: LaneDecision | None) -> dict[st
         "user_resolver": _describe_user_resolver(
             route.access.user if route.access is not None else None
         ),
+        "user_timing": _user_timing(route),
+        "no_transaction_reason": route.no_transaction_reason,
+        "head": route.head,
+        "cors": _describe_cors(route.cors),
+        "idempotent": _describe_idempotency(route.idempotent),
+        "rate_limit": _describe_rate_limit(route.rate_limit),
+        "middleware_count": len(route.middleware),
         "tags": list(route.tags),
         "errors": [err.__name__ for err in route.errors],
         "renderer_names": [type(r).__name__ for r in route.renderers],
@@ -209,6 +261,35 @@ def _append_crud_lines(lines: list[str], crud: dict[str, Any] | None) -> None:
         lines.append(f"  crud_errors:      {mapped}")
 
 
+def _append_policy_lines(lines: list[str], info: dict[str, Any]) -> None:
+    if info["no_transaction_reason"]:
+        lines.append(f"  no_transaction:   {info['no_transaction_reason']}")
+    if info["head"] is not None:
+        lines.append(f"  head:             {info['head']}")
+    cors = info["cors"]
+    if cors is not None:
+        creds = " (credentials)" if cors["credentials"] else ""
+        lines.append(f"  cors:             {', '.join(cors['origins'])}{creds}")
+    idem = info["idempotent"]
+    if idem is not None:
+        req = ", required" if idem["required"] else ""
+        lines.append(
+            f"  idempotent:       {idem['header']} "
+            f"(scope={idem['scope']}, ttl={idem['ttl']}s{req})"
+        )
+    limit = info["rate_limit"]
+    if limit is not None:
+        if "limit" in limit:
+            lines.append(
+                f"  rate_limit:       {limit['limit']}/{limit['window']:g}s "
+                f"(key={limit['key']}, on_error={limit['on_error']})"
+            )
+        else:
+            lines.append(f"  rate_limit:       {limit['policy']}")
+    if info["middleware_count"]:
+        lines.append(f"  middleware:       {info['middleware_count']}")
+
+
 def render_action_text(info: dict[str, Any]) -> str:
     """Format ``describe_action_detail`` output as human-readable text."""
     renderers = ", ".join(
@@ -222,9 +303,12 @@ def render_action_text(info: dict[str, Any]) -> str:
     ]
     if info["user_resolver"]:
         lines.append(f"  user:             {info['user_resolver']}")
+    if info["user_timing"]:
+        lines.append(f"  user_timing:      {info['user_timing']}")
+    lines.append(f"  atomic:           {info['atomic']}")
+    _append_policy_lines(lines, info)
     lines.extend(
         [
-            f"  atomic:           {info['atomic']}",
             f"  tags:             {_csv_or_none(info['tags'])}",
             f"  errors:           {_csv_or_none(info['errors'])}",
             f"  renderers:        {renderers or 'none'}",

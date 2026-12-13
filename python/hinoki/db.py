@@ -132,6 +132,10 @@ def current_owner() -> object:
     return asyncio.current_task()
 
 
+CommitCallback = Callable[[], object]
+CommitErrorHandler = Callable[[BaseException], object]
+
+
 class ActiveTransaction:
     """A native transaction, the task that owns it and its savepoint counter."""
 
@@ -141,7 +145,9 @@ class ActiveTransaction:
         self.owner = current_owner()
         self.savepoints = 0
         self.finished = False
-        self.commit_callbacks: list[Callable[[], object]] = []
+        self.commit_callbacks: list[
+            tuple[CommitCallback, CommitErrorHandler | None]
+        ] = []
 
     def next_savepoint(self) -> str:
         """A name never reused within this transaction, so sibling scopes can
@@ -438,15 +444,24 @@ class Database(Resource):
         any exception; inside an open scope of the same task, a savepoint."""
         return AtomicScope(self, commit_on_error=commit_on_error, shared=shared)
 
-    def after_commit(self, callback: Callable[[], object]) -> None:
+    def after_commit(
+        self,
+        callback: Callable[[], object],
+        *,
+        on_error: Callable[[BaseException], object] | None = None,
+    ) -> None:
         """Run ``callback`` (sync or async) after the outermost transaction
         commits, in registration order. A rollback, of the transaction or of
         the savepoint scope it was registered in, drops it; an exception in a
-        callback is logged and does not undo the commit."""
+        callback is logged and does not undo the commit.
+
+        When ``on_error`` (sync or async) is given, it is called with the
+        exception after the failure is logged; if ``on_error`` itself raises,
+        that failure is logged too and the remaining callbacks still run."""
         active = self.active()
         if active is None:
             raise DatabaseError("after_commit needs an active transaction")
-        active.commit_callbacks.append(callback)
+        active.commit_callbacks.append((callback, on_error))
 
     def migration(self) -> AtomicScope:
         """An exclusive migration transaction with backend locking semantics."""
@@ -596,14 +611,28 @@ class AtomicScope:
             log.exception("rolling back savepoint %s failed", self.savepoint)
 
     @staticmethod
+    async def _handle_commit_error(
+        exc: BaseException, on_error: CommitErrorHandler | None
+    ) -> None:
+        log.exception("an after_commit callback failed")
+        if on_error is None:
+            return
+        try:
+            handled = on_error(exc)
+            if inspect.isawaitable(handled):
+                await handled
+        except Exception:
+            log.exception("an after_commit on_error handler failed")
+
+    @staticmethod
     async def run_commit_callbacks(state: ActiveTransaction) -> None:
-        for callback in state.commit_callbacks:
+        for callback, on_error in state.commit_callbacks:
             try:
                 result = callback()
                 if inspect.isawaitable(result):
                     await result
-            except Exception:
-                log.exception("an after_commit callback failed")
+            except Exception as exc:
+                await AtomicScope._handle_commit_error(exc, on_error)
 
     @staticmethod
     async def rollback(state: ActiveTransaction) -> None:
