@@ -181,6 +181,39 @@ Check them and use one in an app:
 
     site = Admin(theme=Path("examples/themes/ledger"))
 
+## Security
+
+A theme is data chosen by the deployer, possibly written by someone else,
+so its components are checked when the worker starts and a problem is
+listed with its file, line and column:
+
+- No `<script>`, `<style>`, `style` or `on*` attribute, `<iframe>`,
+  `<object>`, `<base>` or SVG animation.
+- No address that loads from another origin. In `src`, `srcset`,
+  `imagesrcset`, `poster`, `ping`, `data`, `xml:base`, and `href` or
+  `xlink:href` outside `<a>` and `<area>` (as on `<use>`), the literal
+  text names no scheme and no host (`//host`, `https://host`, a backslash
+  or a character reference such as `/&#47;host` that a browser reads as
+  one). Paths of the site (`/static/logo.svg`, `assets/logo.svg`),
+  fragments (`#i-search`) and values the view passes (`src="{{ logo }}"`)
+  are kept. `srcset`, `imagesrcset` and `ping` hold no value and no block
+  tag.
+- A literal link, action or citation has no scheme, or `http`, `https`,
+  `mailto` or `tel`; `javascript:`, `data:` and the rest are refused.
+- `{{ csrf }}` goes only in the form's
+  `<input type="hidden" name="csrf" value="{{ csrf }}">`, or is passed on
+  under its own name (`{% use AdminSignOut action=logout csrf=csrf /%}`).
+  In text, in another attribute or in an address, it is refused.
+
+```text
+ledger/components/AdminForm.html:2:37: {{ csrf }} is refused here: a theme or an override places the csrf value only in <input type="hidden" name="csrf" value="{{ csrf }}"> inside its form, or passes it on to a component as csrf=csrf
+ledger/components/AdminForm.html:2:56: an address that loads from another origin is refused in a theme or an override: it loads only from the page's own site; use a path such as assets/logo.svg or /static/logo.svg, or an address the view passes as a value
+```
+
+The same rules apply to an admin's `templates=` directory. A value placed
+in an address is checked again when the page renders, and an address with
+another scheme becomes `about:invalid` ([templates](templates.md#where-values-and-tags-may-go)).
+
 ## Limits and checks
 
 The loader rejects symbolic links anywhere in a theme and limits each

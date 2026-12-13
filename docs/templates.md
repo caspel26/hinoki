@@ -217,6 +217,8 @@ The same elements and attributes as for [`ui.Component`](ui-components.md#what-a
 
 **Addresses.** A value in an address attribute (`href`, `src`, `action`, `poster`, `xlink:href`, ...) is checked when the page renders, together with the literal text around it up to the first `/`, `?` or `#`. An address with no scheme, or with `http`, `https`, `mailto` or `tel`, is kept and escaped; anything else (`javascript:`, `data:`, ...) becomes `about:invalid`, and the `hinoki.ui` logger warns with the component and the value's name, never the value: `Pill.href: an unsafe URL was replaced by about:invalid`.
 
+A fully literal address (`href="javascript:x()"`, `src="data:..."`) is checked when the template is compiled: a scheme other than these, or a character reference (`&...`) before the scheme, is refused. A theme or an `Admin(templates=...)` directory also loads nothing from another origin and places `{{ csrf }}` only in the form's csrf input ([theme security](themes.md#security)).
+
 ## Limits
 
 * 64 KiB per template, 10,000 nodes per template, `if` and `for` nested 16 deep.
