@@ -87,6 +87,9 @@ def values(
     new: dict[str, object] = {name: HOSTILE + name for name in shape.text}
     new.update({name: Raw(f"<i>{name}</i>") for name in shape.blocks})
     old = dict(new)
+    if shape.name == "AdminPage":
+        old["script"] = "/admin.js"
+        new["scripts"] = Raw('<script src="/admin.js"></script>\n')
     for flag in shape.flags:
         new[flag.name] = on
         old[flag.legacy] = Raw(flag.markup if on else "")
@@ -126,6 +129,22 @@ def test_document_places_head_and_footer_around_the_page() -> None:
     assert "<title>Orders &lt;new&gt;</title>" in rendered
     assert '<link rel="stylesheet" href="/extra.css"><script' in rendered
     assert '<main id="main">Orders</main><footer>Support</footer>' in rendered
+
+
+def test_admin_document_places_a_script_block_supplied_by_the_runtime() -> None:
+    rendered = Templates().component(
+        "AdminPage",
+        theme="studio",
+        title="Orders",
+        site="Ledger",
+        stylesheet="/site.css",
+        scripts=Raw('<script src="/admin.js"></script>\n'),
+        sprite=Raw(""),
+        shell=Raw('<main id="main">Orders</main>'),
+    )
+    assert "<title>Orders · Ledger</title>" in rendered
+    assert '<script src="/admin.js"></script>\n</head>' in rendered
+    assert 'href="#main">Skip to content</a>' in rendered
 
 
 def test_a_text_value_is_escaped_even_when_it_is_raw_html() -> None:
