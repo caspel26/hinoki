@@ -12,7 +12,7 @@ from hinoki.db import Database
 
 async def _sqlite_db(tmp_path: Path, name: str = "test.sqlite3") -> Database:
     database = await Database.connect(f"sqlite://{tmp_path / name}", max_size=1)
-    await database.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)")
+    await database.aexecute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)")
     return database
 
 
@@ -28,12 +28,12 @@ async def test_after_commit_default_logs_and_runs_remaining_callbacks(
     try:
         with caplog.at_level(logging.ERROR, logger="hinoki.db"):
             async with database.atomic():
-                await database.execute("INSERT INTO items (id, name) VALUES (1, 'a')")
+                await database.aexecute("INSERT INTO items (id, name) VALUES (1, 'a')")
                 database.after_commit(fail)
                 database.after_commit(lambda: ran.append("second"))
 
         assert ran == ["second"]
-        rows = await database.fetch("SELECT name FROM items")
+        rows = await database.afetch("SELECT name FROM items")
         assert rows == [{"name": "a"}]
         assert "an after_commit callback failed" in caplog.text
     finally:
@@ -53,7 +53,7 @@ async def test_after_commit_sync_on_error_receives_exception(
     try:
         with caplog.at_level(logging.ERROR, logger="hinoki.db"):
             async with database.atomic():
-                await database.execute("INSERT INTO items (id, name) VALUES (1, 'a')")
+                await database.aexecute("INSERT INTO items (id, name) VALUES (1, 'a')")
                 database.after_commit(fail, on_error=seen.append)
                 database.after_commit(lambda: ran.append("after"))
 
@@ -61,7 +61,7 @@ async def test_after_commit_sync_on_error_receives_exception(
         assert isinstance(seen[0], ValueError)
         assert str(seen[0]) == "cache down"
         assert ran == ["after"]
-        assert await database.fetch("SELECT name FROM items") == [{"name": "a"}]
+        assert await database.afetch("SELECT name FROM items") == [{"name": "a"}]
         assert "an after_commit callback failed" in caplog.text
     finally:
         database.close()
@@ -79,11 +79,11 @@ async def test_after_commit_async_on_error_is_awaited(tmp_path: Path) -> None:
 
     try:
         async with database.atomic():
-            await database.execute("INSERT INTO items (id, name) VALUES (1, 'a')")
+            await database.aexecute("INSERT INTO items (id, name) VALUES (1, 'a')")
             database.after_commit(fail_async, on_error=handle)
 
         assert seen == ["handled:publish failed"]
-        assert await database.fetch("SELECT name FROM items") == [{"name": "a"}]
+        assert await database.afetch("SELECT name FROM items") == [{"name": "a"}]
     finally:
         database.close()
 
@@ -103,12 +103,12 @@ async def test_after_commit_failing_on_error_is_logged_and_isolated(
     try:
         with caplog.at_level(logging.ERROR, logger="hinoki.db"):
             async with database.atomic():
-                await database.execute("INSERT INTO items (id, name) VALUES (1, 'a')")
+                await database.aexecute("INSERT INTO items (id, name) VALUES (1, 'a')")
                 database.after_commit(fail, on_error=broken_handler)
                 database.after_commit(lambda: ran.append("still-runs"))
 
         assert ran == ["still-runs"]
-        assert await database.fetch("SELECT name FROM items") == [{"name": "a"}]
+        assert await database.afetch("SELECT name FROM items") == [{"name": "a"}]
         assert "an after_commit callback failed" in caplog.text
         assert "an after_commit on_error handler failed" in caplog.text
     finally:
@@ -127,7 +127,7 @@ async def test_after_commit_on_error_dropped_on_savepoint_rollback(
 
     try:
         async with database.atomic():
-            await database.execute("INSERT INTO items (id, name) VALUES (1, 'outer')")
+            await database.aexecute("INSERT INTO items (id, name) VALUES (1, 'outer')")
             try:
                 async with database.atomic():
                     database.after_commit(
@@ -138,6 +138,6 @@ async def test_after_commit_on_error_dropped_on_savepoint_rollback(
                 pass
 
         assert called == []
-        assert await database.fetch("SELECT name FROM items") == [{"name": "outer"}]
+        assert await database.afetch("SELECT name FROM items") == [{"name": "outer"}]
     finally:
         database.close()

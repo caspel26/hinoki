@@ -167,14 +167,14 @@ def test_timestamp_option_rejects_unknown_or_non_datetime_columns() -> None:
 async def database() -> AsyncIterator[Database]:
     assert URL is not None
     db = await Database.connect(URL, max_size=1)
-    await db.execute("DROP TABLE IF EXISTS ut_stamps")
-    await db.execute(
+    await db.aexecute("DROP TABLE IF EXISTS ut_stamps")
+    await db.aexecute(
         "CREATE TABLE ut_stamps (id uuid PRIMARY KEY, value text NOT NULL, "
         "created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL)"
     )
     with use_database(db):
         yield db
-    await db.execute("DROP TABLE IF EXISTS ut_stamps")
+    await db.aexecute("DROP TABLE IF EXISTS ut_stamps")
     db.close()
 
 

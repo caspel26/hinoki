@@ -57,10 +57,10 @@ BACKENDS = {
 
 async def _setup_tables(database: Database) -> None:
     for model in reversed(MODELS):
-        await database.execute(f'DROP TABLE IF EXISTS "{model.__table__}"')
+        await database.aexecute(f'DROP TABLE IF EXISTS "{model.__table__}"')
     for model in MODELS:
         sql = create_table_sql(model.__table__, table_state(model), database.dialect)
-        await database.execute(sql)
+        await database.aexecute(sql)
 
 
 async def _seed_articles() -> None:

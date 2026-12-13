@@ -137,22 +137,22 @@ class FailingLifecycle(Model, table="utility_failing_lifecycle"):
 @pytest.fixture
 async def database(tmp_path: Path) -> AsyncIterator[Database]:
     opened = await Database.connect(f"sqlite://{tmp_path / 'model-utilities.sqlite3'}")
-    await opened.execute(
+    await opened.aexecute(
         "CREATE TABLE utility_records (id integer PRIMARY KEY, name text NOT NULL, "
         "state text NOT NULL, priority text NOT NULL, updated_at text NOT NULL, "
         "state_changed_at text NOT NULL, priority_changed_at text NOT NULL, "
         "deleted_at text)"
     )
-    await opened.execute(
+    await opened.aexecute(
         "CREATE TABLE utility_parents (id integer PRIMARY KEY, name text NOT NULL, "
         "deleted_at text)"
     )
-    await opened.execute(
+    await opened.aexecute(
         "CREATE TABLE utility_children (id integer PRIMARY KEY, "
         "parent_id integer NOT NULL, "
         "deleted_at text, FOREIGN KEY(parent_id) REFERENCES utility_parents(id))"
     )
-    await opened.execute(
+    await opened.aexecute(
         "CREATE TABLE utility_failing_lifecycle (id integer PRIMARY KEY, "
         "fail_in text NOT NULL, deleted_at text)"
     )
@@ -456,7 +456,7 @@ async def test_uuid_model_uuid_pk_and_urlsafe_token_work_end_to_end(
 
     database = await Database.connect(f"sqlite://{tmp_path / 'tokens.sqlite3'}")
     try:
-        await database.execute(
+        await database.aexecute(
             "CREATE TABLE utility_share_links ("
             "id TEXT PRIMARY KEY, "
             "created_at TEXT NOT NULL, "

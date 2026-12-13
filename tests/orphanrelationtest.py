@@ -42,7 +42,7 @@ DDL = (
 async def database(tmp_path: Path) -> AsyncIterator[Database]:
     opened = await Database.connect(f"sqlite://{tmp_path}/o.sqlite3")
     for statement in DDL:
-        await opened.execute(statement)
+        await opened.aexecute(statement)
     try:
         with use_database(opened):
             yield opened

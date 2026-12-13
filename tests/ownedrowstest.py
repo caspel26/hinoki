@@ -194,7 +194,7 @@ async def seed(url: str) -> None:
             Limited,
         )
         for model in models:
-            await database.execute(
+            await database.aexecute(
                 create_table_sql(model.__table__, table_state(model), "sqlite")
             )
         with use_database(database):
@@ -223,7 +223,7 @@ async def read_scalar(url: str, sql: str, *args: str) -> object:
     # Use the same SQLite library as the server, with an independent connection.
     database = await Database.connect(url, max_size=1, wait=1)
     try:
-        row = await database.fetch_one(sql, *args)
+        row = await database.afetch_one(sql, *args)
         return None if row is None else next(iter(row.values()))
     finally:
         database.close()
@@ -769,12 +769,12 @@ async def test_a_missing_claim_issues_no_sql(
         monkeypatch.setattr(Database, name, capture)
 
     for name in (
-        "fetch",
+        "afetch",
         "fetch_models",
         "fetch_page_models",
         "fetch_page_rows",
-        "fetch_one",
-        "execute",
+        "afetch_one",
+        "aexecute",
     ):
         recording(name)
     app = Hinoki(include=[ClaimedNotes], modules=[DatabaseModule(url)])

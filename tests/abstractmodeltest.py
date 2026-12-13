@@ -355,10 +355,10 @@ async def db() -> AsyncIterator[Database]:
     database = await Database.connect(URL, max_size=2)
     tables = ("am_articles", "am_pages", "am_teams", "hinoki_migrations")
     for table in tables:
-        await database.execute(f"DROP TABLE IF EXISTS {table}")
+        await database.aexecute(f"DROP TABLE IF EXISTS {table}")
     yield database
     for table in tables:
-        await database.execute(f"DROP TABLE IF EXISTS {table}")
+        await database.aexecute(f"DROP TABLE IF EXISTS {table}")
     database.close()
 
 
@@ -370,12 +370,12 @@ async def test_a_model_with_two_abstract_bases_migrates_and_round_trips(
     described = " ".join(operation.description for operation in result.operations)
     assert "am_articles" in described and "am_pages" in described
     assert await migrator.apply(db, tmp_path) == ["0001-initial"]
-    columns: list[dict[str, Any]] = await db.fetch(
+    columns: list[dict[str, Any]] = await db.afetch(
         "SELECT column_name FROM information_schema.columns "
         "WHERE table_name = 'am_articles' ORDER BY ordinal_position"
     )
     assert [row["column_name"] for row in columns] == list(Article.__columns__)
-    indexes = await db.fetch(
+    indexes = await db.afetch(
         "SELECT indexdef FROM pg_indexes WHERE tablename = 'am_articles'"
     )
     text = " ".join(row["indexdef"] for row in indexes)

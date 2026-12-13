@@ -160,7 +160,7 @@ class Preference(Model, table="preferences"):
 async def main() -> None:
     database = await Database.connect("sqlite://preferences.sqlite3")
     sql = create_table_sql("preferences", table_state(Preference), "sqlite")
-    await database.execute(sql)
+    await database.aexecute(sql)
     with use_database(database):
         await Preference.acreate(id=1, value="dark")
         await Preference.acreate(id=2, value=[1, {"a": True}])
@@ -201,7 +201,7 @@ asyncio.run(main())
   required `JsonValue` column they compare with JSON `null` and raise too.
   Change the column to `jsonb` to compare values.
 * **Raw SQL.** `Model.from_row` reads a `str` in a JSON column as JSON text.
-  `db.fetch` returns a stored string as that string, so `from_row` misreads one
+  `db.afetch` returns a stored string as that string, so `from_row` misreads one
   that is itself JSON text (`"5"` reads as `5`) and refuses the others; load rows
   through the query API.
 * **Adding a column.** A Python default is not a database default. Adding a

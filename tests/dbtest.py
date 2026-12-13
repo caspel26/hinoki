@@ -40,11 +40,11 @@ async def db(request: pytest.FixtureRequest) -> AsyncIterator[Database]:
     assert URL is not None
     database = await Database.connect(URL, max_size=3, wait=0.5)
     table = request.node.name.split("[")[0].replace("test_", "t_")[:40]
-    await database.execute(f"DROP TABLE IF EXISTS {table}")
-    await database.execute(SCHEMA.format(t=table))
+    await database.aexecute(f"DROP TABLE IF EXISTS {table}")
+    await database.aexecute(SCHEMA.format(t=table))
     database.table = table  # type: ignore[attr-defined]
     yield database
-    await database.execute(f"DROP TABLE IF EXISTS {table}")
+    await database.aexecute(f"DROP TABLE IF EXISTS {table}")
     database.close()
 
 
@@ -55,12 +55,12 @@ def table(db: Database) -> str:
 async def add(db: Database, slug: str, n: int | None = 1) -> UUID:
     ident = uuid4()
     sql = f"INSERT INTO {table(db)} (id, slug, n) VALUES ($1, $2, $3)"
-    await db.execute(sql, ident, slug, n)
+    await db.aexecute(sql, ident, slug, n)
     return ident
 
 
 async def count(db: Database) -> int:
-    row = await db.fetch_one(f"SELECT count(*)::int AS c FROM {table(db)}")
+    row = await db.afetch_one(f"SELECT count(*)::int AS c FROM {table(db)}")
     assert row is not None
     return int(row["c"])
 
@@ -72,8 +72,8 @@ async def test_values_round_trip_with_python_types(db: Database) -> None:
         "VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"
     )
     args = (ident, "a", 7, now, {"k": [1, 2]}, True, b"\x01\x02", 2.5)
-    assert await db.execute(sql, *args) == 1
-    row = await db.fetch_one(f"SELECT * FROM {table(db)} WHERE id = $1", ident)
+    assert await db.aexecute(sql, *args) == 1
+    row = await db.afetch_one(f"SELECT * FROM {table(db)} WHERE id = $1", ident)
     assert row is not None
     assert row["id"] == ident
     assert row["at"] == now
@@ -84,30 +84,30 @@ async def test_values_round_trip_with_python_types(db: Database) -> None:
 
 async def test_null_round_trips_and_missing_rows_are_none(db: Database) -> None:
     await add(db, "a", n=None)
-    row = await db.fetch_one(f"SELECT n FROM {table(db)}")
+    row = await db.afetch_one(f"SELECT n FROM {table(db)}")
     assert row == {"n": None}
     assert (
-        await db.fetch_one(f"SELECT n FROM {table(db)} WHERE slug = $1", "zz") is None
+        await db.afetch_one(f"SELECT n FROM {table(db)} WHERE slug = $1", "zz") is None
     )
 
 
 async def test_bad_parameters_fail_before_reaching_the_server(db: Database) -> None:
     sql = f"INSERT INTO {table(db)} (id, slug, n) VALUES ($1, $2, $3)"
     with pytest.raises(ValueError, match="timezone"):
-        await db.execute("SELECT $1::timestamptz", datetime(2026, 1, 1))
+        await db.aexecute("SELECT $1::timestamptz", datetime(2026, 1, 1))
     with pytest.raises(TypeError, match="unsupported parameter type"):
-        await db.execute(sql, uuid4(), "a", object())  # type: ignore[arg-type]
+        await db.aexecute(sql, uuid4(), "a", object())  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="out of range"):
-        await db.execute(sql, uuid4(), "a", 2**70)
+        await db.aexecute(sql, uuid4(), "a", 2**70)
     assert await count(db) == 0
 
 
 async def test_no_implicit_casts_between_types(db: Database) -> None:
     sql = f"INSERT INTO {table(db)} (id, slug, n) VALUES ($1, $2, $3)"
     with pytest.raises(DatabaseError):
-        await db.execute(sql, "not-a-uuid", "a", 1)
+        await db.aexecute(sql, "not-a-uuid", "a", 1)
     with pytest.raises(DatabaseError):
-        await db.execute(sql, uuid4(), "a", 2**40)  # exceeds int4, never truncated
+        await db.aexecute(sql, uuid4(), "a", 2**40)  # exceeds int4, never truncated
 
 
 async def test_constraint_errors_are_typed_and_carry_no_values(db: Database) -> None:
@@ -118,15 +118,15 @@ async def test_constraint_errors_are_typed_and_carry_no_values(db: Database) -> 
     assert unique.value.constraint == f"{table(db)}_slug_key"
     assert unique.value.table == table(db)
     with pytest.raises(NotNullViolation):
-        await db.execute(
+        await db.aexecute(
             f"INSERT INTO {table(db)} (id, slug) VALUES ($1, $2)", uuid4(), None
         )
     with pytest.raises(ForeignKeyViolation):
-        await db.execute("CREATE TABLE IF NOT EXISTS fk_parent (id int PRIMARY KEY)")
-        await db.execute(
+        await db.aexecute("CREATE TABLE IF NOT EXISTS fk_parent (id int PRIMARY KEY)")
+        await db.aexecute(
             "CREATE TABLE IF NOT EXISTS fk_child (p int REFERENCES fk_parent(id))"
         )
-        await db.execute("INSERT INTO fk_child (p) VALUES ($1)", 1)
+        await db.aexecute("INSERT INTO fk_child (p) VALUES ($1)", 1)
 
 
 async def test_transaction_commits_on_success_and_rolls_back_on_error(
@@ -162,7 +162,7 @@ async def test_nested_scopes_use_savepoints(db: Database) -> None:
                 raise RuntimeError
         async with db.atomic():
             await add(db, "inner-kept")
-    rows = await db.fetch(f"SELECT slug FROM {table(db)} ORDER BY slug")
+    rows = await db.afetch(f"SELECT slug FROM {table(db)} ORDER BY slug")
     assert [r["slug"] for r in rows] == ["inner-kept", "outer"]
 
 
@@ -172,7 +172,7 @@ async def test_uncommitted_rows_are_invisible_to_other_connections(
     sql = f"SELECT count(*)::int AS c FROM {table(db)}"
     async with db.atomic():
         await add(db, "pending")
-        assert (await db.fetch(sql))[0]["c"] == 1  # same connection
+        assert (await db.afetch(sql))[0]["c"] == 1  # same connection
         assert (await db.engine.fetch(sql, []))[0]["c"] == 0  # another one
     assert (await db.engine.fetch(sql, []))[0]["c"] == 1
 
@@ -180,8 +180,8 @@ async def test_uncommitted_rows_are_invisible_to_other_connections(
 async def test_concurrent_use_of_one_transaction_is_refused(db: Database) -> None:
     async with db.atomic():
         results = await asyncio.gather(
-            db.fetch("SELECT pg_sleep(0.3)"),
-            db.fetch("SELECT 1 AS one"),
+            db.afetch("SELECT pg_sleep(0.3)"),
+            db.afetch("SELECT 1 AS one"),
             return_exceptions=True,
         )
     assert any(isinstance(r, DatabaseError) for r in results)
@@ -193,19 +193,19 @@ async def test_timeout_during_a_query_rolls_back_and_keeps_the_pool_usable(
     with pytest.raises(TimeoutError):
         async with asyncio.timeout(0.2), db.atomic():
             await add(db, "never-committed")
-            await db.fetch("SELECT pg_sleep(5)")
+            await db.afetch("SELECT pg_sleep(5)")
     assert await count(db) == 0
-    rows = await asyncio.wait_for(db.fetch("SELECT 1 AS one"), 5)
+    rows = await asyncio.wait_for(db.afetch("SELECT 1 AS one"), 5)
     assert rows == [{"one": 1}]
 
 
 async def test_pool_exhaustion_times_out_with_a_database_error(db: Database) -> None:
     held = [await db.engine.begin() for _ in range(3)]
     with pytest.raises(DatabaseError, match="timed out"):
-        await db.fetch("SELECT 1")
+        await db.afetch("SELECT 1")
     for tx in held:
         await tx.rollback()
-    assert await db.fetch("SELECT 1 AS one") == [{"one": 1}]
+    assert await db.afetch("SELECT 1 AS one") == [{"one": 1}]
 
 
 async def test_connecting_to_an_unreachable_server_fails_without_the_password() -> None:
@@ -222,7 +222,7 @@ async def test_an_unsupported_url_scheme_is_named_without_the_url(scheme: str) -
 
 
 async def test_status_reports_pool_usage(db: Database) -> None:
-    await db.fetch("SELECT 1")
+    await db.afetch("SELECT 1")
     size, idle = db.status()
     assert size >= 1
     assert idle >= 1
@@ -238,9 +238,9 @@ async def test_cancelling_begin_never_returns_an_open_transaction_to_the_pool(
             await asyncio.sleep((attempt % 10) * 0.0001)
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-        first = (await one.fetch("SELECT now() AS t"))[0]["t"]
+        first = (await one.afetch("SELECT now() AS t"))[0]["t"]
         await asyncio.sleep(0.02)
-        second = (await one.fetch("SELECT now() AS t"))[0]["t"]
+        second = (await one.afetch("SELECT now() AS t"))[0]["t"]
         assert first != second, "the pooled connection is inside a transaction"
     finally:
         one.close()
@@ -276,7 +276,7 @@ async def test_leaving_a_scope_waits_for_a_running_child_and_leaves_nothing_open
     db: Database,
 ) -> None:
     async def child() -> None:
-        await db.fetch("SELECT pg_sleep(0.4)")
+        await db.afetch("SELECT pg_sleep(0.4)")
 
     async with db.atomic():
         await add(db, "parent")
@@ -298,14 +298,14 @@ async def test_a_task_that_outlives_its_transaction_cannot_use_it(db: Database) 
 
 async def late(db: Database) -> object:
     await asyncio.sleep(0.1)
-    return await db.fetch("SELECT 1")
+    return await db.afetch("SELECT 1")
 
 
 async def test_cancelled_statements_do_not_block_the_pool(db: Database) -> None:
     start = asyncio.get_running_loop().time()
     with pytest.raises(TimeoutError):
-        await asyncio.wait_for(db.fetch("SELECT pg_sleep(4)"), 0.2)
-    await db.fetch("SELECT 1")
+        await asyncio.wait_for(db.afetch("SELECT pg_sleep(4)"), 0.2)
+    await db.afetch("SELECT 1")
     assert asyncio.get_running_loop().time() - start < 2.0
 
 
@@ -315,17 +315,17 @@ async def test_a_timeout_inside_a_transaction_is_enforced_promptly(
     start = asyncio.get_running_loop().time()
     with pytest.raises(TimeoutError):
         async with asyncio.timeout(0.2), db.atomic():
-            await db.fetch("SELECT pg_sleep(4)")
+            await db.afetch("SELECT pg_sleep(4)")
     assert asyncio.get_running_loop().time() - start < 2.0
-    assert (await db.fetch("SELECT 1 AS one")) == [{"one": 1}]
+    assert (await db.afetch("SELECT 1 AS one")) == [{"one": 1}]
 
 
 async def test_cached_statements_survive_ddl_changes(db: Database) -> None:
     sql = f"SELECT * FROM {table(db)}"
     await add(db, "a")
-    assert len(await db.fetch(sql)) == 1
-    await db.execute(f"ALTER TABLE {table(db)} ADD COLUMN extra text")
-    rows = await db.fetch(sql)
+    assert len(await db.afetch(sql)) == 1
+    await db.aexecute(f"ALTER TABLE {table(db)} ADD COLUMN extra text")
+    rows = await db.afetch(sql)
     assert "extra" in rows[0]
 
 
@@ -341,7 +341,7 @@ async def test_savepoints_must_be_opened_by_the_owning_task(db: Database) -> Non
 
 async def test_large_json_integers_keep_their_precision(db: Database) -> None:
     value = {"n": 2**64 + 1}
-    row = await db.fetch_one("SELECT $1::jsonb AS v", value)
+    row = await db.afetch_one("SELECT $1::jsonb AS v", value)
     assert row is not None
     assert row["v"] == value
 
@@ -350,7 +350,7 @@ async def test_unrepresentable_timestamps_fail_without_echoing_values(
     db: Database,
 ) -> None:
     with pytest.raises(DatabaseError) as info:
-        await db.fetch("SELECT '12000-01-01 00:00:00+00'::timestamptz AS t")
+        await db.afetch("SELECT '12000-01-01 00:00:00+00'::timestamptz AS t")
     assert "12000" not in str(info.value)
 
 
@@ -358,4 +358,4 @@ async def test_parameter_type_mismatches_are_distinguishable_errors(
     db: Database,
 ) -> None:
     with pytest.raises(DatabaseError, match="cannot send"):
-        await db.fetch("SELECT $1::int4 AS n", 1.5)
+        await db.afetch("SELECT $1::int4 AS n", 1.5)

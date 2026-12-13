@@ -163,7 +163,7 @@ async def test_model_export_csv_scope_secrets_escaping_permissions_and_chunks(
     url = f"sqlite://{tmp_path / 'model_export.sqlite3'}"
     database = await Database.connect(url, max_size=2)
     await migrator.apply(database, migrations_path(), namespace="admin")
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE export_items ("
         "id integer PRIMARY KEY, owner text NOT NULL, "
         "title text NOT NULL, secret_token text NOT NULL, deleted_at text)"
@@ -241,7 +241,7 @@ async def test_custom_page_stream_download_keeps_database_active(
 
     url = f"sqlite://{tmp_path / 'custom_stream_db.sqlite3'}"
     database = await Database.connect(url, max_size=2)
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE export_items ("
         "id integer PRIMARY KEY, owner text NOT NULL, "
         "title text NOT NULL, secret_token text NOT NULL, deleted_at text)"

@@ -422,7 +422,7 @@ async def test_database_session_store_upsert_revoke_and_subject_delete(
 ) -> None:
     database = await Database.connect(f"sqlite://{tmp_path}/sessions.sqlite3")
     try:
-        await database.execute(
+        await database.aexecute(
             "CREATE TABLE hinoki_sessions (token_hash varchar(64) PRIMARY KEY, "
             "data text NOT NULL, created_at text NOT NULL, expires_at text NOT NULL, "
             "idle_expires_at text NOT NULL, last_seen_at text NOT NULL, "
@@ -455,7 +455,7 @@ async def test_database_session_purge_removes_expired_including_revoked(
 ) -> None:
     database = await Database.connect(f"sqlite://{tmp_path}/purge-sessions.sqlite3")
     try:
-        await database.execute(
+        await database.aexecute(
             "CREATE TABLE hinoki_sessions (token_hash varchar(64) PRIMARY KEY, "
             "data text NOT NULL, created_at text NOT NULL, expires_at text NOT NULL, "
             "idle_expires_at text NOT NULL, last_seen_at text NOT NULL, "

@@ -94,7 +94,7 @@ async def run_sql(statements: Sequence[tuple[str, tuple[Any, ...]]]) -> None:
     assert DATABASE_URL is not None
     database = await Database.connect(DATABASE_URL, max_size=1, wait=1)
     for sql, values in statements:
-        await database.execute(sql, *values)
+        await database.aexecute(sql, *values)
     database.close()
 
 

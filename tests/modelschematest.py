@@ -56,21 +56,21 @@ def test_assign_touches_only_the_fields_that_were_sent() -> None:
 async def database() -> AsyncIterator[Database]:
     assert URL is not None
     db = await Database.connect(URL, max_size=2)
-    await db.execute("DROP TABLE IF EXISTS ms_entries")
-    await db.execute(
+    await db.aexecute("DROP TABLE IF EXISTS ms_entries")
+    await db.aexecute(
         "CREATE TABLE ms_entries (id uuid PRIMARY KEY, owner varchar(20) NOT NULL, "
         "title varchar(40) NOT NULL, body text NOT NULL)"
     )
     with use_database(db):
         yield db
-    await db.execute("DROP TABLE IF EXISTS ms_entries")
+    await db.aexecute("DROP TABLE IF EXISTS ms_entries")
     db.close()
 
 
 @needs_database
 async def test_acreate_takes_a_schema_and_server_values_win(database: Database) -> None:
     made = await Entry.acreate(EntryIn(title="t", body="b"), owner="server")
-    stored = (await database.fetch("SELECT * FROM ms_entries"))[0]
+    stored = (await database.afetch("SELECT * FROM ms_entries"))[0]
     assert (stored["owner"], stored["title"], stored["body"]) == ("server", "t", "b")
     assert made.owner == "server"
     plain = await Entry.acreate(owner="o", title="plain")
@@ -84,20 +84,20 @@ async def test_aupdate_from_writes_only_what_changed(
     made = await Entry.acreate(owner="o", title="old", body="keep")
     loaded = await Entry.aget(id=made.id)
     seen: list[str] = []
-    original = Database.fetch
+    original = Database.afetch
 
     async def counting(self: Database, sql: str, *params: Any) -> Any:
         seen.append(sql)
         return await original(self, sql, *params)
 
-    monkeypatch.setattr(Database, "fetch", counting)
+    monkeypatch.setattr(Database, "afetch", counting)
     await loaded.aupdate_from(EntryPatch(title="new"))
     assert len(seen) == 1 and seen[0].startswith("UPDATE")
     assert '"body"' not in seen[0].split("SET")[1].split("WHERE")[0]
     seen.clear()
     await loaded.aupdate_from(EntryPatch())  # nothing sent, nothing written
     assert seen == []
-    row = (await database.fetch("SELECT * FROM ms_entries"))[0]
+    row = (await database.afetch("SELECT * FROM ms_entries"))[0]
     assert (row["title"], row["body"]) == ("new", "keep")
 
 

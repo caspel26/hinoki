@@ -80,7 +80,7 @@ def _confirm_value(html: str) -> str:
 async def _setup_db(url: str) -> Database:
     database = await Database.connect(url, max_size=2)
     await migrator.apply(database, migrations_path(), namespace="admin")
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE audit_items ("
         "id integer PRIMARY KEY, title text NOT NULL, "
         "secret_note text NOT NULL, internal_code text NOT NULL, "
@@ -90,10 +90,10 @@ async def _setup_db(url: str) -> Database:
         f"very_long_descriptive_column_name_{i:02d} text NOT NULL DEFAULT ''"
         for i in range(1, 17)
     )
-    await database.execute(
+    await database.aexecute(
         f"CREATE TABLE audit_wide_items (id integer PRIMARY KEY, {wide_cols})"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE audit_model_logs ("
         "id text PRIMARY KEY, seq integer NOT NULL, action text NOT NULL, "
         "actor text NOT NULL, target_type text NOT NULL, "

@@ -61,7 +61,7 @@ DDL = (
 async def database(tmp_path: Path) -> AsyncIterator[Database]:
     opened = await Database.connect(f"sqlite://{tmp_path}/p.sqlite3")
     for statement in DDL:
-        await opened.execute(statement)
+        await opened.aexecute(statement)
     try:
         with use_database(opened):
             yield opened
@@ -131,7 +131,7 @@ def test_the_sync_twins_take_the_bound(tmp_path: Path, method: str) -> None:
     app = Hinoki(modules=[DatabaseModule(f"sqlite://{tmp_path}/s.sqlite3")])
     with app.blocking():
         for statement in DDL:
-            run_sync(current_database().execute(statement))
+            run_sync(current_database().aexecute(statement))
         Crowd.create(id=1)
         for number in range(3):
             Guest.create(id=number + 1, crowd_id=1)

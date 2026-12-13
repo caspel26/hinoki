@@ -65,7 +65,7 @@ async def cache(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterator
         return
     if kind == "database":
         database = await Database.connect(f"sqlite://{tmp_path}/records.sqlite3")
-        await database.execute(
+        await database.aexecute(
             "CREATE TABLE hinoki_cache (cache_key varchar(256) PRIMARY KEY, "
             "value_hex text NOT NULL, expires_at text NOT NULL)"
         )

@@ -306,8 +306,8 @@ async def test_function_form_runs_against_a_database(pool: Pool) -> None:
             return Note.filter(owner=principal.user)
 
     admin = await Database.connect(URL, max_size=1)
-    await admin.execute("DROP TABLE IF EXISTS crud_function_notes")
-    await admin.execute(
+    await admin.aexecute("DROP TABLE IF EXISTS crud_function_notes")
+    await admin.aexecute(
         "CREATE TABLE crud_function_notes (id uuid PRIMARY KEY, "
         "owner varchar(20) NOT NULL, title varchar(40) NOT NULL, body text NOT NULL)"
     )
@@ -327,7 +327,7 @@ async def test_function_form_runs_against_a_database(pool: Pool) -> None:
         assert (await send("DELETE", path, headers=BOB)).status == 404
         assert (await send("DELETE", path, headers=ANN)).status == 204
     finally:
-        await admin.execute("DROP TABLE IF EXISTS crud_function_notes")
+        await admin.aexecute("DROP TABLE IF EXISTS crud_function_notes")
         admin.close()
 
 
@@ -364,8 +364,8 @@ async def test_write_hooks_in_a_decorated_class_run_on_a_database(pool: Pool) ->
             return cast(bool, await super().remove(item, scoped, principal))  # type: ignore[misc]
 
     admin = await Database.connect(URL, max_size=1)
-    await admin.execute("DROP TABLE IF EXISTS crud_function_notes")
-    await admin.execute(
+    await admin.aexecute("DROP TABLE IF EXISTS crud_function_notes")
+    await admin.aexecute(
         "CREATE TABLE crud_function_notes (id uuid PRIMARY KEY, "
         "owner varchar(20) NOT NULL, title varchar(40) NOT NULL, body text NOT NULL)"
     )
@@ -389,5 +389,5 @@ async def test_write_hooks_in_a_decorated_class_run_on_a_database(pool: Pool) ->
         assert (await send("DELETE", path, headers=ANN)).status == 204
         assert calls == ["store", "change", "remove"]
     finally:
-        await admin.execute("DROP TABLE IF EXISTS crud_function_notes")
+        await admin.aexecute("DROP TABLE IF EXISTS crud_function_notes")
         admin.close()

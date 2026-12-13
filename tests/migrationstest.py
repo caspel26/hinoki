@@ -625,7 +625,7 @@ async def test_mysql_family_migrations_and_model_returning_contract(
     database = await Database.connect(database_url, max_size=3)
     assert database.dialect == dialect
     for table in ("mig_things", "mig_owners", "hinoki_migrations"):
-        await database.execute(f"DROP TABLE IF EXISTS `{table}`")
+        await database.aexecute(f"DROP TABLE IF EXISTS `{table}`")
     plan([thing, owner], tmp_path, "initial", dialect=dialect)
     assert await migrator.apply(database, tmp_path) == ["0001-initial"]
     assert await migrator.apply(database, tmp_path) == []
@@ -642,7 +642,7 @@ async def test_mysql_family_migrations_and_model_returning_contract(
         assert updated[0].tags == {"ready": False}
         await owner.filter(id=7).adelete()
         assert (
-            await database.fetch(
+            await database.afetch(
                 "SELECT id FROM `mig_things` WHERE id = ?", UUID(int=1)
             )
             == []
@@ -652,7 +652,7 @@ async def test_mysql_family_migrations_and_model_returning_contract(
         await thing.acreate(id=UUID(int=2), owner_id=999, tags={}, seen=None)
     invalid_database.close()
     for table in ("mig_things", "mig_owners", "hinoki_migrations"):
-        await database.execute(f"DROP TABLE IF EXISTS `{table}`")
+        await database.aexecute(f"DROP TABLE IF EXISTS `{table}`")
     database.close()
 
 
@@ -682,7 +682,7 @@ async def test_mysql_family_failed_migration_reports_implicit_ddl_commit(
     assert database_url is not None
     database = await Database.connect(database_url, max_size=2)
     table = "hinoki_mysql_family_partial_migration"
-    await database.execute(f"DROP TABLE IF EXISTS `{table}`")
+    await database.aexecute(f"DROP TABLE IF EXISTS `{table}`")
     path = tmp_path / "0001-partial.sql"
     path.write_text(
         f"CREATE TABLE `{table}` (`id` BIGINT PRIMARY KEY) ENGINE=InnoDB;\n"
@@ -692,13 +692,13 @@ async def test_mysql_family_failed_migration_reports_implicit_ddl_commit(
     await migrator.ensure_ledger(database)
     with pytest.raises(MigrationError, match="may be partially applied"):
         await migrator.apply_one(database, path)
-    rows = await database.fetch(
+    rows = await database.afetch(
         "SELECT COUNT(*) AS `count` FROM information_schema.tables "
         "WHERE table_schema = DATABASE() AND table_name = ?",
         table,
     )
     assert rows[0]["count"] == 1
-    await database.execute(f"DROP TABLE `{table}`")
+    await database.aexecute(f"DROP TABLE `{table}`")
     database.close()
 
 
@@ -1028,10 +1028,10 @@ async def db() -> AsyncIterator[Database]:
     assert URL is not None
     database = await Database.connect(URL, max_size=2)
     for table in ("mig_things", "mig_owners", "hinoki_migrations"):
-        await database.execute(f"DROP TABLE IF EXISTS {table}")
+        await database.aexecute(f"DROP TABLE IF EXISTS {table}")
     yield database
     for table in ("mig_things", "mig_owners", "hinoki_migrations"):
-        await database.execute(f"DROP TABLE IF EXISTS {table}")
+        await database.aexecute(f"DROP TABLE IF EXISTS {table}")
     database.close()
 
 
@@ -1045,10 +1045,10 @@ async def test_apply_creates_tables_once_and_status_tracks_it(
     assert await migrator.apply(db, tmp_path) == ["0001-initial"]
     assert await migrator.apply(db, tmp_path) == []
     assert await migrator.status(db, tmp_path) == [("0001-initial", "applied")]
-    await db.execute("INSERT INTO mig_owners (id, name) VALUES (1, 'x')")
+    await db.aexecute("INSERT INTO mig_owners (id, name) VALUES (1, 'x')")
     plan([owners({"note": (str | None, None)}), things(owner)], tmp_path, "note")
     assert await migrator.apply(db, tmp_path) == ["0002-note"]
-    await db.execute("UPDATE mig_owners SET note = 'n'")
+    await db.aexecute("UPDATE mig_owners SET note = 'n'")
 
 
 @needs_database
@@ -1078,7 +1078,7 @@ async def test_a_failing_migration_rolls_back_and_is_not_recorded(
     )
     with pytest.raises(MigrationError, match="0001-broken failed"):
         await migrator.apply(db, tmp_path)
-    assert await db.fetch("SELECT to_regclass('mig_owners')::text AS t") == [
+    assert await db.afetch("SELECT to_regclass('mig_owners')::text AS t") == [
         {"t": None}
     ]
     assert await migrator.status(db, tmp_path) == [("0001-broken", "pending")]

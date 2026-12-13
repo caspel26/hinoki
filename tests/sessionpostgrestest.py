@@ -26,15 +26,15 @@ MIGRATION = Path(hinoki.__file__).parent / "session_migrations" / "0001-initial.
 async def store() -> AsyncIterator[DatabaseSessionStore]:
     assert URL is not None
     database = await Database.connect(URL)
-    await database.execute("DROP TABLE IF EXISTS hinoki_sessions")
+    await database.aexecute("DROP TABLE IF EXISTS hinoki_sessions")
     lines = MIGRATION.read_text().splitlines()
     script = "\n".join(line for line in lines if not line.startswith("--"))
     for statement in filter(str.strip, script.split(";")):
-        await database.execute(statement)
+        await database.aexecute(statement)
     try:
         yield DatabaseSessionStore(database)
     finally:
-        await database.execute("DROP TABLE hinoki_sessions")
+        await database.aexecute("DROP TABLE hinoki_sessions")
         database.close()
 
 

@@ -54,7 +54,7 @@ async def world(tmp_path: Path) -> AsyncIterator[tuple[ASGIClient, Database]]:
     url = f"sqlite://{tmp_path / 'login.sqlite3'}"
     database = await Database.connect(url, max_size=2)
     await migrator.apply(database, migrations_path(), namespace="admin")
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE login_notes (id integer PRIMARY KEY, title text NOT NULL)"
     )
     site = Admin(users=accounts())
@@ -257,7 +257,7 @@ async def test_a_user_sees_only_what_a_grant_allows(
     reader = await service.create_user("reader", PASSWORD)
     await service.set_grants(reader, {("login-notes", "view")})
     nobody = await service.create_user("nobody", PASSWORD)
-    await database.execute("INSERT INTO login_notes VALUES (1, 'hello')")
+    await database.aexecute("INSERT INTO login_notes VALUES (1, 'hello')")
 
     headers = session_header(await sign_in(client, "reader"))
     listing = await client.get("/admin/login-notes", headers=headers)

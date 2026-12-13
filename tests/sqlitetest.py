@@ -71,7 +71,7 @@ class AfterTypeMigration(Model, table="q045_type_rebuild"):
 @pytest.fixture
 async def database(tmp_path: Path) -> AsyncIterator[Database]:
     db = await Database.connect(f"sqlite://{tmp_path / 'test.sqlite3'}", max_size=2)
-    await db.execute(
+    await db.aexecute(
         "CREATE TABLE q045_notes ("
         '"id" UUID PRIMARY KEY, "title" TEXT UNIQUE NOT NULL, '
         '"active" BOOLEAN NOT NULL, "created" TIMESTAMPTZ NOT NULL, '
@@ -127,7 +127,7 @@ async def test_sqlite_maps_constraint_errors_and_rolls_back(
             await second.insert()
         with pytest.raises(RuntimeError):
             await _raise_after_update(database)
-        row = await database.fetch_one(
+        row = await database.afetch_one(
             'SELECT "title" FROM "q045_notes" WHERE "id" = ?1', UUID(int=1)
         )
         assert row == {"title": "duplicate"}
@@ -135,7 +135,7 @@ async def test_sqlite_maps_constraint_errors_and_rolls_back(
 
 async def _raise_after_update(database: Database) -> None:
     async with database.atomic():
-        await database.execute(
+        await database.aexecute(
             'UPDATE "q045_notes" SET "title" = ?1 WHERE "id" = ?2',
             "rolled back",
             UUID(int=1),
@@ -151,12 +151,12 @@ async def test_sqlite_migration_rebuild_preserves_existing_rows(
     plan([BeforeMigration, MigrationChild], migrations, "initial", dialect="sqlite")
     await apply(database, migrations)
     identifier = UUID("56a92e87-34ac-4c1a-93bb-ef319318a503")
-    await database.execute(
+    await database.aexecute(
         'INSERT INTO "q045_rebuild" ("id", "name") VALUES (?1, ?2)',
         identifier,
         "preserved",
     )
-    await database.execute(
+    await database.aexecute(
         'INSERT INTO "q045_child" ("id", "parent_id") VALUES (?1, ?2)',
         1,
         identifier,
@@ -168,16 +168,16 @@ async def test_sqlite_migration_rebuild_preserves_existing_rows(
     assert next_plan.operations[0].description == "rebuild table q045_rebuild"
     assert "INSERT INTO" in next_plan.operations[0].sql
     await apply(database, migrations)
-    rows = await database.fetch(
+    rows = await database.afetch(
         'SELECT "id", "name", "note" FROM "q045_rebuild" WHERE "id" = ?1',
         identifier,
     )
     assert rows == [{"id": identifier, "name": "preserved", "note": None}]
-    child = await database.fetch(
+    child = await database.afetch(
         'SELECT "parent_id" FROM "q045_child" WHERE "id" = ?1', 1
     )
     assert child == [{"parent_id": identifier}]
-    assert await database.fetch("PRAGMA foreign_key_check") == []
+    assert await database.afetch("PRAGMA foreign_key_check") == []
     database.close()
 
 
@@ -189,7 +189,7 @@ async def test_sqlite_type_rebuild_uses_sqlite_types_and_preserves_blob_data(
     plan([BeforeTypeMigration], migrations, "initial", dialect="sqlite")
     await apply(database, migrations)
     identifier = UUID("56a92e87-34ac-4c1a-93bb-ef319318a503")
-    await database.execute(
+    await database.aexecute(
         'INSERT INTO "q045_type_rebuild" ("id", "payload", "count") '
         "VALUES (?1, ?2, ?3)",
         identifier,
@@ -209,10 +209,10 @@ async def test_sqlite_type_rebuild_uses_sqlite_types_and_preserves_blob_data(
     assert '"payload" blob' in sql and '"count" real' in sql
     await apply(database, migrations)
 
-    columns = await database.fetch("PRAGMA table_info(q045_type_rebuild)")
+    columns = await database.afetch("PRAGMA table_info(q045_type_rebuild)")
     types = {column["name"]: column["type"] for column in columns}
     assert types["payload"] == "BLOB" and types["count"] == "REAL"
-    rows = await database.fetch(
+    rows = await database.afetch(
         'SELECT "payload", "count" FROM "q045_type_rebuild" WHERE "id" = ?1',
         identifier,
     )
@@ -225,9 +225,9 @@ async def test_sqlite_migration_failure_rolls_back_and_restores_foreign_keys(
 ) -> None:
     url = f"sqlite://{tmp_path / 'failed-migration.sqlite3'}"
     database = await Database.connect(url)
-    assert (await database.fetch("PRAGMA foreign_keys"))[0]["foreign_keys"] == 1
+    assert (await database.afetch("PRAGMA foreign_keys"))[0]["foreign_keys"] == 1
     async with database.migration():
-        assert (await database.fetch("PRAGMA foreign_keys"))[0]["foreign_keys"] == 0
+        assert (await database.afetch("PRAGMA foreign_keys"))[0]["foreign_keys"] == 0
     migrations = tmp_path / "failed-migrations"
     migrations.mkdir()
     (migrations / "0001-invalid.sql").write_text(
@@ -240,17 +240,17 @@ async def test_sqlite_migration_failure_rolls_back_and_restores_foreign_keys(
     with pytest.raises(MigrationError, match="foreign key constraints"):
         await apply(database, migrations)
 
-    tables = await database.fetch(
+    tables = await database.afetch(
         "SELECT name FROM sqlite_master WHERE name = ?1", "q045_parent"
     )
     assert tables == []
-    assert (await database.fetch("PRAGMA foreign_keys"))[0]["foreign_keys"] == 1
-    await database.execute("CREATE TABLE q045_parent (id INTEGER PRIMARY KEY)")
-    await database.execute(
+    assert (await database.afetch("PRAGMA foreign_keys"))[0]["foreign_keys"] == 1
+    await database.aexecute("CREATE TABLE q045_parent (id INTEGER PRIMARY KEY)")
+    await database.aexecute(
         "CREATE TABLE q045_orphan (parent_id INTEGER REFERENCES q045_parent(id))"
     )
     with pytest.raises(ForeignKeyViolation):
-        await database.execute("INSERT INTO q045_orphan (parent_id) VALUES (99)")
+        await database.aexecute("INSERT INTO q045_orphan (parent_id) VALUES (99)")
     database.close()
 
 
@@ -260,11 +260,11 @@ async def test_sqlite_pool_wait_is_bounded_and_recovers(tmp_path: Path) -> None:
     )
     async with database.atomic():
         child = asyncio.create_task(
-            database.fetch_one("SELECT 1"), context=contextvars.Context()
+            database.afetch_one("SELECT 1"), context=contextvars.Context()
         )
         with pytest.raises(DatabaseError, match="timed out waiting"):
             await child
-    assert await database.fetch_one("SELECT 1") == {"1": 1}
+    assert await database.afetch_one("SELECT 1") == {"1": 1}
     database.close()
 
 
@@ -281,7 +281,7 @@ async def test_sqlite_status_tells_applied_pending_changed_and_missing(
     first.write_text("CREATE TABLE q045_m1 (id INTEGER);\n", encoding="utf-8")
     assert await status(database, tmp_path) == [("0001-first", "pending")]
     ledger = "SELECT name FROM sqlite_master WHERE name = 'hinoki_migrations'"
-    assert await database.fetch(ledger) == []  # status only reads
+    assert await database.afetch(ledger) == []  # status only reads
 
     assert await apply(database, tmp_path) == ["0001-first"]
     assert await status(database, tmp_path) == [("0001-first", "applied")]
@@ -320,7 +320,7 @@ async def test_sqlite_a_failing_statement_rolls_the_file_back_unrecorded(
         await apply(database, tmp_path)
 
     assert (
-        await database.fetch(
+        await database.afetch(
             "SELECT name FROM sqlite_master WHERE name = 'q045_broken'"
         )
         == []
@@ -329,7 +329,7 @@ async def test_sqlite_a_failing_statement_rolls_the_file_back_unrecorded(
 
 
 async def test_sqlite_status_reports_pool_usage(database: Database) -> None:
-    await database.fetch("SELECT 1")
+    await database.afetch("SELECT 1")
 
     size, idle = database.status()
 
@@ -341,7 +341,7 @@ async def test_sqlite_a_task_that_outlives_its_transaction_cannot_use_it(
 ) -> None:
     async def late() -> object:
         await asyncio.sleep(0.05)
-        return await database.fetch("SELECT 1")
+        return await database.afetch("SELECT 1")
 
     async with database.atomic():
         straggler = asyncio.create_task(late())
@@ -365,18 +365,18 @@ async def test_sqlite_savepoints_must_be_opened_by_the_owning_task(
 async def test_sqlite_a_failed_commit_is_an_error_and_leaves_nothing_behind(
     database: Database,
 ) -> None:
-    await database.execute("CREATE TABLE q045_dp (id INTEGER PRIMARY KEY)")
-    await database.execute(
+    await database.aexecute("CREATE TABLE q045_dp (id INTEGER PRIMARY KEY)")
+    await database.aexecute(
         "CREATE TABLE q045_dc (parent_id INTEGER REFERENCES q045_dp(id) "
         "DEFERRABLE INITIALLY DEFERRED)"
     )
 
     with pytest.raises(ForeignKeyViolation):
         async with database.atomic():
-            await database.execute("INSERT INTO q045_dc (parent_id) VALUES (99)")
+            await database.aexecute("INSERT INTO q045_dc (parent_id) VALUES (99)")
 
-    assert await database.fetch("SELECT * FROM q045_dc") == []
-    assert await database.fetch_one("SELECT 1") == {"1": 1}
+    assert await database.afetch("SELECT * FROM q045_dc") == []
+    assert await database.afetch_one("SELECT 1") == {"1": 1}
 
 
 class Author(Model, table="q045_authors"):
@@ -402,7 +402,7 @@ class Passport(Model, table="q045_passports"):
 @pytest.fixture
 async def library(database: Database) -> AsyncIterator[Database]:
     for model in (Author, Book, Passport):
-        await database.execute(
+        await database.aexecute(
             create_table_sql(model.__table__, table_state(model), "sqlite")
         )
     with use_database(database):
@@ -553,8 +553,8 @@ async def test_sqlite_prefetch_refuses_a_one_to_one_with_two_rows(
     library: Database,
 ) -> None:
     ada = await Author.acreate(id=1, name="ada")
-    await library.execute("DROP TABLE q045_passports")
-    await library.execute(
+    await library.aexecute("DROP TABLE q045_passports")
+    await library.aexecute(
         "CREATE TABLE q045_passports (id INTEGER PRIMARY KEY, author_id INTEGER)"
     )
     await Passport.acreate(id=1, author_id=ada.id)
@@ -576,7 +576,7 @@ async def main(directory):
         seed.commit()
         seed.close()
         db = await Database.connect("sqlite://" + path)
-        await db.execute("insert into t default values")
+        await db.aexecute("insert into t default values")
         db.close()
         reader = sqlite3.connect(path)
         assert reader.execute("select count(*) from t").fetchone() == (1,)

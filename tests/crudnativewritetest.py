@@ -173,8 +173,8 @@ def mask_values(value: Any) -> Any:
 async def reset(url: str, dialect: str) -> None:
     database = await Database.connect(url, max_size=1, wait=1)
     for model in MODELS:
-        await database.execute(f"DROP TABLE IF EXISTS {model.__table__}")
-        await database.execute(
+        await database.aexecute(f"DROP TABLE IF EXISTS {model.__table__}")
+        await database.aexecute(
             create_table_sql(model.__table__, table_state(model), dialect)
         )
     database.close()
@@ -183,7 +183,7 @@ async def reset(url: str, dialect: str) -> None:
 async def empty(url: str) -> None:
     database = await Database.connect(url, max_size=1, wait=1)
     for model in MODELS:
-        await database.execute(f"DELETE FROM {model.__table__}")  # noqa: S608 - fixed test tables
+        await database.aexecute(f"DELETE FROM {model.__table__}")  # noqa: S608 - fixed test tables
     database.close()
 
 
@@ -209,7 +209,7 @@ async def worker(
         await started.stop()
         cleanup = await Database.connect(url, max_size=1, wait=1)
         for model in MODELS:
-            await cleanup.execute(f"DROP TABLE IF EXISTS {model.__table__}")
+            await cleanup.aexecute(f"DROP TABLE IF EXISTS {model.__table__}")
         cleanup.close()
 
 
@@ -319,7 +319,7 @@ async def test_stdlib_uuid7_key_is_generated_on_the_native_lane(
         ).api()
         url = f"sqlite:///{tmp_path / 'tickets.db'}"
         database = await Database.connect(url, max_size=1, wait=1)
-        await database.execute(
+        await database.aexecute(
             create_table_sql(Ticket.__table__, table_state(Ticket), "sqlite")
         )
         database.close()

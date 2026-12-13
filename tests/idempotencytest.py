@@ -213,7 +213,7 @@ async def test_database_and_cache_idempotency_stores(tmp_path: Path) -> None:
     db_file = tmp_path / "idemp.db"
     raw_db = await Database.connect(f"sqlite://{db_file}")
     try:
-        await raw_db.execute(
+        await raw_db.aexecute(
             create_table_sql(
                 IdempotencyKeyRow.__table__,
                 table_state(IdempotencyKeyRow),

@@ -261,21 +261,21 @@ async def _server_rows(
     try:
         mysql = database.dialect in {"mysql", "mariadb"}
         if mysql:
-            await database.execute("SET SESSION TRANSACTION READ ONLY")
-            await database.execute(_mysql_limit(database.dialect))
+            await database.aexecute("SET SESSION TRANSACTION READ ONLY")
+            await database.aexecute(_mysql_limit(database.dialect))
         rows: list[dict[str, Any]] = []
         try:
             async with database.atomic():
                 if not mysql:
-                    await database.execute("SET TRANSACTION READ ONLY")
+                    await database.aexecute("SET TRANSACTION READ ONLY")
                     milliseconds = int(TIMEOUT_SECONDS * 1000)
-                    await database.execute(
+                    await database.aexecute(
                         f"SET LOCAL statement_timeout = '{milliseconds}ms'"
                     )
                 bounded = (
                     f"SELECT * FROM ({sql}) AS _hinoki_parity_q LIMIT {MAX_ROWS + 1}"  # noqa: S608 - checked SQL
                 )
-                rows = [dict(row) for row in await database.fetch(bounded, *params)]
+                rows = [dict(row) for row in await database.afetch(bounded, *params)]
                 raise _Rollback
         except _Rollback:
             pass

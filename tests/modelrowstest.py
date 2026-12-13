@@ -80,15 +80,15 @@ async def database(
     url = BACKENDS[backend] or f"sqlite://{tmp_path / 'rows.sqlite3'}"
     database = await Database.connect(url)
     for table in TABLES:
-        await database.execute(f"DROP TABLE IF EXISTS {table}")
+        await database.aexecute(f"DROP TABLE IF EXISTS {table}")
     for model in (Shelf, Item, Custom):
-        await database.execute(
+        await database.aexecute(
             create_table_sql(model.__table__, table_state(model), backend)
         )
     with use_database(database):
         yield database
     for table in TABLES:
-        await database.execute(f"DROP TABLE IF EXISTS {table}")
+        await database.aexecute(f"DROP TABLE IF EXISTS {table}")
     database.close()
 
 
@@ -120,7 +120,7 @@ async def test_native_rows_equal_from_row(database: Database) -> None:
     await seed()
     assert Item.row_plan() is not None
     sql, params = Item.all().order_by("count").compile(dialect=database.dialect)
-    rows = await database.fetch(sql, *params)
+    rows = await database.afetch(sql, *params)
 
     native = await Item.all().order_by("count")
     expected = [Item.from_row(row) for row in rows]
@@ -166,10 +166,10 @@ async def test_zero_rows_and_transaction_scope(database: Database) -> None:
 
 
 async def test_invalid_json_text_is_a_field_error(database: Database) -> None:
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE rows_loose (id INTEGER PRIMARY KEY, meta TEXT)"
     )
-    await database.execute(
+    await database.aexecute(
         f"INSERT INTO rows_loose VALUES (1, {hole(database)})",  # noqa: S608 - constant
         "{not json",
     )
@@ -179,7 +179,7 @@ async def test_invalid_json_text_is_a_field_error(database: Database) -> None:
     with pytest.raises(FieldError, match=r"Loose\.meta: database value is not valid"):
         Loose.from_row({"id": 1, "meta": "{not json"})
 
-    await database.execute(
+    await database.aexecute(
         f"UPDATE rows_loose SET meta = {hole(database)}",  # noqa: S608 - constant
         '{"a": [1, 2]}',
     )
@@ -190,7 +190,7 @@ async def test_joined_and_custom_models_keep_the_python_path(
     database: Database,
 ) -> None:
     await seed()
-    await database.execute("INSERT INTO rows_custom (id, name) VALUES (1, 'abc')")
+    await database.aexecute("INSERT INTO rows_custom (id, name) VALUES (1, 'abc')")
     assert Custom.row_plan() is None
     assert [c.name for c in await Custom.all()] == ["ABC"]
     joined = await Item.all().select_related("shelf").order_by("count")
@@ -205,7 +205,7 @@ async def test_joined_rows_are_built_natively_like_build(
     await Item(label="loose", count=9, shelf_id=None).insert()
     query = Item.all().select_related("shelf").order_by("count")
     sql, params = query.compile(dialect=database.dialect)
-    expected = [query.build(row) for row in await database.fetch(sql, *params)]
+    expected = [query.build(row) for row in await database.afetch(sql, *params)]
     native_calls: list[str] = []
     original = Database.fetch_models
 
@@ -290,10 +290,10 @@ async def test_hooks_patched_after_the_first_fetch_are_honoured(
 async def test_other_value_errors_are_not_reported_as_invalid_json(
     database: Database,
 ) -> None:
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE rows_loose (id INTEGER PRIMARY KEY, meta TEXT)"
     )
-    await database.execute(
+    await database.aexecute(
         f"INSERT INTO rows_loose VALUES (1, {hole(database)})",  # noqa: S608 - constant
         "1" * 5000,
     )

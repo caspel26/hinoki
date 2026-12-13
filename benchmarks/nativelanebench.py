@@ -70,12 +70,12 @@ class Seed(Module):
         yield
 
     async def seed(self, database: Database) -> None:
-        await database.execute(
+        await database.aexecute(
             "create table if not exists bench_notes "
             "(id integer primary key, title text not null)"
         )
         for n in range(1, 101):
-            await database.execute(
+            await database.aexecute(
                 "insert or replace into bench_notes (id, title) values (?, ?)",
                 n,
                 f"note {n}",

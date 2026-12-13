@@ -102,11 +102,11 @@ async def get(port: int, target: str) -> Response:
 async def worker(tmp_path: Path) -> AsyncIterator[KisoWorker]:
     url = f"sqlite:///{tmp_path / 'cursor.db'}"
     database = await Database.connect(url, max_size=1, wait=1)
-    await database.execute(
+    await database.aexecute(
         create_table_sql(Item.__table__, table_state(Item), "sqlite")
     )
     for row in ROWS:
-        await database.execute(
+        await database.aexecute(
             "INSERT INTO cursor_items (id, rank, name, owner) VALUES (?, ?, ?, ?)",
             row["id"],
             row["rank"],
@@ -325,7 +325,7 @@ async def test_timestamp_and_uuid_keys_walk_without_gaps(tmp_path: Path) -> None
     database = await Database.connect(
         f"sqlite:///{tmp_path / 'events.db'}", max_size=1, wait=1
     )
-    await database.execute(
+    await database.aexecute(
         create_table_sql(Event.__table__, table_state(Event), "sqlite")
     )
     start = datetime(2024, 1, 1, tzinfo=UTC)
@@ -382,9 +382,9 @@ async def docs(tmp_path: Path, titles: list[str]) -> Database:
     database = await Database.connect(
         f"sqlite:///{tmp_path / 'docs.db'}", max_size=1, wait=1
     )
-    await database.execute(create_table_sql(Doc.__table__, table_state(Doc), "sqlite"))
+    await database.aexecute(create_table_sql(Doc.__table__, table_state(Doc), "sqlite"))
     for number, title in enumerate(titles, 1):
-        await database.execute(
+        await database.aexecute(
             "INSERT INTO cursor_docs (id, title) VALUES (?, ?)", number, title
         )
     return database

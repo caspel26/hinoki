@@ -105,10 +105,10 @@ async def detail(
     url = f"sqlite://{tmp_path / 'detail.sqlite3'}"
     database = await Database.connect(url, max_size=2)
     await migrator.apply(database, migrations_path(), namespace="admin")
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE pg_tickets (id integer PRIMARY KEY, title text NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE pg_docs (id text PRIMARY KEY, tenant text NOT NULL, "
         "title text NOT NULL, secret integer NOT NULL, locked integer NOT NULL, "
         "ticket_id integer, deleted_at text)"
@@ -253,7 +253,7 @@ async def test_with_an_access_policy_the_models_can_decides(
 
     url = f"sqlite://{tmp_path / 'access.sqlite3'}"
     database = await Database.connect(url, max_size=2)
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE pg_tickets (id integer PRIMARY KEY, title text NOT NULL)"
     )
     app = Hinoki(include=[site], modules=[DatabaseModule(url, max_size=2)])
@@ -291,7 +291,7 @@ async def test_a_scope_that_filters_a_json_column_serves_its_detail_page(
 
     url = f"sqlite://{tmp_path / 'json.sqlite3'}"
     database = await Database.connect(url, max_size=2)
-    await database.execute("CREATE TABLE dt_boxes (id integer PRIMARY KEY, tier text)")
+    await database.aexecute("CREATE TABLE dt_boxes (id integer PRIMARY KEY, tier text)")
     app = Hinoki(include=[site], modules=[DatabaseModule(url, max_size=2)])
     try:
         with use_database(database):

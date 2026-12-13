@@ -97,14 +97,14 @@ TABLES: tuple[type[Model], ...] = (Author, Post, Counter)
 
 async def drop_tables(database: Database) -> None:
     for model in reversed(TABLES):
-        await database.execute(f"DROP TABLE IF EXISTS {model.__table__}")
+        await database.aexecute(f"DROP TABLE IF EXISTS {model.__table__}")
 
 
 async def create_tables(database: Database) -> None:
     await drop_tables(database)
     for model in TABLES:
         state = table_state(model, database.dialect)
-        await database.execute(
+        await database.aexecute(
             create_table_sql(model.__table__, state, database.dialect)
         )
 

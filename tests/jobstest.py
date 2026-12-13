@@ -86,7 +86,7 @@ class SlowTimeoutJob(Job[InvoicePayload]):
 async def jobs_db(tmp_path: Path) -> AsyncIterator[Database]:
     db_file = tmp_path / "jobs.db"
     database = await Database.connect(f"sqlite://{db_file}")
-    await database.execute(
+    await database.aexecute(
         create_table_sql(JobRow.__table__, table_state(JobRow), "sqlite")
     )
     try:
@@ -115,7 +115,7 @@ async def test_transactional_outbox_commit_and_rollback(jobs_db: Database) -> No
     with pytest.raises(RuntimeError, match="abort"):
         await _failing_enqueue()
 
-    rows = await jobs_db.fetch('SELECT * FROM "hinoki_jobs"')
+    rows = await jobs_db.afetch('SELECT * FROM "hinoki_jobs"')
     assert rows == []
 
     # Commit persists the job and deduplicates on idempotency_key.

@@ -94,13 +94,13 @@ async def db(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterator[Da
     backend: str = request.param
     url = BACKENDS[backend] or f"sqlite://{tmp_path / 'scalars.sqlite3'}"
     database = await Database.connect(url, max_size=2, wait=0.5)
-    await database.execute("DROP TABLE IF EXISTS scalar_entries")
-    await database.execute(
+    await database.aexecute("DROP TABLE IF EXISTS scalar_entries")
+    await database.aexecute(
         create_table_sql(Entry.__table__, table_state(Entry), backend)
     )
     with use_database(database):
         yield database
-    await database.execute("DROP TABLE IF EXISTS scalar_entries")
+    await database.aexecute("DROP TABLE IF EXISTS scalar_entries")
     database.close()
 
 
@@ -191,7 +191,7 @@ async def test_a_corrupt_stored_value_is_a_field_error(
     db: Database, column: str, value: str
 ) -> None:
     await Entry.acreate(day=dt.date(2026, 1, 1))
-    await db.execute(f"UPDATE scalar_entries SET {column} = {value}")  # noqa: S608
+    await db.aexecute(f"UPDATE scalar_entries SET {column} = {value}")  # noqa: S608
     with pytest.raises(FieldError, match=column):
         await Entry.all().afirst()
 
@@ -214,7 +214,7 @@ def test_a_default_decimal_ordering_is_kept_off_the_native_sqlite_plan() -> None
 @pytest.fixture
 async def sqlite_entries(tmp_path: Path) -> AsyncIterator[Database]:
     database = await Database.connect(f"sqlite://{tmp_path / 'stored.sqlite3'}")
-    await database.execute(
+    await database.aexecute(
         create_table_sql(Entry.__table__, table_state(Entry), "sqlite")
     )
     with use_database(database):
@@ -235,7 +235,7 @@ async def test_sqlite_stored_values_of_the_wrong_kind_are_a_field_error(
     sqlite_entries: Database, column: str, value: str
 ) -> None:
     await Entry.acreate(day=dt.date(2026, 1, 1))
-    await sqlite_entries.execute(f"UPDATE scalar_entries SET {column} = {value}")  # noqa: S608
+    await sqlite_entries.aexecute(f"UPDATE scalar_entries SET {column} = {value}")  # noqa: S608
 
     with pytest.raises(FieldError, match=column):
         await Entry.all().afirst()

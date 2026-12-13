@@ -203,7 +203,7 @@ def test_unknown_or_unsupported_relations_are_rejected(build: Any) -> None:
 @pytest.fixture
 def statements(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     seen: list[str] = []
-    original = Database.fetch
+    original = Database.afetch
     original_models = Database.fetch_models
 
     async def counting(self: Database, sql: str, *params: Any) -> Any:
@@ -214,7 +214,7 @@ def statements(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         seen.append(sql)
         return await original_models(self, sql, *params)
 
-    monkeypatch.setattr(Database, "fetch", counting)
+    monkeypatch.setattr(Database, "afetch", counting)
     monkeypatch.setattr(Database, "fetch_models", counting_models)
     return seen
 
@@ -225,19 +225,19 @@ async def db() -> AsyncIterator[Database]:
     database = await Database.connect(URL, max_size=3, wait=0.5)
     tables = ("rel_notes", "rel_articles", "rel_profiles", "rel_writers")
     for table in tables:
-        await database.execute(f"DROP TABLE IF EXISTS {table}")
-    await database.execute(
+        await database.aexecute(f"DROP TABLE IF EXISTS {table}")
+    await database.aexecute(
         "CREATE TABLE rel_writers (id uuid PRIMARY KEY, name text NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE rel_articles (id uuid PRIMARY KEY, writer_id uuid NOT NULL "
         "REFERENCES rel_writers(id) ON DELETE RESTRICT, title text NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE rel_notes (id uuid PRIMARY KEY, article_id uuid "
         "REFERENCES rel_articles(id) ON DELETE SET NULL, text text NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE rel_profiles (id uuid PRIMARY KEY, writer_id uuid NOT NULL "
         "REFERENCES rel_writers(id) ON DELETE CASCADE, display_name text NOT NULL, "
         "CONSTRAINT rel_profiles_writer_id_unique UNIQUE (writer_id))"
@@ -245,7 +245,7 @@ async def db() -> AsyncIterator[Database]:
     with use_database(database):
         yield database
     for table in tables:
-        await database.execute(f"DROP TABLE IF EXISTS {table}")
+        await database.aexecute(f"DROP TABLE IF EXISTS {table}")
     database.close()
 
 
@@ -308,7 +308,7 @@ async def test_one_to_one_prefetch_rejects_duplicate_rows_when_constraint_is_mis
     db: Database,
 ) -> None:
     writer = await Writer.acreate(name="Ada")
-    await db.execute(
+    await db.aexecute(
         "ALTER TABLE rel_profiles DROP CONSTRAINT rel_profiles_writer_id_unique"
     )
     await Profile.acreate(writer_id=writer.id, display_name="first")

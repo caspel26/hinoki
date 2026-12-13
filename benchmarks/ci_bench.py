@@ -190,11 +190,11 @@ class SeedModule(Module):
 
 
 async def _seed_database(database: Database) -> None:
-    await database.execute(
+    await database.aexecute(
         "create table if not exists bench_owners "
         "(id integer primary key, name text not null, email text not null)"
     )
-    await database.execute(
+    await database.aexecute(
         "create table if not exists bench_tasks ("
         "id integer primary key, "
         "tenant_id text not null, "
@@ -203,12 +203,12 @@ async def _seed_database(database: Database) -> None:
         "owner_id integer not null references bench_owners(id)"
         ")"
     )
-    await database.execute(
+    await database.aexecute(
         "create index if not exists idx_bench_tasks_tenant "
         "on bench_tasks(tenant_id, id)"
     )
     for owner_id in range(1, OWNER_COUNT + 1):
-        await database.execute(
+        await database.aexecute(
             "insert or replace into bench_owners (id, name, email) values (?, ?, ?)",
             owner_id,
             f"Owner {owner_id}",
@@ -218,7 +218,7 @@ async def _seed_database(database: Database) -> None:
         tenant_id = TENANTS[(task_id - 1) % len(TENANTS)]
         owner_id = ((task_id - 1) % OWNER_COUNT) + 1
         status = "done" if task_id % 5 == 0 else "open"
-        await database.execute(
+        await database.aexecute(
             "insert or replace into bench_tasks "
             "(id, tenant_id, title, status, owner_id) values (?, ?, ?, ?, ?)",
             task_id,

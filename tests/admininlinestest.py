@@ -108,7 +108,7 @@ async def database(tmp_path: Path) -> AsyncIterator[str]:
         "CREATE TABLE ai_members (id text PRIMARY KEY, team_id integer NOT NULL, "
         "person_id integer NOT NULL, role text NOT NULL, active boolean NOT NULL)",
     ):
-        await opened.execute(statement)
+        await opened.aexecute(statement)
     try:
         with use_database(opened):
             await Person.acreate(id=1, name="Ada", tenant="ours")
@@ -454,7 +454,7 @@ class ShiftTeamAdmin(ModelAdmin[Team]):
 
 
 async def shifts(url: str, child: type[ModelAdmin[Shift]] = ShiftAdmin) -> Hinoki:
-    await current_database().execute(
+    await current_database().aexecute(
         "CREATE TABLE ai_shifts (id text PRIMARY KEY, team_id integer NOT NULL, "
         "label text NOT NULL, data text NOT NULL)"
     )

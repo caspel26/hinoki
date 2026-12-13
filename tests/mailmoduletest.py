@@ -169,7 +169,7 @@ def table(tmp_path: Path) -> str:
 
 async def prepare(url: str) -> None:
     database = await Database.connect(url, max_size=2)
-    await database.execute("CREATE TABLE invites (email text PRIMARY KEY)")
+    await database.aexecute("CREATE TABLE invites (email text PRIMARY KEY)")
     database.close()
 
 
@@ -178,7 +178,7 @@ async def invite(email: str, outcome: str) -> dict[str, str]:
     database = current_database()
     try:
         async with database.atomic():
-            await database.execute("INSERT INTO invites (email) VALUES (?)", email)
+            await database.aexecute("INSERT INTO invites (email) VALUES (?)", email)
             database.after_commit(lambda: mail.asend(note(f"invite {email}")))
             if outcome == "fail":
                 raise ZeroDivisionError
@@ -217,7 +217,7 @@ async def test_a_failing_after_commit_send_does_not_undo_the_commit(
     async def invite_bad() -> dict[str, str]:
         database = current_database()
         async with database.atomic():
-            await database.execute("INSERT INTO invites (email) VALUES ('kept')")
+            await database.aexecute("INSERT INTO invites (email) VALUES ('kept')")
             database.after_commit(
                 lambda: mail.asend(
                     mail.Message(to=("private.person@",), subject="s", text="t")
@@ -240,7 +240,7 @@ async def current_database_rows(app: Hinoki) -> list[str]:
     database = await Database.connect(module.url, max_size=1)
     try:
         return [
-            row["email"] for row in await database.fetch("SELECT email FROM invites")
+            row["email"] for row in await database.afetch("SELECT email FROM invites")
         ]
     finally:
         database.close()

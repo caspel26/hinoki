@@ -211,18 +211,18 @@ async def db() -> AsyncIterator[Database]:
     assert URL is not None
     database = await Database.connect(URL, max_size=3, wait=0.5)
     for table in ("orm_posts", "orm_authors"):
-        await database.execute(f"DROP TABLE IF EXISTS {table}")
-    await database.execute(
+        await database.aexecute(f"DROP TABLE IF EXISTS {table}")
+    await database.aexecute(
         "CREATE TABLE orm_authors (id uuid PRIMARY KEY, name text UNIQUE NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE orm_posts (id uuid PRIMARY KEY, title text NOT NULL, "
         "stars int NOT NULL, published bool NOT NULL, note text)"
     )
     with use_database(database):
         yield database
     for table in ("orm_posts", "orm_authors"):
-        await database.execute(f"DROP TABLE IF EXISTS {table}")
+        await database.aexecute(f"DROP TABLE IF EXISTS {table}")
     database.close()
 
 

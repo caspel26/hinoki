@@ -60,12 +60,12 @@ async def test_count_and_page_total_use_the_same_column_name(
     assert url is not None
     database = await Database.connect(url, max_size=2)
     try:
-        await database.execute("DROP TABLE IF EXISTS count_conformance_items")
-        await database.execute(
+        await database.aexecute("DROP TABLE IF EXISTS count_conformance_items")
+        await database.aexecute(
             "CREATE TABLE count_conformance_items "
             "(id integer PRIMARY KEY, name varchar(20) NOT NULL)"
         )
-        await database.execute(
+        await database.aexecute(
             "INSERT INTO count_conformance_items (id, name) VALUES "
             "(1, 'item-1'), (2, 'item-2'), (3, 'item-3'), (4, 'item-4'), (5, 'item-5')"
         )
@@ -79,6 +79,6 @@ async def test_count_and_page_total_use_the_same_column_name(
             )
             assert page.total == 5
             assert [item.id for item in page.items] == [3, 4]
-        await database.execute("DROP TABLE count_conformance_items")
+        await database.aexecute("DROP TABLE count_conformance_items")
     finally:
         database.close()

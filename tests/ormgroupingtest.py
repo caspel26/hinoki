@@ -91,15 +91,15 @@ async def database(
     )
     try:
         for table in TABLES:
-            await opened.execute(f"DROP TABLE IF EXISTS {table}")
-        await opened.execute(
+            await opened.aexecute(f"DROP TABLE IF EXISTS {table}")
+        await opened.aexecute(
             "CREATE TABLE og_voters (id integer PRIMARY KEY, plan varchar(20) NOT NULL)"
         )
-        await opened.execute(
+        await opened.aexecute(
             "CREATE TABLE og_votes (id integer PRIMARY KEY, voter_id integer, "
             f"score integer NOT NULL, cast_at {stamp} NOT NULL)"
         )
-        await opened.execute(
+        await opened.aexecute(
             "CREATE TABLE og_ballots (id integer PRIMARY KEY, vote_id integer)"
         )
         with use_database(opened):
@@ -112,7 +112,7 @@ async def database(
             yield opened.dialect
     finally:
         for table in TABLES:
-            await opened.execute(f"DROP TABLE IF EXISTS {table}")
+            await opened.aexecute(f"DROP TABLE IF EXISTS {table}")
         opened.close()
 
 
@@ -338,15 +338,15 @@ async def pg_stamps() -> AsyncIterator[Database]:
         pytest.skip("HINOKI_TEST_DATABASE_URL is not set")
     opened = await Database.connect(url)
     try:
-        await opened.execute("DROP TABLE IF EXISTS og_tz_stamps")
-        await opened.execute(
+        await opened.aexecute("DROP TABLE IF EXISTS og_tz_stamps")
+        await opened.aexecute(
             "CREATE TABLE og_tz_stamps "
             "(id integer PRIMARY KEY, at timestamptz NOT NULL)"
         )
         with use_database(opened):
             yield opened
     finally:
-        await opened.execute("DROP TABLE IF EXISTS og_tz_stamps")
+        await opened.aexecute("DROP TABLE IF EXISTS og_tz_stamps")
         opened.close()
 
 

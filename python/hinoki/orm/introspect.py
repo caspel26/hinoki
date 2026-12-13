@@ -28,12 +28,12 @@ if TYPE_CHECKING:
 
 
 class Reader(Protocol):
-    """What ``read_schema`` needs: a dialect and read-only ``fetch``."""
+    """What ``read_schema`` needs: a dialect and read-only ``afetch``."""
 
     @property
     def dialect(self) -> str: ...
 
-    async def fetch(self, sql: str, *params: Any) -> list[Any]: ...
+    async def afetch(self, sql: str, *params: Any) -> list[Any]: ...
 
 
 class ReadOnlySqlite:
@@ -54,7 +54,7 @@ class ReadOnlySqlite:
             raise MigrationError(f"cannot open SQLite database: {error}") from None
         self._connection.row_factory = sqlite3.Row
 
-    async def fetch(self, sql: str, *params: Any) -> list[Any]:
+    async def afetch(self, sql: str, *params: Any) -> list[Any]:
         try:
             cursor = self._connection.execute(sql, params)
             return [dict(row) for row in cursor.fetchall()]
@@ -400,7 +400,7 @@ async def read_schema(
 
 async def _read_sqlite(database: Reader, only: set[str] | None) -> RawSchema:
     raw = RawSchema("sqlite")
-    rows = await database.fetch(
+    rows = await database.afetch(
         "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') "
         "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name"
     )
@@ -424,13 +424,13 @@ SQLITE_NO_XINFO_NOTE = (
 async def _sqlite_info(database: Reader, name: str) -> tuple[list[Any], bool]:
     """The table's columns and whether ``hidden`` (generated columns) was read."""
     try:
-        rows = await database.fetch(
+        rows = await database.afetch(
             'SELECT name, type, "notnull", dflt_value, pk, hidden '
             "FROM pragma_table_xinfo(?) ORDER BY cid",
             name,
         )
     except sqlite3.OperationalError:  # SQLite before 3.26
-        rows = await database.fetch(
+        rows = await database.afetch(
             'SELECT name, type, "notnull", dflt_value, pk, 0 AS hidden '
             "FROM pragma_table_info(?) ORDER BY cid",
             name,
@@ -446,7 +446,7 @@ async def _sqlite_table(database: Reader, name: str) -> RawTable:
         table.notes.append(SQLITE_NO_XINFO_NOTE)
     # A key index exists only for a WITHOUT ROWID table (or a non-integer key).
     key_index = bool(
-        await database.fetch(
+        await database.afetch(
             "SELECT 1 FROM pragma_index_list(?) WHERE origin = 'pk'", name
         )
     )
@@ -493,7 +493,7 @@ async def _sqlite_indexes(
 ) -> tuple[list[RawIndex], list[str]]:
     found: list[RawIndex] = []
     notes: list[str] = []
-    for index in await database.fetch(
+    for index in await database.afetch(
         'SELECT name, "unique", origin, partial FROM pragma_index_list(?) '
         "ORDER BY name",
         name,
@@ -503,7 +503,7 @@ async def _sqlite_indexes(
         if index["partial"]:
             notes.append(PARTIAL_INDEX_NOTE)
             continue
-        columns = await database.fetch(
+        columns = await database.afetch(
             "SELECT name FROM pragma_index_info(?) ORDER BY seqno", index["name"]
         )
         if any(column["name"] is None for column in columns):
@@ -519,7 +519,7 @@ async def _sqlite_indexes(
 
 async def _sqlite_foreign_keys(database: Reader, name: str) -> list[RawForeignKey]:
     groups: dict[int, list[Any]] = {}
-    for row in await database.fetch(
+    for row in await database.afetch(
         'SELECT id, seq, "table", "from", "to", on_delete '
         "FROM pragma_foreign_key_list(?) ORDER BY id, seq",
         name,
@@ -605,14 +605,14 @@ async def _read_postgres(
 ) -> RawSchema:
     raw = RawSchema("postgres")
     async with database.atomic():
-        await database.execute("SET TRANSACTION READ ONLY")
-        relations = await database.fetch(PG_TABLES, schema)
+        await database.aexecute("SET TRANSACTION READ ONLY")
+        relations = await database.afetch(PG_TABLES, schema)
         version = int(
-            (await database.fetch("SHOW server_version_num"))[0]["server_version_num"]
+            (await database.afetch("SHOW server_version_num"))[0]["server_version_num"]
         )
-        columns = await database.fetch(pg_columns_query(version), schema)
-        constraints = await database.fetch(PG_CONSTRAINTS, schema)
-        indexes = await database.fetch(PG_INDEXES, schema)
+        columns = await database.afetch(pg_columns_query(version), schema)
+        constraints = await database.afetch(PG_CONSTRAINTS, schema)
+        indexes = await database.afetch(PG_INDEXES, schema)
     for row in relations:
         name = str(row["name"])
         if name == MIGRATION_LEDGER or (only is not None and name not in only):

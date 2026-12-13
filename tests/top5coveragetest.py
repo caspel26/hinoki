@@ -103,11 +103,11 @@ class _NestedSecretOut(Schema):
 async def test_projected_list_and_page_methods(tmp_path: Path) -> None:
     db = await Database.connect(f"sqlite://{tmp_path / 'proj.sqlite3'}")
     try:
-        await db.execute(
+        await db.aexecute(
             "CREATE TABLE cov_proj_rows "
             "(id INTEGER PRIMARY KEY, name TEXT NOT NULL, score INTEGER NOT NULL)"
         )
-        await db.execute(
+        await db.aexecute(
             "INSERT INTO cov_proj_rows (id, name, score) "
             "VALUES (1, 'ab', 10), (2, 'bc', 20)"
         )
@@ -171,11 +171,11 @@ async def test_projected_list_and_page_methods(tmp_path: Path) -> None:
 async def test_projected_item_and_fallback_methods(tmp_path: Path) -> None:
     db = await Database.connect(f"sqlite://{tmp_path / 'proj_item.sqlite3'}")
     try:
-        await db.execute(
+        await db.aexecute(
             "CREATE TABLE cov_proj_rows "
             "(id INTEGER PRIMARY KEY, name TEXT NOT NULL, score INTEGER NOT NULL)"
         )
-        await db.execute(
+        await db.aexecute(
             "INSERT INTO cov_proj_rows (id, name, score) VALUES (1, 'ab', 10)"
         )
         with use_database(db):
@@ -358,7 +358,7 @@ async def test_cache_contract_and_memory_edge_cases() -> None:
     ns.set_bytes("k1", b"v1", ttl=60)
     assert ns.get_bytes("k1") == b"v1"
     assert ns.delete("k1") is True
-    assert await mem.get_schema("missing", _ProjRowOut) is None
+    assert await mem.aget_schema("missing", _ProjRowOut) is None
     with pytest.raises(AttributeError):
         _ = ns._private  # type: ignore[attr-defined]
 
@@ -374,7 +374,7 @@ async def test_database_cache_corrupt_and_expired_rows(tmp_path: Path) -> None:
         )
         sql_body = sql_text[sql_text.index("CREATE TABLE") :]
         for stmt in [s.strip() for s in sql_body.split(";") if s.strip()]:
-            await db.execute(stmt)
+            await db.aexecute(stmt)
         db_cache.bind(db)
         await db_cache.aset_bytes("ok", b"hi", ttl=60)
         assert await db_cache.aget_bytes("ok") == b"hi"
@@ -386,15 +386,15 @@ async def test_database_cache_corrupt_and_expired_rows(tmp_path: Path) -> None:
             "INSERT INTO hinoki_cache (cache_key, value_hex, expires_at) "
             "VALUES (?, ?, ?)"
         )
-        await db.execute(ins, "exp", b"1".hex(), past)
+        await db.aexecute(ins, "exp", b"1".hex(), past)
         assert await db_cache.aget_bytes("exp") is None
-        await db.execute(ins, "badhex", "zzzz", future)
+        await db.aexecute(ins, "badhex", "zzzz", future)
         with pytest.raises(CacheDecodeError):
             await db_cache.aget_bytes("badhex")
-        await db.execute(ins, "big", b"123456".hex(), future)
+        await db.aexecute(ins, "big", b"123456".hex(), future)
         with pytest.raises(CacheValueTooLarge):
             await db_cache.aget_bytes("big")
-        await db.execute(ins, "badts", b"1".hex(), "not-a-timestamp")
+        await db.aexecute(ins, "badts", b"1".hex(), "not-a-timestamp")
         with pytest.raises(CacheDecodeError):
             await db_cache.aget_bytes("badts")
         await db_cache.purge_expired()
@@ -457,7 +457,7 @@ async def test_sessions_store_and_settings_edge_cases(tmp_path: Path) -> None:
         )
         sql_body = sql_text[sql_text.index("CREATE TABLE") :]
         for stmt in [s.strip() for s in sql_body.split(";") if s.strip()]:
-            await db.execute(stmt)
+            await db.aexecute(stmt)
         db_store.bind(db)
         now = datetime.now(UTC)
         ins = (
@@ -465,7 +465,7 @@ async def test_sessions_store_and_settings_edge_cases(tmp_path: Path) -> None:
             "expires_at, idle_expires_at, last_seen_at, subject, revoked) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, 0)"
         )
-        await db.execute(
+        await db.aexecute(
             ins,
             "badjson",
             "{not-json",
@@ -477,7 +477,7 @@ async def test_sessions_store_and_settings_edge_cases(tmp_path: Path) -> None:
         )
         with pytest.raises(SessionUnavailable):
             await db_store.load("badjson")
-        await db.execute(
+        await db.aexecute(
             ins,
             "notdict",
             "[1, 2]",

@@ -255,13 +255,13 @@ async def served(
 async def drop_tables(connection: Database) -> None:
     quote = "`" if connection.dialect in {"mysql", "mariadb"} else '"'
     for table in TABLES:
-        await connection.execute(f"DROP TABLE IF EXISTS {quote}{table}{quote}")
+        await connection.aexecute(f"DROP TABLE IF EXISTS {quote}{table}{quote}")
 
 
 async def reseed(connection: Database) -> None:
     quote = "`" if connection.dialect in {"mysql", "mariadb"} else '"'
     for table in TABLES[:-1]:
-        await connection.execute(f"DELETE FROM {quote}{table}{quote}")  # noqa: S608 - fixed test tables
+        await connection.aexecute(f"DELETE FROM {quote}{table}{quote}")  # noqa: S608 - fixed test tables
     await NTag.acreate(id=RED, owner="ann", name="red")
     await NTag.acreate(id=BLUE, owner="ann", name="blue")
     await NTag.acreate(id=OTHERS, owner="bob", name="bob's")

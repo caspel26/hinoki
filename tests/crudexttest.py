@@ -84,12 +84,12 @@ def items_count_envelope(page: Page[Any] | OffsetPage[Any]) -> dict[str, Any]:
 async def seed_items(db_url: str) -> None:
     opened = await db.Database.connect(db_url)
     try:
-        await opened.execute(
+        await opened.aexecute(
             "CREATE TABLE item (id INTEGER PRIMARY KEY, name TEXT NOT NULL, "
             "secret_note TEXT NOT NULL, created_at TEXT NOT NULL)"
         )
         for idx in range(1, 6):
-            await opened.execute(
+            await opened.aexecute(
                 "INSERT INTO item (id, name, secret_note, created_at) "
                 "VALUES (?, ?, ?, ?)",
                 idx,
@@ -320,7 +320,7 @@ async def test_json_column_scalar_and_composite_roundtrip(tmp_path: Path) -> Non
     db_url = f"sqlite://{tmp_path / 'json_box.sqlite3'}"
     opened = await db.Database.connect(db_url)
     try:
-        await opened.execute(
+        await opened.aexecute(
             "CREATE TABLE json_box (id INTEGER PRIMARY KEY, extra_config TEXT)"
         )
     finally:

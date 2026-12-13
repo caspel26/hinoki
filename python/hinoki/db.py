@@ -2,7 +2,7 @@
 
 ``Database`` wraps the native engine. Create it inside a worker (a module
 lifespan), never at import. Inside ``async with database.atomic():`` every
-``fetch``/``execute`` of that task uses the transaction's connection; nested
+``afetch``/``aexecute`` of that task uses the transaction's connection; nested
 scopes become savepoints; leaving the scope commits, or rolls back on any
 exception (including cancellation and timeouts).
 
@@ -166,10 +166,10 @@ reading_stored: ContextVar[bool] = ContextVar("hinoki_stored_rows", default=Fals
 
 async def stored_rows(database: Database, sql: str, params: list[Any]) -> list[Row]:
     """The rows of ``sql`` as ``Model.from_row`` reads them: a JSON string the
-    driver decoded is marked as one. The read goes through ``database.fetch``."""
+    driver decoded is marked as one. The read goes through ``database.afetch``."""
     token = reading_stored.set(True)
     try:
-        return await database.fetch(sql, *params)
+        return await database.afetch(sql, *params)
     finally:
         reading_stored.reset(token)
 
@@ -271,7 +271,7 @@ class Database(Resource):
         """The selected dialect: ``postgres``, ``sqlite``, ``mysql`` or ``mariadb``."""
         return self.engine.dialect
 
-    async def fetch(self, sql: str, *params: Param) -> list[Row]:
+    async def afetch(self, sql: str, *params: Param) -> list[Row]:
         """Rows as dicts, with placeholders selected by the active backend."""
         active = self.active()
         target = active.native if active else self.engine
@@ -425,11 +425,11 @@ class Database(Resource):
             sql, params, plan, codec, keys, limit, mode
         )
 
-    async def fetch_one(self, sql: str, *params: Param) -> Row | None:
-        rows = await self.fetch(sql, *params)
+    async def afetch_one(self, sql: str, *params: Param) -> Row | None:
+        rows = await self.afetch(sql, *params)
         return rows[0] if rows else None
 
-    async def execute(self, sql: str, *params: Param) -> int:
+    async def aexecute(self, sql: str, *params: Param) -> int:
         """Number of affected rows; raw SQL placeholders follow the backend."""
         active = self.active()
         target = active.native if active else self.engine

@@ -108,17 +108,17 @@ def sync_profile(request: Request, owner_id: UUID) -> dict[str, str | None]:
 async def client(pool: Pool) -> AsyncIterator[Client]:
     assert URL is not None
     admin = await Database.connect(URL, max_size=1)
-    await admin.execute("DROP TABLE IF EXISTS sync_gadgets")
-    await admin.execute("DROP TABLE IF EXISTS sync_profiles")
-    await admin.execute("DROP TABLE IF EXISTS sync_owners")
-    await admin.execute(
+    await admin.aexecute("DROP TABLE IF EXISTS sync_gadgets")
+    await admin.aexecute("DROP TABLE IF EXISTS sync_profiles")
+    await admin.aexecute("DROP TABLE IF EXISTS sync_owners")
+    await admin.aexecute(
         "CREATE TABLE sync_gadgets (id uuid PRIMARY KEY, name text NOT NULL, "
         "tags jsonb NOT NULL, stock int NOT NULL)"
     )
-    await admin.execute(
+    await admin.aexecute(
         "CREATE TABLE sync_owners (id uuid PRIMARY KEY, name text NOT NULL)"
     )
-    await admin.execute(
+    await admin.aexecute(
         "CREATE TABLE sync_profiles (id uuid PRIMARY KEY, owner_id uuid NOT NULL "
         "UNIQUE REFERENCES sync_owners(id) ON DELETE CASCADE, label text NOT NULL)"
     )
@@ -126,9 +126,9 @@ async def client(pool: Pool) -> AsyncIterator[Client]:
     app.include(add, show, listing, restock, blocking_on_the_loop, sync_profile)
     app.install(DatabaseModule(URL, max_size=3))
     yield await pool.start(app)
-    await admin.execute("DROP TABLE IF EXISTS sync_gadgets")
-    await admin.execute("DROP TABLE IF EXISTS sync_profiles")
-    await admin.execute("DROP TABLE IF EXISTS sync_owners")
+    await admin.aexecute("DROP TABLE IF EXISTS sync_gadgets")
+    await admin.aexecute("DROP TABLE IF EXISTS sync_profiles")
+    await admin.aexecute("DROP TABLE IF EXISTS sync_owners")
     admin.close()
 
 
@@ -197,14 +197,14 @@ def test_sync_methods_outside_a_served_handler_are_refused() -> None:
 async def db() -> AsyncIterator[Database]:
     assert URL is not None
     database = await Database.connect(URL, max_size=2)
-    await database.execute("DROP TABLE IF EXISTS sync_gadgets")
-    await database.execute(
+    await database.aexecute("DROP TABLE IF EXISTS sync_gadgets")
+    await database.aexecute(
         "CREATE TABLE sync_gadgets (id uuid PRIMARY KEY, name text NOT NULL, "
         "tags jsonb NOT NULL, stock int NOT NULL)"
     )
     with use_database(database):
         yield database
-    await database.execute("DROP TABLE IF EXISTS sync_gadgets")
+    await database.aexecute("DROP TABLE IF EXISTS sync_gadgets")
     database.close()
 
 
@@ -248,19 +248,19 @@ async def test_the_primary_key_cannot_be_edited(db: Database) -> None:
 @pytest.fixture
 def statements(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     seen: list[str] = []
-    original = Database.fetch
+    original = Database.afetch
 
     async def counting(self: Database, sql: str, *params: Any) -> Any:
         seen.append(sql)
         return await original(self, sql, *params)
 
-    monkeypatch.setattr(Database, "fetch", counting)
+    monkeypatch.setattr(Database, "afetch", counting)
     return seen
 
 
 @http.post("/slow", atomic=True)
 def slow(request: Request) -> dict[str, str]:
-    run_sync(current_database().fetch("SELECT pg_sleep(4)"))
+    run_sync(current_database().afetch("SELECT pg_sleep(4)"))
     return {}
 
 

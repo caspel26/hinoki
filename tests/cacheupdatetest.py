@@ -52,7 +52,7 @@ async def cache(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterator
             await redis.aclose()
         return
     database = await Database.connect(f"sqlite://{tmp_path}/c.sqlite3")
-    await database.execute(TABLE)
+    await database.aexecute(TABLE)
     try:
         yield DatabaseCache(database)
     finally:

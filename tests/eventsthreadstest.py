@@ -46,7 +46,7 @@ async def url(tmp_path: Path) -> str:
     address = f"sqlite://{tmp_path / 'threads.sqlite3'}"
     opened = await Database.connect(address, max_size=1)
     try:
-        await opened.execute(
+        await opened.aexecute(
             "CREATE TABLE event_parcels (id blob primary key, name text not null)"
         )
     finally:

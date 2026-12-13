@@ -183,14 +183,14 @@ async def pg_objects() -> AsyncIterator[tuple[str, str]]:
     suffix = uuid.uuid4().hex[:8]
     table, sequence = f"parity_t_{suffix}", f"parity_s_{suffix}"
     database = await Database.connect(POSTGRES)
-    await database.execute(f"create table {table} (a int)")
-    await database.execute(f"insert into {table} values (1)")
-    await database.execute(f"create sequence {sequence}")
+    await database.aexecute(f"create table {table} (a int)")
+    await database.aexecute(f"insert into {table} values (1)")
+    await database.aexecute(f"create sequence {sequence}")
     try:
         yield table, sequence
     finally:
-        await database.execute(f"drop table {table}")
-        await database.execute(f"drop sequence {sequence}")
+        await database.aexecute(f"drop table {table}")
+        await database.aexecute(f"drop sequence {sequence}")
         database.close()
 
 

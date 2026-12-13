@@ -20,11 +20,11 @@ class Summary(Schema):
 
 @http.get("/summary")
 async def summary(cache: Cache) -> Summary:
-    cached = await cache.get_schema("summary", Summary)
+    cached = await cache.aget_schema("summary", Summary)
     if cached is not None:
         return cached
     fresh = Summary(total=await calculate_total())
-    await cache.set_schema("summary", fresh, ttl=timedelta(seconds=60))
+    await cache.aset_schema("summary", fresh, ttl=timedelta(seconds=60))
     return fresh
 
 
@@ -37,7 +37,7 @@ app = Hinoki(
 The API follows the `a` prefix rule of [sync and async code](sync-async.md): an
 awaitable method has the prefix (`aget`, `aset`, `adelete`, `aget_bytes`,
 `aset_bytes`) and the same name without it is the blocking twin (`get`, `set`,
-`delete`, `get_bytes`, `set_bytes`). `get_schema`, `set_schema` and `get_or_set`
+`delete`, `get_bytes`, `set_bytes`). `aget_schema`, `aset_schema` and `aget_or_set`
 are async only. A sync handler uses the blocking methods. The memory backend calls
 its Rust cache directly; the database backend bridges its blocking methods to the
 worker event loop, so use those in a Hinoki sync handler, hook or command, or
@@ -104,16 +104,16 @@ ceiling, else `ValueError` is raised:
 - `RedisCache`: `16 MiB - 64` bytes (`16,777,152` bytes, reserving headroom for
   RESP2 reply framing within the 16 MiB client reply budget)
 
-`set_schema` stores the schema's declared fields only: `@computed_field` values
-are omitted and recomputed when `get_schema` validates the value again, so
+`aset_schema` stores the schema's declared fields only: `@computed_field` values
+are omitted and recomputed when `aget_schema` validates the value again, so
 schemas with the default `extra="forbid"` round-trip. A schema containing a
 `Secret` field, including in a nested schema, is rejected with `ValueError`
 instead of caching a masked or plain secret.
 
-`get_or_set` reads, calls its factory on a miss and writes the result. It does
+`aget_or_set` reads, calls its factory on a miss and writes the result. It does
 not coalesce concurrent misses, so applications with expensive factories may
 need their own single-flight or locking policy. Schema validation mismatches in
-`get_schema` delete the stale value and return a miss; malformed JSON raises
+`aget_schema` delete the stale value and return a miss; malformed JSON raises
 `CacheDecodeError`.
 
 ## Backends and ownership

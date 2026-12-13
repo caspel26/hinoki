@@ -195,7 +195,7 @@ output and connection errors.
 | SQLite | no network, no TLS | one writer at a time; bounded connections and a busy timeout of at least five seconds, extended when `Database.connect(wait=...)` is larger; a relative path resolves from the server's working directory (start it from the project root; migrations anchor it beside `hinoki.toml`) |
 | PostgreSQL | `sslmode=prefer`; use `verify-full` for remote servers; `sslrootcert` adds a PEM CA to the system roots. `require`, `verify-ca` and `verify-full` all verify the certificate | native UUID, timestamp, JSON and byte types |
 | MySQL | TLS required, certificate and host verified against the system trust store; `require_ssl=false` only for an isolated disposable local server | InnoDB, native JSON; no `RETURNING` |
-| MariaDB | TLS required by default | separate backend, tested on MariaDB 11.4 with its own conformance job. `JSON` is a text alias: typed `dict`/`list` fields decode by declaration; low-level `Database.fetch()` returns JSON values as bytes |
+| MariaDB | TLS required by default | separate backend, tested on MariaDB 11.4 with its own conformance job. `JSON` is a text alias: typed `dict`/`list` fields decode by declaration; low-level `Database.afetch()` returns JSON values as bytes |
 
 SQL Server and Oracle are not supported. Any other scheme, such as `oracle://`
 or `mssql://`, fails when the pool is created with

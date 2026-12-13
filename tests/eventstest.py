@@ -41,7 +41,7 @@ async def database(tmp_path: Path) -> AsyncIterator[Database]:
     opened = await Database.connect(
         f"sqlite://{tmp_path / 'events.sqlite3'}", max_size=2
     )
-    await opened.execute("CREATE TABLE seen (name text)")
+    await opened.aexecute("CREATE TABLE seen (name text)")
     try:
         with use_database(opened):
             yield opened
@@ -146,7 +146,7 @@ async def test_in_transaction_failure_rolls_back_and_stops_later_handlers(
 
     @handlers.in_transaction(Noted)
     async def write(event: Noted) -> None:
-        await database.execute("INSERT INTO seen (name) VALUES (?)", event.text)
+        await database.aexecute("INSERT INTO seen (name) VALUES (?)", event.text)
         ran.append("write")
 
     @handlers.in_transaction(Noted)
@@ -162,7 +162,7 @@ async def test_in_transaction_failure_rolls_back_and_stops_later_handlers(
         async with database.atomic():
             await bus.emit(Noted("a"))
     assert ran == ["write"]
-    assert await database.fetch("SELECT name FROM seen") == []
+    assert await database.afetch("SELECT name FROM seen") == []
     assert bus.stats()[("Noted", "in_transaction", "error")] == 1
 
 
@@ -184,13 +184,13 @@ async def test_after_commit_waits_for_the_commit_and_dies_with_a_rollback(
 
     @handlers.after_commit(Noted)
     async def after(event: Noted) -> None:
-        rows = await database.fetch("SELECT name FROM seen")
+        rows = await database.afetch("SELECT name FROM seen")
         visible.append(len(rows))
 
     bus = bus_of(handlers)
     with events.use(bus):
         async with database.atomic():
-            await database.execute("INSERT INTO seen (name) VALUES ('a')")
+            await database.aexecute("INSERT INTO seen (name) VALUES ('a')")
             await bus.emit(Noted("a"))
             assert visible == []
         assert visible == [1]

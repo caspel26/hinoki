@@ -524,7 +524,7 @@ class Stamped(Model, table="mo_stamped"):
 async def stamped(tmp_path: Path) -> AsyncIterator[Database]:
     database = await Database.connect(f"sqlite://{tmp_path / 'stamped.sqlite3'}")
     spec = state_of([Stamped])["tables"]["mo_stamped"]
-    await database.execute(create_table_sql("mo_stamped", spec, "sqlite"))
+    await database.aexecute(create_table_sql("mo_stamped", spec, "sqlite"))
     with use_database(database):
         yield database
     database.close()
@@ -555,14 +555,14 @@ async def test_db_timestamps_and_named_unique_on_sqlite(stamped: Database) -> No
 async def marks() -> AsyncIterator[Database]:
     assert URL is not None
     db = await Database.connect(URL, max_size=2)
-    await db.execute("DROP TABLE IF EXISTS mo_marks")
-    await db.execute(
+    await db.aexecute("DROP TABLE IF EXISTS mo_marks")
+    await db.aexecute(
         "CREATE TABLE mo_marks (id uuid primary key, owner varchar(20) not null, "
         "url varchar(100) not null, created timestamptz not null)"
     )
     with use_database(db):
         yield db
-    await db.execute("DROP TABLE IF EXISTS mo_marks")
+    await db.aexecute("DROP TABLE IF EXISTS mo_marks")
     db.close()
 
 

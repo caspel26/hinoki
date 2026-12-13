@@ -116,6 +116,15 @@ def test_security_enums_load_as_closed_values_and_from_toml(tmp_path: Any) -> No
         )
 
 
+def test_an_empty_frame_options_value_turns_the_header_off(tmp_path: Any) -> None:
+    from_env = AppSettings.load(prefix="APP_", env={"APP_SECURITY__FRAME_OPTIONS": ""})
+    assert from_env.security.frame_options is None
+    config = tmp_path / "settings.toml"
+    config.write_text('[security]\nframe_options = ""\n', encoding="utf-8")
+    assert AppSettings.load(toml=config).security.frame_options is None
+    assert SecuritySettings(frame_options=None).frame_options is None
+
+
 def test_hsts_and_redirect_configuration_is_validated() -> None:
     with pytest.raises(ValueError, match="frame_options must be a FrameOptions"):
         SecuritySettings(frame_options="deny")  # type: ignore[arg-type]

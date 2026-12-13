@@ -387,7 +387,7 @@ class DatabaseJobBackend:
         database = self._db()
         if record.idempotency_key is not None:
             p1, p2 = _holders(database.dialect, 2)
-            existing = await database.fetch_one(
+            existing = await database.afetch_one(
                 f"SELECT * FROM {self.table} "  # noqa: S608
                 f"WHERE job_name = {p1} AND idempotency_key = {p2} "
                 "AND status IN ('pending', 'running', 'done')",
@@ -399,7 +399,7 @@ class DatabaseJobBackend:
         cols = _JOB_COLUMNS
         holders = ", ".join(_holders(database.dialect, len(cols)))
         sql = f"INSERT INTO {self.table} ({', '.join(cols)}) VALUES ({holders})"  # noqa: S608
-        await database.execute(sql, *(_record_params(record)))
+        await database.aexecute(sql, *(_record_params(record)))
         return record
 
     async def claim(
@@ -415,7 +415,7 @@ class DatabaseJobBackend:
                 return None
             job_id = str(row["id"])
             p1, p2, p3, p4 = _holders(database.dialect, 4)
-            updated = await database.execute(
+            updated = await database.aexecute(
                 f"UPDATE {self.table} "  # noqa: S608
                 f"SET status = 'running', attempt = attempt + 1, "
                 f"locked_until = {p1}, worker_id = {p2}, updated_at = {p3} "
@@ -453,13 +453,13 @@ class DatabaseJobBackend:
             "ORDER BY priority DESC, available_at ASC, id ASC "
             f"LIMIT 1{tail}"
         )
-        return await database.fetch_one(sql, *q_list, now)
+        return await database.afetch_one(sql, *q_list, now)
 
     async def ack(self, job_id: str, worker_id: str) -> None:
         database = self._db()
         now = int(time.time())
         p1, p2, p3 = _holders(database.dialect, 3)
-        await database.execute(
+        await database.aexecute(
             f"UPDATE {self.table} "  # noqa: S608
             f"SET status = 'done', locked_until = NULL, updated_at = {p1} "
             f"WHERE id = {p2} AND worker_id = {p3}",
@@ -488,7 +488,7 @@ class DatabaseJobBackend:
         else:
             p3, p4, p5, p6 = p2, p3, p4, p5
         params.extend([error[:MAX_ERROR_CHARS], now, job_id, worker_id])
-        await database.execute(
+        await database.aexecute(
             f"UPDATE {self.table} "  # noqa: S608
             f"SET status = {p1}, available_at = {avail_expr}, "
             f"locked_until = NULL, worker_id = NULL, "
@@ -500,7 +500,7 @@ class DatabaseJobBackend:
     async def reclaim_stale(self, now: int) -> int:
         database = self._db()
         p1, p2 = _holders(database.dialect, 2)
-        return await database.execute(
+        return await database.aexecute(
             f"UPDATE {self.table} "  # noqa: S608
             "SET status = 'pending', locked_until = NULL, "
             f"worker_id = NULL, updated_at = {p1} "

@@ -30,9 +30,9 @@ class Narrow(Model, table="lk_narrow"):
 async def db() -> AsyncIterator[Database]:
     assert POSTGRES is not None
     async for database in prepared(POSTGRES, max_size=6):
-        await database.execute("DROP TABLE IF EXISTS lk_narrow")
+        await database.aexecute("DROP TABLE IF EXISTS lk_narrow")
         # Hinoki creates bigint and unbounded numeric: bounded types need DDL.
-        await database.execute(
+        await database.aexecute(
             "CREATE TABLE lk_narrow (id bigint PRIMARY KEY, small int4 NOT NULL, "
             "ratio float8 NOT NULL, price numeric(5,2) NOT NULL, "
             "checked int4 NOT NULL)"
@@ -41,7 +41,7 @@ async def db() -> AsyncIterator[Database]:
         for key in range(1, 11):
             await Post.acreate(id=key, author_id=1, state="ready")
         yield database
-        await database.execute("DROP TABLE lk_narrow")
+        await database.aexecute("DROP TABLE lk_narrow")
 
 
 class Holding:
@@ -98,7 +98,7 @@ async def test_nowait_raises_and_a_savepoint_keeps_the_transaction(
 
 async def wait_briefly(db: Database) -> None:
     async with db.atomic():
-        await db.execute("SET LOCAL lock_timeout = '100ms'")
+        await db.aexecute("SET LOCAL lock_timeout = '100ms'")
         await Post.filter(id=1).for_update().aget()
 
 

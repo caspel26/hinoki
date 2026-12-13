@@ -120,12 +120,12 @@ async def database(tmp_path: Path) -> AsyncIterator[Database]:
     opened = await Database.connect(
         f"sqlite://{tmp_path / 'admin-soft-delete.sqlite3'}"
     )
-    await opened.execute(
+    await opened.aexecute(
         "CREATE TABLE admin_soft_deleted_rows (id integer PRIMARY KEY, "
         "owner text NOT NULL, status text NOT NULL, status_changed_at text NOT NULL, "
         "deleted_at text)"
     )
-    await opened.execute(
+    await opened.aexecute(
         "CREATE TABLE admin_soft_delete_dependents (id integer PRIMARY KEY, "
         "row_id integer NOT NULL REFERENCES admin_soft_deleted_rows(id) "
         "ON DELETE RESTRICT)"

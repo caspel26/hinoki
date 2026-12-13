@@ -257,12 +257,12 @@ def confirmed_app(
 async def items_db(tmp_path: Path) -> str:
     url = f"sqlite://{tmp_path / 'confirm_items.sqlite3'}"
     opened = await Database.connect(url)
-    await opened.execute(
+    await opened.aexecute(
         "CREATE TABLE confirm_items ("
         "id INTEGER PRIMARY KEY, name TEXT NOT NULL, "
         "done INTEGER NOT NULL DEFAULT 0, deleted_at TEXT NULL)"
     )
-    await opened.execute(
+    await opened.aexecute(
         "INSERT INTO confirm_items (id, name, done) VALUES "
         "(1, 'alpha', 0), (2, 'beta', 0), (3, 'gamma', 0)"
     )
@@ -535,7 +535,9 @@ async def test_bulk_confirmation_token_and_lifecycle_variants(items_db: str) -> 
                 hdrs,
             )
             assert altered.status == 403
-            rows = await db_conn.fetch("SELECT id, done FROM confirm_items ORDER BY id")
+            rows = await db_conn.afetch(
+                "SELECT id, done FROM confirm_items ORDER BY id"
+            )
             assert [(r["id"], r["done"]) for r in rows] == [(1, 0), (2, 0), (3, 0)]
 
             # Valid token runs
@@ -552,7 +554,9 @@ async def test_bulk_confirmation_token_and_lifecycle_variants(items_db: str) -> 
                 hdrs,
             )
             assert done.status == 303
-            rows = await db_conn.fetch("SELECT id, done FROM confirm_items ORDER BY id")
+            rows = await db_conn.afetch(
+                "SELECT id, done FROM confirm_items ORDER BY id"
+            )
             assert [(r["id"], r["done"]) for r in rows] == [(1, 1), (2, 1), (3, 0)]
 
             # Bulk soft-delete (default delete action)
@@ -578,7 +582,7 @@ async def test_bulk_confirmation_token_and_lifecycle_variants(items_db: str) -> 
                 hdrs,
             )
             assert done_del.status == 303
-            del_row = await db_conn.fetch_one(
+            del_row = await db_conn.afetch_one(
                 "SELECT deleted_at FROM confirm_items WHERE id = 1"
             )
             assert del_row is not None and del_row["deleted_at"] is not None
@@ -608,13 +612,13 @@ async def test_bulk_confirmation_token_and_lifecycle_variants(items_db: str) -> 
                 query="deleted=1",
             )
             assert done_res.status == 303
-            res_row = await db_conn.fetch_one(
+            res_row = await db_conn.afetch_one(
                 "SELECT deleted_at FROM confirm_items WHERE id = 1"
             )
             assert res_row is not None and res_row["deleted_at"] is None
 
             # Soft-delete again, then hard-delete
-            await db_conn.execute(
+            await db_conn.aexecute(
                 "UPDATE confirm_items "
                 "SET deleted_at = '2026-12-01T00:00:00Z' WHERE id = 1"
             )
@@ -643,7 +647,7 @@ async def test_bulk_confirmation_token_and_lifecycle_variants(items_db: str) -> 
             )
             assert done_hd.status == 303
             assert (
-                await db_conn.fetch_one("SELECT id FROM confirm_items WHERE id = 1")
+                await db_conn.afetch_one("SELECT id FROM confirm_items WHERE id = 1")
                 is None
             )
     finally:
@@ -662,7 +666,7 @@ async def test_delete_requires_signed_confirm_token(items_db: str) -> None:
                 client, "/admin/confirm-items/1/delete", [("csrf", csrf)], hdrs
             )
             assert direct.status == 200
-            row1 = await db_conn.fetch_one(
+            row1 = await db_conn.afetch_one(
                 "SELECT deleted_at FROM confirm_items WHERE id = 1"
             )
             assert row1 is not None and row1["deleted_at"] is None
@@ -679,7 +683,7 @@ async def test_delete_requires_signed_confirm_token(items_db: str) -> None:
                 hdrs,
             )
             assert cross.status == 403
-            row2 = await db_conn.fetch_one(
+            row2 = await db_conn.afetch_one(
                 "SELECT deleted_at FROM confirm_items WHERE id = 2"
             )
             assert row2 is not None and row2["deleted_at"] is None
@@ -692,7 +696,7 @@ async def test_delete_requires_signed_confirm_token(items_db: str) -> None:
                 hdrs,
             )
             assert done.status == 303
-            gone1 = await db_conn.fetch_one(
+            gone1 = await db_conn.afetch_one(
                 "SELECT deleted_at FROM confirm_items WHERE id = 1"
             )
             assert gone1 is not None and gone1["deleted_at"] is not None

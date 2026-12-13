@@ -54,11 +54,11 @@ A name with the `a` prefix awaits the database (`aget`, `acreate`, `acount`); th
 | QuerySet reads | `await qs`, `afirst`, `aget`, `aget_as`, `aget_or_none_as`, `acount`, `aexists`, `aproject`, `apaginate`, `apaginate_as` | `list`, `first`, `get`, `get_as`, `get_or_none_as`, `count`, `exists`, `project`, `paginate`, `paginate_as` | |
 | QuerySet writes | `aupdate`, `adelete` | `update`, `delete` | |
 | Relations | `select_related`, `prefetch_related` | same | Never lazy in either style |
-| Raw SQL (`Database.fetch`, `fetch_one`, `execute`) | async | via `run_sync(...)` | Async-only escape hatch; these methods keep their unprefixed names |
+| Raw SQL (`Database.afetch`, `afetch_one`, `aexecute`) | async | via `run_sync(...)` | Async-only escape hatch with no blocking twin |
 | Transactions | `atomic=True` | same | The runtime owns it |
 | Atomic blocks | `async with db.atomic():`, `@db.atomic` on `async def` | `with db.atomic():`, `@db.atomic` on `def` | Sync forms raise `RuntimeError` on the loop ([transactions](transactions.md#atomic-blocks-and-functions-in-application-code)) |
 | `Schema`, `Request`, `Response`, parsers, renderers | plain code | same | No I/O |
-| Cache (`Cache`, `MemoryCache`, `DatabaseCache`) | `aget`, `aset`, `adelete`, `aget_bytes`, `aset_bytes`, `get_schema`, `set_schema`, `get_or_set` | `get`, `set`, `delete`, `get_bytes`, `set_bytes` (or `run_sync(...)` for the unprefixed async methods) | `get_schema`, `set_schema`, and `get_or_set` are async-only and keep their unprefixed names; the database backend's sync calls work where sync model calls do |
+| Cache (`Cache`, `MemoryCache`, `DatabaseCache`) | `aget`, `aset`, `adelete`, `aget_bytes`, `aset_bytes`, `aget_schema`, `aset_schema`, `aget_or_set` | `get`, `set`, `delete`, `get_bytes`, `set_bytes` (or `run_sync(...)` for the async-only methods) | `aget_schema`, `aset_schema`, and `aget_or_set` have no blocking twin; the database backend's sync calls work where sync model calls do |
 | File storage (`MemoryFileStorage`, `LocalFileStorage`) | `asave`, `aread`, `aexists`, `adelete` | `save`, `read`, `exists`, `delete` | `open_response` is async only; `LocalFileStorage` sync calls run in the caller's thread |
 | Rate limit (`RateLimit`) | `adecide`, `acheck` | `decide`, `check` | A custom `RateLimitPolicy.check` may be `def` or `async def` |
 | Password hashing | `await hasher.ahash/averify` | `hash`, `verify` | Async calls use their own bounded pool |
@@ -70,7 +70,7 @@ A name with the `a` prefix awaits the database (`aget`, `acreate`, `acount`); th
 
 ## Calling async-only methods from sync code
 
-Raw SQL (`Database.fetch`, `fetch_one`, `execute`) and typed cache helpers (`Cache.get_schema`, `set_schema`, `get_or_set`) are async-only and keep their unprefixed names. From a sync handler, hook, command or `with app.blocking():`, hand the coroutine to `run_sync(...)`:
+Raw SQL (`Database.afetch`, `afetch_one`, `aexecute`) and typed cache helpers (`Cache.aget_schema`, `aset_schema`, `aget_or_set`) are async-only and have no blocking twin. From a sync handler, hook, command or `with app.blocking():`, hand the coroutine to `run_sync(...)`:
 
 ```python
 from hinoki.blocking import run_sync
@@ -79,10 +79,10 @@ from hinoki.db import Database
 
 
 def load_summary(database: Database, cache: Cache) -> Summary | None:
-    cached = run_sync(cache.get_schema("summary", Summary))
+    cached = run_sync(cache.aget_schema("summary", Summary))
     if cached is not None:
         return cached
-    row = run_sync(database.fetch_one("SELECT count(*) AS count FROM invoices"))
+    row = run_sync(database.afetch_one("SELECT count(*) AS count FROM invoices"))
     ...
 ```
 
@@ -123,7 +123,7 @@ interrupt (Ctrl-C) during a call cancels the call before the modules close.
 * **Sync hooks share the pool with sync handlers.** A flood of bad credentials or slow hooks can fill the queue and turn legitimate sync work into `503`. Keep sync hooks short, reject malformed credentials before touching the database, and prefer async hooks.
 * **A sync auth hook runs before the action's transaction opens**, so it is never part of it.
 * **Sync model calls need a Hinoki sync context**: a sync handler, hook or command, or `app.blocking()`. `SyncClient` does not give the test body one: use the async API (an async fixture) there.
-* **Async only:** module lifespans, admin hooks, background tasks (`ctx.tasks.start_soon` takes coroutines), raw `Database` SQL (`fetch`, `fetch_one`, `execute`), and `Cache.get_schema`/`set_schema`/`get_or_set` (call the last two from sync code with `run_sync(...)`). A sync error handler runs on the loop and must not call the ORM; its failure is treated as unhandled.
+* **Async only:** module lifespans, admin hooks, background tasks (`ctx.tasks.start_soon` takes coroutines), raw `Database` SQL (`afetch`, `afetch_one`, `aexecute`), and `Cache.aget_schema`/`aset_schema`/`aget_or_set` (call the last two from sync code with `run_sync(...)`). A sync error handler runs on the loop and must not call the ORM; its failure is treated as unhandled.
 * **`SyncClient`** works only inside its `with` block and raises a timeout error after `timeout` seconds (default 60).
 
 The test suite exercises sync and async handlers, sync authentication hooks, ORM calls through both clients, mixed traffic and cancellation against a disposable database.

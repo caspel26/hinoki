@@ -62,8 +62,8 @@ async def worker(
     dialect, url = request.param
     url = url or f"sqlite:///{tmp_path / 'settings.db'}"
     database = await Database.connect(url, max_size=1, wait=1)
-    await database.execute(f"DROP TABLE IF EXISTS {Setting.__table__}")
-    await database.execute(
+    await database.aexecute(f"DROP TABLE IF EXISTS {Setting.__table__}")
+    await database.aexecute(
         create_table_sql(Setting.__table__, table_state(Setting), dialect)
     )
     app = Hinoki(
@@ -79,7 +79,7 @@ async def worker(
         yield started, database
     finally:
         await started.stop()
-        await database.execute(f"DROP TABLE IF EXISTS {Setting.__table__}")
+        await database.aexecute(f"DROP TABLE IF EXISTS {Setting.__table__}")
         database.close()
 
 
@@ -89,7 +89,7 @@ async def test_a_stored_row_beyond_the_input_bounds_reads_back(
     started, database = worker
     payload = {f"{'k' * 300}{index}": index for index in range(MAX_MAPPING_ITEMS + 1)}
     text = json.dumps(payload).replace("'", "''")
-    await database.execute(
+    await database.aexecute(
         f"INSERT INTO {Setting.__table__} (id, name, payload) "  # noqa: S608 - fixed test table
         f"VALUES (1, 'big', '{text}')"
     )
@@ -121,7 +121,7 @@ async def test_dict_writes_match_the_python_lane(
     port = started.address[1]
     native = [masked(await request(port, *step)) for step in sequence]
     started.core._disarm_crud_plans()
-    await database.execute(f"DELETE FROM {Setting.__table__}")  # noqa: S608 - fixed test table
+    await database.aexecute(f"DELETE FROM {Setting.__table__}")  # noqa: S608 - fixed test table
     python = [masked(await request(port, *step)) for step in sequence]
     assert native == python
     assert [item[0] for item in native] == [201, 422, 422, 201, 200, 200]

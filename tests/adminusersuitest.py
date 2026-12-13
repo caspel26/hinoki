@@ -60,7 +60,7 @@ async def world(tmp_path: Path) -> AsyncIterator[tuple[ASGIClient, Database]]:
     url = f"sqlite://{tmp_path / 'ui.sqlite3'}"
     database = await Database.connect(url, max_size=2)
     await migrator.apply(database, migrations_path(), namespace="admin")
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE ui_notes (id integer PRIMARY KEY, title text NOT NULL)"
     )
     site = Admin(users=accounts())

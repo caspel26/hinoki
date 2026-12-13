@@ -87,14 +87,14 @@ def test_a_corrupt_stored_value_is_a_field_error() -> None:
 async def db() -> AsyncIterator[Database]:
     assert URL is not None
     database = await Database.connect(URL, max_size=2, wait=0.5)
-    await database.execute("DROP TABLE IF EXISTS net_machines")
-    await database.execute(
+    await database.aexecute("DROP TABLE IF EXISTS net_machines")
+    await database.aexecute(
         "CREATE TABLE net_machines (id uuid PRIMARY KEY, v4 text NOT NULL, "
         "v6 text, subnet text, subnet6 text)"
     )
     with use_database(database):
         yield database
-    await database.execute("DROP TABLE IF EXISTS net_machines")
+    await database.aexecute("DROP TABLE IF EXISTS net_machines")
     database.close()
 
 

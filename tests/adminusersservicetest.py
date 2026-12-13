@@ -226,7 +226,7 @@ async def test_deleting_a_user_cascades_sessions_and_grants(
     user = await accounts.create_user("ada", PASSWORD)
     await accounts.open_session(user)
     await accounts.set_grants(user, {("posts", "view")})
-    await database.execute("PRAGMA foreign_keys = ON")
+    await database.aexecute("PRAGMA foreign_keys = ON")
 
     await AdminUser.filter(id=user.id).adelete()
 

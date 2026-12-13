@@ -36,8 +36,8 @@ async def test_writers_contending_on_a_row_finish(writes: int) -> None:
     database = await Database.connect(POSTGRES, max_size=16, wait=30)
     try:
         for model in (LockCounter, LockEntry):
-            await database.execute(f"DROP TABLE IF EXISTS {model.__table__}")
-            await database.execute(
+            await database.aexecute(f"DROP TABLE IF EXISTS {model.__table__}")
+            await database.aexecute(
                 create_table_sql(model.__table__, table_state(model), "postgres")
             )
         with use_database(database):

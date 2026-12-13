@@ -654,7 +654,7 @@ class Cache(Resource):
     def scan(self, prefix: str = "", *, limit: int = 100) -> list[str]:
         return run_sync(self.ascan(prefix, limit=limit))
 
-    async def get_or_set[T](
+    async def aget_or_set[T](
         self,
         key: str,
         factory: Callable[[], Awaitable[T]],
@@ -676,7 +676,7 @@ class Cache(Resource):
             await self.aset(key, value, ttl=ttl, max_value_bytes=max_value_bytes)
         return value
 
-    async def get_schema(
+    async def aget_schema(
         self,
         key: str,
         schema: type[S],
@@ -696,7 +696,7 @@ class Cache(Resource):
             await self.adelete(key)
             return None
 
-    async def set_schema(
+    async def aset_schema(
         self,
         key: str,
         value: S,
@@ -705,7 +705,7 @@ class Cache(Resource):
         max_value_bytes: int | None = None,
     ) -> None:
         """Store the declared fields of ``value``; computed values are left out
-        so ``get_schema`` validates them back. A schema with a ``Secret``
+        so ``aget_schema`` validates them back. A schema with a ``Secret``
         field is refused: the cache would only ever hold its mask."""
         encoded = _schema_bytes(value)
         if max_value_bytes is None:
@@ -718,7 +718,7 @@ class Cache(Resource):
 
 def _schema_bytes(value: Schema) -> bytes:
     if not isinstance(value, Schema):
-        raise TypeError("set_schema stores a Schema instance")
+        raise TypeError("aset_schema stores a Schema instance")
     secret = _secret_field(type(value))
     if secret is not None:
         raise ValueError(
@@ -1390,13 +1390,13 @@ class DatabaseCache(Cache):
         return numbered_placeholders(self.database.dialect, sql)
 
     async def _execute(self, sql: str, *params: Param) -> int:
-        return await self.database.execute(self._sql(sql), *params)
+        return await self.database.aexecute(self._sql(sql), *params)
 
     async def _fetch(self, sql: str, *params: Param) -> list[Row]:
-        return await self.database.fetch(self._sql(sql), *params)
+        return await self.database.afetch(self._sql(sql), *params)
 
     async def _fetch_one(self, sql: str, *params: Param) -> Row | None:
-        return await self.database.fetch_one(self._sql(sql), *params)
+        return await self.database.afetch_one(self._sql(sql), *params)
 
     def bind(self, database: Database) -> None:
         if not self._configured_database:

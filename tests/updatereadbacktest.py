@@ -49,11 +49,11 @@ async def database(
 ) -> AsyncIterator[Database]:
     dialect, url = request.param
     db = await Database.connect(url or f"sqlite:///{tmp_path / 'rb.db'}", max_size=2)
-    await db.execute(f"DROP TABLE IF EXISTS {Draft.__table__}")
-    await db.execute(create_table_sql(Draft.__table__, table_state(Draft), dialect))
+    await db.aexecute(f"DROP TABLE IF EXISTS {Draft.__table__}")
+    await db.aexecute(create_table_sql(Draft.__table__, table_state(Draft), dialect))
     with use_database(db):
         yield db
-    await db.execute(f"DROP TABLE IF EXISTS {Draft.__table__}")
+    await db.aexecute(f"DROP TABLE IF EXISTS {Draft.__table__}")
     db.close()
 
 
@@ -80,13 +80,13 @@ async def test_update_reads_many_rows_back_in_bounded_chunks(
         await Draft(id=number, status="draft").asave()
     monkeypatch.setattr("hinoki.orm.queryset.IN_CHUNK", 2)
     statements: list[str] = []
-    original = database.fetch
+    original = database.afetch
 
     async def spy(sql: str, *params: Any) -> list[dict[str, object]]:
         statements.append(sql)
         return await original(sql, *params)
 
-    monkeypatch.setattr(database, "fetch", spy)
+    monkeypatch.setattr(database, "afetch", spy)
 
     rows = await Draft.filter(status="draft").aupdate({"status": "live"})
 

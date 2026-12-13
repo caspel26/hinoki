@@ -149,7 +149,7 @@ def test_text_is_normalised_before_it_is_checked_and_written() -> None:
 
 async def test_writes_store_the_normalised_text(tmp_path: Path) -> None:
     database = await Database.connect(f"sqlite://{tmp_path / 'v.sqlite3'}")
-    await database.execute(
+    await database.aexecute(
         create_table_sql(Priced.__table__, table_state(Priced), "sqlite")
     )
     with use_database(database):
@@ -161,7 +161,7 @@ async def test_writes_store_the_normalised_text(tmp_path: Path) -> None:
         await Priced.filter(id=record.id).aupdate({"tag": " THREE "})
         stored = sorted(
             row["tag"]
-            for row in await database.fetch("SELECT tag FROM model_validator_priced")
+            for row in await database.afetch("SELECT tag FROM model_validator_priced")
         )
     assert stored == ["three", "two"]
     database.close()
@@ -277,15 +277,15 @@ def test_invalid_constraints_and_async_validators_fail_at_declaration() -> None:
 async def db() -> AsyncIterator[Database]:
     assert URL is not None
     database = await Database.connect(URL, max_size=2, wait=0.5)
-    await database.execute("DROP TABLE IF EXISTS model_validator_records")
-    await database.execute(
+    await database.aexecute("DROP TABLE IF EXISTS model_validator_records")
+    await database.aexecute(
         "CREATE TABLE model_validator_records (id uuid PRIMARY KEY, "
         "code text NOT NULL, "
         "label text NOT NULL, amount int NOT NULL, state text NOT NULL)"
     )
     with use_database(database):
         yield database
-    await database.execute("DROP TABLE IF EXISTS model_validator_records")
+    await database.aexecute("DROP TABLE IF EXISTS model_validator_records")
     database.close()
 
 
@@ -293,7 +293,7 @@ async def db() -> AsyncIterator[Database]:
 async def test_invalid_create_and_bulk_update_do_not_write(db: Database) -> None:
     with pytest.raises(ModelValidationError):
         await ValidatedRecord.acreate(code="bad!", label="ok", amount=2)
-    assert await db.fetch_one(
+    assert await db.afetch_one(
         "SELECT count(*) AS count FROM model_validator_records"
     ) == {"count": 0}
 

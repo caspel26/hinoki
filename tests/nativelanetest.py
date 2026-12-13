@@ -100,12 +100,12 @@ class Holder(Module):
     @asynccontextmanager
     async def lifespan(self, ctx: ModuleContext) -> AsyncIterator[None]:
         database = ctx.get(Database)
-        await database.execute(
+        await database.aexecute(
             "create table if not exists lane_notes "
             "(id integer primary key, title text not null)"
         )
-        await database.execute("delete from lane_notes")
-        await database.execute(
+        await database.aexecute("delete from lane_notes")
+        await database.aexecute(
             "insert into lane_notes (id, title) "
             "values (1, 'one'), (2, 'two'), (3, 'three')"
         )
@@ -115,18 +115,18 @@ class Holder(Module):
 
     @staticmethod
     async def writers(database: Database) -> None:
-        await database.execute(
+        await database.aexecute(
             "create table if not exists lane_writers "
             "(id integer primary key, name text not null)"
         )
-        await database.execute(
+        await database.aexecute(
             "create table if not exists lane_pieces (id integer primary key, "
             "writer_id integer references lane_writers (id), title text not null)"
         )
-        await database.execute("delete from lane_pieces")
-        await database.execute("delete from lane_writers")
-        await database.execute("insert into lane_writers (id, name) values (1, 'ann')")
-        await database.execute(
+        await database.aexecute("delete from lane_pieces")
+        await database.aexecute("delete from lane_writers")
+        await database.aexecute("insert into lane_writers (id, name) values (1, 'ann')")
+        await database.aexecute(
             "insert into lane_pieces (id, writer_id, title) "
             "values (1, 1, 'first'), (2, null, 'orphan'), (3, 1, 'third')"
         )
@@ -1181,7 +1181,7 @@ async def test_handle_native_is_non_deferred_and_atomic_rolls_back_on_encode_err
                 context=pipeline.native_context("r3"),
             )
         db = Holder.current[-1]
-        rows = await db.fetch("select id from lane_notes where id = 99")
+        rows = await db.afetch("select id from lane_notes where id = 99")
         assert rows == []
     finally:
         await pipeline.lifespan.shutdown()
@@ -1338,7 +1338,7 @@ async def test_kiso_fallback_lane_uses_deferred_json_and_preserves_parity(
         )
         assert atomic_resp.status == 500 and atomic_resp.payload is NO_PAYLOAD
         db = Holder.current[-1]
-        assert await db.fetch("select id from lane_notes where id = 77") == []
+        assert await db.afetch("select id from lane_notes where id = 77") == []
 
         for path, expected_status, expected_body in [
             ("/plain", 200, b'{"n":1}'),

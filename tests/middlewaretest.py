@@ -83,7 +83,7 @@ class Rows(Middleware):
 
     async def __call__(self, request: MiddlewareRequest, call_next: Next) -> Response:
         response = await call_next()
-        rows = await current_database().fetch(f"SELECT name FROM {TABLE}")  # noqa: S608
+        rows = await current_database().afetch(f"SELECT name FROM {TABLE}")  # noqa: S608
         events.append(f"status={response.status} rows={len(rows)}")
         return response
 
@@ -138,7 +138,7 @@ async def private() -> dict[str, int]:
 
 @http.post("/items", atomic=True, middleware=[Rows()])
 async def create(body: Item, fail: bool = False) -> Item:
-    await current_database().execute(
+    await current_database().aexecute(
         f"INSERT INTO {TABLE} (name) VALUES (?)",  # noqa: S608
         body.name,
     )
@@ -160,7 +160,7 @@ def url(tmp_path: Path) -> str:
 @pytest.fixture
 async def database(url: str) -> AsyncIterator[Database]:
     opened = await Database.connect(url, max_size=2)
-    await opened.execute(f"CREATE TABLE {TABLE} (name text PRIMARY KEY)")
+    await opened.aexecute(f"CREATE TABLE {TABLE} (name text PRIMARY KEY)")
     try:
         with use_database(opened):
             yield opened

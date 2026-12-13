@@ -43,7 +43,7 @@ def url(tmp_path: Path) -> str:
 @pytest.fixture
 async def database(url: str) -> AsyncIterator[Database]:
     opened = await Database.connect(url, max_size=2)
-    await opened.execute(f"CREATE TABLE {TABLE} (name text PRIMARY KEY)")
+    await opened.aexecute(f"CREATE TABLE {TABLE} (name text PRIMARY KEY)")
     try:
         with use_database(opened):
             yield opened
@@ -52,12 +52,12 @@ async def database(url: str) -> AsyncIterator[Database]:
 
 
 async def names(database: Database) -> list[str]:
-    rows = await database.fetch(f"SELECT name FROM {TABLE} ORDER BY name")  # noqa: S608
+    rows = await database.afetch(f"SELECT name FROM {TABLE} ORDER BY name")  # noqa: S608
     return [row["name"] for row in rows]
 
 
 async def insert(name: str) -> None:
-    await current_database().execute(INSERT, name)
+    await current_database().aexecute(INSERT, name)
 
 
 async def failing_block(
@@ -542,19 +542,19 @@ async def test_atomic_failed_commit_does_not_double_rollback(
     """Deferred FK violation at COMMIT raises without a spurious rollback log."""
     opened = await Database.connect(f"sqlite://{tmp_path / 'deferred_fk.sqlite3'}")
     try:
-        await opened.execute("PRAGMA foreign_keys = ON")
-        await opened.execute("CREATE TABLE fk_parent (id INTEGER PRIMARY KEY)")
-        await opened.execute(
+        await opened.aexecute("PRAGMA foreign_keys = ON")
+        await opened.aexecute("CREATE TABLE fk_parent (id INTEGER PRIMARY KEY)")
+        await opened.aexecute(
             "CREATE TABLE fk_child (id INTEGER PRIMARY KEY, parent_id INTEGER "
             "NOT NULL REFERENCES fk_parent(id) DEFERRABLE INITIALLY DEFERRED)"
         )
-        await opened.execute("INSERT INTO fk_parent (id) VALUES (1)")
-        await opened.execute("INSERT INTO fk_child (id, parent_id) VALUES (1, 1)")
+        await opened.aexecute("INSERT INTO fk_parent (id) VALUES (1)")
+        await opened.aexecute("INSERT INTO fk_child (id, parent_id) VALUES (1, 1)")
 
         async def delete_parent() -> None:
             async with db.atomic():
-                await opened.execute("PRAGMA defer_foreign_keys = ON")
-                await opened.execute("DELETE FROM fk_parent WHERE id = 1")
+                await opened.aexecute("PRAGMA defer_foreign_keys = ON")
+                await opened.aexecute("DELETE FROM fk_parent WHERE id = 1")
 
         with (
             use_database(opened),
@@ -563,7 +563,7 @@ async def test_atomic_failed_commit_does_not_double_rollback(
         ):
             await delete_parent()
         assert "rollback failed" not in caplog.text
-        rows = await opened.fetch("SELECT id FROM fk_parent")
+        rows = await opened.afetch("SELECT id FROM fk_parent")
         assert [row["id"] for row in rows] == [1]
     finally:
         opened.close()

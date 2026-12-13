@@ -81,7 +81,7 @@ UNCHECKED = {"/tuple", "/typeddict"}
 async def url(tmp_path: Path) -> str:
     url = f"sqlite:///{tmp_path}/lazy.db"
     db = await Database.connect(url)
-    await db.execute(
+    await db.aexecute(
         create_table_sql("lazy_narrow_rows", table_state(LazyRow), db.dialect)
     )
     with use_database(db):

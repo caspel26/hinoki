@@ -155,10 +155,10 @@ MODELS: tuple[type[Model], ...] = (
 
 async def _setup_db(database: Database) -> None:
     for model in reversed(MODELS):
-        await database.execute(f'DROP TABLE IF EXISTS "{model.__table__}"')
+        await database.aexecute(f'DROP TABLE IF EXISTS "{model.__table__}"')
     for model in MODELS:
         sql = create_table_sql(model.__table__, table_state(model), database.dialect)
-        await database.execute(sql)
+        await database.aexecute(sql)
 
 
 async def _seed() -> None:
@@ -279,7 +279,7 @@ async def test_lazy_materialization_does_not_requery_and_tracks_mutations(
     calls = 0
     orig_list = db.fetch_projected_list
     orig_page = db.fetch_projected_page
-    orig_fetch = db.fetch
+    orig_fetch = db.afetch
 
     async def count_list(*args: Any, **kwargs: Any) -> Any:
         nonlocal calls
@@ -298,7 +298,7 @@ async def test_lazy_materialization_does_not_requery_and_tracks_mutations(
 
     monkeypatch.setattr(db, "fetch_projected_list", count_list)
     monkeypatch.setattr(db, "fetch_projected_page", count_page)
-    monkeypatch.setattr(db, "fetch", count_fetch)
+    monkeypatch.setattr(db, "afetch", count_fetch)
 
     projected = await ProjArticle.all().order_by("id").aproject(ArticleOut)
     assert calls == 1
@@ -715,7 +715,7 @@ async def test_prefetch_m2m_and_reverse_fk_projection_and_lazy_materialization(
     async def forbid_fetch(*_args: Any, **_kwargs: Any) -> Any:
         raise AssertionError("Lazy materialization must not hit the database")
 
-    monkeypatch.setattr(db, "fetch", forbid_fetch)
+    monkeypatch.setattr(db, "afetch", forbid_fetch)
     assert list(projected) == expected_schemas
     assert list(projected_authors) == expected_authors
 

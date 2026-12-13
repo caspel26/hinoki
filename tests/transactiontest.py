@@ -47,27 +47,27 @@ def database() -> Database:
 
 @http.post("/ok", status=201, atomic=True)
 async def create_ok(request: Request, data: Item) -> dict[str, str]:
-    await database().execute(f"INSERT INTO {TABLE} (name) VALUES ($1)", data.name)  # noqa: S608
+    await database().aexecute(f"INSERT INTO {TABLE} (name) VALUES ($1)", data.name)  # noqa: S608
     return {"name": data.name}
 
 
 @http.post("/crash", atomic=True)
 async def create_then_crash(request: Request, data: Item) -> dict[str, str]:
-    await database().execute(f"INSERT INTO {TABLE} (name) VALUES ($1)", data.name)  # noqa: S608
+    await database().aexecute(f"INSERT INTO {TABLE} (name) VALUES ($1)", data.name)  # noqa: S608
     raise RuntimeError("secret failure")
 
 
 @http.post("/conflict", atomic=True)
 async def create_then_conflict(request: Request, data: Item) -> dict[str, str]:
-    await database().execute(f"INSERT INTO {TABLE} (name) VALUES ($1)", data.name)  # noqa: S608
+    await database().aexecute(f"INSERT INTO {TABLE} (name) VALUES ($1)", data.name)  # noqa: S608
     raise Conflict("Already there.", code="already_there")
 
 
 @http.post("/duplicate", atomic=True)
 async def create_duplicate(request: Request, data: Item) -> dict[str, str]:
     sql = f"INSERT INTO {TABLE} (name) VALUES ($1)"  # noqa: S608
-    await database().execute(sql, data.name)
-    await database().execute(sql, data.name)
+    await database().aexecute(sql, data.name)
+    await database().aexecute(sql, data.name)
     return {}
 
 
@@ -75,22 +75,22 @@ async def create_duplicate(request: Request, data: Item) -> dict[str, str]:
 async def swallow_database_error(request: Request, data: Item) -> dict[str, str]:
     """Catches a constraint error and returns normally: the commit must fail."""
     sql = f"INSERT INTO {TABLE} (name) VALUES ($1)"  # noqa: S608
-    await database().execute(sql, data.name)
+    await database().aexecute(sql, data.name)
     with suppress(UniqueViolation):
-        await database().execute(sql, data.name)
+        await database().aexecute(sql, data.name)
     return {"name": data.name}
 
 
 @http.post("/slow", atomic=True)
 async def create_slow(request: Request, data: Item) -> dict[str, str]:
-    await database().execute(f"INSERT INTO {TABLE} (name) VALUES ($1)", data.name)  # noqa: S608
-    await database().fetch("SELECT pg_sleep(5)")
+    await database().aexecute(f"INSERT INTO {TABLE} (name) VALUES ($1)", data.name)  # noqa: S608
+    await database().afetch("SELECT pg_sleep(5)")
     return {}
 
 
 @http.get("/count")
 async def count(request: Request) -> dict[str, int]:
-    rows = await database().fetch(f"SELECT count(*)::int AS c FROM {TABLE}")  # noqa: S608
+    rows = await database().afetch(f"SELECT count(*)::int AS c FROM {TABLE}")  # noqa: S608
     return {"count": rows[0]["c"]}
 
 
@@ -111,11 +111,11 @@ def make_app(**runtime: float) -> Hinoki:
 async def table() -> AsyncIterator[None]:
     assert URL is not None
     admin = await Database.connect(URL, max_size=1)
-    await admin.execute(f"DROP TABLE IF EXISTS {TABLE}")
-    await admin.execute(f"CREATE TABLE {TABLE} (name text PRIMARY KEY)")
+    await admin.aexecute(f"DROP TABLE IF EXISTS {TABLE}")
+    await admin.aexecute(f"CREATE TABLE {TABLE} (name text PRIMARY KEY)")
     Holder.current.clear()
     yield
-    await admin.execute(f"DROP TABLE IF EXISTS {TABLE}")
+    await admin.aexecute(f"DROP TABLE IF EXISTS {TABLE}")
     admin.close()
 
 

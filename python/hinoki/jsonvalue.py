@@ -16,7 +16,7 @@ containers."""
 
 class DecodedText(str):
     """A top-level JSON string a database driver has already decoded, as a row of
-    ``db.fetch`` holds it. It is a ``str`` in every way; the class only tells
+    ``db.afetch`` holds it. It is a ``str`` in every way; the class only tells
     ``Model.from_row`` not to read it as JSON text a second time."""
 
     __slots__ = ()

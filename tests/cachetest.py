@@ -56,8 +56,8 @@ async def test_memory_cache_typed_bytes_schema_and_namespaces() -> None:
     await namespaced.aset("value", "separate", ttl=30)
     assert await namespaced.aget("value") == "separate"
     assert await cache.aget("value") == {"count": 3}
-    await cache.set_schema("summary", Summary(total=7), ttl=30)
-    assert await cache.get_schema("summary", Summary) == Summary(total=7)
+    await cache.aset_schema("summary", Summary(total=7), ttl=30)
+    assert await cache.aget_schema("summary", Summary) == Summary(total=7)
     await cache.aset_bytes("raw", b"", ttl=30)
     assert await cache.aget_bytes("raw") == b""
     assert await cache.adelete("raw")
@@ -88,8 +88,8 @@ async def test_memory_cache_ttl_and_get_or_set() -> None:
         calls += 1
         return {"count": calls}
 
-    assert await cache.get_or_set("lazy", make_value, ttl=30) == {"count": 1}
-    assert await cache.get_or_set("lazy", make_value, ttl=30) == {"count": 1}
+    assert await cache.aget_or_set("lazy", make_value, ttl=30) == {"count": 1}
+    assert await cache.aget_or_set("lazy", make_value, ttl=30) == {"count": 1}
     await cache.aset("short", "expires", ttl=0.001)
     await asyncio.sleep(0.01)
     assert await cache.aget("short") is None
@@ -103,8 +103,8 @@ async def test_schema_version_mismatch_is_a_cache_miss() -> None:
         total: int
 
     cache = MemoryCache(max_entries=4, max_bytes=1024)
-    await cache.set_schema("record", Old(title="old"), ttl=30)
-    assert await cache.get_schema("record", New) is None
+    await cache.aset_schema("record", Old(title="old"), ttl=30)
+    assert await cache.aget_schema("record", New) is None
     assert await cache.aget("record") is None
 
 
@@ -121,7 +121,7 @@ async def test_memory_cache_injected_into_async_and_sync_handlers() -> None:
 async def test_database_cache_is_shared_and_expires(tmp_path: object) -> None:
     database = await Database.connect(f"sqlite://{tmp_path}/cache.sqlite3")
     try:
-        await database.execute(
+        await database.aexecute(
             "CREATE TABLE hinoki_cache (cache_key varchar(256) PRIMARY KEY, "
             "value_hex text NOT NULL, expires_at text NOT NULL)"
         )
@@ -142,11 +142,11 @@ async def test_database_cache_is_shared_and_expires(tmp_path: object) -> None:
 async def test_database_cache_rejects_corrupt_expiry(tmp_path: object) -> None:
     database = await Database.connect(f"sqlite://{tmp_path}/cache-corrupt.sqlite3")
     try:
-        await database.execute(
+        await database.aexecute(
             "CREATE TABLE hinoki_cache (cache_key varchar(256) PRIMARY KEY, "
             "value_hex text NOT NULL, expires_at varchar(64) NOT NULL)"
         )
-        await database.execute(
+        await database.aexecute(
             "INSERT INTO hinoki_cache VALUES (?, ?, ?)", "broken", b"ok".hex(), "bad"
         )
         with pytest.raises(CacheDecodeError, match="expiry"):
@@ -160,18 +160,18 @@ async def test_expired_read_does_not_delete_concurrent_refresh(
 ) -> None:
     database = await Database.connect(f"sqlite://{tmp_path}/cache-race.sqlite3")
     try:
-        await database.execute(
+        await database.aexecute(
             "CREATE TABLE hinoki_cache (cache_key varchar(256) PRIMARY KEY, "
             "value_hex text NOT NULL, expires_at text NOT NULL)"
         )
         cache = DatabaseCache(database)
-        await database.execute(
+        await database.aexecute(
             "INSERT INTO hinoki_cache VALUES (?, ?, ?)",
             "race",
             b"stale".hex(),
             "2000-01-01T00:00:00+00:00",
         )
-        original_fetch_one = database.fetch_one
+        original_fetch_one = database.afetch_one
 
         async def read_then_refresh(sql: str, *params: Param) -> Row | None:
             row = await original_fetch_one(sql, *params)
@@ -179,7 +179,7 @@ async def test_expired_read_does_not_delete_concurrent_refresh(
                 await cache.aset_bytes("race", b"fresh", ttl=30)
             return row
 
-        monkeypatch.setattr(database, "fetch_one", read_then_refresh)
+        monkeypatch.setattr(database, "afetch_one", read_then_refresh)
         assert await cache.aget_bytes("race") is None
         monkeypatch.undo()
         assert await cache.aget_bytes("race") == b"fresh"
@@ -216,21 +216,21 @@ class Wrapped(Schema):
 async def test_cached_schemas_round_trip_without_computed_values() -> None:
     cache = MemoryCache(max_entries=4, max_bytes=4096)
     order = Order(lines=[Line(quantity=2)], first=Line(quantity=3))
-    await cache.set_schema("order", order, ttl=30)
+    await cache.aset_schema("order", order, ttl=30)
     assert await cache.aget("order") == {
         "lines": [{"quantity": 2}],
         "first": {"quantity": 3},
     }
-    assert await cache.get_schema("order", Order) == order
+    assert await cache.aget_schema("order", Order) == order
 
 
 async def test_schemas_with_secrets_are_not_cached() -> None:
     cache = MemoryCache(max_entries=4, max_bytes=4096)
     login = Login(user="ada", password=Secret("hunter2"))
     with pytest.raises(ValueError, match=r"Login\.password is a Secret"):
-        await cache.set_schema("login", login, ttl=30)
+        await cache.aset_schema("login", login, ttl=30)
     with pytest.raises(ValueError, match=r"Login\.password is a Secret"):
-        await cache.set_schema("wrapped", Wrapped(), ttl=30)
+        await cache.aset_schema("wrapped", Wrapped(), ttl=30)
     assert await cache.aget("login") is None
     assert await cache.aget("wrapped") is None
 
@@ -240,7 +240,7 @@ async def test_a_namespace_follows_its_database_cache_binding(
 ) -> None:
     database = await Database.connect(f"sqlite://{tmp_path}/cache-view.sqlite3")
     try:
-        await database.execute(
+        await database.aexecute(
             "CREATE TABLE hinoki_cache (cache_key varchar(256) PRIMARY KEY, "
             "value_hex text NOT NULL, expires_at text NOT NULL)"
         )
@@ -287,7 +287,7 @@ async def test_database_cache_unavailable_causes(
             await cache.aget_bytes("missing-table")
         assert exc_backend.value.cause == "backend"
 
-        await database.execute(
+        await database.aexecute(
             "CREATE TABLE hinoki_cache (cache_key varchar(256) PRIMARY KEY, "
             "value_hex text NOT NULL, expires_at varchar(64) NOT NULL)"
         )
@@ -296,7 +296,7 @@ async def test_database_cache_unavailable_causes(
         async def zero_delete(sql: str, *params: Param) -> int:
             return 0
 
-        monkeypatch.setattr(database, "execute", zero_delete)
+        monkeypatch.setattr(database, "aexecute", zero_delete)
         with pytest.raises(CacheUnavailable) as exc_cont:
             await cache.apop_bytes("k")
         assert exc_cont.value.cause == "contention"
@@ -317,7 +317,7 @@ async def test_scoped_max_value_bytes_memory_and_database(
         ceiling = 8 * 1024 * 1024
     else:
         database = await Database.connect(f"sqlite://{tmp_path}/cache-rr03.sqlite3")
-        await database.execute(
+        await database.aexecute(
             "CREATE TABLE hinoki_cache (cache_key varchar(256) PRIMARY KEY, "
             "value_hex text NOT NULL, expires_at varchar(64) NOT NULL)"
         )

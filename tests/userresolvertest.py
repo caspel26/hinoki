@@ -155,7 +155,7 @@ async def url(tmp_path: Path) -> str:
     database = await Database.connect(target, max_size=1, wait=1)
     try:
         for model in (Account, Loose, Invoice, Ticket):
-            await database.execute(
+            await database.aexecute(
                 create_table_sql(model.__table__, table_state(model), "sqlite")
             )
         with use_database(database):
@@ -891,7 +891,7 @@ async def test_native_crud_with_a_resolver_runs_in_python_and_refuses_unknown(
     database = await Database.connect(target, max_size=1, wait=1)
     try:
         for model in (Account, PlainItem):
-            await database.execute(
+            await database.aexecute(
                 create_table_sql(model.__table__, table_state(model), "sqlite")
             )
         with use_database(database):

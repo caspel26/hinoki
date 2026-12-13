@@ -192,10 +192,10 @@ def build_app(db_url: str) -> Hinoki:
 async def prepare_db(db_url: str) -> None:
     opened = await db.Database.connect(db_url)
     try:
-        await opened.execute(
+        await opened.aexecute(
             "CREATE TABLE parent (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"
         )
-        await opened.execute(
+        await opened.aexecute(
             "CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER "
             "NOT NULL, title TEXT NOT NULL UNIQUE)"
         )

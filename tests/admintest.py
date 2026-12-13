@@ -838,7 +838,7 @@ async def test_admin_bulk_lock_clause_matches_the_dialect(
 
     monkeypatch.setattr(
         "hinoki.admin.views.current_database",
-        lambda: SimpleNamespace(dialect=dialect, fetch=fetch),
+        lambda: SimpleNamespace(dialect=dialect, afetch=fetch),
     )
     principal = Caller(id="admin", user="admin")
     admin = NoteAdmin()
@@ -1154,10 +1154,10 @@ async def test_admin_write_with_hooks_keeps_the_queryset_scope(
     admin = SecretAdmin()
     admin.model = Secret
     principal = Caller(id="admin", user="admin")
-    await database.execute("INSERT INTO admin_secrets VALUES (1, 'original', false)")
+    await database.aexecute("INSERT INTO admin_secrets VALUES (1, 'original', false)")
     with use_database(database):
         row = await admin.queryset(principal).filter(id=1).aget()
-        await database.execute("UPDATE admin_secrets SET hidden = true WHERE id = 1")
+        await database.aexecute("UPDATE admin_secrets SET hidden = true WHERE id = 1")
         with pytest.raises(Secret.NotFound):
             await admin.save({"label": "updated"}, principal, row)
         stored = await Secret.aget(id=1)
@@ -1286,23 +1286,23 @@ async def site(pool: Pool) -> AsyncIterator[tuple[Client, Database]]:
     assert URL is not None
     db = await Database.connect(URL, max_size=1)
     for table in TABLES:
-        await db.execute(f"DROP TABLE IF EXISTS {table} CASCADE")
-    await db.execute(
+        await db.aexecute(f"DROP TABLE IF EXISTS {table} CASCADE")
+    await db.aexecute(
         "CREATE TABLE admin_owners (id bigint PRIMARY KEY, name varchar(20) NOT NULL)"
     )
-    await db.execute(
+    await db.aexecute(
         "CREATE TABLE admin_notes (id uuid PRIMARY KEY, title varchar(20) NOT NULL UNIQUE, "
         "body text NOT NULL, done boolean NOT NULL, rank bigint, due timestamptz, "
         "owner_id bigint REFERENCES admin_owners(id) ON DELETE SET NULL)"
     )
-    await db.execute(
+    await db.aexecute(
         "CREATE TABLE admin_secrets (id bigint PRIMARY KEY, label varchar(20) NOT NULL, "
         "hidden boolean NOT NULL)"
     )
     SecretAdmin.saved = []
     yield await pool.start(build(), host=TEST_HOST), db
     for table in TABLES:
-        await db.execute(f"DROP TABLE IF EXISTS {table} CASCADE")
+        await db.aexecute(f"DROP TABLE IF EXISTS {table} CASCADE")
     db.close()
 
 
@@ -1336,7 +1336,7 @@ def confirmed_of(body: str) -> str:
 
 async def note_id(db: Database, title: str = "n") -> UUID:
     key = uuid4()
-    await db.execute(
+    await db.aexecute(
         "INSERT INTO admin_notes VALUES ($1, $2, '', false, NULL, NULL, NULL)",
         key,
         title,
@@ -1348,7 +1348,7 @@ async def postgres_update_is_waiting(db: Database, pid: int) -> bool:
     loop = asyncio.get_running_loop()
     deadline = loop.time() + 3
     while loop.time() < deadline:
-        activity = await db.fetch_one(
+        activity = await db.afetch_one(
             "SELECT wait_event_type, query FROM pg_stat_activity WHERE pid = $1", pid
         )
         if (
@@ -1399,7 +1399,7 @@ async def test_list_search_tabs_sorting_paging_and_escaping(
     client, db = site
     for title in ("alpha", "beta", "<script>x", "100%_done"):
         await note_id(db, title)
-    await db.execute("UPDATE admin_notes SET done = true WHERE title = 'beta'")
+    await db.aexecute("UPDATE admin_notes SET done = true WHERE title = 'beta'")
 
     async def get(**query: str) -> Any:
         return await client.request(
@@ -1450,7 +1450,7 @@ async def test_create_edit_and_delete_round_trip_with_csrf(
     assert (
         await submit(client, "/admin/notes/add", {"title": "x", "csrf": token}, STAFF)
     ).status == 403
-    assert await db.fetch("SELECT id FROM admin_notes") == []
+    assert await db.afetch("SELECT id FROM admin_notes") == []
     created = await submit(
         client,
         "/admin/notes/add",
@@ -1461,7 +1461,7 @@ async def test_create_edit_and_delete_round_trip_with_csrf(
         303,
         "/admin/notes?done=created",
     )
-    row = (await db.fetch("SELECT * FROM admin_notes"))[0]
+    row = (await db.afetch("SELECT * FROM admin_notes"))[0]
     assert (row["title"], row["done"], row["rank"]) == ("First", False, 3)
     assert (
         "Created."
@@ -1478,16 +1478,17 @@ async def test_create_edit_and_delete_round_trip_with_csrf(
         client, path, {"title": "Second", "done": "on", "csrf": token2}, headers2
     )
     assert saved.status == 303
-    updated = (await db.fetch("SELECT * FROM admin_notes"))[0]
+    updated = (await db.afetch("SELECT * FROM admin_notes"))[0]
     assert (updated["title"], updated["done"], updated["body"]) == ("Second", True, "")
 
     confirm = await client.request("GET", path + "/delete", headers=STAFF)
     assert "cannot be undone" in confirm.body
     token3, headers3 = await session(client, path + "/delete")
+    confirm = await client.request("GET", path + "/delete", headers=headers3)
     assert (
         await submit(client, path + "/delete", {"csrf": "1" * 65}, headers3)
     ).status == 403
-    assert len(await db.fetch("SELECT id FROM admin_notes")) == 1
+    assert len(await db.afetch("SELECT id FROM admin_notes")) == 1
     assert (
         await submit(
             client,
@@ -1496,7 +1497,7 @@ async def test_create_edit_and_delete_round_trip_with_csrf(
             headers3,
         )
     ).status == 303
-    assert await db.fetch("SELECT id FROM admin_notes") == []
+    assert await db.afetch("SELECT id FROM admin_notes") == []
 
 
 @needs_database
@@ -1521,7 +1522,7 @@ async def test_a_token_the_attacker_chose_or_a_cross_site_post_is_refused(
             {**headers, **extra},
         )
         assert reply.status == 403
-    assert await db.fetch("SELECT id FROM admin_notes") == []
+    assert await db.afetch("SELECT id FROM admin_notes") == []
 
 
 @needs_database
@@ -1530,7 +1531,7 @@ async def test_untouched_datetimes_survive_an_edit(
 ) -> None:
     client, db = site
     key = await note_id(db, "dated")
-    await db.execute(
+    await db.aexecute(
         "UPDATE admin_notes SET due = '2026-11-13 09:30:15.123456+00' WHERE id = $1",
         key,
     )
@@ -1546,7 +1547,7 @@ async def test_untouched_datetimes_survive_an_edit(
         headers,
     )
     assert reply.status == 303
-    stored = (await db.fetch("SELECT due FROM admin_notes WHERE id = $1", key))[0][
+    stored = (await db.afetch("SELECT due FROM admin_notes WHERE id = $1", key))[0][
         "due"
     ]
     assert stored.microsecond == 123456  # untouched: never rewritten
@@ -1582,7 +1583,7 @@ async def test_invalid_input_gives_form_errors_not_server_errors(
         client, "/admin/notes/add", {"title": "taken", "csrf": token}, headers
     )
     assert duplicate.status == 422 and "already in use" in duplicate.body
-    assert len(await db.fetch("SELECT id FROM admin_notes")) == 1
+    assert len(await db.afetch("SELECT id FROM admin_notes")) == 1
     # the failed insert did not poison the request's transaction
     ok = await submit(
         client, "/admin/notes/add", {"title": "fine", "csrf": token}, headers
@@ -1595,7 +1596,7 @@ async def test_foreign_keys_become_selects_and_fieldsets_group_fields(
     site: tuple[Client, Database],
 ) -> None:
     client, db = site
-    await db.execute("INSERT INTO admin_owners VALUES (1, 'Ada'), (2, 'Bob')")
+    await db.aexecute("INSERT INTO admin_owners VALUES (1, 'Ada'), (2, 'Bob')")
     page = await client.request("GET", "/admin/notes/add", headers=STAFF)
     assert "<select" in page.body and ">Owner<" in page.body
     assert (
@@ -1611,7 +1612,7 @@ async def test_foreign_keys_become_selects_and_fieldsets_group_fields(
         {"title": "owned", "owner_id": "2", "csrf": token},
         cookie,
     )
-    assert (await db.fetch("SELECT owner_id FROM admin_notes"))[0]["owner_id"] == 2
+    assert (await db.afetch("SELECT owner_id FROM admin_notes"))[0]["owner_id"] == 2
 
 
 @needs_database
@@ -1651,7 +1652,7 @@ async def test_hidden_missing_and_forbidden_rows_look_the_same(
     site: tuple[Client, Database],
 ) -> None:
     client, db = site
-    await db.execute(
+    await db.aexecute(
         "INSERT INTO admin_secrets VALUES (1, 'visible', false), (2, 'hidden', true)"
     )
     listing = (await client.request("GET", "/admin/secrets", headers=STAFF)).body
@@ -1669,7 +1670,7 @@ async def test_hidden_missing_and_forbidden_rows_look_the_same(
     assert (
         await submit(client, "/admin/secrets/1/delete", {"csrf": token}, headers)
     ).status == 404
-    assert len(await db.fetch("SELECT id FROM admin_secrets")) == 2
+    assert len(await db.afetch("SELECT id FROM admin_secrets")) == 2
 
 
 @needs_database
@@ -1677,7 +1678,7 @@ async def test_a_write_cannot_move_a_row_out_of_the_callers_scope(
     site: tuple[Client, Database],
 ) -> None:
     client, db = site
-    await db.execute("INSERT INTO admin_secrets VALUES (1, 'mine', false)")
+    await db.aexecute("INSERT INTO admin_secrets VALUES (1, 'mine', false)")
     token, headers = await session(client, "/admin/secrets/1")
     moved = await submit(
         client,
@@ -1686,7 +1687,7 @@ async def test_a_write_cannot_move_a_row_out_of_the_callers_scope(
         headers,
     )
     assert moved.status == 422 and "out of the rows you may manage" in moved.body
-    assert (await db.fetch("SELECT hidden FROM admin_secrets"))[0]["hidden"] is False
+    assert (await db.afetch("SELECT hidden FROM admin_secrets"))[0]["hidden"] is False
     token2, headers2 = await session(client, "/admin/secrets/add")
     created = await submit(
         client,
@@ -1695,7 +1696,7 @@ async def test_a_write_cannot_move_a_row_out_of_the_callers_scope(
         headers2,
     )
     assert created.status == 422
-    assert len(await db.fetch("SELECT id FROM admin_secrets")) == 1
+    assert len(await db.afetch("SELECT id FROM admin_secrets")) == 1
 
 
 @needs_database
@@ -1740,7 +1741,7 @@ async def test_bulk_delete_asks_first_and_deletes_only_what_is_listed(
         headers=headers,
     )
     assert ask.status == 200 and "Delete 2 selected" in ask.body
-    assert len(await db.fetch("SELECT id FROM admin_notes")) == 3
+    assert len(await db.afetch("SELECT id FROM admin_notes")) == 3
     forged = await client.request(
         "POST",
         "/admin/notes/bulk",
@@ -1766,7 +1767,7 @@ async def test_bulk_delete_asks_first_and_deletes_only_what_is_listed(
         headers=headers,
     )
     assert done.status == 303
-    left = await db.fetch("SELECT id FROM admin_notes")
+    left = await db.afetch("SELECT id FROM admin_notes")
     assert [r["id"] for r in left] == [keys[2]]
 
 
@@ -1795,7 +1796,7 @@ async def test_custom_bulk_action_confirms_then_shows_a_success_notice(
     assert ">Mark selected done</button>" in ask.body
     assert 'name="action" value="mark-done"' in ask.body
     assert not any(
-        row["done"] for row in await db.fetch("SELECT done FROM admin_notes")
+        row["done"] for row in await db.afetch("SELECT done FROM admin_notes")
     )
 
     done = await submit(
@@ -1820,7 +1821,7 @@ async def test_custom_bulk_action_confirms_then_shows_a_success_notice(
     assert notice.status == 200 and "Mark selected done completed." in notice.body
     states = {
         str(row["id"]): row["done"]
-        for row in await db.fetch("SELECT id, done FROM admin_notes")
+        for row in await db.afetch("SELECT id, done FROM admin_notes")
     }
     assert states[str(selected[0])] is True
     assert states[str(selected[1])] is False
@@ -1864,11 +1865,11 @@ async def test_custom_bulk_action_holds_row_lock_through_the_handler(
     async def change_permission_field() -> None:
         nonlocal writer_pid
         async with writer.atomic():
-            row = await writer.fetch_one("SELECT pg_backend_pid() AS pid")
+            row = await writer.afetch_one("SELECT pg_backend_pid() AS pid")
             assert row is not None
             writer_pid = int(row["pid"])
             writer_ready.set()
-            await writer.execute(
+            await writer.aexecute(
                 "UPDATE admin_notes SET title = 'blocked' WHERE id = $1", key
             )
         update_done.set()
@@ -1898,7 +1899,7 @@ async def test_custom_bulk_action_holds_row_lock_through_the_handler(
         RaceActionState.release = None
         writer.close()
 
-    row = (await db.fetch("SELECT title, done FROM admin_notes WHERE id = $1", key))[0]
+    row = (await db.afetch("SELECT title, done FROM admin_notes WHERE id = $1", key))[0]
     assert row == {"title": "blocked", "done": True}
 
 
@@ -1927,7 +1928,7 @@ async def test_custom_bulk_action_rechecks_all_row_permissions_and_ids(
     )
     assert forbidden.status == 404
     assert not any(
-        row["done"] for row in await db.fetch("SELECT done FROM admin_notes")
+        row["done"] for row in await db.afetch("SELECT done FROM admin_notes")
     )
 
     duplicate = await client.request(
@@ -1976,7 +1977,7 @@ async def test_custom_bulk_action_rechecks_permissions_on_confirmation_and_rolls
         headers,
     )
     assert ask.status == 200
-    await db.execute("UPDATE admin_notes SET title = 'blocked' WHERE id = $1", changed)
+    await db.aexecute("UPDATE admin_notes SET title = 'blocked' WHERE id = $1", changed)
     refused = await submit(
         client,
         "/admin/notes/bulk",
@@ -1989,7 +1990,7 @@ async def test_custom_bulk_action_rechecks_permissions_on_confirmation_and_rolls
         headers,
     )
     assert refused.status == 404
-    assert (await db.fetch("SELECT done FROM admin_notes WHERE id = $1", changed))[0][
+    assert (await db.afetch("SELECT done FROM admin_notes WHERE id = $1", changed))[0][
         "done"
     ] is False
 
@@ -2013,7 +2014,7 @@ async def test_custom_bulk_action_rechecks_permissions_on_confirmation_and_rolls
         headers,
     )
     assert response.status == 500
-    assert (await db.fetch("SELECT done FROM admin_notes WHERE id = $1", failing))[0][
+    assert (await db.afetch("SELECT done FROM admin_notes WHERE id = $1", failing))[0][
         "done"
     ] is False
 
@@ -2029,7 +2030,7 @@ async def test_search_looks_in_every_configured_column(
         ("needle title", "", False),
         ("other", "50%_off", False),
     ):
-        await db.execute(
+        await db.aexecute(
             "INSERT INTO admin_notes VALUES ($1, $2, $3, $4, NULL, NULL, NULL)",
             uuid4(),
             title,
@@ -2061,7 +2062,7 @@ async def test_global_search_groups_matches_by_model(
 ) -> None:
     client, db = site
     await note_id(db, "findme")
-    await db.execute("INSERT INTO admin_owners VALUES (1, 'findme too')")
+    await db.aexecute("INSERT INTO admin_owners VALUES (1, 'findme too')")
     reply = await client.request(
         "GET", "/admin/search", query="q=FINDME", headers=STAFF
     )
@@ -2302,7 +2303,7 @@ async def test_an_action_method_confirms_and_runs_like_a_bulk_action(
         headers,
     )
     assert done.status == 303
-    rows = await db.fetch("SELECT done FROM admin_notes")
+    rows = await db.afetch("SELECT done FROM admin_notes")
     assert [row["done"] for row in rows] == [True]
 
 
@@ -2400,7 +2401,9 @@ async def test_an_admin_mounted_at_the_root_links_back_to_the_root(
 ) -> None:
     target = f"sqlite://{tmp_path / 'root.sqlite3'}"
     setup = await Database.connect(target, max_size=1)
-    await setup.execute("CREATE TABLE admin_owners (id integer PRIMARY KEY, name text)")
+    await setup.aexecute(
+        "CREATE TABLE admin_owners (id integer PRIMARY KEY, name text)"
+    )
     setup.close()
     admin = Admin(access=staff, secret=SECRET, prefix="", site="Test Admin")
     admin.register(Owner, slug="owners")

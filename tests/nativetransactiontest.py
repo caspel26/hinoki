@@ -47,35 +47,35 @@ def database() -> Database:
 
 @http.post("/ok", status=201, atomic=True)
 async def create_ok(data: Item) -> dict[str, str]:
-    await database().execute(INSERT, data.name)
+    await database().aexecute(INSERT, data.name)
     return {"name": data.name}
 
 
 @http.post("/crash", atomic=True)
 async def create_then_crash(data: Item) -> dict[str, str]:
-    await database().execute(INSERT, data.name)
+    await database().aexecute(INSERT, data.name)
     raise RuntimeError("secret failure")
 
 
 @http.post("/conflict", atomic=True)
 async def create_then_conflict(data: Item) -> dict[str, str]:
-    await database().execute(INSERT, data.name)
+    await database().aexecute(INSERT, data.name)
     raise Conflict("Already there.", code="already_there")
 
 
 @http.post("/swallow", atomic=True)
 async def swallow(data: Item) -> dict[str, str]:
     """Catches a constraint error and returns normally: the commit must fail."""
-    await database().execute(INSERT, data.name)
+    await database().aexecute(INSERT, data.name)
     with suppress(UniqueViolation):
-        await database().execute(INSERT, data.name)
+        await database().aexecute(INSERT, data.name)
     return {"name": data.name}
 
 
 @http.post("/slow", atomic=True)
 async def slow(data: Item) -> dict[str, str]:
-    await database().execute(INSERT, data.name)
-    await database().fetch("SELECT pg_sleep(5)")
+    await database().aexecute(INSERT, data.name)
+    await database().afetch("SELECT pg_sleep(5)")
     return {}
 
 
@@ -97,11 +97,11 @@ def make_app(**runtime: float) -> Hinoki:
 async def table() -> AsyncIterator[Database]:
     assert URL is not None
     admin = await Database.connect(URL, max_size=1)
-    await admin.execute(f"DROP TABLE IF EXISTS {TABLE}")
-    await admin.execute(f"CREATE TABLE {TABLE} (name text PRIMARY KEY)")
+    await admin.aexecute(f"DROP TABLE IF EXISTS {TABLE}")
+    await admin.aexecute(f"CREATE TABLE {TABLE} (name text PRIMARY KEY)")
     Holder.current.clear()
     yield admin
-    await admin.execute(f"DROP TABLE IF EXISTS {TABLE}")
+    await admin.aexecute(f"DROP TABLE IF EXISTS {TABLE}")
     admin.close()
 
 
@@ -113,7 +113,7 @@ async def post(port: int, path: str) -> tuple[int, dict[str, object]]:
 
 
 async def count(admin: Database) -> int:
-    rows = await admin.fetch(f"SELECT count(*)::int AS c FROM {TABLE}")  # noqa: S608
+    rows = await admin.afetch(f"SELECT count(*)::int AS c FROM {TABLE}")  # noqa: S608
     return int(rows[0]["c"])
 
 

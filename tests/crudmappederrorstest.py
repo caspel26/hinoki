@@ -209,10 +209,10 @@ async def url(tmp_path: Path) -> str:
     url = f"sqlite:///{tmp_path / 'mapped.db'}"
     database = await Database.connect(url, max_size=1, wait=1)
     for model in MODELS:
-        await database.execute(
+        await database.aexecute(
             create_table_sql(model.__table__, table_state(model), "sqlite")
         )
-    await database.execute(
+    await database.aexecute(
         "INSERT INTO mapped_customers (id, name) VALUES ($1, $2)", 1, "Acme"
     )
     database.close()
@@ -865,7 +865,7 @@ async def test_native_and_python_lanes_answer_the_same(
     for name, value in originals.items():
         monkeypatch.setattr(NativeKinds, name, value)
     database = await Database.connect(url, max_size=1, wait=1)
-    await database.execute("DELETE FROM mapped_invoices")
+    await database.aexecute("DELETE FROM mapped_invoices")
     database.close()
     worker.core._disarm_crud_plans()
     python = await run()

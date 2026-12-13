@@ -1237,8 +1237,8 @@ async def test_kiso_scoped_crud_native_vs_python_parity(tmp_path: Path) -> None:
         )
         try:
             for model in models:
-                await database.execute(f"DROP TABLE IF EXISTS {model.__table__}")
-                await database.execute(
+                await database.aexecute(f"DROP TABLE IF EXISTS {model.__table__}")
+                await database.aexecute(
                     create_table_sql(model.__table__, table_state(model), "sqlite")
                 )
             with use_database(database):

@@ -91,32 +91,32 @@ async def world(pool: Pool) -> AsyncIterator[tuple[Client, Database, Pool]]:
     assert URL is not None
     db = await Database.connect(URL, max_size=1)
     for table in TABLES:
-        await db.execute(f"DROP TABLE IF EXISTS {table} CASCADE")
-    await db.execute(
+        await db.aexecute(f"DROP TABLE IF EXISTS {table} CASCADE")
+    await db.aexecute(
         "CREATE TABLE arv_accts (id bigint PRIMARY KEY, name varchar(20) NOT NULL, "
         "secret text NOT NULL, tenant bigint NOT NULL)"
     )
-    await db.execute(
+    await db.aexecute(
         "CREATE TABLE arv_items (id bigint PRIMARY KEY, label varchar(20) NOT NULL, "
         "acct_id bigint REFERENCES arv_accts(id) ON DELETE SET NULL)"
     )
-    await db.execute(
+    await db.aexecute(
         "CREATE TABLE arv_loose (id bigint PRIMARY KEY, "
         "acct_id bigint REFERENCES arv_accts(id) ON DELETE SET NULL)"
     )
-    await db.execute(
+    await db.aexecute(
         "CREATE TABLE arv_parents (id bigint PRIMARY KEY, name varchar(20) NOT NULL)"
     )
-    await db.execute(
+    await db.aexecute(
         "CREATE TABLE arv_kids (id bigint PRIMARY KEY, "
         "parent_id bigint NOT NULL REFERENCES arv_parents(id) ON DELETE RESTRICT)"
     )
-    await db.execute(
+    await db.aexecute(
         "INSERT INTO arv_accts VALUES (1, 'alice', 's3cr3t-alice', 0), (2, 'bob', 's3cr3t-bob', 1)"
     )
     yield await pool.start(build(), host=TEST_HOST), db, pool
     for table in TABLES:
-        await db.execute(f"DROP TABLE IF EXISTS {table} CASCADE")
+        await db.aexecute(f"DROP TABLE IF EXISTS {table} CASCADE")
     db.close()
 
 
@@ -175,7 +175,7 @@ async def test_the_server_refuses_a_foreign_key_outside_the_related_scope(
         headers,
     )
     assert inside.status == 303
-    assert (await db.fetch("SELECT acct_id FROM arv_items"))[0]["acct_id"] == 1
+    assert (await db.afetch("SELECT acct_id FROM arv_items"))[0]["acct_id"] == 1
 
 
 @needs_database
@@ -213,8 +213,10 @@ async def test_bulk_delete_is_all_or_nothing(
     world: tuple[Client, Database, Pool],
 ) -> None:
     client, db, _ = world
-    await db.execute("INSERT INTO arv_parents VALUES (1, 'a'), (2, 'b'), (3, 'c')")
-    await db.execute("INSERT INTO arv_kids VALUES (1, 3)")  # parent 3 cannot be deleted
+    await db.aexecute("INSERT INTO arv_parents VALUES (1, 'a'), (2, 'b'), (3, 'c')")
+    await db.aexecute(
+        "INSERT INTO arv_kids VALUES (1, 3)"
+    )  # parent 3 cannot be deleted
     token, headers = await session(client, "/admin/parents")
     ask_body = urlencode(
         [("csrf", token), ("ids", "1"), ("ids", "2"), ("ids", "3")]
@@ -238,7 +240,9 @@ async def test_bulk_delete_is_all_or_nothing(
         "POST", "/admin/parents/bulk", body, content_type=FORM, headers=headers
     )
     assert reply.status == 409
-    assert len(await db.fetch("SELECT id FROM arv_parents")) == 3  # nothing was deleted
+    assert (
+        len(await db.afetch("SELECT id FROM arv_parents")) == 3
+    )  # nothing was deleted
 
 
 @needs_database

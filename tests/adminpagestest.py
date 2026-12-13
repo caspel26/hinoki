@@ -247,7 +247,7 @@ def add_write_pages(site: Admin) -> None:
     async def db_fail(page: PageRequest[Resend]) -> Page:
         if page.data is not None:
             await PageNote.acreate(title=page.data.email)
-            await current_database().execute("INSERT INTO no_such_table VALUES (1)")
+            await current_database().aexecute("INSERT INTO no_such_table VALUES (1)")
         return Page(Form())
 
     @site.page("/twins", title="Twins")
@@ -329,8 +329,8 @@ OWN_TABLES = (
 
 async def drop_postgres_tables(database: Database) -> None:
     """Leave the disposable test database as it was found."""
-    await database.execute(f"DROP TABLE IF EXISTS {OWN_TABLES} CASCADE")
-    await database.execute("DELETE FROM hinoki_migrations WHERE name LIKE 'admin:%'")
+    await database.aexecute(f"DROP TABLE IF EXISTS {OWN_TABLES} CASCADE")
+    await database.aexecute("DELETE FROM hinoki_migrations WHERE name LIKE 'admin:%'")
 
 
 @contextlib.asynccontextmanager
@@ -342,7 +342,7 @@ async def open_world(url: str) -> AsyncIterator[tuple[ASGIClient, Database]]:
         await drop_postgres_tables(database)
     await migrator.apply(database, migrations_path(), namespace="admin")
     key = "uuid" if postgres else "text"
-    await database.execute(
+    await database.aexecute(
         f"CREATE TABLE pg_notes (id {key} PRIMARY KEY, title text NOT NULL)"
     )
     app = Hinoki(
@@ -1333,10 +1333,10 @@ async def scoped(
     url = f"sqlite://{tmp_path / 'scoped.sqlite3'}"
     database = await Database.connect(url, max_size=2)
     await migrator.apply(database, migrations_path(), namespace="admin")
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE pg_tickets (id integer PRIMARY KEY, title text NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE pg_docs (id text PRIMARY KEY, tenant text NOT NULL, "
         "title text NOT NULL, secret integer NOT NULL, locked integer NOT NULL, "
         "ticket_id integer, deleted_at text)"

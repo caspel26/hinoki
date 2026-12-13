@@ -85,11 +85,11 @@ class TaggedItemAdmin(ModelAdmin[TaggedItem]):
 async def database(tmp_path: Path) -> AsyncIterator[str]:
     url = f"sqlite://{tmp_path / 'autocomplete.sqlite3'}"
     opened = await Database.connect(url)
-    await opened.execute(
+    await opened.aexecute(
         "CREATE TABLE ac_authors (id integer PRIMARY KEY, name text NOT NULL, "
         "tenant text NOT NULL)"
     )
-    await opened.execute(
+    await opened.aexecute(
         "CREATE TABLE ac_books (id integer PRIMARY KEY, title text NOT NULL, "
         "author_id integer)"
     )

@@ -70,7 +70,7 @@ async def client(pool: Pool, tmp_path: Path) -> AsyncIterator[Client]:
     SEEN.clear()
     url = f"sqlite://{tmp_path / 'posts.sqlite3'}"
     admin = await Database.connect(url, max_size=1)
-    await admin.execute(
+    await admin.aexecute(
         "CREATE TABLE hooked_posts "
         "(id integer PRIMARY KEY, title text NOT NULL, slug text NOT NULL)"
     )
@@ -161,11 +161,11 @@ async def test_a_hooked_update_cannot_write_a_row_that_left_the_scope(
 ) -> None:
     url = f"sqlite://{tmp_path / 'docs.sqlite3'}"
     admin = await Database.connect(url, max_size=1)
-    await admin.execute(
+    await admin.aexecute(
         "CREATE TABLE scoped_docs (id integer PRIMARY KEY, title text NOT NULL, "
         "tenant text NOT NULL)"
     )
-    await admin.execute(
+    await admin.aexecute(
         "INSERT INTO scoped_docs VALUES (1, 'plain', 'a'), (2, 'other', 'a')"
     )
     app = Hinoki(include=[Docs], modules=[DatabaseModule(url, max_size=2)])
@@ -180,7 +180,7 @@ async def test_a_hooked_update_cannot_write_a_row_that_left_the_scope(
 
     assert fine.status == 200 and fine.body["title"] == "edited"
     assert refused.status in {403, 404}
-    rows = await admin.fetch("SELECT title, tenant FROM scoped_docs WHERE id = 2")
+    rows = await admin.afetch("SELECT title, tenant FROM scoped_docs WHERE id = 2")
     assert [dict(r) for r in rows] == [{"title": "other", "tenant": "a"}]  # rolled back
     admin.close()
 
@@ -190,7 +190,7 @@ async def test_a_sync_handler_can_write_a_hooked_model_in_a_transaction(
 ) -> None:
     url = f"sqlite://{tmp_path / 'things.sqlite3'}"
     admin = await Database.connect(url, max_size=1)
-    await admin.execute(
+    await admin.aexecute(
         "CREATE TABLE sync_things (id integer PRIMARY KEY, name text NOT NULL)"
     )
 
@@ -202,6 +202,6 @@ async def test_a_sync_handler_can_write_a_hooked_model_in_a_transaction(
     app = Hinoki(include=[add], modules=[DatabaseModule(url, max_size=2)])
     async with ASGIClient(app) as client:
         assert (await client.post("/things")).status == 201
-    rows = await admin.fetch("SELECT name FROM sync_things")
+    rows = await admin.afetch("SELECT name FROM sync_things")
     assert [r["name"] for r in rows] == ["QUIET"]
     admin.close()

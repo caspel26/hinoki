@@ -47,12 +47,12 @@ def slow(request: Request) -> dict[str, str]:
 async def table() -> AsyncIterator[None]:
     assert URL is not None
     database = await Database.connect(URL, max_size=2)
-    await database.execute("DROP TABLE IF EXISTS ml_rows")
-    await database.execute("CREATE TABLE ml_rows (id int primary key, n int not null)")
+    await database.aexecute("DROP TABLE IF EXISTS ml_rows")
+    await database.aexecute("CREATE TABLE ml_rows (id int primary key, n int not null)")
     with use_database(database):
         await Counter2.acreate(id=1, n=7)
         yield
-    await database.execute("DROP TABLE IF EXISTS ml_rows")
+    await database.aexecute("DROP TABLE IF EXISTS ml_rows")
     database.close()
 
 

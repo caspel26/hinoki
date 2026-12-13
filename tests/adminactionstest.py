@@ -452,24 +452,24 @@ def register_report_routes(site: Admin) -> None:
 
 
 async def _create_test_tables(database: Database) -> None:
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE act_teams (id text PRIMARY KEY, name text NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE act_accounts (id text PRIMARY KEY, label text NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE act_team_members ("
         "id text PRIMARY KEY, team_id text NOT NULL, "
         "account_id text NOT NULL, role text NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE act_metric_ratings (id text PRIMARY KEY, score integer NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE act_metric_operations (id text PRIMARY KEY, kind text NOT NULL)"
     )
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE act_audit_logs ("
         "id text PRIMARY KEY, action text NOT NULL, actor text NOT NULL, "
         "target_type text NOT NULL, target_id text NOT NULL, "
@@ -1503,7 +1503,7 @@ async def test_bulk_action_notices_and_permissions(tmp_path: Path) -> None:
     database = await Database.connect(url, max_size=2)
     await migrator.apply(database, migrations_path(), namespace="admin")
     await _create_test_tables(database)
-    await database.execute(
+    await database.aexecute(
         "CREATE TABLE act_notice_items "
         "(id integer PRIMARY KEY AUTOINCREMENT, name text NOT NULL)"
     )

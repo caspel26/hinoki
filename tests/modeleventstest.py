@@ -40,7 +40,7 @@ TABLES = (
 
 async def create_tables(database: Database) -> None:
     for statement in TABLES:
-        await database.execute(statement)
+        await database.aexecute(statement)
 
 
 @pytest.fixture
@@ -289,7 +289,7 @@ def item_handlers(seen: list[str]) -> events.Handlers:
 async def items_url(tmp_path: Path) -> AsyncIterator[str]:
     url = f"sqlite://{tmp_path / 'items.sqlite3'}"
     admin = await Database.connect(url, max_size=1)
-    await admin.execute(
+    await admin.aexecute(
         "CREATE TABLE event_items (id integer PRIMARY KEY, title text NOT NULL)"
     )
     yield url
