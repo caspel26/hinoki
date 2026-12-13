@@ -84,7 +84,7 @@ A page holds these blocks. They are the classes the admin uses (`admin.Table is 
 
 `ui.Badge`, `ui.Avatar` and `ui.Tone` are cell values and colours; `ui.Stat` goes inside `ui.Stats`. Text, numbers, dates and `None` in a cell or a detail value are escaped as text; a `datetime` is shown as `YYYY-MM-DD HH:MM` in the application's timezone (`timezone` in the [settings](utilities.md#application-timezone)); the page above shows `2026-12-01 23:30` for 22:30 UTC under `Europe/Rome`. `Raw` is not special in a cell: it is escaped like any text.
 
-The `UiDocument` component uses the shared `Document` skeleton for the page head, skip link and surrounding HTML. It provides the main content area, page stylesheets and scripts. The admin uses the same skeleton and supplies its script as a rendered block.
+The `UiDocument` component uses the shared `Document` skeleton for the page head, skip link and surrounding HTML. It provides the main content area, page stylesheets and scripts. The admin uses the same skeleton and supplies its script as a rendered block. The sign-in page also has a keyboard skip link that focuses the form's main region.
 
 ## `ui.Page`
 
