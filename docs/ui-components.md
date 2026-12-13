@@ -68,7 +68,23 @@ renders
 
 Assign `template` as a class attribute without an annotation. Use inline text, a relative file name ending in `.html` such as `"templates/card.html"`, or `ui.Template.file(absolute_path)`. Hinoki resolves a relative file name from the module that assigns it. It reads the file when the component is loaded, and the file must be at most 64 KiB of UTF-8.
 
-Every field has exactly one kind of placeholder, and every placeholder names a field.
+A class template can branch on its field values, for example:
+
+```python
+class Status(ui.Component):
+    template = (
+        "{% if ready %}<strong>{{ label }}</strong>"
+        "{% else %}<em>{{ label }}</em>{% endif %}"
+    )
+    ready: bool
+    label: str
+```
+
+The `if` reads the Boolean field directly, and the renderer escapes `label`
+in either branch. See [page templates](templates.md) for conditional syntax.
+
+In a placeholder-only template, every field has exactly one kind of
+placeholder, and every placeholder names a field.
 
 | Field type | Placeholder | Rendered as |
 | --- | --- | --- |
