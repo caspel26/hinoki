@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 
 import pytest
 
 from hinoki import core
 from hinoki.cache import (
     MAX_ARRAY_ITEMS,
+    MAX_REDIS_VALUE_BYTES,
+    CacheCommandError,
+    CacheError,
     CacheUnavailable,
     CacheValueTooLarge,
     RedisCache,
@@ -42,7 +47,6 @@ def test_nested_arrays() -> None:
         b"$3\r\nabcde\r\n",
         b"?what\r\n",
         b":nan\r\n",
-        b"$5\r\nab",
         b"*1\r\n*1\r\n*1\r\n*1\r\n*1\r\n:1\r\n",
         b"\r\n",
     ],
@@ -50,6 +54,11 @@ def test_nested_arrays() -> None:
 def test_hostile_or_truncated_replies_are_refused(raw: bytes) -> None:
     with pytest.raises(ValueError, match="resp_protocol:"):
         core.parse_resp_reply(raw)
+
+
+def test_truncated_bulk_reply_reports_io() -> None:
+    with pytest.raises(RuntimeError, match="io:"):
+        core.parse_resp_reply(b"$5\r\nab")
 
 
 def test_commands_are_encoded_as_bulk_arrays() -> None:
@@ -94,8 +103,9 @@ async def test_a_silent_server_times_out() -> None:
     cache = RedisCache(f"redis://127.0.0.1:{port}", timeout=0.2)
     try:
         started = asyncio.get_running_loop().time()
-        with pytest.raises(CacheUnavailable):
+        with pytest.raises(CacheUnavailable) as exc_info:
             await cache.aget_bytes("k")
+        assert exc_info.value.cause == "timeout"
         assert asyncio.get_running_loop().time() - started < 2
     finally:
         await cache.aclose()
@@ -157,7 +167,7 @@ async def test_redis_set_hash_enforces_max_value_bytes_and_field_count() -> None
     with pytest.raises(CacheValueTooLarge):
         await small.aset_hash("k", {"a": "x" * 100}, ttl=30)
 
-    wide = RedisCache("redis://127.0.0.1:1", max_value_bytes=MAX_BULK_BYTES)
+    wide = RedisCache("redis://127.0.0.1:1", max_value_bytes=MAX_REDIS_VALUE_BYTES)
     many = {f"f{i}": "v" for i in range((MAX_ARRAY_ITEMS // 2) + 1)}
     with pytest.raises(CacheValueTooLarge):
         await wide.aset_hash("k", many, ttl=30)
@@ -195,3 +205,332 @@ def test_native_redis_client_rejects_invalid_timeouts(timeout: float) -> None:
 def test_native_redis_client_rejects_invalid_pool_sizes(pool_size: int) -> None:
     with pytest.raises(ValueError, match="pool_size"):
         core.RedisClient("redis://127.0.0.1:6379", pool_size=pool_size)
+
+
+async def _read_resp_command(reader: asyncio.StreamReader) -> list[bytes] | None:
+    header = await reader.readline()
+    if not header or not header.startswith(b"*"):
+        return None
+    count = int(header[1:].strip())
+    args: list[bytes] = []
+    for _ in range(count):
+        len_line = await reader.readline()
+        size = int(len_line[1:].strip())
+        data = await reader.readexactly(size + 2)
+        args.append(data[:-2])
+    return args
+
+
+@asynccontextmanager
+async def _fake_redis(
+    handler: Callable[[list[bytes]], bytes | None],
+) -> AsyncIterator[int]:
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            while True:
+                cmd = await _read_resp_command(reader)
+                if cmd is None:
+                    break
+                reply = handler(cmd)
+                if reply is None:
+                    break
+                writer.write(reply)
+                await writer.drain()
+        except (asyncio.IncompleteReadError, ConnectionResetError):
+            pass
+        finally:
+            writer.close()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    try:
+        yield port
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+def _eval_redis_command(store: dict[bytes, bytes], cmd: list[bytes]) -> bytes:
+    if b"DEL" in cmd[1]:
+        key = cmd[3]
+        current = store.get(key)
+        if current is None:
+            return b"$-1\r\n"
+        if len(current) > int(cmd[4]):
+            return b":-1\r\n"
+        del store[key]
+        return f"${len(current)}\r\n".encode() + current + b"\r\n"
+    key, present, expected, new = cmd[3], cmd[4], cmd[5], cmd[6]
+    current = store.get(key)
+    conflict = (present == b"0" and current is not None) or (
+        present == b"1" and current != expected
+    )
+    if not conflict:
+        store[key] = new
+    return b":0\r\n" if conflict else b":1\r\n"
+
+
+def _in_memory_redis_handler(
+    store: dict[bytes, bytes],
+) -> Callable[[list[bytes]], bytes]:
+    def handle(cmd: list[bytes]) -> bytes:
+        op = cmd[0].upper()
+        if op == b"GET":
+            val = store.get(cmd[1])
+            reply = (
+                b"$-1\r\n"
+                if val is None
+                else f"${len(val)}\r\n".encode() + val + b"\r\n"
+            )
+        elif op == b"SET":
+            store[cmd[1]] = cmd[2]
+            reply = b"+OK\r\n"
+        elif op == b"EVAL":
+            reply = _eval_redis_command(store, cmd)
+        else:
+            reply = b"+OK\r\n"
+        return reply
+
+    return handle
+
+
+async def test_noperm_is_cache_command_error_not_unavailable(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    noperm = b"-NOPERM user has no permissions to run 'get' on secret_key_payload\r\n"
+    async with _fake_redis(lambda _: noperm) as port:
+        cache = RedisCache(f"redis://127.0.0.1:{port}", timeout=1.0)
+        try:
+            with pytest.raises(CacheCommandError) as exc_info:
+                await cache.aget_bytes("secret_key_payload")
+            err = exc_info.value
+            assert err.kind == "NOPERM"
+            assert err.status == 500
+            assert err.code == "cache_command_error"
+            assert err.details is None
+            assert err.__cause__ is None
+            assert isinstance(err, CacheError)
+            assert not isinstance(err, CacheUnavailable)
+            assert "secret_key_payload" not in str(err)
+            assert "secret_key_payload" not in caplog.text
+        finally:
+            await cache.aclose()
+
+
+async def test_wrongtype_on_get_and_update_bytes_eval() -> None:
+    wrongtype = (
+        b"-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"
+    )
+
+    def handle(cmd: list[bytes]) -> bytes:
+        op = cmd[0].upper()
+        if op in (b"GET", b"EVAL"):
+            return wrongtype
+        return b"+OK\r\n"
+
+    async with _fake_redis(handle) as port:
+        cache = RedisCache(f"redis://127.0.0.1:{port}", timeout=1.0)
+        try:
+            with pytest.raises(CacheCommandError) as exc_get:
+                await cache.aget_bytes("k")
+            assert exc_get.value.kind == "WRONGTYPE"
+        finally:
+            await cache.aclose()
+
+    def handle_eval_wrongtype(cmd: list[bytes]) -> bytes:
+        if cmd[0].upper() == b"GET":
+            return b"$-1\r\n"
+        if cmd[0].upper() == b"EVAL":
+            return wrongtype
+        return b"+OK\r\n"
+
+    async with _fake_redis(handle_eval_wrongtype) as port:
+        cache = RedisCache(f"redis://127.0.0.1:{port}", timeout=1.0)
+        try:
+            with pytest.raises(CacheCommandError) as exc_upd:
+                await cache.aupdate_bytes("k", lambda _: b"v", ttl=30)
+            assert exc_upd.value.kind == "WRONGTYPE"
+        finally:
+            await cache.aclose()
+
+
+async def test_dropped_connection_reports_io_cause() -> None:
+    async with _fake_redis(lambda _: None) as port:
+        cache = RedisCache(f"redis://127.0.0.1:{port}", timeout=1.0)
+        try:
+            with pytest.raises(CacheUnavailable) as exc_info:
+                await cache.aget_bytes("k")
+            assert exc_info.value.cause == "io"
+            assert exc_info.value.status == 503
+            assert exc_info.value.details is None
+        finally:
+            await cache.aclose()
+
+
+async def test_wrongpass_at_auth_reports_auth_cause_without_leaking_password(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async with _fake_redis(
+        lambda _: b"-WRONGPASS invalid username-password pair\r\n"
+    ) as port:
+        cache = RedisCache(f"redis://user:topsecretpw@127.0.0.1:{port}/0", timeout=1.0)
+        try:
+            with pytest.raises(CacheUnavailable) as exc_info:
+                await cache.aget_bytes("k")
+            assert exc_info.value.cause == "auth"
+            assert "topsecretpw" not in str(exc_info.value)
+            assert "topsecretpw" not in caplog.text
+        finally:
+            await cache.aclose()
+
+
+@pytest.mark.parametrize(
+    "reply", [b"-LOADING Redis is loading\r\n", b"-BUSY script\r\n"]
+)
+async def test_loading_and_busy_report_loading_cause(reply: bytes) -> None:
+    async with _fake_redis(lambda _: reply) as port:
+        cache = RedisCache(f"redis://127.0.0.1:{port}", timeout=1.0)
+        try:
+            with pytest.raises(CacheUnavailable) as exc_info:
+                await cache.aget_bytes("k")
+            assert exc_info.value.cause == "loading"
+        finally:
+            await cache.aclose()
+
+
+async def test_garbage_error_kind_normalizes_to_err(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async with _fake_redis(lambda _: b"-lowercase_secret leaked\r\n") as port:
+        cache = RedisCache(f"redis://127.0.0.1:{port}", timeout=1.0)
+        try:
+            with pytest.raises(CacheCommandError) as exc_info:
+                await cache.aget_bytes("k")
+            assert exc_info.value.kind == "ERR"
+            assert "lowercase_secret" not in str(exc_info.value)
+            assert "lowercase_secret" not in caplog.text
+        finally:
+            await cache.aclose()
+
+
+async def test_aping_returns_false_on_noperm() -> None:
+    async with _fake_redis(lambda _: b"-NOPERM no ping permission\r\n") as port:
+        cache = RedisCache(f"redis://127.0.0.1:{port}", timeout=1.0)
+        try:
+            assert await cache.aping() is False
+        finally:
+            await cache.aclose()
+
+
+async def test_protocol_reply_error_reports_protocol_cause() -> None:
+    async with _fake_redis(lambda _: b"?garbage\r\n") as port:
+        cache = RedisCache(f"redis://127.0.0.1:{port}", timeout=1.0)
+        try:
+            with pytest.raises(CacheUnavailable) as exc_info:
+                await cache.aget_bytes("k")
+            assert exc_info.value.cause == "protocol"
+        finally:
+            await cache.aclose()
+
+
+async def test_redis_scoped_max_value_bytes() -> None:
+    store: dict[bytes, bytes] = {}
+    oversize = b"x" * (1024 * 1024 + 1)
+    two_mib = b"y" * (2 * 1024 * 1024)
+    limit = 2 * 1024 * 1024
+
+    async with _fake_redis(_in_memory_redis_handler(store)) as port:
+        cache = RedisCache(f"redis://127.0.0.1:{port}", timeout=2.0)
+        try:
+            with pytest.raises(CacheValueTooLarge) as exc_info:
+                await cache.aset_bytes("k", oversize, ttl=30)
+            assert exc_info.value.status == 413
+
+            await cache.aset_bytes("k", two_mib, ttl=30, max_value_bytes=limit)
+            assert await cache.aget_bytes("k", max_value_bytes=limit) == two_mib
+            with pytest.raises(CacheValueTooLarge):
+                await cache.aget_bytes("k")
+
+            big = cache.namespace("big", max_value_bytes=limit)
+            await big.aset_bytes("item", two_mib, ttl=30)
+            assert await big.aget_bytes("item") == two_mib
+            with pytest.raises(CacheValueTooLarge):
+                await cache.aget_bytes("big:item")
+
+            nested = big.namespace("nested")
+            assert (
+                await nested.aupdate_bytes(
+                    "upd", lambda old: two_mib if old is None else old, ttl=30
+                )
+                == two_mib
+            )
+            assert (
+                await nested.aupdate_bytes(
+                    "upd",
+                    lambda old: b"z" * limit if old == two_mib else b"bad",
+                    ttl=30,
+                )
+                == b"z" * limit
+            )
+
+            with pytest.raises(ValueError, match="max_value_bytes"):
+                cache.namespace("too_big", max_value_bytes=MAX_BULK_BYTES + 1)
+            with pytest.raises(ValueError, match="max_value_bytes"):
+                await cache.aset_bytes("k", b"a", ttl=30, max_value_bytes=0)
+        finally:
+            await cache.aclose()
+
+
+async def test_redis_pop_bytes_refused_413_is_non_destructive() -> None:
+    store: dict[bytes, bytes] = {}
+    payload = b"p" * 200
+
+    async with _fake_redis(_in_memory_redis_handler(store)) as port:
+        cache = RedisCache(
+            f"redis://127.0.0.1:{port}", timeout=2.0, max_value_bytes=512
+        )
+        try:
+            assert await cache.apop_bytes("missing") is None
+            await cache.aset_bytes("items:k", payload, ttl=30)
+
+            narrow = cache.namespace("items", max_value_bytes=64)
+            with pytest.raises(CacheValueTooLarge) as exc_info:
+                await narrow.apop_bytes("k")
+            assert exc_info.value.status == 413
+
+            # Key must still exist with its original value after a refused pop.
+            assert await cache.aget_bytes("items:k") == payload
+            assert await cache.apop_bytes("items:k") == payload
+            assert await cache.aget_bytes("items:k") is None
+        finally:
+            await cache.aclose()
+
+
+async def test_redis_ceiling_boundary_round_trips() -> None:
+    assert MAX_REDIS_VALUE_BYTES == MAX_BULK_BYTES - 64
+    store: dict[bytes, bytes] = {}
+    boundary = b"b" * MAX_REDIS_VALUE_BYTES
+
+    async with _fake_redis(_in_memory_redis_handler(store)) as port:
+        cache = RedisCache(f"redis://127.0.0.1:{port}", timeout=5.0)
+        try:
+            with pytest.raises(ValueError, match="max_value_bytes"):
+                cache.namespace("over", max_value_bytes=MAX_REDIS_VALUE_BYTES + 1)
+            with pytest.raises(ValueError, match="max_value_bytes"):
+                cache.namespace("raw_bulk", max_value_bytes=MAX_BULK_BYTES)
+
+            await cache.aset_bytes(
+                "max", boundary, ttl=30, max_value_bytes=MAX_REDIS_VALUE_BYTES
+            )
+            got = await cache.aget_bytes("max", max_value_bytes=MAX_REDIS_VALUE_BYTES)
+            assert got == boundary
+            popped = await cache.apop_bytes(
+                "max", max_value_bytes=MAX_REDIS_VALUE_BYTES
+            )
+            assert popped == boundary
+            assert (
+                await cache.aget_bytes("max", max_value_bytes=MAX_REDIS_VALUE_BYTES)
+                is None
+            )
+        finally:
+            await cache.aclose()

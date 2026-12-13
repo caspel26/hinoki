@@ -10,14 +10,19 @@ import pytest
 
 from hinoki import Hinoki, Schema, http
 from hinoki.cache import (
+    MAX_DATABASE_VALUE_BYTES,
+    MAX_MYSQL_VALUE_BYTES,
     Cache,
+    CacheCommandError,
     CacheDecodeError,
+    CacheError,
     CacheModule,
     CacheUnavailable,
     CacheValueTooLarge,
     DatabaseCache,
     InvalidCacheKey,
     MemoryCache,
+    current_cache,
 )
 from hinoki.db import Database
 from hinoki.runtime.servercore import native_handler_eligible
@@ -247,7 +252,155 @@ async def test_a_namespace_follows_its_database_cache_binding(
         assert await users.namespace("admins").adelete("value") is False
         assert await users.purge_expired() == 0  # type: ignore[attr-defined]
         cache.unbind()
-        with pytest.raises(CacheUnavailable):
+        with pytest.raises(CacheUnavailable) as exc_info:
             await users.aget("value")
+        assert exc_info.value.cause == "unconfigured"
     finally:
         database.close()
+
+
+def test_typed_cache_error_causes_and_command_kind_validation() -> None:
+    with pytest.raises(CacheUnavailable) as exc_info:
+        current_cache()
+    assert exc_info.value.cause == "unconfigured"
+    assert exc_info.value.details is None
+
+    err = CacheCommandError(kind="WRONGTYPE")
+    assert err.status == 500
+    assert err.code == "cache_command_error"
+    assert err.kind == "WRONGTYPE"
+    assert err.details is None
+    assert isinstance(err, CacheError)
+    assert not isinstance(err, CacheUnavailable)
+
+    for bad in ("lowercase", "1BAD", "", "A" * 33, "BAD-KIND"):
+        assert CacheCommandError(kind=bad).kind == "ERR"
+
+
+async def test_database_cache_unavailable_causes(
+    tmp_path: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = await Database.connect(f"sqlite://{tmp_path}/cache-causes.sqlite3")
+    try:
+        cache = DatabaseCache(database)
+        with pytest.raises(CacheUnavailable) as exc_backend:
+            await cache.aget_bytes("missing-table")
+        assert exc_backend.value.cause == "backend"
+
+        await database.execute(
+            "CREATE TABLE hinoki_cache (cache_key varchar(256) PRIMARY KEY, "
+            "value_hex text NOT NULL, expires_at varchar(64) NOT NULL)"
+        )
+        await cache.aset_bytes("k", b"v", ttl=30)
+
+        async def zero_delete(sql: str, *params: Param) -> int:
+            return 0
+
+        monkeypatch.setattr(database, "execute", zero_delete)
+        with pytest.raises(CacheUnavailable) as exc_cont:
+            await cache.apop_bytes("k")
+        assert exc_cont.value.cause == "contention"
+    finally:
+        database.close()
+
+
+@pytest.mark.parametrize("backend_kind", ["memory", "database"])
+async def test_scoped_max_value_bytes_memory_and_database(
+    backend_kind: str, tmp_path: object
+) -> None:
+    oversize = b"a" * (1024 * 1024 + 1)
+    two_mib = b"b" * (2 * 1024 * 1024)
+    limit = 2 * 1024 * 1024
+    database: Database | None = None
+    if backend_kind == "memory":
+        cache: Cache = MemoryCache(max_entries=16, max_bytes=8 * 1024 * 1024)
+        ceiling = 8 * 1024 * 1024
+    else:
+        database = await Database.connect(f"sqlite://{tmp_path}/cache-rr03.sqlite3")
+        await database.execute(
+            "CREATE TABLE hinoki_cache (cache_key varchar(256) PRIMARY KEY, "
+            "value_hex text NOT NULL, expires_at varchar(64) NOT NULL)"
+        )
+        cache = DatabaseCache(database)
+        ceiling = 16 * 1024 * 1024
+
+    try:
+        with pytest.raises(CacheValueTooLarge) as exc_413:
+            await cache.aset_bytes("k", oversize, ttl=30)
+        assert exc_413.value.status == 413
+
+        await cache.aset_bytes("k", two_mib, ttl=30, max_value_bytes=limit)
+        assert await cache.aget_bytes("k", max_value_bytes=limit) == two_mib
+        with pytest.raises(CacheValueTooLarge):
+            await cache.aget_bytes("k")
+
+        big = cache.namespace("big", max_value_bytes=limit)
+        await big.aset_bytes("item", two_mib, ttl=30)
+        assert await big.aget_bytes("item") == two_mib
+        with pytest.raises(CacheValueTooLarge):
+            await cache.aset_bytes("big:other", two_mib, ttl=30)
+        with pytest.raises(CacheValueTooLarge):
+            await cache.aget_bytes("big:item")
+        with pytest.raises(CacheValueTooLarge):
+            await cache.namespace("big", max_value_bytes=512).aget_bytes("item")
+
+        nested = big.namespace("nested")
+        await nested.aset_bytes("n", two_mib, ttl=30)
+        assert await nested.aget_bytes("n") == two_mib
+        assert (
+            await nested.aupdate_bytes(
+                "n", lambda old: b"c" * limit if old == two_mib else b"bad", ttl=30
+            )
+            == b"c" * limit
+        )
+
+        smaller = big.namespace("small", max_value_bytes=64)
+        with pytest.raises(CacheValueTooLarge):
+            await smaller.aset_bytes("s", b"x" * 65, ttl=30)
+
+        for bad in (0, -1, True, ceiling + 1):
+            with pytest.raises(ValueError, match="max_value_bytes"):
+                cache.namespace("bad", max_value_bytes=bad)
+            with pytest.raises(ValueError, match="max_value_bytes"):
+                await cache.aset_bytes("k", b"x", ttl=30, max_value_bytes=bad)
+    finally:
+        if database is not None:
+            database.close()
+
+
+@pytest.mark.parametrize("dialect", ["mysql", "mariadb"])
+async def test_database_cache_mysql_mariadb_ceiling(dialect: str) -> None:
+    assert MAX_MYSQL_VALUE_BYTES == 65_535 // 2
+
+    class _FakeDb:
+        def __init__(self, name: str) -> None:
+            self.dialect = name
+
+    fake = _FakeDb(dialect)
+    cache = DatabaseCache(fake)  # type: ignore[arg-type]
+    assert cache.max_value_bytes == MAX_MYSQL_VALUE_BYTES
+
+    with pytest.raises(ValueError, match="max_value_bytes"):
+        DatabaseCache(fake, max_value_bytes=MAX_MYSQL_VALUE_BYTES + 1)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="max_value_bytes"):
+        cache.namespace("big", max_value_bytes=MAX_MYSQL_VALUE_BYTES + 1)
+    with pytest.raises(ValueError, match="max_value_bytes"):
+        await cache.aset_bytes(
+            "k", b"a", ttl=10, max_value_bytes=MAX_MYSQL_VALUE_BYTES + 1
+        )
+
+    unbound_explicit = DatabaseCache(max_value_bytes=MAX_MYSQL_VALUE_BYTES + 1)
+    with pytest.raises(ValueError, match="max_value_bytes"):
+        unbound_explicit.bind(fake)  # type: ignore[arg-type]
+
+    unbound_default = DatabaseCache()
+    ns = unbound_default.namespace("wide", max_value_bytes=MAX_MYSQL_VALUE_BYTES + 1)
+    unbound_default.bind(fake)  # type: ignore[arg-type]
+    assert unbound_default.max_value_bytes == MAX_MYSQL_VALUE_BYTES
+    with pytest.raises(ValueError, match="max_value_bytes"):
+        await ns.aset_bytes("k", b"a", ttl=10)
+
+    pg = DatabaseCache(_FakeDb("postgres"))  # type: ignore[arg-type]
+    assert pg.namespace("big", max_value_bytes=MAX_DATABASE_VALUE_BYTES) is not None
+    with pytest.raises(ValueError, match="max_value_bytes"):
+        pg.namespace("too_big", max_value_bytes=MAX_DATABASE_VALUE_BYTES + 1)

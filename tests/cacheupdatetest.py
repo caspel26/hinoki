@@ -87,8 +87,10 @@ async def test_a_write_between_read_and_replace_is_never_overwritten(
 
         writes = 0
 
-        async def aget_bytes(self, key: str) -> bytes | None:
-            seen = await super().aget_bytes(key)
+        async def aget_bytes(
+            self, key: str, *, max_value_bytes: int | None = None
+        ) -> bytes | None:
+            seen = await super().aget_bytes(key, max_value_bytes=max_value_bytes)
             self.writes += 1
             self.set_bytes(key, str(1000 + self.writes).encode(), ttl=60)
             return seen
