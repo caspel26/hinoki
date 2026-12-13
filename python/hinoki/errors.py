@@ -512,6 +512,41 @@ class ScopedFormatter:
         return self.inner(event)
 
 
+class MountFormatter:
+    """The formatters of ``Mount(error_formatter=...)`` placed in front of the
+    application's formatter: the one of the longest prefix that holds the request
+    path answers first, and a ``None`` answer falls through to the application's."""
+
+    __slots__ = ("base", "mounts")
+
+    def __init__(
+        self,
+        base: ErrorFormatter | None,
+        mounts: Sequence[tuple[str, ErrorFormatter]],
+    ) -> None:
+        self.base = base
+        self.mounts = tuple(sorted(mounts, key=lambda mount: -len(mount[0])))
+
+    def __call__(self, event: ErrorEvent) -> Response | None:
+        path = event.path
+        for prefix, formatter in self.mounts:
+            if path == prefix or path.startswith(prefix + "/"):
+                answer = formatter(event)
+                if answer is not None:
+                    return answer
+        return None if self.base is None else self.base(event)
+
+    def statuses(self) -> frozenset[int] | None:
+        """The statuses the formatters can reshape, ``None`` if one is unscoped."""
+        found: set[int] = set()
+        for formatter in (*(f for _, f in self.mounts), self.base):
+            scope = formatter_statuses(formatter)
+            if scope is None:
+                return None
+            found |= scope
+        return frozenset(found)
+
+
 _MIN_HTTP_STATUS = 100
 _MAX_HTTP_STATUS = 599
 
@@ -549,12 +584,20 @@ def scoped(formatter: ErrorFormatter, statuses: Collection[int]) -> ErrorFormatt
     return ScopedFormatter(checked, _checked_statuses(statuses))
 
 
+def _narrowed(
+    scope: frozenset[int] | None, inner: frozenset[int] | None
+) -> frozenset[int] | None:
+    if inner is None:
+        return scope
+    return inner if scope is None else scope & inner
+
+
 def formatter_statuses(formatter: object) -> frozenset[int] | None:
     """The HTTP status codes ``formatter`` can reshape, or ``None`` if unscoped.
 
     Returns an empty ``frozenset`` when no application formatter is set (``None``
     or a wire-only ``WireFormatter``). Unwraps ``WireFormatter``,
-    ``CookieFormatter`` and nested ``ScopedFormatter`` wrappers.
+    ``CookieFormatter``, ``MountFormatter`` and nested ``ScopedFormatter`` wrappers.
     """
     scope: frozenset[int] | None = None
     current: object = formatter
@@ -564,6 +607,8 @@ def formatter_statuses(formatter: object) -> frozenset[int] | None:
         elif isinstance(current, ScopedFormatter):
             scope = current.statuses if scope is None else scope & current.statuses
             current = current.inner
+        elif isinstance(current, MountFormatter):
+            return _narrowed(scope, current.statuses())
         else:
             break
     if current is None:
@@ -885,6 +930,7 @@ class ErrorRegistry:
             CascadeTooLarge: cascade_too_large_conflict,
         }
         self._formatter: ErrorFormatter | None = None
+        self._mounts: list[tuple[str, ErrorFormatter]] = []
         self._wire: JSONRenderer | None = None
         self._cookie_format: CookieFormat | None = None
         self._bound: ErrorFormatter | None = None
@@ -912,6 +958,8 @@ class ErrorRegistry:
 
     def _bind(self) -> None:
         formatter = self._formatter
+        if self._mounts:
+            formatter = MountFormatter(formatter, self._mounts)
         if formatter is not None and self._cookie_format is not None:
             formatter = CookieFormatter(formatter, self._cookie_format)
         wire = self._wire
@@ -922,6 +970,23 @@ class ErrorRegistry:
 
     def set_formatter(self, formatter: ErrorFormatter | None) -> None:
         self.formatter = checked_formatter(formatter)
+
+    def check_mounts(self, mounts: Sequence[tuple[str, ErrorFormatter]]) -> None:
+        """Refuse a prefix that already has a mount formatter."""
+        known = {prefix for prefix, _ in self._mounts}
+        for prefix, _ in mounts:
+            if prefix in known:
+                raise ValueError(
+                    f"a Mount at {prefix!r} already has an error_formatter"
+                )
+            known.add(prefix)
+
+    def add_mounts(self, mounts: Sequence[tuple[str, ErrorFormatter]]) -> None:
+        """Answer errors under each prefix with its formatter first."""
+        self.check_mounts(mounts)
+        if mounts:
+            self._mounts.extend(mounts)
+            self._bind()
 
     def handle(self, kind: type[Exception]) -> ErrorRegistrar:
         return ErrorRegistrar(self, kind)

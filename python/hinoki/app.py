@@ -658,6 +658,8 @@ class Hinoki:
         All-or-nothing per call: on conflict the application is unchanged.
         """
         self._check_mutable()
+        mounts = list(mount_formatters(items))
+        self.errors.check_mounts(mounts)
         pending, groups, sockets = self._collect_routes(items)
         refuse_tail_paths([*pending, *sockets])
         refuse_static_overlap([*self._routes, *pending], [*self._websockets, *sockets])
@@ -688,6 +690,7 @@ class Hinoki:
         for group in groups:
             group._include()
         self._included_groups.update(groups)
+        self.errors.add_mounts(mounts)
 
     def _register_included(self, item: object) -> None:
         """Remember an included admin, static mount or page renderer. A page
@@ -1148,6 +1151,20 @@ class MountedItem(NamedTuple):
     item: object
     prefix: str
     implicit_head: bool | None
+
+
+def mount_formatters(
+    items: Sequence[object], prefix: str = ""
+) -> Iterator[tuple[str, ErrorFormatter]]:
+    """``(full prefix, formatter)`` of each ``Mount`` with an ``error_formatter``."""
+    for item in items:
+        if isinstance(item, Mount):
+            full = prefix + item.prefix
+            if item.error_formatter is not None:
+                yield full, item.error_formatter
+            yield from mount_formatters(item.items, full)
+        elif isinstance(item, list | tuple):
+            yield from mount_formatters(item, prefix)
 
 
 def flatten(

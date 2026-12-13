@@ -155,8 +155,8 @@ the whole application to narrow middleware to the routes that need it. A
 middleware that only needs to observe requests can use the
 [access log](kiso.md#the-native-handler-lane) instead, which does not change
 the lane. For narrowing a global `error_formatter` by status code, see
-[`errors.scoped`](errors.md#customize-the-error-response-shape) (path and `Mount` scopes
-are planned for `0.2.0`).
+[`errors.scoped`](errors.md#customize-the-error-response-shape) (a `Mount` can carry its own
+`error_formatter`).
 
 ## Errors and edge cases
 
