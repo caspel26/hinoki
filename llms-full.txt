@@ -1615,7 +1615,9 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Stream a response](https://hinoki.caspel.dev/dev/streaming.md): `Stream`, `EventStream` and `File` answers sent while they are produced, on Kiso and Granian.
 - [Serve static files](https://hinoki.caspel.dev/dev/static-files.md): `http.Static` serves a directory from a list built at startup, with `ETag`, `304`, versioned URLs and a native lane on Kiso; the single-page-app recipe.
 - [Build HTML pages from blocks](https://hinoki.caspel.dev/dev/ui-pages.md): `ui.Page` and `ui.PageRenderer` render read-only pages from the admin's blocks, with a theme, a strict content-security-policy and JSON errors.
-- [Build your own components](https://hinoki.caspel.dev/dev/ui-components.md): `ui.Component` with a template that is checked when the application starts, refused placements and the URL rule.
+- [Page templates and components](https://hinoki.caspel.dev/dev/templates.md): the template language of pages and components (`{{ }}`, `if`, `for`, `{% use %}` with sections), template-only components in `components/Name.html` placed with `ui.use`, `[ui] templates` and `PageRenderer(templates=)`, checked when the application starts.
+- [Build your own components](https://hinoki.caspel.dev/dev/ui-components.md): `ui.Component`, a keyword-only `Schema` with a template that is checked when the application starts, block fields, refused placements and the URL rule.
+- [Directory themes](https://hinoki.caspel.dev/dev/themes.md): styles and tokens loaded from a theme directory.
 - [WebSockets](https://hinoki.caspel.dev/dev/websockets.md): `@http.websocket` actions with `Access`, typed JSON messages, limits and back-pressure, on Kiso and Granian.
 - [Compress responses](https://hinoki.caspel.dev/dev/compression.md): optional brotli and gzip compression of bodies, on Kiso only.
 - [Export Prometheus metrics](https://hinoki.caspel.dev/dev/metrics.md): request counters and histograms on a dedicated listener, on Kiso only.
@@ -5376,6 +5378,10 @@ Without it, two field-bearing bases raise a `RegistrationError` that names
 whose metaclass is `abc.ABCMeta` (`abc.ABC`, a `Protocol`): Python reports a
 metaclass conflict. Keep such a base out of the schema's bases.
 
+## Fields that hold `ui` blocks
+
+A field typed `ui.Block`, `ui.Children`, or a `list`, `tuple` or `Sequence` of `ui.Block` (alone or in a union, optionally with `None`) holds Python objects that have no JSON form. A [`ui.Component`](https://hinoki.caspel.dev/dev/ui-components.md#a-component-is-a-schema) checks those values when it is built and keeps a list as a tuple. A schema that holds such a field at any depth is Python-only: `validate` and `validate_json` raise `TypeError` (`Card holds ui.Block fields (body); build it in Python, it cannot be read from JSON`), and a route that reads or returns it is refused when it registers. A block field takes no `Field(...)` constraints. OpenAPI document generation raises `RegistrationError` if it reaches such a schema, including through an error's `details_schema`. An MCP tool built from the OpenAPI document reports the same error.
+
 ## Text that cannot be stored
 
 A string or dict key containing NUL (`\u0000`) is refused with `nul` or
@@ -8491,8 +8497,11 @@ A page holds these blocks. They are the classes the admin uses (`admin.Table is 
 | `ui.Chart(kind, labels, series)` | a bar or line chart drawn as SVG on the server, with its numbers in a table ([charts](https://hinoki.caspel.dev/dev/admin-customize.md#charts)) |
 | `ui.Link(label, href)` | a link as a block of its own, in a section, or in a cell. An address that is not a same-site path or `http(s)` is shown as plain text |
 | a [`ui.Component`](https://hinoki.caspel.dev/dev/ui-components.md) | your own block, from a checked template |
+| `ui.use("Name", **values)` | a [template-only component](https://hinoki.caspel.dev/dev/templates.md), a file `components/Name.html` |
 
 `ui.Badge`, `ui.Avatar` and `ui.Tone` are cell values and colours; `ui.Stat` goes inside `ui.Stats`. Text, numbers, dates and `None` in a cell or a detail value are escaped as text; a `datetime` is shown as `YYYY-MM-DD HH:MM` in the application's timezone (`timezone` in the [settings](https://hinoki.caspel.dev/dev/utilities.md#application-timezone)); the page above shows `2026-12-01 23:30` for 22:30 UTC under `Europe/Rome`. `Raw` is not special in a cell: it is escaped like any text.
+
+The `UiDocument` component uses the shared `Document` skeleton for the page head, skip link and surrounding HTML. It provides the main content area, page stylesheets and scripts. The admin uses the same skeleton and supplies its script as a rendered block. The sign-in page also has a keyboard skip link that focuses the form's main region.
 
 ## `ui.Page`
 
@@ -8516,22 +8525,23 @@ TypeError: a ui.Page cannot hold ActionButton: it is an admin block; ui pages ar
 ## `ui.PageRenderer`
 
 ```python
-ui.PageRenderer(*, assets="/_ui", theme="studio", site="", stylesheets=(), scripts=(), lang="en")
+ui.PageRenderer(*, assets="/_ui", theme=None, site="", stylesheets=(), scripts=(), lang="en", templates=None)
 ```
 
 | Option | Meaning |
 | --- | --- |
-| `theme` | a built-in name (`studio`, `console`, `paper`, `bento`) or a [`ui.Theme`](https://hinoki.caspel.dev/dev/admin-customize.md#choose-or-build-a-theme). Light and dark follow the system preference through CSS, with no script; only the theme's tokens apply, not its admin layout |
+| `theme` | a built-in name (`studio`, `console`, `paper`, `bento`), a [`ui.Theme`](https://hinoki.caspel.dev/dev/admin-customize.md#choose-or-build-a-theme), the name of an [installed theme](https://hinoki.caspel.dev/dev/themes.md#installed-themes) or the path of a [theme directory](https://hinoki.caspel.dev/dev/themes.md); unset, `[ui] theme` in `hinoki.toml`, else `studio`. A path or installed name is read when the application starts. Light and dark follow the system preference through CSS, with no script; only the theme's tokens apply, not its admin layout |
 | `site` | appended to every `<title>`: `Order 7 · Shop` |
 | `stylesheets`, `scripts` | same-origin paths on every page |
-| `assets` | the path under which the theme's stylesheet is served, `/_ui` by default; a literal path such as `/_ui` or `/assets/ui` |
+| `assets` | the path under which the theme's stylesheet and [assets](https://hinoki.caspel.dev/dev/themes.md#assets) are served, `/_ui` by default; each renderer has its own; a literal path such as `/_ui` or `/assets/ui` |
 | `lang` | the `lang` of the document |
+| `templates` | a directory of [template-only components](https://hinoki.caspel.dev/dev/templates.md), `components/Name.html`, for this renderer only; they win over the app's templates directory (`[ui] templates` in `hinoki.toml`). A relative path is resolved against the current directory when the renderer starts |
 
-Use the renderer as the `renderers=[...]` of a route whose handler returns a `ui.Page`. Returning anything else is a `TypeError`, so a `500` (`ui.PageRenderer renders a ui.Page, not str`). Nothing is read when the renderer is created; it reads its templates and builds its stylesheet when the application starts.
+Use the renderer as the `renderers=[...]` of a route whose handler returns a `ui.Page`. Returning anything else is a `TypeError`, so a `500` (`ui.PageRenderer renders a ui.Page, not str`). Nothing is read when the renderer is created; it reads its templates (its `templates=` directory, the app's templates directory and the built-in components) and builds its stylesheet when the application starts.
 
 ### The stylesheet route
 
-Including the renderer adds one hidden, public route, `GET /_ui/{theme}.css`, that serves the theme's stylesheet. Each page links it with a version, `/_ui/paper.css?v=901eaf7935`, answered with `cache-control: public, max-age=31536000, immutable` when `v` is the current version and `no-cache` otherwise. Under `Mount("/support", [pages, order])` the route and the link move under `/support`; one renderer object is included under one mount only (`use one renderer per mount`). The route stays out of the OpenAPI document and of application MCP; the page routes stay in them, as `text/html` with an empty schema (add `include_in_schema=False` to hide one).
+Including the renderer adds one hidden, public route, `GET /_ui/{*path}`, that serves the theme's stylesheet, `/_ui/{theme}.css`, and its [assets](https://hinoki.caspel.dev/dev/themes.md#assets), `/_ui/assets/{theme}/{file}`; any other path answers `404`. Each page links it with a version, `/_ui/paper.css?v=901eaf7935`, answered with `cache-control: public, max-age=31536000, immutable` when `v` is the current version and `no-cache` otherwise. Under `Mount("/support", [pages, order])` the route and the link move under `/support`; one renderer object is included under one mount only (`use one renderer per mount`). The route stays out of the OpenAPI document and of application MCP; the page routes stay in them, as `text/html` with an empty schema (add `include_in_schema=False` to hide one).
 
 A route that renders with a renderer the application does not include stops startup:
 
@@ -8539,7 +8549,7 @@ A route that renders with a renderer the application does not include stops star
 RegistrationError: p uses a ui.PageRenderer that this application does not include; add it to include=[...]
 ```
 
-Use one renderer per look. Two renderers with the same `assets` and theme serve the same path and the second include is refused with a duplicate-route error. A renderer shared by applications with different timezones is refused too.
+Use one renderer per look, each with its own `assets`. Two renderers with the same `assets` serve the same path and the second include is refused (`two ui.PageRenderer serve /_ui; give each renderer its own assets=`). A renderer shared by applications with different timezones is refused too.
 
 ### Headers
 
@@ -8580,30 +8590,253 @@ A function that builds blocks serves both: `ui.Section`, `ui.Table`, `ui.Details
 
 ## See also
 
+* [Page templates and components](https://hinoki.caspel.dev/dev/templates.md)
 * [Build components](https://hinoki.caspel.dev/dev/ui-components.md)
 * [Serve static files](https://hinoki.caspel.dev/dev/static-files.md)
 * [Customize the admin](https://hinoki.caspel.dev/dev/admin-customize.md)
 * [Cookies, redirects and HTML pages](https://hinoki.caspel.dev/dev/cookies.md)
 
+# Page templates and components
+
+Source: https://hinoki.caspel.dev/dev/templates.md
+
+Pages, the admin and your own components share one template language. It is in the `{% %}` family that [email templates](https://hinoki.caspel.dev/dev/email-templates.md) use: `{{ value }}`, `{% if %}`, `{% for %}` and comments, plus **components**, invoked with `{% use Name %}`. A template has no expressions, filters or calls: Python computes, the template places.
+
+Every template is compiled in Rust when the application starts. The compiler reads the HTML around every value and every tag, refuses each place where escaping cannot protect a value, and checks every component call against the component it calls. A mistake stops startup with the file, the line and the column, instead of showing up in a page.
+
+## A component is a file
+
+A component is a file `components/Name.html` in a templates directory. Its name is the file name, starting with an uppercase letter. Its parameters are the names the template reads; there is nothing to declare.
+
+```html
+{# templates/components/Pill.html #}
+<a class="pill" href="{{ href }}"{% if active %} aria-current="page"{% endif %}>{{ label }}{% if count %} <span class="count">{{ count }}</span>{% endif %}</a>
+```
+
+Name the directory in `hinoki.toml`, relative to that file:
+
+```toml
+# hinoki.toml
+[ui]
+templates = "templates"
+```
+
+and place the component from a handler with `ui.use`:
+
+```python
+# shop/pages.py
+from hinoki import http, ui
+
+pages = ui.PageRenderer(site="Shop")
+
+
+@http.get("/inbox", renderers=[pages])
+async def inbox() -> ui.Page:
+    return ui.Page(
+        ui.use("Pill", href="/inbox", label="Inbox", active=True, count=3),
+        title="Inbox",
+    )
+```
+
+The page holds
+
+```html
+<a class="pill" href="/inbox" aria-current="page">Inbox <span class="count">3</span></a>
+```
+
+`ui.use` returns a block (`ui.Use`), so it goes anywhere a block goes: in a `ui.Page`, a `ui.Section`, a table cell, a `ui.Details` value, an admin page, or the `children` of another `ui.use`.
+
+## Where components come from
+
+A renderer looks a component name up in these places, and the first one that has the file wins:
+
+1. the renderer's own directory, `ui.PageRenderer(templates="pages_ui")`;
+2. the components of a [theme directory](https://hinoki.caspel.dev/dev/themes.md#components) and its parents;
+3. the app's templates directory, `[ui] templates` in `hinoki.toml`;
+4. the built-in components of the admin and ui pages (`Badge`, `Panel`, `Empty`, ...), listed in `hinoki.ui.contexts`.
+
+A directory adds components: a file with the name of a built-in component is refused (`Badge is a built-in component; a templates directory adds components and does not replace a built-in one`). Every page renderer and every admin included in the application reads the app's templates directory. `ui.PageRenderer(templates=...)` is that renderer's alone; a relative path is resolved against the current directory when the renderer starts.
+
+The directories are read when each worker starts (`Hinoki.prepare()`), never when a renderer is created or a module is imported. In a directory:
+
+* a component file sits directly in `components/` and is named `Name.html`, with an uppercase first letter, then letters and digits;
+* any other `.html` file, at the top of the directory or deeper under `components/`, is refused with the rule it breaks; other files are ignored;
+* a symbolic link is refused;
+* a template is at most 64 KiB of UTF-8;
+* the old lowercase admin names (`shell.html`, `navitem.html`, ...) are refused with their component name. Only `Admin(templates=...)` still reads them ([customize the admin](https://hinoki.caspel.dev/dev/admin-customize.md)).
+
+A directory that does not exist stops startup:
+
+```text
+RegistrationError: [ui] templates in hinoki.toml: the directory /srv/shop/templats does not exist (resolved against /srv/shop, the directory of hinoki.toml)
+RegistrationError: PageRenderer(templates='pages_ui'): the directory /srv/shop/pages_ui does not exist (resolved against /srv/shop, the current directory)
+```
+
+## The language
+
+| Write | Meaning |
+| --- | --- |
+| `{{ order.title }}` | a value, escaped for where it stands; a block of HTML (`children`, a section) renders as HTML, in text only |
+| `{% if order.paid %}…{% elif not order.sent %}…{% else %}…{% endif %}` | branches on truthiness; `not` negates. There are no comparisons |
+| `{% for line in order.lines %}…{% empty %}…{% endfor %}` | a loop over a list or a tuple, with `loop.index` (from 1), `loop.first` and `loop.last`; `empty` runs when there is nothing to loop over |
+| `{% use Badge tone="ok" label=order.status /%}` | a component with no content: note the `/%}` |
+| `{% use Panel title="Actions" %}…{% enduse %}` | a component with content, which it places with `{{ children }}` |
+| `{% section footer %}…{% endsection %}` | inside a `use` body: a named section, which the component places with `{{ footer }}` |
+| `{# comment #}` | removed from the output; it may span lines |
+| `&#123;{ x }}` | the literal text `{{ x }}`: a `{` right before `{`, `%` or `#` is written as `&#123;` |
+
+**Values.** A value is a name or a dotted path such as `order.customer.name`, at most 8 parts. A path reads a key of a `dict` (or a `MappingProxyType`) or a field of a record: a `Schema`, a dataclass or another class whose fields are plain attributes. A property, a method or a class with `__getattr__` is refused when it is read ("compute it in Python and pass it as a field"). When a part of a path is `None`, the whole path is `None`: false in a test and nothing in the output. A missing key or field on a value that is not `None` is a `TemplateError` with the template's position.
+
+A value is shown as text this way: `None` is empty, a `bool` is `true` or `false`, an `Enum` is its `.value`, a `date` is ISO, a `datetime` is `YYYY-MM-DD HH:MM` in the application's timezone, and anything else is `str(value)`. A `Secret` is refused.
+
+**Lexical rules.** `{{`, `{%` and `{#` open a tag; a lone `{`, `}`, `%` or `#` is text, so `50%`, `#top` and `{}` need no escaping. Anything that opens like a tag and does not parse is an error with its position, never literal text. A `{% %}` tag or a comment alone on its line removes that line from the output. `loop`, `children`, `true`, `false` and the tag words (`if`, `for`, `use`, `section`, `parent`, ...) are reserved: they cannot be parameters, loop variables or section names.
+
+**Calling a component.** `{% use Name ... %}` takes attributes in these forms: `title=order.title` (a path), `tone="ok"` (a literal in double quotes, at most 256 bytes), `open=true` or `open=false`, `limit=5`, and a bare `label`, short for `label=label`. A component sees only what it is passed: it cannot read its caller's values. Sections render in the **caller's** scope and arrive in the component as blocks of HTML. A loop variable may not have the name of a parameter of its component; an inner loop variable hides an outer one of the same name.
+
+## Parameters are inferred
+
+A parameter is a top-level name the template reads: in `{{ }}`, in an `if` or `elif` test, as the source of a `for`, or as an attribute it passes to another component. `children` is a parameter when the template reads it, and so is each section name. A loop variable is not.
+
+A parameter is **optional** when every read of it is guarded by an `{% if %}` or `{% elif %}` on it, or on a path that starts with it (`{% if user.name %}` guards `user`); otherwise it is **required**. A missing optional parameter is `None`. So `{% if note %}{{ note }}{% else %}No note{% endif %}` makes `note` optional with a default text. A component with `{{ children }}` outside any `if` needs a body or `children`.
+
+```html
+{# templates/components/OrderCard.html #}
+<article class="order">
+  <h3>Order {{ order.number }}</h3>
+  {% if order.lines %}
+  <ul>
+    {% for line in order.lines %}
+    <li class="{% if loop.last %}last{% endif %}">{{ loop.index }}. {{ line.quantity }} × {{ line.name }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">No lines yet.</p>
+  {% endif %}
+  {% if note %}<p class="note">{{ note }}</p>{% endif %}
+  {{ children }}
+  {% if actions %}<footer>{{ actions }}</footer>{% endif %}
+</article>
+```
+
+`OrderCard` needs `order` and `children`; `note` and the `actions` section are optional. Another component calls it with a body and a section:
+
+```html
+{# templates/components/Orders.html #}
+{% for order in orders %}
+{% use OrderCard order=order %}
+  <p>Ship today</p>
+  {% section actions %}{% use Pill href=order.url label="Open" /%}{% endsection %}
+{% enduse %}
+{% empty %}
+<p>No orders.</p>
+{% endfor %}
+```
+
+## From Python: `ui.use`
+
+```python
+ui.use(name, /, **values) -> ui.Use
+```
+
+* `name` is a component name, `[A-Z][A-Za-z0-9]*`; anything else is a `ValueError`.
+* A value that is a `ui.Block`, or a non-empty list or tuple of blocks, is rendered by Hinoki and placed as HTML; for `children`, an empty list is an empty block too. Anything else is data: text, numbers, records, lists of records. A `Raw` string or any other `str` given to `ui.use` is text and is escaped.
+* The blocks inside a `ui.use` are rendered without the admin's own blocks (`Form`, `ActionButton`), as inside a `ui.Component`, and nest at most 16 levels.
+
+```python
+ui.use(
+    "Orders",
+    orders=[
+        {"number": "A-7", "url": "/orders/7", "lines": [{"name": "Tea", "quantity": 2}]}
+    ],
+)
+ui.use("OrderCard", order=order, children=[ui.Text("Ship today")])
+```
+
+The names are checked twice:
+
+* **When `ui.use` is called**, against every renderer and admin already prepared in the process. A name that none of them knows, or a parameter that no renderer's component of that name takes, is a `TypeError`. Before any renderer is prepared (at import, for example), the call is not checked yet.
+
+  ```text
+  TypeError: ui.use('Pill', hreff=...): Pill has no parameter hreff in any configured theme; did you mean href?
+  TypeError: ui.use('Pil'): no component named Pil in any configured renderer; did you mean Pill?
+  ```
+
+* **When a renderer places it**, against the component that renderer resolves, since two renderers may have different files for one name. A missing required parameter, an unknown one or an unknown component is a `TemplateError`, so a `500`, that names the page and the theme:
+
+  ```text
+  TemplateError: ui.use('Pill') placed by ui page 'Inbox' (theme studio): Pill (templates/components/Pill.html): Pill needs href
+  ```
+
+When one component needs different parameters in two prepared renderers, preparing the second logs a warning on the `hinoki.ui` logger: `Tag needs hint in ui.PageRenderer(theme='studio', assets='/_other') (theme studio) but not in ui.PageRenderer(theme='studio', assets='/_ui') (theme studio); ui.use calls must pass it`.
+
+## Checked at startup
+
+When a worker starts, each renderer compiles every component it can reach and composes them: every `{% use %}` names a component that exists, passes only its parameters, passes each required one and each section the component places, and passes nothing twice. A block (`children` or a section) passed to a parameter the component places inside an attribute is refused there too. Cycles, components nested more than 16 levels deep and a page that would expand to more than 1,000,000 nodes are refused. Every problem of every template is listed, at most 20 per template; the message is the first one.
+
+```text
+templates/components/Bar.html:2:6: {% use Pill /%}: Pill has no parameter hreff; did you mean href? Its parameters are active (optional), count (optional), href, label
+templates/components/Bar.html:2:6: {% use Pill /%}: Pill needs href (read outside any {% if %} at templates/components/Pill.html:1:26)
+templates/components/Bar.html:1:9: {% use Pill %}: Pill does not place children; Its parameters are active (optional), count (optional), href, label
+templates/components/Bar.html:1:9: {% use Pill href="/" label="x" label="y" /%}: label is given twice
+templates/components/Bad.html:1:4: unknown tag {% iff x %}; did you mean {% if %}? Blocks are if and for; a component name starts with an uppercase letter
+templates/components/Bad.html:1:4: {{ name|upper }}: only a name or a dotted path goes inside {{ }}; format the value in Python
+templates/components/Bad.html:1:4: {% for href in rows %}: the loop variable href has the name of a parameter of this component; choose another name
+```
+
+`hinoki check` composes the app's templates directory with the built-in components without starting a server, and exits with status `2` on a problem:
+
+```console
+$ hinoki check
+error: templates/components/Bar.html:1:7: {% use Nowhere /%}: no component named Nowhere; (looked in app templates, built-in)
+```
+
+## Where values and tags may go
+
+The page sends a strict content-security-policy (`default-src 'self'`, no `'unsafe-inline'`), so a browser would silently drop inline script and style. A component template refuses them at startup instead, and refuses every place where escaping cannot protect a value:
+
+| Refused | Message |
+| --- | --- |
+| `<script>` | `a <script> element is refused: the page's CSP blocks inline script; load a script file with the page's scripts=` |
+| an event handler such as `onclick` | `an event handler attribute is refused: the page's CSP blocks inline script (onclick)` |
+| a `style` attribute | `a style attribute is refused: the page's CSP blocks inline styles; use a class` |
+| a `<form>` | `a <form> is refused: ui components are read-only` |
+| a value in an unquoted attribute, a tag name or an attribute name | `{{ x }} is refused in the unquoted value of the href attribute of <a>: escaping is not enough there` |
+| a block tag inside an address | `{% if %} is refused inside the value of href: a block tag in an address could build its scheme; build the address in Python` |
+| a component or a section inside a tag | `{% use B /%} is refused inside a tag: components and sections go in text, between tags` |
+
+The same elements and attributes as for [`ui.Component`](https://hinoki.caspel.dev/dev/ui-components.md#what-a-template-may-not-contain) are refused (`<style>`, `<iframe>`, `<meta>`, `<link>`, `srcdoc`, SVG animation, ...). A block tag may sit in text, between whole attributes of a start tag (`<a href="{{ href }}"{% if active %} aria-current="page"{% endif %}>`), or inside a quoted value that is not an address, `on*` or `style` (`class="btn{% if primary %} primary{% endif %}"`); each branch must end where it started.
+
+**Addresses.** A value in an address attribute (`href`, `src`, `action`, `poster`, `xlink:href`, ...) is checked when the page renders, together with the literal text around it up to the first `/`, `?` or `#`. An address with no scheme, or with `http`, `https`, `mailto` or `tel`, is kept and escaped; anything else (`javascript:`, `data:`, ...) becomes `about:invalid`, and the `hinoki.ui` logger warns with the component and the value's name, never the value: `Pill.href: an unsafe URL was replaced by about:invalid`.
+
+A fully literal address (`href="javascript:x()"`, `src="data:..."`) is checked when the template is compiled: a scheme other than these, or a character reference (`&...`) before the scheme, is refused. A theme or an `Admin(templates=...)` directory also loads nothing from another origin and places `{{ csrf }}` only in the form's csrf input ([theme security](https://hinoki.caspel.dev/dev/themes.md#security)).
+
+## Limits
+
+* 64 KiB per template, 10,000 nodes per template, `if` and `for` nested 16 deep.
+* Components nested 16 deep; a page that expands to more than 1,000,000 nodes is refused at startup.
+* One render may loop again over lists it already looped over for at most 100,000 items in total; the first loop over each list is free.
+* A rendered page is at most 64 MiB.
+
+## See also
+
+* [Build HTML pages from blocks](https://hinoki.caspel.dev/dev/ui-pages.md)
+* [Build your own components](https://hinoki.caspel.dev/dev/ui-components.md), for components with a Python class
+* [Customize the admin](https://hinoki.caspel.dev/dev/admin-customize.md)
+* [Email templates](https://hinoki.caspel.dev/dev/email-templates.md), the same tag family for mail
+
 # Build your own components
 
 Source: https://hinoki.caspel.dev/dev/ui-components.md
 
-A `ui.Component` is a block you define: a frozen dataclass whose fields are the values and whose `template` is a small piece of HTML with placeholders. A component goes anywhere a built-in block does: on a [ui page](https://hinoki.caspel.dev/dev/ui-pages.md), inside a `Section`, in a table cell or a detail value, and on an [admin page](https://hinoki.caspel.dev/dev/admin-customize.md#use-components-in-admin-pages).
+A `ui.Component` is a block you define: a [`Schema`](https://hinoki.caspel.dev/dev/schemas.md) whose fields are the values and whose `template` is a small piece of HTML with placeholders. Like any `Schema`, it is built with keyword arguments, frozen, and validated when it is built. A component goes anywhere a built-in block does: on a [ui page](https://hinoki.caspel.dev/dev/ui-pages.md), inside a `Section`, in a table cell or a detail value, and on an [admin page](https://hinoki.caspel.dev/dev/admin-customize.md#use-components-in-admin-pages).
 
 There is no logic in a template. It has placeholders and nothing else, and Hinoki checks it when the application starts: every place where escaping cannot protect a value is refused with a message that names the class, the line and the column. That check is why a component is safe to feed with request data.
 
 ```python
 # shop/components.py
-import dataclasses
-from pathlib import Path
-
 from hinoki import ui
 
-HERE = Path(__file__).parent
 
-
-@dataclasses.dataclass(frozen=True)
 class Progress(ui.Component):
     template = (
         '<p class="progress">{{ label }}: '
@@ -8613,26 +8846,29 @@ class Progress(ui.Component):
     value: int
 
 
-@dataclasses.dataclass(frozen=True)
 class Card(ui.Component):
-    template = ui.Template.file(HERE / "templates" / "card.html")
+    template = "templates/card.html"
     title: str
     url: str
-    body: ui.Block | tuple[ui.Block, ...]
+    body: ui.Children = ()
 ```
 
 ```html
 <!-- shop/templates/card.html -->
 <article class="card">
   <h3><a href="{{ url }}">{{ title }}</a></h3>
-  {{{ body }}}
+  {{ body }}
 </article>
 ```
 
 ```python
 # in a handler that returns a ui.Page
 ui.Page(
-    Card("Packing", f"/orders/{order_id}/label", Progress("Packed", 60)),
+    Card(
+        title="Packing",
+        url=f"/orders/{order_id}/label",
+        body=[Progress(label="Packed", value=60)],
+    ),
     title=f"Order {order_id}",
 )
 ```
@@ -8648,27 +8884,66 @@ renders
 
 ## Fields and placeholders
 
-The `template` is a class attribute without an annotation, either a `str` (written inline) or `ui.Template.file(path)`. A file is read when the component is loaded, never at import, and it must be at most 64 KiB of UTF-8. The path must be absolute, so build it from `Path(__file__)`; a relative one is a `ValueError` when the class is defined.
+Assign `template` as a class attribute without an annotation. Use inline text, a relative file name ending in `.html` such as `"templates/card.html"`, or `ui.Template.file(absolute_path)`. Hinoki resolves a relative file name from the module that assigns it. It reads the file when the component is loaded, and the file must be at most 64 KiB of UTF-8.
 
-Every field has exactly one kind of placeholder, and every placeholder names a field.
+A class template can branch on its field values, for example:
+
+```python
+class Status(ui.Component):
+    template = (
+        "{% if ready %}<strong>{{ label }}</strong>"
+        "{% else %}<em>{{ label }}</em>{% endif %}"
+    )
+    ready: bool
+    label: str
+```
+
+The `if` reads the Boolean field directly, and the renderer escapes `label`
+in either branch. In a template that uses page syntax, `{{ body }}`
+places a block field in text. Hinoki refuses a block placement inside an
+attribute when it loads the component. See [page templates](https://hinoki.caspel.dev/dev/templates.md)
+for conditional syntax.
+
+When a class omits `template`, its renderer can supply a file named after
+the class. For example, put `<b>{{ label }}</b>` in
+`templates/components/LedgerValue.html` and use this component with
+`ui.PageRenderer(templates="templates")`:
+
+```python
+class LedgerValue(ui.Component):
+    label: str
+```
+
+`LedgerValue(label="Balance")` validates the field in Python and the renderer
+places it using the file. For a module-level component, startup checks that the file reads declared fields and places block fields in text. If an app template file and its class both declare
+a template for the same name, startup and `hinoki check` report the two
+sources. Remove the class's `template` assignment to use the app file. Match the file name's capitalization to the class name on every platform. A file of the same name in a renderer's own `templates=` directory can replace a class template for that renderer. A `Schema` component can also iterate over validated
+records. For example, with `rows: tuple[Order, ...]`, where `Order` is a
+`Schema` with a `number` field, use
+`{% for row in rows %}<li>{{ row.number }}</li>{% endfor %}`.
+
+A class template reads its declared fields. Templates using the legacy
+placeholder syntax check that each placeholder names a field of the right kind.
 
 | Field type | Placeholder | Rendered as |
 | --- | --- | --- |
 | `str`, `int`, `float`, `Decimal`, `bool`, `date`, `datetime`, `UUID` or an `Enum`, each optionally with `None` | `{{ field }}`, escaped | the value as text (below) |
-| `ui.Block`, or a `tuple[ui.Block, ...]` or `Sequence[ui.Block]`, optionally with `None` | `{{{ field }}}`, a **slot** | the blocks rendered by Hinoki |
+| `ui.Block`, `ui.Children` (a sequence of blocks), or a `tuple[ui.Block, ...]`, `list[ui.Block]` or `Sequence[ui.Block]`, optionally with `None` |  `{{ field }}` in text | the blocks rendered by Hinoki |
 
-A value is rendered as text this way: `None` (an optional field) is empty, a `bool` is `true` or `false`, an `Enum` is its `.value`, a `date` is ISO, a `datetime` is converted to the application's timezone and shown as `YYYY-MM-DD HH:MM` (a naive one is taken as UTC), and everything else is `str(value)`. A `str` subclass such as `Raw` is just a `str`: it is escaped. A value whose type does not match its field is a `TemplateError`, a `500`, that names the field and never the value:
+A value is rendered as text this way: `None` (an optional field) is empty, a `bool` is `true` or `false`, an `Enum` is its `.value`, a `date` is ISO, a `datetime` is converted to the application's timezone and shown as `YYYY-MM-DD HH:MM` (a naive one is taken as UTC), and everything else is `str(value)`. A `str` subclass such as `Raw` is just a `str`: it is escaped.
 
-```text
-TemplateError: build.<locals>.Count.n must be int, not str
+A value whose type does not match its field is a `ValidationError` when the component is built, with the field's path, as for any `Schema`; in a handler that is a `500`:
+
+```python
+Progress(label="Packed", value="sixty")
+# ValidationError: details=[ErrorDetail(path='value', code='type', message=...)]
 ```
 
-A slot takes one block, a tuple or list of blocks, or nothing when it is optional. It holds only `hinoki.ui` blocks and components, never an admin `Form` or `ActionButton`. Slots may hold components that have slots; nesting deeper than 16 levels is a `TemplateError` (`components are nested more than 16 levels deep`). A `{{{ slot }}}` stands in text, between tags; in an attribute it is refused.
+A slot takes one block, a tuple or list of blocks, or nothing when it is optional. A list is kept as a tuple, and a single block given to a field typed `ui.Children` becomes a one-block tuple; a mismatch raises a `ValidationError` naming the field. A slot can require a specific block subclass, such as `body: ui.Text` or `links: tuple[ui.Link, ...]`. When the field is a union of sequence types, all items must fit the same union member. It holds only `hinoki.ui` blocks and components, never an admin `Form` or `ActionButton`. Slots may hold components that have slots; nesting deeper than 16 levels is a `TemplateError` (`components are nested more than 16 levels deep`). Place a slot between HTML tags. A template with no page tags can still use the legacy triple-brace slot syntax.
 
-A class that is not a dataclass, a field of any other type (`dict`, `list[str]`, `Any`), a placeholder with no field, a field with no placeholder, `{{{ text_field }}}` and `{{ slot_field }}` are all refused at startup:
+In a legacy template, a field of any other type (`dict`, `list[str]`, `Any`), a placeholder with no field, a field with no placeholder, `{{{ text_field }}}` and `{{ slot_field }}` are all refused at startup:
 
 ```text
-component shop.components.Widget: it is not a dataclass: decorate it with @dataclasses.dataclass(frozen=True)
 component shop.components.Widget: field 'x' has the type dict[str, str]; a component field is text, a number, a date, a UUID, an Enum (optionally | None), or ui.Block or a tuple of them for a slot: templates have no logic, pass text or blocks
 component shop.components.Widget: {{ y }} names no field
 component shop.components.Widget: field 'y' has no placeholder
@@ -8677,6 +8952,37 @@ component shop.components.Widget: {{ body }} holds blocks: place a slot with {{{
 ```
 
 A subclass of `ui.Component` without a `template` is an abstract base: it is never loaded and cannot render.
+
+## A component is a `Schema`
+
+A component class needs no decorator. It is a `Schema`, so it is keyword-only and frozen, validated when it is built, understood by mypy and the IDE, and it has the `Schema` methods. A subclass adds fields to its base.
+
+```python
+Progress(label="Packed", value=60)  # a block
+Progress("Packed", 60)  # TypeError: ... takes 1 positional argument but 3 were given
+Progress.validate({"label": "Packed", "value": 60})  # from decoded JSON
+```
+
+The class is built the first time it is called, or when the application starts for every component it loads, so that a decorator can still follow the class statement. `dataclasses.fields(Progress)` called before that sees no field: `ui.fields(Progress)` builds the class first.
+
+**Blocks have no JSON form.** A component (or any `Schema`) with a block field, at any depth, holds Python objects only. `validate` and `validate_json` refuse it, and a route that returns it or reads it from a request is refused when it registers, so it never reaches the OpenAPI document or MCP:
+
+```text
+TypeError: Card holds ui.Block fields (body); build it in Python, it cannot be read from JSON
+RegistrationError: order_card: Card is a ui.Component (it holds ui.Block fields); return it inside a ui.Page with a ui.PageRenderer, not as JSON
+```
+
+Return it inside a `ui.Page` with a [`ui.PageRenderer`](https://hinoki.caspel.dev/dev/ui-pages.md).
+
+### The decorated form
+
+A class decorated with `@dataclasses.dataclass(frozen=True)` (with or without `slots=True`) keeps working as a plain frozen dataclass: it may be built positionally (`Progress("Packed", 60)`; mypy reports the positional call), a value of the wrong type is a `TemplateError` when it is rendered (`Progress.value must be int, not str`), and the `Schema` methods refuse it:
+
+```text
+TypeError: Progress is a dataclass component (it is decorated); remove @dataclasses.dataclass to use it as a Schema
+```
+
+Two forms fail when the module is imported: `@dataclasses.dataclass` without `frozen=True` (`TypeError: cannot inherit non-frozen dataclass from a frozen one`), and `abc.ABC` among the bases (`TypeError: metaclass conflict`).
 
 ## Register components
 
@@ -8794,6 +9100,241 @@ The admin and every ui page send `default-src 'self'` with no `'unsafe-inline'`,
 * [Customize the admin](https://hinoki.caspel.dev/dev/admin-customize.md)
 * [Serve static files](https://hinoki.caspel.dev/dev/static-files.md)
 * [Email templates](https://hinoki.caspel.dev/dev/email-templates.md), which use the same scanner for HTML mail
+
+# Directory themes
+
+Source: https://hinoki.caspel.dev/dev/themes.md
+
+A directory theme describes its design tokens and styles in `theme.toml`.
+Create a directory such as `themes/ledger` and add this manifest.
+
+    [theme]
+    name = "ledger"
+    label = "Ledger"
+    contract = 1
+    extends = "studio"
+    css = ["ledger.css"]
+
+    [tokens.light]
+    accent = "#0f5132"
+
+Add `themes/ledger/ledger.css`.
+
+    .hn-main {
+      color: var(--hn-accent);
+    }
+
+Load the directory and pass the theme to a renderer.
+
+    from pathlib import Path
+
+    from hinoki import ui
+
+    theme = ui.Theme.load(Path("themes/ledger"))
+    pages = ui.PageRenderer(theme=theme)
+
+## Choose a theme
+
+`ui.PageRenderer(theme=...)` and `Admin(theme=...)` accept a `ui.Theme`,
+a built-in name (`studio`, `console`, `paper`, `bento`), the name of an
+installed theme, or the path of a theme directory:
+
+    pages = ui.PageRenderer(theme="themes/ledger")
+    site = Admin(theme=Path("themes/ledger"))
+
+A string such as `ledger`, made of lowercase letters, digits and `-`,
+is a theme name. Write `./ledger` for a directory with that name. An
+unknown name is refused when the renderer or admin is created. A path or
+an installed name is read when the worker starts (`Hinoki.prepare()`).
+A relative path is resolved against the directory of `hinoki.toml`, or
+against the current directory when there is none. A theme that cannot be
+loaded stops startup with the place it was resolved against:
+
+    RegistrationError: [ui] theme in hinoki.toml: /srv/shop/themes/missing: ... (resolved against /srv/shop, the directory of hinoki.toml)
+
+`[ui] theme` in `hinoki.toml` sets the theme of every renderer and admin
+that does not choose one:
+
+    [ui]
+    theme = "themes/ledger"
+
+The admin setting `admin.theme` accepts the same values and wins over
+`[ui] theme` for the admin; `Admin(theme=...)` wins over both. Without
+any of them, `studio` is used.
+
+## Extend a theme
+
+`extends` names the parent and defaults to `"studio"`. A built-in parent
+supplies missing tokens and the base stylesheet. With `extends = "none"`,
+supply your own CSS and any tokens it uses. The parent can also be an
+installed theme or the path of another theme directory, relative to the
+child's directory:
+
+    [theme]
+    name = "ledger-dark"
+    label = "Ledger dark"
+    contract = 1
+    extends = "../ledger"
+
+The child's tokens and CSS come after its parent's, and its components
+win over its parent's. A chain holds at most four directory themes; a
+cycle, or one theme name used twice in a chain, is refused. `layout` and
+`list_style` need the base stylesheet, so a chain that ends in `"none"`
+refuses them.
+
+## Components
+
+A theme can hold `components/Name.html` files written in the
+[page template language](https://hinoki.caspel.dev/dev/templates.md). A file named after a built-in
+component (`Document`, `PageHeader`, `AdminShell`, ...) replaces it for
+the admin and for ui pages; any other name adds a component that
+`ui.use("Name", ...)` places.
+
+    {# themes/ledger/components/PageHeader.html #}
+    <header class="lg-head"><h1>{{ title }}</h1></header>
+
+A replacement reads any subset of the values its built-in component
+receives, listed in `hinoki.ui.contexts`; a value outside that list is
+refused when the worker starts. `{% use parent %}` places the version
+below it, the parent theme's or else the built-in one:
+
+    {# themes/ledger/components/Document.html #}
+    {% use parent %}
+    {{ children }}
+    {% section footer %}<footer class="lg-footer">{{ site }}</footer>{% endsection %}
+    {% enduse %}
+
+The admin's `AdminShell` and `AdminSidebar` also receive the navigation
+as data: `nav_items` holds the overview, the models and the registered
+pages, and `extra_items` the extra links. Each item has `href`, `label`,
+`icon`, `current`, `count` (the row count, or none) and `group` (the
+heading of its page group, or empty). `AdminShell` receives the brand
+too (`home`, `logo`, `site` and `user`), so a shell can place the
+navigation without the sidebar. A ui page's `UiDocument` passes the
+renderer's `site` to `Document`.
+
+    {# themes/ledger/components/AdminShell.html #}
+    <nav class="lg-nav" aria-label="Models">
+      {% for item in nav_items %}{% use Pill href=item.href label=item.label active=item.current count=item.count /%}{% endfor %}
+    </nav>
+
+Theme components hold no `<script>`, event handler attributes or `style`
+attributes. The old lowercase admin names (`shell.html`, ...) are refused
+with the component name to use. A component is found in this order:
+
+1. the renderer's or admin's own `templates=` directory;
+2. the theme, then its parents;
+3. the app's templates directory, `[ui] templates`;
+4. the built-in components.
+
+## Assets
+
+Files under the theme's `assets/` directory are served beside the
+theme's stylesheet. Name them from the CSS or from a token with a
+relative URL:
+
+    @font-face {
+      font-family: Inter;
+      src: url("assets/inter.woff2") format("woff2");
+    }
+
+The URL is rewritten to an address with the theme name and a content
+token, such as `assets/ledger/inter.woff2?v=3f1c2a`. A ui page serves
+it under the renderer's `assets` path (`/_ui/assets/ledger/inter.woff2`),
+and the admin under `/admin/static/assets/ledger/inter.woff2`. With the
+current token the answer is cached as `immutable`. A parent theme's
+assets are served under the parent's name.
+
+Only the files checked when the theme loaded are served, from memory:
+a file added later, the manifest, the CSS sources and anything outside
+`assets/` answer `404`. An SVG is sent with a sandboxing
+`content-security-policy`.
+
+## Installed themes
+
+A package can ship a theme directory and declare it in the
+`hinoki.themes` entry-point group:
+
+    [project.entry-points."hinoki.themes"]
+    ledger = "ledger_theme"
+
+The value names a top-level package installed as a directory that holds
+`theme.toml`. Hinoki locates it without importing it. The entry-point
+name must be the theme's `name`. Two distributions installing one name,
+a built-in name, a dotted value, or a zipped or namespace package are
+refused. Use the name wherever a theme is chosen:
+
+    [ui]
+    theme = "ledger"
+
+## Examples
+
+The repository holds two complete themes under
+[`examples/themes`](https://github.com/caspel26/hinoki/tree/main/examples/themes):
+
+- `ledger` extends `studio`. It sets tokens, ships the Inter font as an
+  asset, adds a `Pill` component, adds a footer to `Document` and
+  replaces `AdminShell` with a header navigation and no sidebar.
+- `blank` extends `"none"`. One short stylesheet styles the admin and
+  ui pages with no base stylesheet; the bulk action bar stays hidden
+  through its `hidden` attribute.
+
+Check them and use one in an app:
+
+    hinoki check --theme examples/themes/ledger
+    hinoki check --theme examples/themes/blank
+
+    site = Admin(theme=Path("examples/themes/ledger"))
+
+## Security
+
+A theme is data chosen by the deployer, possibly written by someone else,
+so its components are checked when the worker starts and a problem is
+listed with its file, line and column:
+
+- No `<script>`, `<style>`, `style` or `on*` attribute, `<iframe>`,
+  `<object>`, `<base>` or SVG animation.
+- No address that loads from another origin. In `src`, `srcset`,
+  `imagesrcset`, `poster`, `ping`, `data`, `xml:base`, and `href` or
+  `xlink:href` outside `<a>` and `<area>` (as on `<use>`), the literal
+  text names no scheme and no host (`//host`, `https://host`, a backslash
+  or a character reference such as `/&#47;host` that a browser reads as
+  one). Paths of the site (`/static/logo.svg`, `assets/logo.svg`),
+  fragments (`#i-search`) and values the view passes (`src="{{ logo }}"`)
+  are kept. `srcset`, `imagesrcset` and `ping` hold no value and no block
+  tag.
+- A literal link, action or citation has no scheme, or `http`, `https`,
+  `mailto` or `tel`; `javascript:`, `data:` and the rest are refused.
+- `{{ csrf }}` goes only in the form's
+  `<input type="hidden" name="csrf" value="{{ csrf }}">`, or is passed on
+  under its own name (`{% use AdminSignOut action=logout csrf=csrf /%}`).
+  In text, in another attribute or in an address, it is refused.
+
+```text
+ledger/components/AdminForm.html:2:37: {{ csrf }} is refused here: a theme or an override places the csrf value only in <input type="hidden" name="csrf" value="{{ csrf }}"> inside its form, or passes it on to a component as csrf=csrf
+ledger/components/AdminForm.html:2:56: an address that loads from another origin is refused in a theme or an override: it loads only from the page's own site; use a path such as assets/logo.svg or /static/logo.svg, or an address the view passes as a value
+```
+
+The same rules apply to an admin's `templates=` directory. A value placed
+in an address is checked again when the page renders, and an address with
+another scheme becomes `about:invalid` ([templates](https://hinoki.caspel.dev/dev/templates.md#where-values-and-tags-may-go)).
+
+## Limits and checks
+
+The loader rejects symbolic links anywhere in a theme and limits each
+stylesheet to 512 KiB and all of a theme's stylesheets to 2 MiB. Each
+asset is at most 2 MiB and all of a theme's assets at most 8 MiB.
+Stylesheets use UTF-8. CSS imports, escapes and cross-origin URLs are
+refused. A relative URL must name a file of the theme's asset inventory.
+The asset directory accepts CSS, WOFF, WOFF2, PNG, JPEG, WebP, GIF, ICO,
+AVIF and SVG. A theme holds no Python and no JavaScript.
+
+`hinoki check --theme PATH` runs these checks without a project and lists
+every problem with its file, line and column
+([check](https://hinoki.caspel.dev/dev/inspect.md#check)). `hinoki theme new NAME --from THEME` writes a
+starting copy of a theme and `--blank` a theme that extends nothing
+([theme](https://hinoki.caspel.dev/dev/cli.md#theme)). `hinoki dev` reloads when a file of the configured
+theme changes ([serving](https://hinoki.caspel.dev/dev/serving.md)).
 
 # WebSockets
 
@@ -9702,9 +10243,11 @@ An object or a list cannot be inserted with `{{ }}` (`not_text`); a `for` over a
 
 Escaping is enough in text and inside a quoted attribute, so the template is also checked for where each `{{ }}` sits in the HTML. A `{{ }}` inside `<script>`, `<style>`, `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>`, `<noscript>` or after `<plaintext>`, in an unquoted attribute value, in a tag or attribute name, in an end tag, or in an event handler attribute (`onclick`, ...) is refused when the template is compiled (`unsafe_context`). A value inside `<title>` or `<textarea>` is text. These elements end only at their own end tag followed by a blank, `/` or `>`, as in a browser: `</scriptx>` does not end a script.
 
+Every way through a `{% if %}` or `{% for %}` is checked on its own: each branch and each loop body must start and end in the same place in the HTML, so the check never reads a mix of branches that no browser sees. A block tag can sit in text, in a comment or raw text, inside a start tag between whole attributes, as in `<td{% if wide %} class="wide"{% endif %}>` or `<a href="/x"{% if t %} title="{{ t }}"{% endif %}>`, and inside a quoted value that is neither an address (`href`, `src`, ...), an event handler (`on...`) nor `style`, as in `class="btn{% if p %} primary{% endif %}"`; there no branch may hold the closing quote. Anywhere else it is refused when the template is compiled (`unexpected_tag`, at the block tag): inside a tag or attribute name, between a name and its `=`, inside an unquoted value or the value of an address, event handler or `style` (`href="{% if a %}javascript:{% endif %}{{ u }}"`), and around a branch that opens or closes a tag or a value (`{% if a %}<b{% endif %}>`, `class="{% if a %}x"{% endif %}"`). After a block tag that follows a name directly, the text must go on with a blank, `/` or `>`.
+
 Some HTML is read two ways: a comment ends at `-->` for a browser, while Outlook reads `<!--[if mso]>...<![endif]-->` as markup (so a link inside it is checked); `<![CDATA[ ... ]]>` is text up to `]]>` inside `<svg>` and `<math>` and a comment up to the first `>` elsewhere; and a raw text element such as `<style>` is read as markup in svg, in math or where a browser ignores it. The check follows both readings, and when they are not back in text at the same point (for example `<!-- > <a title="-->` or `<svg><![CDATA[ > <a title="]]>`), or when a script's `<!--` section holds another `<script>`, every later `{{ }}` is refused (`unsafe_context`). Templates whose comments, CDATA sections and raw text elements hold well-formed text and markup are not affected.
 
-A value inside a quoted `href`, `src`, `action`, `formaction`, `background` or `poster` is checked when the template is rendered, together with the literal text that follows it in the attribute up to its first `/`, `?` or `#`: with a scheme the result must be `http`, `https`, `mailto` or `tel`, otherwise the render fails (`unsafe_url`); an address without a scheme is relative and passes. So `<a href="{{ u }}://example.com/">` renders with `u = "https"`, and `<a href="{{ u }}:alert(1)">` fails with `u = "javascript"`. When a character reference (`&...`), a `{% %}` tag or another `{{ }}` comes after the value before such a `/`, `?` or `#`, the value must settle its scheme itself: it must be empty or hold a character a scheme cannot (`:`, `/`, a space, ...), so `<a href="{{ u }}&amp;utm=1">` renders `https://example.com/?a=1` but refuses `page` or `javascript`. The check also covers the dict shortcut. A `Schema` context is not allowed `Unset` fields (`str | Unset`), a `dump()` override, or a computed field that returns a secret: the first two are `unsupported_field` when the template is built, the last is `secret_value` when it is rendered.
+A value inside a quoted `href`, `src`, `action`, `formaction`, `background` or `poster` is checked when the template is rendered, together with the literal text before it in the attribute and the literal text that follows it up to its first `/`, `?` or `#`, because a browser reads the scheme from the whole value: with a scheme the result must be `http`, `https`, `mailto` or `tel`, otherwise the render fails (`unsafe_url`); an address without a scheme is relative and passes. So `<a href="{{ u }}://example.com/">` renders with `u = "https"`, and `<a href="{{ u }}:alert(1)">` fails with `u = "javascript"`. Literal text before the value that already gives a scheme other than these (`href="javascript:{{ u }}"`, `src="data:image/png;base64,{{ u }}"`), or holds a character reference (`&...`) before the scheme is settled by a `:`, `/`, `?` or `#`, is refused when the template is compiled (`unsafe_context`); `href="mailto:{{ u }}"`, `href="https://example.com/{{ u }}"` and `href="/u/{{ u }}"` are fine, while `href="x{{ u }}"` fails with `u = "https://example.com/"` (the scheme is `xhttps`). In `src`, `background` and `poster` a literal `cid:` is also allowed, to name an [inline image](https://hinoki.caspel.dev/dev/email.md) (`<img src="cid:{{ name }}">`): the scheme is settled before the value, which then only may not hold a control character; in `href`, `action` and `formaction` it is refused. When a character reference (`&...`), a `{% %}` tag or another `{{ }}` comes after the value before such a `/`, `?` or `#`, the value must settle its scheme itself: it must be empty or hold a character a scheme cannot (`:`, `/`, a space, ...), so `<a href="{{ u }}&amp;utm=1">` renders `https://example.com/?a=1` but refuses `page` or `javascript`. The check also covers the dict shortcut. A `Schema` context is not allowed `Unset` fields (`str | Unset`), a `dump()` override, or a computed field that returns a secret: the first two are `unsupported_field` when the template is built, the last is `secret_value` when it is rendered.
 
 **Limits.** These are fixed in `crates/mail/src/template/limits.rs`; they are not settings:
 
@@ -14230,7 +14773,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `admin` | `session_hours` | `12` | `1` to `720`; a signed-in admin session ends this long after sign-in, whatever else happens |
 | `admin` | `idle_minutes` | `120` | `1` to `session_hours * 60`; ... or this long after its last request |
 | `admin` | `min_password_length` | `12` | `8` to `128`; the shortest password the admin's own users may have |
-| `admin` | `theme` | unset | A built-in admin theme name (`studio`, `console`, `paper`, `bento`) used by an `Admin` without its own `theme=`; an unknown name is refused when the settings load |
+| `admin` | `theme` | unset | The theme of an `Admin` without its own `theme=`: a built-in name (`studio`, `console`, `paper`, `bento`), an [installed theme](https://hinoki.caspel.dev/dev/themes.md#installed-themes) or the path of a [theme directory](https://hinoki.caspel.dev/dev/themes.md); an unknown name is refused when the settings load, a path is read when the application starts |
 | `response` | `cookie_format` | `standard` | `settings.CookieFormat.STANDARD` or `.DJANGO`: the `Set-Cookie` form `Response.set_cookie` and `delete_cookie` write ([cookies](https://hinoki.caspel.dev/dev/cookies.md#header-form)) |
 | `response` | `datetime_utc` | `+00:00` | `+00:00` or `Z`: how JSON writes a datetime whose offset is zero ([JSON bytes](https://hinoki.caspel.dev/dev/codecs.md#match-another-stacks-json-bytes)) |
 | `response` | `datetime_precision` | `us` | `us` or `ms`: keep a datetime's or time's fraction of a second, or cut it to three digits |
@@ -14519,7 +15062,20 @@ They come from the application's `server` settings group; flags override them:
 
 The connection limits and timeouts (`max_connections`, `header_read_timeout`, `body_read_timeout`, `write_timeout`), `native_dispatch`, the TLS files and `http2`, and `trusted_proxies` are described under [Kiso](https://hinoki.caspel.dev/dev/kiso.md) and in the [settings table](https://hinoki.caspel.dev/dev/settings.md#built-in-fields-and-defaults). Left unset, they are `None` in `hinoki settings` and Kiso applies its own defaults (for example 10000 connections and a 10-second header timeout), so that Granian can refuse the Kiso-only ones only when you set them.
 
-`dev` always runs one worker with reload. `hinoki settings` shows what is in
+`dev` always runs one worker with reload. With Kiso, editing an `.html`,
+`.css`, `.svg`, `.toml`, font (`.woff`, `.woff2`) or image (`.png`, `.jpg`,
+`.jpeg`, `.webp`, `.gif`, `.ico`, `.avif`) file in the watched project also
+restarts the worker. For example, save `templates/components/Card.html` and
+refresh the browser after the worker starts. Kiso also watches an existing
+templates directory outside the working directory when `hinoki.toml` declares
+it with `[ui] templates = "../templates"`, and the directory of a configured
+[theme](https://hinoki.caspel.dev/dev/themes.md) outside it: `[ui] theme` in `hinoki.toml` and `[admin] theme`
+in the `settings.toml` beside it, a path or an installed theme's name, with the
+directory and installed themes it extends. The supervisor reads these files
+and locates an installed theme without importing the application or the
+theme's package. A theme chosen only in code, in an environment variable or
+in another settings file is not watched. Start `hinoki dev` from the project
+directory. `hinoki settings` shows what is in
 effect ([Inspect an application](https://hinoki.caspel.dev/dev/inspect.md#settings)).
 
 Before serving a deployment, narrow [`allowed_hosts`](https://hinoki.caspel.dev/dev/web-security.md#allowed_hosts)
@@ -15226,10 +15782,11 @@ uv run hinoki migrations apply
 | --- | --- | --- | --- |
 | Start | `hinoki new [NAME]` | Create a project; asks for what the flags leave out (including agent files, development MCP config and a first app). | [Create a project](https://hinoki.caspel.dev/dev/new-project.md) |
 | | `hinoki app create\|add\|list` | Add an app, register an existing package, list the apps. | [below](https://hinoki.caspel.dev/dev/cli.md#app) |
+| | `hinoki theme new NAME --from THEME\|--blank` | Write a theme directory: a copy of a built-in or installed theme, or a blank one that extends nothing. | [below](https://hinoki.caspel.dev/dev/cli.md#theme) |
 | | `hinoki dev` / `serve` | Run with reload / run for production, on Kiso or Granian; `--interface wsgi` serves a WSGI callable. | [Serve](https://hinoki.caspel.dev/dev/serving.md) |
 | | `hinoki worker` | Run the persistent background job worker sharing the application's `Module` lifespan (`--queues`, `--concurrency`). | [Jobs](https://hinoki.caspel.dev/dev/jobs.md) |
 | | `hinoki shell` | Python shell with the app, its settings and models, top-level `await`. | [Shell](https://hinoki.caspel.dev/dev/shell.md) |
-| Inspect | `hinoki check` | Run the architecture rules. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#check) |
+| Inspect | `hinoki check` | Run the architecture rules; `--theme PATH` checks one theme directory without a project. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#check) |
 | | `hinoki doctor` | Environment, manifest and app diagnostics. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#doctor) |
 | | `hinoki routes` | Every route with its access policy and server lane, why and how to change it; writes or checks a lane snapshot. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#routes) |
 | | `hinoki events` | Every event handler in execution order, the event limits and the apps' `events` targets. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#events) |
@@ -15321,6 +15878,27 @@ uv run hinoki app list --format json
 ```
 
 The text output shows each app in dependency order with its model module and migration package (or `models: none` for API-only apps), the `events` target when set, and prerequisites. JSON contains the same fields (`name`, `models`, `migrations`, `requires`, `events`) under an `apps` key. The command only reads and validates `hinoki.toml`: it does not import app modules, connect to a database or start the app. Without a manifest, it prints an error and exits 2.
+
+## `theme` {#theme}
+
+`hinoki theme new NAME` writes a [theme directory](https://hinoki.caspel.dev/dev/themes.md) that
+`hinoki check --theme` accepts as written. Choose exactly one starting point:
+
+```sh
+uv run hinoki theme new ledger --from paper
+uv run hinoki theme new plain --blank --path themes/plain
+uv run hinoki check --theme ledger
+```
+
+| Option | Effect |
+| --- | --- |
+| `--from THEME` | copy a built-in or [installed](https://hinoki.caspel.dev/dev/themes.md#installed-themes) theme: `theme.toml` extends it and repeats its tokens, `components/` holds every built-in component (the theme's own file when it has one) under a `{# Name, contract 1: ... #}` comment listing the values it may read, and `theme.css` and `assets/` start empty |
+| `--blank` | the smallest theme: `extends = "none"`, no tokens and no components, and a `theme.css` with the skip link and the visually hidden class, since Hinoki's base styles are not loaded |
+| `--path PATH` | the directory to write (default `./NAME`) |
+
+`NAME` is 1 to 40 of `a-z`, `0-9` and `-`, and not a built-in theme's name.
+An existing path, an invalid name or an unknown `--from` theme exits `2` and
+writes nothing. An installed theme is located, never imported.
 
 ## `admin` {#admin}
 
@@ -15862,6 +16440,7 @@ uv run hinoki check --phase static
 
 | Option | Effect | Default |
 | --- | --- | --- |
+| `--theme PATH` | check only the theme directory at `PATH`, with the themes it extends; no project or application is read | off |
 | `--rules MODULE:ATTRIBUTE` | the `RuleSet` to run | the application's own rules: `Hinoki(rules=...)`, else the `[project] rules` of `hinoki.toml` ([which rules run](https://hinoki.caspel.dev/dev/rules.md#which-rules-run)) |
 | `--package PACKAGE` | package for the static import checks; repeat for several | the package that contains the target |
 | `--phase startup\|static` | run one phase | both |
@@ -15871,6 +16450,18 @@ uv run hinoki check --phase static
 | `--live` | also compare the models with the live database for rule `HNK-DB-003` (opens a read-only connection; enables the rule when the rule set does not list it) | off |
 | `--database URL` | database for `--live`; else `HINOKI_DATABASE_URL`, the application's database setting, then local SQLite | see [which database](https://hinoki.caspel.dev/dev/migrations.md#which-database) |
 | `--lanes-against SNAPSHOT` | warn about a route that left the native lane since this [lane snapshot](https://hinoki.caspel.dev/dev/inspect.md#lane-snapshot) | off |
+
+Before the rules run, `check` loads and checks the application's `ui.Component` classes and composes the templates as startup does: the configured theme (`[ui] theme`) and the app's templates directory (`[ui] templates` in `hinoki.toml`) with the built-in components, and each included admin and page renderer with its own theme and override directory. Every template problem found is an `error:` line with its file, line and column, followed by the source line and a caret, and the exit status is `2` ([page templates](https://hinoki.caspel.dev/dev/templates.md#checked-at-startup)).
+
+`check --theme PATH` checks one [theme directory](https://hinoki.caspel.dev/dev/themes.md) without a project: its `theme.toml`, stylesheets, assets and components, and the themes it extends. Paths are shown relative to the theme:
+
+```text
+error: theme ledger: components/AdminSidebar.html:2:11: 'taglin' is not a value of AdminSidebar (contract 1); did you mean 'tagline'?
+    2 | <small>{{ taglin }}</small></nav>
+      |           ^
+```
+
+A manifest key, a token value and a stylesheet problem (`@import`, a cross-origin URL, a missing asset) name their line the same way. A token the manifest sets that neither Hinoki nor the theme's CSS reads is a `warning:`, which keeps exit status `0`; a clean theme prints `theme NAME: no problems`.
 
 `check --live` is the one option that opens a database: it only reads the tables
 the models name, a missing SQLite file is an error and never created, and the
@@ -16441,7 +17032,7 @@ export BLOG_ADMIN__SECRET="$(python -c 'import secrets; print(secrets.token_urls
 | `admin.session_hours` | `12` | A session ends this long after sign-in |
 | `admin.idle_minutes` | `120` | A session ends after this long without a request |
 | `admin.min_password_length` | `12` | Shortest password accepted |
-| `admin.theme` | none | Built-in theme (`studio`, `console`, `paper`, `bento`) for an `Admin` that sets no `theme=`; `studio` when neither is set |
+| `admin.theme` | none | Theme for an `Admin` that sets no `theme=`: a built-in name (`studio`, `console`, `paper`, `bento`), an [installed theme](https://hinoki.caspel.dev/dev/themes.md#installed-themes) or the path of a [theme directory](https://hinoki.caspel.dev/dev/themes.md), relative to `hinoki.toml`; unset, `[ui] theme`, else `studio` |
 
 `Admin(secret=...)` overrides the secret and `Admin(theme=...)` the theme for one site. Both `admin.secret` and `Admin(secret=...)` support zero-downtime key rotation (the first key signs new CSRF tokens and every key verifies existing ones until the old key is removed): `admin.secret` / `ADMIN__SECRET` accepts a sequence of secrets or a comma-separated `ADMIN__SECRET` environment value (secrets containing `,` should be passed as a TOML list or Python tuple), while `Admin(secret=...)` in Python accepts a single secret or a sequence of secrets (it does not split strings on `,`). An admin with neither stops the app at startup. So does an admin served with `allowed_hosts` at its default `*` and `debug` off: the CSRF check trusts the `Host` header it compares the `Origin` with, so name the served hosts; `debug` only lifts the refusal for local development, and then the whole app accepts loopback `Host` names only (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`; any other `Host` receives `400`) unless `allowed_hosts` names the hosts (see [Hosts, CORS and HTTPS](https://hinoki.caspel.dev/dev/web-security.md#allowed_hosts)). The in-process test clients are not affected.
 
@@ -16702,9 +17293,16 @@ class PostAdmin(admin.ModelAdmin[Post]):
 | `badges` | Value → `Badge(label, tone, icon)` or `(label, tone[, icon])` | Plain text |
 | `tabs` | One tab per badge of the named column | None |
 | `fieldsets` | `Fieldset`s, or a dict of title → field names | One group |
-| `per_page`, `show_count` | Page size; row count in the sidebar | The site's `Admin(per_page=20, show_count=False)` |
+| `per_page`, `show_count` | Page size (1–500 rows); row count in the sidebar | The site's `Admin(per_page=20, show_count=False)` |
 | `bulk_delete` | Offer bulk delete where `can(principal, "delete")` allows | `True` |
 | `allow_hard_delete` | Offer physical deletion in the Deleted view | `False` |
+
+Use an integer from 1 through 500 for `Admin(per_page=...)` and
+`ModelAdmin.per_page`. For example, `admin.Admin(per_page=50)` sets the
+default for every registered model. Set `per_page = 100` on a model's
+`ModelAdmin` to change that model's page size. Invalid site values raise
+`ValueError` when the site is created, and invalid model values raise
+`RegistrationError` when the model admin is registered.
 
 `Tone` (`NEUTRAL`, `ACCENT`, `OK`, `WARN`, `DANGER`, `INFO`) is the color role of badges, stats and events. Without configuration the label and plural come from the model, the order from `@db.ordered_by` and the "last modified" line from its `@db.timestamps()` column.
 
@@ -17163,12 +17761,9 @@ A [`ui.Component`](https://hinoki.caspel.dev/dev/ui-components.md) is a block, s
 
 ```python
 # blog/components.py
-import dataclasses
-
 from hinoki import ui
 
 
-@dataclasses.dataclass(frozen=True)
 class Meter(ui.Component):
     template = '<span class="meter">{{ label }}: <b>{{ value }}</b>%</span>'
     label: str
@@ -17183,7 +17778,7 @@ from blog.components import Meter
 @site.page("/usage", title="Usage")
 async def usage(page: admin.PageRequest[None]) -> admin.Page:
     return admin.Page(
-        admin.Section("Disk", Meter("Used", 40)),
+        admin.Section("Disk", Meter(label="Used", value=40)),
         admin.Link("Storage settings", page.admin_url("settings")),
     )
 ```
@@ -17484,7 +18079,48 @@ One invalid or refused row saves nothing, the parent included. An inline shows a
 
 ## Replace the HTML or the stylesheet
 
-`Admin(templates="admin_ui")` reads `admin_ui/components/NAME.html` before the built-in component of the same name (`shell`, `sidebar`, `table`, `form`, `field`, `auth` for the sign-in page, ...) and appends `admin_ui/admin.css` after the theme. Copy the built-in component from the package as a starting point; keep its `{{ value }}` (escaped) and `{{{ raw }}}` placeholders.
+`Admin(templates="admin_ui")` reads `admin_ui/components/NAME.html` in place of the built-in component it names, and appends `admin_ui/admin.css` after the theme. `NAME` is one of the file names below (`shell`, `sidebar`, `table`, `form`, `field`, `auth` for the sign-in page, ...). An override is plain HTML with placeholders and no logic: `{{ value }}` is escaped, and `{{{ value }}}` places HTML the admin has already rendered. It may leave out any value except `csrf`, and may use only the values its component is given:
+
+| File | Component | Values |
+| --- | --- | --- |
+| `activity.html` | `Activity` | `{{{ items }}}` |
+| `auth.html` | `AdminAuth` | `{{ theme }}`, `{{ title }}`, `{{ site }}`, `{{ stylesheet }}`, `{{{ sprite }}}`, `{{{ logo }}}`, `{{{ notice }}}`, `{{ action }}`, `{{ csrf }}`, `{{{ fields }}}`, `{{ submit }}`, `{{{ links }}}` |
+| `avatar.html` | `Avatar` | `{{ initials }}`, `{{{ name }}}` |
+| `badge.html` | `Badge` | `{{ tone }}`, `{{ icon }}`, `{{ label }}` |
+| `card.html` | `Panel` | `{{ ident }}`, `{{ title }}`, `{{{ tools }}}`, `{{{ body }}}` |
+| `cards.html` | `Cards` | `{{{ items }}}` |
+| `confirm.html` | `AdminConfirm` | `{{ action }}`, `{{ csrf }}`, `{{{ hidden }}}`, `{{ message }}`, `{{ button_class }}`, `{{ button_label }}`, `{{ cancel }}` |
+| `datatable.html` | `DataTable` | `{{ caption }}`, `{{{ head }}}`, `{{{ rows }}}` |
+| `drawer.html` | `AdminDrawer` | `{{ close }}`, `{{ title }}`, `{{{ badge }}}`, `{{{ actions }}}`, `{{{ form }}}` |
+| `empty.html` | `Empty` | `{{ message }}` |
+| `event.html` | `Event` | `{{ tone }}`, `{{ icon }}`, `{{ text }}`, `{{ when }}` |
+| `field.html` | `AdminField` | `{{ name }}`, `{{ label }}`, `{{{ control }}}`, `{{{ help }}}` |
+| `fieldset.html` | `AdminFieldset` | `{{{ open }}}`, `{{ title }}`, `{{{ fields }}}` |
+| `form.html` | `AdminForm` | `{{ action }}`, `{{{ enctype }}}`, `{{ csrf }}`, `{{{ summary }}}`, `{{{ fields }}}`, `{{{ meta }}}`, `{{{ delete }}}`, `{{ cancel }}`, `{{ submit }}` |
+| `navitem.html` | `AdminNavItem` | `{{ href }}`, `{{{ current }}}`, `{{ icon }}`, `{{ label }}`, `{{{ count }}}` |
+| `notice.html` | `Notice` | `{{ tone }}`, `{{ role }}`, `{{ icon }}`, `{{ message }}` |
+| `page.html` | `AdminPage` | `{{ theme }}`, `{{ title }}`, `{{ site }}`, `{{ stylesheet }}`, `{{ script }}`, `{{{ sprite }}}`, `{{{ shell }}}` |
+| `pageheader.html` | `PageHeader` | `{{ title }}`, `{{ subtitle }}`, `{{{ actions }}}` |
+| `pagination.html` | `AdminPagination` | `{{ summary }}`, `{{{ pages }}}` |
+| `search.html` | `AdminSearch` | `{{ action }}`, `{{{ hidden }}}`, `{{ query }}`, `{{ placeholder }}` |
+| `shell.html` | `AdminShell` | `{{ edit }}`, `{{ layout }}`, `{{ list_style }}`, `{{{ sidebar }}}`, `{{{ topbar }}}`, `{{{ header }}}`, `{{{ notice }}}`, `{{{ content }}}`, `{{{ drawer }}}` |
+| `sidebar.html` | `AdminSidebar` | `{{ home }}`, `{{{ logo }}}`, `{{ site }}`, `{{ tagline }}`, `{{{ nav }}}`, `{{{ extra }}}`, `{{{ user }}}` |
+| `statcard.html` | `StatCard` | `{{ tone }}`, `{{ icon }}`, `{{ label }}`, `{{ value }}`, `{{{ spark }}}` |
+| `stats.html` | `Stats` | `{{{ cards }}}` |
+| `tab.html` | `AdminTab` | `{{ href }}`, `{{{ current }}}`, `{{ label }}` |
+| `table.html` | `AdminTable` | `{{ bulk_action }}`, `{{ csrf }}`, `{{{ bulkbar }}}`, `{{ caption }}`, `{{{ head }}}`, `{{{ rows }}}` |
+| `toolbar.html` | `AdminToolbar` | `{{{ tabs }}}`, `{{{ search }}}`, `{{{ actions }}}` |
+| `topbar.html` | `AdminTopbar` | `{{{ crumbs }}}`, `{{ search_action }}`, `{{ query }}`, `{{{ actions }}}` |
+| `usercard.html` | `AdminUserCard` | `{{{ avatar }}}`, `{{ name }}`, `{{ role }}`, `{{{ action }}}` |
+
+```html
+<!-- admin_ui/components/navitem.html -->
+<a class="hn-nav-item" href="{{ href }}"{{{ current }}}><span class="hn-nav-label">{{ label }}</span>{{{ count }}}</a>
+```
+
+The built-in components are templates in the package, `hinoki/ui/assets/components/<Component>.html`; read them for the markup and the `hn-*` classes to keep, but write an override in the syntax above, under the file name from the table. The built-in components check every address they place (a link's `href`, a form's `action`): a value that is not `http`, `https`, `mailto`, `tel` or a relative address is replaced by `about:invalid`, with a warning on the `hinoki.ui` logger.
+
+The bulk action bar that `{{{ bulkbar }}}` places in `table.html` carries the `hidden` attribute; `admin.js` removes it while rows are selected. `base.css` hides every `[hidden]` element with `display: none !important`, so an `admin.css` rule cannot show a hidden element by mistake.
 
 ```css
 /* admin_ui/admin.css */
@@ -17492,7 +18128,7 @@ One invalid or refused row saves nothing, the parent included. An inline shows a
 .hn-nav-item[aria-current="page"] { font-weight: 800; }
 ```
 
-Hinoki loads the stylesheet and JavaScript when it builds the admin theme and derives each asset's URL version from those bytes. Restart the app after editing `admin_ui/admin.css` to serve the new stylesheet under its new URL.
+The override files are checked when the `Admin` is created. Hinoki reads the built-in components, the stylesheet and the JavaScript when the application starts, not when the `Admin` is created, and derives each asset's URL version from those bytes. Restart the app after editing `admin_ui/admin.css` to serve the new stylesheet under its new URL.
 
 ### Style components in the admin
 
@@ -17559,6 +18195,8 @@ forest = dataclasses.replace(
 site = admin.Admin(theme=forest)
 ```
 
+A [theme directory](https://hinoki.caspel.dev/dev/themes.md) holds the tokens, CSS, assets and components of a theme without Python: `Admin(theme="themes/ledger")` reads it when the application starts, and `Admin(theme="ledger")` uses an [installed theme](https://hinoki.caspel.dev/dev/themes.md#installed-themes). Its components replace the admin's built-in ones of the same name.
+
 `extra_css` is appended after the tokens; `default_mode="dark"` starts dark until the user switches. The text and surface colour pairs of the built-in themes are tested against WCAG AA contrast. Bento was checked in Chromium and Firefox at 1440, 390, 360 and 320 px; WebKit was not run.
 
 ## Errors and edge cases
@@ -17573,6 +18211,7 @@ All of these fail when the `Admin` is created or the model registered, not on a 
 | A page or action with a bad path root, a reserved or duplicate slug/route shape (also of a model), a nested page with `nav_group=`, a nested page or action missing `permission=` with admin users, an audited action with `atomic=False` or without `Admin(audit=...)`, a missing or unsupported path parameter annotation (`UUID`, `int`, `str`), a sync handler, a `form` that is not a `Schema` or has an unsupported field type, a bad `notices` code, a `permission` no grant can hold, or one declared after the admin is included | `RegistrationError` |
 | A template file that is not a component, an unknown placeholder, `{{ }}` changed to `{{{ }}}`, or a `form`, `table`, `confirm` or `auth` override without `{{ csrf }}` | `TemplateError` |
 | A theme with a missing token, unknown layout or bad name | `ValueError` from the `Theme`, before any page is served |
+| A theme directory that is missing or breaks a [theme rule](https://hinoki.caspel.dev/dev/themes.md#limits-and-checks) | `RegistrationError` when the application starts |
 | `@site.detail` for a model that is not registered (or registered twice without `slug=`), on a class that is not a `DetailPage` of that model, has no `fields`, makes the wrong method `async`, needs constructor arguments, is already a detail page, or whose address is taken | `RegistrationError` |
 
 These are found while a request is served, as a logged error and a `500`:
@@ -18355,7 +18994,7 @@ def card_error(error: stripe.CardError) -> errors.APIError:
     return errors.APIError(error.user_message, status=402, code="card_declined")
 ```
 
-`Hinoki(...)` loads `[project] routes`, the public `[[static]]` mounts ([serve static files](https://hinoki.caspel.dev/dev/static-files.md#in-hinokitoml)), app `events`, `[project] middleware`, `[project] rules`, `email_templates` (`[project]` and `[[apps]]`), and `commands` (`[project]` and `[[apps]]`) that `hinoki.toml` declares (each of `include=`, `events=`, `middleware=`, `rules=`, `email_templates=` and `commands=` you pass replaces its manifest value; for example, the [Blog example](https://github.com/caspel26/hinoki/blob/main/examples/blog/blog/main.py) passes `include=` for conditional routes) and opens nothing, so importing the module is safe: commands, servers and tests use the same `app`. The `[[apps]]` of `hinoki.toml` register app packages (optional `models`/`migrations`, `events`, `email_templates`, `commands`, `components`, `requires`), not further `Hinoki` objects.
+`Hinoki(...)` loads `[project] routes`, the public `[[static]]` mounts ([serve static files](https://hinoki.caspel.dev/dev/static-files.md#in-hinokitoml)), app `events`, `[project] middleware`, `[project] rules`, `email_templates` (`[project]` and `[[apps]]`), and `commands` (`[project]` and `[[apps]]`) that `hinoki.toml` declares (each of `include=`, `events=`, `middleware=`, `rules=`, `email_templates=` and `commands=` you pass replaces its manifest value; for example, the [Blog example](https://github.com/caspel26/hinoki/blob/main/examples/blog/blog/main.py) passes `include=` for conditional routes) and opens nothing, so importing the module is safe: commands, servers and tests use the same `app`. The `[[apps]]` of `hinoki.toml` register app packages (optional `models`/`migrations`, `events`, `email_templates`, `commands`, `components`, `requires`), not further `Hinoki` objects. The `[ui]` table names the app's templates directory of [template-only components](https://hinoki.caspel.dev/dev/templates.md) (`templates`) and the default [theme](https://hinoki.caspel.dev/dev/themes.md#choose-a-theme) of renderers and admins (`theme`), read when a worker starts.
 
 ## One request
 
