@@ -485,7 +485,11 @@ def compile_page(
 ) -> core.PageTemplate:
     name = cls.__qualname__
     file = str(template.path) if template.path is not None else class_name(cls)
-    page = core.PageTemplate([("class template", "component", [(name, file, source)])])
+    blocks = [field.name for field in fields if field.slot]
+    page = core.PageTemplate(
+        [("class template", "component", [(name, file, source)])],
+        blocks={name: blocks},
+    )
     params = dict(page.parameters(name))
     declared = {field.name for field in fields}
     if unknown := sorted(params.keys() - declared):

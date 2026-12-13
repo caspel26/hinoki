@@ -50,6 +50,8 @@ pub struct PageTemplate {
     pub nodes: Vec<Node>,
     /// The parameters inferred from the template (design §4.4).
     pub inferred: Inferred,
+    /// Parameters declared to carry rendered blocks by a Python class or contract.
+    pub block_parameters: Vec<String>,
 }
 
 /// Compiles a page template named `name` (the path its problems show) with
@@ -103,5 +105,6 @@ fn compile_with(
         name: name.to_owned(),
         nodes,
         inferred,
+        block_parameters: Vec::new(),
     })
 }

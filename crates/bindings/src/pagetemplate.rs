@@ -166,7 +166,7 @@ fn profile_of(kind: &str, name: &str) -> PyResult<Profile> {
 }
 
 impl Sources {
-    fn new(levels: Vec<LevelArg>) -> PyResult<Self> {
+    fn new(levels: Vec<LevelArg>, blocks: Option<HashMap<String, Vec<String>>>) -> PyResult<Self> {
         if levels.is_empty() {
             return Err(PyValueError::new_err(
                 "a PageTemplate needs at least one level",
@@ -180,7 +180,7 @@ impl Sources {
         for (level, (label, kind, files)) in levels.into_iter().enumerate() {
             for (name, file, source) in files {
                 let profile = profile_of(&kind, &name)?;
-                let key = (name, level);
+                let key = (name.clone(), level);
                 if sources.compiled.contains_key(&key) {
                     return Err(PyValueError::new_err(format!(
                         "component {} is given twice in level {label}",
@@ -188,9 +188,15 @@ impl Sources {
                     )));
                 }
                 sources.listed.push(key.clone());
-                sources
-                    .compiled
-                    .insert(key, compile_as(&file, &source, &profile));
+                sources.compiled.insert(
+                    key,
+                    compile_as(&file, &source, &profile).map(|mut compiled| {
+                        if let Some(fields) = blocks.as_ref().and_then(|given| given.get(&name)) {
+                            compiled.block_parameters.clone_from(fields);
+                        }
+                        compiled
+                    }),
+                );
             }
             profile_of(&kind, "")?;
             sources.labels.push(label);
@@ -525,8 +531,13 @@ impl PageTemplate {
     /// composes them; raises `hinoki.ui.TemplateError` listing every
     /// problem, and `ValueError` for a malformed set of levels.
     #[new]
-    fn new(py: Python<'_>, levels: Vec<LevelArg>) -> PyResult<Self> {
-        let sources = Sources::new(levels)?;
+    #[pyo3(signature = (levels, *, blocks=None))]
+    fn new(
+        py: Python<'_>,
+        levels: Vec<LevelArg>,
+        blocks: Option<HashMap<String, Vec<String>>>,
+    ) -> PyResult<Self> {
+        let sources = Sources::new(levels, blocks)?;
         let composition = sources
             .compose()
             .map_err(|errors| page_errors(py, errors))?;

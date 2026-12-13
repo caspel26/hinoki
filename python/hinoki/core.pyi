@@ -1281,7 +1281,10 @@ class PageTemplate:
     ``ValueError``."""
 
     def __init__(
-        self, levels: list[tuple[str, str, list[tuple[str, str, str]]]]
+        self,
+        levels: list[tuple[str, str, list[tuple[str, str, str]]]],
+        *,
+        blocks: dict[str, list[str]] | None = None,
     ) -> None: ...
     def calls(
         self,

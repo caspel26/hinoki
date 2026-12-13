@@ -402,6 +402,26 @@ impl Site<'_, '_> {
     }
 }
 
+fn check_typed_blocks(
+    resolved: &Resolved<'_>,
+    component: usize,
+    takes: &Takes,
+    issues: &mut Issues,
+) {
+    for name in &resolved.components[component].template.block_parameters {
+        let Some(taken) = takes.get(name) else {
+            continue;
+        };
+        let Some(outside) = &taken.outside else {
+            continue;
+        };
+        let place = resolved.place(outside);
+        let message = format!("{name} holds a block (html) and is placed outside text ({place})");
+        let at = taken.reads.first().map(|(_, at)| *at);
+        issues.push(Issue::new(Code::BlockNotInText, at, message));
+    }
+}
+
 /// Checks every call site of the components in `order` (callees first),
 /// and returns what each component takes, by name.
 pub(crate) fn check(
@@ -411,6 +431,12 @@ pub(crate) fn check(
 ) -> Vec<BTreeMap<String, bool>> {
     let takes = resolved.takes(order);
     for &component in order {
+        check_typed_blocks(
+            resolved,
+            component,
+            &takes[component],
+            issues.entry(component).or_default(),
+        );
         for site in resolved.uses_of(component) {
             let Some(&(callee, parent)) = resolved.sites.get(&(component, site.at)) else {
                 continue;
