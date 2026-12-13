@@ -259,7 +259,7 @@ metaclass conflict. Keep such a base out of the schema's bases.
 
 ## Fields that hold `ui` blocks
 
-A field typed `ui.Block`, `ui.Children`, or a `list`, `tuple` or `Sequence` of `ui.Block` (alone or in a union, optionally with `None`) holds Python objects that have no JSON form. A [`ui.Component`](ui-components.md#a-component-is-a-schema) checks those values when it is built and keeps a list as a tuple. A schema that holds such a field at any depth is Python-only: `validate` and `validate_json` raise `TypeError` (`Card holds ui.Block fields (body); build it in Python, it cannot be read from JSON`), and a route that reads or returns it is refused when it registers. A block field takes no `Field(...)` constraints.
+A field typed `ui.Block`, `ui.Children`, or a `list`, `tuple` or `Sequence` of `ui.Block` (alone or in a union, optionally with `None`) holds Python objects that have no JSON form. A [`ui.Component`](ui-components.md#a-component-is-a-schema) checks those values when it is built and keeps a list as a tuple. A schema that holds such a field at any depth is Python-only: `validate` and `validate_json` raise `TypeError` (`Card holds ui.Block fields (body); build it in Python, it cannot be read from JSON`), and a route that reads or returns it is refused when it registers. A block field takes no `Field(...)` constraints. OpenAPI document generation raises `RegistrationError` if it reaches such a schema, including through an error's `details_schema`. An MCP tool built from the OpenAPI document reports the same error.
 
 ## Text that cannot be stored
 
