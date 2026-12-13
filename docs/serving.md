@@ -100,7 +100,9 @@ The connection limits and timeouts (`max_connections`, `header_read_timeout`, `b
 `dev` always runs one worker with reload. With Kiso, editing an `.html`,
 `.css`, `.svg` or `.woff2` file in the watched project also restarts the
 worker. For example, save `templates/components/Card.html` and refresh the
-browser after the worker starts. `hinoki settings` shows what is in
+browser after the worker starts. Kiso also watches an existing templates
+directory outside the working directory when `hinoki.toml` declares it with
+`[ui] templates = "../templates"`. Start `hinoki dev` from the project directory. `hinoki settings` shows what is in
 effect ([Inspect an application](inspect.md#settings)).
 
 Before serving a deployment, narrow [`allowed_hosts`](web-security.md#allowed_hosts)
