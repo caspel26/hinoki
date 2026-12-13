@@ -155,24 +155,29 @@ class BlockShape:
     sequence of blocks (kept as a tuple), or either; and ``None`` when
     optional."""
 
-    one: bool
-    many: bool
+    one: tuple[type[Block], ...]
+    many: tuple[type[Block], ...]
     optional: bool
 
     @property
     def expected(self) -> str:
-        if self.one and self.many:
-            return "expected a ui.Block or a list of ui.Block"
-        return "expected a ui.Block" if self.one else "expected a list of ui.Block"
+        forms = [f"a {kind.__name__}" for kind in self.one]
+        forms.extend(f"a list of {kind.__name__}" for kind in self.many)
+        if self.optional:
+            forms.append("None")
+        return "expected " + " or ".join(forms)
 
     def normalized(self, value: object) -> tuple[object, bool]:
         """``value`` as the field holds it, and whether it is accepted."""
-        if value is None:
-            return value, self.optional
-        if isinstance(value, Block):
-            return (value if self.one else (value,)), True
+        if (value is None and self.optional) or isinstance(value, self.one):
+            return value, True
+        if isinstance(value, self.many):
+            return (value,), True
         if self.many and isinstance(value, list | tuple):
-            return tuple(value), all(isinstance(each, Block) for each in value)
+            accepted = any(
+                all(isinstance(each, kind) for each in value) for kind in self.many
+            )
+            return tuple(value), accepted
         return value, False
 
 
@@ -182,9 +187,14 @@ def block_shape(annotation: object) -> BlockShape | None:
     kept = [member for member in members if member is not type(None)]
     if not kept or not all(slot_kind(member) for member in kept):
         return None
-    one = any(is_block_type(member) for member in kept)
-    many = any(not is_block_type(member) for member in kept)
-    return BlockShape(one, many, type(None) in members)
+    one = []
+    many = []
+    for member in kept:
+        if is_block_type(member):
+            one.append(typing.cast(type[Block], member))
+        else:
+            many.append(typing.get_args(member)[0])
+    return BlockShape(tuple(one), tuple(many), type(None) in members)
 
 
 def checked_blocks(
