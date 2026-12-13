@@ -525,6 +525,7 @@ impl Core {
     pub(crate) fn static_head(
         &self,
         asked: &Asked,
+        status: u16,
         own: Vec<Header>,
         length: Option<u64>,
     ) -> Vec<Header> {
@@ -532,7 +533,7 @@ impl Core {
             self.ignored_ids.fetch_add(1, Ordering::Relaxed);
         }
         let cors = self.cors_headers(asked);
-        let policy = self.request_policy(asked.action, asked.https);
+        let policy = self.request_policy(asked.action, asked.https).at(status);
         let mut headers = kiso::headers::head_headers(
             own,
             &policy.native_policy,
@@ -858,7 +859,7 @@ impl Core {
         };
         let headers = final_headers(
             page.headers.clone(),
-            &self.policies[usize::from(asked.https)],
+            &self.request_policy(None, asked.https).at(200).native_policy,
             &[],
             (&self.id_name, Some(asked.request_id.as_bytes())),
             &cors,
@@ -911,7 +912,7 @@ impl Core {
         let cors = self.cors_headers(asked);
         let response_headers = final_headers(
             own,
-            &self.policies[usize::from(asked.https)],
+            &self.request_policy(None, asked.https).at(200).native_policy,
             &[],
             (&self.id_name, Some(asked.request_id.as_bytes())),
             &cors,
@@ -926,7 +927,8 @@ impl Core {
     }
 
     /// The header policy for an answer: the action's own when it opted out of
-    /// the security headers or the request id.
+    /// the security headers or the request id or its `Mount` excludes some.
+    /// `RequestPolicy::at` then picks a status rule's.
     pub(super) fn request_policy(&self, action: Option<u32>, https: bool) -> &Arc<RequestPolicy> {
         let scheme = usize::from(https);
         action
@@ -1191,7 +1193,7 @@ impl Core {
             self.ignored_ids.fetch_add(1, Ordering::Relaxed);
         }
         let cors = self.cors_headers(asked);
-        let policy = self.request_policy(asked.action, asked.https);
+        let policy = self.request_policy(asked.action, asked.https).at(status);
         let headers = final_headers(
             own,
             &policy.native_policy,

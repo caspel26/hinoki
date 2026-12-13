@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from hinoki import Access, Caller, Hinoki, http
+from hinoki import Access, Caller, Hinoki, Mount, http
 from hinoki.admin import Admin
 from hinoki.auth import BearerAuth
 from hinoki.http import Response
@@ -17,6 +17,7 @@ from hinoki.settings import (
     DocsSettings,
     FrameOptions,
     ReferrerPolicy,
+    SecurityHeader,
     SecuritySettings,
     ServerSettings,
     SettingsError,
@@ -134,6 +135,63 @@ def test_hsts_and_redirect_configuration_is_validated() -> None:
         SecuritySettings(hsts_seconds=31_536_000, hsts_preload=True)
     with pytest.raises(SettingsError, match="requires explicit allowed_hosts"):
         AppSettings.load(prefix="APP_", env={"APP_SECURITY__REDIRECT_HTTPS": "true"})
+
+
+def test_security_header_exclusions_load_from_env_and_toml(tmp_path: Any) -> None:
+    from_env = AppSettings.load(
+        prefix="APP_",
+        env={
+            "APP_SECURITY__EXCLUDED_HEADERS": "referrer-policy",
+            "APP_SECURITY__STATUS_EXCLUSIONS": "400,404",
+            "APP_SECURITY__STATUS_EXCLUDED_HEADERS": "x-frame-options",
+        },
+    ).security
+    assert from_env.excluded_headers == (SecurityHeader.REFERRER_POLICY,)
+    assert from_env.status_exclusions == (400, 404)
+    assert from_env.status_excluded_headers == (SecurityHeader.X_FRAME_OPTIONS,)
+    config = tmp_path / "settings.toml"
+    config.write_text(
+        "[security]\nstatus_exclusions = [400]\n"
+        'status_excluded_headers = ["x-frame-options"]\n',
+        encoding="utf-8",
+    )
+    from_toml = AppSettings.load(toml=config).security
+    assert from_toml.status_exclusions == (400,)
+    assert from_toml.status_excluded_headers == (SecurityHeader.X_FRAME_OPTIONS,)
+    default = SecuritySettings()
+    assert default.excluded_headers == default.status_excluded_headers == ()
+    assert default.status_exclusions == ()
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        ({"excluded_headers": ("content-security-policy",)}, "accepts only"),
+        ({"excluded_headers": "x-frame-options"}, "must be a sequence"),
+        ({"excluded_headers": ("x-frame-options",) * 2}, "names a header twice"),
+        ({"status_exclusions": (99,)}, "from 100 to 599"),
+        ({"status_exclusions": (600,)}, "from 100 to 599"),
+        ({"status_exclusions": (True,)}, "from 100 to 599"),
+        ({"status_exclusions": (400, 400)}, "names a status twice"),
+        ({"status_excluded_headers": ("x-frame-options",)}, "needs status_exclusions"),
+    ],
+)
+def test_security_header_exclusions_are_validated(
+    values: dict[str, object], message: str
+) -> None:
+    with pytest.raises((ValueError, TypeError), match=message):
+        SecuritySettings(**values)  # type: ignore[arg-type]
+
+
+def test_invalid_exclusions_are_refused_when_loading_and_on_a_mount() -> None:
+    with pytest.raises(SettingsError, match="status_exclusions must be status"):
+        AppSettings.load(prefix="APP_", env={"APP_SECURITY__STATUS_EXCLUSIONS": "700"})
+    with pytest.raises(SettingsError, match="EXCLUDED_HEADERS"):
+        AppSettings.load(prefix="APP_", env={"APP_SECURITY__EXCLUDED_HEADERS": "x-a"})
+    with pytest.raises(ValueError, match="accepts only"):
+        Mount("/embed", secure, excluded_security_headers=("X-Frame-Option",))
+    with pytest.raises(TypeError, match="must be a sequence"):
+        Mount("/embed", secure, excluded_security_headers="x-frame-options")
 
 
 async def test_default_security_headers_cover_success_errors_and_docs() -> None:

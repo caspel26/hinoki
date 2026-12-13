@@ -45,6 +45,7 @@ from hinoki.runtime.responses import (
     format_http_error,
     public_error,
 )
+from hinoki.runtime.security import PolicyPairs
 
 log = logging.getLogger("hinoki.server")
 
@@ -470,11 +471,30 @@ def log_crud_refusal(
 
 
 def route_answers_of(pipeline: Pipeline) -> list[tuple[int, bool, bool]]:
-    """``(action, security_headers, request_id)`` of each route that opts out."""
+    """``(action, security_headers, request_id)`` of each route that opts out
+    or sits in a ``Mount`` with its own header exclusion."""
     return [
         (action, answer.security_headers, answer.request_id)
         for action, answer in enumerate(pipeline.route_answers)
         if answer is not None
+    ]
+
+
+def scoped_policies_of(pipeline: Pipeline) -> list[tuple[int, PolicyPairs]]:
+    """The full and bare policies of each route whose ``Mount`` names its own
+    header exclusion."""
+    return [
+        (action, pipeline.scopes.pairs(answer.excluded, None))
+        for action, answer in enumerate(pipeline.route_answers)
+        if answer is not None and answer.excluded is not None
+    ]
+
+
+def status_policies_of(pipeline: Pipeline) -> list[tuple[int, PolicyPairs]]:
+    """The full and bare policies of each ``security.status_exclusions`` status."""
+    return [
+        (status, pipeline.scopes.pairs(None, status))
+        for status in pipeline.scopes.statuses
     ]
 
 
@@ -550,4 +570,6 @@ def build_server_core(
         read_forwarded=pipeline.proxy_policy.reads_forwarded(),
         error_formatter_statuses=error_formatter_statuses(pipeline),
         static_mounts=static_mounts_of(pipeline),
+        scoped_policies=scoped_policies_of(pipeline),
+        status_policies=status_policies_of(pipeline),
     )

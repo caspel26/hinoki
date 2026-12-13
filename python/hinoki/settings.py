@@ -25,7 +25,7 @@ import sys
 import tomllib
 import types
 import typing
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, ClassVar, Literal, Self, dataclass_transform
@@ -96,6 +96,8 @@ MEDIA_RULE = re.compile(
 )
 HSTS_MAX_SECONDS = 63_072_000
 HSTS_PRELOAD_MIN_SECONDS = 31_536_000
+MIN_STATUS = 100
+MAX_STATUS = 599
 ANY = "*"
 HOST_PATTERN = re.compile(
     r"\.?(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)*",
@@ -1362,6 +1364,33 @@ class ReferrerPolicy(StrEnum):
     UNSAFE_URL = "unsafe-url"
 
 
+class SecurityHeader(StrEnum):
+    """The policy headers Hinoki adds to its answers, by lowercase wire name:
+    the names an exclusion (``security.excluded_headers``, ``Mount``) accepts."""
+
+    X_FRAME_OPTIONS = "x-frame-options"
+    REFERRER_POLICY = "referrer-policy"
+    X_CONTENT_TYPE_OPTIONS = "x-content-type-options"
+    STRICT_TRANSPORT_SECURITY = "strict-transport-security"
+
+
+def security_headers_of(names: object, label: str) -> tuple[SecurityHeader, ...]:
+    """``names`` as distinct ``SecurityHeader`` values; a bare string, an
+    unknown name or a repeated one is refused."""
+    if isinstance(names, str | bytes) or not isinstance(names, Iterable):
+        raise TypeError(f"{label} must be a sequence of security header names")
+    found: list[SecurityHeader] = []
+    for name in names:
+        if not isinstance(name, str) or name not in SecurityHeader:
+            known = ", ".join(header.value for header in SecurityHeader)
+            raise ValueError(f"{label} accepts only: {known}")
+        header = SecurityHeader(name)
+        if header in found:
+            raise ValueError(f"{label} names a header twice")
+        found.append(header)
+    return tuple(found)
+
+
 class CookieFormat(StrEnum):
     """How ``Response.set_cookie`` and ``Response.delete_cookie`` write the
     ``Set-Cookie`` header."""
@@ -1412,8 +1441,15 @@ class SecuritySettings(Settings):
     hsts_preload: bool = False
     frame_options: FrameOptions | None = FrameOptions.SAMEORIGIN
     referrer_policy: ReferrerPolicy = ReferrerPolicy.SAME_ORIGIN
+    # Left out of every answer, unless a ``Mount`` or a status rule says otherwise.
+    excluded_headers: tuple[SecurityHeader, ...] = ()
+    # Answers with one of these statuses leave out ``status_excluded_headers``
+    # instead, whatever the global or ``Mount`` exclusion.
+    status_exclusions: tuple[int, ...] = ()
+    status_excluded_headers: tuple[SecurityHeader, ...] = ()
 
     def validate(self) -> None:
+        self._check_exclusions()
         if self.frame_options is not None and not isinstance(
             self.frame_options, FrameOptions
         ):
@@ -1433,6 +1469,22 @@ class SecuritySettings(Settings):
             raise ValueError(
                 "hsts_preload requires include_subdomains and at least 31536000 seconds"
             )
+
+    def _check_exclusions(self) -> None:
+        for name in ("excluded_headers", "status_excluded_headers"):
+            object.__setattr__(
+                self, name, security_headers_of(getattr(self, name), name)
+            )
+        statuses = self.status_exclusions
+        if not isinstance(statuses, tuple) or not all(
+            type(status) is int and MIN_STATUS <= status <= MAX_STATUS
+            for status in statuses
+        ):
+            raise ValueError("status_exclusions must be status codes from 100 to 599")
+        if len(set(statuses)) != len(statuses):
+            raise ValueError("status_exclusions names a status twice")
+        if self.status_excluded_headers and not statuses:
+            raise ValueError("status_excluded_headers needs status_exclusions")
 
 
 class AdminSettings(Settings):

@@ -30,6 +30,7 @@ from hinoki.fields import UNSET, Unset
 from hinoki.pagination import Pagination
 from hinoki.parsers import DEFAULT_PARSERS, Parser, check_parsers
 from hinoki.renderers import DEFAULT_RENDERERS, Renderer, check_renderers
+from hinoki.settings import SecurityHeader, security_headers_of
 
 if TYPE_CHECKING:
     from hinoki.api import API
@@ -153,6 +154,9 @@ class Route:
     # A generated action whose ``crud(errors=...)`` answers every validation
     # failure itself: the default 422 is not documented for it.
     validation_mapped: bool = False
+    # The security headers its answers leave out, from the nearest ``Mount``
+    # that names some; ``None`` follows ``security.excluded_headers``.
+    excluded_security_headers: tuple[SecurityHeader, ...] | None = None
 
     @property
     def is_async(self) -> bool:
@@ -845,6 +849,12 @@ class Mount:
     unmatched path there, before the application's formatter; ``error_statuses``
     restricts it to those status codes (see ``errors.scoped``). A formatter that
     returns ``None`` leaves the answer to the application's.
+
+    ``excluded_security_headers`` names the security headers (``SecurityHeader``
+    values such as ``"x-frame-options"``) the answers of its routes leave out,
+    in place of ``security.excluded_headers``; ``()`` sends them all. A nested
+    ``Mount`` that names its own replaces it, and ``security.status_exclusions``
+    replaces both for the statuses it lists.
     """
 
     def __init__(
@@ -854,6 +864,7 @@ class Mount:
         implicit_head: bool | None = None,
         error_formatter: ErrorFormatter | None = None,
         error_statuses: Collection[int] | None = None,
+        excluded_security_headers: Collection[SecurityHeader | str] | None = None,
     ) -> None:
         if not prefix.startswith("/") or prefix.endswith("/") or prefix == "":
             raise ValueError("a mount prefix starts with '/' and does not end with one")
@@ -873,6 +884,13 @@ class Mount:
             checked = scoped(checked, error_statuses)
         # Answers errors under the full prefix; ``None`` leaves them to the app.
         self.error_formatter: ErrorFormatter | None = checked
+        self.excluded_security_headers: tuple[SecurityHeader, ...] | None = (
+            None
+            if excluded_security_headers is None
+            else security_headers_of(
+                excluded_security_headers, "excluded_security_headers"
+            )
+        )
 
 
 class GroupActionOptions(TypedDict, total=False):
