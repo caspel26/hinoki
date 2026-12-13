@@ -3,12 +3,14 @@ database that is configured."""
 
 from __future__ import annotations
 
+import io
 import os
 from collections.abc import AsyncIterator
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -20,6 +22,7 @@ from hinoki.orm import (
     Model,
     OnDelete,
     TruncDay,
+    TruncHour,
     field,
     foreign_key,
     use_database,
@@ -241,3 +244,173 @@ def test_a_key_too_long_for_a_database_is_refused() -> None:
     column = "a_column_name_that_goes_on_and_on_until_it_is_far_too_long_to_use"
     with pytest.raises(FieldError, match="longer than"):
         LongName.all().group_by(TruncDay(column))
+
+
+def _keyless_zoneinfo() -> ZoneInfo:
+    # Minimal valid TZif v1 file (UTC) loaded via from_file so .key is None.
+    tzif = (
+        b"TZif\x00"
+        + b"\x00" * 15
+        + b"\x00\x00\x00\x00" * 3
+        + b"\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x04"
+        + b"\x00\x00\x00\x00\x00\x00"
+        + b"UTC\x00"
+    )
+    return ZoneInfo.from_file(io.BytesIO(tzif))
+
+
+@pytest.mark.parametrize("cls", [TruncDay, TruncHour])
+@pytest.mark.parametrize(
+    "bad_tz",
+    [
+        UTC,
+        timezone(timedelta(hours=2)),
+        "Europe/Rome",
+        _keyless_zoneinfo(),
+    ],
+)
+def test_trunc_rejects_non_zoneinfo_and_keyless_zoneinfo(
+    cls: type[TruncDay] | type[TruncHour], bad_tz: Any
+) -> None:
+    with pytest.raises(FieldError):
+        cls("cast_at", tz=bad_tz)
+
+
+async def test_group_by_hour_in_utc(database: str) -> None:
+    rows = await (
+        Vote.all()
+        .group_by(TruncHour("cast_at"))
+        .order_by("cast_at__hour")
+        .aaggregate(Count())
+    )
+    assert rows == [
+        {"cast_at__hour": datetime(2026, 3, 1, 10, tzinfo=UTC), "count": 1},
+        {"cast_at__hour": datetime(2026, 3, 1, 22, tzinfo=UTC), "count": 1},
+        {"cast_at__hour": datetime(2026, 3, 1, 23, tzinfo=UTC), "count": 1},
+        {"cast_at__hour": datetime(2026, 3, 2, 12, tzinfo=UTC), "count": 1},
+        {"cast_at__hour": datetime(2026, 3, 3, 0, tzinfo=UTC), "count": 1},
+    ]
+    assert all(row["cast_at__hour"].fold == 0 for row in rows)
+
+
+async def test_group_by_hour_with_explicit_utc_zoneinfo(database: str) -> None:
+    utc = ZoneInfo("UTC")
+    rows = await (
+        Vote.all()
+        .group_by(TruncHour("cast_at", tz=utc))
+        .order_by("cast_at__hour")
+        .aaggregate(Count())
+    )
+    assert rows[0]["cast_at__hour"] == datetime(2026, 3, 1, 10, tzinfo=utc)
+    assert rows[0]["cast_at__hour"].tzinfo is utc
+
+
+async def test_non_utc_zone_raises_field_error_on_sqlite(tmp_path: Path) -> None:
+    opened = await Database.connect(f"sqlite://{tmp_path / 'tz.sqlite3'}")
+    rome = ZoneInfo("Europe/Rome")
+    try:
+        with use_database(opened):
+            with pytest.raises(FieldError, match="not supported"):
+                await (
+                    Vote.all()
+                    .group_by(TruncDay("cast_at", tz=rome))
+                    .aaggregate(Count())
+                )
+            with pytest.raises(FieldError, match="not supported"):
+                await (
+                    Vote.all()
+                    .group_by(TruncHour("cast_at", tz=rome))
+                    .aaggregate(Count())
+                )
+    finally:
+        opened.close()
+
+
+class Stamp(Model, table="og_tz_stamps"):
+    id: int = field(primary_key=True)
+    at: datetime
+
+
+@pytest.fixture
+async def pg_stamps() -> AsyncIterator[Database]:
+    url = os.environ.get("HINOKI_TEST_DATABASE_URL", "")
+    if not url:
+        pytest.skip("HINOKI_TEST_DATABASE_URL is not set")
+    opened = await Database.connect(url)
+    try:
+        await opened.execute("DROP TABLE IF EXISTS og_tz_stamps")
+        await opened.execute(
+            "CREATE TABLE og_tz_stamps "
+            "(id integer PRIMARY KEY, at timestamptz NOT NULL)"
+        )
+        with use_database(opened):
+            yield opened
+    finally:
+        await opened.execute("DROP TABLE IF EXISTS og_tz_stamps")
+        opened.close()
+
+
+async def test_postgres_trunc_day_and_hour_in_rome(pg_stamps: Database) -> None:
+    rome = ZoneInfo("Europe/Rome")
+    await Stamp.acreate(id=1, at=datetime(2026, 6, 1, 23, 30, tzinfo=UTC))
+
+    days = await Stamp.all().group_by(TruncDay("at", tz=rome)).aaggregate(Count())
+    assert days == [{"at__day": date(2026, 6, 2), "count": 1}]
+
+    hours = await Stamp.all().group_by(TruncHour("at", tz=rome)).aaggregate(Count())
+    assert hours == [
+        {"at__hour": datetime(2026, 6, 2, 1, tzinfo=rome, fold=0), "count": 1}
+    ]
+    assert hours[0]["at__hour"].tzinfo is rome
+    assert hours[0]["at__hour"].fold == 0
+
+
+async def test_postgres_trunc_hour_dst_spring_forward_and_autumn_fallback(
+    pg_stamps: Database,
+) -> None:
+    rome = ZoneInfo("Europe/Rome")
+    # Spring forward 2026-03-29: 00:30Z -> 01:30 CET, 01:30Z -> 03:30 CEST (no 02).
+    await Stamp.acreate(id=1, at=datetime(2026, 3, 29, 0, 30, tzinfo=UTC))
+    await Stamp.acreate(id=2, at=datetime(2026, 3, 29, 1, 30, tzinfo=UTC))
+    spring = await (
+        Stamp.filter(id__in=[1, 2])
+        .group_by(TruncHour("at", tz=rome))
+        .order_by("at__hour")
+        .aaggregate(Count())
+    )
+    assert spring == [
+        {"at__hour": datetime(2026, 3, 29, 1, tzinfo=rome, fold=0), "count": 1},
+        {"at__hour": datetime(2026, 3, 29, 3, tzinfo=rome, fold=0), "count": 1},
+    ]
+
+    # Autumn fallback 2026-10-25: 00:30Z (02:30 CEST) and 01:30Z (02:30 CET) merge.
+    await Stamp.acreate(id=3, at=datetime(2026, 10, 25, 0, 30, tzinfo=UTC))
+    await Stamp.acreate(id=4, at=datetime(2026, 10, 25, 1, 30, tzinfo=UTC))
+    autumn = await (
+        Stamp.filter(id__in=[3, 4])
+        .group_by(TruncHour("at", tz=rome))
+        .order_by("at__hour")
+        .aaggregate(Count())
+    )
+    assert autumn == [
+        {"at__hour": datetime(2026, 10, 25, 2, tzinfo=rome, fold=0), "count": 2}
+    ]
+    assert autumn[0]["at__hour"].fold == 0
+
+
+async def test_postgres_trunc_day_asia_kolkata_half_hour_offset(
+    pg_stamps: Database,
+) -> None:
+    kolkata = ZoneInfo("Asia/Kolkata")
+    await Stamp.acreate(id=1, at=datetime(2026, 6, 1, 18, 29, tzinfo=UTC))
+    await Stamp.acreate(id=2, at=datetime(2026, 6, 1, 18, 30, tzinfo=UTC))
+    days = await (
+        Stamp.all()
+        .group_by(TruncDay("at", tz=kolkata))
+        .order_by("at__day")
+        .aaggregate(Count())
+    )
+    assert days == [
+        {"at__day": date(2026, 6, 1), "count": 1},
+        {"at__day": date(2026, 6, 2), "count": 1},
+    ]
