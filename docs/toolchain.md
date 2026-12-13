@@ -35,6 +35,13 @@ The PyO3 extension build backend requires maturin ≥ 1.16.0 (`[build-system]` i
 | Rust format / lints / tests | `cargo fmt --all --check` · `cargo clippy --workspace --all-targets -- -D warnings` · `cargo test --workspace` (see PyO3 setup below) |
 | All hooks | `uv run --locked pre-commit run --all-files` |
 
+### Checks run by hand
+
+Two template checks are not part of `pytest --cov`:
+
+- The HTML context differential compares the template scanner with the html5lib tokenizer on generated and adversarial HTML. html5lib is not a locked dependency, so add it for the run: `uv run --locked --with html5lib pytest -p no:randomly -s tests/templatediff.py`. Without html5lib the file is skipped.
+- `tests/browser/verify.py --theme PATH` serves the blog example with the theme directory at `PATH` on a free port and runs the browser checks against its admin and a `hinoki.ui` page: `uvx --from playwright python tests/browser/verify.py --theme examples/themes/ledger`. The blog reads its usual `BLOG_*` settings and needs a migrated disposable database with a superuser named in `BLOG_ADMIN_USER` and `BLOG_ADMIN_PASSWORD`.
+
 ### Measuring coverage
 
 Coverage also measures child processes (`patch = ["subprocess"]` with `parallel` and `sigterm` in `[tool.coverage.run]`), so the supervisor, worker and `hinoki serve` tests count. CI runs two phases and merges them: the main suite with `pytest -n 4 --cov`, then the isolated server and process suites (`tests/runtime`, `tests/kisoservertest.py`, `tests/kisoclitest.py`, `tests/wsgitest.py`, `tests/ratelimitservertest.py`, `tests/kisometricstest.py`, `tests/kisoreloadtest.py`, `tests/ratelimitsharedtest.py` and `tests/adminsharedlimittest.py`) with `--cov --cov-append`. Every Python version of the matrix uploads its report, so a line that only one version runs counts as covered. Locally:
