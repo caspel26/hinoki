@@ -145,3 +145,25 @@ def test_openapi_documents_every_status() -> None:
         "$ref": "#/components/schemas/Ready"
     }
     assert "content" not in paths["/wrong/{case}"]["get"]["responses"]["410"]
+
+
+@pytest.mark.parametrize("name", ["content-type", "Content-Type"])
+def test_an_answer_leaves_content_type_to_the_renderer(name: str) -> None:
+    with pytest.raises(ValueError, match="Content-Type"):
+        http.Answer(Item(name="x"), headers=[(name, "text/plain")])
+    with pytest.raises(ValueError, match="Content-Type"):
+        ResponseSpec(Missing, headers={name: "The media type."})
+
+
+@http.get("/late")
+async def late() -> Item | http.Answer:
+    answer = http.Answer(Item(name="x"))
+    answer.headers.append((b"content-type", b"text/plain"))
+    return answer
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_a_content_type_added_later_is_a_server_error(lane: str) -> None:
+    status, _, headers = await call(Hinoki(include=[late]), lane, "GET", "/late")
+    assert status == 500
+    assert headers["content-type"] == "application/json"

@@ -81,7 +81,7 @@ from hinoki.renderers import (
     negotiate,
 )
 from hinoki.routing import Found, MethodNotAllowed, Route
-from hinoki.runtime.answers import answer_status, other_body
+from hinoki.runtime.answers import answer_headers, answer_status, other_body
 from hinoki.runtime.binding import (
     BODY_METHODS,
     Binding,
@@ -2197,7 +2197,7 @@ class Pipeline:
         and rendered like a plain result, with its own headers."""
         route = binding.route
         status = answer_status(route, binding.return_hint, answer)
-        headers = answer.headers_in(self.cookie_format)
+        headers = answer_headers(route, answer.headers_in(self.cookie_format))
         view = renderer.consumes_objects and (
             type(renderer) not in BUILTIN_OBJECTS or binding.wire_view
         )

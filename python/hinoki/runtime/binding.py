@@ -56,7 +56,7 @@ from hinoki.renderers import is_default_json_renderer
 from hinoki.routing import Route
 from hinoki.runtime.answers import check_answers
 from hinoki.runtime.deprecation import header_of
-from hinoki.runtime.inputerrors import forbidden_problems
+from hinoki.runtime.inputerrors import check_forbidden_reads, forbidden_problems
 from hinoki.runtime.queryparams import (
     check_default,
     check_value,
@@ -1106,6 +1106,7 @@ def bind_checked(route: Route) -> Binding:
     params = bind_constraints(route, params)
     check_query_schema(route, params)
     check_filters(route, params)
+    check_forbidden_reads(route, params)
     check_body_and_files(route, params, sources)
     needs_body = any(p.source in {"body", "file"} for p in params)
     response = hints.get("return")

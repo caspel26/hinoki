@@ -190,7 +190,7 @@ async def open_invoices(limit: int = 20) -> list[InvoiceOut]:
     return InvoiceOut.from_models(await Invoice.filter(paid=False).limit(limit))
 ```
 
-`?page=2` is a `422` whose detail is `{"path": "page", "code": "extra_forbidden", "message": "Extra inputs are not permitted"}`; `?other=1` is still ignored. On [Kiso](kiso.md#what-is-native-and-what-still-runs-in-python) such a route is served by the Python pipeline (`lane_reason` `forbidden_query`).
+`?page=2` is a `422` whose detail is `{"path": "page", "code": "extra_forbidden", "message": "Extra inputs are not permitted"}`; `?other=1` is still ignored. A name the action reads itself (a query parameter, a field or alias of its `Query[...]`, a pagination or `FilterSet` parameter), including one inherited from the group or class, raises `RegistrationError` when the routes are bound. On [Kiso](kiso.md#what-is-native-and-what-still-runs-in-python) such a route is served by the Python pipeline (`lane_reason` `forbidden_query`).
 
 ## Form bodies
 
@@ -410,7 +410,7 @@ async def invoice_summary(invoice_id: UUID) -> InvoiceOut | http.Answer:
     return http.Answer(InvoiceOut.from_model(row), headers=cache)
 ```
 
-- `http.Answer(value, status=None, headers=())`: without `status` the value is checked against the return annotation like a plain result; with another status the value must be an instance of the `Schema` declared for it (or `None` where `None` is declared). Headers and cookies are sent as on a `Response`.
+- `http.Answer(value, status=None, headers=())`: without `status` the value is checked against the return annotation like a plain result; with another status the value must be an instance of the `Schema` declared for it (or `None` where `None` is declared). Headers and cookies are sent as on a `Response`; `Content-Type` comes from the renderer, so a `Content-Type` in the headers of an `http.Answer` or a `ResponseSpec` raises `ValueError`, and one added to the answer afterwards is a `500 internal_error`.
 - A status not in `responses=`, a value of another type, or an `http.Answer` returned by an action whose annotation does not name it is a `500 internal_error`, as for [the response check](#the-response-is-checked-against-the-annotation). `responses=` without an `http.Answer` arm in the annotation raises `RegistrationError` when the routes are bound; a body on `204` or `304` raises `ValueError`.
 - The OpenAPI document lists each status with its body under the action's media types, its headers and description.
 - On [Kiso](kiso.md#what-is-native-and-what-still-runs-in-python) an action whose annotation names `http.Answer` is served by the Python pipeline (`lane_reason` `typed_answers`).

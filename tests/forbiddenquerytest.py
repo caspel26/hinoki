@@ -1,11 +1,19 @@
 """``forbidden_query=("key", ...)``: the named query keys are refused with an
 ``extra_forbidden`` problem while every other unknown key is still ignored."""
 
+from collections.abc import Awaitable, Callable
+from typing import Annotated, Any
+
 import pytest
 
 from hinoki import Hinoki, http
-from hinoki.errors import APIError, InputErrors
+from hinoki.errors import APIError, InputErrors, RegistrationError
+from hinoki.fields import Field
+from hinoki.filters import Eq, FilterSet
+from hinoki.http import Query
+from hinoki.pagination import PageNumberPagination, PageParams
 from hinoki.routing import RouteGroup
+from hinoki.schema import Schema
 from tests.inputerrorstest import LANES, call
 
 
@@ -73,3 +81,70 @@ def test_a_forbidden_key_must_be_a_name() -> None:
         @http.get("/bad", forbidden_query=("",))
         async def bad() -> None:
             pass
+
+
+class Lookup(Schema):
+    term: str = ""
+    size: Annotated[int, Field(alias="per")] = 10
+
+
+class Listing(FilterSet):
+    paid: Eq[bool]
+    ordering = ("paid",)
+
+
+def scalar() -> Callable[..., Awaitable[object]]:
+    async def action(page: int = 1) -> dict[str, int]:
+        return {"page": page}
+
+    return action
+
+
+def schema_query() -> Callable[..., Awaitable[object]]:
+    async def action(lookup: Query[Lookup]) -> dict[str, int]:
+        return {"size": lookup.size}
+
+    return action
+
+
+def paged() -> Callable[..., Awaitable[object]]:
+    async def action(page: PageParams) -> dict[str, int]:
+        return {"page": page.page}
+
+    return action
+
+
+def filtered() -> Callable[..., Awaitable[object]]:
+    async def action(filters: Listing) -> dict[str, bool]:
+        return {"ok": True}
+
+    return action
+
+
+@pytest.mark.parametrize(
+    ("handler", "options", "name"),
+    [
+        (scalar, {}, "page"),
+        (schema_query, {}, "term"),
+        (schema_query, {}, "per"),
+        (schema_query, {}, "size"),
+        (paged, {"pagination": PageNumberPagination()}, "page_size"),
+        (filtered, {}, "ordering"),
+        (filtered, {}, "paid"),
+    ],
+)
+def test_a_forbidden_key_cannot_be_one_the_action_reads(
+    handler: Callable[[], Callable[..., Awaitable[object]]],
+    options: dict[str, Any],
+    name: str,
+) -> None:
+    route = http.get("/r", forbidden_query=(name,), **options)(handler())
+    with pytest.raises(RegistrationError, match=f"reads: \\['{name}'\\]"):
+        Hinoki(include=[route]).openapi()
+
+
+def test_a_name_inherited_from_the_group_is_checked_too() -> None:
+    inherited = RouteGroup("/i", forbidden_query=("page",))
+    inherited.get("/")(scalar())
+    with pytest.raises(RegistrationError, match="forbidden_query"):
+        Hinoki(include=[inherited]).openapi()

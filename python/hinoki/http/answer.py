@@ -49,7 +49,12 @@ class Answer(Response):
         status: int | None = None,
         headers: ResponseHeaders = (),
     ) -> None:
-        super().__init__(HTTPStatus.OK if status is None else status, b"", headers)
+        items = list(headers.items() if isinstance(headers, Mapping) else headers)
+        if any(name.lower() == "content-type" for name, _ in items):
+            raise ValueError(
+                "Answer headers cannot include Content-Type: the renderer sets it"
+            )
+        super().__init__(HTTPStatus.OK if status is None else status, b"", items)
         self.chosen = status
         self.value = value
 
@@ -78,6 +83,11 @@ class ResponseSpec:
         if not all(isinstance(k, str) and isinstance(v, str) for k, v in names.items()):
             raise TypeError(
                 "ResponseSpec(headers=...) maps header names to descriptions"
+            )
+        if any(name.lower() == "content-type" for name in names):
+            raise ValueError(
+                "ResponseSpec(headers=...) cannot include Content-Type: "
+                "the renderer sets it"
             )
         object.__setattr__(self, "headers", names)
 

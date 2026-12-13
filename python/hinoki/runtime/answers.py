@@ -62,3 +62,16 @@ def other_body(route: Route, status: int, value: object) -> type[Schema] | None:
             f"{status}, where responses= declares {expected}"
         )
     return body
+
+
+def answer_headers(
+    route: Route, headers: list[tuple[bytes, bytes]]
+) -> list[tuple[bytes, bytes]]:
+    """The headers of an answer, which leave ``Content-Type`` to the renderer
+    (one added to the list after construction is refused here)."""
+    if any(name.lower() == b"content-type" for name, _ in headers):
+        raise ResponseContractError(
+            f"{route.name} returned an http.Answer with a Content-Type header; "
+            "the renderer sets it"
+        )
+    return headers
