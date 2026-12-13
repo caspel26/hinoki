@@ -418,7 +418,7 @@ class ModelAdmin[M: Model]:
             ("modified_field", [self.modified_field] if self.modified_field else []),
         ):
             unknown = sorted(set(used) - names)
-            if label in ("columns", "search"):
+            if label in ("columns", "search", "ordering"):
                 unknown = [n for n in unknown if not self._relation_path(n, label)]
             if unknown:
                 raise RegistrationError(
@@ -434,9 +434,7 @@ class ModelAdmin[M: Model]:
         self._validate_autocomplete_fields(slug)
         self._validate_sort_fields(slug)
         self._validate_inlines(slug)
-        for tab in self.tab_list:
-            for column in tab.filters:
-                self.model.check_field(column.partition("__")[0])
+        self._validate_tab_filters()
         for fieldset in self.fieldset_list:
             unknown = sorted(set(fieldset.fields) - names - link_ids)
             if unknown:
@@ -497,6 +495,13 @@ class ModelAdmin[M: Model]:
                     f"{target.__name__} has no search fields"
                 )
 
+    def _validate_tab_filters(self) -> None:
+        for tab in self.tab_list:
+            for column in tab.filters:
+                relation = "__".join(column.split("__")[:2])
+                if not self._relation_path(relation, "filter"):
+                    self.model.check_field(column.partition("__")[0])
+
     def _validate_sort_fields(self, slug: str) -> None:
         if not self.sort_fields:
             return
@@ -508,7 +513,7 @@ class ModelAdmin[M: Model]:
                     f"admin {slug!r}: sort_fields names {column!r}, "
                     "which is not a shown column"
                 )
-            if target not in own:
+            if target not in own and not self._relation_path(target, "sort"):
                 raise RegistrationError(
                     f"admin {slug!r}: sort_fields[{column!r}] targets "
                     f"unknown column {target!r}"

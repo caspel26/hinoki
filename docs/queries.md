@@ -62,6 +62,8 @@ many-to-many) schemas directly from Rust rows, materializing Python `Schema`
 instances lazily from the owned rows if inspected and falling back transparently
 when hooks, computed fields, validators, or scoped prefetches are present. A projected item passes `isinstance`, `dataclasses.is_dataclass`, `dataclasses.asdict`, `dataclasses.replace` and `copy.replace` as the `Schema` itself. `dataclasses.fields(type(item))` sees no fields (the class of a projected item is not the `Schema`); use `dataclasses.fields(item)`.
 
+`order_by("author__name")` sorts by a column of a forward relation with a `LEFT JOIN`, so a row with no related row sorts as `NULL` instead of dropping out; `"-author__name"` is descending. An unknown relation (or a reverse or many-to-many one) or column raises `FieldError`.
+
 ## Query methods
 
 Every read and write entry point has an async form (`a*`) for `async def`

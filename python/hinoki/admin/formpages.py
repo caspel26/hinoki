@@ -196,6 +196,9 @@ async def form_response(site: Site, view: FormView) -> Response:
         meta = Raw(
             f'<p class="hn-meta"><svg class="hn-icon" aria-hidden="true"><use href="#i-clock"/></svg><span>{escape(entry.modified_label)}: {escape(when)} {escape(str(site.admin.timezone))}</span></p>'
         )
+    if row is not None and site.admin.history is not None:
+        href = escape(site.url(slug, key, "history"))
+        meta = Raw(f'{meta}<p class="hn-meta"><a href="{href}">History</a></p>')
     delete = Raw("")
     if row is not None and entry.can(site.principal, "delete", row):
         href = escape(site.url(slug, key, "delete", **site.state.query(done="")))

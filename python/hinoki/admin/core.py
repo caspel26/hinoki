@@ -12,6 +12,7 @@ from hinoki.access import Access
 from hinoki.admin.actions import (
     ActionSpec,
     AuditSink,
+    HistorySource,
     ParsedPath,
     action_view,
     build_action_spec,
@@ -144,6 +145,7 @@ class Admin:
         activity: Callable[[Caller[Any]], Awaitable[list[Event]]] | None = None,
         audit: AuditSink | None = None,
         audit_models: bool = False,
+        history: HistorySource | None = None,
         dashboard: tuple[str, ...] = (),
         dashboard_stats: int = DASHBOARD_STATS,
         secure_cookies: bool | None = None,
@@ -155,6 +157,8 @@ class Admin:
         if access is not None and users is not None:
             raise ValueError("pass access= (your own sign-in) or users=, not both")
         audit_models_flag = _validate_audit(audit, audit_models)
+        if history is not None and not is_async(history):
+            raise RegistrationError("admin: history must be an async callable")
         self.dashboard_stats = _validate_dashboard_stats(dashboard_stats)
         if access is None and users is None:
             users = AdminAccounts()  # the default: the admin's own users
@@ -180,6 +184,7 @@ class Admin:
         self.role = role or default_role
         self.activity = activity
         self.audit = audit
+        self.history = history
         self.audit_models: bool = audit_models_flag
         self.dashboard = dashboard
         self.timezone: tzinfo = UTC

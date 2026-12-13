@@ -482,6 +482,7 @@ def test_the_admin_site_routes_are_unchanged_by_the_defaults_machinery() -> None
             ("GET", "/admin/{model}/{key}", True, False, True, None),
             ("POST", "/admin/{model}/{key}", True, True, True, None),
             ("GET", "/admin/{model}/{key}/delete", True, False, True, None),
+            ("GET", "/admin/{model}/{key}/history", True, False, True, None),
             ("POST", "/admin/{model}/{key}/delete", True, True, True, None),
         ]
     )

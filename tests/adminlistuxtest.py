@@ -15,7 +15,7 @@ from hinoki.admin.modeladmin import ModelAdmin
 from hinoki.admin.parts import Tab
 from hinoki.admin.site import ListState, Site
 from hinoki.admin.templates import Templates
-from hinoki.errors import RegistrationError
+from hinoki.errors import FieldError, RegistrationError
 from hinoki.orm import Model, OnDelete, field, foreign_key, pk
 
 
@@ -147,3 +147,30 @@ def test_sort_fields_header_and_query_ordering() -> None:
         entry, Story.all(), ListState(sort="writer__name", direction="asc")
     )
     assert asc_query.order == (("writer_id", False),)
+
+
+def test_a_relation_column_can_sort_and_filter_through_the_join() -> None:
+    entry = entry_of(
+        Story,
+        columns=("title", "writer__name"),
+        sort_fields={"writer__name": "writer__name"},
+        ordering=("writer__name",),
+        tabs=(Tab("Ada", {"writer__name__contains": "Ada"}),),
+    )
+    entry.validate_config("stories")
+
+    ordered = apply_state(
+        entry, Story.all(), ListState(sort="writer__name", direction="desc")
+    )
+    assert ordered.order == (("rel_writer.name", True),)
+    assert ordered.loading.joined == ("writer",)
+    default = apply_state(entry, Story.all(), ListState())
+    assert default.order == (("rel_writer.name", False),)
+    tabbed = apply_state(entry, Story.all(), ListState(view=1))
+    assert tabbed.loading.joined == ("writer",)
+
+
+def test_a_tab_filter_on_an_unknown_relation_is_still_refused() -> None:
+    entry = entry_of(Story, tabs=(Tab("Bad", {"nope__name": "x"}),))
+    with pytest.raises(FieldError, match="nope"):
+        entry.validate_config("stories")

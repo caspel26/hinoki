@@ -75,7 +75,7 @@ def apply_state(
     if state.sort in shown:
         sort_fields = getattr(entry, "sort_fields", {})
         target = state.sort if state.sort in own else sort_fields.get(state.sort, "")
-        if target in own:
+        if target in own or relation_column(entry.model, target):
             return query.order_by(("-" if state.direction == "desc" else "") + target)
     if entry.ordering:
         return query.order_by(*entry.ordering)

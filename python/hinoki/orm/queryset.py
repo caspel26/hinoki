@@ -569,12 +569,36 @@ class QuerySet[M: Model]:
         return relation
 
     def order_by(self, *names: str) -> QuerySet[M]:
+        """Sort by columns; ``"-name"`` is descending and ``"author__name"`` sorts
+        by a column of a forward relation (a LEFT JOIN: rows with no related row
+        sort as ``NULL`` instead of dropping out)."""
         parsed = []
+        joined = self.loading.joined
         for name in names:
             column = name.removeprefix("-")
-            self.model.check_field(column)
+            if SEPARATOR in column and column not in self.model.__columns__:
+                column, joined = self._related_order(column, joined)
+            else:
+                self.model.check_field(column)
             parsed.append((column, name.startswith("-")))
-        return self.derive(order=tuple(parsed))
+        cur = self.loading
+        loading = Loading(joined, cur.selected, cur.prefetched, cur.scoped)
+        return self.derive(order=tuple(parsed), loading=loading)
+
+    def _related_order(
+        self, column: str, joined: tuple[str, ...]
+    ) -> tuple[str, tuple[str, ...]]:
+        relation_name, _, rest = column.partition(SEPARATOR)
+        relation = self.model.__relations__.get(relation_name)
+        if relation is None or not relation.forward:
+            raise FieldError(
+                f"{self.model.__name__} cannot be ordered by {column!r}: "
+                f"{relation_name!r} is not a forward relation"
+            )
+        relation.model.check_field(rest)
+        if relation_name not in joined:
+            joined = (*joined, relation_name)
+        return f"{ALIAS_PREFIX}{relation_name}.{rest}", joined
 
     def limit(self, count: int) -> QuerySet[M]:
         return self.derive(limit_to=count)
@@ -975,7 +999,7 @@ class QuerySet[M: Model]:
             )
             return written if returning else len(written)
         if not returning:
-            return await database.execute(sql, *params)
+            return await database.aexecute(sql, *params)
         rows = await written_rows(
             self.model, sql, params, list(self.filters), by_key=by_key
         )
@@ -1037,7 +1061,7 @@ class QuerySet[M: Model]:
             )
         bus = events.listener(events.Deleted, self.model)
         if bus is None:
-            return await database.execute(sql, *params)
+            return await database.aexecute(sql, *params)
         return await self.delete_observed(bus, database, sql, params)
 
     async def arestore(self) -> int:
@@ -1080,7 +1104,7 @@ class QuerySet[M: Model]:
         )
         bus = events.listener(events.Deleted, self.model)
         if bus is None:
-            return await database.execute(sql, *params)
+            return await database.aexecute(sql, *params)
         return await self.delete_observed(bus, database, sql, params)
 
     async def update_deleted_marker(
@@ -1102,7 +1126,7 @@ class QuerySet[M: Model]:
             returning=False,
             dialect=database.dialect,
         )
-        return await database.execute(sql, *params)
+        return await database.aexecute(sql, *params)
 
     async def delete_observed(
         self, bus: EventBus, database: Database, sql: str, params: list[Any]
@@ -1115,7 +1139,7 @@ class QuerySet[M: Model]:
             else contextlib.nullcontext()
         )
         async with guard:
-            count = await database.execute(sql, *params)
+            count = await database.aexecute(sql, *params)
             if count:
                 await bus.emit(events.Deleted(self.model, count))
         return count
@@ -1134,7 +1158,7 @@ class QuerySet[M: Model]:
         sql, params = self.derive(order=(), limit_to=None, offset_by=None).compile(
             "count", database.dialect
         )
-        rows = await database.fetch(sql, *params)
+        rows = await database.afetch(sql, *params)
         return int(rows[0]["count"])
 
     async def aexists(self) -> bool:
@@ -2220,7 +2244,7 @@ async def written_rows(
             if not keys:
                 return []
             filters = [(key, "in", keys)]
-        await database.execute(sql, *params)
+        await database.aexecute(sql, *params)
         rows: list[Row] = []
         for group in read_back_groups(key, filters):
             select_sql, select_params = core.compile_query(
@@ -2259,7 +2283,7 @@ async def locked_keys(
         order=[(key, False)],
         dialect=dialect,
     )
-    rows = await current_database().fetch(sql + " FOR UPDATE", *params)
+    rows = await current_database().afetch(sql + " FOR UPDATE", *params)
     return [row[key] for row in rows]
 
 

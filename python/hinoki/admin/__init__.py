@@ -10,6 +10,7 @@ from hinoki.admin.actions import (
     Choices,
     Download,
     FormError,
+    HistorySource,
     Redirect,
 )
 from hinoki.admin.charts import Chart
@@ -68,6 +69,7 @@ __all__ = [
     "File",
     "Form",
     "FormError",
+    "HistorySource",
     "Inline",
     "Link",
     "ModelAdmin",

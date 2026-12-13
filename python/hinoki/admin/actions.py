@@ -295,6 +295,8 @@ class AuditEntry:
 
 
 type AuditSink = Callable[[AuditEntry], Awaitable[None]]
+# ``(target_type, target_id, limit)`` -> the newest entries for one row first.
+type HistorySource = Callable[[str, str, int], Awaitable[Sequence[AuditEntry]]]
 
 
 # -- path parsing and parameter binding -------------------------------------

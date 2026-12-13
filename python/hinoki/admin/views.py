@@ -469,6 +469,47 @@ async def delete_confirm_page(
     )
 
 
+HISTORY_LIMIT = 50
+
+
+async def history_page(
+    self: API, request: Request, principal: Caller[Any], model: str, key: str
+) -> Response:
+    site = Site(self.admin, request, principal)  # type: ignore[attr-defined]
+    source = site.admin.history
+    entry, row = await open_row(site, model, key, "view")
+    if entry is None or source is None:
+        return await site.problem(404, "Not found.")
+    pk = str(getattr(row, entry.model.__primary_key__))
+    found = await source(model, pk, HISTORY_LIMIT)
+    zone = site.admin.timezone
+    lines = "".join(
+        f"<tr><td>{escape(item.occurred_at.astimezone(zone).strftime('%Y-%m-%d %H:%M'))}"
+        f"</td><td>{escape(item.actor)}</td><td>{escape(item.action)}</td>"
+        f"<td>{escape(item.summary)}</td></tr>"
+        for item in list(found)[:HISTORY_LIMIT]
+    )
+    content = Raw(
+        '<table class="hn-table"><caption class="hn-visually-hidden">Changes to this row, newest '
+        'first</caption><thead><tr><th scope="col">When</th><th scope="col">Who</th>'
+        '<th scope="col">Action</th><th scope="col">Summary</th></tr></thead>'
+        f"<tbody>{lines or '<tr><td colspan=4>No changes recorded.</td></tr>'}"
+        "</tbody></table>"
+    )
+    title = entry.title_for(site.principal, row)
+    return await site.page(
+        "History",
+        content,
+        crumbs=[
+            (site.admin.workspace, site.url()),
+            (entry.plural(), site.url(model)),
+            (title, site.url(model, key)),
+            ("History", ""),
+        ],
+        active=model,
+    )
+
+
 async def delete_form(
     self: API, request: Request, principal: Caller[Any], model: str, key: str
 ) -> Response:
@@ -867,6 +908,7 @@ VIEWS: dict[str, Callable[..., Any]] = {
     "add_form": add_form,
     "add_submit": add_submit,
     "edit_form": edit_form,
+    "history_page": history_page,
     "edit_submit": edit_submit,
     "delete_form": delete_form,
     "delete_submit": delete_submit,
@@ -897,6 +939,7 @@ ROUTES: list[tuple[str, str, str, bool]] = [
     ("bulk", "POST", "/{model}/bulk", True),
     ("edit_form", "GET", "/{model}/{key}", False),
     ("edit_submit", "POST", "/{model}/{key}", True),
+    ("history_page", "GET", "/{model}/{key}/history", False),
     ("delete_form", "GET", "/{model}/{key}/delete", False),
     ("delete_submit", "POST", "/{model}/{key}/delete", True),
 ]
