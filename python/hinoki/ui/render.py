@@ -18,11 +18,14 @@ import types
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any, cast
 
+from hinoki import core
 from hinoki.ui.blocks import Block, Details, Notice, Section, Stats, Table, Text
 from hinoki.ui.charts import Chart, chart_html
 from hinoki.ui.components import (
     MAX_DEPTH,
     Component,
+    FieldSpec,
+    Loaded,
     field_text,
     loaded,
     render_with,
@@ -204,22 +207,28 @@ RENDERERS: Mapping[type, BlockRenderer] = types.MappingProxyType(
 )
 
 
+def component_value(
+    ctx: Context, spec: Loaded, field: FieldSpec, value: object
+) -> object:
+    native = isinstance(spec.template, core.PageTemplate)
+    if field.slot:
+        html = render_blocks(ctx, slot_blocks(spec, field, value))
+        return Placed(html) if native else html
+    text = field_text(spec, field, value, ctx.fragments.timezone)
+    if not native:
+        return text
+    return str.__str__(value) if isinstance(value, str) else value
+
+
 def render_component(ctx: Context, component: Component) -> Raw:
-    """A component's template with its values escaped and its slots rendered
-    one level deeper, without the owner's own blocks. A component that is not
-    loaded yet is loaded now; a bad one is a ``TemplateError``."""
+    """Render a class component with its values and rendered child blocks."""
     spec = loaded(type(component))
     inner = nested(ctx)
-    timezone = ctx.fragments.timezone
-    values: dict[str, str] = {}
-    for field in spec.fields:
-        value = getattr(component, field.name)
-        values[field.name] = (
-            render_blocks(inner, slot_blocks(spec, field, value))
-            if field.slot
-            else field_text(spec, field, value, timezone)
-        )
-    return render_with(spec, values)
+    values = {
+        field.name: component_value(inner, spec, field, getattr(component, field.name))
+        for field in spec.fields
+    }
+    return render_with(spec, values, ctx.fragments.timezone)
 
 
 def render_block(ctx: Context, block: object) -> Raw:

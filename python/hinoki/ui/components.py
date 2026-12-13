@@ -48,7 +48,7 @@ from hinoki.schema.decorators import _CONFIG_UNSET
 from hinoki.schema.meta import SchemaMeta
 from hinoki.schema.methodnames import refuse_private_names
 from hinoki.ui.blocks import Block
-from hinoki.ui.templates import Raw, TemplateError
+from hinoki.ui.templates import Placed, Raw, TemplateError
 
 MAX_TEMPLATE_BYTES = 64 * 1024
 MAX_DEPTH = 16  # components nested in each other's slots
@@ -327,7 +327,7 @@ class Loaded:
     """A component class, compiled once: its template and fields."""
 
     name: str
-    template: core.UiTemplate
+    template: core.UiTemplate | core.PageTemplate
     fields: tuple[FieldSpec, ...]
 
 
@@ -480,14 +480,39 @@ def check_placeholders(
             raise TemplateError(f"field {field.name!r} has no placeholder")
 
 
+def compile_page(
+    cls: type, template: Template, source: str, fields: tuple[FieldSpec, ...]
+) -> core.PageTemplate:
+    name = cls.__qualname__
+    file = str(template.path) if template.path is not None else class_name(cls)
+    page = core.PageTemplate([("class template", "component", [(name, file, source)])])
+    params = dict(page.parameters(name))
+    declared = {field.name for field in fields}
+    if unknown := sorted(params.keys() - declared):
+        raise TemplateError(f"template reads undeclared fields: {', '.join(unknown)}")
+    if unused := sorted(declared - params.keys()):
+        raise TemplateError(f"template does not read fields: {', '.join(unused)}")
+    return page
+
+
+def compile_component(
+    cls: type, template: Template, fields: tuple[FieldSpec, ...]
+) -> core.UiTemplate | core.PageTemplate:
+    source = template.read()
+    if "{%" in source or "{#" in source:
+        return compile_page(cls, template, source, fields)
+    legacy = compiled(template, source)
+    check_placeholders(legacy.placeholders(), fields)
+    return legacy
+
+
 def load(cls: type) -> Loaded:
     """Read and check ``cls``'s template; ``TemplateError`` names the class."""
     try:
         prepare_class(cls)
         template = template_of(cls)
         fields = field_specs(cls)
-        ui_template = compiled(template, template.read())
-        check_placeholders(ui_template.placeholders(), fields)
+        ui_template = compile_component(cls, template, fields)
     except (TemplateError, RegistrationError) as exc:
         raise TemplateError(f"component {class_name(cls)}: {exc}") from None
     return Loaded(cls.__qualname__, ui_template, fields)
@@ -606,8 +631,14 @@ def slot_blocks(spec: Loaded, field: FieldSpec, value: object) -> Sequence[Block
     )
 
 
-def render_with(spec: Loaded, values: dict[str, str]) -> Raw:
-    html, replaced = spec.template.render(values, Raw)
+def render_with(
+    spec: Loaded, values: dict[str, object], timezone: datetime.tzinfo
+) -> Raw:
+    template = spec.template
+    if isinstance(template, core.PageTemplate):
+        html, replaced = template.render(spec.name, values, Placed, timezone)
+    else:
+        html, replaced = template.render(typing.cast(dict[str, str], values), Raw)
     for name in replaced:
         log.warning(
             "%s.%s: an unsafe URL was replaced by about:invalid", spec.name, name
