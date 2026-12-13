@@ -979,19 +979,29 @@ class Hinoki:
         try:
             theme, base = self.app_theme()
             self.load_components()
-            for admin in self._admins:
-                bind_theme(admin, theme, base)
-                bind_templates(admin, app_templates)
-                prepare = getattr(admin, "prepare", None)
-                if callable(prepare):
-                    prepare()
-            self._check_page_renderers()
-            for renderer in self._page_renderers:
-                bind_theme(renderer, theme, base)
-                bind_templates(renderer, app_templates)
-                renderer.prepare()
+            self._prepare_templates(theme, base, app_templates)
         except (TemplateError, ValueError) as exc:
             raise RegistrationError(str(exc)) from exc
+
+    def _prepare_templates(
+        self,
+        theme: ThemeChoice | None,
+        base: Path | None,
+        app_templates: TemplatesDirectory | None,
+    ) -> None:
+        """Give each included admin and page renderer ``[ui] theme`` and the
+        app's templates directory, then read and compose their templates."""
+        for admin in self._admins:
+            bind_theme(admin, theme, base)
+            bind_templates(admin, app_templates)
+            prepare = getattr(admin, "prepare", None)
+            if callable(prepare):
+                prepare()
+        self._check_page_renderers()
+        for renderer in self._page_renderers:
+            bind_theme(renderer, theme, base)
+            bind_templates(renderer, app_templates)
+            renderer.prepare()
 
     def app_theme(self) -> tuple[ThemeChoice | None, Path | None]:
         """``[ui] theme`` in the ``hinoki.toml`` that declares this
@@ -1031,15 +1041,23 @@ class Hinoki:
         )
 
     def check_templates(self) -> None:
-        """Compose the app's templates directory with the built-in components,
-        as every renderer does when it starts (``hinoki check``); a problem
-        raises ``RegistrationError`` listing the first one."""
+        """Read and compose every template as startup does (``hinoki check``):
+        ``[ui] theme`` and the app's templates directory with the built-in
+        components, and each included admin and page renderer with its own
+        theme and override directory. A problem raises ``RegistrationError``
+        whose cause lists every problem it found."""
         directory = self.app_templates()
-        if directory is None:
-            return
         try:
-            Templates(directories=(directory,), owner="hinoki check").prepare()
-        except TemplateError as exc:
+            theme, base = self.app_theme()
+            if theme is not None or directory is not None:
+                Templates(
+                    theme=theme or "studio",
+                    theme_base=base,
+                    directories=(directory,) if directory is not None else (),
+                    owner="hinoki check",
+                ).prepare()
+            self._prepare_templates(theme, base, directory)
+        except (TemplateError, ValueError) as exc:
             raise RegistrationError(str(exc)) from exc
 
     def load_components(self) -> None:

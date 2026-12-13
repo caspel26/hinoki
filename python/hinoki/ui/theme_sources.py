@@ -154,7 +154,7 @@ def load(choice: ThemeChoice, base: Path | None = None) -> Theme:
             root = installed_root(choice.value)
             return named(choice.value, load_directory(root))
         except ValueError as error:
-            raise ValueError(f"{choice.origin}: {error}") from None
+            raise ValueError(f"{choice.origin}: {error}") from error
     path, against = Path(choice.value).expanduser(), ""
     if not path.is_absolute():
         where = base or Path.cwd()
@@ -163,7 +163,7 @@ def load(choice: ThemeChoice, base: Path | None = None) -> Theme:
     try:
         return load_directory(path)
     except ValueError as error:
-        raise ValueError(f"{choice.origin}: {error}{against}") from None
+        raise ValueError(f"{choice.origin}: {error}{against}") from error
 
 
 async def asset_answer(theme: Theme, request: Request, path: str) -> Response:

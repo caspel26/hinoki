@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import difflib
 import re
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -40,6 +41,78 @@ CSS_TOKEN = re.compile(
     re.DOTALL,
 )
 URL_FUNCTIONS = frozenset({"url", "src", "image", "image-set", "-webkit-image-set"})
+TOML_HEADER = re.compile(r"\s*\[\[?\s*([^\]]*?)\s*\]")
+
+
+class ThemeFileError(ValueError):
+    """A problem of one file of a theme, at ``line`` and ``column`` (1-based)
+    when it has a position: the message reads ``path:line:column: message``."""
+
+    def __init__(
+        self,
+        path: Path,
+        message: str,
+        line: int | None = None,
+        column: int | None = None,
+    ) -> None:
+        where = f"{path}:{line}:{column}" if line and column else str(path)
+        super().__init__(f"{where}: {message}")
+        self.path = path
+        self.message = message
+        self.line = line
+        self.column = column
+
+
+class ManifestError(ValueError):
+    """A problem of ``key`` in the ``table`` of ``theme.toml`` (``""`` for the
+    top level), placed on its line when the theme is loaded."""
+
+    def __init__(self, message: str, table: str, key: str) -> None:
+        super().__init__(message)
+        self.table = table
+        self.key = key
+
+
+class CSSError(ValueError):
+    """A problem of a stylesheet at the character ``offset`` of its source."""
+
+    def __init__(self, message: str, offset: int) -> None:
+        super().__init__(message)
+        self.offset = offset
+
+
+def position(source: str, offset: int) -> tuple[int, int]:
+    """The 1-based line and column of ``offset`` in ``source``."""
+    before = source[:offset]
+    return before.count("\n") + 1, offset - (before.rfind("\n") + 1) + 1
+
+
+def key_position(source: str, table: str, key: str) -> tuple[int | None, int | None]:
+    """Where ``key`` of ``table`` is written in a TOML ``source``: its
+    ``key =`` line, or for a top-level key its table header."""
+    assignment = re.compile(rf"""\s*(["']?){re.escape(key)}\1\s*=""")
+    current = ""
+    for number, text in enumerate(source.splitlines(), 1):
+        column = len(text) - len(text.lstrip()) + 1
+        header = TOML_HEADER.match(text)
+        if header is not None:
+            current = header.group(1).replace(" ", "")
+            if not table and (current == key or current.startswith(f"{key}.")):
+                return number, column
+        elif current == table and assignment.match(text):
+            return number, column
+    return None, None
+
+
+@contextlib.contextmanager
+def placed(path: Path) -> Iterator[None]:
+    """Turn a ``ManifestError`` into a ``ThemeFileError`` on its line."""
+    try:
+        yield
+    except ManifestError as error:
+        source = path.read_text(encoding="utf-8")
+        line, column = key_position(source, error.table, error.key)
+        raise ThemeFileError(path, str(error), line, column) from None
 
 
 def read_bytes(path: Path, limit: int) -> bytes:
@@ -71,37 +144,48 @@ def table(value: object, where: str) -> dict[str, object]:
 
 
 def known_keys(values: dict[str, object], keys: frozenset[str], where: str) -> None:
-    for key in values.keys() - keys:
+    """Refuse a key of the table ``where`` (``""`` for the top level) that
+    is not one of ``keys``."""
+    for key in sorted(values.keys() - keys):
         match = difflib.get_close_matches(key, sorted(keys), n=1)
         hint = f"; did you mean {match[0]}?" if match else ""
-        raise ValueError(f"{where}: unknown key {key}{hint}")
+        raise ManifestError(f"unknown key {key}{hint}", where, key)
 
 
 def text_option(values: dict[str, object], key: str, default: str = "") -> str:
     value = values.get(key, default)
     if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"[theme] {key} must be a non-empty string")
+        raise ManifestError(f"[theme] {key} must be a non-empty string", "theme", key)
     return value
 
 
 def choice(values: dict[str, object], key: str, default: str, allowed: set[str]) -> str:
     value = text_option(values, key, default)
     if value not in allowed:
-        raise ValueError(f"[theme] {key} must be one of {', '.join(sorted(allowed))}")
+        raise ManifestError(
+            f"[theme] {key} must be one of {', '.join(sorted(allowed))}", "theme", key
+        )
     return value
+
+
+def toml_error(path: Path, error: tomllib.TOMLDecodeError) -> ThemeFileError:
+    line = getattr(error, "lineno", None)
+    column = getattr(error, "colno", None)
+    message = getattr(error, "msg", None) if line else None
+    return ThemeFileError(path, message or str(error), line, column)
 
 
 def manifest(path: Path) -> tuple[dict[str, object], dict[str, object]]:
     try:
         data = tomllib.loads(read_text(path, MANIFEST_BYTES))
     except tomllib.TOMLDecodeError as error:
-        raise ValueError(f"{path}: {error}") from None
-    known_keys(data, frozenset({"theme", "tokens"}), str(path))
+        raise toml_error(path, error) from None
+    known_keys(data, frozenset({"theme", "tokens"}), "")
     options = table(data.get("theme"), "[theme]")
-    known_keys(options, THEME_KEYS, str(path))
+    known_keys(options, THEME_KEYS, "theme")
     contract = options.get("contract")
     if type(contract) is not int or contract != 1:
-        raise ValueError(f"{path}: contract = 1 is required")
+        raise ManifestError("contract = 1 is required", "theme", "contract")
     return options, table(data.get("tokens", {}), "[tokens]")
 
 
@@ -177,7 +261,10 @@ def url_edit(
     """Check the URL of ``matches[first:last]``; an asset reference becomes
     its served address."""
     text = "".join(match.group() for match in matches[first:last])
-    served = check_url(text, assets)
+    try:
+        served = check_url(text, assets)
+    except ValueError as error:
+        raise CSSError(str(error), matches[first].start()) from None
     if served is None:
         return []
     return [(matches[first].start(), matches[last - 1].end(), served)]
@@ -206,24 +293,29 @@ def css_edits(matches: list[re.Match[str]], assets: Mapping[str, str]) -> list[E
     edits: list[Edit] = []
     for index, item in enumerate(tokens):
         if item.lower() == "@import":
-            raise ValueError("@import is refused")
+            raise CSSError("@import is refused", matches[index].start())
         if item == "(":
             frames.append((tokens[index - 1].lower() if index else "", index))
         elif item == ")" and frames:
             edits += close_css_function(matches, frames.pop(), index, assets)
         elif frames and frames[-1][0] in URL_FUNCTIONS and item.startswith(("'", '"')):
             edits += url_edit(matches, index, index + 1, assets)
-    if any(name in URL_FUNCTIONS for name, _ in frames):
-        raise ValueError("unclosed URL function")
+    for name, opening in frames:
+        if name in URL_FUNCTIONS:
+            raise CSSError("unclosed URL function", matches[opening].start())
     return edits
 
 
 def check_css(source: str, assets: Mapping[str, str]) -> str:
     """``source`` once checked, with each asset reference served by address."""
     matches = css_matches(source)
-    tokens = [match.group() for match in matches]
-    if "\\" in source or any(token in {"'", '"', "\x00"} for token in tokens):
-        raise ValueError("CSS escapes, NUL and unclosed strings are refused")
+    refused = [m.start() for m in matches if m.group() in {"'", '"', "\x00"}]
+    if "\\" in source:
+        refused.append(source.index("\\"))
+    if refused:
+        raise CSSError(
+            "CSS escapes, NUL and unclosed strings are refused", min(refused)
+        )
     for begin, finish, text in sorted(css_edits(matches, assets), reverse=True):
         source = source[:begin] + text + source[finish:]
     return source
@@ -231,12 +323,16 @@ def check_css(source: str, assets: Mapping[str, str]) -> str:
 
 def styles(root: Path, given: object, assets: Mapping[str, str]) -> str:
     if not isinstance(given, list):
-        raise ValueError("[theme] css must be an array of file names")
+        raise ManifestError(
+            "[theme] css must be an array of file names", "theme", "css"
+        )
     total = 0
     sources = []
     for name in given:
         if not isinstance(name, str):
-            raise ValueError("[theme] css entries must be file names")
+            raise ManifestError(
+                "[theme] css entries must be file names", "theme", "css"
+            )
         core.theme_file_name(name, stylesheet=True)
         path = local_path(root, name)
         source = read_text(path, CSS_FILE_BYTES)
@@ -247,8 +343,9 @@ def styles(root: Path, given: object, assets: Mapping[str, str]) -> str:
             )
         try:
             sources.append(check_css(source, assets))
-        except ValueError as error:
-            raise ValueError(f"{path}: {error}") from None
+        except CSSError as error:
+            line, column = position(source, error.offset)
+            raise ThemeFileError(path, str(error), line, column) from None
     return "\n".join(sources)
 
 
@@ -276,13 +373,15 @@ def tokens(
     found: dict[str, str] = {}
     for key, value in values.items():
         if TOKEN_NAME.fullmatch(key) is None or not isinstance(value, str):
-            raise ValueError(
-                f"{where}.{key}: expected a valid token name and string value"
+            raise ManifestError(
+                f"{where}.{key}: expected a valid token name and string value",
+                where,
+                key,
             )
         try:
             found[key] = check_token(value, assets)
         except ValueError as error:
-            raise ValueError(f"{where}.{key}: {error}") from None
+            raise ManifestError(f"{where}.{key}: {error}", where, key) from None
     return found
 
 
@@ -292,14 +391,20 @@ def load_directory(root: Path, trail: Trail = ()) -> Theme:
     root = root.expanduser().absolute()
     if root.is_symlink():
         raise ValueError(f"{root}: a symbolic link is refused in a theme")
-    options, values = manifest(root / "theme.toml")
-    name = text_option(options, "name")
-    if not THEME_NAME.fullmatch(name) or name in THEMES:
-        raise ValueError(f"{root}: invalid or reserved theme name {name!r}")
+    path = root / "theme.toml"
+    with placed(path):
+        options, values = manifest(path)
+        name = text_option(options, "name")
+        if not THEME_NAME.fullmatch(name) or name in THEMES:
+            raise ManifestError(
+                f"invalid or reserved theme name {name!r}", "theme", "name"
+            )
+        parent = text_option(options, "extends", "studio")
     here = (*trail, (root.resolve(), name))
     check_trail(root, here)
-    base = parent_theme(root, text_option(options, "extends", "studio"), here)
-    return assemble(root, name, options, values, base)
+    base = parent_theme(root, parent, here)
+    with placed(path):
+        return assemble(root, name, options, values, base)
 
 
 Trail = tuple[tuple[Path, str], ...]
@@ -399,9 +504,11 @@ def assemble(
     if (base is None or not base.base_styles) and (
         {"layout", "list_style"} & options.keys()
     ):
-        raise ValueError(
+        raise ManifestError(
             "layout and list_style select base.css structures; "
-            'a theme with extends = "none" draws its own'
+            'a theme with extends = "none" draws its own',
+            "theme",
+            "layout" if "layout" in options else "list_style",
         )
     names = asset_names(root)
     manifest = asset_manifest(root, names)

@@ -230,23 +230,58 @@ def contract_padded(name: str, file: str, source: str) -> tuple[str, str, str]:
     return name, file, source + padding
 
 
+TEMPLATE_TAG = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.DOTALL)
+
+
+def name_offset(source: str, name: str) -> int | None:
+    """Where a template tag of ``source`` first reads the value ``name``."""
+    word = re.compile(rf"(?<![\w.]){re.escape(name)}(?![\w])")
+    for tag in TEMPLATE_TAG.finditer(source):
+        found = word.search(tag.group())
+        if found is not None:
+            return tag.start() + found.start()
+    return None
+
+
+def contract_problem(file: str, source: str, shape: Shape, extra: str) -> PageProblem:
+    """The problem of a theme's component reading ``extra``, which its
+    contract does not give, placed where its source first reads it."""
+    close = difflib.get_close_matches(extra, shape.names, n=1)
+    hint = (
+        f"; did you mean {close[0]!r}?"
+        if close
+        else f"; its values are {', '.join(shape.names)}"
+    )
+    message = f"{extra!r} is not a value of {shape.name} (contract 1){hint}"
+    offset = name_offset(source, extra)
+    if offset is None:
+        return file, "theme-contract", None, None, message
+    before = source[:offset]
+    line = before.count("\n") + 1
+    return file, "theme-contract", line, offset - before.rfind("\n"), message
+
+
 def check_theme_contract(
     page: core.PageTemplate,
     levels: list[tuple[str, str, list[tuple[str, str, str]]]],
 ) -> None:
-    """A theme's built-in component reads only the names of its contract."""
+    """A theme's built-in component reads only the names of its contract;
+    every component reading another name is listed."""
+    problems: list[PageProblem] = []
     for _, kind, files in levels:
-        for name, file, _ in files if kind == "theme" else ():
+        for name, file, source in files if kind == "theme" else ():
             shape = SHAPES.get(name)
             if shape is None:
                 continue
             read = {each for each, _ in page.parameters(name)}
-            extra = sorted(read - set(shape.names))
-            if extra:
-                raise TemplateError(
-                    f"{file}: {name} reads {', '.join(extra)}, which its contract "
-                    f"does not give; its values are {', '.join(shape.names)}"
-                )
+            problems += [
+                contract_problem(file, source, shape, extra)
+                for extra in sorted(read - set(shape.names))
+            ]
+    if problems:
+        file, _, line, column, message = problems[0]
+        where = f"{file}:{line}:{column}" if line else file
+        raise TemplateError(f"{where}: {message}", problems=problems)
 
 
 def levels_of(
