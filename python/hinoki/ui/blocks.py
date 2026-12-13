@@ -7,7 +7,7 @@ from __future__ import annotations
 import dataclasses
 import types
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 if TYPE_CHECKING:  # parts.Link is a Block: a runtime import would be circular
     from hinoki.ui.parts import Stat
@@ -18,9 +18,18 @@ type Cell = Any
 
 
 class Block:
-    """The base class of every block a page or a section holds."""
+    """The base class of every block a page or a section holds. A ``Schema``
+    field typed with blocks holds Python objects only: it cannot be read from
+    or written to JSON (``__hinoki_python_only__``)."""
 
     __slots__ = ()
+    __hinoki_python_only__: ClassVar[bool] = True
+
+
+Children = Sequence[Block]
+"""The type of a component's ``children`` and other block lists:
+``children: ui.Children = ()``. A ``Schema`` component keeps the blocks given
+as a tuple."""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -109,4 +118,14 @@ class Section(Block):
         self.blocks = blocks
 
 
-__all__ = ["Block", "Cell", "Details", "Notice", "Section", "Stats", "Table", "Text"]
+__all__ = [
+    "Block",
+    "Cell",
+    "Children",
+    "Details",
+    "Notice",
+    "Section",
+    "Stats",
+    "Table",
+    "Text",
+]

@@ -349,6 +349,9 @@ def parse_annotation(
     default wire-input bounds of dict fields."""
     base, info = split_annotated(annotation, where)
     base = concrete(base)
+    blocks = block_type(base, info, where)
+    if blocks is not None:
+        return blocks
     nullable = allows_unset = False
     if is_union(base):
         members = [concrete(m) for m in get_args(base)]
@@ -365,6 +368,79 @@ def parse_annotation(
             f"{where}: discriminator is only valid on a union of Schema variants"
         )
     return build(base, info, nullable, allows_unset, where, input_bounds)
+
+
+def is_python_only_class(member: object) -> bool:
+    """Whether ``member`` is a class of Python-only values (``ui.Block``)."""
+    return isinstance(member, type) and bool(
+        getattr(member, "__hinoki_python_only__", False)
+    )
+
+
+def is_block_form(member: object) -> bool:
+    """A ``ui.Block`` class, or a ``tuple[Block, ...]``, ``list[Block]`` or
+    ``Sequence[Block]`` of one."""
+    if is_python_only_class(member):
+        return True
+    origin, args = get_origin(member), get_args(member)
+    if origin is tuple:
+        return (
+            len(args) == TUPLE_ARGUMENTS
+            and args[1] is Ellipsis
+            and is_python_only_class(args[0])
+        )
+    if origin in {list, Sequence}:
+        return len(args) == 1 and is_python_only_class(args[0])
+    return False
+
+
+def block_type(annotation: object, info: FieldInfo, where: str) -> FieldType | None:
+    """The Python-only field type of a block annotation (optionally a union of
+    block forms and ``None``), or ``None`` for any other annotation."""
+    members = get_args(annotation) if is_union(annotation) else (annotation,)
+    kept = [member for member in members if member is not type(None)]
+    if not kept or not all(is_block_form(member) for member in kept):
+        return None
+    if info.constraints():
+        raise RegistrationError(f"{where}: a ui.Block field takes no constraints")
+    # Python objects with no JSON form: the class that declares the field
+    # checks its values, and every JSON path refuses the schema.
+    return FieldType("any", True, info=info)
+
+
+def holds_python_only(annotation: object, seen: set[type]) -> bool:
+    """Whether a value of ``annotation`` may hold a Python-only value at any
+    depth, through containers, unions and nested schemas."""
+    pending = [annotation]
+    while pending:
+        found = pending.pop()
+        if is_python_only_class(found):
+            return True
+        if isinstance(found, type) and hasattr(found, "__hinoki_schema__"):
+            if found not in seen and python_only_fields(found, seen):
+                return True
+            continue
+        pending.extend(get_args(found))
+    return False
+
+
+def python_only_fields(
+    schema: type[Schema], seen: set[type] | None = None
+) -> tuple[str, ...]:
+    """The fields of ``schema`` that hold Python-only values at any depth, read
+    from its annotations: a schema with any of them cannot be read from or
+    written to JSON. A class that builds itself on first use
+    (``ui.Component``) is built first."""
+    prepare = getattr(schema, "__hinoki_prepare__", None)
+    if callable(prepare):
+        prepare()
+    if schema.is_generic():
+        return ()
+    visited = {schema} if seen is None else seen
+    visited.add(schema)
+    hints = typing.get_type_hints(schema)
+    fields = getattr(schema, "__dataclass_fields__", {})
+    return tuple(name for name in fields if holds_python_only(hints.get(name), visited))
 
 
 def merge_single(member: object, info: FieldInfo, where: str) -> tuple[Any, FieldInfo]:

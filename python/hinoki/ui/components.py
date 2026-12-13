@@ -42,7 +42,7 @@ from typing import Any, ClassVar, Literal, dataclass_transform
 from uuid import UUID
 
 from hinoki import core
-from hinoki.errors import RegistrationError
+from hinoki.errors import ErrorDetail, RegistrationError, ValidationError
 from hinoki.schema import Schema
 from hinoki.schema.decorators import _CONFIG_UNSET
 from hinoki.schema.meta import SchemaMeta
@@ -144,7 +144,64 @@ class ComponentMeta(SchemaMeta):
     def __call__(cls, *args: Any, **kwargs: Any) -> Any:
         if cls.__dict__.get(KIND_ATTR) is None:
             prepare_class(cls)
+        if kwargs and cls.__dict__.get(BLOCKS_ATTR):
+            kwargs = checked_blocks(cls.__dict__[BLOCKS_ATTR], kwargs)
         return super().__call__(*args, **kwargs)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class BlockShape:
+    """What a block field of a ``Schema`` component takes: one block, a
+    sequence of blocks (kept as a tuple), or either; and ``None`` when
+    optional."""
+
+    one: bool
+    many: bool
+    optional: bool
+
+    @property
+    def expected(self) -> str:
+        if self.one and self.many:
+            return "expected a ui.Block or a list of ui.Block"
+        return "expected a ui.Block" if self.one else "expected a list of ui.Block"
+
+    def normalized(self, value: object) -> tuple[object, bool]:
+        """``value`` as the field holds it, and whether it is accepted."""
+        if value is None:
+            return value, self.optional
+        if isinstance(value, Block):
+            return (value if self.one else (value,)), True
+        if self.many and isinstance(value, list | tuple):
+            return tuple(value), all(isinstance(each, Block) for each in value)
+        return value, False
+
+
+def block_shape(annotation: object) -> BlockShape | None:
+    """The shape of a block field, or ``None`` for any other annotation."""
+    members = union_members(annotation) or (annotation,)
+    kept = [member for member in members if member is not type(None)]
+    if not kept or not all(slot_kind(member) for member in kept):
+        return None
+    one = any(is_block_type(member) for member in kept)
+    many = any(not is_block_type(member) for member in kept)
+    return BlockShape(one, many, type(None) in members)
+
+
+def checked_blocks(
+    shapes: dict[str, BlockShape], values: dict[str, Any]
+) -> dict[str, Any]:
+    """``values`` with each block field normalized; a value that is not a
+    block where one is expected is a ``ValidationError`` naming the field."""
+    problems = []
+    for name, shape in shapes.items():
+        if name in values:
+            value, accepted = shape.normalized(values[name])
+            values[name] = value
+            if not accepted:
+                problems.append(ErrorDetail(name, "type", shape.expected))
+    if problems:
+        raise ValidationError(problems)
+    return values
 
 
 KIND_ATTR = "__hinoki_kind__"
@@ -165,11 +222,22 @@ def prepare_class(cls: type) -> str:
             refuse_private_names(klass, inspect.get_annotations(klass))
             config = klass.__dict__.get(CONFIG_ATTR, _CONFIG_UNSET)
             typing.cast(type[Schema], klass)._build_schema(config)
+            setattr(klass, BLOCKS_ATTR, block_shapes(klass))
             setattr(klass, KIND_ATTR, "schema")
     return typing.cast(str, cls.__dict__[KIND_ATTR])
 
 
 CONFIG_ATTR = "__hinoki_component_config__"
+BLOCKS_ATTR = "__hinoki_blocks__"
+
+
+def block_shapes(cls: type) -> dict[str, BlockShape]:
+    """The block fields of a built ``Schema`` component, by name."""
+    hints = typing.get_type_hints(cls)
+    found = {
+        field.name: block_shape(hints[field.name]) for field in dataclasses.fields(cls)
+    }
+    return {name: shape for name, shape in found.items() if shape is not None}
 
 
 def refuse_legacy(cls: type) -> None:
@@ -202,6 +270,10 @@ class Component(Schema, Block, metaclass=ComponentMeta):
         super(Schema, cls).__init_subclass__(**kwargs)
         setattr(cls, CONFIG_ATTR, config)
         setattr(cls, KIND_ATTR, None)
+
+    @classmethod
+    def __hinoki_prepare__(cls) -> None:
+        prepare_class(cls)
 
     @classmethod
     def validate(cls, data: object) -> Any:
@@ -276,7 +348,7 @@ def slot_kind(annotation: object) -> bool:
     args = typing.get_args(annotation)
     if origin is tuple:
         return len(args) == 2 and args[1] is Ellipsis and is_block_type(args[0])  # noqa: PLR2004
-    if origin is Sequence:
+    if origin is Sequence or origin is list:
         return len(args) == 1 and is_block_type(args[0])
     return False
 
