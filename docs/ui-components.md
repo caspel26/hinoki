@@ -84,7 +84,20 @@ The `if` reads the Boolean field directly, and the renderer escapes `label`
 in either branch. In a template that uses page syntax, `{{ body }}`
 places a block field in text. Hinoki refuses a block placement inside an
 attribute when it loads the component. See [page templates](templates.md)
-for conditional syntax. A `Schema` component can also iterate over validated
+for conditional syntax.
+
+When a class omits `template`, its renderer can supply a file named after
+the class. For example, put `<b>{{ label }}</b>` in
+`templates/components/LedgerValue.html` and use this component with
+`ui.PageRenderer(templates="templates")`:
+
+```python
+class LedgerValue(ui.Component):
+    label: str
+```
+
+`LedgerValue(label="Balance")` validates the field in Python and the renderer
+places it using the file. A `Schema` component can also iterate over validated
 records. For example, with `rows: tuple[Order, ...]`, where `Order` is a
 `Schema` with a `number` field, use
 `{% for row in rows %}<li>{{ row.number }}</li>{% endfor %}`.
