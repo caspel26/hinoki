@@ -250,7 +250,11 @@ app = Hinoki(error_formatter=format_error)
   from hinoki import Hinoki
   from hinoki.routing import Mount
 
-  app = Hinoki(include=[Mount("/v2", v2_routes, error_formatter=v2_format, error_statuses=(404, 422))])
+  app = Hinoki(
+      include=[
+          Mount("/v2", v2_routes, error_formatter=v2_format, error_statuses=(404, 422))
+      ]
+  )
   ```
 
   The prefix is matched by whole path segments, and two mounts cannot share a prefix. Without `error_statuses` the formatter is unscoped, which keeps the whole application off Kiso's native error lane; name the statuses to keep it.

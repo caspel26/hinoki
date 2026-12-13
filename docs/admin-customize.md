@@ -702,10 +702,25 @@ async def remove_member(
 `Admin(history=read)` adds a **History** link to each row's edit page and a page at `/<model>/<key>/history`. `read` is an `async` function `(target_type, target_id, limit)` returning the newest [`AuditEntry`](#add-a-mutating-action) records of that row first, from wherever your `audit=` sink stores them. Hinoki shows the time, actor, action and summary of at most 50 entries, escaped. The page needs the `view` grant on the row and answers `404` otherwise, or when no `history=` is set:
 
 ```python
-async def read_history(target_type: str, target_id: str, limit: int) -> list[admin.AuditEntry]:
-    rows = await AuditLog.filter(target_type=target_type, target_id=target_id).order_by("-id").limit(limit)
-    return [admin.AuditEntry(action=r.action, actor=r.actor, target_type=r.target_type,
-                             target_id=r.target_id, summary=r.summary, occurred_at=r.at) for r in rows]
+async def read_history(
+    target_type: str, target_id: str, limit: int
+) -> list[admin.AuditEntry]:
+    rows = (
+        await AuditLog.filter(target_type=target_type, target_id=target_id)
+        .order_by("-id")
+        .limit(limit)
+    )
+    return [
+        admin.AuditEntry(
+            action=r.action,
+            actor=r.actor,
+            target_type=r.target_type,
+            target_id=r.target_id,
+            summary=r.summary,
+            occurred_at=r.at,
+        )
+        for r in rows
+    ]
 
 
 site = admin.Admin(audit=write_audit, audit_models=True, history=read_history)
