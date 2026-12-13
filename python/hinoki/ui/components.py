@@ -582,6 +582,22 @@ def startup_components() -> list[type[Component]]:
     return sorted(found, key=class_name)
 
 
+def file_class_specs(names: set[str]) -> dict[str, tuple[FieldSpec, ...]]:
+    """Field placements of module-level component classes resolved by file name."""
+    found: dict[str, tuple[FieldSpec, ...]] = {}
+    if not names:
+        return found
+    for cls in subclasses(Component):
+        if cls.__name__ not in names or getattr(cls, "template", None) is not None:
+            continue
+        if module_level(cls):
+            kind = prepare_class(cls)
+            found[cls.__name__] = (
+                schema_field_specs(cls) if kind == "schema" else field_specs(cls)
+            )
+    return found
+
+
 def check_app_sources(classes: list[type[Component]], directory: Path) -> None:
     folder = directory / "components"
     if not folder.is_dir():

@@ -229,12 +229,8 @@ class Prepared:
             for name, source in sources.items()
         ]
         levels = [directory_level(each) for each in directories]
-        self.names = frozenset(
-            [*sources, *(name for _, _, given in levels for name, _, _ in given)]
-        )
-        self.page = core.PageTemplate([*levels, (BUILT_IN, "builtin", files)])
-        # What ui.use checks on every call, read once.
-        self.params = {name: dict(self.page.parameters(name)) for name in self.names}
+        self.page, self.params = compose_levels(levels, files)
+        self.names = frozenset(self.params)
         self.sprite = Raw(read(ASSETS / "icons.svg"))
         parts = [read(ASSETS / "base.css"), theme.tokens_css()]
         if directory is not None and (directory / "admin.css").is_file():
@@ -243,6 +239,31 @@ class Prepared:
         # so an application can override anything last.
         self.stylesheet = "\n".join(parts).encode()
         self.script = (ASSETS / "admin.js").read_bytes()
+
+
+def compose_levels(
+    levels: list[tuple[str, str, list[tuple[str, str, str]]]],
+    builtins: list[tuple[str, str, str]],
+) -> tuple[core.PageTemplate, dict[str, dict[str, bool]]]:
+    from hinoki.ui.components import (  # noqa: PLC0415 - components imports Templates
+        check_page_fields,
+        file_class_specs,
+    )
+
+    names = {name for _, _, files in levels for name, _, _ in files}
+    specs = file_class_specs(names)
+    blocks = {
+        name: [field.name for field in fields if field.slot]
+        for name, fields in specs.items()
+    }
+    page = core.PageTemplate([*levels, (BUILT_IN, "builtin", builtins)], blocks=blocks)
+    params = {
+        name: dict(page.parameters(name))
+        for name in names.union(name for name, _, _ in builtins)
+    }
+    for name, fields in specs.items():
+        check_page_fields(params[name], fields)
+    return page, params
 
 
 def read(path: Path) -> str:

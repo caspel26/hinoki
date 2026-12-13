@@ -967,12 +967,12 @@ class Hinoki:
             static.prepare()
         app_templates = self.app_templates()
         try:
+            self.load_components()
             for admin in self._admins:
                 bind_templates(admin, app_templates)
                 prepare = getattr(admin, "prepare", None)
                 if callable(prepare):
                     prepare()
-            self.load_components()
             self._check_page_renderers()
             for renderer in self._page_renderers:
                 bind_templates(renderer, app_templates)
