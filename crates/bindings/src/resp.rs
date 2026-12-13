@@ -39,19 +39,41 @@ pub(crate) enum RespValue {
 pub(crate) enum RespErr {
     Protocol(&'static str),
     Command(String),
+    Handshake(String),
     Io,
     Timeout,
     Tls,
+}
+
+fn sanitize_kind(msg: &str) -> &str {
+    let token = msg.split(' ').next().unwrap_or("ERR");
+    let bytes = token.as_bytes();
+    let valid = !bytes.is_empty()
+        && bytes.len() <= 32
+        && bytes[0].is_ascii_uppercase()
+        && bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || *b == b'_');
+    if valid {
+        token
+    } else {
+        "ERR"
+    }
+}
+
+fn map_handshake_err(err: RespErr) -> RespErr {
+    match err {
+        RespErr::Command(msg) => RespErr::Handshake(msg),
+        other => other,
+    }
 }
 
 impl RespErr {
     fn kind_message(&self) -> String {
         match self {
             Self::Protocol(msg) => format!("protocol:{msg}"),
-            Self::Command(msg) => {
-                let kind = msg.split(' ').next().unwrap_or("ERR");
-                format!("command:{kind}")
-            }
+            Self::Command(msg) => format!("command:{}", sanitize_kind(msg)),
+            Self::Handshake(msg) => format!("auth:{}", sanitize_kind(msg)),
             Self::Io => "io:connection failed".to_owned(),
             Self::Timeout => "timeout:timed out".to_owned(),
             Self::Tls => "tls:handshake failed".to_owned(),
@@ -259,7 +281,7 @@ async fn read_line_crlf<R: AsyncBufRead + Unpin>(reader: &mut R) -> Result<Vec<u
     loop {
         let buf = reader.fill_buf().await.map_err(|_| RespErr::Io)?;
         if buf.is_empty() {
-            return Err(RespErr::Protocol("connection closed mid-reply"));
+            return Err(RespErr::Io);
         }
         if let Some(pos) = buf.iter().position(|&b| b == b'\n') {
             if line.len() + pos + 1 > MAX_LINE_BYTES {
@@ -305,10 +327,7 @@ async fn read_bulk<R: AsyncBufRead + Unpin>(
     let size = size as usize;
     budget.take_bytes(size)?;
     let mut buf = vec![0u8; size + 2];
-    reader
-        .read_exact(&mut buf)
-        .await
-        .map_err(|_| RespErr::Protocol("connection closed mid-reply"))?;
+    reader.read_exact(&mut buf).await.map_err(|_| RespErr::Io)?;
     if &buf[size..] != b"\r\n" {
         return Err(RespErr::Protocol("bulk reply is not terminated"));
     }
@@ -408,16 +427,19 @@ impl RespConn {
 
     async fn handshake(&mut self, address: &RedisAddress) -> Result<(), RespErr> {
         if let Some(password) = &address.password {
-            if let Some(user) = &address.username {
+            let reply = if let Some(user) = &address.username {
                 self.command(&[b"AUTH", user.as_bytes(), password.as_bytes()])
-                    .await?;
+                    .await
             } else {
-                self.command(&[b"AUTH", password.as_bytes()]).await?;
-            }
+                self.command(&[b"AUTH", password.as_bytes()]).await
+            };
+            reply.map_err(map_handshake_err)?;
         }
         if address.db > 0 {
             let db_str = address.db.to_string();
-            self.command(&[b"SELECT", db_str.as_bytes()]).await?;
+            self.command(&[b"SELECT", db_str.as_bytes()])
+                .await
+                .map_err(map_handshake_err)?;
         }
         Ok(())
     }
@@ -839,20 +861,28 @@ impl RedisClient {
         })
     }
 
-    fn pop_bytes<'py>(&self, py: Python<'py>, key: String) -> PyResult<Bound<'py, PyAny>> {
+    #[pyo3(signature = (key, max_value_bytes = MAX_BULK_BYTES))]
+    fn pop_bytes<'py>(
+        &self,
+        py: Python<'py>,
+        key: String,
+        max_value_bytes: usize,
+    ) -> PyResult<Bound<'py, PyAny>> {
         self.future_run(py, move |conn| {
             Box::pin(async move {
-                let cmds = vec![
-                    vec![b"GET".to_vec(), key.as_bytes().to_vec()],
-                    vec![b"DEL".to_vec(), key.as_bytes().to_vec()],
+                let script = b"local v = redis.call('GET', KEYS[1]) if not v then return nil end if #v > tonumber(ARGV[1]) then return -1 end redis.call('DEL', KEYS[1]) return v";
+                let limit_str = max_value_bytes.to_string();
+                let args: [&[u8]; 5] = [
+                    b"EVAL",
+                    script,
+                    b"1",
+                    key.as_bytes(),
+                    limit_str.as_bytes(),
                 ];
-                let mut replies = conn.transaction(&cmds).await?;
-                if replies.len() != 2 {
-                    return Err(RespErr::Protocol("unexpected EXEC reply"));
-                }
-                match replies.remove(0) {
-                    RespValue::Null => Ok(None),
-                    RespValue::Bulk(b) => Ok(Some(b)),
+                match conn.command(&args).await? {
+                    RespValue::Null => Ok((false, None)),
+                    RespValue::Integer(-1) => Ok((true, None)),
+                    RespValue::Bulk(b) => Ok((false, Some(b))),
                     _ => Err(RespErr::Protocol("unexpected Redis reply")),
                 }
             })
@@ -1194,5 +1224,89 @@ mod tests {
             encode_command(&[b"SET", b"k", b"v\r\n"]),
             b"*3\r\n$3\r\nSET\r\n$1\r\nk\r\n$3\r\nv\r\n\r\n"
         );
+    }
+
+    #[test]
+    fn sanitizes_command_and_handshake_error_kinds() {
+        assert_eq!(
+            RespErr::Command("NOPERM no permissions".into()).kind_message(),
+            "command:NOPERM"
+        );
+        assert_eq!(
+            RespErr::Command("WRONGTYPE bad type".into()).kind_message(),
+            "command:WRONGTYPE"
+        );
+        assert_eq!(
+            RespErr::Command("A_1 ok".into()).kind_message(),
+            "command:A_1"
+        );
+        assert_eq!(
+            RespErr::Command("lowercase secret".into()).kind_message(),
+            "command:ERR"
+        );
+        assert_eq!(
+            RespErr::Command("123BAD nope".into()).kind_message(),
+            "command:ERR"
+        );
+        assert_eq!(
+            RespErr::Command(String::new()).kind_message(),
+            "command:ERR"
+        );
+        assert_eq!(
+            RespErr::Command("A".repeat(33)).kind_message(),
+            "command:ERR"
+        );
+        assert_eq!(
+            RespErr::Handshake("WRONGPASS invalid".into()).kind_message(),
+            "auth:WRONGPASS"
+        );
+        assert_eq!(
+            RespErr::Handshake("bad_secret".into()).kind_message(),
+            "auth:ERR"
+        );
+    }
+
+    #[tokio::test]
+    async fn eof_in_line_or_bulk_is_io_not_protocol() {
+        assert!(matches!(parse(b"").await, Err(RespErr::Io)));
+        assert!(matches!(parse(b"+OK").await, Err(RespErr::Io)));
+        assert!(matches!(parse(b"$5\r\nab").await, Err(RespErr::Io)));
+    }
+
+    #[tokio::test]
+    async fn handshake_auth_and_select_errors_map_to_handshake() {
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 256];
+            let _ = sock.read(&mut buf).await;
+            let _ = sock
+                .write_all(b"-WRONGPASS invalid username-password pair\r\n")
+                .await;
+        });
+        let addr = parse_url_inner(&format!("redis://user:pw@127.0.0.1:{port}/0"), None).unwrap();
+        let err = RespConn::open(&addr).await.err().expect("must fail");
+        assert!(matches!(err, RespErr::Handshake(_)));
+        assert_eq!(err.kind_message(), "auth:WRONGPASS");
+        server.await.unwrap();
+
+        let listener2 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port2 = listener2.local_addr().unwrap().port();
+        let server2 = tokio::spawn(async move {
+            let (mut sock, _) = listener2.accept().await.unwrap();
+            let mut buf = [0u8; 256];
+            let _ = sock.read(&mut buf).await;
+            let _ = sock.write_all(b"+OK\r\n").await;
+            let _ = sock.read(&mut buf).await;
+            let _ = sock.write_all(b"-ERR DB index is out of range\r\n").await;
+        });
+        let addr2 = parse_url_inner(&format!("redis://user:pw@127.0.0.1:{port2}/2"), None).unwrap();
+        let err2 = RespConn::open(&addr2).await.err().expect("must fail");
+        assert!(matches!(err2, RespErr::Handshake(_)));
+        assert_eq!(err2.kind_message(), "auth:ERR");
+        server2.await.unwrap();
     }
 }
