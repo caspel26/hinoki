@@ -1,0 +1,10 @@
+/* themes/ledger/theme.css */
+@font-face { font-family: Inter; src: url("assets/inter.woff2") format("woff2"); font-display: swap; }
+.lg-header { display: flex; align-items: center; gap: 1.5rem; padding: .75rem 1.5rem;
+  background: var(--hn-surface); border-bottom: 1px solid var(--hn-line); }
+.lg-nav { display: flex; flex-wrap: wrap; gap: .25rem; }
+.lg-pill { border-radius: 999px; padding: .3rem .8rem; color: var(--hn-text); text-decoration: none; }
+.lg-pill[aria-current="page"] { background: var(--hn-accent-soft); color: var(--hn-accent-soft-ink); }
+.lg-count { margin-left: .4rem; font-size: .75rem; color: var(--hn-muted); }
+.lg-footer { padding: 2rem 1.5rem; color: var(--hn-muted); border-top: 1px solid var(--hn-line); }
+@media (max-width: 40rem) { .lg-header { flex-direction: column; align-items: stretch; } }

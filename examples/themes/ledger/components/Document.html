@@ -1,0 +1,5 @@
+{# themes/ledger/components/Document.html : the built-in document, plus a footer #}
+{% use parent %}
+{{ children }}
+{% section footer %}<footer class="lg-footer">{{ site }}</footer>{% endsection %}
+{% enduse %}
