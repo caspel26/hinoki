@@ -54,9 +54,16 @@ class PostAdmin(admin.ModelAdmin[Post]):
 | `badges` | Value → `Badge(label, tone, icon)` or `(label, tone[, icon])` | Plain text |
 | `tabs` | One tab per badge of the named column | None |
 | `fieldsets` | `Fieldset`s, or a dict of title → field names | One group |
-| `per_page`, `show_count` | Page size; row count in the sidebar | The site's `Admin(per_page=20, show_count=False)` |
+| `per_page`, `show_count` | Page size (1–500 rows); row count in the sidebar | The site's `Admin(per_page=20, show_count=False)` |
 | `bulk_delete` | Offer bulk delete where `can(principal, "delete")` allows | `True` |
 | `allow_hard_delete` | Offer physical deletion in the Deleted view | `False` |
+
+Use an integer from 1 through 500 for `Admin(per_page=...)` and
+`ModelAdmin.per_page`. For example, `admin.Admin(per_page=50)` sets the
+default for every registered model. Set `per_page = 100` on a model's
+`ModelAdmin` to change that model's page size. Invalid site values raise
+`ValueError` when the site is created, and invalid model values raise
+`RegistrationError` when the model admin is registered.
 
 `Tone` (`NEUTRAL`, `ACCENT`, `OK`, `WARN`, `DANGER`, `INFO`) is the color role of badges, stats and events. Without configuration the label and plural come from the model, the order from `@db.ordered_by` and the "last modified" line from its `@db.timestamps()` column.
 
