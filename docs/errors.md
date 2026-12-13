@@ -242,7 +242,7 @@ app = Hinoki(error_formatter=format_error)
   app = Hinoki(error_formatter=errors.scoped(format_405, (405,)))
   ```
 
-  `errors.scoped(...)` returns a callable that answers `None` for any status outside `statuses` and works with `Hinoki(error_formatter=...)`, `app.errors.set_formatter(...)` and `Profile(error_formatter=...)`. 
+  `errors.scoped(...)` returns a callable that answers `None` for any status outside `statuses` and works with `Hinoki(error_formatter=...)`, `app.errors.set_formatter(...)` and `Profile(error_formatter=...)`.
 
   To give one feature its own error shape, pass the formatter to its `Mount`. It answers every error under the prefix, an unmatched path there included, before the application's formatter; a formatter that returns `None`, or a status outside `error_statuses`, leaves the answer to the application's:
 
