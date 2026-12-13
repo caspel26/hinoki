@@ -84,7 +84,10 @@ The `if` reads the Boolean field directly, and the renderer escapes `label`
 in either branch. In a template that uses page syntax, `{{ body }}`
 places a block field in text. Hinoki refuses a block placement inside an
 attribute when it loads the component. See [page templates](templates.md)
-for conditional syntax.
+for conditional syntax. A `Schema` component can also iterate over validated
+records. For example, with `rows: tuple[Order, ...]`, where `Order` is a
+`Schema` with a `number` field, use
+`{% for row in rows %}<li>{{ row.number }}</li>{% endfor %}`.
 
 In a placeholder-only template, every field has exactly one kind of
 placeholder, and every placeholder names a field.
@@ -105,7 +108,7 @@ Progress(label="Packed", value="sixty")
 
 A slot takes one block, a tuple or list of blocks, or nothing when it is optional. A list is kept as a tuple, and a single block given to a field typed `ui.Children` becomes a one-block tuple; a mismatch raises a `ValidationError` naming the field. A slot can require a specific block subclass, such as `body: ui.Text` or `links: tuple[ui.Link, ...]`. When the field is a union of sequence types, all items must fit the same union member. It holds only `hinoki.ui` blocks and components, never an admin `Form` or `ActionButton`. Slots may hold components that have slots; nesting deeper than 16 levels is a `TemplateError` (`components are nested more than 16 levels deep`). A `{{{ slot }}}` stands in text, between tags; in an attribute it is refused.
 
-A field of any other type (`dict`, `list[str]`, `Any`), a placeholder with no field, a field with no placeholder, `{{{ text_field }}}` and `{{ slot_field }}` are all refused at startup:
+In a placeholder-only template, a field of any other type (`dict`, `list[str]`, `Any`), a placeholder with no field, a field with no placeholder, `{{{ text_field }}}` and `{{ slot_field }}` are all refused at startup:
 
 ```text
 component shop.components.Widget: field 'x' has the type dict[str, str]; a component field is text, a number, a date, a UUID, an Enum (optionally | None), or ui.Block or a tuple of them for a slot: templates have no logic, pass text or blocks
