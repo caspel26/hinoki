@@ -490,13 +490,16 @@ def compile_page(
         [("class template", "component", [(name, file, source)])],
         blocks={name: blocks},
     )
-    params = dict(page.parameters(name))
+    check_page_fields(dict(page.parameters(name)), fields)
+    return page
+
+
+def check_page_fields(params: dict[str, bool], fields: tuple[FieldSpec, ...]) -> None:
     declared = {field.name for field in fields}
     if unknown := sorted(params.keys() - declared):
         raise TemplateError(f"template reads undeclared fields: {', '.join(unknown)}")
     if unused := sorted(declared - params.keys()):
         raise TemplateError(f"template does not read fields: {', '.join(unused)}")
-    return page
 
 
 def schema_field_specs(cls: type[Component]) -> tuple[FieldSpec, ...]:

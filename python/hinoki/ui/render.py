@@ -26,12 +26,16 @@ from hinoki.ui.components import (
     Component,
     FieldSpec,
     Loaded,
+    check_page_fields,
+    field_specs,
     field_text,
     loaded,
+    prepare_class,
     render_with,
+    schema_field_specs,
     slot_blocks,
 )
-from hinoki.ui.contexts import Detail, Html
+from hinoki.ui.contexts import SHAPES, Detail, Html
 from hinoki.ui.fragments import Fragments, plain_text
 from hinoki.ui.parts import SAFE_HREF, Avatar, Badge, Link
 from hinoki.ui.templates import Placed, Raw, TemplateError, Templates, escape
@@ -221,9 +225,24 @@ def component_value(
     return str.__str__(value) if isinstance(value, str) else value
 
 
+def class_template(templates: Templates, cls: type[Component]) -> Loaded:
+    """Resolve the default file through the renderer that places the class."""
+    if getattr(cls, "template", None) is not None or cls.__name__ in SHAPES:
+        return loaded(cls)
+    prepared = templates.prepare()
+    name = cls.__name__
+    params = prepared.params.get(name)
+    if params is None:
+        return loaded(cls)
+    kind = prepare_class(cls)
+    fields = schema_field_specs(cls) if kind == "schema" else field_specs(cls)
+    check_page_fields(params, fields)
+    return Loaded(name, prepared.page, fields)
+
+
 def render_component(ctx: Context, component: Component) -> Raw:
     """Render a class component with its values and rendered child blocks."""
-    spec = loaded(type(component))
+    spec = class_template(ctx.templates, type(component))
     inner = nested(ctx)
     values = {
         field.name: component_value(inner, spec, field, getattr(component, field.name))
