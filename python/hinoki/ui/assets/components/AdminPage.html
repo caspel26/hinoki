@@ -1,16 +1,2 @@
-<!doctype html>
-<html lang="en" data-theme="{{ theme }}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<title>{{ title }} · {{ site }}</title>
-<link rel="stylesheet" href="{{ stylesheet }}">
-<script src="{{ script }}"></script>
-</head>
-<body>
-{{ sprite }}
-<a class="hn-skip" href="#main">Skip to content</a>
-{{ shell }}
-</body>
-</html>
+{% use Document lang="en" admin=true theme title site stylesheet scripts sprite %}{{ shell }}
+{% enduse %}

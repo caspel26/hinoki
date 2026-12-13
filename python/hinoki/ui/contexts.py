@@ -81,6 +81,8 @@ class Document(Context):
     lang: str
     theme: str
     title: str
+    site: str
+    admin: bool
     stylesheet: str
     scripts: Html
     sprite: Html
@@ -94,11 +96,12 @@ class AdminPage(Context):
     """The admin's html document around the shell."""
 
     legacy = "page"
+    inline = True
     theme: str
     title: str
     site: str
     stylesheet: str
-    script: str
+    scripts: Html
     sprite: Html
     shell: Html
 
@@ -726,6 +729,9 @@ def legacy_placeholders(name: str) -> set[tuple[str, bool]]:
     each = SHAPES[LEGACY[name]]
     found = {(text, False) for text in each.text}
     found |= {(block, True) for block in each.blocks}
+    if name == "page":
+        found.remove(("scripts", True))
+        found.add(("script", False))
     return found | {(flag.legacy, True) for flag in each.flags}
 
 

@@ -35,6 +35,7 @@ from hinoki.orm import Model, QuerySet, current_database
 from hinoki.orm.queryset import SubQuery
 from hinoki.runtime.binding import to_int
 from hinoki.ui.contexts import Crumb
+from hinoki.ui.templates import escape
 
 if typing.TYPE_CHECKING:
     from hinoki.admin.actions import ActionSpec
@@ -360,13 +361,15 @@ class Site:
             content=content,
             drawer=drawer,
         )
+        script = self.asset("admin.js")
         html = t.render(
             "page",
             theme=admin.theme.name,
             title=title,
             site=admin.site,
             stylesheet=self.asset("admin.css"),
-            script=self.asset("admin.js"),
+            script=script,
+            scripts=Raw(f'<script src="{escape(script)}"></script>\n'),
             sprite=t.sprite,
             shell=shell,
         )
