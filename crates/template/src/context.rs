@@ -337,6 +337,34 @@ mod tests {
     use crate::lexer::{tokens, Dialect};
     use crate::scanner::HtmlEvent;
 
+    #[test]
+    fn an_address_checks_its_value_with_the_literal_text_around_it() {
+        let prefixes = [
+            "#i-", "/admin/", " ?q=", "x/y:", "", "java", "https:", "a&b/",
+        ];
+        let suffixes = ["", "/", "x"];
+        let values = [
+            "file", "script:x", ":x", "a\tb", "\u{85}x", "", " /x", "ok?a:b",
+        ];
+        for prefix in prefixes {
+            for suffix in suffixes {
+                for open in [false, true] {
+                    let address = Address {
+                        prefix: prefix.to_owned(),
+                        suffix: suffix.to_owned(),
+                        open,
+                        ..Address::default()
+                    };
+                    for value in values {
+                        let full = format!("{prefix}{value}{suffix}");
+                        let whole = safe_address(&full) && (!open || closes_scheme(&full));
+                        assert_eq!(address.allows(value), whole, "{full:?} open={open}");
+                    }
+                }
+            }
+        }
+    }
+
     fn outcome(src: &str) -> Result<Vec<bool>, Reason> {
         let found =
             classify(tokens(src, Dialect::Mail, Part::Html).unwrap()).map_err(|p| p.reason)?;

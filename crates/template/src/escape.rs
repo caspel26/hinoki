@@ -36,6 +36,8 @@ mod tests {
             escaped(r#"<a href="x">Tom & 'Jerry'</a>"#),
             "&lt;a href=&quot;x&quot;&gt;Tom &amp; &#x27;Jerry&#x27;&lt;/a&gt;"
         );
+        assert_eq!(escaped("é<☃>'日\"&"), "é&lt;☃&gt;&#x27;日&quot;&amp;");
+        assert_eq!(escaped("<<"), "&lt;&lt;");
     }
 
     #[test]
