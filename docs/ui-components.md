@@ -16,11 +16,7 @@ There is no logic in a template. It has placeholders and nothing else, and Hinok
 
 ```python
 # shop/components.py
-from pathlib import Path
-
 from hinoki import ui
-
-HERE = Path(__file__).parent
 
 
 class Progress(ui.Component):
@@ -33,7 +29,7 @@ class Progress(ui.Component):
 
 
 class Card(ui.Component):
-    template = ui.Template.file(HERE / "templates" / "card.html")
+    template = "templates/card.html"
     title: str
     url: str
     body: ui.Children = ()
@@ -70,7 +66,7 @@ renders
 
 ## Fields and placeholders
 
-The `template` is a class attribute without an annotation, either a `str` (written inline) or `ui.Template.file(path)`. A file is read when the component is loaded, never at import, and it must be at most 64 KiB of UTF-8. The path must be absolute, so build it from `Path(__file__)`; a relative one is a `ValueError` when the class is defined.
+Assign `template` as a class attribute without an annotation. Use inline text, a relative file name ending in `.html` such as `"templates/card.html"`, or `ui.Template.file(absolute_path)`. Hinoki resolves a relative file name from the module that assigns it. It reads the file when the component is loaded, and the file must be at most 64 KiB of UTF-8.
 
 Every field has exactly one kind of placeholder, and every placeholder names a field.
 
