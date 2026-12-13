@@ -12,11 +12,17 @@
 
 ## Components
 
-- `hinoki.ui.Component()`: The base class of custom components: a dataclass with a ``template``. [reference](https://hinoki.caspel.dev/dev/reference/ui/#hinoki.ui.Component)
+- `hinoki.ui.Component() -> None`: The base class of custom components: a ``Schema`` with a ``template``. [reference](https://hinoki.caspel.dev/dev/reference/ui/#hinoki.ui.Component)
 
 - `hinoki.ui.Template(source: 'str') -> 'None'`: A component's template: ``Template(source)`` inline (the same as a plain ``str``), or ``Template.file(path)`` read when the component is loaded, never at…. [reference](https://hinoki.caspel.dev/dev/reference/ui/#hinoki.ui.Template)
 
-- `hinoki.ui.TemplateError`: A template cannot be rendered with the values given. [reference](https://hinoki.caspel.dev/dev/reference/ui/#hinoki.ui.TemplateError)
+- `hinoki.ui.TemplateError(*args: 'object', problems: 'Sequence[PageProblem]' = (), truncated: 'bool' = False) -> 'None'`: A template cannot be compiled or rendered with the values given. [reference](https://hinoki.caspel.dev/dev/reference/ui/#hinoki.ui.TemplateError)
+
+- `hinoki.ui.fields(cls: 'type[Component]') -> 'tuple[dataclasses.Field[Any], ...]'`: The fields of a component class, prepared first: ``dataclasses.fields`` called before the class is first used sees no field yet. [reference](https://hinoki.caspel.dev/dev/reference/ui/#hinoki.ui.fields)
+
+- `hinoki.ui.use(name: 'str', /, **values: 'object') -> 'Use'`: The component ``name`` with ``values``, as a block. [reference](https://hinoki.caspel.dev/dev/reference/ui/#hinoki.ui.use)
+
+- `hinoki.ui.Use(name: 'str', values: 'Mapping[str, object]') -> 'None'`: A component to render by name, with its values: what ``ui.use`` returns. [reference](https://hinoki.caspel.dev/dev/reference/ui/#hinoki.ui.Use)
 
 ## Blocks
 

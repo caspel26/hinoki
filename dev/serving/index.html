@@ -325,7 +325,15 @@
               
             
               
+                <li><a class="side__link" href="../templates/"><span>Page templates and components</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../ui-components/"><span>Build your own components</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../themes/"><span>Directory themes</span></a></li>
               
             
               
@@ -545,8 +553,8 @@
           <h1 id="serve-an-application">Serve an application<a class="headerlink" href="#serve-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 03:28:23 UTC">December 4, 2026</span></span>
-            <span>14 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:33:49 UTC">December 13, 2026</span></span>
+            <span>15 min read</span>
           </p>
           
         </header>
@@ -727,7 +735,20 @@ on <a href="../kiso/">Kiso server</a>.</p>
 </tbody>
 </table>
 <p>The connection limits and timeouts (<code>max_connections</code>, <code>header_read_timeout</code>, <code>body_read_timeout</code>, <code>write_timeout</code>), <code>native_dispatch</code>, the TLS files and <code>http2</code>, and <code>trusted_proxies</code> are described under <a href="../kiso/">Kiso</a> and in the <a href="../settings/#built-in-fields-and-defaults">settings table</a>. Left unset, they are <code>None</code> in <code>hinoki settings</code> and Kiso applies its own defaults (for example 10000 connections and a 10-second header timeout), so that Granian can refuse the Kiso-only ones only when you set them.</p>
-<p><code>dev</code> always runs one worker with reload. <code>hinoki settings</code> shows what is in
+<p><code>dev</code> always runs one worker with reload. With Kiso, editing an <code>.html</code>,
+<code>.css</code>, <code>.svg</code>, <code>.toml</code>, font (<code>.woff</code>, <code>.woff2</code>) or image (<code>.png</code>, <code>.jpg</code>,
+<code>.jpeg</code>, <code>.webp</code>, <code>.gif</code>, <code>.ico</code>, <code>.avif</code>) file in the watched project also
+restarts the worker. For example, save <code>templates/components/Card.html</code> and
+refresh the browser after the worker starts. Kiso also watches an existing
+templates directory outside the working directory when <code>hinoki.toml</code> declares
+it with <code>[ui] templates = "../templates"</code>, and the directory of a configured
+<a href="../themes/">theme</a> outside it: <code>[ui] theme</code> in <code>hinoki.toml</code> and <code>[admin] theme</code>
+in the <code>settings.toml</code> beside it, a path or an installed theme's name, with the
+directory and installed themes it extends. The supervisor reads these files
+and locates an installed theme without importing the application or the
+theme's package. A theme chosen only in code, in an environment variable or
+in another settings file is not watched. Start <code>hinoki dev</code> from the project
+directory. <code>hinoki settings</code> shows what is in
 effect (<a href="../inspect/#settings">Inspect an application</a>).</p>
 <p>Before serving a deployment, narrow <a href="../web-security/#allowed_hosts"><code>allowed_hosts</code></a>
 to the names it answers to (<code>NOTES_ALLOWED_HOSTS=app.example.com</code>). While it is
@@ -924,7 +945,7 @@ sockets, TLS, the access log, the limits and the end of the response.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 03:28:23 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:33:49 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/serving.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

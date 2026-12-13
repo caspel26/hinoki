@@ -302,7 +302,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></span>
-            <span>45 min read</span>
+            <span>46 min read</span>
           </p>
           
         </header>
@@ -1131,7 +1131,78 @@ directory, and each included <code>ui.PageRenderer</code> reads its templates an
 builds its stylesheet. Idempotent; a directory that cannot be served, or
 a route rendering with a page renderer this application does not
 include, stops startup with a <code>RegistrationError</code>. Components are
-loaded and checked too (<code>load_components</code>).</p>
+loaded and checked too (<code>load_components</code>), and each included admin
+reads its built-in components, stylesheet, script and icons. The app's
+templates directory (<code>[ui] templates</code> in <code>hinoki.toml</code>) is given
+to every page renderer and admin first, with <code>[ui] theme</code> for
+those given no theme; a template that cannot be composed, or a theme
+that cannot be read, stops startup with a <code>RegistrationError</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.app.Hinoki.app_theme" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">app_theme</span>
+
+
+<a href="#hinoki.app.Hinoki.app_theme" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">app_theme</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">ThemeChoice</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p><code>[ui] theme</code> in the <code>hinoki.toml</code> that declares this
+application, unread, and that file's directory; else <code>None</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.app.Hinoki.app_templates" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">app_templates</span>
+
+
+<a href="#hinoki.app.Hinoki.app_templates" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">app_templates</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">TemplatesDirectory</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The app's templates directory, <code>[ui] templates</code> in the
+<code>hinoki.toml</code> that declares this application, or <code>None</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.app.Hinoki.check_templates" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">check_templates</span>
+
+
+<a href="#hinoki.app.Hinoki.check_templates" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">check_templates</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Read and compose every template as startup does (<code>hinoki check</code>):
+<code>[ui] theme</code> and the app's templates directory with the built-in
+components, and each included admin and page renderer with its own
+theme and override directory. A problem raises <code>RegistrationError</code>
+whose cause lists every problem it found.</p>
 
 
     </div>
@@ -8005,7 +8076,7 @@ first request, so routes given the same instance and the same <code>scope</code>
           
           
             <ul><li><a href="#hinoki.app.Hinoki">Hinoki</a>
-            <ul><li><a href="#hinoki.app.Hinoki.settings">settings</a></li><li><a href="#hinoki.app.Hinoki.middleware">middleware</a></li><li><a href="#hinoki.app.Hinoki.implicit_head">implicit_head</a></li><li><a href="#hinoki.app.Hinoki.waiver_file">waiver_file</a></li><li><a href="#hinoki.app.Hinoki.routes">routes</a></li><li><a href="#hinoki.app.Hinoki.websockets">websockets</a></li><li><a href="#hinoki.app.Hinoki.startup_url">startup_url</a></li><li><a href="#hinoki.app.Hinoki.bindings">bindings</a></li><li><a href="#hinoki.app.Hinoki.modules">modules</a></li><li><a href="#hinoki.app.Hinoki.commands">commands</a></li><li><a href="#hinoki.app.Hinoki.events">events</a></li><li><a href="#hinoki.app.Hinoki.on_startup">on_startup</a></li><li><a href="#hinoki.app.Hinoki.on_shutdown">on_shutdown</a></li><li><a href="#hinoki.app.Hinoki.admin_settings">admin_settings</a></li><li><a href="#hinoki.app.Hinoki.profile_report">profile_report</a></li><li><a href="#hinoki.app.Hinoki.now">now</a></li><li><a href="#hinoki.app.Hinoki.settings_database">settings_database</a></li><li><a href="#hinoki.app.Hinoki.settings_email">settings_email</a></li><li><a href="#hinoki.app.Hinoki.settings_cache">settings_cache</a></li><li><a href="#hinoki.app.Hinoki.module_of">module_of</a></li><li><a href="#hinoki.app.Hinoki.blocking">blocking</a></li><li><a href="#hinoki.app.Hinoki.include">include</a></li><li><a href="#hinoki.app.Hinoki.lookup_websocket">lookup_websocket</a></li><li><a href="#hinoki.app.Hinoki.routes_of">routes_of</a></li><li><a href="#hinoki.app.Hinoki.inherited_parsers">inherited_parsers</a></li><li><a href="#hinoki.app.Hinoki.with_defaults">with_defaults</a></li><li><a href="#hinoki.app.Hinoki.resolved_pagination">resolved_pagination</a></li><li><a href="#hinoki.app.Hinoki.install">install</a></li><li><a href="#hinoki.app.Hinoki.lookup">lookup</a></li><li><a href="#hinoki.app.Hinoki.resolve">resolve</a></li><li><a href="#hinoki.app.Hinoki.openapi">openapi</a></li><li><a href="#hinoki.app.Hinoki.asgi">asgi</a></li><li><a href="#hinoki.app.Hinoki.prepare">prepare</a></li><li><a href="#hinoki.app.Hinoki.load_components">load_components</a></li><li><a href="#hinoki.app.Hinoki.enforce">enforce</a></li><li><a href="#hinoki.app.Hinoki.error_handler">error_handler</a></li></ul>
+            <ul><li><a href="#hinoki.app.Hinoki.settings">settings</a></li><li><a href="#hinoki.app.Hinoki.middleware">middleware</a></li><li><a href="#hinoki.app.Hinoki.implicit_head">implicit_head</a></li><li><a href="#hinoki.app.Hinoki.waiver_file">waiver_file</a></li><li><a href="#hinoki.app.Hinoki.routes">routes</a></li><li><a href="#hinoki.app.Hinoki.websockets">websockets</a></li><li><a href="#hinoki.app.Hinoki.startup_url">startup_url</a></li><li><a href="#hinoki.app.Hinoki.bindings">bindings</a></li><li><a href="#hinoki.app.Hinoki.modules">modules</a></li><li><a href="#hinoki.app.Hinoki.commands">commands</a></li><li><a href="#hinoki.app.Hinoki.events">events</a></li><li><a href="#hinoki.app.Hinoki.on_startup">on_startup</a></li><li><a href="#hinoki.app.Hinoki.on_shutdown">on_shutdown</a></li><li><a href="#hinoki.app.Hinoki.admin_settings">admin_settings</a></li><li><a href="#hinoki.app.Hinoki.profile_report">profile_report</a></li><li><a href="#hinoki.app.Hinoki.now">now</a></li><li><a href="#hinoki.app.Hinoki.settings_database">settings_database</a></li><li><a href="#hinoki.app.Hinoki.settings_email">settings_email</a></li><li><a href="#hinoki.app.Hinoki.settings_cache">settings_cache</a></li><li><a href="#hinoki.app.Hinoki.module_of">module_of</a></li><li><a href="#hinoki.app.Hinoki.blocking">blocking</a></li><li><a href="#hinoki.app.Hinoki.include">include</a></li><li><a href="#hinoki.app.Hinoki.lookup_websocket">lookup_websocket</a></li><li><a href="#hinoki.app.Hinoki.routes_of">routes_of</a></li><li><a href="#hinoki.app.Hinoki.inherited_parsers">inherited_parsers</a></li><li><a href="#hinoki.app.Hinoki.with_defaults">with_defaults</a></li><li><a href="#hinoki.app.Hinoki.resolved_pagination">resolved_pagination</a></li><li><a href="#hinoki.app.Hinoki.install">install</a></li><li><a href="#hinoki.app.Hinoki.lookup">lookup</a></li><li><a href="#hinoki.app.Hinoki.resolve">resolve</a></li><li><a href="#hinoki.app.Hinoki.openapi">openapi</a></li><li><a href="#hinoki.app.Hinoki.asgi">asgi</a></li><li><a href="#hinoki.app.Hinoki.prepare">prepare</a></li><li><a href="#hinoki.app.Hinoki.app_theme">app_theme</a></li><li><a href="#hinoki.app.Hinoki.app_templates">app_templates</a></li><li><a href="#hinoki.app.Hinoki.check_templates">check_templates</a></li><li><a href="#hinoki.app.Hinoki.load_components">load_components</a></li><li><a href="#hinoki.app.Hinoki.enforce">enforce</a></li><li><a href="#hinoki.app.Hinoki.error_handler">error_handler</a></li></ul>
           </li><li><a href="#hinoki.api.API">API</a>
             <ul><li><a href="#hinoki.api.API.prefix">prefix</a></li><li><a href="#hinoki.api.API.routes">routes</a></li><li><a href="#hinoki.api.API.websockets">websockets</a></li><li><a href="#hinoki.api.API.member_names">member_names</a></li><li><a href="#hinoki.api.API.declared_route">declared_route</a></li><li><a href="#hinoki.api.API.mount">mount</a></li><li><a href="#hinoki.api.API.place">place</a></li><li><a href="#hinoki.api.API.mounted_path">mounted_path</a></li></ul>
           </li><li><a href="#hinoki.routing.RouteGroup">RouteGroup</a>

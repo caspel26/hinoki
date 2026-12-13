@@ -1,0 +1,901 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Page templates and components · Hinoki</title>
+  <meta name="description" content="High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.">
+  <meta name="theme-color" content="#0d0d10" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f1ec" media="(prefers-color-scheme: light)">
+  <link rel="icon" href="../static/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../static/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Hinoki">
+  <meta property="og:title" content="Page templates and components · Hinoki">
+  <meta property="og:description" content="High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.">
+  <meta property="og:image" content="https://hinoki.caspel.dev/devstatic/og.png">
+  <meta property="og:image:alt" content="Hinoki: High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://hinoki.caspel.dev/devstatic/og.png">
+  <link rel="canonical" href="https://hinoki.caspel.dev/dev/templates/">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("hn-theme"); } catch (e) {}
+      if (t !== "light" && t !== "dark") {
+        t = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      }
+      document.documentElement.dataset.theme = t;
+      document.documentElement.classList.add("js");
+      addEventListener("pagereveal", function (e) {
+        try {
+          if (e.viewTransition && sessionStorage.getItem("hn-section")) e.viewTransition.types.add("section");
+          sessionStorage.removeItem("hn-section");
+        } catch (err) {}
+      });
+    })();
+  </script>
+  <link rel="preload" href="../static/fonts/plex-sans-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../static/fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../static/fonts/ibm-plex-mono-latin-500.woff2" as="font" type="font/woff2" crossorigin>
+  
+  <link rel="stylesheet" href="../static/css/tokens.css">
+  <link rel="stylesheet" href="../static/css/base.css">
+  <link rel="stylesheet" href="../static/css/prose.css">
+  <link rel="stylesheet" href="../static/css/icons.css">
+  <link rel="stylesheet" href="../static/css/sections.css">
+  <link rel="stylesheet" href="../static/css/benchmarks.css">
+  <link rel="stylesheet" href="../static/css/changelog.css">
+  
+</head>
+
+
+<body class="is-doc" data-base=".." data-section="guides">
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="meter" aria-hidden="true"><i></i></div>
+
+  <header class="top">
+    <div class="top__inner">
+      <button class="icon-btn top__menu" type="button" aria-label="Open navigation" aria-controls="side" aria-expanded="false" data-menu>
+        <svg class="menu-icon-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <svg class="menu-icon-close" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
+      <a class="brand" href=".." aria-label="Hinoki home">
+        <svg class="brand__mark" viewBox="0 0 276 394" aria-hidden="true"><use href="../static/hinoki-logo.svg#mark"/></svg>
+        <svg class="brand__word" viewBox="0 0 655 184" role="img" aria-label="hinoki"><use href="../static/hinoki-logo.svg#wordmark"/></svg>
+      </a>
+      <span class="status-chip" data-project-stage>pre-alpha</span>
+      <div class="docs-version" data-docs-version hidden>
+        <button class="status-chip docs-version__trigger" type="button" data-docs-version-trigger aria-controls="docs-version-menu" aria-expanded="false" aria-label="Choose documentation version">
+          <span data-docs-version-current>dev</span>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <nav class="docs-version__menu" id="docs-version-menu" data-docs-version-menu aria-label="Documentation versions" hidden></nav>
+      </div>
+      <nav class="top__nav" aria-label="Sections">
+        
+          
+        
+          
+            <a class="top__link" href="../getting-started/"><span class="i i--rocket" aria-hidden="true"></span>Get started</a>
+          
+        
+          
+            <a class="top__link" href="../tutorial/"><span class="i i--graduation-cap" aria-hidden="true"></span>Tutorial</a>
+          
+        
+          
+            <a class="top__link is-active" href="../guides/" aria-current="true"><span class="i i--book-open" aria-hidden="true"></span>Guides</a>
+          
+        
+          
+            <a class="top__link" href="../concepts/"><span class="i i--lightbulb" aria-hidden="true"></span>Concepts</a>
+          
+        
+          
+            <a class="top__link" href="../reference/"><span class="i i--braces" aria-hidden="true"></span>Reference</a>
+          
+        
+          
+            <a class="top__link" href="../status/"><span class="i i--folder-git-2" aria-hidden="true"></span>Project</a>
+          
+        
+      </nav>
+      <div class="top__actions">
+        <button class="search-btn" type="button" data-search aria-label="Search the documentation">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span>Search</span><kbd>/</kbd>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch colour theme">
+          <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        </button>
+        <a class="icon-btn top__repo" href="https://github.com/caspel26/hinoki" aria-label="Source on GitHub">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  
+
+  
+  
+  
+  
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+  
+  
+
+  <div class="shell">
+    <aside class="side" id="side" aria-label="Section navigation">
+      <div class="mobile-sheet__header">
+        <span class="mobile-sheet__handle" aria-hidden="true"></span>
+        <span class="mobile-sheet__title mobile-sheet__brand"><svg class="brand__mark" viewBox="0 0 276 394" aria-hidden="true"><use href="../static/hinoki-logo.svg#mark"/></svg><svg class="brand__word" viewBox="0 0 655 184" role="img" aria-label="Hinoki navigation"><use href="../static/hinoki-logo.svg#wordmark"/></svg></span>
+        <button class="icon-btn mobile-sheet__close" type="button" aria-label="Close navigation" data-menu-close>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="side__scroll">
+        <nav class="side__sections" aria-label="Documentation sections">
+          <p class="side__label">Sections</p>
+          <ul class="side__list">
+            
+              
+            
+              
+                <li><a class="side__link" href="../getting-started/"><span class="i i--rocket" aria-hidden="true"></span><span>Get started</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../tutorial/"><span class="i i--graduation-cap" aria-hidden="true"></span><span>Tutorial</span></a></li>
+              
+            
+              
+                <li><a class="side__link is-active" href="../guides/"><span class="i i--book-open" aria-hidden="true"></span><span>Guides</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../concepts/"><span class="i i--lightbulb" aria-hidden="true"></span><span>Concepts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../reference/"><span class="i i--braces" aria-hidden="true"></span><span>Reference</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../status/"><span class="i i--folder-git-2" aria-hidden="true"></span><span>Project</span></a></li>
+              
+            
+            <li class="side__repo"><a class="side__link" href="https://github.com/caspel26/hinoki"><svg class="side__gh" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg><span>GitHub</span></a></li>
+          </ul>
+        </nav>
+        
+          <p class="side__sec"><span class="i i--book-open" aria-hidden="true"></span>Guides</p>
+          <p class="side__label">In this section</p>
+          
+          
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../guides/"><span>Overview</span></a></li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--database" aria-hidden="true"></span>Data</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../databases/"><span>Configure a database</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../models/"><span>Define models</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../model-options/"><span>Model options</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../relations/"><span>Relations</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../queries/"><span>Query and write rows</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../model-hooks/"><span>Lifecycle hooks</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../events/"><span>Events</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../migrations/"><span>Migrations</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schemas/"><span>Schemas</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schema-types/"><span>Scalar field types</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schema-collections/"><span>Collections and unions</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schema-validation/"><span>Validate input</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../model-schemas/"><span>Schemas from models</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../utilities/"><span>Time and utilities</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--route" aria-hidden="true"></span>Endpoints</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../function-endpoints/"><span>Function-based APIs</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../class-endpoints/"><span>Class-based APIs</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../routes/"><span>Register routes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../endpoints/"><span>Requests and responses</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../idempotency/"><span>Idempotent requests</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../storage/"><span>Store uploaded files</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../crud/"><span>Generate CRUD routes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../errors/"><span>Errors</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../streaming/"><span>Stream a response</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../static-files/"><span>Serve static files</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ui-pages/"><span>Build HTML pages from blocks</span></a></li>
+              
+            
+              
+                <li><a class="side__link is-active" href="./" aria-current="page"><span>Page templates and components</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ui-components/"><span>Build your own components</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../themes/"><span>Directory themes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../websockets/"><span>WebSockets</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../compression/"><span>Compress responses</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../metrics/"><span>Export Prometheus metrics</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../email/"><span>Send email</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../email-templates/"><span>Email templates</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../middleware/"><span>Middleware</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../pagination/"><span>Pagination</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../codecs/"><span>Parsers and renderers</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../openapi/"><span>OpenAPI document</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../import-openapi/"><span>Import an OpenAPI document</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--shield-check" aria-hidden="true"></span>Security and checks</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../authentication/"><span>Authentication and access</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../sessions/"><span>Application sessions</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cookies/"><span>Cookies, redirects and HTML pages</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../web-security/"><span>Hosts, CORS and HTTPS</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../rules/"><span>Rules</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--server" aria-hidden="true"></span>Runtime</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../modules/"><span>Application modules</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../jobs/"><span>Background jobs</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cache/"><span>Cache values</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../http-clients/"><span>HTTP clients</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../tracing/"><span>W3C tracing</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../transactions/"><span>Transactions</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../settings/"><span>Settings</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../serving/"><span>Serve an application</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../kiso/"><span>Kiso server</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../testing/"><span>Test an application</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cli/"><span>Command line</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../new-project/"><span>Create a project</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../inspect/"><span>Inspect an application</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../shell/"><span>Interactive shell</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../typing/"><span>Typing</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--plug" aria-hidden="true"></span>Integrations</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../admin/"><span>Add an admin</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../admin-customize/"><span>Customize the admin</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../app-mcp/"><span>Expose actions over MCP</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../dev-mcp/"><span>Development MCP</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ai-workflow/"><span>Build with a coding agent</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--gauge" aria-hidden="true"></span>Operating</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../best-practices/"><span>Best practices</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../sync-async/"><span>Sync and async code</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../benchmarks/"><span>Benchmarks</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../changelog/"><span>Changelog</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../rust-crud-orientation/"><span>Native CRUD orientation run</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+            </ul>
+          
+        
+      </div>
+    </aside>
+
+    <main class="main" id="main">
+      <article class="prose">
+        <header class="page-head">
+          <p class="kicker" data-search-exclude><span class="i-tile"><span class="i i--route i--m" aria-hidden="true"></span></span><span>Guides<span class="kicker__sep" aria-hidden="true">/</span>Endpoints</span></p>
+          <h1 id="page-templates-and-components">Page templates and components<a class="headerlink" href="#page-templates-and-components" title="Permanent link">&para;</a></h1>
+          
+          <p class="page-meta" data-search-exclude>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 03:18:36 UTC">December 13, 2026</span></span>
+            <span>12 min read</span>
+          </p>
+          
+        </header>
+        
+<p>Pages, the admin and your own components share one template language. It is in the <code>{% %}</code> family that <a href="../email-templates/">email templates</a> use: <code>{{ value }}</code>, <code>{% if %}</code>, <code>{% for %}</code> and comments, plus <strong>components</strong>, invoked with <code>{% use Name %}</code>. A template has no expressions, filters or calls: Python computes, the template places.</p>
+<p>Every template is compiled in Rust when the application starts. The compiler reads the HTML around every value and every tag, refuses each place where escaping cannot protect a value, and checks every component call against the component it calls. A mistake stops startup with the file, the line and the column, instead of showing up in a page.</p>
+<h2 id="a-component-is-a-file">A component is a file<a class="headerlink" href="#a-component-is-a-file" title="Permanent link">&para;</a></h2>
+<p>A component is a file <code>components/Name.html</code> in a templates directory. Its name is the file name, starting with an uppercase letter. Its parameters are the names the template reads; there is nothing to declare.</p>
+<div class="language-html highlight"><pre><span></span><code>{# templates/components/Pill.html #}
+<span class="p">&lt;</span><span class="nt">a</span> <span class="na">class</span><span class="o">=</span><span class="s">"pill"</span> <span class="na">href</span><span class="o">=</span><span class="s">"{{ href }}"</span><span class="err">{%</span> <span class="na">if</span> <span class="na">active</span> <span class="err">%}</span> <span class="na">aria-current</span><span class="o">=</span><span class="s">"page"</span><span class="err">{%</span> <span class="na">endif</span> <span class="err">%}</span><span class="p">&gt;</span>{{ label }}{% if count %} <span class="p">&lt;</span><span class="nt">span</span> <span class="na">class</span><span class="o">=</span><span class="s">"count"</span><span class="p">&gt;</span>{{ count }}<span class="p">&lt;/</span><span class="nt">span</span><span class="p">&gt;</span>{% endif %}<span class="p">&lt;/</span><span class="nt">a</span><span class="p">&gt;</span>
+</code></pre></div>
+<p>Name the directory in <code>hinoki.toml</code>, relative to that file:</p>
+<div class="language-toml highlight"><pre><span></span><code><span class="c1"># hinoki.toml</span>
+<span class="k">[ui]</span>
+<span class="n">templates</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"templates"</span>
+</code></pre></div>
+<p>and place the component from a handler with <code>ui.use</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># shop/pages.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span><span class="p">,</span> <span class="n">ui</span>
+
+<span class="n">pages</span> <span class="o">=</span> <span class="n">ui</span><span class="o">.</span><span class="n">PageRenderer</span><span class="p">(</span><span class="n">site</span><span class="o">=</span><span class="s2">"Shop"</span><span class="p">)</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/inbox"</span><span class="p">,</span> <span class="n">renderers</span><span class="o">=</span><span class="p">[</span><span class="n">pages</span><span class="p">])</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">inbox</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">ui</span><span class="o">.</span><span class="n">Page</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">ui</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span>
+        <span class="n">ui</span><span class="o">.</span><span class="n">use</span><span class="p">(</span><span class="s2">"Pill"</span><span class="p">,</span> <span class="n">href</span><span class="o">=</span><span class="s2">"/inbox"</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"Inbox"</span><span class="p">,</span> <span class="n">active</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">count</span><span class="o">=</span><span class="mi">3</span><span class="p">),</span>
+        <span class="n">title</span><span class="o">=</span><span class="s2">"Inbox"</span><span class="p">,</span>
+    <span class="p">)</span>
+</code></pre></div>
+<p>The page holds</p>
+<div class="language-html highlight"><pre><span></span><code><span class="p">&lt;</span><span class="nt">a</span> <span class="na">class</span><span class="o">=</span><span class="s">"pill"</span> <span class="na">href</span><span class="o">=</span><span class="s">"/inbox"</span> <span class="na">aria-current</span><span class="o">=</span><span class="s">"page"</span><span class="p">&gt;</span>Inbox <span class="p">&lt;</span><span class="nt">span</span> <span class="na">class</span><span class="o">=</span><span class="s">"count"</span><span class="p">&gt;</span>3<span class="p">&lt;/</span><span class="nt">span</span><span class="p">&gt;&lt;/</span><span class="nt">a</span><span class="p">&gt;</span>
+</code></pre></div>
+<p><code>ui.use</code> returns a block (<code>ui.Use</code>), so it goes anywhere a block goes: in a <code>ui.Page</code>, a <code>ui.Section</code>, a table cell, a <code>ui.Details</code> value, an admin page, or the <code>children</code> of another <code>ui.use</code>.</p>
+<h2 id="where-components-come-from">Where components come from<a class="headerlink" href="#where-components-come-from" title="Permanent link">&para;</a></h2>
+<p>A renderer looks a component name up in these places, and the first one that has the file wins:</p>
+<ol>
+<li>the renderer's own directory, <code>ui.PageRenderer(templates="pages_ui")</code>;</li>
+<li>the components of a <a href="../themes/#components">theme directory</a> and its parents;</li>
+<li>the app's templates directory, <code>[ui] templates</code> in <code>hinoki.toml</code>;</li>
+<li>the built-in components of the admin and ui pages (<code>Badge</code>, <code>Panel</code>, <code>Empty</code>, ...), listed in <code>hinoki.ui.contexts</code>.</li>
+</ol>
+<p>A directory adds components: a file with the name of a built-in component is refused (<code>Badge is a built-in component; a templates directory adds components and does not replace a built-in one</code>). Every page renderer and every admin included in the application reads the app's templates directory. <code>ui.PageRenderer(templates=...)</code> is that renderer's alone; a relative path is resolved against the current directory when the renderer starts.</p>
+<p>The directories are read when each worker starts (<code>Hinoki.prepare()</code>), never when a renderer is created or a module is imported. In a directory:</p>
+<ul>
+<li>a component file sits directly in <code>components/</code> and is named <code>Name.html</code>, with an uppercase first letter, then letters and digits;</li>
+<li>any other <code>.html</code> file, at the top of the directory or deeper under <code>components/</code>, is refused with the rule it breaks; other files are ignored;</li>
+<li>a symbolic link is refused;</li>
+<li>a template is at most 64 KiB of UTF-8;</li>
+<li>the old lowercase admin names (<code>shell.html</code>, <code>navitem.html</code>, ...) are refused with their component name. Only <code>Admin(templates=...)</code> still reads them (<a href="../admin-customize/">customize the admin</a>).</li>
+</ul>
+<p>A directory that does not exist stops startup:</p>
+<div class="language-text highlight"><pre><span></span><code>RegistrationError: [ui] templates in hinoki.toml: the directory /srv/shop/templats does not exist (resolved against /srv/shop, the directory of hinoki.toml)
+RegistrationError: PageRenderer(templates='pages_ui'): the directory /srv/shop/pages_ui does not exist (resolved against /srv/shop, the current directory)
+</code></pre></div>
+<h2 id="the-language">The language<a class="headerlink" href="#the-language" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Write</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>{{ order.title }}</code></td>
+<td>a value, escaped for where it stands; a block of HTML (<code>children</code>, a section) renders as HTML, in text only</td>
+</tr>
+<tr>
+<td><code>{% if order.paid %}…{% elif not order.sent %}…{% else %}…{% endif %}</code></td>
+<td>branches on truthiness; <code>not</code> negates. There are no comparisons</td>
+</tr>
+<tr>
+<td><code>{% for line in order.lines %}…{% empty %}…{% endfor %}</code></td>
+<td>a loop over a list or a tuple, with <code>loop.index</code> (from 1), <code>loop.first</code> and <code>loop.last</code>; <code>empty</code> runs when there is nothing to loop over</td>
+</tr>
+<tr>
+<td><code>{% use Badge tone="ok" label=order.status /%}</code></td>
+<td>a component with no content: note the <code>/%}</code></td>
+</tr>
+<tr>
+<td><code>{% use Panel title="Actions" %}…{% enduse %}</code></td>
+<td>a component with content, which it places with <code>{{ children }}</code></td>
+</tr>
+<tr>
+<td><code>{% section footer %}…{% endsection %}</code></td>
+<td>inside a <code>use</code> body: a named section, which the component places with <code>{{ footer }}</code></td>
+</tr>
+<tr>
+<td><code>{# comment #}</code></td>
+<td>removed from the output; it may span lines</td>
+</tr>
+<tr>
+<td><code>&amp;#123;{ x }}</code></td>
+<td>the literal text <code>{{ x }}</code>: a <code>{</code> right before <code>{</code>, <code>%</code> or <code>#</code> is written as <code>&amp;#123;</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Values.</strong> A value is a name or a dotted path such as <code>order.customer.name</code>, at most 8 parts. A path reads a key of a <code>dict</code> (or a <code>MappingProxyType</code>) or a field of a record: a <code>Schema</code>, a dataclass or another class whose fields are plain attributes. A property, a method or a class with <code>__getattr__</code> is refused when it is read ("compute it in Python and pass it as a field"). When a part of a path is <code>None</code>, the whole path is <code>None</code>: false in a test and nothing in the output. A missing key or field on a value that is not <code>None</code> is a <code>TemplateError</code> with the template's position.</p>
+<p>A value is shown as text this way: <code>None</code> is empty, a <code>bool</code> is <code>true</code> or <code>false</code>, an <code>Enum</code> is its <code>.value</code>, a <code>date</code> is ISO, a <code>datetime</code> is <code>YYYY-MM-DD HH:MM</code> in the application's timezone, and anything else is <code>str(value)</code>. A <code>Secret</code> is refused.</p>
+<p><strong>Lexical rules.</strong> <code>{{</code>, <code>{%</code> and <code>{#</code> open a tag; a lone <code>{</code>, <code>}</code>, <code>%</code> or <code>#</code> is text, so <code>50%</code>, <code>#top</code> and <code>{}</code> need no escaping. Anything that opens like a tag and does not parse is an error with its position, never literal text. A <code>{% %}</code> tag or a comment alone on its line removes that line from the output. <code>loop</code>, <code>children</code>, <code>true</code>, <code>false</code> and the tag words (<code>if</code>, <code>for</code>, <code>use</code>, <code>section</code>, <code>parent</code>, ...) are reserved: they cannot be parameters, loop variables or section names.</p>
+<p><strong>Calling a component.</strong> <code>{% use Name ... %}</code> takes attributes in these forms: <code>title=order.title</code> (a path), <code>tone="ok"</code> (a literal in double quotes, at most 256 bytes), <code>open=true</code> or <code>open=false</code>, <code>limit=5</code>, and a bare <code>label</code>, short for <code>label=label</code>. A component sees only what it is passed: it cannot read its caller's values. Sections render in the <strong>caller's</strong> scope and arrive in the component as blocks of HTML. A loop variable may not have the name of a parameter of its component; an inner loop variable hides an outer one of the same name.</p>
+<h2 id="parameters-are-inferred">Parameters are inferred<a class="headerlink" href="#parameters-are-inferred" title="Permanent link">&para;</a></h2>
+<p>A parameter is a top-level name the template reads: in <code>{{ }}</code>, in an <code>if</code> or <code>elif</code> test, as the source of a <code>for</code>, or as an attribute it passes to another component. <code>children</code> is a parameter when the template reads it, and so is each section name. A loop variable is not.</p>
+<p>A parameter is <strong>optional</strong> when every read of it is guarded by an <code>{% if %}</code> or <code>{% elif %}</code> on it, or on a path that starts with it (<code>{% if user.name %}</code> guards <code>user</code>); otherwise it is <strong>required</strong>. A missing optional parameter is <code>None</code>. So <code>{% if note %}{{ note }}{% else %}No note{% endif %}</code> makes <code>note</code> optional with a default text. A component with <code>{{ children }}</code> outside any <code>if</code> needs a body or <code>children</code>.</p>
+<div class="language-html highlight"><pre><span></span><code>{# templates/components/OrderCard.html #}
+<span class="p">&lt;</span><span class="nt">article</span> <span class="na">class</span><span class="o">=</span><span class="s">"order"</span><span class="p">&gt;</span>
+  <span class="p">&lt;</span><span class="nt">h3</span><span class="p">&gt;</span>Order {{ order.number }}<span class="p">&lt;/</span><span class="nt">h3</span><span class="p">&gt;</span>
+  {% if order.lines %}
+  <span class="p">&lt;</span><span class="nt">ul</span><span class="p">&gt;</span>
+    {% for line in order.lines %}
+    <span class="p">&lt;</span><span class="nt">li</span> <span class="na">class</span><span class="o">=</span><span class="s">"{% if loop.last %}last{% endif %}"</span><span class="p">&gt;</span>{{ loop.index }}. {{ line.quantity }} × {{ line.name }}<span class="p">&lt;/</span><span class="nt">li</span><span class="p">&gt;</span>
+    {% endfor %}
+  <span class="p">&lt;/</span><span class="nt">ul</span><span class="p">&gt;</span>
+  {% else %}
+  <span class="p">&lt;</span><span class="nt">p</span> <span class="na">class</span><span class="o">=</span><span class="s">"muted"</span><span class="p">&gt;</span>No lines yet.<span class="p">&lt;/</span><span class="nt">p</span><span class="p">&gt;</span>
+  {% endif %}
+  {% if note %}<span class="p">&lt;</span><span class="nt">p</span> <span class="na">class</span><span class="o">=</span><span class="s">"note"</span><span class="p">&gt;</span>{{ note }}<span class="p">&lt;/</span><span class="nt">p</span><span class="p">&gt;</span>{% endif %}
+  {{ children }}
+  {% if actions %}<span class="p">&lt;</span><span class="nt">footer</span><span class="p">&gt;</span>{{ actions }}<span class="p">&lt;/</span><span class="nt">footer</span><span class="p">&gt;</span>{% endif %}
+<span class="p">&lt;/</span><span class="nt">article</span><span class="p">&gt;</span>
+</code></pre></div>
+<p><code>OrderCard</code> needs <code>order</code> and <code>children</code>; <code>note</code> and the <code>actions</code> section are optional. Another component calls it with a body and a section:</p>
+<div class="language-html highlight"><pre><span></span><code>{# templates/components/Orders.html #}
+{% for order in orders %}
+{% use OrderCard order=order %}
+  <span class="p">&lt;</span><span class="nt">p</span><span class="p">&gt;</span>Ship today<span class="p">&lt;/</span><span class="nt">p</span><span class="p">&gt;</span>
+  {% section actions %}{% use Pill href=order.url label="Open" /%}{% endsection %}
+{% enduse %}
+{% empty %}
+<span class="p">&lt;</span><span class="nt">p</span><span class="p">&gt;</span>No orders.<span class="p">&lt;/</span><span class="nt">p</span><span class="p">&gt;</span>
+{% endfor %}
+</code></pre></div>
+<h2 id="from-python-uiuse">From Python: <code>ui.use</code><a class="headerlink" href="#from-python-uiuse" title="Permanent link">&para;</a></h2>
+<div class="language-python highlight"><pre><span></span><code><span class="n">ui</span><span class="o">.</span><span class="n">use</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="o">/</span><span class="p">,</span> <span class="o">**</span><span class="n">values</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ui</span><span class="o">.</span><span class="n">Use</span>
+</code></pre></div>
+<ul>
+<li><code>name</code> is a component name, <code>[A-Z][A-Za-z0-9]*</code>; anything else is a <code>ValueError</code>.</li>
+<li>A value that is a <code>ui.Block</code>, or a non-empty list or tuple of blocks, is rendered by Hinoki and placed as HTML; for <code>children</code>, an empty list is an empty block too. Anything else is data: text, numbers, records, lists of records. A <code>Raw</code> string or any other <code>str</code> given to <code>ui.use</code> is text and is escaped.</li>
+<li>The blocks inside a <code>ui.use</code> are rendered without the admin's own blocks (<code>Form</code>, <code>ActionButton</code>), as inside a <code>ui.Component</code>, and nest at most 16 levels.</li>
+</ul>
+<div class="language-python highlight"><pre><span></span><code><span class="n">ui</span><span class="o">.</span><span class="n">use</span><span class="p">(</span>
+    <span class="s2">"Orders"</span><span class="p">,</span>
+    <span class="n">orders</span><span class="o">=</span><span class="p">[</span>
+        <span class="p">{</span><span class="s2">"number"</span><span class="p">:</span> <span class="s2">"A-7"</span><span class="p">,</span> <span class="s2">"url"</span><span class="p">:</span> <span class="s2">"/orders/7"</span><span class="p">,</span> <span class="s2">"lines"</span><span class="p">:</span> <span class="p">[{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"Tea"</span><span class="p">,</span> <span class="s2">"quantity"</span><span class="p">:</span> <span class="mi">2</span><span class="p">}]}</span>
+    <span class="p">],</span>
+<span class="p">)</span>
+<span class="n">ui</span><span class="o">.</span><span class="n">use</span><span class="p">(</span><span class="s2">"OrderCard"</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="n">order</span><span class="p">,</span> <span class="n">children</span><span class="o">=</span><span class="p">[</span><span class="n">ui</span><span class="o">.</span><span class="n">Text</span><span class="p">(</span><span class="s2">"Ship today"</span><span class="p">)])</span>
+</code></pre></div>
+<p>The names are checked twice:</p>
+<ul>
+<li><strong>When <code>ui.use</code> is called</strong>, against every renderer and admin already prepared in the process. A name that none of them knows, or a parameter that no renderer's component of that name takes, is a <code>TypeError</code>. Before any renderer is prepared (at import, for example), the call is not checked yet.</li>
+</ul>
+<div class="language-text highlight"><pre><span></span><code>TypeError: ui.use('Pill', hreff=...): Pill has no parameter hreff in any configured theme; did you mean href?
+TypeError: ui.use('Pil'): no component named Pil in any configured renderer; did you mean Pill?
+</code></pre></div>
+<ul>
+<li><strong>When a renderer places it</strong>, against the component that renderer resolves, since two renderers may have different files for one name. A missing required parameter, an unknown one or an unknown component is a <code>TemplateError</code>, so a <code>500</code>, that names the page and the theme:</li>
+</ul>
+<div class="language-text highlight"><pre><span></span><code>TemplateError: ui.use('Pill') placed by ui page 'Inbox' (theme studio): Pill (templates/components/Pill.html): Pill needs href
+</code></pre></div>
+<p>When one component needs different parameters in two prepared renderers, preparing the second logs a warning on the <code>hinoki.ui</code> logger: <code>Tag needs hint in ui.PageRenderer(theme='studio', assets='/_other') (theme studio) but not in ui.PageRenderer(theme='studio', assets='/_ui') (theme studio); ui.use calls must pass it</code>.</p>
+<h2 id="checked-at-startup">Checked at startup<a class="headerlink" href="#checked-at-startup" title="Permanent link">&para;</a></h2>
+<p>When a worker starts, each renderer compiles every component it can reach and composes them: every <code>{% use %}</code> names a component that exists, passes only its parameters, passes each required one and each section the component places, and passes nothing twice. A block (<code>children</code> or a section) passed to a parameter the component places inside an attribute is refused there too. Cycles, components nested more than 16 levels deep and a page that would expand to more than 1,000,000 nodes are refused. Every problem of every template is listed, at most 20 per template; the message is the first one.</p>
+<div class="language-text highlight"><pre><span></span><code>templates/components/Bar.html:2:6: {% use Pill /%}: Pill has no parameter hreff; did you mean href? Its parameters are active (optional), count (optional), href, label
+templates/components/Bar.html:2:6: {% use Pill /%}: Pill needs href (read outside any {% if %} at templates/components/Pill.html:1:26)
+templates/components/Bar.html:1:9: {% use Pill %}: Pill does not place children; Its parameters are active (optional), count (optional), href, label
+templates/components/Bar.html:1:9: {% use Pill href="/" label="x" label="y" /%}: label is given twice
+templates/components/Bad.html:1:4: unknown tag {% iff x %}; did you mean {% if %}? Blocks are if and for; a component name starts with an uppercase letter
+templates/components/Bad.html:1:4: {{ name|upper }}: only a name or a dotted path goes inside {{ }}; format the value in Python
+templates/components/Bad.html:1:4: {% for href in rows %}: the loop variable href has the name of a parameter of this component; choose another name
+</code></pre></div>
+<p><code>hinoki check</code> composes the app's templates directory with the built-in components without starting a server, and exits with status <code>2</code> on a problem:</p>
+<div class="language-console highlight"><pre><span></span><code><span class="gp">$ </span>hinoki<span class="w"> </span>check
+<span class="go">error: templates/components/Bar.html:1:7: {% use Nowhere /%}: no component named Nowhere; (looked in app templates, built-in)</span>
+</code></pre></div>
+<h2 id="where-values-and-tags-may-go">Where values and tags may go<a class="headerlink" href="#where-values-and-tags-may-go" title="Permanent link">&para;</a></h2>
+<p>The page sends a strict content-security-policy (<code>default-src 'self'</code>, no <code>'unsafe-inline'</code>), so a browser would silently drop inline script and style. A component template refuses them at startup instead, and refuses every place where escaping cannot protect a value:</p>
+<table>
+<thead>
+<tr>
+<th>Refused</th>
+<th>Message</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>&lt;script&gt;</code></td>
+<td><code>a &lt;script&gt; element is refused: the page's CSP blocks inline script; load a script file with the page's scripts=</code></td>
+</tr>
+<tr>
+<td>an event handler such as <code>onclick</code></td>
+<td><code>an event handler attribute is refused: the page's CSP blocks inline script (onclick)</code></td>
+</tr>
+<tr>
+<td>a <code>style</code> attribute</td>
+<td><code>a style attribute is refused: the page's CSP blocks inline styles; use a class</code></td>
+</tr>
+<tr>
+<td>a <code>&lt;form&gt;</code></td>
+<td><code>a &lt;form&gt; is refused: ui components are read-only</code></td>
+</tr>
+<tr>
+<td>a value in an unquoted attribute, a tag name or an attribute name</td>
+<td><code>{{ x }} is refused in the unquoted value of the href attribute of &lt;a&gt;: escaping is not enough there</code></td>
+</tr>
+<tr>
+<td>a block tag inside an address</td>
+<td><code>{% if %} is refused inside the value of href: a block tag in an address could build its scheme; build the address in Python</code></td>
+</tr>
+<tr>
+<td>a component or a section inside a tag</td>
+<td><code>{% use B /%} is refused inside a tag: components and sections go in text, between tags</code></td>
+</tr>
+</tbody>
+</table>
+<p>The same elements and attributes as for <a href="../ui-components/#what-a-template-may-not-contain"><code>ui.Component</code></a> are refused (<code>&lt;style&gt;</code>, <code>&lt;iframe&gt;</code>, <code>&lt;meta&gt;</code>, <code>&lt;link&gt;</code>, <code>srcdoc</code>, SVG animation, ...). A block tag may sit in text, between whole attributes of a start tag (<code>&lt;a href="{{ href }}"{% if active %} aria-current="page"{% endif %}&gt;</code>), or inside a quoted value that is not an address, <code>on*</code> or <code>style</code> (<code>class="btn{% if primary %} primary{% endif %}"</code>); each branch must end where it started.</p>
+<p><strong>Addresses.</strong> A value in an address attribute (<code>href</code>, <code>src</code>, <code>action</code>, <code>poster</code>, <code>xlink:href</code>, ...) is checked when the page renders, together with the literal text around it up to the first <code>/</code>, <code>?</code> or <code>#</code>. An address with no scheme, or with <code>http</code>, <code>https</code>, <code>mailto</code> or <code>tel</code>, is kept and escaped; anything else (<code>javascript:</code>, <code>data:</code>, ...) becomes <code>about:invalid</code>, and the <code>hinoki.ui</code> logger warns with the component and the value's name, never the value: <code>Pill.href: an unsafe URL was replaced by about:invalid</code>.</p>
+<p>A fully literal address (<code>href="javascript:x()"</code>, <code>src="data:..."</code>) is checked when the template is compiled: a scheme other than these, or a character reference (<code>&amp;...</code>) before the scheme, is refused. A theme or an <code>Admin(templates=...)</code> directory also loads nothing from another origin and places <code>{{ csrf }}</code> only in the form's csrf input (<a href="../themes/#security">theme security</a>).</p>
+<h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
+<ul>
+<li>64 KiB per template, 10,000 nodes per template, <code>if</code> and <code>for</code> nested 16 deep.</li>
+<li>Components nested 16 deep; a page that expands to more than 1,000,000 nodes is refused at startup.</li>
+<li>One render may loop again over lists it already looped over for at most 100,000 items in total; the first loop over each list is free.</li>
+<li>A rendered page is at most 64 MiB.</li>
+</ul>
+<h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="../ui-pages/">Build HTML pages from blocks</a></li>
+<li><a href="../ui-components/">Build your own components</a>, for components with a Python class</li>
+<li><a href="../admin-customize/">Customize the admin</a></li>
+<li><a href="../email-templates/">Email templates</a>, the same tag family for mail</li>
+</ul>
+        
+        <aside class="related" aria-label="Related pages">
+          <p class="related__label">Related</p>
+          <ul><li><a href="../ui-pages/">Build HTML pages from blocks</a></li><li><a href="../ui-components/">Build your own components</a></li><li><a href="../admin-customize/">Customize the admin</a></li><li><a href="../email-templates/">Email templates</a></li></ul>
+        </aside>
+        
+      </article>
+
+      <nav class="pager" aria-label="Previous and next page">
+        <a class="pager__link pager__link--prev" href="../ui-pages/"><small>Previous</small><span>Build HTML pages from blocks</span></a>
+        <a class="pager__link pager__link--next" href="../ui-components/"><small>Next</small><span>Build your own components</span></a>
+      </nav>
+    </main>
+
+    <aside class="margin" aria-label="On this page">
+      <div class="margin__sticky">
+        
+        <p class="margin__label">On this page</p>
+        <nav class="toc" data-toc>
+          <span class="toc__marker" aria-hidden="true"></span>
+          
+          
+            <ul><li><a href="#a-component-is-a-file">A component is a file</a></li><li><a href="#where-components-come-from">Where components come from</a></li><li><a href="#the-language">The language</a></li><li><a href="#parameters-are-inferred">Parameters are inferred</a></li><li><a href="#from-python-uiuse">From Python: ui.use</a></li><li><a href="#checked-at-startup">Checked at startup</a></li><li><a href="#where-values-and-tags-may-go">Where values and tags may go</a></li><li><a href="#limits">Limits</a></li><li><a href="#see-also">See also</a></li></ul>
+          
+        </nav>
+        
+        <dl class="titleblock">
+          <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 03:18:36 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/templates.md">Edit on GitHub</a></dd></div>
+        </dl>
+      </div>
+    </aside>
+  </div>
+  
+
+  <footer class="foot">
+    <div class="foot__inner">
+      <div class="foot__about">
+        <a class="foot__brand" href=".." aria-label="Hinoki home">
+          <svg class="brand__mark" viewBox="0 0 276 394" aria-hidden="true"><use href="../static/hinoki-logo.svg#mark"/></svg>
+          <svg class="brand__word" viewBox="0 0 655 184" aria-hidden="true"><use href="../static/hinoki-logo.svg#wordmark"/></svg>
+        </a>
+        <p class="foot__tagline">High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.</p>
+        <a class="foot__repo" href="https://github.com/caspel26/hinoki" target="_blank" rel="noopener noreferrer" aria-label="Hinoki on GitHub (opens in a new tab)"><span>Source on GitHub</span><span class="i i--external-link" aria-hidden="true"></span></a>
+      </div>
+      <nav aria-labelledby="foot-docs">
+        <p class="foot__title" id="foot-docs">Docs</p>
+        <ul>
+          
+            
+          
+            <li><a href="../getting-started/">Get started</a></li>
+          
+            <li><a href="../tutorial/">Tutorial</a></li>
+          
+            <li><a href="../guides/">Guides</a></li>
+          
+            
+          
+            <li><a href="../reference/">Reference</a></li>
+          
+            
+          
+        </ul>
+      </nav>
+      <nav aria-labelledby="foot-project">
+        <p class="foot__title" id="foot-project">Project</p>
+        <ul>
+          <li><a href="../status/">Status</a></li>
+          <li><a class="foot__ext" href="https://github.com/caspel26/hinoki/blob/main/ROADMAP.md" target="_blank" rel="noopener noreferrer" aria-label="Roadmap (opens in a new tab)"><span>Roadmap</span><span class="i i--external-link" aria-hidden="true"></span></a></li>
+          <li><a class="foot__ext" href="https://github.com/caspel26/hinoki/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer" aria-label="Contributing (opens in a new tab)"><span>Contributing</span><span class="i i--external-link" aria-hidden="true"></span></a></li>
+        </ul>
+      </nav>
+      <nav aria-labelledby="foot-legal">
+        <p class="foot__title" id="foot-legal">Legal</p>
+        <ul>
+          <li><a class="foot__ext" href="https://github.com/caspel26/hinoki/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" aria-label="Licence, MIT (opens in a new tab)"><span>Licence (MIT)</span><span class="i i--external-link" aria-hidden="true"></span></a></li>
+          <li><a href="../static/icons/lucide/LICENSE.txt">Lucide icons (ISC)</a></li>
+        </ul>
+      </nav>
+      <div class="foot__bottom">
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.0.1</span> <span class="chip">pre-alpha</span></span>
+        <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
+        <span>© 2026 caspel26</span>
+      </div>
+    </div>
+  </footer>
+
+  <div class="overlay" data-overlay hidden></div>
+  <div class="palette" data-palette role="dialog" aria-modal="true" aria-label="Search" hidden>
+    <div class="palette__box">
+      <div class="palette__bar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <input type="text" data-palette-input placeholder="Search docs, rules, commands…" autocomplete="off" spellcheck="false" aria-label="Search">
+        <kbd>esc</kbd>
+      </div>
+      <ul class="palette__list" data-palette-list role="listbox" aria-label="Results"></ul>
+      <div class="palette__foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span></div>
+    </div>
+  </div>
+  <div class="toast" data-toast role="status" aria-live="polite"></div>
+  <div class="popover" data-popover role="tooltip" hidden></div>
+
+  <script>window.HN = { base: "..", repo: "https://github.com/caspel26/hinoki", site: "https://hinoki.caspel.dev/dev" };</script>
+  <script src="../static/js/hinoki.js" defer></script>
+  
+  
+  
+</body>
+</html>

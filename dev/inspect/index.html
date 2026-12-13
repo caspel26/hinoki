@@ -325,7 +325,15 @@
               
             
               
+                <li><a class="side__link" href="../templates/"><span>Page templates and components</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../ui-components/"><span>Build your own components</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../themes/"><span>Directory themes</span></a></li>
               
             
               
@@ -545,8 +553,8 @@
           <h1 id="inspect-an-application">Inspect an application<a class="headerlink" href="#inspect-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:31:46 UTC">December 11, 2026</span></span>
-            <span>13 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:33:49 UTC">December 13, 2026</span></span>
+            <span>14 min read</span>
           </p>
           
         </header>
@@ -612,6 +620,11 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
 </thead>
 <tbody>
 <tr>
+<td><code>--theme PATH</code></td>
+<td>check only the theme directory at <code>PATH</code>, with the themes it extends; no project or application is read</td>
+<td>off</td>
+</tr>
+<tr>
 <td><code>--rules MODULE:ATTRIBUTE</code></td>
 <td>the <code>RuleSet</code> to run</td>
 <td>the application's own rules: <code>Hinoki(rules=...)</code>, else the <code>[project] rules</code> of <code>hinoki.toml</code> (<a href="../rules/#which-rules-run">which rules run</a>)</td>
@@ -658,6 +671,13 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
 </tr>
 </tbody>
 </table>
+<p>Before the rules run, <code>check</code> loads and checks the application's <code>ui.Component</code> classes and composes the templates as startup does: the configured theme (<code>[ui] theme</code>) and the app's templates directory (<code>[ui] templates</code> in <code>hinoki.toml</code>) with the built-in components, and each included admin and page renderer with its own theme and override directory. Every template problem found is an <code>error:</code> line with its file, line and column, followed by the source line and a caret, and the exit status is <code>2</code> (<a href="../templates/#checked-at-startup">page templates</a>).</p>
+<p><code>check --theme PATH</code> checks one <a href="../themes/">theme directory</a> without a project: its <code>theme.toml</code>, stylesheets, assets and components, and the themes it extends. Paths are shown relative to the theme:</p>
+<div class="language-text highlight"><pre><span></span><code>error: theme ledger: components/AdminSidebar.html:2:11: 'taglin' is not a value of AdminSidebar (contract 1); did you mean 'tagline'?
+    2 | &lt;small&gt;{{ taglin }}&lt;/small&gt;&lt;/nav&gt;
+      |           ^
+</code></pre></div>
+<p>A manifest key, a token value and a stylesheet problem (<code>@import</code>, a cross-origin URL, a missing asset) name their line the same way. A token the manifest sets that neither Hinoki nor the theme's CSS reads is a <code>warning:</code>, which keeps exit status <code>0</code>; a clean theme prints <code>theme NAME: no problems</code>.</p>
 <p><code>check --live</code> is the one option that opens a database: it only reads the tables
 the models name, a missing SQLite file is an error and never created, and the
 live columns no model uses are listed on standard error without failing
@@ -913,7 +933,7 @@ values with no printable default (secrets, unset values). See
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:31:46 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:33:49 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/inspect.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

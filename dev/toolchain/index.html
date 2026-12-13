@@ -249,8 +249,8 @@
           <h1 id="toolchain-and-ci">Toolchain and CI<a class="headerlink" href="#toolchain-and-ci" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 18:18:28 UTC">December 11, 2026</span></span>
-            <span>7 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 03:04:07 UTC">December 13, 2026</span></span>
+            <span>8 min read</span>
           </p>
           
         </header>
@@ -314,6 +314,12 @@ The PyO3 extension build backend requires maturin ≥ 1.16.0 (<code>[build-syste
 </tr>
 </tbody>
 </table>
+<h3 id="checks-run-by-hand">Checks run by hand<a class="headerlink" href="#checks-run-by-hand" title="Permanent link">&para;</a></h3>
+<p>Two template checks are not part of <code>pytest --cov</code>:</p>
+<ul>
+<li>The HTML context differential compares the template scanner with the html5lib tokenizer on generated and adversarial HTML. html5lib is not a locked dependency, so add it for the run: <code>uv run --locked --with html5lib pytest -p no:randomly -s tests/templatediff.py</code>. Without html5lib the file is skipped.</li>
+<li><code>tests/browser/verify.py --theme PATH</code> serves the blog example with the theme directory at <code>PATH</code> on a free port and runs the browser checks against its admin and a <code>hinoki.ui</code> page: <code>uvx --from playwright python tests/browser/verify.py --theme examples/themes/ledger</code>. The blog reads its usual <code>BLOG_*</code> settings and needs a migrated disposable database with a superuser named in <code>BLOG_ADMIN_USER</code> and <code>BLOG_ADMIN_PASSWORD</code>.</li>
+</ul>
 <h3 id="measuring-coverage">Measuring coverage<a class="headerlink" href="#measuring-coverage" title="Permanent link">&para;</a></h3>
 <p>Coverage also measures child processes (<code>patch = ["subprocess"]</code> with <code>parallel</code> and <code>sigterm</code> in <code>[tool.coverage.run]</code>), so the supervisor, worker and <code>hinoki serve</code> tests count. CI runs two phases and merges them: the main suite with <code>pytest -n 4 --cov</code>, then the isolated server and process suites (<code>tests/runtime</code>, <code>tests/kisoservertest.py</code>, <code>tests/kisoclitest.py</code>, <code>tests/wsgitest.py</code>, <code>tests/ratelimitservertest.py</code>, <code>tests/kisometricstest.py</code>, <code>tests/kisoreloadtest.py</code>, <code>tests/ratelimitsharedtest.py</code> and <code>tests/adminsharedlimittest.py</code>) with <code>--cov --cov-append</code>. Every Python version of the matrix uploads its report, so a line that only one version runs counts as covered. Locally:</p>
 <div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>pytest<span class="w"> </span>-n<span class="w"> </span><span class="m">4</span><span class="w"> </span>--cov<span class="w"> </span>--cov-report<span class="o">=</span>term-missing
@@ -366,7 +372,7 @@ test gate.</p>
 <li><strong>mypy --strict</strong> is the separate type check. No overlapping tools (no black, isort, flake8, pylint).</li>
 <li><strong>maturin</strong> is the build backend (<code>python-source = "python"</code>, extension <code>hinoki.core</code>); uv rebuilds when Rust sources change (<code>tool.uv.cache-keys</code>).</li>
 <li>Cognitive complexity is capped at 15 for every Python function and Rust function/closure. CI runs pinned <code>complexipy</code> and <code>rust-code-analysis-cli</code>; test and development code are included. Refactor over-budget functions instead of suppressing analyzer findings.</li>
-<li><strong>Unsafe Rust is gated.</strong> <code>kiso</code>, <code>hinoki-orm</code>, <code>hinoki-mail</code> and <code>hinoki-ratelimit</code> have <code>#![forbid(unsafe_code)]</code>; <code>hinoki-bindings</code> has <code>#![deny(unsafe_code)]</code>, so a new <code>unsafe</code> block fails the build until its function carries a narrow <code>#[allow(unsafe_code)]</code> and a <code>SAFETY:</code> comment stating why it is sound. Today there are four categories: the inherited-listener descriptor in <code>kiso.rs</code> (<code>OwnedFd::from_raw_fd</code>), the <code>openat</code> call that opens a static file beneath its root in <code>staticfiles.rs</code> (<code>libc::openat</code> and <code>OwnedFd::from_raw_fd</code>), the CPython FFI calls of the typed decoder, and two typed-decoder functions (<code>string</code> and <code>number</code>) that use <code>str::from_utf8_unchecked</code> on bytes checked to be ASCII.</li>
+<li><strong>Unsafe Rust is gated.</strong> <code>kiso</code>, <code>hinoki-orm</code>, <code>hinoki-mail</code>, <code>hinoki-ratelimit</code> and <code>hinoki-template</code> have <code>#![forbid(unsafe_code)]</code>; <code>hinoki-bindings</code> has <code>#![deny(unsafe_code)]</code>, so a new <code>unsafe</code> block fails the build until its function carries a narrow <code>#[allow(unsafe_code)]</code> and a <code>SAFETY:</code> comment stating why it is sound. Today there are four categories: the inherited-listener descriptor in <code>kiso.rs</code> (<code>OwnedFd::from_raw_fd</code>), the <code>openat</code> call that opens a static file beneath its root in <code>staticfiles.rs</code> (<code>libc::openat</code> and <code>OwnedFd::from_raw_fd</code>), the CPython FFI calls of the typed decoder, and two typed-decoder functions (<code>string</code> and <code>number</code>) that use <code>str::from_utf8_unchecked</code> on bytes checked to be ASCII.</li>
 <li>Dependency groups: <code>lint</code>, <code>typecheck</code>, <code>test</code>, aggregated by <code>dev</code>. Granian is both the optional runtime server extra and a test dependency for server integration coverage.</li>
 </ul>
 <h2 id="two-environments-two-responsibilities">Two environments, two responsibilities<a class="headerlink" href="#two-environments-two-responsibilities" title="Permanent link">&para;</a></h2>
@@ -453,14 +459,14 @@ test gate.</p>
           
           
             <ul><li><a href="#setup">Setup</a></li><li><a href="#gates">Gates</a>
-            <ul><li><a href="#measuring-coverage">Measuring coverage</a></li><li><a href="#database-tests">Database tests</a></li></ul>
+            <ul><li><a href="#checks-run-by-hand">Checks run by hand</a></li><li><a href="#measuring-coverage">Measuring coverage</a></li><li><a href="#database-tests">Database tests</a></li></ul>
           </li><li><a href="#decisions">Decisions</a></li><li><a href="#two-environments-two-responsibilities">Two environments, two responsibilities</a></li><li><a href="#ci-workflow-hygiene">CI workflow hygiene</a></li><li><a href="#native-extension-editable-install-rebuild-wheel">Native extension: editable install, rebuild, wheel</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 18:18:28 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 03:04:07 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/toolchain.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

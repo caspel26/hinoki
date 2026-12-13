@@ -115,7 +115,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `admin` | `session_hours` | `12` | `1` to `720`; a signed-in admin session ends this long after sign-in, whatever else happens |
 | `admin` | `idle_minutes` | `120` | `1` to `session_hours * 60`; ... or this long after its last request |
 | `admin` | `min_password_length` | `12` | `8` to `128`; the shortest password the admin's own users may have |
-| `admin` | `theme` | unset | A built-in admin theme name (`studio`, `console`, `paper`, `bento`) used by an `Admin` without its own `theme=`; an unknown name is refused when the settings load |
+| `admin` | `theme` | unset | The theme of an `Admin` without its own `theme=`: a built-in name (`studio`, `console`, `paper`, `bento`), an [installed theme](https://hinoki.caspel.dev/dev/themes.md#installed-themes) or the path of a [theme directory](https://hinoki.caspel.dev/dev/themes.md); an unknown name is refused when the settings load, a path is read when the application starts |
 | `response` | `cookie_format` | `standard` | `settings.CookieFormat.STANDARD` or `.DJANGO`: the `Set-Cookie` form `Response.set_cookie` and `delete_cookie` write ([cookies](https://hinoki.caspel.dev/dev/cookies.md#header-form)) |
 | `response` | `datetime_utc` | `+00:00` | `+00:00` or `Z`: how JSON writes a datetime whose offset is zero ([JSON bytes](https://hinoki.caspel.dev/dev/codecs.md#match-another-stacks-json-bytes)) |
 | `response` | `datetime_precision` | `us` | `us` or `ms`: keep a datetime's or time's fraction of a second, or cut it to three digits |

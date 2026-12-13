@@ -301,8 +301,8 @@
           <h1 id="ui-pages-and-components-api">UI pages and components API<a class="headerlink" href="#ui-pages-and-components-api" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></span>
-            <span>7 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 00:20:54 UTC">December 13, 2026</span></span>
+            <span>10 min read</span>
           </p>
           
         </header>
@@ -492,11 +492,12 @@ is read-only.</p>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">PageRenderer</span><span class="p">(</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">assets</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"/_ui"</span><span class="p">,</span>
-    <span class="n">theme</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Theme</span> <span class="o">=</span> <span class="s2">"studio"</span><span class="p">,</span>
+    <span class="n">theme</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">PathLike</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="n">Theme</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">site</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
     <span class="n">stylesheets</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
     <span class="n">scripts</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
     <span class="n">lang</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"en"</span><span class="p">,</span>
+    <span class="n">templates</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">PathLike</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -508,13 +509,24 @@ is read-only.</p>
 
         <p>Renders a <code>ui.Page</code> as a complete HTML document with a theme.</p>
 <p>Include it in the application (<code>include=[pages, ...]</code>): it serves its
-stylesheet at <code>{assets}/{theme}.css</code> under the mount around it. A route
+stylesheet at <code>{assets}/{theme}.css</code> under the mount around it, and a
+directory theme's assets at <code>{assets}/assets/{theme}/{file}</code>. A route
 that renders with a renderer the application does not include stops
 startup. <code>site</code> is added to every <code>&lt;title&gt;</code>; <code>stylesheets</code> and
-<code>scripts</code> are same-origin paths on every page. Use one renderer per look:
-two with the same <code>assets</code> and theme serve the same path.</p>
+<code>scripts</code> are same-origin paths on every page. Each renderer owns its
+<code>assets</code> path: two renderers need two <code>assets</code> paths.</p>
+<p><code>theme</code> is a built-in name, a <code>ui.Theme</code>, the name of an installed
+theme or the path of a theme directory; a name or path is read when the
+renderer starts, a relative path against the directory of <code>hinoki.toml</code>.
+Without one, the renderer uses <code>[ui] theme</code> from <code>hinoki.toml</code>, else
+<code>studio</code>.</p>
 <p><code>respond(page, status=404)</code> answers another status with the same
 headers; annotate the route <code>-&gt; ui.Page | http.HTML</code>.</p>
+<p><code>templates</code> is a directory of template-only components,
+<code>components/&lt;Name&gt;.html</code>, read when the renderer starts: a component
+there wins over one of the same name in the app's templates directory
+(<code>[ui] templates</code> in <code>hinoki.toml</code>) and over a built-in one. A relative
+path is resolved against the current directory when the renderer starts.</p>
 
 
 
@@ -606,16 +618,42 @@ headers; annotate the route <code>-&gt; ui.Page | http.HTML</code>.</p>
 
 
 
-<h3 id="hinoki.ui.PageRenderer.theme" class="doc doc-heading">
-            <span class="doc doc-object-name doc-attribute-name">theme</span>
+<h3 id="hinoki.ui.PageRenderer.choice" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">choice</span>
 
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
   </span>
 
-<a href="#hinoki.ui.PageRenderer.theme" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">theme</span> <span class="o">=</span> <span class="n">resolve</span><span class="p">(</span><span class="n">theme</span><span class="p">)</span>
+<a href="#hinoki.ui.PageRenderer.choice" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">choice</span><span class="p">:</span> <span class="n">ThemeChoice</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="n">choose</span><span class="p">(</span><span class="n">theme</span><span class="p">,</span> <span class="s2">"ui.PageRenderer(theme=...)"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">theme</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+    <span class="k">else</span> <span class="n">THEMES</span><span class="p">[</span><span class="s2">"studio"</span><span class="p">]</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.ui.PageRenderer.theme_base" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">theme_base</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.ui.PageRenderer.theme_base" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">theme_base</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -716,6 +754,30 @@ headers; annotate the route <code>-&gt; ui.Page | http.HTML</code>.</p>
 
 
 
+<h3 id="hinoki.ui.PageRenderer.templates_directory" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">templates_directory</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.ui.PageRenderer.templates_directory" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">templates_directory</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="n">Path</span><span class="p">(</span><span class="n">templates</span><span class="p">)</span> <span class="k">if</span> <span class="n">templates</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
 <h3 id="hinoki.ui.PageRenderer.mount" class="doc doc-heading">
             <span class="doc doc-object-name doc-attribute-name">mount</span>
 
@@ -751,6 +813,30 @@ headers; annotate the route <code>-&gt; ui.Page | http.HTML</code>.</p>
 </code></pre></div>
 
     <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.ui.PageRenderer.theme" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">theme</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#hinoki.ui.PageRenderer.theme" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">theme</span><span class="p">:</span> <span class="n">Theme</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The theme, once read; a name or path is read when the renderer starts.</p>
 
     </div>
 
@@ -808,6 +894,29 @@ headers; annotate the route <code>-&gt; ui.Page | http.HTML</code>.</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="hinoki.ui.PageRenderer.bind_theme" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">bind_theme</span>
+
+
+<a href="#hinoki.ui.PageRenderer.bind_theme" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">bind_theme</span><span class="p">(</span>
+    <span class="n">choice</span><span class="p">:</span> <span class="n">ThemeChoice</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">base</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Called by <code>Hinoki.prepare()</code>: <code>[ui] theme</code> when the renderer was
+given none, and the directory a relative theme path is read from.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="hinoki.ui.PageRenderer.bind_mount" class="doc doc-heading">
             <span class="doc doc-object-name doc-function-name">bind_mount</span>
 
@@ -848,6 +957,50 @@ headers; annotate the route <code>-&gt; ui.Page | http.HTML</code>.</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="hinoki.ui.PageRenderer.bind_app_templates" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">bind_app_templates</span>
+
+
+<a href="#hinoki.ui.PageRenderer.bind_app_templates" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">bind_app_templates</span><span class="p">(</span>
+    <span class="n">directory</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="n">TemplatesDirectory</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Read the app's templates directory too, below this renderer's own:
+<code>Hinoki.prepare()</code> passes <code>[ui] templates</code> before preparing it.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.ui.PageRenderer.directories" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">directories</span>
+
+
+<a href="#hinoki.ui.PageRenderer.directories" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">directories</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">TemplatesDirectory</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The template directories above the built-ins, top first; a relative
+<code>templates=</code> is resolved against the current directory now.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="hinoki.ui.PageRenderer.prepare" class="doc doc-heading">
             <span class="doc doc-object-name doc-function-name">prepare</span>
 
@@ -879,6 +1032,28 @@ headers; annotate the route <code>-&gt; ui.Page | http.HTML</code>.</p>
     <div class="doc doc-contents ">
 
         <p>The hidden <code>API</code> class serving the theme stylesheet.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.ui.PageRenderer.answer" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">answer</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.ui.PageRenderer.answer" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">answer</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Response</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
 
 
     </div>
@@ -1005,11 +1180,11 @@ headers as a rendered page.</p>
 
     <div class="doc doc-contents first">
             <p class="doc doc-class-bases">
-              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.ui.Block (hinoki.ui.blocks.Block)" href="#hinoki.ui.Block">Block</a></code></p>
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.schema.Schema" href="../schemas/#hinoki.schema.Schema">Schema</a></code>, <code><a class="autorefs autorefs-internal" title="hinoki.ui.Block (hinoki.ui.blocks.Block)" href="#hinoki.ui.Block">Block</a></code></p>
 
 
 
-        <p>The base class of custom components: a dataclass with a <code>template</code>.</p>
+        <p>The base class of custom components: a <code>Schema</code> with a <code>template</code>.</p>
 <p>A field is a value (<code>str</code>, <code>int</code>, <code>float</code>, <code>Decimal</code>, <code>bool</code>,
 <code>date</code>, <code>datetime</code>, <code>UUID</code> or an <code>Enum</code>, optionally <code>| None</code>)
 placed with <code>{{ field }}</code>, or a slot (a <code>ui.Block</code>, or a <code>tuple</code> or
@@ -1059,6 +1234,90 @@ placeholder and every placeholder names a field. A subclass without a
 
 
 
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.ui.Component.validate" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">validate</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.ui.Component.validate" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">validate</span><span class="p">(</span><span class="n">data</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.ui.Component.validate_json" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">validate_json</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.ui.Component.validate_json" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">validate_json</span><span class="p">(</span><span class="n">raw</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.ui.Component.from_model" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">from_model</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.ui.Component.from_model" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">from_model</span><span class="p">(</span><span class="n">row</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="o">**</span><span class="n">extra</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.ui.Component.dump" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">dump</span>
+
+
+<a href="#hinoki.ui.Component.dump" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">dump</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
 
 
 
@@ -1215,7 +1474,12 @@ loaded, never at import. The path must be absolute, for example
 
 
 <a href="#hinoki.ui.TemplateError" class="headerlink" title="Permanent link">&para;</a></h2>
-
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">TemplateError</span><span class="p">(</span>
+    <span class="o">*</span><span class="n">args</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span>
+    <span class="n">problems</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">PageProblem</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
+    <span class="n">truncated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
 
     <div class="doc doc-contents first">
             <p class="doc doc-class-bases">
@@ -1223,7 +1487,10 @@ loaded, never at import. The path must be absolute, for example
 
 
 
-        <p>A template cannot be rendered with the values given.</p>
+        <p>A template cannot be compiled or rendered with the values given.</p>
+<p><code>problems</code> lists every problem a page template has, as <code>(template, code,
+line, column, message)</code>; <code>truncated</code> says that more were found than are
+listed. The message is the first problem.</p>
 
 
 
@@ -1232,6 +1499,165 @@ loaded, never at import. The path must be absolute, for example
 
 
 
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="hinoki.ui.fields" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.ui.fields</span>
+
+
+<a href="#hinoki.ui.fields" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">fields</span><span class="p">(</span>
+    <span class="bp">cls</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">Component</span><span class="p">],</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">dataclasses</span><span class="o">.</span><span class="n">Field</span><span class="p">[</span><span class="n">Any</span><span class="p">],</span> <span class="o">...</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>The fields of a component class, prepared first: <code>dataclasses.fields</code>
+called before the class is first used sees no field yet.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="hinoki.ui.use" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.ui.use</span>
+
+
+<a href="#hinoki.ui.use" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">use</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">/</span><span class="p">,</span> <span class="o">**</span><span class="n">values</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Use</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>The component <code>name</code> with <code>values</code>, as a block.</p>
+<p>The names are checked now against every renderer prepared in this
+process: an unknown component or a parameter no renderer's component
+takes raises <code>TypeError</code>. The values are checked when a renderer places
+the block.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.ui.Use" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.ui.Use</span>
+
+
+<a href="#hinoki.ui.Use" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">Use</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">values</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">])</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.ui.Block (hinoki.ui.blocks.Block)" href="#hinoki.ui.Block">Block</a></code></p>
+
+
+
+        <p>A component to render by name, with its values: what <code>ui.use</code> returns.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.ui.Use.name" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">name</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.ui.Use.name" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">name</span> <span class="o">=</span> <span class="n">name</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.ui.Use.values" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">values</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.ui.Use.values" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">values</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span> <span class="o">=</span> <span class="n">types</span><span class="o">.</span><span class="n">MappingProxyType</span><span class="p">(</span>
+    <span class="nb">dict</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+
+
+
+  </div>
 
     </div>
 
@@ -1253,7 +1679,9 @@ loaded, never at import. The path must be absolute, for example
 
 
 
-        <p>The base class of every block a page or a section holds.</p>
+        <p>The base class of every block a page or a section holds. A <code>Schema</code>
+field typed with blocks holds Python objects only: it cannot be read from
+or written to JSON (<code>__hinoki_python_only__</code>).</p>
 
 
 
@@ -1965,6 +2393,10 @@ an <code>http(s)</code> address) the whole card is a link.</p>
     <span class="n">extra_css</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
     <span class="n">layout</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"sidebar"</span><span class="p">,</span>
     <span class="n">list_style</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"table"</span><span class="p">,</span>
+    <span class="n">base_styles</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="n">root</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">asset_names</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
+    <span class="n">chain</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">ThemeDirectory</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -1992,6 +2424,30 @@ an <code>http(s)</code> address) the whole card is a link.</p>
 
 
 
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.ui.Theme.load" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">load</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.ui.Theme.load" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">load</span><span class="p">(</span><span class="n">path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Theme</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Read a directory theme's manifest and validate its local files.</p>
+
+
+    </div>
+
+</div>
 
 <div class="doc doc-object doc-function">
 
@@ -2085,20 +2541,22 @@ an explicit <code>data-mode</code> and the theme's default mode.</p>
             <ul><li><a href="#pages">Pages</a></li><li><a href="#hinoki.ui.Page">Page</a>
             <ul><li><a href="#hinoki.ui.Page.blocks">blocks</a></li><li><a href="#hinoki.ui.Page.title">title</a></li><li><a href="#hinoki.ui.Page.subtitle">subtitle</a></li><li><a href="#hinoki.ui.Page.stylesheets">stylesheets</a></li><li><a href="#hinoki.ui.Page.scripts">scripts</a></li></ul>
           </li><li><a href="#hinoki.ui.PageRenderer">PageRenderer</a>
-            <ul><li><a href="#hinoki.ui.PageRenderer.media_type">media_type</a></li><li><a href="#hinoki.ui.PageRenderer.consumes_objects">consumes_objects</a></li><li><a href="#hinoki.ui.PageRenderer.assets">assets</a></li><li><a href="#hinoki.ui.PageRenderer.theme">theme</a></li><li><a href="#hinoki.ui.PageRenderer.site">site</a></li><li><a href="#hinoki.ui.PageRenderer.stylesheets">stylesheets</a></li><li><a href="#hinoki.ui.PageRenderer.scripts">scripts</a></li><li><a href="#hinoki.ui.PageRenderer.lang">lang</a></li><li><a href="#hinoki.ui.PageRenderer.mount">mount</a></li><li><a href="#hinoki.ui.PageRenderer.timezone">timezone</a></li><li><a href="#hinoki.ui.PageRenderer.stylesheet_path">stylesheet_path</a></li><li><a href="#hinoki.ui.PageRenderer.prepared">prepared</a></li><li><a href="#hinoki.ui.PageRenderer.bind_mount">bind_mount</a></li><li><a href="#hinoki.ui.PageRenderer.bind_timezone">bind_timezone</a></li><li><a href="#hinoki.ui.PageRenderer.prepare">prepare</a></li><li><a href="#hinoki.ui.PageRenderer.api">api</a></li><li><a href="#hinoki.ui.PageRenderer.stylesheet_response">stylesheet_response</a></li><li><a href="#hinoki.ui.PageRenderer.render">render</a></li><li><a href="#hinoki.ui.PageRenderer.response_headers">response_headers</a></li><li><a href="#hinoki.ui.PageRenderer.respond">respond</a></li><li><a href="#hinoki.ui.PageRenderer.document">document</a></li></ul>
+            <ul><li><a href="#hinoki.ui.PageRenderer.media_type">media_type</a></li><li><a href="#hinoki.ui.PageRenderer.consumes_objects">consumes_objects</a></li><li><a href="#hinoki.ui.PageRenderer.assets">assets</a></li><li><a href="#hinoki.ui.PageRenderer.choice">choice</a></li><li><a href="#hinoki.ui.PageRenderer.theme_base">theme_base</a></li><li><a href="#hinoki.ui.PageRenderer.site">site</a></li><li><a href="#hinoki.ui.PageRenderer.stylesheets">stylesheets</a></li><li><a href="#hinoki.ui.PageRenderer.scripts">scripts</a></li><li><a href="#hinoki.ui.PageRenderer.lang">lang</a></li><li><a href="#hinoki.ui.PageRenderer.templates_directory">templates_directory</a></li><li><a href="#hinoki.ui.PageRenderer.mount">mount</a></li><li><a href="#hinoki.ui.PageRenderer.timezone">timezone</a></li><li><a href="#hinoki.ui.PageRenderer.theme">theme</a></li><li><a href="#hinoki.ui.PageRenderer.stylesheet_path">stylesheet_path</a></li><li><a href="#hinoki.ui.PageRenderer.prepared">prepared</a></li><li><a href="#hinoki.ui.PageRenderer.bind_theme">bind_theme</a></li><li><a href="#hinoki.ui.PageRenderer.bind_mount">bind_mount</a></li><li><a href="#hinoki.ui.PageRenderer.bind_timezone">bind_timezone</a></li><li><a href="#hinoki.ui.PageRenderer.bind_app_templates">bind_app_templates</a></li><li><a href="#hinoki.ui.PageRenderer.directories">directories</a></li><li><a href="#hinoki.ui.PageRenderer.prepare">prepare</a></li><li><a href="#hinoki.ui.PageRenderer.api">api</a></li><li><a href="#hinoki.ui.PageRenderer.answer">answer</a></li><li><a href="#hinoki.ui.PageRenderer.stylesheet_response">stylesheet_response</a></li><li><a href="#hinoki.ui.PageRenderer.render">render</a></li><li><a href="#hinoki.ui.PageRenderer.response_headers">response_headers</a></li><li><a href="#hinoki.ui.PageRenderer.respond">respond</a></li><li><a href="#hinoki.ui.PageRenderer.document">document</a></li></ul>
           </li><li><a href="#components">Components</a></li><li><a href="#hinoki.ui.Component">Component</a>
-            <ul><li><a href="#hinoki.ui.Component.template">template</a></li></ul>
+            <ul><li><a href="#hinoki.ui.Component.template">template</a></li><li><a href="#hinoki.ui.Component.validate">validate</a></li><li><a href="#hinoki.ui.Component.validate_json">validate_json</a></li><li><a href="#hinoki.ui.Component.from_model">from_model</a></li><li><a href="#hinoki.ui.Component.dump">dump</a></li></ul>
           </li><li><a href="#hinoki.ui.Template">Template</a>
             <ul><li><a href="#hinoki.ui.Template.source">source</a></li><li><a href="#hinoki.ui.Template.path">path</a></li><li><a href="#hinoki.ui.Template.file">file</a></li><li><a href="#hinoki.ui.Template.read">read</a></li></ul>
-          </li><li><a href="#hinoki.ui.TemplateError">TemplateError</a></li><li><a href="#blocks">Blocks</a></li><li><a href="#hinoki.ui.Block">Block</a></li><li><a href="#hinoki.ui.Section">Section</a></li><li><a href="#hinoki.ui.Text">Text</a></li><li><a href="#hinoki.ui.Notice">Notice</a></li><li><a href="#hinoki.ui.Table">Table</a></li><li><a href="#hinoki.ui.Details">Details</a></li><li><a href="#hinoki.ui.Stats">Stats</a></li><li><a href="#hinoki.ui.Chart">Chart</a></li><li><a href="#hinoki.ui.Link">Link</a></li><li><a href="#values-in-blocks">Values in blocks</a></li><li><a href="#hinoki.ui.Badge">Badge</a></li><li><a href="#hinoki.ui.Avatar">Avatar</a></li><li><a href="#hinoki.ui.Stat">Stat</a></li><li><a href="#hinoki.ui.Tone">Tone</a></li><li><a href="#themes">Themes</a></li><li><a href="#hinoki.ui.Theme">Theme</a>
-            <ul><li><a href="#hinoki.ui.Theme.check">check</a></li><li><a href="#hinoki.ui.Theme.tokens_css">tokens_css</a></li></ul>
+          </li><li><a href="#hinoki.ui.TemplateError">TemplateError</a></li><li><a href="#hinoki.ui.fields">fields</a></li><li><a href="#hinoki.ui.use">use</a></li><li><a href="#hinoki.ui.Use">Use</a>
+            <ul><li><a href="#hinoki.ui.Use.name">name</a></li><li><a href="#hinoki.ui.Use.values">values</a></li></ul>
+          </li><li><a href="#blocks">Blocks</a></li><li><a href="#hinoki.ui.Block">Block</a></li><li><a href="#hinoki.ui.Section">Section</a></li><li><a href="#hinoki.ui.Text">Text</a></li><li><a href="#hinoki.ui.Notice">Notice</a></li><li><a href="#hinoki.ui.Table">Table</a></li><li><a href="#hinoki.ui.Details">Details</a></li><li><a href="#hinoki.ui.Stats">Stats</a></li><li><a href="#hinoki.ui.Chart">Chart</a></li><li><a href="#hinoki.ui.Link">Link</a></li><li><a href="#values-in-blocks">Values in blocks</a></li><li><a href="#hinoki.ui.Badge">Badge</a></li><li><a href="#hinoki.ui.Avatar">Avatar</a></li><li><a href="#hinoki.ui.Stat">Stat</a></li><li><a href="#hinoki.ui.Tone">Tone</a></li><li><a href="#themes">Themes</a></li><li><a href="#hinoki.ui.Theme">Theme</a>
+            <ul><li><a href="#hinoki.ui.Theme.load">load</a></li><li><a href="#hinoki.ui.Theme.check">check</a></li><li><a href="#hinoki.ui.Theme.tokens_css">tokens_css</a></li></ul>
           </li><li><a href="#hinoki.ui.THEMES">THEMES</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 00:20:54 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/ui.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

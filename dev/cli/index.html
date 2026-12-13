@@ -325,7 +325,15 @@
               
             
               
+                <li><a class="side__link" href="../templates/"><span>Page templates and components</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../ui-components/"><span>Build your own components</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../themes/"><span>Directory themes</span></a></li>
               
             
               
@@ -545,8 +553,8 @@
           <h1 id="command-line">Command line<a class="headerlink" href="#command-line" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:33:09 UTC">December 6, 2026</span></span>
-            <span>19 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:33:49 UTC">December 13, 2026</span></span>
+            <span>20 min read</span>
           </p>
           
         </header>
@@ -583,6 +591,12 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
 </tr>
 <tr>
 <td></td>
+<td><code>hinoki theme new NAME --from THEME\|--blank</code></td>
+<td>Write a theme directory: a copy of a built-in or installed theme, or a blank one that extends nothing.</td>
+<td><a href="#theme">below</a></td>
+</tr>
+<tr>
+<td></td>
 <td><code>hinoki dev</code> / <code>serve</code></td>
 <td>Run with reload / run for production, on Kiso or Granian; <code>--interface wsgi</code> serves a WSGI callable.</td>
 <td><a href="../serving/">Serve</a></td>
@@ -602,7 +616,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
 <tr>
 <td>Inspect</td>
 <td><code>hinoki check</code></td>
-<td>Run the architecture rules.</td>
+<td>Run the architecture rules; <code>--theme PATH</code> checks one theme directory without a project.</td>
 <td><a href="../inspect/#check">Inspect</a></td>
 </tr>
 <tr>
@@ -764,6 +778,38 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
 uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>app<span class="w"> </span>list<span class="w"> </span>--format<span class="w"> </span>json
 </code></pre></div>
 <p>The text output shows each app in dependency order with its model module and migration package (or <code>models: none</code> for API-only apps), the <code>events</code> target when set, and prerequisites. JSON contains the same fields (<code>name</code>, <code>models</code>, <code>migrations</code>, <code>requires</code>, <code>events</code>) under an <code>apps</code> key. The command only reads and validates <code>hinoki.toml</code>: it does not import app modules, connect to a database or start the app. Without a manifest, it prints an error and exits 2.</p>
+<h2 id="theme"><code>theme</code><a class="headerlink" href="#theme" title="Permanent link">&para;</a></h2>
+<p><code>hinoki theme new NAME</code> writes a <a href="../themes/">theme directory</a> that
+<code>hinoki check --theme</code> accepts as written. Choose exactly one starting point:</p>
+<div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>theme<span class="w"> </span>new<span class="w"> </span>ledger<span class="w"> </span>--from<span class="w"> </span>paper
+uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>theme<span class="w"> </span>new<span class="w"> </span>plain<span class="w"> </span>--blank<span class="w"> </span>--path<span class="w"> </span>themes/plain
+uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>check<span class="w"> </span>--theme<span class="w"> </span>ledger
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--from THEME</code></td>
+<td>copy a built-in or <a href="../themes/#installed-themes">installed</a> theme: <code>theme.toml</code> extends it and repeats its tokens, <code>components/</code> holds every built-in component (the theme's own file when it has one) under a <code>{# Name, contract 1: ... #}</code> comment listing the values it may read, and <code>theme.css</code> and <code>assets/</code> start empty</td>
+</tr>
+<tr>
+<td><code>--blank</code></td>
+<td>the smallest theme: <code>extends = "none"</code>, no tokens and no components, and a <code>theme.css</code> with the skip link and the visually hidden class, since Hinoki's base styles are not loaded</td>
+</tr>
+<tr>
+<td><code>--path PATH</code></td>
+<td>the directory to write (default <code>./NAME</code>)</td>
+</tr>
+</tbody>
+</table>
+<p><code>NAME</code> is 1 to 40 of <code>a-z</code>, <code>0-9</code> and <code>-</code>, and not a built-in theme's name.
+An existing path, an invalid name or an unknown <code>--from</code> theme exits <code>2</code> and
+writes nothing. An installed theme is located, never imported.</p>
 <h2 id="admin"><code>admin</code><a class="headerlink" href="#admin" title="Permanent link">&para;</a></h2>
 <p>The admin's own users are managed from the admin itself, except the first one:</p>
 <div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span class="w"> </span>ada<span class="w">            </span><span class="c1"># asks for the password twice, no echo</span>
@@ -1090,13 +1136,13 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
           
             <ul><li><a href="#commands">Commands</a></li><li><a href="#targets-and-short-commands">Targets and short commands</a>
             <ul><li><a href="#help-and-completion">Help and completion</a></li><li><a href="#terminal-output">Terminal output</a></li></ul>
-          </li><li><a href="#app">app</a></li><li><a href="#admin">admin</a></li><li><a href="#migrations">migrations</a></li><li><a href="#db">db</a></li><li><a href="#mcp">mcp</a></li><li><a href="#skills">skills</a></li><li><a href="#manage">manage</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#app">app</a></li><li><a href="#theme">theme</a></li><li><a href="#admin">admin</a></li><li><a href="#migrations">migrations</a></li><li><a href="#db">db</a></li><li><a href="#mcp">mcp</a></li><li><a href="#skills">skills</a></li><li><a href="#manage">manage</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:33:09 UTC">December 6, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:33:49 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cli.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

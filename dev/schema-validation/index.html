@@ -325,7 +325,15 @@
               
             
               
+                <li><a class="side__link" href="../templates/"><span>Page templates and components</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../ui-components/"><span>Build your own components</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../themes/"><span>Directory themes</span></a></li>
               
             
               
@@ -545,7 +553,7 @@
           <h1 id="validate-input">Validate input<a class="headerlink" href="#validate-input" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:46:02 UTC">December 1, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 00:37:05 UTC">December 13, 2026</span></span>
             <span>9 min read</span>
           </p>
           
@@ -816,6 +824,8 @@ combine only one base that declares fields with slots; declare the others with
 <p><code>Schema</code> has its own metaclass, so a schema cannot also inherit from a class
 whose metaclass is <code>abc.ABCMeta</code> (<code>abc.ABC</code>, a <code>Protocol</code>): Python reports a
 metaclass conflict. Keep such a base out of the schema's bases.</p>
+<h2 id="fields-that-hold-ui-blocks">Fields that hold <code>ui</code> blocks<a class="headerlink" href="#fields-that-hold-ui-blocks" title="Permanent link">&para;</a></h2>
+<p>A field typed <code>ui.Block</code>, <code>ui.Children</code>, or a <code>list</code>, <code>tuple</code> or <code>Sequence</code> of <code>ui.Block</code> (alone or in a union, optionally with <code>None</code>) holds Python objects that have no JSON form. A <a href="../ui-components/#a-component-is-a-schema"><code>ui.Component</code></a> checks those values when it is built and keeps a list as a tuple. A schema that holds such a field at any depth is Python-only: <code>validate</code> and <code>validate_json</code> raise <code>TypeError</code> (<code>Card holds ui.Block fields (body); build it in Python, it cannot be read from JSON</code>), and a route that reads or returns it is refused when it registers. A block field takes no <code>Field(...)</code> constraints. OpenAPI document generation raises <code>RegistrationError</code> if it reaches such a schema, including through an error's <code>details_schema</code>. An MCP tool built from the OpenAPI document reports the same error.</p>
 <h2 id="text-that-cannot-be-stored">Text that cannot be stored<a class="headerlink" href="#text-that-cannot-be-stored" title="Permanent link">&para;</a></h2>
 <p>A string or dict key containing NUL (<code>\u0000</code>) is refused with <code>nul</code> or
 <code>key_nul</code> on both lanes, after the length checks and before <code>pattern</code>:
@@ -851,13 +861,13 @@ lone surrogate) is refused with <code>type</code>.</p>
           
             <ul><li><a href="#built-in-and-custom-validation">Built-in and custom validation</a></li><li><a href="#normalize-text">Normalize text</a></li><li><a href="#reshape-input-with-before_validate">Reshape input with @before_validate</a></li><li><a href="#read-loose-input-coercelax">Read loose input: coerce=LAX</a></li><li><a href="#which-lane-runs-what">Which lane runs what</a></li><li><a href="#one-pass-json-body">One-pass JSON body</a>
             <ul><li><a href="#what-a-problem-reports">What a problem reports</a></li><li><a href="#native-constructor-and-validate">Native constructor and validate</a></li><li><a href="#where-fields-live">Where fields live</a></li></ul>
-          </li><li><a href="#text-that-cannot-be-stored">Text that cannot be stored</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#fields-that-hold-ui-blocks">Fields that hold ui blocks</a></li><li><a href="#text-that-cannot-be-stored">Text that cannot be stored</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 16:46:02 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 00:37:05 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/schema-validation.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

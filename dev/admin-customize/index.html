@@ -325,7 +325,15 @@
               
             
               
+                <li><a class="side__link" href="../templates/"><span>Page templates and components</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../ui-components/"><span>Build your own components</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../themes/"><span>Directory themes</span></a></li>
               
             
               
@@ -545,8 +553,8 @@
           <h1 id="customize-the-admin">Customize the admin<a class="headerlink" href="#customize-the-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></span>
-            <span>41 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:12:15 UTC">December 13, 2026</span></span>
+            <span>45 min read</span>
           </p>
           
         </header>
@@ -625,7 +633,7 @@
 </tr>
 <tr>
 <td><code>per_page</code>, <code>show_count</code></td>
-<td>Page size; row count in the sidebar</td>
+<td>Page size (1–500 rows); row count in the sidebar</td>
 <td>The site's <code>Admin(per_page=20, show_count=False)</code></td>
 </tr>
 <tr>
@@ -640,6 +648,12 @@
 </tr>
 </tbody>
 </table>
+<p>Use an integer from 1 through 500 for <code>Admin(per_page=...)</code> and
+<code>ModelAdmin.per_page</code>. For example, <code>admin.Admin(per_page=50)</code> sets the
+default for every registered model. Set <code>per_page = 100</code> on a model's
+<code>ModelAdmin</code> to change that model's page size. Invalid site values raise
+<code>ValueError</code> when the site is created, and invalid model values raise
+<code>RegistrationError</code> when the model admin is registered.</p>
 <p><code>Tone</code> (<code>NEUTRAL</code>, <code>ACCENT</code>, <code>OK</code>, <code>WARN</code>, <code>DANGER</code>, <code>INFO</code>) is the color role of badges, stats and events. Without configuration the label and plural come from the model, the order from <code>@db.ordered_by</code> and the "last modified" line from its <code>@db.timestamps()</code> column.</p>
 <p>Search matches a row when any <code>search</code> column contains the typed text, compared case-insensitively as text (a number or date matches its printed form). Naming an <code>exclude</code>d column in <code>search</code> is refused at registration, because which rows match would reveal its value.</p>
 <p>Form inputs follow the column type: text, number, checkbox, UUID, datetime, <code>date</code>, <code>time</code> (without a UTC offset), <code>Decimal</code> (finite values only) and <code>Enum</code> (a select of member names). Another type is shown read-only. A time or decimal that is retyped but means the stored value (<code>09:30</code> for <code>09:30:00</code>, <code>12.5</code> for <code>12.50</code>) is not saved again.</p>
@@ -1123,12 +1137,9 @@ the caller may see.</p>
 <h3 id="use-components-in-admin-pages">Use components in admin pages<a class="headerlink" href="#use-components-in-admin-pages" title="Permanent link">&para;</a></h3>
 <p>A <a href="../ui-components/"><code>ui.Component</code></a> is a block, so it goes wherever a block does on an admin page: directly in a <code>Page</code> or a <code>Section</code>, in a <code>Table</code> cell and as a <code>Details</code> value. Define it as described in <a href="../ui-components/">Build your own components</a> and register it with the <code>components</code> key of its app in <code>hinoki.toml</code>; the admin renders it with the same checked template a ui page uses.</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># blog/components.py</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">dataclasses</span>
-
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">ui</span>
 
 
-<span class="nd">@dataclasses</span><span class="o">.</span><span class="n">dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">Meter</span><span class="p">(</span><span class="n">ui</span><span class="o">.</span><span class="n">Component</span><span class="p">):</span>
     <span class="n">template</span> <span class="o">=</span> <span class="s1">'&lt;span class="meter"&gt;{{ label }}: &lt;b&gt;{{ value }}&lt;/b&gt;%&lt;/span&gt;'</span>
     <span class="n">label</span><span class="p">:</span> <span class="nb">str</span>
@@ -1141,7 +1152,7 @@ the caller may see.</p>
 <span class="nd">@site</span><span class="o">.</span><span class="n">page</span><span class="p">(</span><span class="s2">"/usage"</span><span class="p">,</span> <span class="n">title</span><span class="o">=</span><span class="s2">"Usage"</span><span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">usage</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">PageRequest</span><span class="p">[</span><span class="kc">None</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">:</span>
     <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span>
-        <span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">(</span><span class="s2">"Disk"</span><span class="p">,</span> <span class="n">Meter</span><span class="p">(</span><span class="s2">"Used"</span><span class="p">,</span> <span class="mi">40</span><span class="p">)),</span>
+        <span class="n">admin</span><span class="o">.</span><span class="n">Section</span><span class="p">(</span><span class="s2">"Disk"</span><span class="p">,</span> <span class="n">Meter</span><span class="p">(</span><span class="n">label</span><span class="o">=</span><span class="s2">"Used"</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="mi">40</span><span class="p">)),</span>
         <span class="n">admin</span><span class="o">.</span><span class="n">Link</span><span class="p">(</span><span class="s2">"Storage settings"</span><span class="p">,</span> <span class="n">page</span><span class="o">.</span><span class="n">admin_url</span><span class="p">(</span><span class="s2">"settings"</span><span class="p">)),</span>
     <span class="p">)</span>
 </code></pre></div>
@@ -1453,12 +1464,173 @@ the caller may see.</p>
 </code></pre></div>
 <p>One invalid or refused row saves nothing, the parent included. An inline shows and saves at most 50 rows; edit the others on the child model's own list. Inlines do not nest, and <code>fields</code> takes the child's own columns, without its primary key or many-to-many fields.</p>
 <h2 id="replace-the-html-or-the-stylesheet">Replace the HTML or the stylesheet<a class="headerlink" href="#replace-the-html-or-the-stylesheet" title="Permanent link">&para;</a></h2>
-<p><code>Admin(templates="admin_ui")</code> reads <code>admin_ui/components/NAME.html</code> before the built-in component of the same name (<code>shell</code>, <code>sidebar</code>, <code>table</code>, <code>form</code>, <code>field</code>, <code>auth</code> for the sign-in page, ...) and appends <code>admin_ui/admin.css</code> after the theme. Copy the built-in component from the package as a starting point; keep its <code>{{ value }}</code> (escaped) and <code>{{{ raw }}}</code> placeholders.</p>
+<p><code>Admin(templates="admin_ui")</code> reads <code>admin_ui/components/NAME.html</code> in place of the built-in component it names, and appends <code>admin_ui/admin.css</code> after the theme. <code>NAME</code> is one of the file names below (<code>shell</code>, <code>sidebar</code>, <code>table</code>, <code>form</code>, <code>field</code>, <code>auth</code> for the sign-in page, ...). An override is plain HTML with placeholders and no logic: <code>{{ value }}</code> is escaped, and <code>{{{ value }}}</code> places HTML the admin has already rendered. It may leave out any value except <code>csrf</code>, and may use only the values its component is given:</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Component</th>
+<th>Values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>activity.html</code></td>
+<td><code>Activity</code></td>
+<td><code>{{{ items }}}</code></td>
+</tr>
+<tr>
+<td><code>auth.html</code></td>
+<td><code>AdminAuth</code></td>
+<td><code>{{ theme }}</code>, <code>{{ title }}</code>, <code>{{ site }}</code>, <code>{{ stylesheet }}</code>, <code>{{{ sprite }}}</code>, <code>{{{ logo }}}</code>, <code>{{{ notice }}}</code>, <code>{{ action }}</code>, <code>{{ csrf }}</code>, <code>{{{ fields }}}</code>, <code>{{ submit }}</code>, <code>{{{ links }}}</code></td>
+</tr>
+<tr>
+<td><code>avatar.html</code></td>
+<td><code>Avatar</code></td>
+<td><code>{{ initials }}</code>, <code>{{{ name }}}</code></td>
+</tr>
+<tr>
+<td><code>badge.html</code></td>
+<td><code>Badge</code></td>
+<td><code>{{ tone }}</code>, <code>{{ icon }}</code>, <code>{{ label }}</code></td>
+</tr>
+<tr>
+<td><code>card.html</code></td>
+<td><code>Panel</code></td>
+<td><code>{{ ident }}</code>, <code>{{ title }}</code>, <code>{{{ tools }}}</code>, <code>{{{ body }}}</code></td>
+</tr>
+<tr>
+<td><code>cards.html</code></td>
+<td><code>Cards</code></td>
+<td><code>{{{ items }}}</code></td>
+</tr>
+<tr>
+<td><code>confirm.html</code></td>
+<td><code>AdminConfirm</code></td>
+<td><code>{{ action }}</code>, <code>{{ csrf }}</code>, <code>{{{ hidden }}}</code>, <code>{{ message }}</code>, <code>{{ button_class }}</code>, <code>{{ button_label }}</code>, <code>{{ cancel }}</code></td>
+</tr>
+<tr>
+<td><code>datatable.html</code></td>
+<td><code>DataTable</code></td>
+<td><code>{{ caption }}</code>, <code>{{{ head }}}</code>, <code>{{{ rows }}}</code></td>
+</tr>
+<tr>
+<td><code>drawer.html</code></td>
+<td><code>AdminDrawer</code></td>
+<td><code>{{ close }}</code>, <code>{{ title }}</code>, <code>{{{ badge }}}</code>, <code>{{{ actions }}}</code>, <code>{{{ form }}}</code></td>
+</tr>
+<tr>
+<td><code>empty.html</code></td>
+<td><code>Empty</code></td>
+<td><code>{{ message }}</code></td>
+</tr>
+<tr>
+<td><code>event.html</code></td>
+<td><code>Event</code></td>
+<td><code>{{ tone }}</code>, <code>{{ icon }}</code>, <code>{{ text }}</code>, <code>{{ when }}</code></td>
+</tr>
+<tr>
+<td><code>field.html</code></td>
+<td><code>AdminField</code></td>
+<td><code>{{ name }}</code>, <code>{{ label }}</code>, <code>{{{ control }}}</code>, <code>{{{ help }}}</code></td>
+</tr>
+<tr>
+<td><code>fieldset.html</code></td>
+<td><code>AdminFieldset</code></td>
+<td><code>{{{ open }}}</code>, <code>{{ title }}</code>, <code>{{{ fields }}}</code></td>
+</tr>
+<tr>
+<td><code>form.html</code></td>
+<td><code>AdminForm</code></td>
+<td><code>{{ action }}</code>, <code>{{{ enctype }}}</code>, <code>{{ csrf }}</code>, <code>{{{ summary }}}</code>, <code>{{{ fields }}}</code>, <code>{{{ meta }}}</code>, <code>{{{ delete }}}</code>, <code>{{ cancel }}</code>, <code>{{ submit }}</code></td>
+</tr>
+<tr>
+<td><code>navitem.html</code></td>
+<td><code>AdminNavItem</code></td>
+<td><code>{{ href }}</code>, <code>{{{ current }}}</code>, <code>{{ icon }}</code>, <code>{{ label }}</code>, <code>{{{ count }}}</code></td>
+</tr>
+<tr>
+<td><code>notice.html</code></td>
+<td><code>Notice</code></td>
+<td><code>{{ tone }}</code>, <code>{{ role }}</code>, <code>{{ icon }}</code>, <code>{{ message }}</code></td>
+</tr>
+<tr>
+<td><code>page.html</code></td>
+<td><code>AdminPage</code></td>
+<td><code>{{ theme }}</code>, <code>{{ title }}</code>, <code>{{ site }}</code>, <code>{{ stylesheet }}</code>, <code>{{ script }}</code>, <code>{{{ sprite }}}</code>, <code>{{{ shell }}}</code></td>
+</tr>
+<tr>
+<td><code>pageheader.html</code></td>
+<td><code>PageHeader</code></td>
+<td><code>{{ title }}</code>, <code>{{ subtitle }}</code>, <code>{{{ actions }}}</code></td>
+</tr>
+<tr>
+<td><code>pagination.html</code></td>
+<td><code>AdminPagination</code></td>
+<td><code>{{ summary }}</code>, <code>{{{ pages }}}</code></td>
+</tr>
+<tr>
+<td><code>search.html</code></td>
+<td><code>AdminSearch</code></td>
+<td><code>{{ action }}</code>, <code>{{{ hidden }}}</code>, <code>{{ query }}</code>, <code>{{ placeholder }}</code></td>
+</tr>
+<tr>
+<td><code>shell.html</code></td>
+<td><code>AdminShell</code></td>
+<td><code>{{ edit }}</code>, <code>{{ layout }}</code>, <code>{{ list_style }}</code>, <code>{{{ sidebar }}}</code>, <code>{{{ topbar }}}</code>, <code>{{{ header }}}</code>, <code>{{{ notice }}}</code>, <code>{{{ content }}}</code>, <code>{{{ drawer }}}</code></td>
+</tr>
+<tr>
+<td><code>sidebar.html</code></td>
+<td><code>AdminSidebar</code></td>
+<td><code>{{ home }}</code>, <code>{{{ logo }}}</code>, <code>{{ site }}</code>, <code>{{ tagline }}</code>, <code>{{{ nav }}}</code>, <code>{{{ extra }}}</code>, <code>{{{ user }}}</code></td>
+</tr>
+<tr>
+<td><code>statcard.html</code></td>
+<td><code>StatCard</code></td>
+<td><code>{{ tone }}</code>, <code>{{ icon }}</code>, <code>{{ label }}</code>, <code>{{ value }}</code>, <code>{{{ spark }}}</code></td>
+</tr>
+<tr>
+<td><code>stats.html</code></td>
+<td><code>Stats</code></td>
+<td><code>{{{ cards }}}</code></td>
+</tr>
+<tr>
+<td><code>tab.html</code></td>
+<td><code>AdminTab</code></td>
+<td><code>{{ href }}</code>, <code>{{{ current }}}</code>, <code>{{ label }}</code></td>
+</tr>
+<tr>
+<td><code>table.html</code></td>
+<td><code>AdminTable</code></td>
+<td><code>{{ bulk_action }}</code>, <code>{{ csrf }}</code>, <code>{{{ bulkbar }}}</code>, <code>{{ caption }}</code>, <code>{{{ head }}}</code>, <code>{{{ rows }}}</code></td>
+</tr>
+<tr>
+<td><code>toolbar.html</code></td>
+<td><code>AdminToolbar</code></td>
+<td><code>{{{ tabs }}}</code>, <code>{{{ search }}}</code>, <code>{{{ actions }}}</code></td>
+</tr>
+<tr>
+<td><code>topbar.html</code></td>
+<td><code>AdminTopbar</code></td>
+<td><code>{{{ crumbs }}}</code>, <code>{{ search_action }}</code>, <code>{{ query }}</code>, <code>{{{ actions }}}</code></td>
+</tr>
+<tr>
+<td><code>usercard.html</code></td>
+<td><code>AdminUserCard</code></td>
+<td><code>{{{ avatar }}}</code>, <code>{{ name }}</code>, <code>{{ role }}</code>, <code>{{{ action }}}</code></td>
+</tr>
+</tbody>
+</table>
+<div class="language-html highlight"><pre><span></span><code><span class="cm">&lt;!-- admin_ui/components/navitem.html --&gt;</span>
+<span class="p">&lt;</span><span class="nt">a</span> <span class="na">class</span><span class="o">=</span><span class="s">"hn-nav-item"</span> <span class="na">href</span><span class="o">=</span><span class="s">"{{ href }}"</span><span class="err">{{{</span> <span class="na">current</span> <span class="err">}}}</span><span class="p">&gt;&lt;</span><span class="nt">span</span> <span class="na">class</span><span class="o">=</span><span class="s">"hn-nav-label"</span><span class="p">&gt;</span>{{ label }}<span class="p">&lt;/</span><span class="nt">span</span><span class="p">&gt;</span>{{{ count }}}<span class="p">&lt;/</span><span class="nt">a</span><span class="p">&gt;</span>
+</code></pre></div>
+<p>The built-in components are templates in the package, <code>hinoki/ui/assets/components/&lt;Component&gt;.html</code>; read them for the markup and the <code>hn-*</code> classes to keep, but write an override in the syntax above, under the file name from the table. The built-in components check every address they place (a link's <code>href</code>, a form's <code>action</code>): a value that is not <code>http</code>, <code>https</code>, <code>mailto</code>, <code>tel</code> or a relative address is replaced by <code>about:invalid</code>, with a warning on the <code>hinoki.ui</code> logger.</p>
+<p>The bulk action bar that <code>{{{ bulkbar }}}</code> places in <code>table.html</code> carries the <code>hidden</code> attribute; <code>admin.js</code> removes it while rows are selected. <code>base.css</code> hides every <code>[hidden]</code> element with <code>display: none !important</code>, so an <code>admin.css</code> rule cannot show a hidden element by mistake.</p>
 <div class="language-css highlight"><pre><span></span><code><span class="c">/* admin_ui/admin.css */</span>
 <span class="p">.</span><span class="nc">hn-auth-card</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">border-radius</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
 <span class="p">.</span><span class="nc">hn-nav-item</span><span class="o">[</span><span class="nt">aria-current</span><span class="o">=</span><span class="s2">"page"</span><span class="o">]</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">font-weight</span><span class="p">:</span><span class="w"> </span><span class="mi">800</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
 </code></pre></div>
-<p>Hinoki loads the stylesheet and JavaScript when it builds the admin theme and derives each asset's URL version from those bytes. Restart the app after editing <code>admin_ui/admin.css</code> to serve the new stylesheet under its new URL.</p>
+<p>The override files are checked when the <code>Admin</code> is created. Hinoki reads the built-in components, the stylesheet and the JavaScript when the application starts, not when the <code>Admin</code> is created, and derives each asset's URL version from those bytes. Restart the app after editing <code>admin_ui/admin.css</code> to serve the new stylesheet under its new URL.</p>
 <h3 id="style-components-in-the-admin">Style components in the admin<a class="headerlink" href="#style-components-in-the-admin" title="Permanent link">&para;</a></h3>
 <p>A component names classes; it cannot carry CSS. Put the rules in <code>admin_ui/admin.css</code>, which <code>Admin(templates="admin_ui")</code> appends after the theme:</p>
 <div class="language-css highlight"><pre><span></span><code><span class="c">/* admin_ui/admin.css */</span>
@@ -1548,6 +1720,7 @@ the caller may see.</p>
 <span class="p">)</span>
 <span class="n">site</span> <span class="o">=</span> <span class="n">admin</span><span class="o">.</span><span class="n">Admin</span><span class="p">(</span><span class="n">theme</span><span class="o">=</span><span class="n">forest</span><span class="p">)</span>
 </code></pre></div>
+<p>A <a href="../themes/">theme directory</a> holds the tokens, CSS, assets and components of a theme without Python: <code>Admin(theme="themes/ledger")</code> reads it when the application starts, and <code>Admin(theme="ledger")</code> uses an <a href="../themes/#installed-themes">installed theme</a>. Its components replace the admin's built-in ones of the same name.</p>
 <p><code>extra_css</code> is appended after the tokens; <code>default_mode="dark"</code> starts dark until the user switches. The text and surface colour pairs of the built-in themes are tested against WCAG AA contrast. Bento was checked in Chromium and Firefox at 1440, 390, 360 and 320 px; WebKit was not run.</p>
 <h2 id="errors-and-edge-cases">Errors and edge cases<a class="headerlink" href="#errors-and-edge-cases" title="Permanent link">&para;</a></h2>
 <p>All of these fail when the <code>Admin</code> is created or the model registered, not on a request:</p>
@@ -1582,6 +1755,10 @@ the caller may see.</p>
 <tr>
 <td>A theme with a missing token, unknown layout or bad name</td>
 <td><code>ValueError</code> from the <code>Theme</code>, before any page is served</td>
+</tr>
+<tr>
+<td>A theme directory that is missing or breaks a <a href="../themes/#limits-and-checks">theme rule</a></td>
+<td><code>RegistrationError</code> when the application starts</td>
 </tr>
 <tr>
 <td><code>@site.detail</code> for a model that is not registered (or registered twice without <code>slug=</code>), on a class that is not a <code>DetailPage</code> of that model, has no <code>fields</code>, makes the wrong method <code>async</code>, needs constructor arguments, is already a detail page, or whose address is taken</td>
@@ -1664,7 +1841,7 @@ the caller may see.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:12:15 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin-customize.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

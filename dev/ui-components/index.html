@@ -325,7 +325,15 @@
               
             
               
+                <li><a class="side__link" href="../templates/"><span>Page templates and components</span></a></li>
+              
+            
+              
                 <li><a class="side__link is-active" href="./" aria-current="page"><span>Build your own components</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../themes/"><span>Directory themes</span></a></li>
               
             
               
@@ -545,24 +553,18 @@
           <h1 id="build-your-own-components">Build your own components<a class="headerlink" href="#build-your-own-components" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 18:18:28 UTC">December 11, 2026</span></span>
-            <span>11 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 00:48:17 UTC">December 13, 2026</span></span>
+            <span>14 min read</span>
           </p>
           
         </header>
         
-<p>A <code>ui.Component</code> is a block you define: a frozen dataclass whose fields are the values and whose <code>template</code> is a small piece of HTML with placeholders. A component goes anywhere a built-in block does: on a <a href="../ui-pages/">ui page</a>, inside a <code>Section</code>, in a table cell or a detail value, and on an <a href="../admin-customize/#use-components-in-admin-pages">admin page</a>.</p>
+<p>A <code>ui.Component</code> is a block you define: a <a href="../schemas/"><code>Schema</code></a> whose fields are the values and whose <code>template</code> is a small piece of HTML with placeholders. Like any <code>Schema</code>, it is built with keyword arguments, frozen, and validated when it is built. A component goes anywhere a built-in block does: on a <a href="../ui-pages/">ui page</a>, inside a <code>Section</code>, in a table cell or a detail value, and on an <a href="../admin-customize/#use-components-in-admin-pages">admin page</a>.</p>
 <p>There is no logic in a template. It has placeholders and nothing else, and Hinoki checks it when the application starts: every place where escaping cannot protect a value is refused with a message that names the class, the line and the column. That check is why a component is safe to feed with request data.</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># shop/components.py</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">dataclasses</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
-
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">ui</span>
 
-<span class="n">HERE</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="vm">__file__</span><span class="p">)</span><span class="o">.</span><span class="n">parent</span>
 
-
-<span class="nd">@dataclasses</span><span class="o">.</span><span class="n">dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">Progress</span><span class="p">(</span><span class="n">ui</span><span class="o">.</span><span class="n">Component</span><span class="p">):</span>
     <span class="n">template</span> <span class="o">=</span> <span class="p">(</span>
         <span class="s1">'&lt;p class="progress"&gt;{{ label }}: '</span>
@@ -572,22 +574,25 @@
     <span class="n">value</span><span class="p">:</span> <span class="nb">int</span>
 
 
-<span class="nd">@dataclasses</span><span class="o">.</span><span class="n">dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">Card</span><span class="p">(</span><span class="n">ui</span><span class="o">.</span><span class="n">Component</span><span class="p">):</span>
-    <span class="n">template</span> <span class="o">=</span> <span class="n">ui</span><span class="o">.</span><span class="n">Template</span><span class="o">.</span><span class="n">file</span><span class="p">(</span><span class="n">HERE</span> <span class="o">/</span> <span class="s2">"templates"</span> <span class="o">/</span> <span class="s2">"card.html"</span><span class="p">)</span>
+    <span class="n">template</span> <span class="o">=</span> <span class="s2">"templates/card.html"</span>
     <span class="n">title</span><span class="p">:</span> <span class="nb">str</span>
     <span class="n">url</span><span class="p">:</span> <span class="nb">str</span>
-    <span class="n">body</span><span class="p">:</span> <span class="n">ui</span><span class="o">.</span><span class="n">Block</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">ui</span><span class="o">.</span><span class="n">Block</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
+    <span class="n">body</span><span class="p">:</span> <span class="n">ui</span><span class="o">.</span><span class="n">Children</span> <span class="o">=</span> <span class="p">()</span>
 </code></pre></div>
 <div class="language-html highlight"><pre><span></span><code><span class="cm">&lt;!-- shop/templates/card.html --&gt;</span>
 <span class="p">&lt;</span><span class="nt">article</span> <span class="na">class</span><span class="o">=</span><span class="s">"card"</span><span class="p">&gt;</span>
   <span class="p">&lt;</span><span class="nt">h3</span><span class="p">&gt;&lt;</span><span class="nt">a</span> <span class="na">href</span><span class="o">=</span><span class="s">"{{ url }}"</span><span class="p">&gt;</span>{{ title }}<span class="p">&lt;/</span><span class="nt">a</span><span class="p">&gt;&lt;/</span><span class="nt">h3</span><span class="p">&gt;</span>
-  {{{ body }}}
+  {{ body }}
 <span class="p">&lt;/</span><span class="nt">article</span><span class="p">&gt;</span>
 </code></pre></div>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># in a handler that returns a ui.Page</span>
 <span class="n">ui</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span>
-    <span class="n">Card</span><span class="p">(</span><span class="s2">"Packing"</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"/orders/</span><span class="si">{</span><span class="n">order_id</span><span class="si">}</span><span class="s2">/label"</span><span class="p">,</span> <span class="n">Progress</span><span class="p">(</span><span class="s2">"Packed"</span><span class="p">,</span> <span class="mi">60</span><span class="p">)),</span>
+    <span class="n">Card</span><span class="p">(</span>
+        <span class="n">title</span><span class="o">=</span><span class="s2">"Packing"</span><span class="p">,</span>
+        <span class="n">url</span><span class="o">=</span><span class="sa">f</span><span class="s2">"/orders/</span><span class="si">{</span><span class="n">order_id</span><span class="si">}</span><span class="s2">/label"</span><span class="p">,</span>
+        <span class="n">body</span><span class="o">=</span><span class="p">[</span><span class="n">Progress</span><span class="p">(</span><span class="n">label</span><span class="o">=</span><span class="s2">"Packed"</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="mi">60</span><span class="p">)],</span>
+    <span class="p">),</span>
     <span class="n">title</span><span class="o">=</span><span class="sa">f</span><span class="s2">"Order </span><span class="si">{</span><span class="n">order_id</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
@@ -598,8 +603,37 @@
 <span class="p">&lt;/</span><span class="nt">article</span><span class="p">&gt;</span>
 </code></pre></div>
 <h2 id="fields-and-placeholders">Fields and placeholders<a class="headerlink" href="#fields-and-placeholders" title="Permanent link">&para;</a></h2>
-<p>The <code>template</code> is a class attribute without an annotation, either a <code>str</code> (written inline) or <code>ui.Template.file(path)</code>. A file is read when the component is loaded, never at import, and it must be at most 64 KiB of UTF-8. The path must be absolute, so build it from <code>Path(__file__)</code>; a relative one is a <code>ValueError</code> when the class is defined.</p>
-<p>Every field has exactly one kind of placeholder, and every placeholder names a field.</p>
+<p>Assign <code>template</code> as a class attribute without an annotation. Use inline text, a relative file name ending in <code>.html</code> such as <code>"templates/card.html"</code>, or <code>ui.Template.file(absolute_path)</code>. Hinoki resolves a relative file name from the module that assigns it. It reads the file when the component is loaded, and the file must be at most 64 KiB of UTF-8.</p>
+<p>A class template can branch on its field values, for example:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Status</span><span class="p">(</span><span class="n">ui</span><span class="o">.</span><span class="n">Component</span><span class="p">):</span>
+    <span class="n">template</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="s2">"{</span><span class="si">% i</span><span class="s2">f ready %}&lt;strong&gt;{{ label }}&lt;/strong&gt;"</span>
+        <span class="s2">"{</span><span class="si">% e</span><span class="s2">lse %}&lt;em&gt;{{ label }}&lt;/em&gt;{</span><span class="si">% e</span><span class="s2">ndif %}"</span>
+    <span class="p">)</span>
+    <span class="n">ready</span><span class="p">:</span> <span class="nb">bool</span>
+    <span class="n">label</span><span class="p">:</span> <span class="nb">str</span>
+</code></pre></div>
+<p>The <code>if</code> reads the Boolean field directly, and the renderer escapes <code>label</code>
+in either branch. In a template that uses page syntax, <code>{{ body }}</code>
+places a block field in text. Hinoki refuses a block placement inside an
+attribute when it loads the component. See <a href="../templates/">page templates</a>
+for conditional syntax.</p>
+<p>When a class omits <code>template</code>, its renderer can supply a file named after
+the class. For example, put <code>&lt;b&gt;{{ label }}&lt;/b&gt;</code> in
+<code>templates/components/LedgerValue.html</code> and use this component with
+<code>ui.PageRenderer(templates="templates")</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">LedgerValue</span><span class="p">(</span><span class="n">ui</span><span class="o">.</span><span class="n">Component</span><span class="p">):</span>
+    <span class="n">label</span><span class="p">:</span> <span class="nb">str</span>
+</code></pre></div>
+<p><code>LedgerValue(label="Balance")</code> validates the field in Python and the renderer
+places it using the file. For a module-level component, startup checks that the file reads declared fields and places block fields in text. If an app template file and its class both declare
+a template for the same name, startup and <code>hinoki check</code> report the two
+sources. Remove the class's <code>template</code> assignment to use the app file. Match the file name's capitalization to the class name on every platform. A file of the same name in a renderer's own <code>templates=</code> directory can replace a class template for that renderer. A <code>Schema</code> component can also iterate over validated
+records. For example, with <code>rows: tuple[Order, ...]</code>, where <code>Order</code> is a
+<code>Schema</code> with a <code>number</code> field, use
+<code>{% for row in rows %}&lt;li&gt;{{ row.number }}&lt;/li&gt;{% endfor %}</code>.</p>
+<p>A class template reads its declared fields. Templates using the legacy
+placeholder syntax check that each placeholder names a field of the right kind.</p>
 <table>
 <thead>
 <tr>
@@ -615,25 +649,43 @@
 <td>the value as text (below)</td>
 </tr>
 <tr>
-<td><code>ui.Block</code>, or a <code>tuple[ui.Block, ...]</code> or <code>Sequence[ui.Block]</code>, optionally with <code>None</code></td>
-<td><code>{{{ field }}}</code>, a <strong>slot</strong></td>
+<td><code>ui.Block</code>, <code>ui.Children</code> (a sequence of blocks), or a <code>tuple[ui.Block, ...]</code>, <code>list[ui.Block]</code> or <code>Sequence[ui.Block]</code>, optionally with <code>None</code></td>
+<td><code>{{ field }}</code> in text</td>
 <td>the blocks rendered by Hinoki</td>
 </tr>
 </tbody>
 </table>
-<p>A value is rendered as text this way: <code>None</code> (an optional field) is empty, a <code>bool</code> is <code>true</code> or <code>false</code>, an <code>Enum</code> is its <code>.value</code>, a <code>date</code> is ISO, a <code>datetime</code> is converted to the application's timezone and shown as <code>YYYY-MM-DD HH:MM</code> (a naive one is taken as UTC), and everything else is <code>str(value)</code>. A <code>str</code> subclass such as <code>Raw</code> is just a <code>str</code>: it is escaped. A value whose type does not match its field is a <code>TemplateError</code>, a <code>500</code>, that names the field and never the value:</p>
-<div class="language-text highlight"><pre><span></span><code>TemplateError: build.&lt;locals&gt;.Count.n must be int, not str
+<p>A value is rendered as text this way: <code>None</code> (an optional field) is empty, a <code>bool</code> is <code>true</code> or <code>false</code>, an <code>Enum</code> is its <code>.value</code>, a <code>date</code> is ISO, a <code>datetime</code> is converted to the application's timezone and shown as <code>YYYY-MM-DD HH:MM</code> (a naive one is taken as UTC), and everything else is <code>str(value)</code>. A <code>str</code> subclass such as <code>Raw</code> is just a <code>str</code>: it is escaped.</p>
+<p>A value whose type does not match its field is a <code>ValidationError</code> when the component is built, with the field's path, as for any <code>Schema</code>; in a handler that is a <code>500</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="n">Progress</span><span class="p">(</span><span class="n">label</span><span class="o">=</span><span class="s2">"Packed"</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="s2">"sixty"</span><span class="p">)</span>
+<span class="c1"># ValidationError: details=[ErrorDetail(path='value', code='type', message=...)]</span>
 </code></pre></div>
-<p>A slot takes one block, a tuple or list of blocks, or nothing when it is optional. It holds only <code>hinoki.ui</code> blocks and components, never an admin <code>Form</code> or <code>ActionButton</code>. Slots may hold components that have slots; nesting deeper than 16 levels is a <code>TemplateError</code> (<code>components are nested more than 16 levels deep</code>). A <code>{{{ slot }}}</code> stands in text, between tags; in an attribute it is refused.</p>
-<p>A class that is not a dataclass, a field of any other type (<code>dict</code>, <code>list[str]</code>, <code>Any</code>), a placeholder with no field, a field with no placeholder, <code>{{{ text_field }}}</code> and <code>{{ slot_field }}</code> are all refused at startup:</p>
-<div class="language-text highlight"><pre><span></span><code>component shop.components.Widget: it is not a dataclass: decorate it with @dataclasses.dataclass(frozen=True)
-component shop.components.Widget: field 'x' has the type dict[str, str]; a component field is text, a number, a date, a UUID, an Enum (optionally | None), or ui.Block or a tuple of them for a slot: templates have no logic, pass text or blocks
+<p>A slot takes one block, a tuple or list of blocks, or nothing when it is optional. A list is kept as a tuple, and a single block given to a field typed <code>ui.Children</code> becomes a one-block tuple; a mismatch raises a <code>ValidationError</code> naming the field. A slot can require a specific block subclass, such as <code>body: ui.Text</code> or <code>links: tuple[ui.Link, ...]</code>. When the field is a union of sequence types, all items must fit the same union member. It holds only <code>hinoki.ui</code> blocks and components, never an admin <code>Form</code> or <code>ActionButton</code>. Slots may hold components that have slots; nesting deeper than 16 levels is a <code>TemplateError</code> (<code>components are nested more than 16 levels deep</code>). Place a slot between HTML tags. A template with no page tags can still use the legacy triple-brace slot syntax.</p>
+<p>In a legacy template, a field of any other type (<code>dict</code>, <code>list[str]</code>, <code>Any</code>), a placeholder with no field, a field with no placeholder, <code>{{{ text_field }}}</code> and <code>{{ slot_field }}</code> are all refused at startup:</p>
+<div class="language-text highlight"><pre><span></span><code>component shop.components.Widget: field 'x' has the type dict[str, str]; a component field is text, a number, a date, a UUID, an Enum (optionally | None), or ui.Block or a tuple of them for a slot: templates have no logic, pass text or blocks
 component shop.components.Widget: {{ y }} names no field
 component shop.components.Widget: field 'y' has no placeholder
 component shop.components.Widget: {{{ label }}} is a slot, but label is not a ui.Block: write {{ label }} so its value is escaped
 component shop.components.Widget: {{ body }} holds blocks: place a slot with {{{ body }}}
 </code></pre></div>
 <p>A subclass of <code>ui.Component</code> without a <code>template</code> is an abstract base: it is never loaded and cannot render.</p>
+<h2 id="a-component-is-a-schema">A component is a <code>Schema</code><a class="headerlink" href="#a-component-is-a-schema" title="Permanent link">&para;</a></h2>
+<p>A component class needs no decorator. It is a <code>Schema</code>, so it is keyword-only and frozen, validated when it is built, understood by mypy and the IDE, and it has the <code>Schema</code> methods. A subclass adds fields to its base.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="n">Progress</span><span class="p">(</span><span class="n">label</span><span class="o">=</span><span class="s2">"Packed"</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="mi">60</span><span class="p">)</span>  <span class="c1"># a block</span>
+<span class="n">Progress</span><span class="p">(</span><span class="s2">"Packed"</span><span class="p">,</span> <span class="mi">60</span><span class="p">)</span>  <span class="c1"># TypeError: ... takes 1 positional argument but 3 were given</span>
+<span class="n">Progress</span><span class="o">.</span><span class="n">validate</span><span class="p">({</span><span class="s2">"label"</span><span class="p">:</span> <span class="s2">"Packed"</span><span class="p">,</span> <span class="s2">"value"</span><span class="p">:</span> <span class="mi">60</span><span class="p">})</span>  <span class="c1"># from decoded JSON</span>
+</code></pre></div>
+<p>The class is built the first time it is called, or when the application starts for every component it loads, so that a decorator can still follow the class statement. <code>dataclasses.fields(Progress)</code> called before that sees no field: <code>ui.fields(Progress)</code> builds the class first.</p>
+<p><strong>Blocks have no JSON form.</strong> A component (or any <code>Schema</code>) with a block field, at any depth, holds Python objects only. <code>validate</code> and <code>validate_json</code> refuse it, and a route that returns it or reads it from a request is refused when it registers, so it never reaches the OpenAPI document or MCP:</p>
+<div class="language-text highlight"><pre><span></span><code>TypeError: Card holds ui.Block fields (body); build it in Python, it cannot be read from JSON
+RegistrationError: order_card: Card is a ui.Component (it holds ui.Block fields); return it inside a ui.Page with a ui.PageRenderer, not as JSON
+</code></pre></div>
+<p>Return it inside a <code>ui.Page</code> with a <a href="../ui-pages/"><code>ui.PageRenderer</code></a>.</p>
+<h3 id="the-decorated-form">The decorated form<a class="headerlink" href="#the-decorated-form" title="Permanent link">&para;</a></h3>
+<p>A class decorated with <code>@dataclasses.dataclass(frozen=True)</code> (with or without <code>slots=True</code>) keeps working as a plain frozen dataclass: it may be built positionally (<code>Progress("Packed", 60)</code>; mypy reports the positional call), a value of the wrong type is a <code>TemplateError</code> when it is rendered (<code>Progress.value must be int, not str</code>), and the <code>Schema</code> methods refuse it:</p>
+<div class="language-text highlight"><pre><span></span><code>TypeError: Progress is a dataclass component (it is decorated); remove @dataclasses.dataclass to use it as a Schema
+</code></pre></div>
+<p>Two forms fail when the module is imported: <code>@dataclasses.dataclass</code> without <code>frozen=True</code> (<code>TypeError: cannot inherit non-frozen dataclass from a frozen one</code>), and <code>abc.ABC</code> among the bases (<code>TypeError: metaclass conflict</code>).</p>
 <h2 id="register-components">Register components<a class="headerlink" href="#register-components" title="Permanent link">&para;</a></h2>
 <p>There is no list to pass to <code>Hinoki</code>. A component is checked in three ways:</p>
 <ol>
@@ -840,8 +892,8 @@ component shop.components.Widget: /srv/shop/shop/t.html: not valid UTF-8
       </article>
 
       <nav class="pager" aria-label="Previous and next page">
-        <a class="pager__link pager__link--prev" href="../ui-pages/"><small>Previous</small><span>Build HTML pages from blocks</span></a>
-        <a class="pager__link pager__link--next" href="../websockets/"><small>Next</small><span>WebSockets</span></a>
+        <a class="pager__link pager__link--prev" href="../templates/"><small>Previous</small><span>Page templates and components</span></a>
+        <a class="pager__link pager__link--next" href="../themes/"><small>Next</small><span>Directory themes</span></a>
       </nav>
     </main>
 
@@ -853,7 +905,9 @@ component shop.components.Widget: /srv/shop/shop/t.html: not valid UTF-8
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#fields-and-placeholders">Fields and placeholders</a></li><li><a href="#register-components">Register components</a>
+            <ul><li><a href="#fields-and-placeholders">Fields and placeholders</a></li><li><a href="#a-component-is-a-schema">A component is a Schema</a>
+            <ul><li><a href="#the-decorated-form">The decorated form</a></li></ul>
+          </li><li><a href="#register-components">Register components</a>
             <ul><li><a href="#check-before-you-serve">Check before you serve</a></li></ul>
           </li><li><a href="#what-a-template-may-not-contain">What a template may not contain</a>
             <ul><li><a href="#urls">URLs</a></li></ul>
@@ -863,7 +917,7 @@ component shop.components.Widget: /srv/shop/shop/t.html: not valid UTF-8
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 18:18:28 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 00:48:17 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/ui-components.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

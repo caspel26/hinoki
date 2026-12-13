@@ -28,6 +28,13 @@ The PyO3 extension build backend requires maturin ≥ 1.16.0 (`[build-system]` i
 | Rust format / lints / tests | `cargo fmt --all --check` · `cargo clippy --workspace --all-targets -- -D warnings` · `cargo test --workspace` (see PyO3 setup below) |
 | All hooks | `uv run --locked pre-commit run --all-files` |
 
+### Checks run by hand
+
+Two template checks are not part of `pytest --cov`:
+
+- The HTML context differential compares the template scanner with the html5lib tokenizer on generated and adversarial HTML. html5lib is not a locked dependency, so add it for the run: `uv run --locked --with html5lib pytest -p no:randomly -s tests/templatediff.py`. Without html5lib the file is skipped.
+- `tests/browser/verify.py --theme PATH` serves the blog example with the theme directory at `PATH` on a free port and runs the browser checks against its admin and a `hinoki.ui` page: `uvx --from playwright python tests/browser/verify.py --theme examples/themes/ledger`. The blog reads its usual `BLOG_*` settings and needs a migrated disposable database with a superuser named in `BLOG_ADMIN_USER` and `BLOG_ADMIN_PASSWORD`.
+
 ### Measuring coverage
 
 Coverage also measures child processes (`patch = ["subprocess"]` with `parallel` and `sigterm` in `[tool.coverage.run]`), so the supervisor, worker and `hinoki serve` tests count. CI runs two phases and merges them: the main suite with `pytest -n 4 --cov`, then the isolated server and process suites (`tests/runtime`, `tests/kisoservertest.py`, `tests/kisoclitest.py`, `tests/wsgitest.py`, `tests/ratelimitservertest.py`, `tests/kisometricstest.py`, `tests/kisoreloadtest.py`, `tests/ratelimitsharedtest.py` and `tests/adminsharedlimittest.py`) with `--cov --cov-append`. Every Python version of the matrix uploads its report, so a line that only one version runs counts as covered. Locally:
@@ -96,7 +103,7 @@ test gate.
 * **mypy --strict** is the separate type check. No overlapping tools (no black, isort, flake8, pylint).
 * **maturin** is the build backend (`python-source = "python"`, extension `hinoki.core`); uv rebuilds when Rust sources change (`tool.uv.cache-keys`).
 * Cognitive complexity is capped at 15 for every Python function and Rust function/closure. CI runs pinned `complexipy` and `rust-code-analysis-cli`; test and development code are included. Refactor over-budget functions instead of suppressing analyzer findings.
-* **Unsafe Rust is gated.** `kiso`, `hinoki-orm`, `hinoki-mail` and `hinoki-ratelimit` have `#![forbid(unsafe_code)]`; `hinoki-bindings` has `#![deny(unsafe_code)]`, so a new `unsafe` block fails the build until its function carries a narrow `#[allow(unsafe_code)]` and a `SAFETY:` comment stating why it is sound. Today there are four categories: the inherited-listener descriptor in `kiso.rs` (`OwnedFd::from_raw_fd`), the `openat` call that opens a static file beneath its root in `staticfiles.rs` (`libc::openat` and `OwnedFd::from_raw_fd`), the CPython FFI calls of the typed decoder, and two typed-decoder functions (`string` and `number`) that use `str::from_utf8_unchecked` on bytes checked to be ASCII.
+* **Unsafe Rust is gated.** `kiso`, `hinoki-orm`, `hinoki-mail`, `hinoki-ratelimit` and `hinoki-template` have `#![forbid(unsafe_code)]`; `hinoki-bindings` has `#![deny(unsafe_code)]`, so a new `unsafe` block fails the build until its function carries a narrow `#[allow(unsafe_code)]` and a `SAFETY:` comment stating why it is sound. Today there are four categories: the inherited-listener descriptor in `kiso.rs` (`OwnedFd::from_raw_fd`), the `openat` call that opens a static file beneath its root in `staticfiles.rs` (`libc::openat` and `OwnedFd::from_raw_fd`), the CPython FFI calls of the typed decoder, and two typed-decoder functions (`string` and `number`) that use `str::from_utf8_unchecked` on bytes checked to be ASCII.
 * Dependency groups: `lint`, `typecheck`, `test`, aggregated by `dev`. Granian is both the optional runtime server extra and a test dependency for server integration coverage.
 
 ## Two environments, two responsibilities

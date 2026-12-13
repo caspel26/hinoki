@@ -325,7 +325,15 @@
               
             
               
+                <li><a class="side__link" href="../templates/"><span>Page templates and components</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../ui-components/"><span>Build your own components</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../themes/"><span>Directory themes</span></a></li>
               
             
               
@@ -545,7 +553,7 @@
           <h1 id="build-html-pages-from-blocks">Build HTML pages from blocks<a class="headerlink" href="#build-html-pages-from-blocks" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:39:03 UTC">December 11, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:12:15 UTC">December 13, 2026</span></span>
             <span>7 min read</span>
           </p>
           
@@ -645,9 +653,14 @@
 <td>a <a href="../ui-components/"><code>ui.Component</code></a></td>
 <td>your own block, from a checked template</td>
 </tr>
+<tr>
+<td><code>ui.use("Name", **values)</code></td>
+<td>a <a href="../templates/">template-only component</a>, a file <code>components/Name.html</code></td>
+</tr>
 </tbody>
 </table>
 <p><code>ui.Badge</code>, <code>ui.Avatar</code> and <code>ui.Tone</code> are cell values and colours; <code>ui.Stat</code> goes inside <code>ui.Stats</code>. Text, numbers, dates and <code>None</code> in a cell or a detail value are escaped as text; a <code>datetime</code> is shown as <code>YYYY-MM-DD HH:MM</code> in the application's timezone (<code>timezone</code> in the <a href="../utilities/#application-timezone">settings</a>); the page above shows <code>2026-12-01 23:30</code> for 22:30 UTC under <code>Europe/Rome</code>. <code>Raw</code> is not special in a cell: it is escaped like any text.</p>
+<p>The <code>UiDocument</code> component uses the shared <code>Document</code> skeleton for the page head, skip link and surrounding HTML. It provides the main content area, page stylesheets and scripts. The admin uses the same skeleton and supplies its script as a rendered block. The sign-in page also has a keyboard skip link that focuses the form's main region.</p>
 <h2 id="uipage"><code>ui.Page</code><a class="headerlink" href="#uipage" title="Permanent link">&para;</a></h2>
 <div class="language-python highlight"><pre><span></span><code><span class="n">ui</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span><span class="o">*</span><span class="n">blocks</span><span class="p">,</span> <span class="n">title</span><span class="p">,</span> <span class="n">subtitle</span><span class="o">=</span><span class="s2">""</span><span class="p">,</span> <span class="n">stylesheets</span><span class="o">=</span><span class="p">(),</span> <span class="n">scripts</span><span class="o">=</span><span class="p">())</span>
 </code></pre></div>
@@ -663,7 +676,7 @@
 <div class="language-text highlight"><pre><span></span><code>TypeError: a ui.Page cannot hold ActionButton: it is an admin block; ui pages are read-only
 </code></pre></div>
 <h2 id="uipagerenderer"><code>ui.PageRenderer</code><a class="headerlink" href="#uipagerenderer" title="Permanent link">&para;</a></h2>
-<div class="language-python highlight"><pre><span></span><code><span class="n">ui</span><span class="o">.</span><span class="n">PageRenderer</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">assets</span><span class="o">=</span><span class="s2">"/_ui"</span><span class="p">,</span> <span class="n">theme</span><span class="o">=</span><span class="s2">"studio"</span><span class="p">,</span> <span class="n">site</span><span class="o">=</span><span class="s2">""</span><span class="p">,</span> <span class="n">stylesheets</span><span class="o">=</span><span class="p">(),</span> <span class="n">scripts</span><span class="o">=</span><span class="p">(),</span> <span class="n">lang</span><span class="o">=</span><span class="s2">"en"</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span class="n">ui</span><span class="o">.</span><span class="n">PageRenderer</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">assets</span><span class="o">=</span><span class="s2">"/_ui"</span><span class="p">,</span> <span class="n">theme</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">site</span><span class="o">=</span><span class="s2">""</span><span class="p">,</span> <span class="n">stylesheets</span><span class="o">=</span><span class="p">(),</span> <span class="n">scripts</span><span class="o">=</span><span class="p">(),</span> <span class="n">lang</span><span class="o">=</span><span class="s2">"en"</span><span class="p">,</span> <span class="n">templates</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 </code></pre></div>
 <table>
 <thead>
@@ -675,7 +688,7 @@
 <tbody>
 <tr>
 <td><code>theme</code></td>
-<td>a built-in name (<code>studio</code>, <code>console</code>, <code>paper</code>, <code>bento</code>) or a <a href="../admin-customize/#choose-or-build-a-theme"><code>ui.Theme</code></a>. Light and dark follow the system preference through CSS, with no script; only the theme's tokens apply, not its admin layout</td>
+<td>a built-in name (<code>studio</code>, <code>console</code>, <code>paper</code>, <code>bento</code>), a <a href="../admin-customize/#choose-or-build-a-theme"><code>ui.Theme</code></a>, the name of an <a href="../themes/#installed-themes">installed theme</a> or the path of a <a href="../themes/">theme directory</a>; unset, <code>[ui] theme</code> in <code>hinoki.toml</code>, else <code>studio</code>. A path or installed name is read when the application starts. Light and dark follow the system preference through CSS, with no script; only the theme's tokens apply, not its admin layout</td>
 </tr>
 <tr>
 <td><code>site</code></td>
@@ -687,21 +700,25 @@
 </tr>
 <tr>
 <td><code>assets</code></td>
-<td>the path under which the theme's stylesheet is served, <code>/_ui</code> by default; a literal path such as <code>/_ui</code> or <code>/assets/ui</code></td>
+<td>the path under which the theme's stylesheet and <a href="../themes/#assets">assets</a> are served, <code>/_ui</code> by default; each renderer has its own; a literal path such as <code>/_ui</code> or <code>/assets/ui</code></td>
 </tr>
 <tr>
 <td><code>lang</code></td>
 <td>the <code>lang</code> of the document</td>
 </tr>
+<tr>
+<td><code>templates</code></td>
+<td>a directory of <a href="../templates/">template-only components</a>, <code>components/Name.html</code>, for this renderer only; they win over the app's templates directory (<code>[ui] templates</code> in <code>hinoki.toml</code>). A relative path is resolved against the current directory when the renderer starts</td>
+</tr>
 </tbody>
 </table>
-<p>Use the renderer as the <code>renderers=[...]</code> of a route whose handler returns a <code>ui.Page</code>. Returning anything else is a <code>TypeError</code>, so a <code>500</code> (<code>ui.PageRenderer renders a ui.Page, not str</code>). Nothing is read when the renderer is created; it reads its templates and builds its stylesheet when the application starts.</p>
+<p>Use the renderer as the <code>renderers=[...]</code> of a route whose handler returns a <code>ui.Page</code>. Returning anything else is a <code>TypeError</code>, so a <code>500</code> (<code>ui.PageRenderer renders a ui.Page, not str</code>). Nothing is read when the renderer is created; it reads its templates (its <code>templates=</code> directory, the app's templates directory and the built-in components) and builds its stylesheet when the application starts.</p>
 <h3 id="the-stylesheet-route">The stylesheet route<a class="headerlink" href="#the-stylesheet-route" title="Permanent link">&para;</a></h3>
-<p>Including the renderer adds one hidden, public route, <code>GET /_ui/{theme}.css</code>, that serves the theme's stylesheet. Each page links it with a version, <code>/_ui/paper.css?v=901eaf7935</code>, answered with <code>cache-control: public, max-age=31536000, immutable</code> when <code>v</code> is the current version and <code>no-cache</code> otherwise. Under <code>Mount("/support", [pages, order])</code> the route and the link move under <code>/support</code>; one renderer object is included under one mount only (<code>use one renderer per mount</code>). The route stays out of the OpenAPI document and of application MCP; the page routes stay in them, as <code>text/html</code> with an empty schema (add <code>include_in_schema=False</code> to hide one).</p>
+<p>Including the renderer adds one hidden, public route, <code>GET /_ui/{*path}</code>, that serves the theme's stylesheet, <code>/_ui/{theme}.css</code>, and its <a href="../themes/#assets">assets</a>, <code>/_ui/assets/{theme}/{file}</code>; any other path answers <code>404</code>. Each page links it with a version, <code>/_ui/paper.css?v=901eaf7935</code>, answered with <code>cache-control: public, max-age=31536000, immutable</code> when <code>v</code> is the current version and <code>no-cache</code> otherwise. Under <code>Mount("/support", [pages, order])</code> the route and the link move under <code>/support</code>; one renderer object is included under one mount only (<code>use one renderer per mount</code>). The route stays out of the OpenAPI document and of application MCP; the page routes stay in them, as <code>text/html</code> with an empty schema (add <code>include_in_schema=False</code> to hide one).</p>
 <p>A route that renders with a renderer the application does not include stops startup:</p>
 <div class="language-text highlight"><pre><span></span><code>RegistrationError: p uses a ui.PageRenderer that this application does not include; add it to include=[...]
 </code></pre></div>
-<p>Use one renderer per look. Two renderers with the same <code>assets</code> and theme serve the same path and the second include is refused with a duplicate-route error. A renderer shared by applications with different timezones is refused too.</p>
+<p>Use one renderer per look, each with its own <code>assets</code>. Two renderers with the same <code>assets</code> serve the same path and the second include is refused (<code>two ui.PageRenderer serve /_ui; give each renderer its own assets=</code>). A renderer shared by applications with different timezones is refused too.</p>
 <h3 id="headers">Headers<a class="headerlink" href="#headers" title="Permanent link">&para;</a></h3>
 <p>Every page it renders carries:</p>
 <ul>
@@ -727,6 +744,7 @@
 <p>A function that builds blocks serves both: <code>ui.Section</code>, <code>ui.Table</code>, <code>ui.Details</code> and the other blocks are the very classes <code>hinoki.admin</code> exports, and a <a href="../ui-components/">component</a> renders in an admin page, a table cell and a ui page alike. Only <code>Form</code>, <code>ActionButton</code> and <code>ActionForm</code> are the admin's own. Build a "block function" once and call it from an admin page handler and from a ui route; see <a href="../admin-customize/#reuse-blocks-across-pages">reuse blocks across pages</a>.</p>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
+<li><a href="../templates/">Page templates and components</a></li>
 <li><a href="../ui-components/">Build components</a></li>
 <li><a href="../static-files/">Serve static files</a></li>
 <li><a href="../admin-customize/">Customize the admin</a></li>
@@ -735,14 +753,14 @@
         
         <aside class="related" aria-label="Related pages">
           <p class="related__label">Related</p>
-          <ul><li><a href="../ui-components/">Build your own components</a></li><li><a href="../static-files/">Serve static files</a></li><li><a href="../admin-customize/">Customize the admin</a></li><li><a href="../codecs/">Parsers and renderers</a></li><li><a href="../cookies/">Cookies, redirects and HTML pages</a></li></ul>
+          <ul><li><a href="../templates/">Page templates and components</a></li><li><a href="../ui-components/">Build your own components</a></li><li><a href="../static-files/">Serve static files</a></li><li><a href="../admin-customize/">Customize the admin</a></li><li><a href="../codecs/">Parsers and renderers</a></li><li><a href="../cookies/">Cookies, redirects and HTML pages</a></li></ul>
         </aside>
         
       </article>
 
       <nav class="pager" aria-label="Previous and next page">
         <a class="pager__link pager__link--prev" href="../static-files/"><small>Previous</small><span>Serve static files</span></a>
-        <a class="pager__link pager__link--next" href="../ui-components/"><small>Next</small><span>Build your own components</span></a>
+        <a class="pager__link pager__link--next" href="../templates/"><small>Next</small><span>Page templates and components</span></a>
       </nav>
     </main>
 
@@ -762,7 +780,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:39:03 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:12:15 UTC">December 13, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/ui-pages.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
