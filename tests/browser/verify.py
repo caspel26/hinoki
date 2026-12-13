@@ -15,6 +15,21 @@ and Playwright, which is deliberately not a project dependency.
 Run once more with ``theme="bento"`` in ``examples/blog/blog/apps/blog/adminsite.py`` to include
 the Bento card-title check.
 
+With ``--theme PATH`` the script serves the blog itself, from ``examples/blog``
+on a free port, with that theme directory for the admin and for a ui page at
+``/ui/report`` (``tests/browser/themedblog.py``), and stops it afterwards; seed
+the database and create the user first, as above, and keep
+``BLOG_ADMIN__SECRET`` set:
+
+    BLOG_ADMIN__SECRET=... BLOG_ADMIN_USER=demo BLOG_ADMIN_PASSWORD=... \
+    uvx --from playwright python tests/browser/verify.py \
+        --theme examples/themes/ledger --engines chromium
+
+The ui page adds its own checks: the skip link, one main region and no
+horizontal page scroll at every viewport. A theme that extends nothing and
+has no dark tokens is not expected to change its colours with the toggle or
+the dark scheme; the toggle must still switch ``data-mode``.
+
 Checks run in every engine (Chromium, Firefox, WebKit): the Swagger UI and ReDoc
 pages render the application's document; the admin lists, searches, validates,
 creates, edits and deletes through real form submissions; a forged CSRF token is
@@ -26,8 +41,15 @@ visible. Screenshots (Chromium only) go to --out. Exit status is 1 on any failur
 
 import argparse
 import os
+import socket
+import subprocess
 import sys
 import time
+import tomllib
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +65,9 @@ VIEWPORTS = {
 }
 FAILURES: list[str] = []
 UNVERIFIED: list[str] = []
+ROOT = Path(__file__).resolve().parents[2]
+# Whether the theme under test draws a dark scheme (set by --theme).
+DARK = {"styled": True}
 
 
 def check(condition: bool, message: str) -> None:
@@ -83,6 +108,16 @@ def unlabeled(page: Page) -> list[str]:
               .filter(el => (!el.labels || el.labels.length === 0)
                             && !el.getAttribute('aria-label'))
               .map(el => el.name || el.id)"""
+        )
+    )
+
+
+def main_share(page: Page) -> float:
+    """The share of the window's width the main region takes."""
+    return float(
+        page.evaluate(
+            "document.getElementById('main').getBoundingClientRect().width"
+            " / window.innerWidth"
         )
     )
 
@@ -136,6 +171,10 @@ def layout(browser: Browser, base: str, shots: Path | None, name: str) -> None:
             where = f"{label} {size[0]}x{size[1]} {path}"
             check(not overflow(page), f"{where}: no horizontal page scroll")
             check(unlabeled(page) == [], f"{where}: every input has a label")
+            check(
+                main_share(page) >= 0.5,
+                f"{where}: the main region takes at least half the width",
+            )
             if (
                 path == "/admin/posts"
                 and page.locator('html[data-theme="bento"]').count()
@@ -285,14 +324,19 @@ def toggle(browser: Browser, base: str, shots: Path | None, name: str) -> None:
     print(f"  [{name}] colour scheme toggle")
     page = context(browser, base, VIEWPORTS["desktop"]).new_page()
     page.goto(f"{base}/admin")
+    mode = "document.documentElement.getAttribute('data-mode')"
     before = page.evaluate("getComputedStyle(document.body).backgroundColor")
     page.locator("[data-hn-theme-toggle]").click()
     after = page.evaluate("getComputedStyle(document.body).backgroundColor")
-    check(before != after, "the toggle switches light and dark")
+    chosen = page.evaluate(mode)
+    check(chosen in {"light", "dark"}, "the toggle sets data-mode")
+    if DARK["styled"]:
+        check(before != after, "the toggle switches light and dark")
     page.reload()
+    check(page.evaluate(mode) == chosen, "the choice is remembered")
     check(
         page.evaluate("getComputedStyle(document.body).backgroundColor") == after,
-        "the choice is remembered",
+        "the remembered choice keeps the colours",
     )
     bulk_bar(page, base, name)  # the same sign-in: each one counts against a limit
 
@@ -317,7 +361,11 @@ def dark(browser: Browser, base: str, shots: Path | None, name: str) -> None:
     page = context(browser, base, VIEWPORTS["desktop"], "dark").new_page()
     page.goto(f"{base}/admin/posts")
     background = page.evaluate("getComputedStyle(document.body).backgroundColor")
-    check(background != "rgb(247, 244, 252)", "dark mode changes the background")
+    page.emulate_media(color_scheme="light")
+    light = page.evaluate("getComputedStyle(document.body).backgroundColor")
+    page.emulate_media(color_scheme="dark")
+    if DARK["styled"]:
+        check(background != light, "dark mode changes the background")
     if shots:
         page.screenshot(path=str(shots / "admin-dark.png"))
 
@@ -357,9 +405,93 @@ def record_page(browser: Browser, base: str, shots: Path | None, name: str) -> N
             page.close()
 
 
+def ui_page(browser: Browser, base: str, shots: Path | None, name: str) -> None:
+    print(f"  [{name}] ui page")
+    for label, size in VIEWPORTS.items():
+        ctx = browser.new_context(
+            viewport={"width": size[0], "height": size[1]}, reduced_motion="reduce"
+        )
+        page = ctx.new_page()
+        page.goto(f"{base}/ui/report")
+        where = f"{label} {size[0]}x{size[1]} /ui/report"
+        check(
+            page.locator("a.hn-skip[href='#main']").count() == 1, f"{where}: skip link"
+        )
+        check(page.locator("#main").count() == 1, f"{where}: one main region")
+        check(not overflow(page), f"{where}: no horizontal page scroll")
+        if label == "desktop":
+            tab = "Alt+Tab" if name == "webkit" else "Tab"
+            page.keyboard.press(tab)
+            page.keyboard.press("Enter")
+            check(
+                page.evaluate("document.activeElement.id") == "main",
+                f"{where}: the skip link moves focus to the content",
+            )
+            if shots:
+                theme = page.locator("html").get_attribute("data-theme")
+                page.screenshot(path=str(shots / f"ui-report-{theme}.png"))
+        ctx.close()
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+@contextmanager
+def themed_blog(theme: Path) -> Iterator[str]:
+    """Serves the blog with ``theme`` until the block ends; yields its URL."""
+    port = free_port()
+    # The blog refuses BLOG_* variables it does not know, such as the sign-in.
+    skip = {"BLOG_ADMIN_USER", "BLOG_ADMIN_PASSWORD"}
+    env = {key: value for key, value in os.environ.items() if key not in skip}
+    env["HINOKI_VERIFY_THEME"] = str(theme)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [str(ROOT / "tests" / "browser"), str(ROOT / "examples" / "blog")]
+    )
+    command = ["uv", "run", "--locked", "hinoki", "serve", "themedblog:app"]
+    server = subprocess.Popen(
+        [*command, "--port", str(port)], cwd=ROOT / "examples" / "blog", env=env
+    )
+    base = f"http://127.0.0.1:{port}"
+    try:
+        wait_until_ready(server, f"{base}/admin/login")
+        yield base
+    finally:
+        server.terminate()
+        server.wait(timeout=30)
+
+
+def wait_until_ready(server: subprocess.Popen[bytes], url: str) -> None:
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        if server.poll() is not None:
+            raise SystemExit(f"the themed blog exited with status {server.returncode}")
+        try:
+            with urllib.request.urlopen(url, timeout=2):
+                return
+        except (urllib.error.URLError, OSError):
+            time.sleep(0.5)
+    raise SystemExit(f"the themed blog did not answer {url} within 120 seconds")
+
+
+def theme_draws_dark(theme: Path) -> bool:
+    """Whether a theme directory has a dark scheme: its own dark tokens, or
+    a parent (a theme that extends nothing has only what it declares)."""
+    manifest = tomllib.loads((theme / "theme.toml").read_text(encoding="utf-8"))
+    extends = manifest.get("theme", {}).get("extends", "studio")
+    return extends != "none" or "dark" in manifest.get("tokens", {})
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="http://127.0.0.1:8765")
+    parser.add_argument(
+        "--theme",
+        type=Path,
+        help="Serve the blog with this theme directory and check it, with a ui page.",
+    )
     parser.add_argument("--out", default="")
     parser.add_argument(
         "--engines", nargs="+", default=["chromium", "firefox", "webkit"]
@@ -373,16 +505,28 @@ def main() -> int:
     out = Path(args.out) if args.out else None
     if out:
         out.mkdir(parents=True, exist_ok=True)
-    with sync_playwright() as playwright:
-        for name in args.engines:
-            run_engine(playwright, name, args.base, out)
+    if args.theme:
+        theme = args.theme.resolve()
+        DARK["styled"] = theme_draws_dark(theme)
+        with sync_playwright() as playwright:
+            for name in args.engines:
+                # A server per engine: the sign-ins of one count against the
+                # admin's login limit for the next.
+                with themed_blog(theme) as base:
+                    run_engine(playwright, name, base, out, themed=True)
+    else:
+        with sync_playwright() as playwright:
+            for name in args.engines:
+                run_engine(playwright, name, args.base, out)
     print(f"\n{len(FAILURES)} failure(s); engines not verified: {UNVERIFIED or 'none'}")
     if FAILURES or (args.strict and UNVERIFIED):
         return 1
     return 0
 
 
-def run_engine(playwright: Any, name: str, base: str, out: Path | None) -> None:
+def run_engine(
+    playwright: Any, name: str, base: str, out: Path | None, *, themed: bool = False
+) -> None:
     print(f"== {name}")
     try:
         browser = getattr(playwright, name).launch()
@@ -392,7 +536,10 @@ def run_engine(playwright: Any, name: str, base: str, out: Path | None) -> None:
         UNVERIFIED.append(name)
         return
     shots = out if name == "chromium" else None
-    for step in (docs, layout, flow, keyboard, toggle, dark, record_page):
+    steps = [docs, layout, flow, keyboard, toggle, dark, record_page]
+    if themed:
+        steps.append(ui_page)
+    for step in steps:
         try:
             step(browser, base, shots, name)
         except Exception as exc:
