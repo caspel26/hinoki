@@ -3,7 +3,8 @@
 //! Tags are removed or turned into line breaks, links keep their address,
 //! entities are decoded and whitespace is collapsed outside `pre`.
 
-use super::error::{Part, Problem, Reason};
+use hinoki_template::{Part, Problem, Reason};
+
 use super::limits::MAX_OUTPUT_BYTES;
 
 /// Elements whose whole content is dropped.

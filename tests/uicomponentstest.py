@@ -20,7 +20,7 @@ from uuid import UUID
 
 import pytest
 
-from hinoki import Hinoki, http, ui
+from hinoki import Hinoki, Schema, http, ui
 from hinoki.__main__ import main
 from hinoki.errors import RegistrationError
 from hinoki.scaffold import create
@@ -147,20 +147,79 @@ def test_values_are_escaped_and_rendered_by_type(templates: Templates) -> None:
     )
 
 
+def test_a_class_template_branches_on_typed_values(templates: Templates) -> None:
+    class Status(ui.Component):
+        template = (
+            "{% if ready %}<strong>{{ label }}</strong>"
+            "{% else %}<em>{{ label }}</em>{% endif %}"
+        )
+        ready: bool
+        label: str
+
+    assert render(templates, Status(ready=True, label="<done>")) == (
+        "<strong>&lt;done&gt;</strong>"
+    )
+    assert render(templates, Status(ready=False, label="<wait>")) == (
+        "<em>&lt;wait&gt;</em>"
+    )
+
+
+class StatusLine(Schema):
+    label: str
+
+
+def test_a_class_template_iterates_over_schema_records(templates: Templates) -> None:
+    class StatusList(ui.Component):
+        template = (
+            "<ul>{% for line in lines %}<li>{{ line.label }}</li>"
+            "{% empty %}<li>No results</li>{% endfor %}</ul>"
+        )
+        lines: tuple[StatusLine, ...]
+
+    assert (
+        render(templates, StatusList(lines=(StatusLine(label="<one>"),)))
+        == "<ul><li>&lt;one&gt;</li></ul>"
+    )
+    assert render(templates, StatusList(lines=())) == "<ul><li>No results</li></ul>"
+
+
+def test_a_class_template_places_a_block_with_double_braces(
+    templates: Templates,
+) -> None:
+    class Aside(ui.Component):
+        template = "<aside>{{ body }}</aside>"
+        body: ui.Block
+
+    assert render(templates, Aside(body=ui.Text("<data>"))) == (
+        '<aside><p class="hn-page-text">&lt;data&gt;</p></aside>'
+    )
+
+
+def test_a_typed_block_in_an_attribute_is_refused_when_loaded() -> None:
+    class InvalidBlock(ui.Component):
+        template = '<p title="{{ body }}">{% if body %}Body{% endif %}</p>'
+        body: ui.Block
+
+    with pytest.raises(TemplateError, match=r"body.*block.*outside text"):
+        components.loaded(InvalidBlock)
+
+
 def test_raw_and_markup_in_values_are_escaped(templates: Templates) -> None:
-    found = render(templates, Progress(Raw("<img src=x onerror=alert(1)>"), 1))
+    found = render(
+        templates, Progress(label=Raw("<img src=x onerror=alert(1)>"), value=1)
+    )
     assert "&lt;img src=x onerror=alert(1)&gt;" in found
     assert "<img" not in found
 
 
 def test_a_slot_holds_blocks_and_components(templates: Templates) -> None:
     card = Card(
-        "Usage",
-        "/users/1",
-        (
+        title="Usage",
+        link="/users/1",
+        body=(
             ui.Text("a <b>"),
-            Progress("Quota", 40),
-            ui.Table(("A",), [(Progress("x", 1),)]),
+            Progress(label="Quota", value=40),
+            ui.Table(("A",), [(Progress(label="x", value=1),)]),
         ),
     )
     found = render(templates, ui.Section("S", card))
@@ -168,14 +227,17 @@ def test_a_slot_holds_blocks_and_components(templates: Templates) -> None:
     assert '<p class="hn-page-text">a &lt;b&gt;</p>' in found
     assert found.count('<p class="progress">') == 2
     assert '<td><p class="progress">x <b>1</b></p></td>' in found
-    assert render(templates, Card("T", "/", ui.Text("one"))).count("one") == 1
+    assert (
+        render(templates, Card(title="T", link="/", body=ui.Text("one"))).count("one")
+        == 1
+    )
 
 
 def test_a_component_in_a_cell_and_in_details(templates: Templates) -> None:
     found = render(
         templates,
-        ui.Details({"Quota": Progress("q", 5)}),
-        ui.Table(("P",), [(Progress("r", 6),)]),
+        ui.Details({"Quota": Progress(label="q", value=5)}),
+        ui.Table(("P",), [(Progress(label="r", value=6),)]),
     )
     assert '<dd><p class="progress">q <b>5</b></p></dd>' in found
     assert '<td><p class="progress">r <b>6</b></p></td>' in found
@@ -195,7 +257,7 @@ def test_an_unsafe_url_becomes_about_invalid_and_is_logged_without_it(
     templates: Templates, address: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level(logging.WARNING, logger="hinoki.ui"):
-        found = render(templates, Card("T", address, ()))
+        found = render(templates, Card(title="T", link=address, body=()))
     assert '<a href="about:invalid">' in found
     assert "Card.link" in caplog.text
     assert "script" not in caplog.text.lower().replace("javascript", "")
@@ -204,7 +266,7 @@ def test_an_unsafe_url_becomes_about_invalid_and_is_logged_without_it(
 
 @pytest.mark.parametrize("address", ["/users/1", "https://e.x", "mailto:a@b", "?q=a:b"])
 def test_a_safe_url_is_kept_and_escaped(templates: Templates, address: str) -> None:
-    found = render(templates, Card("T", address + '"<', ()))
+    found = render(templates, Card(title="T", link=address + '"<', body=()))
     assert "about:invalid" not in found
     assert "&quot;&lt;" in found
 
@@ -215,7 +277,7 @@ def test_a_value_after_a_fixed_start_is_only_escaped(templates: Templates) -> No
         template = '<a href="/u/{{ id }}">user</a>'
         id: str
 
-    found = render(templates, UserLink('"><script>'))
+    found = render(templates, UserLink(id='"><script>'))
     assert found == '<a href="/u/&quot;&gt;&lt;script&gt;">user</a>'
 
 
@@ -225,7 +287,7 @@ def test_an_svg_link_is_checked(templates: Templates) -> None:
         template = '<svg><a xlink:href="{{ u }}"><text>x</text></a></svg>'
         u: str
 
-    assert 'xlink:href="about:invalid"' in render(templates, Icon("javascript:x"))
+    assert 'xlink:href="about:invalid"' in render(templates, Icon(u="javascript:x"))
 
 
 def test_a_comment_value_cannot_close_the_comment(templates: Templates) -> None:
@@ -234,7 +296,7 @@ def test_a_comment_value_cannot_close_the_comment(templates: Templates) -> None:
         template = "<!-- {{ x }} --><p>ok</p>"
         x: str
 
-    assert render(templates, Note("-->")) == "<!-- --&gt; --><p>ok</p>"
+    assert render(templates, Note(x="-->")) == "<!-- --&gt; --><p>ok</p>"
 
 
 def test_a_value_of_the_wrong_type_names_the_field_not_the_value(
@@ -243,21 +305,21 @@ def test_a_value_of_the_wrong_type_names_the_field_not_the_value(
     with pytest.raises(
         TemplateError, match=r"Progress\.value must be int, not str"
     ) as e:
-        render(templates, Progress("x", "secret-3"))  # type: ignore[arg-type]
+        render(templates, Progress(label="x", value="secret-3"))  # type: ignore[arg-type]
     assert "secret" not in str(e.value)
     with pytest.raises(TemplateError, match="must be int, not bool"):
-        render(templates, Progress("x", True))
+        render(templates, Progress(label="x", value=True))
     with pytest.raises(TemplateError, match="must hold ui blocks"):
-        render(templates, Card("x", "/", "text"))  # type: ignore[arg-type]
+        render(templates, Card(title="x", link="/", body="text"))  # type: ignore[arg-type]
     with pytest.raises(TemplateError, match="must be str"):
-        render(templates, Progress(None, 1))  # type: ignore[arg-type]
+        render(templates, Progress(label=None, value=1))  # type: ignore[arg-type]
 
 
 def test_components_nest_at_most_sixteen_levels(templates: Templates) -> None:
     def chain(levels: int) -> ui.Block:
         block: ui.Block = ui.Text("leaf")
         for _ in range(levels):
-            block = Nest((block,))
+            block = Nest(inner=(block,))
         return block
 
     assert "leaf" in render(templates, chain(16))
@@ -274,7 +336,7 @@ def test_a_slot_refuses_the_admin_blocks(templates: Templates) -> None:
     from hinoki.admin.pages import ActionButton  # noqa: PLC0415 - one test
 
     with pytest.raises(TypeError, match="ActionButton is not a block"):
-        render(templates, Card("T", "/", ActionButton("Go", "go")))
+        render(templates, Card(title="T", link="/", body=ActionButton("Go", "go")))
 
 
 # -- loading and checks ---------------------------------------------------------
@@ -302,7 +364,7 @@ def test_a_component_is_loaded_once_per_class(
 
     def one() -> None:
         start.wait()
-        results.append(render(templates, Late("v")))
+        results.append(render(templates, Late(x="v")))
 
     threads = [threading.Thread(target=one) for _ in range(8)]
     for thread in threads:
@@ -418,10 +480,11 @@ def test_template_must_be_a_class_attribute_and_text() -> None:
 
     assert "must be a str or a ui.Template" in local_refusal(lambda: Number)
 
-    class Plain(ui.Component):
+    class Plain(ui.Component):  # no decorator: a Schema component
         template = "<p></p>"
 
-    assert "not a dataclass" in local_refusal(lambda: Plain)
+    assert components.loaded(Plain).fields == ()
+    assert Plain.__hinoki_kind__ == "schema"
 
 
 def test_template_file_needs_an_absolute_path_and_reads_nothing() -> None:
@@ -444,7 +507,23 @@ def test_a_file_template_is_read_when_loaded(
         template = ui.Template.file(tmp_path / "card.html")
         x: str
 
-    assert render(templates, FromFile("<")) == "<p>\n  <i>&lt;</i></p>"
+    assert render(templates, FromFile(x="<")) == "<p>\n  <i>&lt;</i></p>"
+
+
+def test_a_relative_template_is_read_from_the_declaring_module(
+    define: Any, tmp_path: Path, templates: Templates
+) -> None:
+    module = define(
+        "relativecomponent",
+        HEAD
+        + "class Relative(ui.Component):\n"
+        + "    template = 'parts/card.html'\n"
+        + "    x: str\n",
+    )
+    folder = tmp_path / "parts"
+    folder.mkdir()
+    (folder / "card.html").write_text("<p>{{ x }}</p>", encoding="utf-8")
+    assert render(templates, module.Relative(x="<")) == "<p>&lt;</p>"
 
 
 @pytest.mark.parametrize(
@@ -508,15 +587,16 @@ def test_startup_names_the_file_and_position(define: Any, tmp_path: Path) -> Non
         Hinoki().prepare()
 
 
-def test_startup_refuses_a_module_level_class_that_is_not_a_dataclass(
+def test_startup_loads_a_module_level_class_without_a_decorator(
     define: Any,
 ) -> None:
-    define(
+    module = define(
         "plaincomponents",
         HEAD + "class Plain(ui.Component):\n    template = '<p></p>'\n",
     )
-    with pytest.raises(RegistrationError, match="Plain: it is not a dataclass"):
-        Hinoki().prepare()
+    Hinoki().prepare()
+    assert module.Plain.__hinoki_kind__ == "schema"
+    assert components.LOADED_ATTR in module.Plain.__dict__
 
 
 def test_startup_skips_bases_local_classes_and_replaced_classes(
@@ -612,10 +692,17 @@ def test_defining_a_file_component_reads_nothing(
 
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    # Another test file may have imported its own ``sample`` package: forget it
+    # before and after, so ``sample.main`` is this project's.
+    forget_sample()
     root = create("sample", tmp_path)
     monkeypatch.chdir(root)
     monkeypatch.syspath_prepend(str(root))
     yield root
+    forget_sample()
+
+
+def forget_sample() -> None:
     for module in [m for m in sys.modules if m.split(".")[0] == "sample"]:
         del sys.modules[module]
 
@@ -636,6 +723,62 @@ GOOD = component(
     "    template = '<b>{{ name }}</b>'\n"
     "    name: str\n"
 )
+
+
+def test_an_explicit_class_template_conflicts_with_an_app_file(project: Path) -> None:
+    declare_components(project, GOOD)
+    manifest = project / "hinoki.toml"
+    with manifest.open("a", encoding="utf-8") as file:
+        file.write('\n[ui]\ntemplates = "templates"\n')
+    template = project / "templates" / "components" / "Hello.html"
+    template.parent.mkdir(parents=True)
+    template.write_text("<em>{{ name }}</em>", encoding="utf-8")
+    app: Hinoki = importlib.import_module("sample.main").app
+    app.include(ui.PageRenderer())
+
+    with pytest.raises(
+        RegistrationError,
+        match=r"sample.widgets.Hello.*Hello.html.*two template sources",
+    ):
+        app.prepare()
+
+
+def test_app_file_and_class_names_cannot_differ_only_in_case(project: Path) -> None:
+    declare_components(project, GOOD)
+    manifest = project / "hinoki.toml"
+    with manifest.open("a", encoding="utf-8") as file:
+        file.write('\n[ui]\ntemplates = "templates"\n')
+    template = project / "templates" / "components" / "HELLO.html"
+    template.parent.mkdir(parents=True)
+    template.write_text("<em>{{ name }}</em>", encoding="utf-8")
+    app: Hinoki = importlib.import_module("sample.main").app
+    app.include(ui.PageRenderer())
+
+    with pytest.raises(
+        RegistrationError,
+        match=r"sample.widgets.Hello.*HELLO.html.*differ only in case",
+    ):
+        app.prepare()
+
+
+def test_a_default_app_file_checks_class_block_fields_at_startup(project: Path) -> None:
+    declare_components(
+        project,
+        HEAD + "class Banner(ui.Component):\n    body: ui.Block\n",
+    )
+    manifest = project / "hinoki.toml"
+    with manifest.open("a", encoding="utf-8") as file:
+        file.write('\n[ui]\ntemplates = "templates"\n')
+    template = project / "templates" / "components" / "Banner.html"
+    template.parent.mkdir(parents=True)
+    template.write_text('<p title="{{ body }}">Banner</p>', encoding="utf-8")
+    app: Hinoki = importlib.import_module("sample.main").app
+    app.include(ui.PageRenderer())
+
+    with pytest.raises(
+        RegistrationError, match=r"Banner.html.*body.*block.*outside text"
+    ):
+        app.prepare()
 
 
 def test_an_apps_components_module_is_imported_and_checked_at_startup(
@@ -712,15 +855,19 @@ async def test_a_ui_page_renders_components_and_a_bad_one_is_a_500() -> None:
     @http.get("/good", renderers=[pages])
     async def good() -> ui.Page:
         return ui.Page(
-            ui.Section("Usage", Progress("Quota", 40)),
-            ui.Table(("Who", "Quota"), [("ann", Progress("q", 1))]),
-            Card("C", "javascript:x", ui.Details({"k": Progress("d", 2)})),
+            ui.Section("Usage", Progress(label="Quota", value=40)),
+            ui.Table(("Who", "Quota"), [("ann", Progress(label="q", value=1))]),
+            Card(
+                title="C",
+                link="javascript:x",
+                body=ui.Details({"k": Progress(label="d", value=2)}),
+            ),
             title="Components",
         )
 
     @http.get("/bad", renderers=[pages])
     async def bad() -> ui.Page:
-        return ui.Page(Bad("/"), title="Bad")
+        return ui.Page(Bad(u="/"), title="Bad")
 
     app = Hinoki(include=[pages, good, bad])
     async with ASGIClient(app, strict_errors=False) as client:
@@ -735,6 +882,6 @@ async def test_a_ui_page_renders_components_and_a_bad_one_is_a_500() -> None:
 def test_a_ui_page_accepts_components_in_cells_but_not_admin_blocks() -> None:
     from hinoki.admin.pages import ActionButton  # noqa: PLC0415 - one test
 
-    ui.Page(ui.Table(("P",), [(Progress("x", 1),)]), title="ok")
+    ui.Page(ui.Table(("P",), [(Progress(label="x", value=1),)]), title="ok")
     with pytest.raises(TypeError, match="ActionButton in a cell"):
         ui.Page(ui.Table(("P",), [(ActionButton("Go", "go"),)]), title="no")

@@ -24,10 +24,11 @@ uv run hinoki migrations apply
 | --- | --- | --- | --- |
 | Start | `hinoki new [NAME]` | Create a project; asks for what the flags leave out (including agent files, development MCP config and a first app). | [Create a project](new-project.md) |
 | | `hinoki app create\|add\|list` | Add an app, register an existing package, list the apps. | [below](#app) |
+| | `hinoki theme new NAME --from THEME\|--blank` | Write a theme directory: a copy of a built-in or installed theme, or a blank one that extends nothing. | [below](#theme) |
 | | `hinoki dev` / `serve` | Run with reload / run for production, on Kiso or Granian; `--interface wsgi` serves a WSGI callable. | [Serve](serving.md) |
 | | `hinoki worker` | Run the persistent background job worker sharing the application's `Module` lifespan (`--queues`, `--concurrency`). | [Jobs](jobs.md) |
 | | `hinoki shell` | Python shell with the app, its settings and models, top-level `await`. | [Shell](shell.md) |
-| Inspect | `hinoki check` | Run the architecture rules and report public, host-exempt, header opt-out, untransacted and atomic-GET-with-`head=True` actions (`atomic_get_head` in JSON). | [Inspect](inspect.md#check) |
+| Inspect | `hinoki check` | Run the architecture rules and report public, host-exempt, header opt-out, untransacted and atomic-GET-with-`head=True` actions (`atomic_get_head` in JSON); `--theme PATH` checks one theme directory without a project. | [Inspect](inspect.md#check) |
 | | `hinoki doctor` | Environment, manifest and app diagnostics. | [Inspect](inspect.md#doctor) |
 | | `hinoki routes` | Every route with its access policy and server lane, why and how to change it; writes or checks a lane snapshot. | [Inspect](inspect.md#routes) |
 | | `hinoki events` | Every event handler in execution order, the event limits and the apps' `events` targets. | [Inspect](inspect.md#events) |
@@ -119,6 +120,27 @@ uv run hinoki app list --format json
 ```
 
 The text output shows each app in dependency order with its model module and migration package (or `models: none` for API-only apps), the `events` target when set, and prerequisites. JSON contains the same fields (`name`, `models`, `migrations`, `requires`, `events`) under an `apps` key. The command only reads and validates `hinoki.toml`: it does not import app modules, connect to a database or start the app. Without a manifest, it prints an error and exits 2.
+
+## `theme` {#theme}
+
+`hinoki theme new NAME` writes a [theme directory](themes.md) that
+`hinoki check --theme` accepts as written. Choose exactly one starting point:
+
+```sh
+uv run hinoki theme new ledger --from paper
+uv run hinoki theme new plain --blank --path themes/plain
+uv run hinoki check --theme ledger
+```
+
+| Option | Effect |
+| --- | --- |
+| `--from THEME` | copy a built-in or [installed](themes.md#installed-themes) theme: `theme.toml` extends it and repeats its tokens, `components/` holds every built-in component (the theme's own file when it has one) under a `{# Name, contract 1: ... #}` comment listing the values it may read, and `theme.css` and `assets/` start empty |
+| `--blank` | the smallest theme: `extends = "none"`, no tokens and no components, and a `theme.css` with the skip link and the visually hidden class, since Hinoki's base styles are not loaded |
+| `--path PATH` | the directory to write (default `./NAME`) |
+
+`NAME` is 1 to 40 of `a-z`, `0-9` and `-`, and not a built-in theme's name.
+An existing path, an invalid name or an unknown `--from` theme exits `2` and
+writes nothing. An installed theme is located, never imported.
 
 ## `admin` {#admin}
 

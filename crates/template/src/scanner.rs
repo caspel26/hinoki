@@ -12,9 +12,18 @@
 //! not honour in svg, math or a select), the scanner follows both readings and
 //! requires them to be back in text at the same point; when they are not, it
 //! refuses every later value.
+//!
+//! Each branch of a `{% if %}` and the body of a `{% for %}` are read from
+//! where the block opens, and every way through the block must end where the
+//! others do, so the scanner never reads a mix of branches that no browser
+//! sees. A block tag sits in text, in a comment or raw text, in a start tag
+//! between whole attributes (`<td{% if a %} class="x"{% endif %}>`), or in a
+//! quoted value that is neither an address, an event handler nor a style
+//! (`class="btn{% if p %} primary{% endif %}"`); anywhere else (in a name, an
+//! unquoted value, between a name and `=`, or with branches that open or close
+//! a tag or a value differently) it is refused when the template is compiled.
 
-use super::error::{Part, Pos, Problem, Reason};
-use super::lexer::{Path, Token};
+use crate::error::{Part, Pos, Problem, Reason};
 
 const ADDRESS_ATTRIBUTES: [&str; 6] = [
     "href",
@@ -25,9 +34,34 @@ const ADDRESS_ATTRIBUTES: [&str; 6] = [
     "poster",
 ];
 
+/// The attributes whose value is an address in the page dialect (design
+/// §9.2): every attribute a browser follows or loads, as `UiTemplate` reads
+/// them.
+pub(crate) const PAGE_URL_ATTRIBUTES: [&str; 19] = [
+    "href",
+    "src",
+    "action",
+    "formaction",
+    "background",
+    "poster",
+    "cite",
+    "data",
+    "xlink:href",
+    "codebase",
+    "longdesc",
+    "usemap",
+    "manifest",
+    "icon",
+    "lowsrc",
+    "dynsrc",
+    "archive",
+    "classid",
+    "profile",
+];
+
 /// The schemes an address attribute may carry; an address without a scheme is
 /// relative and always allowed.
-const SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
+pub(crate) const SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
 
 /// The most characters of a raw text element kept to find its end tag.
 const RAW_TAIL: usize = 16;
@@ -109,6 +143,29 @@ pub enum HtmlEvent {
     Declaration,
 }
 
+/// What a page scanner records as it reads, for the page profiles: its
+/// events, and where attribute values, start tags, end tags and
+/// declarations end. Mail scanners record nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Mark {
+    Event(HtmlEvent),
+    /// An attribute value ended; its literal text.
+    Value(String),
+    /// A start tag ended at `>`.
+    TagEnd,
+    /// An end tag, or the end of a raw text element, with how many
+    /// characters of raw text the element held.
+    EndTag {
+        name: String,
+        raw: usize,
+    },
+    /// A `<!` declaration, with the text after `<!` (at most 64 characters).
+    Declaration(String),
+}
+
+/// The most characters of a declaration a mark keeps.
+const DECLARATION_TAIL: usize = 64;
+
 /// Follows where literal html leaves a browser's tokenizer, so a value placed
 /// between two pieces of literal text can be classified.
 ///
@@ -117,10 +174,13 @@ pub enum HtmlEvent {
 /// it reports what it reads as `HtmlEvent`s, so a caller can refuse elements
 /// and attributes whose content a browser reads differently (raw text, CDATA,
 /// script attributes).
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct HtmlScanner {
     state: Option<State>,
     strict: bool,
+    // The page dialect's address attributes (`PAGE_URL_ATTRIBUTES`) instead
+    // of mail's.
+    page: bool,
     end_tag: bool,
     tag: String,
     attr: String,
@@ -147,6 +207,11 @@ pub struct HtmlScanner {
     nested: bool,
     // Two readings did not meet in text: no later value is safe.
     lost: bool,
+    // Page only: what the profiles read (`Mark`), the raw text read since a
+    // raw text element opened, and a declaration being read.
+    marks: Vec<Mark>,
+    raw_len: usize,
+    declaration: Option<String>,
 }
 
 impl HtmlScanner {
@@ -158,15 +223,48 @@ impl HtmlScanner {
         }
     }
 
-    fn markup_reader() -> Self {
+    /// The strict scanner of page templates, whose address attributes are
+    /// `PAGE_URL_ATTRIBUTES`.
+    pub fn page() -> Self {
         Self {
             strict: true,
+            page: true,
+            ..Self::default()
+        }
+    }
+
+    fn markup_reader(page: bool) -> Self {
+        Self {
+            strict: true,
+            page,
             nested: true,
             ..Self::default()
         }
     }
 
+    /// The attributes whose value is an address.
+    pub fn address_attributes(&self) -> &'static [&'static str] {
+        if self.page {
+            &PAGE_URL_ATTRIBUTES
+        } else {
+            &ADDRESS_ATTRIBUTES
+        }
+    }
+
+    /// Whether this scanner records marks: a page scanner reading the
+    /// template itself, not a raw text element's content as markup.
+    fn recording(&self) -> bool {
+        self.page && !self.nested
+    }
+
+    fn mark(&mut self, mark: Mark) {
+        self.marks.push(mark);
+    }
+
     fn report(&mut self, event: HtmlEvent) {
+        if self.recording() {
+            self.mark(Mark::Event(event.clone()));
+        }
         if self.nested {
             self.lost |= event == HtmlEvent::Declaration;
         } else if self.strict {
@@ -203,6 +301,17 @@ impl HtmlScanner {
 
     fn end_tag(&mut self) {
         self.state = Some(State::Data);
+        if self.recording() {
+            let mark = match self.end_tag {
+                true if self.tag.is_empty() => None,
+                true => Some(Mark::EndTag {
+                    name: self.tag.clone(),
+                    raw: 0,
+                }),
+                false => Some(Mark::TagEnd),
+            };
+            mark.into_iter().for_each(|mark| self.mark(mark));
+        }
         if self.end_tag {
             return;
         }
@@ -220,7 +329,8 @@ impl HtmlScanner {
         };
         self.tail.clear();
         self.escaped = false;
-        self.markup = Some(Box::new(Self::markup_reader()));
+        self.raw_len = 0;
+        self.markup = Some(Box::new(Self::markup_reader(self.page)));
         self.markup_in_text = true;
         self.state = Some(State::Raw);
     }
@@ -247,6 +357,7 @@ impl HtmlScanner {
     }
 
     fn raw(&mut self, ch: char) {
+        self.raw_len = self.raw_len.saturating_add(1);
         self.read_markup(ch);
         self.tail.push(ch.to_ascii_lowercase());
         while self.tail.len() > RAW_TAIL {
@@ -271,6 +382,11 @@ impl HtmlScanner {
         }
         let agreed = self.markup_in_text && self.markup.take().is_some_and(|markup| !markup.lost);
         self.lost |= !agreed;
+        if self.recording() {
+            let name = self.closing.trim_start_matches("</").to_owned();
+            let raw = self.raw_len.saturating_sub(self.closing.chars().count());
+            self.mark(Mark::EndTag { name, raw });
+        }
         self.tag.clear();
         self.end_tag = true;
         self.state = Some(State::InTag);
@@ -344,13 +460,38 @@ impl HtmlScanner {
                 self.state = Some(State::Quoted(ch));
             }
             ch if is_blank(ch) => {}
-            _ => self.state = Some(State::Unquoted),
+            ch => {
+                self.state = Some(State::Unquoted);
+                if self.recording() {
+                    self.value.clear();
+                    self.value.push(ch);
+                }
+            }
+        }
+    }
+
+    /// An unquoted value: a blank or `>` ends it.
+    fn unquoted(&mut self, ch: char) {
+        let ends = ch == '>' || is_blank(ch);
+        if self.recording() {
+            match ends {
+                true => self.mark(Mark::Value(self.value.clone())),
+                false => self.value.push(ch),
+            }
+        }
+        match ch {
+            '>' => self.end_tag(),
+            ch if is_blank(ch) => self.state = Some(State::InTag),
+            _ => {}
         }
     }
 
     fn quoted(&mut self, quote: char, ch: char) {
         if ch == quote {
             self.state = Some(State::InTag);
+            if self.recording() {
+                self.mark(Mark::Value(self.value.clone()));
+            }
         } else {
             self.value.push(ch);
         }
@@ -384,6 +525,17 @@ impl HtmlScanner {
     /// section read to its first `>`; `<!--` and `<![CDATA[` also start
     /// following where a browser ends them.
     fn skip(&mut self, ch: char) {
+        if let Some(text) = self.declaration.as_mut() {
+            match ch {
+                '>' => {
+                    let text = std::mem::take(text);
+                    self.declaration = None;
+                    self.mark(Mark::Declaration(text));
+                }
+                ch if text.chars().count() < DECLARATION_TAIL => text.push(ch),
+                _ => {}
+            }
+        }
         if ch == '>' {
             self.mark = None;
             self.state = Some(State::Data);
@@ -415,10 +567,16 @@ impl HtmlScanner {
             }
             (_, '>') => {
                 self.report(HtmlEvent::Declaration);
+                if self.recording() {
+                    self.mark(Mark::Declaration(String::new()));
+                }
                 self.state = Some(State::Data);
             }
             _ => {
                 self.report(HtmlEvent::Declaration);
+                if self.recording() {
+                    self.declaration = Some(ch.to_string());
+                }
                 self.state = Some(State::Skip);
             }
         }
@@ -471,9 +629,7 @@ impl HtmlScanner {
             State::AfterAttr => self.after_attr(ch),
             State::AfterEq => self.after_eq(ch),
             State::Quoted(quote) => self.quoted(quote, ch),
-            State::Unquoted if ch == '>' => self.end_tag(),
-            State::Unquoted if is_blank(ch) => self.state = Some(State::InTag),
-            State::Unquoted => {}
+            State::Unquoted => self.unquoted(ch),
             State::Raw => self.raw(ch),
             State::RawEnd => self.raw_end(ch),
             State::Skip => self.skip(ch),
@@ -488,6 +644,17 @@ impl HtmlScanner {
         for ch in text.chars() {
             self.step(ch);
         }
+    }
+
+    /// Reads one character of literal html.
+    pub(crate) fn read_char(&mut self, ch: char) {
+        self.step(ch);
+    }
+
+    /// The marks read since the last call (always empty unless a page
+    /// scanner).
+    pub(crate) fn take_marks(&mut self) -> Vec<Mark> {
+        std::mem::take(&mut self.marks)
     }
 
     /// The events read since the last call (always empty unless strict).
@@ -512,7 +679,7 @@ impl HtmlScanner {
             // The default scanner keeps refusing values in end tags.
             State::Quoted(_) if self.end_tag && !self.strict => None,
             State::Quoted(_) if self.attr.starts_with("on") => None,
-            State::Quoted(_) => Some(ADDRESS_ATTRIBUTES.contains(&self.attr.as_str())),
+            State::Quoted(_) => Some(self.address_attributes().contains(&self.attr.as_str())),
             _ => None,
         }
     }
@@ -533,6 +700,80 @@ impl HtmlScanner {
         &self.tag
     }
 
+    /// Where a block tag may sit: in text, a comment or raw text, in a start
+    /// tag between attributes, or in a quoted value that is plain text
+    /// (`branches_in_value`). In a start tag right after a name, the
+    /// name ends at the block tag, and what must follow for a browser to end
+    /// it there too is returned: a blank, `/` or `>` after a tag or attribute
+    /// name, and no `=` after an attribute name. `None` refuses the place.
+    fn at_block(&mut self) -> Option<(bool, bool)> {
+        let start_tag = !self.end_tag;
+        let need = match self.state.unwrap_or_default() {
+            State::Data | State::Raw | State::Skip | State::Comment => return Some((false, false)),
+            State::InTag if start_tag => (false, false),
+            State::Quoted(_)
+                if start_tag && branches_in_value(self.address_attributes(), &self.attr) =>
+            {
+                return Some((false, false))
+            }
+            State::Name if start_tag => {
+                self.end_name();
+                (true, false)
+            }
+            State::Attr if start_tag => {
+                self.end_attr();
+                (true, true)
+            }
+            State::AfterAttr if start_tag => (false, true),
+            _ => return None,
+        };
+        self.state = Some(State::InTag);
+        Some(need)
+    }
+
+    /// All that the rest of the html can depend on: two scanners with the
+    /// same spot read any text the same way.
+    fn spot(&self) -> Spot {
+        let state = self.state.unwrap_or_default();
+        let named = matches!(
+            state,
+            State::Attr | State::AfterAttr | State::AfterEq | State::Quoted(_) | State::Unquoted
+        );
+        let tagged = named || matches!(state, State::Name | State::InTag);
+        let raw = matches!(state, State::Raw | State::RawEnd).then(|| self.raw_spot());
+        Spot {
+            state,
+            tag: tagged.then(|| (self.tag.clone(), self.end_tag)),
+            attr: named.then(|| self.attr.clone()),
+            raw: raw.map(Box::new),
+            tail: (state == State::Comment).then(|| comment_spot(&self.tail)),
+            mark: self.mark.clone(),
+            comment: self.comment.as_deref().map(comment_spot),
+            cdata: self
+                .cdata
+                .as_deref()
+                .map(|tail| partial(tail, &["]]>"]).to_owned()),
+        }
+    }
+
+    fn raw_spot(&self) -> RawSpot {
+        let mut needles = vec![self.closing.as_str()];
+        if self.content == Content::Script {
+            needles.extend(["<!--", "-->", "<script"]);
+        }
+        RawSpot {
+            content: self.content,
+            closing: self.closing.clone(),
+            escaped: self.escaped,
+            tail: partial(&self.tail, &needles).to_owned(),
+            markup: self
+                .markup
+                .as_ref()
+                .map(|markup| (markup.spot(), markup.lost)),
+            markup_in_text: self.markup_in_text,
+        }
+    }
+
     /// The attribute whose quoted value the scanner stands in, lower-cased,
     /// with a number that changes with each quoted value and the literal text
     /// of that value read so far.
@@ -542,131 +783,221 @@ impl HtmlScanner {
             _ => None,
         }
     }
-}
 
-/// How a value in an address attribute is checked when it is rendered.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Address {
-    /// The literal text after the value in its attribute, without tabs and
-    /// line breaks, up to its end or the first `/`, `?` or `#`.
-    suffix: String,
-    /// Whether a tag, another value or a character reference comes after the
-    /// value before its scheme is settled: the value must settle it itself.
-    open: bool,
-}
+    /// Whether the rest of the html reads the same after this scanner as
+    /// after `other`.
+    pub(crate) fn same_spot(&self, other: &HtmlScanner) -> bool {
+        self.spot() == other.spot()
+    }
 
-impl Address {
-    /// Whether `value`, followed by the literal suffix, is a safe address.
-    pub(crate) fn allows(&self, value: &str) -> bool {
-        let full = format!("{value}{}", self.suffix);
-        safe_address(&full) && (!self.open || closes_scheme(&full))
+    /// Whether the scanner stands inside a tag: in its name, between its
+    /// attributes or in one of them.
+    pub(crate) fn within_tag(&self) -> bool {
+        !matches!(
+            self.state.unwrap_or_default(),
+            State::Data
+                | State::Raw
+                | State::RawEnd
+                | State::Skip
+                | State::Bang(_)
+                | State::Comment
+        )
+    }
+
+    /// Where the scanner stands, for a message: "in text", "inside the title
+    /// attribute of <a>", ...
+    pub(crate) fn describe(&self) -> String {
+        if self.lost {
+            return "after markup that a browser can read two ways".to_owned();
+        }
+        let (tag, attr) = (&self.tag, &self.attr);
+        match self.state.unwrap_or_default() {
+            State::Data => "in text".to_owned(),
+            State::Name => format!("in the name of the <{tag}> tag"),
+            State::Open | State::EndOpen => "in a tag name".to_owned(),
+            State::InTag => format!("in the <{tag}> tag"),
+            State::Attr | State::AfterAttr => {
+                format!("in the name of the {attr} attribute of <{tag}>")
+            }
+            State::AfterEq | State::Unquoted => {
+                format!("in the unquoted value of the {attr} attribute of <{tag}>")
+            }
+            State::Quoted(_) => format!("inside the {attr} attribute of <{tag}>"),
+            State::Raw | State::RawEnd => {
+                format!("inside <{}>", self.closing.trim_start_matches("</"))
+            }
+            State::Skip | State::Bang(_) => "in a <! declaration or a bogus comment".to_owned(),
+            State::Comment => "in a comment".to_owned(),
+        }
     }
 }
 
-/// Whether no text after `text` can make it part of a scheme: it is blank or
-/// holds a character a scheme cannot.
-fn closes_scheme(text: &str) -> bool {
-    let text = text.trim_start();
-    text.is_empty()
-        || text
-            .chars()
-            .any(|ch| !(ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.')))
+/// Whether a block tag may sit in the quoted value of `attr`: not in an
+/// address, whose scheme the branches could build, nor in an event handler or
+/// a style, where escaping is not enough. As anywhere else, every way through
+/// the block must end where it started, so no branch holds the closing quote.
+fn branches_in_value(addresses: &[&str], attr: &str) -> bool {
+    !(addresses.contains(&attr) || attr.starts_with("on") || attr == "style")
 }
 
-/// The address value placed last, while the literal text after it is read.
-struct Follow {
-    index: usize,
-    value: u32,
+/// What of a scanner the rest of the html depends on (`HtmlScanner::spot`):
+/// of the text read to find an end (`tail`, `comment`, `cdata`), only the part
+/// that may still become one.
+#[derive(Debug, PartialEq, Eq)]
+struct Spot {
+    state: State,
+    tag: Option<(String, bool)>,
+    attr: Option<String>,
+    raw: Option<Box<RawSpot>>,
+    tail: Option<String>,
+    mark: Option<String>,
+    comment: Option<String>,
+    cdata: Option<String>,
 }
 
-impl Follow {
-    /// Reads the literal character after the value; `None` once the value's
-    /// attribute ends or its scheme is settled.
-    fn read(self, scanner: &HtmlScanner, found: &mut [Token], ch: char) -> Option<Self> {
-        let same = scanner
-            .quoted_value()
-            .is_some_and(|(_, value, _)| value == self.value);
-        let Some(Token::Output {
-            url: Some(address), ..
-        }) = found.get_mut(self.index).filter(|_| same)
-        else {
-            return None;
-        };
+#[derive(Debug, PartialEq, Eq)]
+struct RawSpot {
+    content: Content,
+    closing: String,
+    escaped: bool,
+    tail: String,
+    markup: Option<(Spot, bool)>,
+    markup_in_text: bool,
+}
+
+/// The longest end of `tail` that begins one of `needles`.
+fn partial<'a>(tail: &'a str, needles: &[&str]) -> &'a str {
+    tail.char_indices()
+        .map(|(at, _)| &tail[at..])
+        .find(|end| {
+            needles
+                .iter()
+                .any(|needle| !needle.is_empty() && needle.starts_with(end))
+        })
+        .unwrap_or_default()
+}
+
+/// The part of a comment's text that may still end it: right after `<!--`,
+/// `>` and `->` end it too (`comment_ends`).
+fn comment_spot(tail: &str) -> String {
+    match tail {
+        "" | "-" => format!("^{tail}"),
+        _ => partial(tail, &["-->", "--!>"]).to_owned(),
+    }
+}
+
+/// What the next literal characters must be after a block tag that ends a
+/// tag or attribute name (`HtmlScanner::at_block`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Need {
+    /// The next character is a blank, `/` or `>`.
+    blank: bool,
+    /// The next character that is not a blank is not `=`.
+    no_eq: bool,
+    /// The block tag that set the need.
+    at: Pos,
+}
+
+impl Need {
+    fn join(first: Option<Need>, second: Option<Need>) -> Option<Need> {
+        match (first, second) {
+            (Some(one), Some(two)) => Some(Need {
+                blank: one.blank || two.blank,
+                no_eq: one.no_eq || two.no_eq,
+                at: one.at,
+            }),
+            (one, two) => one.or(two),
+        }
+    }
+
+    /// Whether `start` asks at least what `end` asks.
+    pub(crate) fn covers(start: Option<Need>, end: Option<Need>) -> bool {
+        let asks = |need: Option<Need>| need.map_or((false, false), |n| (n.blank, n.no_eq));
+        let (start, end) = (asks(start), asks(end));
+        (start.0 || !end.0) && (start.1 || !end.1)
+    }
+
+    /// Reads the next character: what is still needed after it, or the
+    /// position of the block tag whose boundary it breaks.
+    fn read(self, ch: char) -> Result<Option<Need>, Pos> {
+        let ends = is_blank(ch) || matches!(ch, '/' | '>');
+        if self.blank && !ends {
+            return Err(self.at);
+        }
         match ch {
-            '/' | '?' | '#' => address.suffix.push(ch),
-            // A character reference could be a colon (`&#58;`, `&colon;`).
-            '&' => address.open = true,
-            '\t' | '\n' | '\r' => return Some(self),
-            ch => {
-                address.suffix.push(ch);
-                return Some(self);
-            }
-        }
-        None
-    }
-
-    /// A tag or a value comes after the value: the scheme is not settled.
-    fn leave_open(self, found: &mut [Token]) {
-        if let Some(Token::Output {
-            url: Some(address), ..
-        }) = found.get_mut(self.index)
-        {
-            address.open = true;
+            '=' if self.no_eq => Err(self.at),
+            ch if self.no_eq && is_blank(ch) => Ok(Some(Need {
+                blank: false,
+                ..self
+            })),
+            _ => Ok(None),
         }
     }
 }
 
-fn place(scanner: &HtmlScanner, path: &Path, at: Pos) -> Result<Option<Address>, Problem> {
-    match scanner.slot() {
-        Some(url) => Ok(url.then(Address::default)),
-        None => {
-            let problem = Problem::new(Reason::UnsafeContext).within(Part::Html, Some(at));
-            Err(problem.named(path.text()))
+pub(crate) fn split(at: Pos) -> Problem {
+    Problem::new(Reason::UnexpectedTag).within(Part::Html, Some(at))
+}
+
+/// One way through the template: the scanner and what the next characters
+/// must be.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Reader {
+    pub(crate) scanner: HtmlScanner,
+    pub(crate) need: Option<Need>,
+}
+
+impl Reader {
+    /// A way through a page template, from its start.
+    pub(crate) fn page() -> Self {
+        Self {
+            scanner: HtmlScanner::page(),
+            need: None,
         }
+    }
+
+    pub(crate) fn read(&mut self, ch: char) -> Result<(), Problem> {
+        if let Some(need) = self.need {
+            self.need = need.read(ch).map_err(split)?;
+        }
+        self.scanner.step(ch);
+        Ok(())
+    }
+
+    pub(crate) fn at_block(&mut self, at: Pos) -> Result<(), Problem> {
+        let (blank, no_eq) = self.scanner.at_block().ok_or_else(|| split(at))?;
+        let need = (blank || no_eq).then_some(Need { blank, no_eq, at });
+        self.need = Need::join(self.need, need);
+        Ok(())
+    }
+
+    /// Joins two ways through a block, refused at `at` unless they end in the
+    /// same spot.
+    pub(crate) fn merge(mut self, other: Reader, at: Pos) -> Result<Reader, Problem> {
+        if self.scanner.spot() != other.scanner.spot() {
+            return Err(split(at));
+        }
+        self.scanner.lost |= other.scanner.lost;
+        self.need = Need::join(self.need, other.need);
+        Ok(self)
     }
 }
 
-/// Marks the outputs that sit in an address attribute and refuses those that
-/// sit where escaping is not enough.
-pub(crate) fn classify(tokens: Vec<Token>) -> Result<Vec<Token>, Problem> {
-    let mut scanner = HtmlScanner::default();
-    let mut found = Vec::with_capacity(tokens.len());
-    let mut follow: Option<Follow> = None;
-    for token in tokens {
-        if !matches!(token, Token::Text(_)) {
-            if let Some(open) = follow.take() {
-                open.leave_open(&mut found);
-            }
-        }
-        match token {
-            Token::Text(text) => {
-                for ch in text.chars() {
-                    scanner.step(ch);
-                    follow = follow.and_then(|next| next.read(&scanner, &mut found, ch));
-                }
-                found.push(Token::Text(text));
-            }
-            Token::Output { path, at, .. } => {
-                let url = place(&scanner, &path, at)?;
-                if url.is_some() {
-                    follow = scanner.quoted_value().map(|(_, value, _)| Follow {
-                        index: found.len(),
-                        value,
-                    });
-                }
-                found.push(Token::Output { path, at, url });
-            }
-            other => found.push(other),
-        }
+/// Whether `value` holds a control character (`char::is_control`); ASCII
+/// text is read byte by byte.
+pub(crate) fn has_control(value: &str) -> bool {
+    if value.is_ascii() {
+        value.bytes().any(|byte| byte.is_ascii_control())
+    } else {
+        value.chars().any(char::is_control)
     }
-    Ok(found)
 }
 
 /// Whether `value` may be the value of an address attribute: no scheme, or one
 /// of `SCHEMES`.
 pub fn safe_address(value: &str) -> bool {
     // A browser drops tabs and line breaks inside a scheme, so none is allowed.
-    if value.chars().any(char::is_control) {
+    if has_control(value) {
         return false;
     }
     let value = value.trim_start();
@@ -680,339 +1011,4 @@ pub fn safe_address(value: &str) -> bool {
     SCHEMES
         .iter()
         .any(|allowed| scheme.eq_ignore_ascii_case(allowed))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::template::lexer::tokens;
-
-    fn outcome(src: &str) -> Result<Vec<bool>, Reason> {
-        let found = classify(tokens(src, Part::Html).unwrap()).map_err(|p| p.reason)?;
-        Ok(found
-            .iter()
-            .filter_map(|token| match token {
-                Token::Output { url, .. } => Some(url.is_some()),
-                _ => None,
-            })
-            .collect())
-    }
-
-    #[test]
-    fn text_and_quoted_attributes_are_plain_slots() {
-        assert_eq!(
-            outcome("<p class=\"{{ a }}\">{{ b }}</p>"),
-            Ok(vec![false, false])
-        );
-        assert_eq!(
-            outcome("<a title='x {{ a }}'>{{ b }}</a>"),
-            Ok(vec![false, false])
-        );
-        assert_eq!(
-            outcome("a < {{ b }} <!-- c --> {{ d }}"),
-            Ok(vec![false, false])
-        );
-    }
-
-    #[test]
-    fn quoted_address_attributes_are_marked() {
-        assert_eq!(
-            outcome("<a href=\"{{ u }}\">{{ t }}</a>"),
-            Ok(vec![true, false])
-        );
-        assert_eq!(
-            outcome("<IMG SRC = '{{ u }}' alt=\"{{ a }}\">"),
-            Ok(vec![true, false])
-        );
-        assert_eq!(outcome("<a href=\"/x/{{ u }}\">"), Ok(vec![true]));
-    }
-
-    #[test]
-    fn what_escaping_cannot_make_safe_is_refused() {
-        for src in [
-            "<a href={{ u }}>",
-            "<a title=x{{ u }}>",
-            "<a {{ u }}>",
-            "<{{ u }}>",
-            "<a onclick=\"{{ u }}\">",
-            "<script>var a = '{{ u }}';</script>",
-            "<style>p { color: {{ u }} }</style>",
-            "</a {{ u }}>",
-        ] {
-            assert_eq!(outcome(src), Err(Reason::UnsafeContext), "{src}");
-        }
-    }
-
-    #[test]
-    fn a_slash_after_a_blank_in_a_tag_does_not_start_an_attribute_name() {
-        // A browser reads `/` there as a self-closing slash and starts the
-        // next attribute at the following character.
-        for src in [
-            "<a x /href=\"{{ u }}\">",
-            "<a x\t/href=\"{{ u }}\">",
-            "<a x //href=\"{{ u }}\">",
-            "<a x / href=\"{{ u }}\">",
-            "<img x /src=\"{{ u }}\">",
-        ] {
-            assert_eq!(outcome(src), Ok(vec![true]), "{src}");
-        }
-        for src in ["<a x /onclick=\"{{ u }}\">", "<a x /{{ u }}>"] {
-            assert_eq!(outcome(src), Err(Reason::UnsafeContext), "{src}");
-        }
-        assert_eq!(
-            strict_events("<a x /href='/'>"),
-            vec![
-                HtmlEvent::StartTag("a".to_owned()),
-                HtmlEvent::Attribute {
-                    tag: "a".to_owned(),
-                    name: "x".to_owned()
-                },
-                HtmlEvent::Attribute {
-                    tag: "a".to_owned(),
-                    name: "href".to_owned()
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn a_script_ends_at_its_closing_tag() {
-        assert_eq!(
-            outcome("<script>a</SCRIPT ><p>{{ x }}</p>"),
-            Ok(vec![false])
-        );
-    }
-
-    #[test]
-    fn a_raw_text_end_tag_needs_the_exact_name_then_a_blank_a_slash_or_gt() {
-        for src in [
-            "<script>x</scriptx><a title='{{ u }}'>",
-            "<style>x</stylex><a title='{{ u }}'>",
-            "<script>x</scripts>{{ u }}",
-            "<style>x</style-a>{{ u }}",
-        ] {
-            assert_eq!(outcome(src), Err(Reason::UnsafeContext), "{src}");
-        }
-        for src in [
-            "<script>x</script>{{ u }}",
-            "<script>x</script >{{ u }}",
-            "<script>x</script\n>{{ u }}",
-            "<script>x</script/>{{ u }}",
-            "<style>x</STYLE>{{ u }}",
-            "<script>x</scriptx></script>{{ u }}",
-        ] {
-            assert_eq!(outcome(src), Ok(vec![false]), "{src}");
-        }
-    }
-
-    #[test]
-    fn every_element_the_tokenizer_reads_as_text_is_followed() {
-        // Raw text: a value inside is refused, and the element ends only at
-        // its own end tag.
-        for name in [
-            "xmp",
-            "iframe",
-            "noembed",
-            "noframes",
-            "noscript",
-            "plaintext",
-        ] {
-            let inside = format!("<{name}>{{{{ u }}}}</{name}>");
-            assert_eq!(outcome(&inside), Err(Reason::UnsafeContext), "{inside}");
-        }
-        for name in ["xmp", "iframe", "noembed", "noframes", "noscript"] {
-            let after = format!("<{name}>a <b> c</{name}><p>{{{{ u }}}}</p>");
-            assert_eq!(outcome(&after), Ok(vec![false]), "{after}");
-        }
-        // Escapable raw text: a value is text, the element ends at its own
-        // end tag.
-        for name in ["title", "textarea"] {
-            let inside = format!("<{name}>Order {{{{ u }}}}</{name}><p>{{{{ v }}}}</p>");
-            assert_eq!(outcome(&inside), Ok(vec![false, false]), "{inside}");
-            let early = format!("<{name}>x</{name}x>{{{{ u }}}}</{name}>");
-            assert_eq!(outcome(&early), Ok(vec![false]), "{early}");
-        }
-    }
-
-    #[test]
-    fn markup_inside_a_raw_text_element_must_end_where_the_element_ends() {
-        // A browser that does not honour the element (in svg or math, in a
-        // select, with scripting off for noscript) reads its content as
-        // markup; both readings must be back in text at its end tag.
-        for name in [
-            "script", "style", "xmp", "iframe", "noembed", "noframes", "noscript", "title",
-            "textarea",
-        ] {
-            let src = format!("<{name}><a title=\"</{name}><b {{{{ u }}}}\">");
-            assert_eq!(outcome(&src), Err(Reason::UnsafeContext), "{src}");
-            let svg = format!("<svg><{name}><a title=\"</{name}><b {{{{ u }}}}\">");
-            assert_eq!(outcome(&svg), Err(Reason::UnsafeContext), "{svg}");
-        }
-        assert_eq!(
-            outcome("<style><!-- p > a { } --></style><p>{{ u }}</p>"),
-            Ok(vec![false])
-        );
-    }
-
-    #[test]
-    fn a_script_that_nests_another_in_an_escaped_section_is_refused() {
-        for src in [
-            "<script><!--<script></script><p>{{ u }}</p>",
-            "<script><!--<script>x</script></script><p>{{ u }}</p>",
-        ] {
-            assert_eq!(outcome(src), Err(Reason::UnsafeContext), "{src}");
-        }
-        assert_eq!(
-            outcome("<script><!-- x --></script><p>{{ u }}</p>"),
-            Ok(vec![false])
-        );
-    }
-
-    #[test]
-    fn cdata_in_svg_and_math_ends_only_at_its_own_end() {
-        for src in [
-            "<svg><![CDATA[ > <a title=\"]]><b {{ u }}\">",
-            "<math><![CDATA[ > <a title=\"]]><b {{ u }}\">",
-            "<svg><desc><![CDATA[ > <a title='x]]><b {{ u }}'>",
-        ] {
-            assert_eq!(outcome(src), Err(Reason::UnsafeContext), "{src}");
-        }
-        assert_eq!(
-            outcome("<svg><![CDATA[ x ]]></svg><p>{{ u }}</p>"),
-            Ok(vec![false])
-        );
-    }
-
-    #[test]
-    fn a_comment_ends_where_a_browser_ends_it() {
-        // The default scanner reads a comment's content as markup (Outlook's
-        // conditional comments), but a browser ends it at `-->`: both
-        // readings must be in text there.
-        for src in [
-            "<!-- > <a title=\"--><b {{ u }}\">",
-            "<!-- > <a title='--!><b {{ u }}'>",
-            "<!--[if mso]><a title=\"<![endif]--><b {{ u }}\">",
-        ] {
-            assert_eq!(outcome(src), Err(Reason::UnsafeContext), "{src}");
-        }
-        for (src, slots) in [
-            (
-                "<!--[if mso]><v:roundrect href=\"{{ u }}\"></v:roundrect><![endif]-->",
-                vec![true],
-            ),
-            ("<!-- a > b -->{{ u }}", vec![false]),
-            ("<!-->{{ u }}", vec![false]),
-            ("<!--->{{ u }}", vec![false]),
-            ("<!-- --!>{{ u }}", vec![false]),
-        ] {
-            assert_eq!(outcome(src), Ok(slots), "{src}");
-        }
-    }
-
-    #[test]
-    fn an_end_tag_is_read_to_its_own_gt_past_quoted_values() {
-        assert_eq!(
-            outcome("</a title=\"> <p title='\"><b {{ u }}'>"),
-            Err(Reason::UnsafeContext)
-        );
-        assert_eq!(outcome("</a title='>'>{{ u }}"), Ok(vec![false]));
-    }
-
-    fn strict_events(src: &str) -> Vec<HtmlEvent> {
-        let mut scanner = HtmlScanner::strict();
-        scanner.feed(src);
-        scanner.take_events()
-    }
-
-    #[test]
-    fn the_default_scanner_reports_nothing_and_skips_comments_to_the_first_gt() {
-        let mut scanner = HtmlScanner::default();
-        scanner.feed("<p class=x><!-- a > ");
-        assert!(scanner.take_events().is_empty());
-        assert_eq!(scanner.slot(), Some(false));
-        assert_eq!(outcome("<!-- {{ x }} -->"), Err(Reason::UnsafeContext));
-    }
-
-    #[test]
-    fn a_strict_scanner_reports_start_tags_attributes_and_declarations() {
-        assert_eq!(
-            strict_events("<A HREF='/x' data-y>t</a title=z><!DOCTYPE html>"),
-            vec![
-                HtmlEvent::StartTag("a".to_owned()),
-                HtmlEvent::Attribute {
-                    tag: "a".to_owned(),
-                    name: "href".to_owned()
-                },
-                HtmlEvent::Attribute {
-                    tag: "a".to_owned(),
-                    name: "data-y".to_owned()
-                },
-                HtmlEvent::Attribute {
-                    tag: "a".to_owned(),
-                    name: "title".to_owned()
-                },
-                HtmlEvent::Declaration,
-            ]
-        );
-    }
-
-    #[test]
-    fn a_strict_scanner_reads_comments_to_their_end() {
-        let mut scanner = HtmlScanner::strict();
-        scanner.feed("<!-- a > <b c=\"");
-        assert!(scanner.in_comment());
-        assert_eq!(scanner.slot(), Some(false));
-        assert!(scanner.take_events().is_empty());
-        scanner.feed(" --!><i>");
-        assert!(scanner.in_text());
-        assert_eq!(
-            scanner.take_events(),
-            vec![HtmlEvent::StartTag("i".to_owned())]
-        );
-        for closed in ["<!-->", "<!--->", "<!---->", "<!-- x -- y -->"] {
-            let mut scanner = HtmlScanner::strict();
-            scanner.feed(closed);
-            assert!(scanner.in_text(), "{closed}");
-        }
-    }
-
-    #[test]
-    fn a_strict_scanner_follows_quoted_values() {
-        let mut scanner = HtmlScanner::strict();
-        scanner.feed("<a href=\"/u/");
-        let (attr, first, literal) = scanner.quoted_value().unwrap();
-        assert_eq!((attr, literal), ("href", "/u/"));
-        scanner.feed("\" title='");
-        let (attr, second, literal) = scanner.quoted_value().unwrap();
-        assert_eq!((attr, literal), ("title", ""));
-        assert_ne!(first, second);
-        assert_eq!(scanner.tag(), "a");
-    }
-
-    #[test]
-    fn addresses_without_a_scheme_or_with_a_safe_one_pass() {
-        for ok in [
-            "",
-            "/a",
-            "a/b:c",
-            "?q=a:b",
-            "#x",
-            "https://a",
-            "HTTP://a",
-            "mailto:a@b",
-            "tel:1",
-        ] {
-            assert!(safe_address(ok), "{ok}");
-        }
-        for bad in [
-            "javascript:alert(1)",
-            " JavaScript:x",
-            "\tjava:x",
-            "data:text/html,x",
-            "vbscript:x",
-            "file:///etc",
-        ] {
-            assert!(!safe_address(bad), "{bad}");
-        }
-    }
 }

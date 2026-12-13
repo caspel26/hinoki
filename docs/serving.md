@@ -97,7 +97,20 @@ They come from the application's `server` settings group; flags override them:
 
 The connection limits and timeouts (`max_connections`, `header_read_timeout`, `body_read_timeout`, `write_timeout`), `native_dispatch`, the TLS files and `http2`, and `trusted_proxies` are described under [Kiso](kiso.md) and in the [settings table](settings.md#built-in-fields-and-defaults). Left unset, they are `None` in `hinoki settings` and Kiso applies its own defaults (for example 10000 connections and a 10-second header timeout), so that Granian can refuse the Kiso-only ones only when you set them.
 
-`dev` always runs one worker with reload. `hinoki settings` shows what is in
+`dev` always runs one worker with reload. With Kiso, editing an `.html`,
+`.css`, `.svg`, `.toml`, font (`.woff`, `.woff2`) or image (`.png`, `.jpg`,
+`.jpeg`, `.webp`, `.gif`, `.ico`, `.avif`) file in the watched project also
+restarts the worker. For example, save `templates/components/Card.html` and
+refresh the browser after the worker starts. Kiso also watches an existing
+templates directory outside the working directory when `hinoki.toml` declares
+it with `[ui] templates = "../templates"`, and the directory of a configured
+[theme](themes.md) outside it: `[ui] theme` in `hinoki.toml` and `[admin] theme`
+in the `settings.toml` beside it, a path or an installed theme's name, with the
+directory and installed themes it extends. The supervisor reads these files
+and locates an installed theme without importing the application or the
+theme's package. A theme chosen only in code, in an environment variable or
+in another settings file is not watched. Start `hinoki dev` from the project
+directory. `hinoki settings` shows what is in
 effect ([Inspect an application](inspect.md#settings)).
 
 Before serving a deployment, narrow [`allowed_hosts`](web-security.md#allowed_hosts)

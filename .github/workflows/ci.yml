@@ -318,6 +318,8 @@ jobs:
             if [ "$attempts" -ge 30 ]; then exit 1; fi
             sleep 1
           done
+          # The embedded interpreter must find the standard library's extension modules.
+          PYTHONHOME="$("$PYO3_PYTHON" -c 'import sys; print(sys.base_prefix)')" \
           HINOKI_TEST_DATABASE_TLS_URL="postgres://postgres:hinoki@localhost:5433/hinoki?sslmode=require&sslrootcert=$TLS_DIR/ca.crt" \
             cargo test --workspace
       - name: Test ORM against MariaDB

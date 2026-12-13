@@ -184,25 +184,39 @@ class Static:
     async def answer(self, request: Request, path: str) -> File | Response:
         """The answer for one request, from Rust's lookup and conditional rules."""
         manifest = self.manifest
-        try:
-            status, headers, real = await core.static_answer(
-                manifest,
-                path,
-                request.method,
-                request.headers.get("if-none-match"),
-                request.headers.get("if-modified-since"),
-                request.GET.get("v"),
-                private=self.access is not None,
-            )
-        except core.FileLookupBusy as exc:
-            raise ExecutorSaturated("every static file place is taken") from exc
+        status, headers, real = await manifest_lookup(
+            manifest, request, path, private=self.access is not None
+        )
         if status == HTTPStatus.NOT_MODIFIED:
             return Response(status, b"", headers)
         if real is None:
             raise HTTPError(HTTPStatus.NOT_FOUND, "not_found")
-        kind = next(value for name, value in headers if name == "content-type")
-        rest = [(name, value) for name, value in headers if name != "content-type"]
+        kind, rest = content_type(headers)
         return File(real, root=manifest.root, content_type=kind, headers=rest)
+
+
+async def manifest_lookup(
+    manifest: core.StaticManifest, request: Request, path: str, *, private: bool
+) -> tuple[int, list[tuple[str, str]], str | None]:
+    """Rust's lookup and conditional rules for ``path`` in ``manifest``."""
+    try:
+        return await core.static_answer(
+            manifest,
+            path,
+            request.method,
+            request.headers.get("if-none-match"),
+            request.headers.get("if-modified-since"),
+            request.GET.get("v"),
+            private=private,
+        )
+    except core.FileLookupBusy as exc:
+        raise ExecutorSaturated("every static file place is taken") from exc
+
+
+def content_type(headers: list[tuple[str, str]]) -> tuple[str, list[tuple[str, str]]]:
+    """The ``content-type`` of a found file's headers and the other headers."""
+    kind = next(value for name, value in headers if name == "content-type")
+    return kind, [(name, value) for name, value in headers if name != "content-type"]
 
 
 __all__ = ["Static"]

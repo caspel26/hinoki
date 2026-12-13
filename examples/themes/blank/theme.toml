@@ -1,0 +1,6 @@
+[theme]
+name = "blank"
+label = "Blank"
+contract = 1
+extends = "none"
+css = ["blank.css"]

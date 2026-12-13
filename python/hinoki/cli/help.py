@@ -13,7 +13,7 @@ from typing import Any, NoReturn
 from hinoki.terminal import Style
 
 GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("Start", ("new", "app", "dev", "serve", "worker", "shell")),
+    ("Start", ("new", "app", "theme", "dev", "serve", "worker", "shell")),
     (
         "Inspect",
         (

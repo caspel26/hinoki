@@ -9,25 +9,66 @@ lists so they can never carry markup.
 from __future__ import annotations
 
 import datetime
-import functools
 import re
 from collections.abc import Sequence
 from datetime import tzinfo
-from typing import Any
+from typing import Any, Final
 
 from hinoki.ui.parts import SAFE_HREF, TONES, Avatar, Badge, Stat, Tone
-from hinoki.ui.templates import ASSETS, Raw, Templates, escape
+from hinoki.ui.templates import Raw, Templates, escape
 
 CELL_LIMIT = 80
 WINDOW = 2
 UTC_ZONE = datetime.UTC
 
 
-@functools.cache
+ICON_NAMES: Final = frozenset(
+    (
+        "arrow-down-up",
+        "bold",
+        "bookmark",
+        "chevron-down",
+        "chevron-left",
+        "chevron-right",
+        "circle-alert",
+        "circle-check",
+        "clock",
+        "ellipsis",
+        "external-link",
+        "eye",
+        "file-text",
+        "folder",
+        "funnel",
+        "house",
+        "image",
+        "info",
+        "italic",
+        "layers",
+        "link",
+        "list",
+        "log-out",
+        "moon",
+        "pencil",
+        "plus",
+        "save",
+        "search",
+        "settings",
+        "shield-check",
+        "sun",
+        "tag",
+        "trash-2",
+        "user",
+        "users",
+        "x",
+    )
+)
+"""The icons of the built-in sprite (``assets/icons.svg``), kept here so that
+checking a name reads no file."""
+
+
 def icon_names() -> frozenset[str]:
-    """The built-in icon names, read from the sprite on first use."""
-    sprite = (ASSETS / "icons.svg").read_text(encoding="utf-8")
-    return frozenset(re.findall(r'id="i-([a-z0-9-]+)"', sprite))
+    """The built-in icon names."""
+    return ICON_NAMES
 
 
 def icon_name(name: str, fallback: str = "file-text") -> str:
@@ -137,8 +178,10 @@ class Fragments:
         )
         if not SAFE_HREF.fullmatch(stat.href):
             return card
-        rel = "" if stat.href.startswith("/") else ' rel="noopener noreferrer"'
-        return Raw(f'<a class="hn-statlink" href="{escape(stat.href)}"{rel}>{card}</a>')
+        external = not stat.href.startswith("/")
+        return self.t.component(
+            "StatLink", href=stat.href, external=external, card=card
+        )
 
     def panel(self, ident: str, title: str, body: Raw, tools: Raw = Raw("")) -> Raw:  # noqa: B008
         return self.t.render("card", ident=ident, title=title, tools=tools, body=body)

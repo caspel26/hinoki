@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" data-theme="{{ theme }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{ title }} · {{ site }}</title>
+<link rel="stylesheet" href="{{ stylesheet }}">
+{{ scripts }}</head>
+<body class="hn-auth">
+{{ sprite }}
+<a class="hn-skip" href="#main">Skip to content</a>
+<main class="hn-auth-card" id="main" tabindex="-1">
+<header class="hn-auth-head">
+<span class="hn-auth-mark">{{ logo }}</span>
+<h1>{{ site }}</h1>
+<p class="hn-auth-title">{{ title }}</p>
+</header>
+{{ notice }}
+<form class="hn-form" method="post" action="{{ action }}" novalidate>
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="hn-form-body">
+{{ fields }}
+</div>
+<footer class="hn-form-foot">
+<button class="hn-btn hn-primary" type="submit">{{ submit }}</button>
+{{ links }}
+</footer>
+</form>
+</main>
+</body>
+</html>

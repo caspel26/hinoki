@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hinoki import core
 from hinoki.errors import RegistrationError
+from hinoki.fieldtypes import python_only_fields
 from hinoki.schema.compile import graph_is_stock
 from hinoki.schema.decorators import _CONFIG_UNSET, _ConfigOmitted
 from hinoki.schema.hooks import (
@@ -172,6 +173,9 @@ class _TypedJson:
     def __get__(
         self, instance: object, owner: type[Schema]
     ) -> Callable[[bytes], object | None]:
+        refused = python_only_refusal(owner)
+        if refused is not None:
+            return refused
         try:
             decode = typed_decoder(owner) or _no_typed_json
         except Exception:
@@ -192,6 +196,9 @@ class _Validate:
             Schema,
         )
 
+        refused = python_only_refusal(owner)
+        if refused is not None:
+            return refused
         method = types.MethodType(Schema._validate_ordinary.__func__, owner)  # type: ignore[attr-defined]
         try:
             native = native_validator(owner)
@@ -201,6 +208,26 @@ class _Validate:
         if owner.__dict__.get("validate", self) is self:
             type.__setattr__(owner, "validate", core.Pinned(owner, found, self))
         return found
+
+
+def python_only_refusal(cls: type[Schema]) -> Callable[[object], Any] | None:
+    """A ``validate`` that refuses, for a schema that holds ``ui.Block``
+    fields at any depth, which no JSON can describe; ``None`` for any other."""
+    try:
+        names = python_only_fields(cls)
+    except Exception:
+        return None
+    if not names:
+        return None
+    message = (
+        f"{cls.__name__} holds ui.Block fields ({', '.join(names)}); build it in "
+        "Python, it cannot be read from JSON"
+    )
+
+    def refuse(_data: object) -> Any:
+        raise TypeError(message)
+
+    return refuse
 
 
 def typed_decoder(cls: type[Schema]) -> Callable[[bytes], object | None] | None:

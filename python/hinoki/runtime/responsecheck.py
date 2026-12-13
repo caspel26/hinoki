@@ -20,6 +20,7 @@ from uuid import UUID
 
 from hinoki import core
 from hinoki.errors import RegistrationError
+from hinoki.fieldtypes import python_only_fields
 from hinoki.http.response import Response
 from hinoki.jsonvalue import JsonValue
 from hinoki.orm.model import Model
@@ -93,6 +94,40 @@ def compile_response_check_arms(
     return any_arm(checks), arms
 
 
+def reject_python_only(name: str, found: object, instead: str) -> None:
+    """Refuse a ``Schema`` that holds ``ui.Block`` fields at any depth (a
+    ``ui.Component``, or a schema holding one) where JSON is read or written."""
+    if not (isinstance(found, type) and issubclass(found, Schema)):
+        return
+    try:
+        fields = python_only_fields(found)
+    except Exception:
+        return
+    if not fields:
+        return
+    if getattr(found, "__hinoki_kind__", None) is not None:
+        what = f"{found.__name__} is a ui.Component (it holds ui.Block fields)"
+    else:
+        what = f"{found.__name__} holds ui.Block fields ({', '.join(fields)})"
+    raise RegistrationError(f"{name}: {what}; {instead}, not as JSON")
+
+
+def reject_python_only_parameters(name: str, hints: dict[str, object]) -> None:
+    """Refuse a handler parameter annotated with a Python-only ``Schema``: a
+    request cannot carry a ``ui.Block``."""
+    for key, annotation in hints.items():
+        if key == "return":
+            continue
+        pending = [annotation]
+        seen: set[int] = set()
+        while pending:
+            found = unwrap(pending.pop())
+            if id(found) not in seen:
+                seen.add(id(found))
+                reject_python_only(name, found, "build it in Python")
+                pending.extend(typing.get_args(found))
+
+
 def reject_model_response(name: str, annotation: object) -> None:
     """Reject ORM models anywhere in a response annotation.
 
@@ -114,6 +149,9 @@ def reject_model_response(name: str, annotation: object) -> None:
                 f"{name}: ORM Model types cannot be response annotations; "
                 "return a Schema or an explicit mapping instead"
             )
+        reject_python_only(
+            name, found, "return it inside a ui.Page with a ui.PageRenderer"
+        )
         pending.extend(typing.get_args(found))
 
 

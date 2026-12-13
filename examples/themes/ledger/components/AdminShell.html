@@ -1,0 +1,19 @@
+{# themes/ledger/components/AdminShell.html : header navigation, no sidebar #}
+<div class="hn-shell hn-edit-{{ edit }} hn-list-{{ list_style }} lg-shell">
+<header class="lg-header">
+  <a class="hn-brand" href="{{ home }}"><span class="hn-logo">{{ logo }}</span><strong>{{ site }}</strong></a>
+  <nav class="lg-nav" aria-label="Models">
+    {% for item in nav_items %}{% use Pill href=item.href label=item.label active=item.current count=item.count /%}{% endfor %}
+  </nav>
+  {{ user }}
+</header>
+{{ topbar }}
+<div class="hn-workspace">
+<main id="main" class="hn-main" tabindex="-1">
+{{ header }}
+{{ notice }}
+{{ content }}
+</main>
+{{ drawer }}
+</div>
+</div>

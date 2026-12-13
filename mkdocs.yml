@@ -124,7 +124,9 @@ nav:
           - Stream a response: streaming.md
           - Serve static files: static-files.md
           - Build HTML pages from blocks: ui-pages.md
+          - Page templates and components: templates.md
           - Build your own components: ui-components.md
+          - Directory themes: themes.md
           - WebSockets: websockets.md
           - Compress responses: compression.md
           - Export Prometheus metrics: metrics.md

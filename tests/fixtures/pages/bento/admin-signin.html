@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en" data-theme="bento">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Sign in · Admin</title>
+<link rel="stylesheet" href="/admin/static/admin.css?v=85eb4e5743">
+</head>
+<body class="hn-auth">
+<!-- sprite sha256:0c5cbff0efaa1f103f58ac7c1ae68f2c413a8a2e589ba44ce9d8560c1db01e9d -->
+
+<a class="hn-skip" href="#main">Skip to content</a>
+<main class="hn-auth-card" id="main" tabindex="-1">
+<header class="hn-auth-head">
+<span class="hn-auth-mark"><svg class="hn-icon" aria-hidden="true"><use href="#i-bookmark"/></svg></span>
+<h1>Admin</h1>
+<p class="hn-auth-title">Sign in</p>
+</header>
+
+<form class="hn-form" method="post" action="/admin/login" novalidate>
+<input type="hidden" name="csrf" value="CSRF">
+<div class="hn-form-body">
+<div class="hn-field">
+<label for="f-username">Username</label>
+<input id="f-username" name="username" type="text" required autocomplete="username" maxlength="200">
+
+</div>
+<div class="hn-field">
+<label for="f-password">Password</label>
+<input id="f-password" name="password" type="password" required autocomplete="current-password" maxlength="200">
+
+</div>
+
+</div>
+<footer class="hn-form-foot">
+<button class="hn-btn hn-primary" type="submit">Sign in</button>
+
+</footer>
+</form>
+</main>
+</body>
+</html>

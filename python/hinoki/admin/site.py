@@ -12,7 +12,7 @@ from hinoki.admin.components import initials
 from hinoki.admin.csrf import cookie_header
 from hinoki.admin.modeladmin import ModelAdmin, OutOfScope
 from hinoki.admin.parts import TONES, Refusal, Tone
-from hinoki.admin.templates import Raw, escape
+from hinoki.admin.templates import Raw
 from hinoki.admin.users.auth import EVERYTHING
 from hinoki.admin.users.service import ACTIONS
 from hinoki.auth import Caller
@@ -34,6 +34,9 @@ from hinoki.http.response import Response
 from hinoki.orm import Model, QuerySet, current_database
 from hinoki.orm.queryset import SubQuery
 from hinoki.runtime.binding import to_int
+from hinoki.ui.contexts import Crumb, NavLink
+from hinoki.ui.fragments import icon_name
+from hinoki.ui.templates import escape
 
 if typing.TYPE_CHECKING:
     from hinoki.admin.actions import ActionSpec
@@ -198,8 +201,10 @@ class Site:
 
     # -- pieces of the page -------------------------------------------------
 
-    async def nav(self, active: str) -> Raw:
-        items = []
+    async def nav_links(self, active: str) -> tuple[NavLink, ...]:
+        """The navigation as data: the overview, each model the caller may
+        view, then the custom pages they may open (see ``page_links``)."""
+        links = [NavLink(self.url(), "Overview", "house", active == "", None, "")]
         for slug, entry in self.admin.models.items():
             if not entry.can(self.principal, "view"):
                 continue
@@ -208,13 +213,34 @@ class Site:
                 if entry.show_count
                 else None
             )
-            items.append(
-                self.parts.nav_item(
-                    self.url(slug), entry.plural(), entry.icon, count, slug == active
+            links.append(
+                NavLink(
+                    self.url(slug),
+                    entry.plural(),
+                    icon_name(entry.icon),
+                    slug == active,
+                    count,
+                    "",
                 )
             )
-        home = self.parts.nav_item(self.url(), "Overview", "house", None, active == "")
-        return Raw("\n".join([home, *items, *self.page_items(active)]))
+        return (*links, *self.page_links(active))
+
+    def nav_markup(self, links: Sequence[NavLink]) -> Raw:
+        """The built-in links of ``links``, with a heading before each group."""
+        items: list[str] = []
+        group = ""
+        for link in links:
+            if link.group != group:
+                group = link.group
+                items.append(
+                    self.admin.templates.component("AdminNavGroup", label=group)
+                )
+            items.append(
+                self.parts.nav_item(
+                    link.href, link.label, link.icon, link.count, link.current
+                )
+            )
+        return Raw("\n".join(items))
 
     def has_permission(self, permission: str) -> bool:
         """Whether the caller holds ``permission``. For a registered model grant
@@ -257,59 +283,46 @@ class Site:
             return self.admin.users is None
         return self.has_permissions(spec.permissions)
 
-    def page_items(self, active: str) -> list[str]:
+    def page_links(self, active: str) -> list[NavLink]:
         """The top-level pages the caller may open: those without a group first,
-        then each group under its heading, in the order of the group's first page."""
-        groups: dict[str, list[str]] = {"": []}
+        then each group, in the order of the group's first page."""
+        groups: dict[str, list[NavLink]] = {"": []}
         for spec in self.admin.pages.values():
             if not spec.nested and self.may_open(spec):
-                item = self.parts.nav_item(
-                    self.url(spec.root),
-                    spec.title,
-                    spec.icon,
-                    None,
-                    spec.root == active,
+                group = spec.nav_group or ""
+                groups.setdefault(group, []).append(
+                    NavLink(
+                        self.url(spec.root),
+                        spec.title,
+                        icon_name(spec.icon),
+                        spec.root == active,
+                        None,
+                        group,
+                    )
                 )
-                groups.setdefault(spec.nav_group or "", []).append(item)
-        items = groups.pop("")
-        for group, entries in groups.items():
-            items.append(f'<p class="hn-nav-group">{escape(group)}</p>')
-            items.extend(entries)
-        return items
+        return [link for links in groups.values() for link in links]
 
-    def extra_links(self) -> Raw:
-        return Raw(
-            "\n".join(
-                self.parts.nav_item(link.href, link.label, link.icon, None, False)
-                for link in self.admin.links
-            )
+    def extra_links(self) -> tuple[NavLink, ...]:
+        return tuple(
+            NavLink(link.href, link.label, icon_name(link.icon), False, None, "")
+            for link in self.admin.links
         )
 
     def user_card(self) -> Raw:
         name = principal_name(self.principal)
-        action = Raw("")
+        links = {"password": "", "logout": "", "csrf": "", "logout_url": ""}
         if self.admin.users is not None:
-            base = escape(self.admin.base)
-            action = Raw(
-                f'<a class="hn-iconbtn" href="{base}/password" '
-                'aria-label="Change password"><svg class="hn-icon" aria-hidden="true">'
-                '<use href="#i-settings"/></svg></a>'
-                f'<form method="post" action="{base}/logout">'
-                f'<input type="hidden" name="csrf" value="{escape(self.token)}">'
-                '<button class="hn-iconbtn" type="submit" aria-label="Sign out">'
-                '<svg class="hn-icon" aria-hidden="true"><use href="#i-log-out"/></svg>'
-                "</button></form>"
+            base = self.admin.base
+            links.update(
+                password=f"{base}/password", logout=f"{base}/logout", csrf=self.token
             )
-        elif self.admin.logout_url:
-            action = Raw(
-                f'<a class="hn-iconbtn" href="{escape(self.admin.logout_url)}" '
-                'aria-label="Sign out"><svg class="hn-icon" aria-hidden="true">'
-                '<use href="#i-log-out"/></svg></a>'
-            )
+        else:
+            links["logout_url"] = self.admin.logout_url
+        action = self.admin.templates.component("AdminUserActions", **links)
         return self.admin.templates.render(
             "usercard",
-            avatar=Raw(
-                f'<span class="hn-avatar" aria-hidden="true">{escape(initials(name))}</span>'
+            avatar=self.admin.templates.component(
+                "AdminUserAvatar", initials=initials(name)
             ),
             name=name,
             role=self.admin.role(self.principal),
@@ -317,26 +330,14 @@ class Site:
         )
 
     def topbar(self, crumbs: list[tuple[str, str]], query: str = "") -> Raw:
-        parts = []
-        for index, (label, href) in enumerate(crumbs):
-            last = index == len(crumbs) - 1
-            text = f"<strong>{escape(label)}</strong>" if last else escape(label)
-            parts.append(
-                f'<a href="{escape(href)}">{text}</a>' if href and not last else text
-            )
-        toggle = Raw(
-            '<button type="button" class="hn-iconbtn" data-hn-theme-toggle '
-            'aria-label="Switch light and dark colour scheme" aria-pressed="false">'
-            '<svg class="hn-icon" aria-hidden="true"><use href="#i-sun"/></svg></button>'
-        )
-        return self.admin.templates.render(
+        t = self.admin.templates
+        items = tuple(Crumb(label=label, href=href) for label, href in crumbs)
+        return t.render(
             "topbar",
-            crumbs=Raw(
-                '<span class="hn-crumb-sep" aria-hidden="true">/</span>'.join(parts)
-            ),
+            crumbs=t.component("AdminCrumbs", items=items),
             search_action=self.url("search"),
             query=query,
-            actions=toggle,
+            actions=t.component("AdminThemeToggle"),
         )
 
     def header(self, title: str, subtitle: str = "", actions: Raw = Raw("")) -> Raw:  # noqa: B008
@@ -360,18 +361,26 @@ class Site:
         admin = self.admin
         t = admin.templates
         crumb_list = crumbs or [(admin.workspace, self.url()), (title, "")]
+        nav_items = await self.nav_links(active)
+        extra_items = self.extra_links()
+        brand: dict[str, object] = {
+            "home": self.url(),
+            "site": admin.site,
+            "logo": admin.logo_mark,
+            "user": self.user_card(),
+            "nav_items": nav_items,
+            "extra_items": extra_items,
+        }
         sidebar = t.render(
             "sidebar",
-            home=self.url(),
-            site=admin.site,
-            logo=admin.logo_mark,
             tagline=admin.tagline,
-            nav=await self.nav(active),
-            extra=self.extra_links(),
-            user=self.user_card(),
+            nav=self.nav_markup(nav_items),
+            extra=self.nav_markup(extra_items),
+            **brand,
         )
         shell = t.render(
             "shell",
+            **brand,
             edit=admin.theme.edit,
             layout=admin.theme.layout,
             list_style=admin.theme.list_style,
@@ -382,13 +391,15 @@ class Site:
             content=content,
             drawer=drawer,
         )
+        script = self.asset("admin.js")
         html = t.render(
             "page",
             theme=admin.theme.name,
             title=title,
             site=admin.site,
             stylesheet=self.asset("admin.css"),
-            script=self.asset("admin.js"),
+            script=script,
+            scripts=Raw(f'<script src="{escape(script)}"></script>\n'),
             sprite=t.sprite,
             shell=shell,
         )
