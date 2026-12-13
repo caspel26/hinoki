@@ -154,6 +154,73 @@ def test_a_class_is_prepared_once_by_concurrent_first_uses() -> None:
     assert built == [Racy(x="v")] * 8
 
 
+def test_the_first_build_of_a_subclass_prepares_its_unused_base() -> None:
+    class Base(ui.Component):
+        template = "<i>{{ x }}</i>"
+        x: str
+
+    class Child(Base):
+        template = "<i>{{ x }} {{ y }}</i>"
+        y: int = 0
+
+    assert Child(x="v").y == 0
+    assert Base.__hinoki_kind__ == "schema"
+    assert Base(x="w") == Base(x="w")
+    with pytest.raises(ValidationError):
+        Base(x=1)  # type: ignore[arg-type]
+
+
+def test_a_component_with_its_own_new_is_prepared_before_it() -> None:
+    seen: list[dict[str, object]] = []
+
+    class Counted(ui.Component):
+        template = "<i>{{ x }}</i>"
+        x: str
+
+        def __new__(cls, **values: object) -> Any:
+            seen.append(values)
+            return super().__new__(cls)
+
+    assert Counted(x="a").x == "a"
+    assert Counted(x="b").x == "b"
+    assert seen == [{"x": "a"}, {"x": "b"}]
+    assert Counted.__hinoki_kind__ == "schema"
+
+
+def test_a_subclass_of_a_built_base_is_prepared_on_its_first_build() -> None:
+    class Base(ui.Component):
+        template = "<i>{{ x }}</i>"
+        x: str
+
+    class Early(Base):
+        template = "<i>{{ x }} {{ y }}</i>"
+        y: int
+
+    assert Base(x="a").x == "a"
+
+    class Late(Base):
+        template = "<i>{{ x }} {{ z }}</i>"
+        z: int
+
+    for child, extra in ((Early, "y"), (Late, "z")):
+        with pytest.raises(ValidationError) as found:
+            child(x="a", **{extra: "no"})  # type: ignore[arg-type]
+        assert [detail.path for detail in found.value.details] == [extra]
+        assert getattr(child(x="a", **{extra: 2}), extra) == 2
+    assert Base(x="b").x == "b"
+
+
+def test_a_decorated_component_builds_positionally_before_it_is_prepared() -> None:
+    @dataclasses.dataclass(frozen=True)
+    class Late(ui.Component):
+        template = "<i>{{ x }}</i>"
+        x: str
+
+    assert Late("a").x == "a"  # type: ignore[call-arg]
+    assert [field.name for field in ui.fields(Late)] == ["x"]
+    assert Late.__hinoki_kind__ == "legacy"
+
+
 def test_startup_prepares_every_module_level_component() -> None:
     Hinoki().prepare()
     assert Meter.__hinoki_kind__ == "schema"

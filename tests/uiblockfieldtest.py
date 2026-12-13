@@ -72,6 +72,19 @@ def test_a_component_with_block_fields_renders() -> None:
     )
 
 
+def test_a_subclass_normalizes_inherited_and_own_block_fields() -> None:
+    class Wide(Stack):
+        template = "<div>{{{ items }}}{{{ extra }}}</div>"
+        extra: ui.Children = ()
+
+    text = ui.Text("a")
+    wide = Wide(items=[text], extra=text)  # type: ignore[arg-type]
+    assert (wide.items, wide.extra) == ((text,), (text,))
+    with pytest.raises(ValidationError) as found:
+        Wide(items=["a"])  # type: ignore[list-item]
+    assert [detail.path for detail in found.value.details] == ["items"]
+
+
 @pytest.mark.parametrize(
     ("build", "path"),
     [
