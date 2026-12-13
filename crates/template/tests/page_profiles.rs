@@ -41,6 +41,8 @@ fn the_built_in_table_names_document_and_form_components() {
     assert!(page.document && page.legacy_script);
     assert!(!of(Kind::Theme, "AdminPage").legacy_script);
     assert!(of(Kind::Theme, "Document").required.skip_link);
+    assert!(!of(Kind::Theme, "Document").required.main);
+    assert!(of(Kind::Theme, "UiDocument").required.main);
     assert!(of(Kind::Theme, "AdminShell").required.main);
     assert!(!of(Kind::Theme, "AdminPage").required.main);
     for name in [
@@ -228,8 +230,10 @@ const DOCUMENT: &str = "<!DOCTYPE html>\n<html lang=\"{{ lang }}\">\n<head>\n\
 
 #[test]
 fn a_document_component_keeps_its_required_elements() {
-    let theme = of(Kind::Theme, "Document");
+    // `Document` leaves the main region to its caller; `UiDocument` holds it.
+    let theme = of(Kind::Theme, "UiDocument");
     accepted(DOCUMENT, &theme);
+    accepted(DOCUMENT, &of(Kind::Theme, "Document"));
     accepted(DOCUMENT, &of(Kind::Override, "UiDocument"));
     let without = |from: &str, to: &str| {
         let src = DOCUMENT.replace(from, to);
@@ -362,7 +366,7 @@ fn use_parent_keeps_the_required_elements_of_the_version_below() {
     accepted("{% use parent /%}", &of(Kind::Theme, "AdminForm"));
     // A use parent that may not run keeps nothing.
     let guarded = "{% if a %}{% use parent /%}{% endif %}";
-    let found = codes(guarded, &of(Kind::Theme, "Document"));
+    let found = codes(guarded, &of(Kind::Theme, "UiDocument"));
     assert_eq!(found.len(), 5, "{found:?}");
     assert!(found.iter().all(|c| *c == Code::RequiredElement));
 }
@@ -458,9 +462,12 @@ fn built_in(name: &str) -> String {
 }
 
 #[test]
-fn the_built_in_components_pass_the_theme_profile_of_their_name() {
+fn the_built_in_components_pass_the_profile_of_their_name_at_every_level() {
     for name in [
+        "Document",
         "UiDocument",
+        "AdminPage",
+        "AdminAuth",
         "AdminForm",
         "AdminTable",
         "AdminConfirm",
@@ -468,31 +475,96 @@ fn the_built_in_components_pass_the_theme_profile_of_their_name() {
         "AdminTopbar",
         "AdminShell",
         "AdminSidebar",
+        "AdminSignOut",
     ] {
         let src = built_in(name);
-        if let Err(error) = compile_as(name, &src, &of(Kind::Theme, name)) {
-            panic!("{name}: {:?}", error.lines());
+        for kind in [Kind::Theme, Kind::Override] {
+            if let Err(error) = compile_as(name, &src, &of(kind, name)) {
+                panic!("{name}: {:?}", error.lines());
+            }
         }
     }
-    let page = built_in("AdminPage");
-    accepted(&page, &of(Kind::Override, "AdminPage"));
 }
 
 #[test]
-fn the_built_in_sign_in_page_lacks_what_the_design_requires_of_a_document() {
-    // Recorded conflict: AdminAuth has no skip link and no {{ scripts }},
-    // which design §7 requires of every document component.
+fn the_built_in_sign_in_page_keeps_what_the_design_requires_of_a_document() {
     let src = built_in("AdminAuth");
-    let found = lines(&src, &of(Kind::Theme, "AdminAuth"));
+    accepted(&src, &of(Kind::Theme, "AdminAuth"));
+    for (from, to) in [
+        (
+            "<a class=\"hn-skip\" href=\"#main\">Skip to content</a>\n",
+            "",
+        ),
+        ("{{ scripts }}", ""),
+        ("id=\"main\" ", ""),
+    ] {
+        let broken = src.replace(from, to);
+        assert_ne!(broken, src, "{from}");
+        let found = codes(&broken, &of(Kind::Theme, "AdminAuth"));
+        assert!(found.contains(&Code::RequiredElement), "{from}: {found:?}");
+    }
+}
+
+const WRAPPER: &str = "{% use Document lang theme title stylesheet scripts sprite %}\
+                       <main id=\"main\">{{ content }}</main>\n{% enduse %}";
+
+#[test]
+fn a_wrapper_of_document_keeps_what_document_keeps() {
+    for kind in [Kind::Theme, Kind::Override] {
+        accepted(WRAPPER, &of(kind, "UiDocument"));
+        accepted(
+            "{% use Document lang=\"en\" stylesheet scripts %}{{ shell }}{% enduse %}",
+            &of(kind, "AdminPage"),
+        );
+    }
+}
+
+#[test]
+fn a_wrapper_of_document_keeps_the_values_document_is_made_of() {
+    let wrapper = of(Kind::Theme, "UiDocument");
+    for src in [
+        // A protected value replaced instead of passed on.
+        "{% use Document lang theme stylesheet scripts=\"\" %}<main id=\"main\"></main>{% enduse %}",
+        "{% use Document lang theme stylesheet=other scripts %}<main id=\"main\"></main>{% enduse %}",
+        "{% use Document lang=\"\" theme stylesheet scripts %}<main id=\"main\"></main>{% enduse %}",
+        "{% use Document lang=other theme stylesheet scripts %}<main id=\"main\"></main>{% enduse %}",
+        // A value left out.
+        "{% use Document lang theme scripts %}<main id=\"main\"></main>{% enduse %}",
+        // A use that may not run.
+        "{% if a %}{% use Document lang stylesheet scripts %}<main id=\"main\"></main>{% enduse %}{% endif %}",
+    ] {
+        let found = codes(src, &wrapper);
+        assert!(!found.is_empty(), "{src}");
+        assert!(
+            found.iter().all(|c| *c == Code::RequiredElement),
+            "{src}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_wrapper_of_document_must_still_hold_the_one_main_element() {
+    let wrapper = of(Kind::Theme, "UiDocument");
+    let body = "{% use Document lang stylesheet scripts %}";
     assert_eq!(
-        found,
+        lines(&format!("{body}<p>x</p>{{% enduse %}}"), &wrapper),
         [
-            "C.html: the skip link <a href=\"#main\"> is missing; keyboard users \
-             need it (a document component must keep it)",
-            "C.html: {{ scripts }} is missing; it carries admin.js and must be \
-             unconditional",
+            "C.html: an element with id=\"main\" is missing; the skip link leads to it (a \
+          document component must keep exactly one)"
         ]
     );
+    let twice = format!("{body}<main id=\"main\"></main><div id=\"main\"></div>{{% enduse %}}");
+    assert!(lines(&twice, &wrapper)[0].contains("a second element with id=\"main\""));
+}
+
+#[test]
+fn another_component_does_not_stand_in_for_document() {
+    let wrapper = of(Kind::Theme, "UiDocument");
+    let found = codes(
+        "{% use Page lang stylesheet scripts %}<main id=\"main\"></main>{% enduse %}",
+        &wrapper,
+    );
+    assert!(found.contains(&Code::RequiredElement), "{found:?}");
 }
 
 #[test]

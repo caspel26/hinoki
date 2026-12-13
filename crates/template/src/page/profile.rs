@@ -93,7 +93,11 @@ impl Profile {
             ..Self::component()
         };
         match name {
-            "Document" | "UiDocument" => {
+            "Document" => {
+                profile.document = true;
+                profile.required = Required { main: false, ..all };
+            }
+            "UiDocument" => {
                 profile.document = true;
                 profile.required = all;
             }
@@ -256,6 +260,10 @@ struct Seen {
     stylesheet: bool,
     forms: u32,
     delegated: bool,
+    /// An unconditional `{% use Document %}` at the root, passing on the
+    /// values the shared document is made of: it supplies the language, the
+    /// skip link, `{{ scripts }}` and the stylesheet.
+    wrapped: bool,
 }
 
 struct Walk<'a> {
@@ -272,6 +280,9 @@ struct Walk<'a> {
     /// Inside the body of a root `use parent` that keeps the required
     /// elements below.
     parent_body: bool,
+    /// Inside the body of the root `use Document` that supplies the
+    /// document: what sits there is as unconditional as the use itself.
+    document_body: bool,
 }
 
 fn next(pos: Pos, ch: char) -> Pos {
@@ -345,6 +356,15 @@ impl Walk<'_> {
             self.pending.dynamic = true;
         }
         match tag {
+            Tag::Use(used)
+                if self.profile.document
+                    && used.target == Target::Name(String::from("Document"))
+                    && self.frames.is_empty() =>
+            {
+                let kept = self.keeps_document_values(&used.args);
+                self.seen.wrapped |= kept;
+                self.document_body = kept && !used.bodiless;
+            }
             Tag::Use(used) if used.target == Target::Parent && self.frames.is_empty() => {
                 let kept = used.args.iter().all(|arg| self.passes_on(arg));
                 self.seen.delegated |= kept;
@@ -368,6 +388,7 @@ impl Walk<'_> {
             self.frames.pop();
         }
         self.parent_body &= !self.frames.is_empty();
+        self.document_body &= !self.frames.is_empty();
     }
 
     /// The values a required element is made of: replacing one on
@@ -389,13 +410,32 @@ impl Walk<'_> {
         same || !self.protected(&arg.name)
     }
 
+    /// Whether the arguments of `{% use Document %}` give the shared
+    /// document the language, the stylesheet and `{{ scripts }}` it is made
+    /// of: each is passed on under its own name, and the language may be a
+    /// non-empty literal.
+    fn keeps_document_values(&self, args: &[Arg]) -> bool {
+        ["lang", "stylesheet", "scripts"].iter().all(|name| {
+            args.iter().filter(|arg| arg.name == *name).all(|arg| {
+                let literal = *name == "lang"
+                    && matches!(&arg.value, ArgValue::Text(text) if !text.trim().is_empty());
+                literal || self.passes_on(arg)
+            }) && args.iter().any(|arg| arg.name == *name)
+        })
+    }
+
     fn mark(&mut self, mark: Mark, at: Pos) {
         match mark {
             Mark::Event(HtmlEvent::StartTag(name)) => {
                 self.element = Some(Element {
                     name,
                     at: self.lt,
-                    within: self.frames.last().copied(),
+                    within: self
+                        .frames
+                        .iter()
+                        .skip(usize::from(self.document_body))
+                        .last()
+                        .copied(),
                     depth: self.frames.len(),
                     attrs: Vec::new(),
                 });
@@ -546,6 +586,7 @@ pub fn check(tokens: &[Token], profile: &Profile, issues: &mut Issues) {
         script: None,
         seen: Seen::default(),
         parent_body: false,
+        document_body: false,
     };
     for token in tokens {
         walk.token(token);
@@ -805,7 +846,13 @@ impl Walk<'_> {
 
     /// The required elements of the profile, missing or not unconditional.
     fn required(&mut self) {
-        let required = self.profile.required;
+        let mut required = self.profile.required;
+        if self.seen.wrapped {
+            required = Required {
+                main: required.main,
+                ..Required::default()
+            };
+        }
         let seen = &self.seen;
         let missing = [
             (
