@@ -519,7 +519,8 @@ def load(cls: type[Component]) -> Loaded:
         template = template_of(cls)
         source = template.read()
         compiled_template: core.PageTemplate | core.UiTemplate
-        if "{%" in source or "{#" in source:
+        page_syntax = "{%" in source or "{#" in source
+        if page_syntax or (kind == "schema" and "{{{" not in source):
             fields = schema_field_specs(cls) if kind == "schema" else field_specs(cls)
             compiled_template = compile_page(cls, template, source, fields)
         else:
