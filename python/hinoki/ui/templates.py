@@ -232,7 +232,8 @@ class Prepared:
         self.page, self.params = compose_levels(levels, files)
         self.names = frozenset(self.params)
         self.sprite = Raw(read(ASSETS / "icons.svg"))
-        parts = [read(ASSETS / "base.css"), theme.tokens_css()]
+        parts = [read(ASSETS / "base.css")] if theme.base_styles else []
+        parts.append(theme.tokens_css())
         if directory is not None and (directory / "admin.css").is_file():
             parts.append(read(directory / "admin.css"))
         # Structure, then the theme's tokens, then the application's admin.css,

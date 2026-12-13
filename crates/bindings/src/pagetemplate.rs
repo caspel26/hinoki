@@ -507,6 +507,18 @@ pub fn component_file_name(name: &str) -> PyResult<String> {
         .map_err(|issue| PyValueError::new_err(issue.message))
 }
 
+#[pyfunction]
+pub fn theme_file_name(name: &str, stylesheet: bool) -> PyResult<()> {
+    use hinoki_template::page::names::{file_name, FileKind};
+
+    let kind = if stylesheet {
+        FileKind::Stylesheet
+    } else {
+        FileKind::Asset
+    };
+    file_name(name, kind).map_err(|issue| PyValueError::new_err(issue.message))
+}
+
 /// A use site as `calls()` lists it: caller, its level, line, column,
 /// callee, its level, and the names `use parent` forwards.
 type CallTuple = (String, usize, u32, u32, String, usize, Vec<String>);

@@ -1303,6 +1303,9 @@ def component_file_name(name: str) -> str:
     relative to the directory (``components/Badge.html`` is ``Badge``); a name
     outside the grammar raises ``ValueError``."""
 
+def theme_file_name(name: str, stylesheet: bool) -> None:
+    """Validate a relative stylesheet or asset name in a directory theme."""
+
 def append_recent(path: str, batch: list[str], max_bytes: int) -> None: ...
 def read_recent(path: str, limit: int) -> list[dict[str, Any]]: ...
 def validate_cache_key(value: str, prefix: str = "") -> str: ...

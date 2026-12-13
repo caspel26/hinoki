@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Mapping
+from pathlib import Path
 
 LAYOUTS = {"sidebar", "topbar", "index", "rail"}
 LIST_STYLES = {"table", "rows", "cards"}
@@ -62,15 +63,27 @@ class Theme:
     layout: str = "sidebar"  # "sidebar", "topbar", "index" or "rail" (see base.css)
     list_style: str = "table"  # "table", "rows" or "cards"
 
+    base_styles: bool = True
+    root: Path | None = None
+    asset_names: tuple[str, ...] = ()
+
+    @classmethod
+    def load(cls, path: str | Path) -> Theme:
+        """Read a directory theme's manifest and validate its local files."""
+        from hinoki.ui.theme_directory import load_directory  # noqa: PLC0415 - directory loader uses Theme
+
+        return load_directory(Path(path))
+
     def check(self) -> None:
         """Fail at configuration time, not on a half-styled page."""
-        for scheme, tokens in (("light", self.light), ("dark", self.dark)):
-            missing = [t for t in COLOR_TOKENS if t not in tokens]
+        if self.base_styles:
+            for scheme, tokens in (("light", self.light), ("dark", self.dark)):
+                missing = [t for t in COLOR_TOKENS if t not in tokens]
+                if missing:
+                    raise ValueError(f"theme {self.name!r}: {scheme} lacks {missing}")
+            missing = [t for t in FIXED_TOKENS if t not in self.fixed]
             if missing:
-                raise ValueError(f"theme {self.name!r}: {scheme} lacks {missing}")
-        missing = [t for t in FIXED_TOKENS if t not in self.fixed]
-        if missing:
-            raise ValueError(f"theme {self.name!r}: fixed tokens lack {missing}")
+                raise ValueError(f"theme {self.name!r}: fixed tokens lack {missing}")
         if self.edit not in {"drawer", "page"} or self.default_mode not in {
             "light",
             "dark",
@@ -87,6 +100,8 @@ class Theme:
     def tokens_css(self) -> str:
         """The token blocks for both schemes, honouring the system preference,
         an explicit ``data-mode`` and the theme's default mode."""
+        if not self.base_styles and not (self.fixed or self.light or self.dark):
+            return self.extra_css
         me = f':root[data-theme="{self.name}"]'
         fixed = self.declarations(self.fixed)
         first, second = (
@@ -105,7 +120,9 @@ class Theme:
             )
         css += f"{me}[data-mode={second_mode}]{{{self.declarations(second)}color-scheme:{second_mode};}}\n"
         css += f"{me}[data-mode={first_mode}]{{{self.declarations(first)}color-scheme:{first_mode};}}\n"
-        return css + self.extra_css
+        if self.base_styles:
+            return css + self.extra_css
+        return f"{self.extra_css}\n{css}"
 
 
 STUDIO_LIGHT = {

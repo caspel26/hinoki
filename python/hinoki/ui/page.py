@@ -147,11 +147,12 @@ class Prepared:
     ) -> None:
         self.templates = Templates(None, theme, directories=directories, owner=owner)
         self.templates.prepare()
-        css = (
-            (ASSETS / "base.css").read_text(encoding="utf-8"),
-            (ASSETS / "ui.css").read_text(encoding="utf-8"),
-            theme.tokens_css(),
-        )
+        css = [
+            (ASSETS / name).read_text(encoding="utf-8")
+            for name in ("base.css", "ui.css")
+            if theme.base_styles
+        ]
+        css.append(theme.tokens_css())
         self.stylesheet = "\n".join(css).encode()
         self.token = hashlib.sha256(self.stylesheet).hexdigest()[:10]
 

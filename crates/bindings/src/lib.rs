@@ -308,6 +308,7 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<uitemplate::UiTemplate>()?;
     m.add_class::<pagetemplate::PageTemplate>()?;
     m.add_function(wrap_pyfunction!(pagetemplate::component_file_name, m)?)?;
+    m.add_function(wrap_pyfunction!(pagetemplate::theme_file_name, m)?)?;
     m.add_function(wrap_pyfunction!(recent::append_recent, m)?)?;
     m.add_function(wrap_pyfunction!(recent::read_recent, m)?)?;
     m.add_function(wrap_pyfunction!(cache::validate_cache_key, m)?)?;
