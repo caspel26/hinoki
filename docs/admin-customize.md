@@ -250,6 +250,37 @@ class PostAdmin(admin.ModelAdmin[Post]):
 * The action runs in the admin's write transaction with the selected rows locked, on at most 200 distinct rows (more answer `400`). A failure rolls everything back; success redirects to the list with a notice. Pass `notices={"code": "Message for {count} rows."}` to `@admin.action` and return `"code"` from the handler to show a declared notice (with `{count}` filled with the selected row count); returning `None` or an undeclared code shows the default completion notice without putting free text in the URL.
 * Handlers still apply their own domain conditions to writes that involve related records or external state.
 
+### Build the confirmation from the rows
+
+`confirm=` on `@admin.action` (and on `BulkAction`) also takes a function of an `admin.ConfirmContext` that returns an `admin.Confirmation(title, body)`, sync or async. Override `delete_confirmation(context)` the same way for the delete page and for a bulk delete; returning `None` keeps the built-in text:
+
+```python
+# blog/apps/blog/adminsite.py (continued)
+def publish_text(context: admin.ConfirmContext[Post]) -> admin.Confirmation:
+    titles = ", ".join(post.title for post in context.rows[:5])
+    return admin.Confirmation(f"Publish {context.count} posts", f"Publish {titles}?")
+
+
+@site.admin(Post)
+class PostAdmin(admin.ModelAdmin[Post]):
+    slug = "posts"
+
+    @admin.action(confirm=publish_text)
+    async def publish(self, posts: tuple[Post, ...], principal: Caller[Any]) -> None:
+        ids = [post.id for post in posts]
+        await Post.filter(id__in=ids).aupdate({"published": True})
+
+    def delete_confirmation(
+        self, context: admin.ConfirmContext[Post]
+    ) -> admin.Confirmation:
+        return admin.Confirmation("Delete", f"Delete {context.count} posts for good?")
+```
+
+* `context.principal` is the caller, `context.action` the action name (`delete` for deletes), `context.rows` the selected rows (or the row to delete) and `context.keys` their primary keys as text, `context.count` their number. The rows are the ones the action will run on: already limited to `queryset` and `can`, so a row the caller may not see is never passed, and at most 200 of them (the bulk selection limit).
+* The title (up to 200 characters) and body (up to 2,000) are plain text; the admin escapes both. Anything else is a `ValueError`.
+* The function runs only when the confirmation page is shown, inside a savepoint. The signed `_confirmed` token binds what it binds for a fixed text (caller, CSRF nonce, action and the exact selection), so changing the selection after confirming still answers `403`; the text is never read back from the `POST`.
+* An exception in the function is logged and answered with `409` and "This confirmation could not be prepared.", without details; `Refusal("...")` answers `409` with its own message, and `NotFound` answers `404`. A function that returns something other than a `Confirmation` is refused the same way. The restore and hard-delete confirmations keep their fixed text.
+
 ## Add a page
 
 `@site.page` adds a page of your own inside the admin: a support lookup, a report, a one-field action. It inherits the sign-in, the permission check, the CSRF check, the security headers, the layout, the theme and the sidebar, so it looks and behaves like the model pages.
@@ -402,6 +433,67 @@ With two or more series a legend names the colours.
 [Typed aggregations](queries.md#typed-aggregations-and-group_by) covers
 `TruncDay` and `Count`. A query like this one reads every row: filter it to what
 the caller may see.
+
+### Local-day stats and charts
+
+To bucket by the days and hours of one zone, pass `tz=` to `TruncDay` or
+`TruncHour`. [Group by local day or hour](queries.md#group-by-local-day-or-hour)
+lists the buckets across DST changes and the backends that support a zone.
+The card below is a sparkline of the last 14 local days in Rome, and the page
+plots the last 24 local hours. Both read the rows of one scope function, so
+neither counts a row the caller may not see:
+
+```python
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from hinoki import Caller, admin
+from hinoki.orm import Count, QuerySet, TruncDay, TruncHour
+
+ROME = ZoneInfo("Europe/Rome")
+
+
+def orders_for(principal: Caller[Any]) -> QuerySet[Order]:
+    """The orders the caller may see; filter it to their rows."""
+    return Order.all()
+
+
+@site.admin(Order)
+class OrderAdmin(admin.ModelAdmin[Order]):
+    def queryset(self, principal: Caller[Any]) -> QuerySet[Order]:
+        return orders_for(principal)
+
+    async def stats(self, principal: Caller[Any]) -> list[admin.Stat]:
+        newest = await (
+            self.queryset(principal)
+            .group_by(TruncDay("created_at", tz=ROME))
+            .order_by("-created_at__day")
+            .limit(14)
+            .aaggregate(Count())
+        )
+        counts = [row["count"] for row in newest[::-1]]  # oldest first
+        return [admin.Stat("Orders, 14 days", sum(counts), series=tuple(counts))]
+
+
+@site.page("/orders-per-hour", title="Orders per hour", permission="orders:view")
+async def orders_per_hour(page: admin.PageRequest[None]) -> admin.Page:
+    newest = await (
+        orders_for(page.principal)
+        .group_by(TruncHour("created_at", tz=ROME))
+        .order_by("-created_at__hour")
+        .limit(24)
+        .aaggregate(Count())
+    )
+    rows = newest[::-1]  # the last 24 hours that have orders, oldest first
+    return admin.Page(
+        admin.Chart(
+            "bar",
+            [row["created_at__hour"].strftime("%Y-%m-%d %H:00") for row in rows],
+            {"Orders": [row["count"] for row in rows]},
+            title="Orders per local hour (Europe/Rome)",
+        ),
+    )
+```
 
 ### Read rows on a page
 
@@ -694,7 +786,7 @@ async def remove_member(
 * **Object scope**: `await action.row(Team, team_id, "change")` reads the target through the registered admin, as [`page.row`](#read-rows-on-a-page) does, and answers `404` otherwise. `narrow=` adds to the query, as in `page.row`. The read takes no lock, so write by key, or lock the row until the transaction ends with `narrow=lambda teams: teams.for_update()` in an action that keeps the default `atomic=True`. Lookups of your own (such as `TeamMember.filter(team_id=team.id, account_id=account_id)`) enforce relationship and tenant boundaries on the database write itself. Raise `NotFound` or `OutOfScope` for `404`, `FormError` for `422`, or `Refusal` for `409`.
 * **Transactional audit**: When `audit="..."` is declared, the handler must call `action.audit(target_type=..., target_id=..., summary=..., metadata=...)` (otherwise the transaction rolls back with `500`). The `Admin(audit=...)` sink runs inside the same `atomic()` savepoint before commit, so any failure or `Refusal` rolls back both the domain write and the audit entry. `AuditEntry.metadata` accepts only scalar values (`str`, `int`, `float`, `bool`, `None`) and rejects `Secret` or nested structures.
 * **Automatic model audit (`Admin(audit_models=False)`)**: Pass `Admin(audit=..., audit_models=True)` to emit an `AuditEntry` inside the view savepoint after every built-in model add, change, delete, bulk delete, bulk restore/hard-delete, or bulk `@action` (one entry per affected row); passing `audit_models=True` without `audit=` raises `RegistrationError`. Off by default so applications with custom `ModelAdmin` auditing do not duplicate entries. Summaries record only changed non-secret, non-excluded field names (never values), capped at 500 characters. For a History page, see [Show a row's history](#show-a-rows-history).
-* **Confirmation**: `@site.action(..., confirm="Revoke this voucher?")` enforces confirmation on the server: any `POST` without a signed `_confirmed` token (bound to the caller, CSRF nonce, action, and concrete path, valid for 10 minutes) answers `200` with the declared question instead of running the handler, and a tampered or mismatched token answers `403`. `_label` and `_tone` on `ActionButton` remain cosmetic. `confirm=` on `@site.action` cannot be combined with `form=` or file parameters, and because the signed token is valid for its 10-minute lifetime rather than single-use, confirmed handlers should be idempotent. `page.button("Revoke", revoke, key=voucher.id, confirm="Revoke this voucher?")` on an action without `confirm=` keeps client-driven confirmation that only catches slips, not a caller posting directly.
+* **Confirmation**: `@site.action(..., confirm="Revoke this voucher?")` enforces confirmation on the server: any `POST` without a signed `_confirmed` token (bound to the caller, CSRF nonce, action, and concrete path, valid for 10 minutes) answers `200` with the declared question instead of running the handler, and a tampered or mismatched token answers `403`. `_label` and `_tone` on `ActionButton` remain cosmetic. `confirm=` on `@site.action` cannot be combined with `form=` or file parameters, and because the signed token is valid for its 10-minute lifetime rather than single-use, confirmed handlers should be idempotent. `confirm=` also takes a function of an `admin.ConfirmContext` that returns an `admin.Confirmation`, as for [bulk actions](#build-the-confirmation-from-the-rows): it has no `rows`, its typed path parameters are in `context.params`, and `await context.row(Model, key)` reads a row the way `action.row` does (`404` when it is out of scope). `ActionButton(confirm=)` stays text, built by the page that shows the button. `page.button("Revoke", revoke, key=voucher.id, confirm="Revoke this voucher?")` on an action without `confirm=` keeps client-driven confirmation that only catches slips, not a caller posting directly.
 * **Open-redirect protection**: `Redirect(to=...)` and `action.return_to(fallback)` only accept relative paths inside the mounted admin prefix; external URLs, protocol-relative URLs, and path traversal are rejected.
 
 ## Show a row's history

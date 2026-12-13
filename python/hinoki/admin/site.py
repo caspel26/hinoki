@@ -118,6 +118,16 @@ class ListState:
         return {k: v for k, v in found.items() if v}
 
 
+def admin_url(
+    base: str, parts: Sequence[str], query: Mapping[str, str], slash: bool
+) -> str:
+    path = "/".join([base, *[quote(p, safe="") for p in parts]]) or "/"
+    if slash and not path.endswith("/"):
+        path += "/"
+    found = {k: v for k, v in query.items() if v}
+    return path + ("?" + urlencode(found) if found else "")
+
+
 def number(raw: str, low: int, high: int) -> int:
     try:
         value = to_int(raw)
@@ -144,12 +154,13 @@ class Site:
     # -- urls ---------------------------------------------------------------
 
     def url(self, *parts: str, **query: str) -> str:
-        path = "/".join([self.admin.base, *[quote(p, safe="") for p in parts]]) or "/"
-        found = {k: v for k, v in query.items() if v}
-        return path + ("?" + urlencode(found) if found else "")
+        """The admin URL of ``parts`` (quoted), ending in ``/`` when the admin
+        has ``trailing_slash=True``, with the non-empty ``query`` values."""
+        return admin_url(self.admin.base, parts, query, self.admin.trailing_slash)
 
     def asset(self, name: str) -> str:
-        return self.url("static", name, v=self.admin.digests[name])
+        v = self.admin.digests[name]
+        return admin_url(self.admin.base, ("static", name), {"v": v}, slash=False)
 
     def entry(self, slug: str) -> ModelAdmin[Any] | None:
         found = self.admin.models.get(slug)
@@ -312,9 +323,10 @@ class Site:
         name = principal_name(self.principal)
         links = {"password": "", "logout": "", "csrf": "", "logout_url": ""}
         if self.admin.users is not None:
-            base = self.admin.base
             links.update(
-                password=f"{base}/password", logout=f"{base}/logout", csrf=self.token
+                password=self.admin.href("/password"),
+                logout=self.admin.href("/logout"),
+                csrf=self.token,
             )
         else:
             links["logout_url"] = self.admin.logout_url

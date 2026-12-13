@@ -216,7 +216,7 @@ class PageRequest[S]:
             raise RuntimeError("button() needs a request served by the admin")
         admin = self._site.admin
         spec = button_action(label, admin.actions.values(), handler)
-        path = action_path(admin.base, spec, params)
+        path = action_path(admin.base, spec, params, slash=admin.trailing_slash)
         back = self.path if return_to is None else return_to
         return ActionButton(label, path, tone, return_to=back, confirm=confirm)
 
@@ -248,7 +248,7 @@ class PageRequest[S]:
                 f"admin action {spec.path} declares {declared}, not {wanted}"
             )
         back = self.path if return_to is None else return_to
-        path = action_path(admin.base, spec, params)
+        path = action_path(admin.base, spec, params, slash=admin.trailing_slash)
         return ActionForm(spec.key, path, submit, initial or {}, back)
 
     async def row[M: Model](
@@ -908,7 +908,9 @@ async def serve_page(
     if problem is not None:
         return await site.problem(*problem)
     assert bound is not None  # noqa: S101
-    concrete_path = render_concrete_path(site.admin.base, spec.segments, raw_params)
+    concrete_path = render_concrete_path(
+        site.admin.base, spec.segments, raw_params, slash=site.admin.trailing_slash
+    )
     if submit:
         return await serve_post(site, spec, bound, concrete_path)
     return await serve_get(site, spec, bound, concrete_path)

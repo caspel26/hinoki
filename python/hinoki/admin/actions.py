@@ -15,6 +15,13 @@ from typing import Any
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
+from hinoki.admin.confirm import (
+    FAILED,
+    Confirmation,
+    ConfirmContext,
+    ConfirmText,
+    resolve,
+)
 from hinoki.admin.csrf import (
     CONFIRM_EXPIRED,
     CONFIRM_INVALID,
@@ -456,9 +463,15 @@ def bind_path_params(
     return bound
 
 
-def action_path(base: str, spec: ActionSpec, params: Mapping[str, object]) -> str:
-    """The URL of ``spec`` filled with ``params``; a missing, unknown or malformed
-    parameter is a ``TypeError``."""
+def action_path(
+    base: str,
+    spec: ActionSpec,
+    params: Mapping[str, object],
+    *,
+    slash: bool = False,
+) -> str:
+    """The URL of ``spec`` filled with ``params``, ending in ``/`` with ``slash``;
+    a missing, unknown or malformed parameter is a ``TypeError``."""
     wanted = set(spec.params)
     if params.keys() != wanted:
         raise TypeError(
@@ -474,20 +487,26 @@ def action_path(base: str, spec: ActionSpec, params: Mapping[str, object]) -> st
                 f"admin action {spec.path}: {name}={params[name]!r} "
                 f"is not a valid {kind.__name__}"
             )
-    return render_concrete_path(base, spec.segments, raw)
+    return render_concrete_path(base, spec.segments, raw, slash=slash)
 
 
 def render_concrete_path(
-    base: str, segments: tuple[str, ...], raw_params: Mapping[str, str]
+    base: str,
+    segments: tuple[str, ...],
+    raw_params: Mapping[str, str],
+    *,
+    slash: bool = False,
 ) -> str:
-    """Render the concrete URL path for a matched page or action."""
+    """Render the concrete URL path for a matched page or action, ending in ``/``
+    with ``slash``."""
     rendered: list[str] = []
     for seg in segments:
         if seg.startswith("{") and seg.endswith("}"):
             rendered.append(quote(raw_params.get(seg[1:-1], ""), safe=""))
         else:
             rendered.append(quote(seg, safe=""))
-    return "/".join([base, *rendered]) or "/"
+    path = "/".join([base, *rendered]) or "/"
+    return path + "/" if slash and not path.endswith("/") else path
 
 
 # -- open-redirect protection ------------------------------------------------
@@ -888,17 +907,24 @@ class ActionSpec:
     audit: str | None
     handler: ActionHandler
     files: tuple[FileParam, ...] = ()
-    confirm: str = ""
+    confirm: ConfirmText[Any] = ""
 
 
 def check_action_confirm(
-    refuse: str, confirm: str, form: type[Schema] | None, files: tuple[FileParam, ...]
+    refuse: str,
+    confirm: ConfirmText[Any],
+    form: type[Schema] | None,
+    files: tuple[FileParam, ...],
 ) -> None:
-    if not isinstance(confirm, str):
-        raise RegistrationError(refuse + "confirm must be a string")
+    if not isinstance(confirm, str) and not callable(confirm):
+        raise RegistrationError(
+            refuse + "confirm must be a string or a function of a ConfirmContext"
+        )
     if not confirm:
         return
-    if not confirm.strip() or len(confirm) > _MAX_ACTION_CONFIRMATION:
+    if isinstance(confirm, str) and (
+        not confirm.strip() or len(confirm) > _MAX_ACTION_CONFIRMATION
+    ):
         raise RegistrationError(
             refuse + f"confirm must contain 1 to {_MAX_ACTION_CONFIRMATION} characters"
         )
@@ -919,7 +945,7 @@ def build_action_spec(  # noqa: PLR0913 - mirrors @site.action decorator options
     notices: Mapping[str, str] | None,
     atomic: bool,
     audit: str | None,
-    confirm: str = "",
+    confirm: ConfirmText[Any] = "",
 ) -> ActionSpec:
     refuse = f"admin: action {parsed.template} "
     if not is_async(handler):
@@ -1021,7 +1047,9 @@ async def _execute_action(
     data: Any,
     raw_params: Mapping[str, str],
 ) -> Response:
-    concrete = render_concrete_path(site.admin.base, spec.segments, raw_params)
+    concrete = render_concrete_path(
+        site.admin.base, spec.segments, raw_params, slash=site.admin.trailing_slash
+    )
     action_req: ActionRequest[Any] = ActionRequest(
         request=site.request,
         principal=site.principal,
@@ -1073,7 +1101,9 @@ async def show_refused(
     # pages imports this module, so its form rendering is read here
     from hinoki.admin.pages import refused_action_form  # noqa: PLC0415
 
-    path = render_concrete_path(site.admin.base, spec.segments, raw_params)
+    path = render_concrete_path(
+        site.admin.base, spec.segments, raw_params, slash=site.admin.trailing_slash
+    )
     return await refused_action_form(site, spec, path, errors)
 
 
@@ -1085,13 +1115,16 @@ async def ask_first(
     message: str | None = None,
     token: str | None = None,
     expired: bool = False,
+    title: str = "Confirm",
 ) -> Response:
     """The page a confirmed action or ``ActionButton(confirm=...)`` leads to."""
     # pages imports this module, so its button style is read here
     from hinoki.admin.pages import action_button_class  # noqa: PLC0415
 
     posted = site.request.POST
-    action = render_concrete_path(site.admin.base, spec.segments, raw_params)
+    action = render_concrete_path(
+        site.admin.base, spec.segments, raw_params, slash=site.admin.trailing_slash
+    )
     back = safe_admin_path(site.admin.base, posted.get("return_to", ""))
     parts = [
         f'<input type="hidden" name="return_to" value="{escape(back)}">'
@@ -1112,22 +1145,56 @@ async def ask_first(
         cancel=back or site.url(),
     )
     notice = site.parts.toned_notice(Tone.WARN, CONFIRM_EXPIRED) if expired else Raw("")
-    return await site.page("Confirm", body, notice=notice, active=spec.root)
+    return await site.page(title, body, notice=notice, active=spec.root)
+
+
+async def ask_signed(
+    site: Site,
+    spec: ActionSpec,
+    raw_params: Mapping[str, str],
+    bound: Mapping[str, Any],
+    purpose: str,
+    *,
+    expired: bool = False,
+) -> Response:
+    """The confirmation page of an action with ``confirm=``: a fresh signed
+    token, and the fixed text or the one ``confirm`` builds."""
+    title, message = "Confirm", spec.confirm
+    if not isinstance(message, str):
+        context: ConfirmContext[Any] = ConfirmContext(
+            site.principal, spec.path, params=bound, _site=site
+        )
+        built = await resolve(message, context)
+        if not isinstance(built, Confirmation):
+            return await site.problem(*(built or (409, FAILED)))
+        title, message = built.title, built.body
+    token = site.admin.csrf.confirm_token(
+        site.principal.id, csrf_nonce(site.token), purpose
+    )
+    return await ask_first(
+        site,
+        spec,
+        raw_params,
+        message=message,
+        token=token,
+        expired=expired,
+        title=title,
+    )
 
 
 async def check_action_confirmation(
-    site: Site, spec: ActionSpec, raw_params: Mapping[str, str]
+    site: Site,
+    spec: ActionSpec,
+    raw_params: Mapping[str, str],
+    bound: Mapping[str, Any],
 ) -> Response | None:
     """Enforce a signed confirmation token when ``spec.confirm`` is declared."""
-    action = render_concrete_path(site.admin.base, spec.segments, raw_params)
+    action = render_concrete_path(
+        site.admin.base, spec.segments, raw_params, slash=site.admin.trailing_slash
+    )
     purpose = f"action\x00{spec.key}\x00{action}"
     if CONFIRMED_FIELD not in site.request.POST:
-        token = site.admin.csrf.confirm_token(
-            site.principal.id, csrf_nonce(site.token), purpose
-        )
-        return await ask_first(
-            site, spec, raw_params, message=spec.confirm, token=token
-        )
+        return await ask_signed(site, spec, raw_params, bound, purpose)
     nonce = csrf_nonce(site.request.POST.get(CSRF_FIELD, ""))
     status = site.admin.csrf.confirm_check(
         site.request.POST[CONFIRMED_FIELD], site.principal.id, nonce, purpose
@@ -1135,20 +1202,18 @@ async def check_action_confirmation(
     if status == "invalid":
         return await site.problem(403, CONFIRM_INVALID)
     if status == "expired":
-        token = site.admin.csrf.confirm_token(
-            site.principal.id, csrf_nonce(site.token), purpose
-        )
-        return await ask_first(
-            site, spec, raw_params, message=spec.confirm, token=token, expired=True
-        )
+        return await ask_signed(site, spec, raw_params, bound, purpose, expired=True)
     return None
 
 
 async def _early_action_response(
-    site: Site, spec: ActionSpec, raw_params: Mapping[str, str]
+    site: Site,
+    spec: ActionSpec,
+    raw_params: Mapping[str, str],
+    bound: Mapping[str, Any],
 ) -> Response | None:
     if spec.confirm:
-        return await check_action_confirmation(site, spec, raw_params)
+        return await check_action_confirmation(site, spec, raw_params, bound)
     if CONFIRM_FIELD in site.request.POST:
         return await ask_first(site, spec, raw_params)
     return None
@@ -1172,7 +1237,7 @@ async def serve_action(
     if problem is not None:
         return await site.problem(status, problem)
     assert bound is not None  # noqa: S101
-    early = await _early_action_response(site, spec, raw_params)
+    early = await _early_action_response(site, spec, raw_params, bound)
     if early is not None:
         return early
     data, files, errors = await read_input(site, spec)

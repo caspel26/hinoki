@@ -23,6 +23,7 @@ from hinoki.admin.actions import (
     parse_admin_path,
 )
 from hinoki.admin.components import Components, logo_fragment
+from hinoki.admin.confirm import ConfirmText
 from hinoki.admin.csrf import COOKIE as CSRF_COOKIE
 from hinoki.admin.csrf import Csrf
 from hinoki.admin.detail import DetailPage, check_detail_class, detail_handler
@@ -164,6 +165,7 @@ class Admin:
         secure_cookies: bool | None = None,
         logo: str = "",
         implicit_head: bool | None = None,
+        trailing_slash: bool = False,
     ) -> None:
         check_per_page(per_page, "Admin", ValueError)
         if prefix and (not prefix.startswith("/") or prefix.endswith("/")):
@@ -214,6 +216,7 @@ class Admin:
         self._custom_shapes: set[tuple[str, tuple[str, ...]]] = set()
         self._param_names: dict[tuple[str, ...], str] = {}
         self.manage_users = manage_users
+        self.trailing_slash: bool = check_flag("trailing_slash", trailing_slash)
         self.implicit_head: bool | None = (
             None
             if implicit_head is None
@@ -499,11 +502,12 @@ class Admin:
         notices: Mapping[str, str] | None = None,
         atomic: bool = True,
         audit: str | None = None,
-        confirm: str = "",
+        confirm: ConfirmText[Any] = "",
     ) -> Callable[[F], F]:
         """Add a POST-only mutating action inside the admin, with permission checks,
         CSRF validation, typed path parameters, an atomic transaction, and optional
-        transactional audit logging."""
+        transactional audit logging. ``confirm`` asks first, with a fixed text or
+        with the ``Confirmation`` a function of a ``ConfirmContext`` builds."""
 
         def decorate(handler: F) -> F:
             parsed = parse_admin_path(path, RESERVED, self.models)
@@ -649,7 +653,11 @@ class Admin:
         for name, method, path, write in ROUTES:
             if name in AUTH_VIEWS and self.users is None:
                 continue
-            declare = RouteDeclaration(method, path, self.route_options(name, write))
+            declare = RouteDeclaration(
+                method,
+                self.route_path(path, asset=name in ASSETS),
+                self.route_options(name, write),
+            )
             view = clone(VIEWS[name], name)
             if name == "theme_asset":
                 setattr(view, THEME_ASSETS_ATTR, True)  # its tail names a theme asset
@@ -657,7 +665,11 @@ class Admin:
         self.declare_pages(namespace)
         self.declare_actions(namespace)
         namespace["bind_mount"] = staticmethod(self.bind_mount)
-        keywords: dict[str, object] = {"path": self.prefix}
+        # With trailing slashes each route names the admin's prefix itself: a
+        # ``"/"`` route would join to the bare prefix, not to ``<prefix>/``.
+        keywords: dict[str, object] = {
+            "path": "" if self.trailing_slash else self.prefix
+        }
         if self.implicit_head is not None:
             keywords["head"] = self.implicit_head
         return types.new_class(
@@ -722,7 +734,8 @@ class Admin:
             suffix = re.sub(r"[^a-zA-Z0-9_]", "_", spec.root)
             name = f"page_{index}_{suffix}"
             reading = Options(access=self.access, renderers=[HTMLRenderer()])
-            namespace[name] = RouteDeclaration("GET", spec.path, reading)(
+            path = self.route_path(spec.path)
+            namespace[name] = RouteDeclaration("GET", path, reading)(
                 clone(page_view(spec.key, spec.params, submit=False), name)
             )
             if spec.form is not None:
@@ -732,9 +745,7 @@ class Admin:
                     parsers=[FormParser()],
                     renderers=[HTMLRenderer()],
                 )
-                namespace[name + "_submit"] = RouteDeclaration(
-                    "POST", spec.path, writing
-                )(
+                namespace[name + "_submit"] = RouteDeclaration("POST", path, writing)(
                     clone(
                         page_view(spec.key, spec.params, submit=True),
                         name + "_submit",
@@ -757,7 +768,8 @@ class Admin:
                 parsers=parsers,
                 renderers=[HTMLRenderer()],
             )
-            namespace[name] = RouteDeclaration("POST", spec.path, writing)(
+            path = self.route_path(spec.path)
+            namespace[name] = RouteDeclaration("POST", path, writing)(
                 clone(action_view(spec.key, spec.params), name)
             )
 
@@ -774,14 +786,38 @@ class Admin:
             rate_limit=self.users.login_limit if limited and self.users else None,
         )
 
+    def route_path(self, path: str, *, asset: bool = False) -> str:
+        """The template of one admin route on its ``API`` class. With
+        ``trailing_slash=True`` it holds the admin's prefix and, unless it serves a
+        static file, ends in ``/``."""
+        if not self.trailing_slash:
+            return path
+        if asset:
+            return self.prefix + path
+        return self.prefix + path.rstrip("/") + "/"
+
     @property
     def base(self) -> str:
         """The path the admin is reachable at: its own prefix under any ``Mount``."""
         return self.mount + self.prefix
 
+    def href(self, path: str = "") -> str:
+        """The URL of the admin page at ``path`` (``"/login"``, or ``""`` for the
+        overview), ending in ``/`` when ``trailing_slash=True``."""
+        found = self.base + path
+        if self.trailing_slash and not found.endswith("/"):
+            found += "/"
+        return found or "/"
+
     def bind_mount(self, mount: str) -> None:
         """Called by ``Hinoki.include`` with the prefix of the ``Mount`` around the
         admin, so generated links, assets and the CSRF cookie path match the routes."""
+        if self.trailing_slash and mount and not self.prefix:
+            raise RegistrationError(
+                "admin: trailing_slash=True cannot serve the overview at "
+                f"{mount + '/'!r} under a Mount without an admin prefix; give the "
+                "admin a prefix such as Admin(prefix='/admin')"
+            )
         self.mount = mount
 
 

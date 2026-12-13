@@ -14,6 +14,7 @@ from hinoki.admin.actions import (
     Redirect,
 )
 from hinoki.admin.charts import Chart
+from hinoki.admin.confirm import Confirmation, ConfirmContext
 from hinoki.admin.core import Admin
 from hinoki.admin.detail import DetailPage
 from hinoki.admin.exports import StreamDownload, spreadsheet_text
@@ -60,6 +61,8 @@ __all__ = [
     "BulkAction",
     "Chart",
     "Choices",
+    "ConfirmContext",
+    "Confirmation",
     "DetailPage",
     "Details",
     "Download",
