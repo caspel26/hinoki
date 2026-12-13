@@ -86,6 +86,8 @@ uv run hinoki check --phase static
 | `--database URL` | database for `--live`; else `HINOKI_DATABASE_URL`, the application's database setting, then local SQLite | see [which database](migrations.md#which-database) |
 | `--lanes-against SNAPSHOT` | warn about a route that left the native lane since this [lane snapshot](#lane-snapshot) | off |
 
+Before the rules run, `check` loads and checks the application's `ui.Component` classes and composes the app's templates directory (`[ui] templates` in `hinoki.toml`) with the built-in components; a template problem is an `error:` line with its file, line and column, and exit status `2` ([page templates](templates.md#checked-at-startup)).
+
 `check --live` is the one option that opens a database: it only reads the tables
 the models name, a missing SQLite file is an error and never created, and the
 live columns no model uses are listed on standard error without failing
