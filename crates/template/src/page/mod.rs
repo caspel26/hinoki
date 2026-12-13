@@ -16,6 +16,7 @@
 //! `compile` reads a template and reports every problem it finds, up to
 //! `MAX_PROBLEMS`, each with its line and column.
 
+mod address;
 pub mod calls;
 pub mod check;
 pub mod compose;

@@ -3,6 +3,7 @@
 //! may hold, and the elements a document or form component must keep (§7).
 
 use crate::error::Pos;
+use crate::page::address::{self, Literal};
 use crate::page::error::{Code, Issue, Issues};
 use crate::page::lexer::{Tag, Token};
 use crate::page::usetag::{Arg, ArgValue, Target};
@@ -175,6 +176,9 @@ const RAW_TEXT: &str = "an element whose content is not read as html is refused"
 const BASE: &str = "a <base> element is refused: it changes where every address points";
 const EMBEDDING: &str = "an embedding element is refused";
 const ANIMATION: &str = "an SVG animation element is refused: it can change a link's address";
+const CSRF_PLACED: &str = "{{ csrf }} is refused here: a theme or an override places the csrf \
+                           value only in <input type=\"hidden\" name=\"csrf\" value=\"{{ csrf \
+                           }}\"> inside its form, or passes it on to a component as csrf=csrf";
 const CSRF: &str = "a form component must post the csrf value; add <input type=\"hidden\" \
                     name=\"csrf\" value=\"{{ csrf }}\"> inside the <form>";
 
@@ -185,6 +189,8 @@ struct Value {
     text: String,
     outputs: Vec<String>,
     dynamic: bool,
+    /// Where the first `{{ csrf }}` placed in it sits.
+    csrf: Option<Pos>,
 }
 
 impl Value {
@@ -200,6 +206,14 @@ impl Value {
 
     fn filled(&self) -> bool {
         self.literal().is_none_or(|text| !text.trim().is_empty())
+    }
+
+    fn address(&self) -> Literal<'_> {
+        Literal {
+            text: &self.text,
+            values: !self.outputs.is_empty(),
+            blocks: self.dynamic,
+        }
     }
 }
 
@@ -298,6 +312,11 @@ fn next(pos: Pos, ch: char) -> Pos {
     }
 }
 
+/// A path that reads the csrf value.
+fn is_csrf(segments: &[String]) -> bool {
+    segments.first().is_some_and(|first| first == "csrf")
+}
+
 fn opener(tag: &Tag) -> Option<&'static str> {
     match tag {
         Tag::If(_) => Some("{% if %}"),
@@ -336,9 +355,16 @@ impl Walk<'_> {
     }
 
     fn output(&mut self, segments: &[String], at: Pos) {
+        let csrf = self.guards_csrf() && is_csrf(segments);
         if self.scanner.quoted_value().is_some() {
             self.pending.outputs.push(segments.join("."));
+            if csrf {
+                self.pending.csrf.get_or_insert(at);
+            }
             return;
+        }
+        if csrf {
+            return self.issue(Code::ValueRefused, Some(at), CSRF_PLACED);
         }
         if segments != ["scripts"] {
             return;
@@ -378,6 +404,9 @@ impl Walk<'_> {
             }
             _ => {}
         }
+        if let Tag::Use(used) = tag {
+            self.csrf_passed_on(&used.args, at);
+        }
         if let Some(opener) = opener(tag) {
             self.frames.push((opener, at.line));
         }
@@ -389,6 +418,24 @@ impl Walk<'_> {
         }
         self.parent_body &= !self.frames.is_empty();
         self.document_body &= !self.frames.is_empty();
+    }
+
+    /// Whether the csrf value is kept to its hidden input: in a theme or an
+    /// override, which hold the forms that post it.
+    fn guards_csrf(&self) -> bool {
+        self.profile.kind != Kind::Component
+    }
+
+    /// Refuses the csrf value given to a component under another name, where
+    /// it could place it anywhere.
+    fn csrf_passed_on(&mut self, args: &[Arg], at: Pos) {
+        let renamed = args.iter().any(|arg| {
+            arg.name != "csrf"
+                && matches!(&arg.value, ArgValue::Path(path) if is_csrf(&path.segments))
+        });
+        if self.guards_csrf() && renamed {
+            self.issue(Code::ValueRefused, Some(at), CSRF_PLACED);
+        }
     }
 
     /// The values a required element is made of: replacing one on
@@ -480,6 +527,8 @@ impl Walk<'_> {
 
     fn element_done(&mut self, element: &Element) {
         self.attributes(element);
+        self.addresses(element);
+        self.csrf_attributes(element);
         match element.name.as_str() {
             "script" => self.script(element),
             "form" => self.form(element),
@@ -515,6 +564,43 @@ impl Walk<'_> {
                 continue;
             };
             self.issue(Code::RefusedAttribute, Some(attr.at), why);
+        }
+    }
+
+    /// The literal text of the element's addresses (`address::problem`).
+    fn addresses(&mut self, element: &Element) {
+        // `link` has its own rule: its address is one value.
+        if element.name == "link" {
+            return;
+        }
+        let loads = self.profile.kind != Kind::Component;
+        for attr in &element.attrs {
+            let Some(value) = attr.value.as_ref() else {
+                continue;
+            };
+            let Some(follow) = address::follow(&element.name, &attr.name) else {
+                continue;
+            };
+            if let Some(message) = address::problem(follow, &value.address(), loads) {
+                self.issue(Code::UnsafeUrl, Some(attr.at), message);
+            }
+        }
+    }
+
+    /// Refuses `{{ csrf }}` in any attribute but the value of the csrf input.
+    fn csrf_attributes(&mut self, element: &Element) {
+        let input = element.name == "input" && element.literal("name") == Some("csrf");
+        for attr in &element.attrs {
+            let Some(value) = attr.value.as_ref() else {
+                continue;
+            };
+            let Some(at) = value.csrf else {
+                continue;
+            };
+            let kept = input && attr.name == "value" && value.single() == Some("csrf");
+            if !kept {
+                self.issue(Code::ValueRefused, Some(at), CSRF_PLACED);
+            }
         }
     }
 
