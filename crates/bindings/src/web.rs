@@ -634,7 +634,11 @@ fn parse_positive_param(
     };
     let values = entry.cast::<PyList>()?;
     let limit = upper.unwrap_or(MAX_PAGE_NUMBER);
-    if values.len() != 1 {
+    if values.len() > 1 {
+        errors.push((name, "duplicate", "given more than once".to_owned()));
+        return Ok(default);
+    }
+    if values.is_empty() {
         errors.push((name, "type", "expected a positive integer".to_owned()));
         return Ok(default);
     }

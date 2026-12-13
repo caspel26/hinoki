@@ -11,9 +11,10 @@ import weakref
 from collections import OrderedDict
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from contextlib import AbstractAsyncContextManager, AbstractContextManager
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any, Literal, cast, overload
+from zoneinfo import ZoneInfo
 
 from hinoki import core, events
 from hinoki.blocking import run_sync
@@ -35,6 +36,7 @@ from hinoki.orm.expressions import (
     Q,
     Sum,
     TruncDay,
+    TruncHour,
     has_expressions,
     needs_row_check,
     split_deltas,
@@ -1366,10 +1368,10 @@ class QuerySet[M: Model]:
     def paginate_cursor(self, params: CursorParams) -> CursorPage[M]:
         return run_sync(self.apaginate_cursor(params))
 
-    def group_by(self, *keys: str | TruncDay) -> GroupedQuerySet[M]:
+    def group_by(self, *keys: str | TruncDay | TruncHour) -> GroupedQuerySet[M]:
         """Group matching rows for ``aaggregate(...)``. A key is a column, a
-        column across one forward relation (``author__plan``) or ``TruncDay``
-        of a ``datetime`` column."""
+        column across one forward relation (``author__plan``), ``TruncDay`` or
+        ``TruncHour`` of a ``datetime`` column."""
         if not keys:
             raise FieldError("group_by requires at least one column")
         groups = tuple(_group_key(self.model, key) for key in keys)
@@ -1483,7 +1485,7 @@ class GroupedQuerySet[M: Model]:
         )
         sql, params = core.compile_aggregate(
             self.query.model.__table__,
-            [(g.source, g.alias, g.day) for g in self.groups],
+            [(g.source, g.alias, g.compiled_trunc) for g in self.groups],
             [
                 (
                     "count_distinct" if s.distinct else s.func,
@@ -1664,7 +1666,8 @@ class _GroupKey:
     model: type[Model]
     column: str
     relation: str | None
-    day: bool
+    trunc: Literal["day", "hour"] | None = None
+    tz: ZoneInfo | None = None
 
     @property
     def source(self) -> str:
@@ -1673,12 +1676,34 @@ class _GroupKey:
             return self.column
         return f"{ALIAS_PREFIX}{self.relation}.{self.column}"
 
+    @property
+    def zone_name(self) -> str | None:
+        """Non-UTC zone name for SQL compilation, or ``None`` for UTC."""
+        if self.tz is None or self.tz.key == "UTC":
+            return None
+        return self.tz.key
 
-def _group_key(model: type[Model], key: str | TruncDay) -> _GroupKey:
-    day = isinstance(key, TruncDay)
-    name = key.column if isinstance(key, TruncDay) else key
-    if not isinstance(name, str):
+    @property
+    def compiled_trunc(self) -> tuple[str, str | None] | None:
+        if self.trunc is None:
+            return None
+        return (self.trunc, self.zone_name)
+
+
+def _unpack_group_key(
+    key: str | TruncDay | TruncHour,
+) -> tuple[str, Literal["day", "hour"] | None, ZoneInfo | None, str]:
+    if isinstance(key, TruncDay):
+        return key.column, "day", key.tz, "TruncDay"
+    if isinstance(key, TruncHour):
+        return key.column, "hour", key.tz, "TruncHour"
+    if not isinstance(key, str):
         raise FieldError(f"cannot group by {type(key).__name__}")
+    return key, None, None, ""
+
+
+def _group_key(model: type[Model], key: str | TruncDay | TruncHour) -> _GroupKey:
+    name, trunc, tz, label = _unpack_group_key(key)
     target, column, relation_name = model, name, None
     head, separator, rest = name.partition(SEPARATOR)
     if separator and head in model.__relations__:
@@ -1687,15 +1712,15 @@ def _group_key(model: type[Model], key: str | TruncDay) -> _GroupKey:
             raise FieldError(f"cannot group across the reverse relation {head!r}")
         target, column, relation_name = relation.model, rest, head
     target.check_field(column)
-    if day and target.__field_types__[column].kind != "datetime":
-        raise FieldError(f"TruncDay({name!r}) requires a datetime column")
-    alias = f"{name}{SEPARATOR}day" if day else name
+    if trunc is not None and target.__field_types__[column].kind != "datetime":
+        raise FieldError(f"{label}({name!r}) requires a datetime column")
+    alias = f"{name}{SEPARATOR}{trunc}" if trunc is not None else name
     if len(alias) > MAX_NAME:
         raise FieldError(
             f"group_by key {alias!r} is longer than the {MAX_NAME} characters a "
             "database allows for a name"
         )
-    return _GroupKey(alias, target, column, relation_name, day)
+    return _GroupKey(alias, target, column, relation_name, trunc, tz)
 
 
 def _collect_aggregate_specs(
@@ -1747,6 +1772,12 @@ def _validate_aggregate_specs(
     order: tuple[tuple[str, bool], ...],
     dialect: str,
 ) -> None:
+    for group in groups:
+        if group.zone_name is not None and dialect != "postgres":
+            raise FieldError(
+                f"timezone {group.zone_name!r} is not supported on {dialect}; "
+                "only PostgreSQL supports non-UTC truncation"
+            )
     keys = {group.alias for group in groups}
     aliases: set[str] = set()
     for spec in specs:
@@ -1774,8 +1805,12 @@ def _coerce_column_value(model: type[Model], column: str, value: Any) -> Any:
 
 
 def _coerce_group_value(group: _GroupKey, value: Any) -> Any:
-    if group.day:
+    if group.trunc == "day":
         return None if value is None else date.fromisoformat(value)
+    if group.trunc == "hour":
+        if value is None:
+            return None
+        return datetime.fromisoformat(value).replace(tzinfo=group.tz or UTC, fold=0)
     return _coerce_column_value(group.model, group.column, value)
 
 

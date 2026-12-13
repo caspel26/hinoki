@@ -671,7 +671,7 @@ def compile_upsert(
 ) -> tuple[str, list[Any]]: ...
 def compile_aggregate(
     table: str,
-    group_by: list[tuple[str, str, bool]],  # (column, alias, truncate to day)
+    group_by: list[tuple[str, str, tuple[str, str | None] | None]],
     aggregates: list[tuple[str, str | None, str]],
     *,
     filters: list[tuple[str, str, list[Any]]] | None = None,
@@ -1108,7 +1108,7 @@ class ServerCore:
         ] = ...,
         websockets: list[WebSocketSpec] = ...,
         ws_connections: int = 1000,
-        has_error_formatter: bool = False,
+        error_formatter_statuses: list[int] | None = ...,
         trust_forwarded_host: bool = False,
         host_exempt: list[str] = ...,
         read_forwarded: bool = False,

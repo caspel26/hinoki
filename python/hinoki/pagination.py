@@ -161,13 +161,21 @@ class PageNumberPagination:
         values = query.get(name)
         if values is None:
             return default
-        raw = values[0]
         limit = MAX_NUMBER if upper is None else upper
-        digits = len(values) == 1 and raw.isascii() and raw.isdigit()
+        if len(values) != 1:
+            code, msg = (
+                ("duplicate", "given more than once")
+                if len(values) > 1
+                else ("type", "expected a positive integer")
+            )
+            errors.append(query_problem(name, code, msg, minimum=1, upper=limit))
+            return default
+        raw = values[0]
+        digits = raw.isascii() and raw.isdigit()
         short = (
             digits and len(raw) <= MAX_DIGITS
         )  # no giant int(), no u64 offset overflow
-        if len(values) == 1 and (_is_negative_int(raw) or (short and int(raw) < 1)):
+        if _is_negative_int(raw) or (short and int(raw) < 1):
             errors.append(
                 query_problem(name, "ge", "must be at least 1", minimum=1, upper=limit)
             )
@@ -440,10 +448,18 @@ def _non_negative_number(
     values = query.get(name)
     if values is None:
         return default
+    if len(values) != 1:
+        code, msg = (
+            ("duplicate", "given more than once")
+            if len(values) > 1
+            else ("type", "expected a non-negative integer")
+        )
+        errors.append(query_problem(name, code, msg, minimum=0, upper=upper))
+        return default
     raw = values[0]
-    digits = len(values) == 1 and raw.isascii() and raw.isdigit()
+    digits = raw.isascii() and raw.isdigit()
     short = digits and len(raw) <= MAX_DIGITS
-    if len(values) == 1 and _is_negative_int(raw):
+    if _is_negative_int(raw):
         errors.append(
             query_problem(name, "ge", "must be at least 0", minimum=0, upper=upper)
         )

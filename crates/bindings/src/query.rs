@@ -6,7 +6,7 @@ use hinoki_orm::query::{
     compile_aggregate_with, compile_delete_with, compile_insert_with, compile_select_bound,
     compile_select_linked, compile_update_with, compile_upsert_with, like_pattern, AggFunc,
     AggregateSelect, AggregateSpec, Delete, Dialect, Filter, Group, Insert, Join, Keyset, Offset,
-    Op, QueryError, RowLock, Select, SubFilter, Update, Upsert, MAX_FILTER_DEPTH,
+    Op, QueryError, RowLock, Select, SubFilter, Trunc, TruncUnit, Update, Upsert, MAX_FILTER_DEPTH,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -397,13 +397,15 @@ pub fn compile_upsert(
     Ok(store.resolve(py, sql, indices))
 }
 
+type RawGroup = (String, String, Option<(String, Option<String>)>);
+
 #[pyfunction]
 #[pyo3(signature = (table, group_by, aggregates, *, filters=None, joins=None, subfilters=None, order=None, limit=None, offset=None, dialect="postgres"))]
 #[allow(clippy::too_many_arguments)]
 pub fn compile_aggregate(
     py: Python<'_>,
     table: String,
-    group_by: Vec<(String, String, bool)>,
+    group_by: Vec<RawGroup>,
     aggregates: Vec<(String, Option<String>, String)>,
     filters: Option<Vec<RawFilter>>,
     joins: Option<Vec<RawJoin>>,
@@ -431,12 +433,26 @@ pub fn compile_aggregate(
             alias,
         });
     }
+    let mut groups = Vec::with_capacity(group_by.len());
+    for (column, alias, trunc) in group_by {
+        let trunc = match trunc {
+            None => None,
+            Some((unit_name, tz)) => {
+                let unit = TruncUnit::parse(&unit_name).ok_or_else(|| {
+                    PyValueError::new_err(format!("unknown trunc unit {unit_name:?}"))
+                })?;
+                Some(Trunc { unit, tz })
+            }
+        };
+        groups.push(Group {
+            column,
+            alias,
+            trunc,
+        });
+    }
     let agg = AggregateSelect {
         table,
-        group_by: group_by
-            .into_iter()
-            .map(|(column, alias, day)| Group { column, alias, day })
-            .collect(),
+        group_by: groups,
         aggregates: specs,
         joins: joins.unwrap_or_default().into_iter().map(join_of).collect(),
         filters,
