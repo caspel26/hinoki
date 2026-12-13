@@ -99,6 +99,16 @@ def no_secret_message(env_prefix: str = "") -> str:
 NO_SECRET_MESSAGE = no_secret_message()
 
 
+def check_per_page(value: object, owner: str, error: type[Exception]) -> None:
+    maximum = 500
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or not 1 <= value <= maximum
+    ):
+        raise error(f"{owner}: per_page must be an integer from 1 to {maximum}")
+
+
 class Admin:
     """The admin site: prefix, access policy, theme and registered models."""
 
@@ -126,6 +136,7 @@ class Admin:
         secure_cookies: bool | None = None,
         logo: str = "",
     ) -> None:
+        check_per_page(per_page, "Admin", ValueError)
         if prefix and (not prefix.startswith("/") or prefix.endswith("/")):
             raise ValueError("prefix must start with '/' and not end with '/'")
         if access is not None and users is not None:
@@ -543,8 +554,9 @@ class Admin:
         instance = (admin or ModelAdmin)()
         instance.model = model
         instance.site = self
-        if instance.per_page is None:
-            instance.per_page = self.per_page  # type: ignore[misc]
+        size = self.per_page if instance.per_page is None else instance.per_page
+        check_per_page(size, type(instance).__name__, RegistrationError)
+        instance.per_page = size  # type: ignore[misc]
         if instance.show_count is None:
             instance.show_count = self.show_count  # type: ignore[misc]
         instance.validate_config(name)
