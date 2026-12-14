@@ -13,6 +13,7 @@ Every endpoint is public until you attach an `Access` policy. A policy pairs an
 authentication provider (how a request proves who it is) with the permissions an
 action needs. Write both once and name the policy on each private action.
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # blog/apps/blog/security.py
 import hashlib
@@ -80,6 +81,7 @@ limits listed under [guards that need a task](kiso.md#the-native-handler-lane).
 Name the policy with `access=` on the HTTP decorator and annotate a
 `Caller[User]` parameter to receive the authenticated caller:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # blog/apps/blog/drafts.py
 from hinoki import Caller, http
@@ -195,6 +197,7 @@ class Passwords(Module):
 
 Inject `PasswordService` into handlers (see [Application modules](modules.md)):
 
+<!-- doctest: continue -->
 ```python
 async def change_password(new_password: str, passwords: PasswordService) -> str:
     return await passwords.hasher.ahash(new_password)
@@ -448,6 +451,7 @@ Replace the source with one that uses `HTTPClient.fake`, and sign test tokens
 with an `EdDSA` key whose public JWK the fake publishes. Replacing the client in
 `ClientsModule` alone is not enough: the source holds its own reference.
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes_tests/sso_test.py
 import pytest
@@ -587,6 +591,7 @@ When an application accepts several credential types in priority order (for exam
 
 `AnyOf` composes providers for one action without writing the loop yourself:
 
+<!-- doctest: skip reason="fragment: HeaderToken is defined outside this block" -->
 ```python
 from hinoki import Access
 from hinoki.auth import AnyOf
@@ -597,6 +602,7 @@ user_access = Access(auth=user_auth, permissions=["posts:read"])
 
 A list (or tuple) of providers as `auth` is shorthand for `AnyOf` with its default options. Write `AnyOf` when you need `challenge` or `on_invalid`, or want to name the combination and reuse it:
 
+<!-- doctest: skip reason="fragment: Access is defined outside this block" -->
 ```python
 user_access = Access(auth=[HeaderToken(), AccessToken(), CookieSession()])
 ```

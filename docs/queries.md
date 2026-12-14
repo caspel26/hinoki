@@ -18,6 +18,7 @@ models from [Define models](models.md).
 
 === "Async"
 
+    <!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
     ```python
     # inside an async operation or handler
     invoice = await Invoice.aget(id=invoice_id)
@@ -33,6 +34,7 @@ models from [Define models](models.md).
 
 === "Sync"
 
+    <!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
     ```python
     # inside a sync handler (runs in the bounded worker pool)
     invoice = Invoice.get(id=invoice_id)
@@ -170,6 +172,7 @@ metadata.
 * **Forward foreign keys**: traverse a foreign-key relation with `__` and any
   operator above:
 
+  <!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
   ```python
   invoices = await Invoice.filter(customer__name__contains="acme", paid=False)
   ```
@@ -179,6 +182,7 @@ metadata.
 * **Many-to-many links**: filter on a target field (`tags__slug="rust"`) or
   test whether any live link exists (`tags__isnull=True` / `False`):
 
+  <!-- doctest: skip reason="fragment: Post is defined outside this block" -->
   ```python
   rust_posts = await Post.filter(tags__slug="rust")
   untagged = await Post.filter(tags__isnull=True)
@@ -216,6 +220,7 @@ A reusable query is a typed class method returning a `QuerySet`. There is no
 hidden manager: `Model.all()` means every live row on a soft-delete model and
 every row on an ordinary model.
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 from typing import Self
@@ -235,6 +240,7 @@ class Invoice(Model):
 Pass it where the framework asks for a base query, so every operation sees the
 same rows:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/api.py
 from typing import Any
@@ -287,6 +293,7 @@ same query, every row is returned by one of the two and never by both. Rows for
 which the condition is unknown, because the column is `NULL` or the related row
 is missing, are therefore kept by `exclude`:
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 # inside an async operation
 others = await Invoice.exclude(reference="INV-7")
@@ -320,6 +327,7 @@ each = await Invoice.exclude(paid=True).exclude(reference="INV-7")  # NOT a AND 
 `for_update()` locks the rows a query returns until the transaction ends, so a
 read-modify-write cannot lose another writer's change:
 
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 ```python
 # inside an async operation
 async with db.atomic():
@@ -335,6 +343,7 @@ out, which suits a queue of workers, and `nowait=True` raises
 aborts the whole transaction after that error, so take the lock in a nested
 `db.atomic()` when the transaction should go on:
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 # notes/apps/billing/operations.py (PostgreSQL, MySQL or MariaDB)
 from uuid import UUID
@@ -459,6 +468,7 @@ condition instead (`Product.filter(id=pid, stock__gte=n)`), which updates no row
 
 ## Create and update
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 # inside an async operation
 invoice = await Invoice.acreate(InvoiceIn(reference="INV-8"), customer_id=customer.id)
@@ -497,6 +507,7 @@ when it equals the stored value.
 `abulk_create`, `abulk_update` and `abulk_delete` (sync `bulk_*`) each run in
 one transaction, or a savepoint inside an open one:
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 # inside an async operation
 rows = await Invoice.abulk_create(
@@ -526,6 +537,7 @@ By default a write returns the stored row (`RETURNING` on PostgreSQL and SQLite,
 a follow-up `SELECT` in the same transaction on MySQL and MariaDB).
 `returning=False` skips that:
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 # inside an async operation
 draft = await Invoice.acreate(reference="D-1", customer_id=customer.id, returning=False)
@@ -552,6 +564,7 @@ declare a field named `returning`.
 Combine conditions with `&` (AND), `|` (OR) and `~` (NOT) using `Q` from
 `hinoki.orm`:
 
+<!-- doctest: skip reason="fragment: Item is defined outside this block" -->
 ```python
 from hinoki.orm import Q
 
@@ -568,6 +581,7 @@ refused so outer rows never multiply. Nesting is bounded to 16 levels.
 `Model.aupsert(...)` (and sync `upsert(...)`) inserts a row or updates it on
 conflict:
 
+<!-- doctest: skip reason="fragment: Item is defined outside this block" -->
 ```python
 item = await Item.aupsert(
     conflict_target="sku",
@@ -587,6 +601,7 @@ write validated rows in bounded batches inside a single transaction.
 `QuerySet` provides `asum`, `aavg`, `amin`, `amax`, `aaggregate` and
 `group_by(...)` (with sync twins `sum`, `avg`, `min`, `max`, `aggregate`):
 
+<!-- doctest: skip reason="fragment: Item is defined outside this block" -->
 ```python
 from hinoki.orm import Count, Max, Sum
 
@@ -609,6 +624,7 @@ still apply.
 key can also be a column across one forward relation, `TruncDay(column, tz=None)`,
 or `TruncHour(column, tz=None)` on a `datetime` column:
 
+<!-- doctest: skip reason="fragment: Rating is defined outside this block" -->
 ```python
 from zoneinfo import ZoneInfo
 
@@ -659,6 +675,7 @@ per_hour = await (
 column by the calendar day or the hour in a named IANA zone. Pass a
 `ZoneInfo` from the standard library:
 
+<!-- doctest: skip reason="needs PostgreSQL, run by tests/docsgroupbylocaltest.py" -->
 ```python
 from datetime import datetime
 from uuid import UUID

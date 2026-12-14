@@ -18,7 +18,12 @@ import os
 import secrets
 import threading
 from collections.abc import AsyncIterator, Coroutine, Iterator, Mapping, Sequence
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import (
+    AbstractContextManager,
+    asynccontextmanager,
+    contextmanager,
+    nullcontext,
+)
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -29,6 +34,8 @@ from urllib.parse import urlsplit, urlunsplit
 from hinoki import core
 from hinoki.app import Hinoki
 from hinoki.db import Database
+from hinoki.journal import Entry, Journal
+from hinoki.journalcapture import open_entry, param_sources, record_answer
 from hinoki.orm import migrator
 from hinoki.resources import GENERATED
 from hinoki.runtime.origins import IN_PROCESS
@@ -201,11 +208,18 @@ class ASGIClient:
     """Use as an async context manager so startup and shutdown always run."""
 
     def __init__(
-        self, app: Hinoki, strict_errors: bool = False, *, host: str | None = None
+        self,
+        app: Hinoki,
+        strict_errors: bool = False,
+        *,
+        host: str | None = None,
+        journal: Journal | None = None,
     ) -> None:
         self.app = app
         self.strict_errors = strict_errors
         self.host = host
+        self.journal = journal  # opt-in: see hinoki.journal
+        self.document: dict[str, Any] | None = None  # OpenAPI, for the journal
         self.adapter = app.asgi()
         self.inbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self.outbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
@@ -313,7 +327,9 @@ class ASGIClient:
                 feed.gone.set()
                 await asyncio.sleep(0.001)  # lets the server see the disconnect
 
-        await self.adapter(scope, feed, send)
+        entry = self._journal_entry(scope, payload)
+        with self._journal_scope(entry):
+            await self.adapter(scope, feed, send)
         if max_bytes is not None and total > max_bytes:
             raise BodyTooLarge(
                 f"{method} {path} sent more than {max_bytes} bytes; "
@@ -326,9 +342,41 @@ class ASGIClient:
         if raw and reply_headers.get("content-type", "").endswith("json"):
             text = _loads(raw)
         reply = Response(start["status"], reply_headers, text, raw)
+        self._journal_keep(entry, reply, scope)
         if self.strict_errors:
             self.check_declared(method, path, reply)
         return reply
+
+    def _journal_entry(self, scope: dict[str, Any], payload: bytes) -> Entry | None:
+        if self.journal is None:
+            return None
+        headers = [(k.decode(), v.decode()) for k, v in scope["headers"]]
+        query = scope["query_string"].decode()
+        return open_entry(scope["method"], scope["path"], query, headers, payload)
+
+    def _journal_scope(self, entry: Entry | None) -> AbstractContextManager[Any]:
+        if self.journal is None or entry is None:
+            return nullcontext()
+        return self.journal.capture(entry)
+
+    def _journal_keep(
+        self, entry: Entry | None, reply: Response, scope: dict[str, Any]
+    ) -> None:
+        if self.journal is None or entry is None:
+            return
+        found = self.app.resolve(scope["method"], scope["path"])
+        sources: dict[str, str] = {}
+        if found is not None:
+            route = found[0]
+            entry.route = {
+                "path": route.path,
+                "handler": getattr(route.handler, "__name__", "handler"),
+            }
+            if self.document is None:
+                self.document = self.app.openapi()
+            sources = param_sources(self.document, route.path, route.method)
+        record_answer(entry, reply.status, reply.headers, reply.body, sources)
+        self.journal.keep(entry)
 
     @asynccontextmanager
     async def stream(
@@ -593,9 +641,14 @@ class SyncClient:
     connection."""
 
     def __init__(
-        self, app: Hinoki, timeout: float = 60.0, *, host: str | None = None
+        self,
+        app: Hinoki,
+        timeout: float = 60.0,
+        *,
+        host: str | None = None,
+        journal: Journal | None = None,
     ) -> None:
-        self.inner = ASGIClient(app, host=host)
+        self.inner = ASGIClient(app, host=host, journal=journal)
         self.timeout = timeout
         self.loop = asyncio.new_event_loop()
         self.thread = threading.Thread(

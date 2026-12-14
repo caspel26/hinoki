@@ -53,6 +53,8 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [OpenAPI document](openapi.md): the OpenAPI 3.2 document (3.1 on request) generated from routes, signatures and `Schema` declarations, with tag descriptions and per-action or per-group `deprecated`.
 - [Import an OpenAPI document](import-openapi.md): `hinoki import openapi` turns a JSON document into schemas, errors, access stubs and routes whose handlers raise `NotImplementedError`.
 - [Compare two servers](parity.md): `hinoki parity` sends one request catalogue to a reference and a candidate server and compares status, headers and JSON by structure, type and key order, with strict known divergences.
+- [Diff two contracts](diff-contract.md): `hinoki diff-contract` compares two OpenAPI documents and optionally live GET answers, with an allowlist and a nonzero exit on unapproved differences.
+- [Explain and replay a request](explain.md): `hinoki explain` shows what a recorded request did and writes it as a pytest case.
 
 ## Security and checks
 

@@ -56,6 +56,10 @@ Sync handlers and sync hooks share a bounded pool and queue. Move database and n
 
 Read the generated SQL and the data it removes, and test it against a disposable copy before passing `--allow-destructive`. See [migrations](migrations.md).
 
+## An error code or a failing request is unclear
+
+`hinoki explain CODE` prints what an error code means, how to fix it and where it is raised. For a request a test client journaled, `hinoki explain ID` shows its SQL and transaction timeline, and `--as-test` writes a pytest case replaying it. See [Explain an error or replay a request](explain.md).
+
 ## Report a problem
 
 Collect the environment without reading settings or opening a database:

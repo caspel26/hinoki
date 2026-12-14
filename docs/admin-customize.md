@@ -9,6 +9,7 @@ related:
 
 A `ModelAdmin` states only what the model does not already say. Class attributes shape the list and the form; methods change behaviour; templates and themes change the look.
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # blog/apps/blog/adminsite.py
 from typing import Any
@@ -95,6 +96,7 @@ purging is hidden and refused unless the model admin opts in with
 
 Each method below is called by the framework; override what you need and call `super()` for the rest.
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # blog/apps/blog/adminsite.py
 from typing import Any
@@ -150,6 +152,7 @@ class PostAdmin(admin.ModelAdmin[Post]):
 
 To mask a value by permission:
 
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 ```python
 # blog/admin.py (continued)
 from hinoki.admin.users import AdminUser
@@ -170,6 +173,7 @@ class StaffAdmin(admin.ModelAdmin[AdminUser]):
 
 Name `relation__column` in `columns` or `search` to read through a foreign key:
 
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 ```python
 class ResellerAdmin(admin.ModelAdmin[Reseller]):
     columns = ("name",)
@@ -190,6 +194,7 @@ The related row is read through the admin registered for its model, so that admi
 
 ## Save empty text, edit JSON, add buttons to a row
 
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 ```python
 # blog/admin.py (continued)
 class ArticleAdmin(admin.ModelAdmin[Article]):
@@ -226,6 +231,7 @@ When the options are truncated the form says so; narrow them with `?link_q_<ids_
 
 Mark an async method with `@action`. The list shows the button once rows are selected:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # blog/apps/blog/adminsite.py
 from typing import Any
@@ -254,6 +260,7 @@ class PostAdmin(admin.ModelAdmin[Post]):
 
 `confirm=` on `@admin.action` (and on `BulkAction`) also takes a function of an `admin.ConfirmContext` that returns an `admin.Confirmation(title, body)`, sync or async. Override `delete_confirmation(context)` the same way for the delete page and for a bulk delete; returning `None` keeps the built-in text:
 
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 ```python
 # blog/apps/blog/adminsite.py (continued)
 def publish_text(context: admin.ConfirmContext[Post]) -> admin.Confirmation:
@@ -294,6 +301,7 @@ Before showing a delete confirmation or running a physical delete (single-row de
 
 `@site.page` adds a page of your own inside the admin: a support lookup, a report, a one-field action. It inherits the sign-in, the permission check, the CSRF check, the security headers, the layout, the theme and the sidebar, so it looks and behaves like the model pages.
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 from collections.abc import Sequence
 from typing import Annotated
@@ -408,6 +416,7 @@ The handler takes a `PageRequest` (followed by any typed path parameters declare
 
 ### Charts
 
+<!-- doctest: skip reason="fragment: site is defined outside this block" -->
 ```python
 @site.page("/ratings-per-day", title="Ratings per day", permission="ratings:view")
 async def ratings_per_day(page: admin.PageRequest[None]) -> admin.Page:
@@ -452,6 +461,7 @@ The card below is a sparkline of the last 14 local days in Rome, and the page
 plots the last 24 local hours. Both read the rows of one scope function, so
 neither counts a row the caller may not see:
 
+<!-- doctest: skip reason="fragment: Order is defined outside this block" -->
 ```python
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -508,6 +518,7 @@ async def orders_per_hour(page: admin.PageRequest[None]) -> admin.Page:
 
 `page.row` and `page.rows` read the way the model pages do. They start from the registered `ModelAdmin.queryset` for the caller, leave out soft-deleted rows, and ask `can` (with the admin's own users, that includes the model grants).
 
+<!-- doctest: skip reason="fragment: page is defined outside this block" -->
 ```python
 post = await page.row(Post, post_id)  # a Post, or a 404
 drafts = await page.rows(Post, lambda posts: posts.filter(published=False).limit(20))
@@ -523,6 +534,7 @@ drafts = await page.rows(Post, lambda posts: posts.filter(published=False).limit
 
 A block function is a plain, typed function that takes values and returns blocks. There is nothing to register. Return one block when you can, usually a `Section` or a `Table`, as `results` above does. This second block function shows one record, on the page the finder links to. (A [`ui.Component`](ui-components.md) is something else: a block with a checked template, below.)
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 from uuid import UUID
 
@@ -591,6 +603,7 @@ These mistakes are a logged `TypeError` and a `500`, and on a `POST` the handler
 
 A block function can also be a class, when you want to subclass it and change one part. It is plain Python, with no base class to inherit:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 from collections.abc import Mapping
 
@@ -634,6 +647,7 @@ class Meter(ui.Component):
     value: int
 ```
 
+<!-- doctest: skip reason="imports blog, a module of the reader's own project or an optional dependency" -->
 ```python
 # blog/apps/blog/adminsite.py (continued)
 from blog.components import Meter
@@ -653,6 +667,7 @@ The page shows `<span class="meter">Used: <b>40</b>%</span>` and a link under th
 
 A page that shows one row needs no handler. Decorate a `DetailPage` subclass with `@site.detail(Model)` and say which fields to show; Hinoki reads the row with [`page.row`](#read-rows-on-a-page) and builds the page.
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 from collections.abc import Mapping, Sequence
 
@@ -718,6 +733,7 @@ Fields come from the `Schema`: `str` is a text input (a textarea above 200 chara
 
 `@site.action` declares a POST-only mutation on a top-level or nested path, with separate permissions, CSRF protection, typed path parameters, an optional `form=` schema, an atomic transaction, and transactional audit logging via `Admin(audit=...)`.
 
+<!-- doctest: skip reason="fragment: Team is defined outside this block" -->
 ```python
 from uuid import UUID
 
@@ -802,6 +818,7 @@ async def remove_member(
 
 Combine a dynamic `confirm=` callback with `page.button(..., return_to=...)` and `action.return_to(fallback)` so the confirmation page names the exact record, the **Cancel** link returns to `return_to`, and confirming lands back on `return_to` with the action's notice:
 
+<!-- doctest: skip reason="fragment: site and purge are defined in earlier admin examples" -->
 ```python
 @site.page("/dashboard", title="Dashboard")
 async def dashboard(page: admin.PageRequest[None]) -> admin.Page:
@@ -841,6 +858,7 @@ The first `POST` without `_confirmed` runs `confirm_purge`, renders the confirma
 
 `Admin(history=read)` adds a **History** link to each row's edit page and a page at `/<model>/<key>/history`. `read` is an `async` function `(target_type, target_id, limit)` returning the newest [`AuditEntry`](#add-a-mutating-action) records of that row first, from wherever your `audit=` sink stores them. Hinoki shows the time, actor, action and summary of at most 50 entries, escaped. The page needs the `view` grant on the row and answers `404` otherwise, or when no `history=` is set:
 
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 ```python
 async def read_history(
     target_type: str, target_id: str, limit: int
@@ -872,6 +890,7 @@ Hinoki stores nothing itself: a sink that keeps no records has no history to sho
 
 A page declares one `form=` of its own. `page.action_form` adds more, each posting to an `@site.action` that declares `form=`:
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 class ChangePlan(Schema):
     plan_id: Annotated[UUID, admin.Choices(load_plans)]
@@ -900,6 +919,7 @@ async def change_plan(
 
 `admin.Choices(loader)` turns a `str`, `int` or `UUID` field of a form schema into a select. `async loader(principal)` returns `(value, label)` pairs:
 
+<!-- doctest: skip reason="fragment: Caller is defined outside this block" -->
 ```python
 async def load_plans(principal: Caller[Any]) -> list[tuple[UUID, str]]:
     return [(plan.id, plan.name) for plan in await Plan.filter(active=True)]
@@ -911,6 +931,7 @@ The loader runs each time the form is shown and again when it is submitted: a va
 
 An action takes a file as a parameter of its handler, annotated `Annotated[UploadedFile, admin.File(...)]`. The parameter's name is the name of the form field:
 
+<!-- doctest: skip reason="fragment: site is defined outside this block" -->
 ```python
 from typing import Annotated
 
@@ -955,6 +976,7 @@ async def import_vouchers(
 
 A `GET` (or `POST`) page can return `Download(content, filename, media_type="text/csv; charset=utf-8")` to serve an attachment behind the same admin session, multi-permission checks, and security headers:
 
+<!-- doctest: skip reason="fragment: site is defined outside this block" -->
 ```python
 import csv
 import io
@@ -989,6 +1011,7 @@ For larger exports, return `admin.StreamDownload(chunks, filename, media_type="t
 
 `inlines` puts a model's child rows inside its form, saved in the same transaction:
 
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 ```python
 class MembershipAdmin(admin.ModelAdmin[Membership]):
     columns = ("role",)
@@ -1008,12 +1031,14 @@ The child model needs its own registered admin, and everything goes through it:
 
 The foreign key to the parent is set by the admin and is never read from the form; a row that `assign` or `save` would put under another parent is refused. On the add page, `check` runs for the new rows once the parent has its key, still in the same transaction. Pass `fk="column"` when the child has several foreign keys to the parent:
 
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 ```python
 admin.Inline(Review, fields=("body",), fk="author_id")
 ```
 
 One invalid or refused row saves nothing, the parent included. An inline shows and saves at most 50 rows (`limit=50`, configurable from `1` to `50`); edit the others on the child model's own list. Pass `readonly=True` to view child rows on the parent's edit page without edit inputs, blank add rows, delete checkboxes or hidden row keys (forged inline fields on a `POST` are refused, and a read-only inline is omitted on the add page):
 
+<!-- doctest: skip reason="fragment: AccessLog is a child model defined in the project" -->
 ```python
 admin.Inline(AccessLog, fields=("ip_address", "created_at"), readonly=True, limit=10)
 ```

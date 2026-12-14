@@ -25,6 +25,7 @@ The Billing app of the Notes project serves invoices. `hinoki app create billing
 
 === "api.py"
 
+    <!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
     ```python
     # notes/apps/billing/api.py
     from uuid import UUID
@@ -58,6 +59,7 @@ The Billing app of the Notes project serves invoices. `hinoki app create billing
 
 === "routes.py"
 
+    <!-- doctest: skip reason="relative import inside the reader's project package" -->
     ```python
     # notes/apps/billing/routes.py
     from hinoki import Includable
@@ -100,6 +102,7 @@ The Billing app of the Notes project serves invoices. `hinoki app create billing
 
 === "schemas.py"
 
+    <!-- doctest: skip reason="relative import inside the reader's project package" -->
     ```python
     # notes/apps/billing/schemas.py
     from typing import Annotated
@@ -145,6 +148,7 @@ GET     /billing/invoices/{invoice_id}  StaffTokens[billing:manage] notes.apps.b
 
 An action inherits the group's options and may override them. `InvoiceSummary` is a `Schema` with one field, `open: int`:
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 @invoices.get("/summary", access=None)  # public on purpose
@@ -171,6 +175,7 @@ A public action must also be listed in `except_` of `Actions.require_access` in 
 
 Put the HTTP decorator outermost. The group records the function it receives when `@invoices.get(...)` runs, so a decorator above it would not be served. Both sync and async decorators written with `functools.wraps` preserve their signature and run when placed underneath `@invoices.<method>(...)`:
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 @invoices.get("/export")
@@ -184,6 +189,7 @@ A wrapped function runs in an asyncio task. The [native handler lane](kiso.md#th
 
 A test builds its own application from the same `routes` list, so it needs neither the manifest nor a server. Mount the list at the manifest prefix to check the final paths, and pass the project's settings when the test sends requests: `atomic=True` needs the database they declare.
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/billingroutestest.py
 from hinoki import Hinoki, Mount

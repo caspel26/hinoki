@@ -139,6 +139,8 @@ nav:
           - OpenAPI document: openapi.md
           - Import an OpenAPI document: import-openapi.md
           - Compare two servers: parity.md
+          - Diff two contracts: diff-contract.md
+          - Explain and replay a request: explain.md
       - Security and checks:
           - Authentication and access: authentication.md
           - Load your application's user: user-resolution.md

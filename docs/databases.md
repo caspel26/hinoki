@@ -20,6 +20,7 @@ SQL features overlap. With nothing configured, the database is local SQLite at
    otherwise add the field to your settings class. Name a TOML file only if
    you will use one (step 2): the file named by `toml=` must exist.
 
+    <!-- doctest: skip reason="fragment: settings is defined outside this block" -->
     ```python
     # notes/settings.py
     class ProjectSettings(settings.AppSettings, prefix="NOTES_", dotenv=".env"):
@@ -292,6 +293,7 @@ A script, a one-off task or a test fixture opens its own pool with
 find it. Run it from the project root so a relative SQLite path and `.env`
 match the server's:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # scripts/unpaid.py
 import asyncio
@@ -349,6 +351,7 @@ A `DatabaseModule` in `modules=`, or installed with `app.install(...)`, replaces
 the one Hinoki builds from the settings, for example to use a URL chosen at
 runtime:
 
+<!-- doctest: skip reason="fragment: app is defined outside this block" -->
 ```python
 # notes/main.py (excerpt)
 from hinoki.db import DatabaseModule

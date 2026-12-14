@@ -374,6 +374,7 @@ could not do its job" cannot be waived. An invalid or unreadable file makes
    from a subdirectory of the project finds the same file.
 3. Without a `hinoki.toml`, `hinoki-rules.toml` in the working directory.
 
+<!-- doctest: skip reason="fragment: Hinoki is defined outside this block" -->
 ```python
 app = Hinoki(rules=rules, waivers="config/hinoki-rules.toml")
 ```

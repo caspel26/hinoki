@@ -3,8 +3,9 @@
 ``hinoki mcp module:app`` speaks JSON-RPC 2.0 over stdio
 (one JSON message per line, as in the MCP stdio transport). It is a separate
 command and nothing in ``hinoki.runtime`` imports this module, so a production
-server cannot publish it by accident. All tools are read-only; there is no tool
-to change rules, waivers or code, and checks with side effects are never run.
+server cannot publish it by accident. No tool changes rules, waivers or code and
+checks with side effects are never run; ``run_scenario`` and ``run_tests`` run
+project code and exist only when the owner enables them.
 Every result carries ``tool_version``.
 
 Verified against the official `mcp` Python client (initialize, tools/list and
@@ -25,6 +26,7 @@ from typing import Any, TextIO
 
 import hinoki
 from hinoki import jsontext
+from hinoki.ai import devtools
 from hinoki.ai.errorcatalog import CATALOG, explain
 from hinoki.ai.proposals import ProposalError, propose
 from hinoki.app import Hinoki
@@ -161,6 +163,9 @@ class DevProject:
         today: datetime.date | None = None,
         scenarios: str = "off",
         requests: Path | None = None,
+        tests: bool = False,
+        target: str | None = None,
+        rules_spec: str | None = None,
     ) -> None:
         self.app = app
         self.rules = rules
@@ -174,6 +179,9 @@ class DevProject:
         self.today = today
         self.scenarios = scenarios
         self.requests = requests or Path(DEFAULT_PATH)
+        self.tests = tests
+        self.target = target
+        self.rules_spec = rules_spec
 
     @cached_property
     def lanes(self) -> dict[int, LaneDecision]:
@@ -358,6 +366,32 @@ def tool_run_scenario(project: DevProject, args: dict[str, Any]) -> dict[str, An
         raise ToolFailure(str(exc)) from None
 
 
+def tool_run_tests(project: DevProject, args: dict[str, Any]) -> dict[str, Any]:
+    if not project.tests:
+        raise ToolFailure("tests are off; the owner starts the server with --tests")
+    try:
+        return devtools.run_tests(args, Path.cwd())
+    except devtools.DevToolError as exc:
+        raise ToolFailure(str(exc)) from None
+
+
+def tool_run_check(project: DevProject, args: dict[str, Any]) -> dict[str, Any]:
+    phase = args.get("phase")
+    if phase is not None and phase not in {p.value for p in Phase}:
+        raise ToolFailure("'phase' must be 'static' or 'startup'")
+    namespace = devtools.check_namespace(
+        project.target, project.rules_spec, project.packages, project.waiver_file, phase
+    )
+    try:
+        return devtools.check_failures(namespace)
+    except devtools.DevToolError as exc:
+        raise ToolFailure(str(exc)) from None
+
+
+def tool_run_doctor(project: DevProject, _args: dict[str, Any]) -> dict[str, Any]:
+    return devtools.doctor_failures(project.target)
+
+
 def tool_propose_model(_project: DevProject, args: dict[str, Any]) -> dict[str, Any]:
     try:
         return propose(
@@ -485,6 +519,45 @@ TOOLS: dict[str, tuple[str, dict[str, Any], Callable[..., dict[str, Any]]]] = {
         },
         tool_run_scenario,
     ),
+    "run_tests": (
+        "Run pytest in a child process and return only the failures (id, short "
+        "message, file, line, request_id) with passed/failed/skipped counts. Only "
+        "offered when the owner enabled it with --tests; it executes project code.",
+        {
+            "type": "object",
+            "properties": {
+                "selectors": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": devtools.MAX_SELECTORS,
+                    "description": "Test paths or node ids",
+                },
+                "keyword": {"type": "string", "description": "A pytest -k expression"},
+                "timeout": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": devtools.MAX_TIMEOUT,
+                    "description": f"Seconds; default {devtools.DEFAULT_TIMEOUT}",
+                },
+            },
+        },
+        tool_run_tests,
+    ),
+    "run_check": (
+        "Run `hinoki check` and return only the failing diagnostics (rule, "
+        "subject, location, message, fix); waived and warning ones are left out.",
+        {
+            "type": "object",
+            "properties": {"phase": {"type": "string", "enum": ["static", "startup"]}},
+        },
+        tool_run_check,
+    ),
+    "run_doctor": (
+        "Run `hinoki doctor`'s checks and return only the failed ones, with a "
+        "count of warnings.",
+        {"type": "object", "properties": {}},
+        tool_run_doctor,
+    ),
     "check_project": (
         "Run the enabled rules (startup and static phases) and return the same "
         "diagnostics as `hinoki check`, with waivers applied.",
@@ -577,6 +650,7 @@ class Server:
 
     def tool_list(self) -> list[dict[str, Any]]:
         mode = self.project.scenarios
+        tests = self.project.tests
         return [
             {
                 "name": name,
@@ -584,12 +658,13 @@ class Server:
                 "inputSchema": schema,
                 "annotations": {
                     # Even GET runs the lifespan and real handlers: never "read only".
-                    "readOnlyHint": name != "run_scenario",
+                    "readOnlyHint": name not in {"run_scenario", "run_tests"},
                     "openWorldHint": False,
                 },
             }
             for name, (description, schema, _) in TOOLS.items()
-            if name != "run_scenario" or mode != "off"
+            if (name != "run_scenario" or mode != "off")
+            and (name != "run_tests" or tests)
         ]
 
     def call(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -656,6 +731,9 @@ def run_mcp(args: argparse.Namespace) -> int:
             Path(args.waivers) if args.waivers else None,
             scenarios=args.scenarios,
             requests=Path(args.requests) if args.requests else None,
+            tests=getattr(args, "tests", False),
+            target=args.target,
+            rules_spec=args.rules,
         )
         read_waivers(project.waiver_file)  # a bad or missing file is a usage error
     except (*USAGE_ERRORS, SystemExit) as exc:
