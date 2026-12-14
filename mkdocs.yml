@@ -183,6 +183,7 @@ nav:
       - Glossary: glossary.md
       - Use other libraries: ecosystem.md
       - Migrate from Django and django-ninja: migrating-from-django-ninja.md
+      - Migrate from FastAPI: migrating-from-fastapi.md
       - Porting profiles: porting-profiles.md
   - Reference:
       - Overview: reference/index.md

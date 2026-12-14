@@ -55,6 +55,7 @@ from hinoki.pagination import (
     MAX_SQL_OFFSET,
     CursorPage,
     CursorParams,
+    ItemsPage,
     OffsetPage,
     OffsetParams,
     Page,
@@ -1349,7 +1350,9 @@ class QuerySet[M: Model]:
         self,
         params: OffsetParams | None = None,
         *,
-        envelope: Callable[[OffsetPage[Any]], object] | None = None,
+        envelope: Callable[[OffsetPage[Any]], object]
+        | type[ItemsPage[Any]]
+        | None = None,
         stable: bool | None = None,
     ) -> OffsetPage[M]:
         """One limit/offset slice plus the total, ordered stably by primary key

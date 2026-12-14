@@ -8,11 +8,12 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Literal
 from urllib.parse import quote, urlsplit
 
 from hinoki import core
 from hinoki.fields import Secret
-from hinoki.s3_types import _check_bucket
+from hinoki.s3_types import _check_bucket, _normalize_endpoint_path
 
 SERVICE = "s3"
 ALGORITHM = "AWS4-HMAC-SHA256"
@@ -82,15 +83,17 @@ def _build_target(
         parts = urlsplit(endpoint)
         scheme = parts.scheme
         host = _endpoint_host(scheme, parts.hostname or "", parts.port)
+        prefix = _normalize_endpoint_path(parts.path)
     else:
         scheme = "https"
         infix = ".dualstack" if dualstack else ""
         host = f"s3{infix}.{region}.amazonaws.com"
+        prefix = ""
         if "." in bucket:
             use_path_style = True
     if use_path_style:
-        return _Target(scheme, host, f"/{bucket}/")
-    return _Target(scheme, f"{bucket}.{host}", "/")
+        return _Target(scheme, host, f"{prefix}/{bucket}/")
+    return _Target(scheme, f"{bucket}.{host}", f"{prefix}/")
 
 
 def _service_target(
@@ -103,9 +106,41 @@ def _service_target(
         parts = urlsplit(endpoint)
         scheme = parts.scheme
         host = _endpoint_host(scheme, parts.hostname or "", parts.port)
-        return _Target(scheme, host, "/")
+        prefix = _normalize_endpoint_path(parts.path)
+        return _Target(scheme, host, f"{prefix}/")
     infix = ".dualstack" if dualstack else ""
     return _Target("https", f"s3{infix}.{region}.amazonaws.com", "/")
+
+
+_POST_FIELD_KEYS: dict[
+    Literal["title", "lower"], tuple[str, str, str, str, str, str]
+] = {
+    "title": (
+        "X-Amz-Algorithm",
+        "X-Amz-Credential",
+        "X-Amz-Date",
+        "X-Amz-Security-Token",
+        "Policy",
+        "X-Amz-Signature",
+    ),
+    "lower": (
+        "x-amz-algorithm",
+        "x-amz-credential",
+        "x-amz-date",
+        "x-amz-security-token",
+        "policy",
+        "x-amz-signature",
+    ),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class _PostPolicy:
+    """Optional policy conditions, form fields, and field-name casing."""
+
+    conditions: Sequence[object] = ()
+    fields: Mapping[str, str] | None = None
+    field_casing: Literal["title", "lower"] = "title"
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,23 +250,26 @@ class _Signer:
         expires: int,
         now: datetime,
         *,
-        conditions: Sequence[object] = (),
-        fields: Mapping[str, str] | None = None,
+        policy: _PostPolicy | None = None,
     ) -> tuple[str, dict[str, str]]:
+        spec = policy or _PostPolicy()
         day = now.strftime("%Y%m%d")
         stamp = now.strftime("%Y%m%dT%H%M%SZ")
         credential = f"{self.access_key.reveal()}/{self._scope(day)}"
         expiration = (now + timedelta(seconds=expires)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        k_alg, k_cred, k_date, k_tok, k_policy, k_sig = _POST_FIELD_KEYS[
+            spec.field_casing
+        ]
         post_fields: dict[str, str] = {
             "key": key_path,
-            "X-Amz-Algorithm": ALGORITHM,
-            "X-Amz-Credential": credential,
-            "X-Amz-Date": stamp,
+            k_alg: ALGORITHM,
+            k_cred: credential,
+            k_date: stamp,
         }
         if self.token is not None:
-            post_fields["X-Amz-Security-Token"] = self.token.reveal()
-        if fields:
-            post_fields.update(fields)
+            post_fields[k_tok] = self.token.reveal()
+        if spec.fields:
+            post_fields.update(spec.fields)
         policy_conditions: list[object] = [
             {"bucket": bucket},
             {"key": key_path},
@@ -241,16 +279,16 @@ class _Signer:
         ]
         if self.token is not None:
             policy_conditions.append({"x-amz-security-token": self.token.reveal()})
-        if fields:
-            for name, value in fields.items():
+        if spec.fields:
+            for name, value in spec.fields.items():
                 policy_conditions.append({name: value})
-        policy_conditions.extend(conditions)
+        policy_conditions.extend(spec.conditions)
         policy_json = json.dumps(
             {"expiration": expiration, "conditions": policy_conditions},
             separators=(",", ":"),
         )
         policy_b64 = base64.b64encode(policy_json.encode()).decode()
         signature = core.hmac_sha256_hex(self._signing_key(day), policy_b64.encode())
-        post_fields["Policy"] = policy_b64
-        post_fields["X-Amz-Signature"] = signature
+        post_fields[k_policy] = policy_b64
+        post_fields[k_sig] = signature
         return target.url(""), post_fields

@@ -41,6 +41,7 @@ from hinoki.cli.reportui import (
 )
 from hinoki.routing import Route
 from hinoki.rules import qualified
+from hinoki.runtime.binding import Binding, bind
 from hinoki.runtime.laneplan import LaneDecision, explain
 from hinoki.sourcenames import visible
 from hinoki.terminal import Style
@@ -198,10 +199,90 @@ def run_routes(args: argparse.Namespace) -> int:
     return list_routes(app, args)
 
 
+def _body_mode(binding: Binding) -> str:
+    body_params = [p for p in binding.params if p.source == "body"]
+    if not body_params:
+        return "none"
+    if any(p.deferred and p.defer_codes for p in body_params):
+        return "two_phase"
+    if any(p.deferred for p in body_params):
+        return "deferred"
+    return "eager"
+
+
+def _has_path_or_query(route: Route, binding: Binding) -> bool:
+    return bool(route.forbidden_query) or any(
+        p.source in {"path", "query", "queryschema", "filters", "page"}
+        for p in binding.params
+    )
+
+
+def _validation_precedence(route: Route, binding: Binding, body_mode: str) -> list[str]:
+    stages: list[str] = []
+    timing = (
+        route.access.user_timing
+        if route.access is not None and route.access.user is not None
+        else None
+    )
+    if route.access is not None:
+        stages.append("auth")
+        if timing == "before_binding":
+            stages.append("user_resolution")
+    if body_mode == "eager":
+        stages.extend(["body_parse", "body_validation"])
+    elif body_mode == "two_phase":
+        stages.extend(["body_parse", "structural_binding"])
+    if _has_path_or_query(route, binding):
+        stages.append("path_query_binding")
+    if timing == "after_binding":
+        stages.append("user_resolution")
+    stages.append("handler")
+    if body_mode == "deferred":
+        stages.extend(["body_parse", "deferred_validation"])
+    elif body_mode == "two_phase":
+        stages.append("deferred_validation")
+    return stages
+
+
+def _deferred_error_name(route: Route, mode: str) -> str | None:
+    choice = route.input_errors
+    if choice is None or mode not in {"deferred", "two_phase"}:
+        return None
+    if choice.deferred is not None:
+        return choice.deferred.__name__
+    if choice.answer is not None:
+        return choice.declares[0].__name__ if choice.declares else None
+    fallback = choice.answer_for("body")
+    return None if fallback is None else fallback.__name__
+
+
+def describe_validation(
+    route: Route, binding: Binding | None = None
+) -> dict[str, object]:
+    """Validation mode, deferred semantic rules, and stage precedence of a route."""
+    resolved_binding = bind(route) if binding is None else binding
+    mode = _body_mode(resolved_binding)
+    choice = route.input_errors
+    deferred_types = (
+        sorted(choice.defer_codes) if choice is not None and mode == "two_phase" else []
+    )
+    return {
+        "body_mode": mode,
+        "deferred_types": deferred_types,
+        "deferred_error": _deferred_error_name(route, mode),
+        "precedence": _validation_precedence(route, resolved_binding, mode),
+    }
+
+
 def list_routes(app: Hinoki, args: argparse.Namespace) -> int:
     """The routes report: JSON, or one text line per route."""
     routes = selected(list(app.routes), args.path, args.method.upper())
     decisions = decisions_of(app) if args.lanes or args.format == "json" else {}
+    bindings_by_route = (
+        {id(b.route): b for b in getattr(app, "bindings", ())}
+        if args.format == "json"
+        else {}
+    )
     if args.format == "json":
         print(
             jsontext.dumps(
@@ -220,6 +301,9 @@ def list_routes(app: Hinoki, args: argparse.Namespace) -> int:
                         "check_host": route.check_host,
                         "security_headers": route.security_headers,
                         "request_id": route.request_id,
+                        "validation": describe_validation(
+                            route, bindings_by_route.get(id(route))
+                        ),
                         **lane_fields(decisions.get(id(route))),
                     }
                     for route in routes

@@ -172,13 +172,13 @@ class Validator:
             data = data.lower()
         elif info.upper:
             data = data.upper()
+        if "\0" in data:
+            return self.fail(path, "nul", "must not contain NUL characters")
         if self.length(ftype, data, path) is INVALID:
             return INVALID
         return self.content(ftype, data, path)
 
     def content(self, ftype: FieldType, data: str, path: str) -> object:
-        if "\0" in data:
-            return self.fail(path, "nul", "must not contain NUL characters")
         pattern = ftype.info.pattern
         # Length is checked first so it bounds the cost of the regex.
         if pattern is not None and not re.fullmatch(pattern, data):

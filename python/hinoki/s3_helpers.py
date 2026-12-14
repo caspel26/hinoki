@@ -9,6 +9,7 @@ import re
 import threading
 from collections.abc import Coroutine, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Literal
 from urllib.parse import quote, unquote, urlencode
 
 from hinoki import core
@@ -43,6 +44,7 @@ from hinoki.s3_types import (
     _xml_tag,
 )
 from hinoki.storage import (
+    MAX_CONTENT_TYPE_BYTES,
     InvalidStorageKey,
     StorageAccessDenied,
     StorageError,
@@ -238,14 +240,43 @@ def _copy_headers(
     return headers
 
 
-def _post_content_type(
-    options: PresignPostOptions, fields: dict[str, str], conditions: list[object]
-) -> None:
-    if (ct := options.get("content_type")) is not None:
+def _validate_field_casing(value: str | None) -> Literal["title", "lower"]:
+    if value is None or value == "title":
+        return "title"
+    if value == "lower":
+        return "lower"
+    raise ValueError("field_casing must be 'title' or 'lower'")
+
+
+def _validate_post_content_type(ct: str, mode: Literal["media_type", "header"]) -> str:
+    if mode == "media_type":
         normalized = core.normalize_content_type(ct)
         if not ct or normalized != ct.lower():
             raise ValueError("content_type must be a valid media type")
-        fields["Content-Type"] = normalized
+        return normalized
+    if not ct or ct != ct.strip():
+        raise ValueError(
+            "content_type must not be empty or have leading/trailing whitespace"
+        )
+    if len(ct) > MAX_CONTENT_TYPE_BYTES:
+        raise ValueError(
+            f"content_type must be at most {MAX_CONTENT_TYPE_BYTES} characters"
+        )
+    return _validate_header_value(ct)
+
+
+def _post_content_type(
+    options: PresignPostOptions, fields: dict[str, str], conditions: list[object]
+) -> None:
+    raw_mode = options.get("content_type_mode")
+    if raw_mode is None:
+        mode: Literal["media_type", "header"] = "media_type"
+    elif raw_mode in {"media_type", "header"}:
+        mode = raw_mode
+    else:
+        raise ValueError("content_type_mode must be 'media_type' or 'header'")
+    if (ct := options.get("content_type")) is not None:
+        fields["Content-Type"] = _validate_post_content_type(ct, mode)
     if ct_prefix := options.get("content_type_starts_with"):
         conditions.append(
             ["starts-with", "$Content-Type", _validate_header_value(ct_prefix)]

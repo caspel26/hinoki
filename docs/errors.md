@@ -586,6 +586,49 @@ async def rename(note_id: int, body: http.Deferred[Rename]) -> dict[str, str]:
 - It takes a JSON `Schema` of a `POST`, `PUT`, `PATCH` or `QUERY` action; anything else raises `RegistrationError` when the routes are bound. The OpenAPI document describes the body as it does a plain `Schema` parameter.
 - On [Kiso](kiso.md#what-is-native-and-what-still-runs-in-python) such an action is served by the Python pipeline (`lane_reason` `deferred_body`).
 
+### Two-phase validation: structural binding first, semantic constraints after lookup
+
+When you want structural and type checks (plus malformed JSON `400 invalid_json` and empty body `400 missing_body`) to fail in Phase 1 before `Access(user=..., user_timing="after_binding")` and before the handler's row lookup, while deferring declared semantic constraints such as `min_length` or `max_length` to Phase 2 (`value()`), combine `http.Deferred[Schema]` with `errors.InputErrors(defer=(...), deferred=...)`:
+
+```python
+from typing import Annotated
+
+from hinoki import Field, Schema, errors, http
+
+ROWS = {1: "first"}
+
+
+class RenameChecked(Schema):
+    name: Annotated[str, Field(min_length=1, max_length=20)]
+
+
+class BadPayload(errors.APIError):
+    status = 400
+    code = "bad_payload"
+    message = "Invalid payload."
+
+
+@http.patch(
+    "/items/{item_id}",
+    input_errors=errors.InputErrors(
+        defer=(errors.ValidationType.MIN_LENGTH, errors.ValidationType.MAX_LENGTH),
+        deferred=BadPayload,
+    ),
+)
+async def rename_checked(
+    item_id: int, body: http.Deferred[RenameChecked]
+) -> dict[str, str]:
+    if item_id not in ROWS:
+        raise errors.NotFound()
+    ROWS[item_id] = body.value().name
+    return {"name": ROWS[item_id]}
+```
+
+* Phase 1 runs before `user_timing="after_binding"` and before the handler: `{"name": 3}` answers `422` (`validation_error`) even when `item_id` does not exist; malformed JSON and empty bodies answer `400` (`invalid_json` / `missing_body`).
+* Phase 2 runs when the handler calls `body.value()`: `PATCH /items/9` with `{"name": ""}` answers `404`; `PATCH /items/1` with `{"name": ""}` answers `400` (`bad_payload`) via `deferred=BadPayload`.
+* Structural codes (`required`, `type`, `null`, `extra_forbidden`, `union`, `discriminator_*`, `depth`, `too_deep`, `invalid_input`, `duplicate_field`) cannot be listed in `defer=`; `InputErrors` rejects them with `ValueError` when declared.
+* `hinoki doctor --action METHOD:/path` and `hinoki routes --format json` report `body_mode`, `deferred_types`, `deferred_error`, and the ordered `precedence` stages for each route.
+
 ## Database constraint errors on handwritten routes
 
 By default, Hinoki translates `UniqueViolation` and `ProtectedError` to `409`, while `ForeignKeyViolation`, `CheckViolation` and `NotNullViolation` stay unhandled `500` server errors. Pass `db_errors=errors.DbErrors(...)` on an action (`@http.post(..., db_errors=...)`), a `RouteGroup`, an `API` class, a `Mount` or `Hinoki(...)` to map database constraint failures declaratively on handwritten routes:

@@ -35,6 +35,7 @@ XML_MAX_ELEMENTS = 50000
 BUCKET_PATTERN = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\Z")
 REGION_PATTERN = re.compile(r"[a-z0-9-]{2,32}\Z")
 PREFIX_PATTERN = re.compile(r"([a-z0-9_-]+/)*\Z")
+_ENDPOINT_SEGMENT = re.compile(r"[A-Za-z0-9._~-]+\Z")
 _ASCII_SPACE = 0x20
 _ASCII_DEL = 0x7F
 _NUMERIC_FIELDS = (
@@ -130,8 +131,23 @@ def _is_ip_literal(hostname: str) -> bool:
     return True
 
 
+def _normalize_endpoint_path(path: str) -> str:
+    if path in {"", "/"}:
+        return ""
+    trimmed = path[:-1] if path.endswith("/") else path
+    segments = trimmed[1:].split("/")
+    for seg in segments:
+        if not seg or seg in {".", ".."} or not _ENDPOINT_SEGMENT.match(seg):
+            raise ValueError("endpoint path contains an invalid or ambiguous segment")
+    return "/" + "/".join(segments)
+
+
 def _validate_endpoint_url(
-    url: str, *, allow_insecure: bool, path_style: bool | None
+    url: str,
+    *,
+    allow_insecure: bool,
+    path_style: bool | None,
+    allow_path: bool = False,
 ) -> None:
     parts = urlsplit(url)
     if parts.scheme not in {"http", "https"} or not parts.hostname:
@@ -144,7 +160,9 @@ def _validate_endpoint_url(
         raise ValueError("endpoint port is invalid") from error
     if port is not None and port == 0:
         raise ValueError("endpoint port must be 1 to 65535")
-    if parts.path not in {"", "/"}:
+    if allow_path:
+        _normalize_endpoint_path(parts.path)
+    elif parts.path not in {"", "/"}:
         raise ValueError("endpoint must not have a path")
     if _is_ip_literal(parts.hostname) and path_style is False:
         raise ValueError("path_style=False cannot be used with an IP endpoint")
@@ -203,6 +221,7 @@ class S3Settings(Settings):
                 self.endpoint,
                 allow_insecure=self.allow_insecure,
                 path_style=self.path_style,
+                allow_path=True,
             )
         if self.sts_endpoint is not None:
             _validate_endpoint_url(
@@ -578,3 +597,5 @@ class PresignPostOptions(TypedDict, total=False):
     success_action_status: str | None
     metadata: Mapping[str, str] | None
     conditions: Sequence[object] | None
+    field_casing: Literal["title", "lower"]
+    content_type_mode: Literal["media_type", "header"]

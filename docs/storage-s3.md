@@ -62,7 +62,7 @@ Set them as `APP_S3__BUCKET`, `APP_S3__REGION`, `APP_S3__ENDPOINT` and so on (se
 | `access_key_id`, `secret_access_key` | optional | Static credentials (secrets); when omitted, `DefaultCredentialChain` resolves credentials lazily |
 | `session_token` | none | Temporary credentials' token (secret) |
 | `region` | `us-east-1` | Signing region |
-| `endpoint` | AWS | Base URL of a compatible server, such as `http://127.0.0.1:9000` |
+| `endpoint` | AWS | Base URL of a compatible server, such as `http://127.0.0.1:9000` or `https://gateway.example.test/s3` |
 | `path_style` | on with `endpoint` or dotted bucket | `https://host/bucket/key` instead of `https://bucket.host/key` (`path_style=False` is rejected for IP endpoints) |
 | `dualstack` | `false` | Use `s3.dualstack.{region}.amazonaws.com` when no `endpoint` is set |
 | `allow_insecure` | `false` | Needed for an `http` endpoint off the loopback |
@@ -89,6 +89,10 @@ raises `StorageUnavailable` (presigning works without `start()` for static,
 environment and profile credentials; network credential providers such as ECS,
 IMDSv2 and STS require `start()` or `apresign_*`).
 
+### Path-prefixed endpoints
+
+`S3Settings.endpoint` accepts an unambiguous path prefix such as `https://gateway.example.test/s3` (or with a single trailing `/`) for both path-style (`https://gateway.example.test/s3/bucket/key`) and virtual-hosted (`https://bucket.gateway.example.test/s3/key`) addressing. Each segment must contain only unreserved ASCII characters (`[A-Za-z0-9._~-]+`) and is kept verbatim in both the request URL and the SigV4 canonical URI. Empty segments (`//`), `.` or `..` segments, percent-encoded characters (`%`), spaces, backslashes, non-ASCII characters, queries, fragments and paths on `sts_endpoint` are rejected.
+
 ## Operations
 
 - `asave(file_or_bytes, ...)` and `aput_object(key, data, ...)` (sync: `save`, `put_object`) upload an object with optional `content_type`, `cache_control`, `content_disposition`, `metadata`, `tags`, `acl`, `sse` (`"AES256"` or `"aws:kms"` with `sse_kms_key_id`), `storage_class` and `checksum_sha256=True` (verified against the reply header).
@@ -107,6 +111,13 @@ IMDSv2 and STS require `start()` or `apresign_*`).
 - `aexists(key)` is a HEAD. `adelete(key)` is a HEAD followed by a DELETE and
   returns whether the object existed; it is not atomic, because S3 answers `204`
   for a missing key.
+- `adelete_object(key)` / `delete_object(key)` sends a single `DELETE` request
+  without a prior `HEAD` and returns `None`. It works with delete-only
+  credentials (no `s3:GetObject` / `HEAD` permission), treats `204` on a missing
+  key as absence (`None`), and uses the same `RetryPolicy` for `DELETE`
+  (retrying `408`, `429`, `5xx`, retryable S3 XML error codes and transport/timeout
+  failures, while raising `StoredFileNotFound`, `StorageAccessDenied` or
+  `StorageError` without retrying on `404`, `401`/`403` or `400`).
 - Bucket and object admin (async + sync twins): `ahead_bucket` / `head_bucket`, `acreate_bucket` / `create_bucket`, `adelete_bucket` / `delete_bucket`, `alist_buckets` / `list_buckets`, `aget_bucket_versioning` / `get_bucket_versioning`, `aput_bucket_versioning` / `put_bucket_versioning`, `alist_object_versions` / `list_object_versions`, `adelete_object_version` / `delete_object_version`, `aget_object_tagging` / `get_object_tagging`, `aput_object_tagging` / `put_object_tagging` and `adelete_object_tagging` / `delete_object_tagging`.
 - `save`, `read`, `exists`, `delete` and every other sync twin work in
   `def` handlers and `with app.blocking():` (running on the worker's loop) and in
@@ -193,6 +204,8 @@ post = storage.presign_post(
 )
 # post.url is the form action; send post.fields plus the file as multipart/form-data
 ```
+
+By default, `presign_post` emits title-cased AWS field names (`Policy`, `X-Amz-Algorithm`, `X-Amz-Credential`, `X-Amz-Date`, `X-Amz-Security-Token`, `X-Amz-Signature`) and validates `content_type` as a strict lowercase media type (`content_type_mode="media_type"`). Pass `field_casing="lower"` for lowercase form fields (`policy`, `x-amz-*`) and `content_type_mode="header"` to preserve caller casing, parameters (such as `text/plain; charset=utf-8`), or legacy ASCII header tokens while still rejecting empty/whitespace strings, values over 255 characters, control characters (`< 0x20`), `DEL` (`0x7f`), and non-ASCII bytes. Any legacy caller passing non-ASCII or control characters in `Content-Type` must sanitize or map the value to an ASCII media type before signing.
 
 Presigning is computed locally and makes no request. `expires` is in seconds, defaults
 to `presign_default_seconds` and must not exceed `presign_max_seconds`

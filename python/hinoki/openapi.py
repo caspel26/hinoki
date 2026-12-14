@@ -25,7 +25,6 @@ from hinoki.filters import (
     FilterField,
     FilterSet,
 )
-from hinoki.handlerhints import hints_of
 from hinoki.http.answer import Answer
 from hinoki.http.response import HTML, Redirect, Response
 from hinoki.http.stream import EventStream, Streamed
@@ -563,7 +562,7 @@ class OpenAPIBuilder:
         route = binding.route
         annotation = binding.return_hint
         if binding.page_envelope is not None:
-            annotation = hints_of(binding.page_envelope)["return"]
+            annotation = binding.page_envelope_return
         empty = annotation in {None, type(None)} or route.status in BODYLESS_STATUSES
         status = 204 if empty and route.status == HTTPStatus.OK else route.status
         success: dict[str, Any] = {"description": "Successful response"}
@@ -1080,54 +1079,56 @@ def page_parameters(strategy: Pagination) -> list[dict[str, Any]]:
         ]
     if isinstance(strategy, LimitOffsetPagination):
         size, upper = strategy.sizes()
+        clamp = strategy.on_overflow == "clamp"
+        limit_schema: dict[str, Any] = {
+            "type": "integer",
+            "minimum": 1,
+            "default": size,
+        }
+        if not clamp:
+            limit_schema["maximum"] = MAX_NUMBER if strategy.cap_limit else upper
+        offset_schema: dict[str, Any] = {"type": "integer", "minimum": 0, "default": 0}
+        if not clamp:
+            offset_schema["maximum"] = strategy.max_number
         return [
             {
                 "name": "limit",
                 "in": "query",
                 "required": False,
-                "schema": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": MAX_NUMBER if strategy.cap_limit else upper,
-                    "default": size,
-                },
+                "schema": limit_schema,
             },
             {
                 "name": "offset",
                 "in": "query",
                 "required": False,
-                "schema": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": strategy.max_number,
-                    "default": 0,
-                },
+                "schema": offset_schema,
             },
         ]
+    clamp = strategy.on_overflow == "clamp"
+    page_schema: dict[str, Any] = {"type": "integer", "minimum": 1, "default": 1}
+    if not clamp:
+        page_schema["maximum"] = strategy.max_number
+    size_schema: dict[str, Any] = {
+        "type": "integer",
+        "minimum": 1,
+        "default": strategy.sizes()[0],
+    }
+    if not clamp:
+        size_schema["maximum"] = (
+            MAX_NUMBER if strategy.cap_page_size else strategy.sizes()[1]
+        )
     return [
         {
             "name": "page",
             "in": "query",
             "required": False,
-            "schema": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": strategy.max_number,
-                "default": 1,
-            },
+            "schema": page_schema,
         },
         {
             "name": "page_size",
             "in": "query",
             "required": False,
-            "schema": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": MAX_NUMBER
-                if strategy.cap_page_size
-                else strategy.sizes()[1],
-                "default": strategy.sizes()[0],
-            },
+            "schema": size_schema,
         },
     ]
 
