@@ -1364,6 +1364,50 @@
 
 
 
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.s3.S3FileStorage.adelete_object" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">adelete_object</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.s3.S3FileStorage.adelete_object" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">adelete_object</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Send a single <code>DELETE</code> request for <code>key</code> without a prior <code>HEAD</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.s3.S3FileStorage.delete_object" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">delete_object</span>
+
+
+<a href="#hinoki.s3.S3FileStorage.delete_object" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">delete_object</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Send a single <code>DELETE</code> request for <code>key</code> without a prior <code>HEAD</code>.</p>
+
+
+    </div>
+
+</div>
+
 
 
   </div>
@@ -2933,7 +2977,9 @@
             <ul><li><a href="#hinoki.storage.FileStorage.start">start</a></li><li><a href="#hinoki.storage.FileStorage.close">close</a></li><li><a href="#hinoki.storage.FileStorage.asave">asave</a></li><li><a href="#hinoki.storage.FileStorage.save">save</a></li><li><a href="#hinoki.storage.FileStorage.aread">aread</a></li><li><a href="#hinoki.storage.FileStorage.read">read</a></li><li><a href="#hinoki.storage.FileStorage.aexists">aexists</a></li><li><a href="#hinoki.storage.FileStorage.exists">exists</a></li><li><a href="#hinoki.storage.FileStorage.adelete">adelete</a></li><li><a href="#hinoki.storage.FileStorage.delete">delete</a></li><li><a href="#hinoki.storage.FileStorage.open_response">open_response</a></li></ul>
           </li><li><a href="#hinoki.storage.FileStorageModule">FileStorageModule</a>
             <ul><li><a href="#hinoki.storage.FileStorageModule.name">name</a></li><li><a href="#hinoki.storage.FileStorageModule.storage">storage</a></li><li><a href="#hinoki.storage.FileStorageModule.lifespan">lifespan</a></li></ul>
-          </li><li><a href="#hinoki.storage.LocalFileStorage">LocalFileStorage</a></li><li><a href="#hinoki.storage.MemoryFileStorage">MemoryFileStorage</a></li><li><a href="#hinoki.storage.StoredFile">StoredFile</a></li><li><a href="#hinoki.storage.StorageError">StorageError</a></li><li><a href="#hinoki.storage.FileTooLarge">FileTooLarge</a></li><li><a href="#hinoki.storage.StorageQuotaExceeded">StorageQuotaExceeded</a></li><li><a href="#hinoki.storage.InvalidStorageKey">InvalidStorageKey</a></li><li><a href="#hinoki.storage.StoredFileNotFound">StoredFileNotFound</a></li><li><a href="#hinoki.storage.StorageAccessDenied">StorageAccessDenied</a></li><li><a href="#hinoki.storage.StorageUnavailable">StorageUnavailable</a></li><li><a href="#hinoki.s3.S3FileStorage">S3FileStorage</a></li><li><a href="#hinoki.s3.S3Settings">S3Settings</a></li><li><a href="#hinoki.s3.PresignedURL">PresignedURL</a></li><li><a href="#hinoki.s3.PresignedPost">PresignedPost</a></li><li><a href="#hinoki.s3.ObjectMetadata">ObjectMetadata</a></li><li><a href="#hinoki.s3.ObjectSummary">ObjectSummary</a></li><li><a href="#hinoki.s3.ListObjectsPage">ListObjectsPage</a></li><li><a href="#hinoki.s3.ObjectVersion">ObjectVersion</a></li><li><a href="#hinoki.s3.ListVersionsPage">ListVersionsPage</a></li><li><a href="#hinoki.s3.MultipartUpload">MultipartUpload</a></li><li><a href="#hinoki.s3.CompletedPart">CompletedPart</a></li><li><a href="#hinoki.s3.PartInfo">PartInfo</a></li><li><a href="#hinoki.s3.ListPartsPage">ListPartsPage</a></li><li><a href="#hinoki.s3.CompletedMultipartUpload">CompletedMultipartUpload</a></li><li><a href="#hinoki.s3.CopyResult">CopyResult</a></li><li><a href="#hinoki.s3.DeletedObject">DeletedObject</a></li><li><a href="#hinoki.s3.DeleteError">DeleteError</a></li><li><a href="#hinoki.s3.DeleteResult">DeleteResult</a></li><li><a href="#hinoki.s3.BucketInfo">BucketInfo</a></li><li><a href="#hinoki.s3.Credentials">Credentials</a></li><li><a href="#hinoki.s3.CredentialProvider">CredentialProvider</a></li><li><a href="#hinoki.s3.StaticCredentialProvider">StaticCredentialProvider</a></li><li><a href="#hinoki.s3.EnvCredentialProvider">EnvCredentialProvider</a></li><li><a href="#hinoki.s3.ProfileCredentialProvider">ProfileCredentialProvider</a></li><li><a href="#hinoki.s3.ContainerCredentialProvider">ContainerCredentialProvider</a></li><li><a href="#hinoki.s3.IMDSv2CredentialProvider">IMDSv2CredentialProvider</a></li><li><a href="#hinoki.s3.WebIdentityCredentialProvider">WebIdentityCredentialProvider</a></li><li><a href="#hinoki.s3.AssumeRoleCredentialProvider">AssumeRoleCredentialProvider</a></li><li><a href="#hinoki.s3.DefaultCredentialChain">DefaultCredentialChain</a></li></ul>
+          </li><li><a href="#hinoki.storage.LocalFileStorage">LocalFileStorage</a></li><li><a href="#hinoki.storage.MemoryFileStorage">MemoryFileStorage</a></li><li><a href="#hinoki.storage.StoredFile">StoredFile</a></li><li><a href="#hinoki.storage.StorageError">StorageError</a></li><li><a href="#hinoki.storage.FileTooLarge">FileTooLarge</a></li><li><a href="#hinoki.storage.StorageQuotaExceeded">StorageQuotaExceeded</a></li><li><a href="#hinoki.storage.InvalidStorageKey">InvalidStorageKey</a></li><li><a href="#hinoki.storage.StoredFileNotFound">StoredFileNotFound</a></li><li><a href="#hinoki.storage.StorageAccessDenied">StorageAccessDenied</a></li><li><a href="#hinoki.storage.StorageUnavailable">StorageUnavailable</a></li><li><a href="#hinoki.s3.S3FileStorage">S3FileStorage</a>
+            <ul><li><a href="#hinoki.s3.S3FileStorage.adelete_object">adelete_object</a></li><li><a href="#hinoki.s3.S3FileStorage.delete_object">delete_object</a></li></ul>
+          </li><li><a href="#hinoki.s3.S3Settings">S3Settings</a></li><li><a href="#hinoki.s3.PresignedURL">PresignedURL</a></li><li><a href="#hinoki.s3.PresignedPost">PresignedPost</a></li><li><a href="#hinoki.s3.ObjectMetadata">ObjectMetadata</a></li><li><a href="#hinoki.s3.ObjectSummary">ObjectSummary</a></li><li><a href="#hinoki.s3.ListObjectsPage">ListObjectsPage</a></li><li><a href="#hinoki.s3.ObjectVersion">ObjectVersion</a></li><li><a href="#hinoki.s3.ListVersionsPage">ListVersionsPage</a></li><li><a href="#hinoki.s3.MultipartUpload">MultipartUpload</a></li><li><a href="#hinoki.s3.CompletedPart">CompletedPart</a></li><li><a href="#hinoki.s3.PartInfo">PartInfo</a></li><li><a href="#hinoki.s3.ListPartsPage">ListPartsPage</a></li><li><a href="#hinoki.s3.CompletedMultipartUpload">CompletedMultipartUpload</a></li><li><a href="#hinoki.s3.CopyResult">CopyResult</a></li><li><a href="#hinoki.s3.DeletedObject">DeletedObject</a></li><li><a href="#hinoki.s3.DeleteError">DeleteError</a></li><li><a href="#hinoki.s3.DeleteResult">DeleteResult</a></li><li><a href="#hinoki.s3.BucketInfo">BucketInfo</a></li><li><a href="#hinoki.s3.Credentials">Credentials</a></li><li><a href="#hinoki.s3.CredentialProvider">CredentialProvider</a></li><li><a href="#hinoki.s3.StaticCredentialProvider">StaticCredentialProvider</a></li><li><a href="#hinoki.s3.EnvCredentialProvider">EnvCredentialProvider</a></li><li><a href="#hinoki.s3.ProfileCredentialProvider">ProfileCredentialProvider</a></li><li><a href="#hinoki.s3.ContainerCredentialProvider">ContainerCredentialProvider</a></li><li><a href="#hinoki.s3.IMDSv2CredentialProvider">IMDSv2CredentialProvider</a></li><li><a href="#hinoki.s3.WebIdentityCredentialProvider">WebIdentityCredentialProvider</a></li><li><a href="#hinoki.s3.AssumeRoleCredentialProvider">AssumeRoleCredentialProvider</a></li><li><a href="#hinoki.s3.DefaultCredentialChain">DefaultCredentialChain</a></li></ul>
           
         </nav>
         
