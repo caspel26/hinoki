@@ -212,7 +212,7 @@ async def cleared_details_endpoint() -> dict[str, str]:
 @http.get("/mutated-details")
 async def mutated_details_endpoint() -> dict[str, str]:
     err = InvoiceLocked(details=_sample_detail())
-    assert err.details is not None
+    assert isinstance(err.details, list)
     err.details.append({"added": True})
     raise err
 

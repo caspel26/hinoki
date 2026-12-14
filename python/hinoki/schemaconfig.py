@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Literal
+
+DATETIME_UTC_MODES = ("+00:00", "Z")
+DATETIME_PRECISIONS = ("us", "ms")
 
 
 class SchemaExtra(StrEnum):
@@ -34,12 +38,30 @@ class SchemaConfig:
 
     extra: SchemaExtra = SchemaExtra.FORBID
     coerce: Coerce = Coerce.STRICT
+    datetime_utc: Literal["+00:00", "Z"] | None = None
+    datetime_precision: Literal["us", "ms"] | None = None
 
     def __post_init__(self) -> None:
         if type(self.extra) is not SchemaExtra:
             raise TypeError("extra must be a SchemaExtra member")
         if type(self.coerce) is not Coerce:
             raise TypeError("coerce must be a Coerce member")
+        if (
+            self.datetime_utc is not None
+            and self.datetime_utc not in DATETIME_UTC_MODES
+        ):
+            raise ValueError(
+                f"datetime_utc must be one of {DATETIME_UTC_MODES}, "
+                f"got {self.datetime_utc!r}"
+            )
+        if (
+            self.datetime_precision is not None
+            and self.datetime_precision not in DATETIME_PRECISIONS
+        ):
+            raise ValueError(
+                f"datetime_precision must be one of {DATETIME_PRECISIONS}, "
+                f"got {self.datetime_precision!r}"
+            )
 
 
 __all__ = ["Coerce", "SchemaConfig", "SchemaExtra"]

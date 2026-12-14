@@ -164,6 +164,7 @@ def node(kind, nullable=False, item=None, index=None, **constraints):
             None,
             None,
             lax,
+            None,
         )
         .unwrap()
     }

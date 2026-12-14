@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, ClassVar
 
 from hinoki.access import Access
 from hinoki.auth import Public
-from hinoki.errors import APIError, InputErrors, RegistrationError
+from hinoki.dberrors import DbErrors
+from hinoki.errors import APIError, InputAnswer, InputErrors, RegistrationError
 from hinoki.fields import UNSET, Unset
 from hinoki.routing import (
     ROUTE_ATTR,
@@ -19,6 +20,7 @@ from hinoki.routing import (
     merge_defaults,
     route_of,
 )
+from hinoki.schemaconfig import Coerce
 from hinoki.websocket import WS_ATTR, WebSocketRoute, websocket_of
 
 if TYPE_CHECKING:
@@ -35,8 +37,9 @@ class API:
     methods declared with ``@http.get``/``@http.post``/... become actions.
 
     ``access``, ``atomic``, ``errors``, ``tags``, ``cors``, ``include_in_schema``,
-    ``head``, ``input_errors`` and ``forbidden_query`` are defaults for the
-    actions of the class, with the meaning they have on a ``RouteGroup``:
+    ``head``, ``input_errors``, ``forbidden_query`` and ``query_coerce`` are
+    defaults for the actions of the class, with the meaning they have on a
+    ``RouteGroup``:
     ``class Posts(API, path='/posts', access=staff, atomic=True)``.
     A subclass inherits them and a keyword it passes replaces that one default.
     """
@@ -56,8 +59,10 @@ class API:
         include_in_schema: bool | Unset = UNSET,
         idempotent: Idempotency | Unset | None = UNSET,
         head: bool | Unset = UNSET,
-        input_errors: InputErrors | None = None,
+        input_errors: InputErrors | InputAnswer | None = None,
+        db_errors: DbErrors | None = None,
         forbidden_query: Collection[str] | Unset = UNSET,
+        query_coerce: Coerce | None = None,
         **kwargs: object,
     ) -> None:
         super().__init_subclass__(**kwargs)
@@ -76,7 +81,9 @@ class API:
             idempotent=idempotent,
             head=head,
             input_errors=input_errors,
+            db_errors=db_errors,
             forbidden_query=forbidden_query,
+            query_coerce=query_coerce,
         )
         if path is None:
             return  # inherit the parent's prefix

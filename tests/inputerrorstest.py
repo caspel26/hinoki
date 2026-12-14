@@ -4,16 +4,22 @@ group, then ``Mount``, then the application), on the asyncio path and on Kiso's
 native lane alike; without one the answer stays ``422 validation_error``."""
 
 import json
-from typing import Any
+from typing import Annotated, Any, Literal
 
 import pytest
 
 from hinoki import Hinoki, http
 from hinoki.api import API
-from hinoki.errors import APIError, InputErrors, ValidationError
+from hinoki.errors import (
+    APIError,
+    InputErrors,
+    InputProblem,
+    ValidationError,
+    ValidationType,
+)
 from hinoki.routing import Mount, RouteGroup
 from hinoki.runtime.kiso import KisoWorker
-from hinoki.schema import Schema
+from hinoki.schema import Field, Schema
 from hinoki.testing import ASGIClient
 from tests.kisoservertest import fetch
 
@@ -185,3 +191,176 @@ def test_openapi_documents_the_mapped_classes() -> None:
 def test_input_errors_refuses_what_cannot_answer(cls: object) -> None:
     with pytest.raises(TypeError):
         InputErrors(body=cls)  # type: ignore[arg-type]
+
+
+class Payload(Schema):
+    count: int
+    name: Annotated[str, Field(min_length=1, max_length=5)]
+    kind: Literal["a", "b"] = "a"
+
+
+SHAPE = {ValidationType.REQUIRED, ValidationType.TYPE, ValidationType.UUID}
+seen: list[tuple[InputProblem, ...]] = []
+
+
+def entry(problem: InputProblem) -> dict[str, object]:
+    return {"loc": list(problem.loc), "type": str(problem.type), "msg": problem.msg}
+
+
+def split(problems: tuple[InputProblem, ...]) -> APIError:
+    """Shape problems, and any problem outside the body, answer 422; otherwise
+    the body's value problems answer 400."""
+    seen.append(problems)
+    shape = [p for p in problems if p.type in SHAPE or p.source != "body"]
+    if shape:
+        return BadParams(details=[entry(p) for p in shape])
+    return BadPayload(details=[entry(p) for p in problems])
+
+
+answered = RouteGroup(
+    "/split", input_errors=InputErrors(answer=split, declares=(BadPayload, BadParams))
+)
+
+
+@answered.post("/{n}")
+async def split_write(
+    n: int, payload: Payload, limit: Annotated[int, Field(ge=1)] = 10
+) -> dict[str, int]:
+    return {"n": n, "limit": limit}
+
+
+def keep_default(problems: tuple[InputProblem, ...]) -> APIError | None:
+    return None
+
+
+@http.get("/fallback/{n}", input_errors=keep_default)
+async def fallback(n: int) -> dict[str, int]:
+    return {"n": n}
+
+
+@http.get(
+    "/fallback-class/{n}",
+    input_errors=InputErrors(answer=keep_default, default=Rejected),
+)
+async def fallback_class(n: int) -> dict[str, int]:
+    return {"n": n}
+
+
+@http.get("/wrong/{n}", input_errors=lambda _: "nope")  # type: ignore[arg-type,return-value]
+async def wrong(n: int) -> dict[str, int]:
+    return {"n": n}
+
+
+def answered_app() -> Hinoki:
+    return Hinoki(include=[answered, fallback, fallback_class, wrong])
+
+
+@pytest.mark.parametrize("lane", LANES)
+@pytest.mark.parametrize(
+    ("target", "payload", "status", "code", "locs"),
+    [
+        (
+            "/split/1",
+            {"count": "x", "name": ""},
+            422,
+            "033_001",
+            [["body", "payload", "count"]],
+        ),
+        ("/split/1", {"name": "ok"}, 422, "033_001", [["body", "payload", "count"]]),
+        (
+            "/split/1?limit=0",
+            {"count": 1, "name": ""},
+            422,
+            "033_001",
+            [["query", "limit"]],
+        ),
+        (
+            "/split/1",
+            {"count": 1, "name": "", "kind": "c"},
+            400,
+            "022_001",
+            [["body", "payload", "name"], ["body", "payload", "kind"]],
+        ),
+        (
+            "/split/1",
+            {"count": 1, "name": "toolong"},
+            400,
+            "022_001",
+            [["body", "payload", "name"]],
+        ),
+    ],
+)
+async def test_an_answer_callable_splits_one_body(
+    lane: str,
+    target: str,
+    payload: object,
+    status: int,
+    code: str,
+    locs: list[list[str]],
+) -> None:
+    got, body, _ = await call(answered_app(), lane, "POST", target, payload)
+    assert (got, body["error"]) == (status, code)
+    assert sorted(d["loc"] for d in body["details"]) == sorted(locs)
+
+
+async def test_the_answer_sees_every_problem_with_stable_types() -> None:
+    seen.clear()
+    payload = {"count": 1, "name": "toolong", "kind": "c"}
+    await call(answered_app(), "asgi", "POST", "/split/x?limit=0", payload)
+    by_loc = {p.loc: p for p in seen[-1]}
+    path, limit = by_loc[("path", "n")], by_loc[("query", "limit")]
+    name = by_loc[("body", "payload", "name")]
+    assert (path.source, path.field, path.type) == ("path", "n", ValidationType.TYPE)
+    assert (limit.source, limit.type, limit.ctx) == (
+        "query",
+        ValidationType.GE,
+        {"ge": 1},
+    )
+    assert (name.source, name.field, name.path) == ("body", "name", "payload.name")
+    assert (name.type, name.ctx) == (ValidationType.MAX_LENGTH, {"max_length": 5})
+    assert type(name.type) is ValidationType and name.msg
+    kind = by_loc[("body", "payload", "kind")]
+    assert kind.type is ValidationType.ONE_OF
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_an_answer_of_none_falls_back(lane: str) -> None:
+    app = answered_app()
+    status, body, _ = await call(app, lane, "GET", "/fallback/x")
+    assert (status, body["error"]) == (422, "validation_error")
+    status, body, _ = await call(app, lane, "GET", "/fallback-class/x")
+    assert (status, body["error"]) == (409, "rejected")
+
+
+async def test_an_answer_that_is_not_an_api_error_is_a_server_fault() -> None:
+    status, body, _ = await call(answered_app(), "asgi", "GET", "/wrong/x")
+    assert (status, body["error"]) == (500, "internal_error")
+
+
+def test_openapi_documents_the_declared_classes() -> None:
+    paths = answered_app().openapi()["paths"]
+    answers = paths["/split/{n}"]["post"]["responses"]
+    assert "022_001" in json.dumps(answers["400"])
+    assert "033_001" in json.dumps(answers["422"])
+    # the answer may return None: the default 422 stays documented
+    assert "ValidationError" in json.dumps(answers["422"])
+    fallback_answers = paths["/fallback-class/{n}"]["get"]["responses"]
+    assert "rejected" in json.dumps(fallback_answers["409"])
+    assert "422" not in fallback_answers
+
+
+async def _async_answer(problems: tuple[InputProblem, ...]) -> APIError:
+    return BadParams()
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"answer": _async_answer},
+        {"answer": "split"},
+        {"answer": split, "declares": (int,)},
+    ],
+)
+def test_input_errors_refuses_an_answer_it_cannot_run(options: dict[str, Any]) -> None:
+    with pytest.raises(TypeError):
+        InputErrors(**options)

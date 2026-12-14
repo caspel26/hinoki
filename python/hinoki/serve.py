@@ -29,6 +29,11 @@ from typing import Any
 
 from hinoki import __version__, core
 from hinoki.app import Hinoki
+from hinoki.cli.loaderror import (
+    FRAMEWORK_LOAD_ERRORS,
+    format_load_error,
+    sanitize_error_message,
+)
 from hinoki.routing import ROUTE_ATTR
 from hinoki.runtime import banner
 from hinoki.runtime.listener import (
@@ -78,8 +83,10 @@ def load_wsgi_target(target: str) -> Any:
     builds it, so a factory is refused (exit status 2)."""
     try:
         found = import_target(target)
-    except (ImportError, AttributeError, ValueError) as exc:
-        raise SystemExit(f"error: cannot load {target}: {exc}") from None
+    except (*FRAMEWORK_LOAD_ERRORS, AttributeError) as exc:
+        raise SystemExit(
+            f"error: cannot load {target}: {format_load_error(exc)}"
+        ) from None
     if isinstance(found, Hinoki):
         raise SystemExit(
             f"error: {target} is a Hinoki application (ASGI); for --interface wsgi "
@@ -117,8 +124,10 @@ def load_target(target: str) -> tuple[Any, bool]:
     """The named object and whether it is a factory (a callable, not an app)."""
     try:
         found = import_target(target)
-    except (ImportError, AttributeError, ValueError) as exc:
-        raise SystemExit(f"error: cannot load {target}: {exc}") from None
+    except (*FRAMEWORK_LOAD_ERRORS, AttributeError) as exc:
+        raise SystemExit(
+            f"error: cannot load {target}: {format_load_error(exc)}"
+        ) from None
     if isinstance(found, Hinoki):
         return found, False
     if is_factory(found):
@@ -149,7 +158,11 @@ def built_app(target: str) -> Hinoki:
     try:
         return found() if is_factory else found  # type: ignore[no-any-return]
     except SettingsError as error:
-        raise SystemExit(str(error)) from None
+        raise SystemExit(sanitize_error_message(error)) from None
+    except FRAMEWORK_LOAD_ERRORS as error:
+        raise SystemExit(
+            f"error: cannot load {target}: {format_load_error(error)}"
+        ) from None
 
 
 def server_settings(target: str) -> ServerSettings:

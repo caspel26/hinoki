@@ -364,6 +364,8 @@ class ASGIClient:
         declared = {e.code for e in route.errors}
         if route.input_errors is not None:
             declared |= {e.code for e in route.input_errors.classes}
+        if route.db_errors is not None:
+            declared |= {e.code for e in route.db_errors.classes}
         if getattr(route.handler, GENERATED, False):
             declared |= GENERATED_CODES
         if code not in declared | FRAMEWORK_CODES:

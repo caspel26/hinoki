@@ -9,6 +9,7 @@ import typing
 from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any
 
+from hinoki.admin.actions import build_redirect_location, safe_admin_path
 from hinoki.admin.authviews import AUTH_VIEW_FUNCTIONS
 from hinoki.admin.components import icon_name
 from hinoki.admin.confirm import (
@@ -69,6 +70,7 @@ from hinoki.admin.lists import (
 from hinoki.admin.lists import search as find
 from hinoki.admin.modeladmin import BulkAction, ModelAdmin
 from hinoki.admin.parts import Avatar, Badge, Event, Fieldset, Link, Stat, Tab, Tone
+from hinoki.admin.protect import protected_dependents, protected_page
 from hinoki.admin.relatedcolumns import load_related
 from hinoki.admin.site import (
     MAX_QUERY,
@@ -444,6 +446,25 @@ async def edit_submit(
     )
 
 
+async def _physical_delete_blocked(
+    site: Site,
+    model: str,
+    entry: ModelAdmin[Any],
+    rows: Sequence[Any],
+    *,
+    cancel: str,
+    crumbs: list[tuple[str, str]] | None = None,
+) -> Response | None:
+    """Return a 409 refusal page when protected/restricted dependents block
+    physical deletion of ``rows``, else ``None``."""
+    dependents = await protected_dependents(site, entry, rows)
+    if not dependents:
+        return None
+    return await protected_page(
+        site, model, entry, dependents, cancel=cancel, crumbs=crumbs
+    )
+
+
 async def delete_confirm_page(
     site: Site,
     entry: ModelAdmin[Any],
@@ -453,6 +474,18 @@ async def delete_confirm_page(
     *,
     expired: bool = False,
 ) -> Response:
+    cancel = site.url(model, **site.state.query(done=""))
+    crumbs = [
+        (site.admin.workspace, site.url()),
+        (entry.plural(), site.url(model)),
+        ("Delete", ""),
+    ]
+    if entry.model.__soft_delete__ is None:
+        blocked = await _physical_delete_blocked(
+            site, model, entry, (row,), cancel=cancel, crumbs=crumbs
+        )
+        if blocked is not None:
+            return blocked
     purpose = f"delete\x00{model}\x00{key}"
     token = site.admin.csrf.confirm_token(
         site.principal.id, csrf_nonce(site.token), purpose
@@ -477,17 +510,13 @@ async def delete_confirm_page(
         message=message,
         button_class="hn-btn hn-danger",
         button_label="Delete",
-        cancel=site.url(model, **site.state.query(done="")),
+        cancel=cancel,
     )
     notice = site.parts.toned_notice(Tone.WARN, CONFIRM_EXPIRED) if expired else Raw("")
     return await site.page(
         title,
         content,
-        crumbs=[
-            (site.admin.workspace, site.url()),
-            (entry.plural(), site.url(model)),
-            ("Delete", ""),
-        ],
+        crumbs=crumbs,
         notice=notice,
         active=model,
     )
@@ -568,6 +597,16 @@ async def delete_submit(
         return await site.problem(403, CONFIRM_INVALID)
     if status == "expired":
         return await delete_confirm_page(site, entry, model, key, row, expired=True)
+    if entry.model.__soft_delete__ is None:
+        blocked = await _physical_delete_blocked(
+            site,
+            model,
+            entry,
+            (row,),
+            cancel=site.url(model, **site.state.query(done="")),
+        )
+        if blocked is not None:
+            return blocked
 
     async def delete_and_audit() -> None:
         await entry.remove(row, principal)
@@ -771,6 +810,23 @@ async def bulk_dynamic_text(
     return await resolve(action.confirm, context)
 
 
+def _bulk_return_to(site: Site) -> str:
+    raw = site.request.POST.get("return_to", "")
+    return safe_admin_path(site.admin.base, raw) or ""
+
+
+def _is_physical_bulk_delete(
+    entry: ModelAdmin[Any],
+    selected_action: str,
+    action: BulkAction[Any] | None,
+) -> bool:
+    return selected_action == "hard-delete" or (
+        action is None
+        and selected_action == "delete"
+        and entry.model.__soft_delete__ is None
+    )
+
+
 async def bulk_confirmation(
     site: Site,
     model: str,
@@ -781,6 +837,14 @@ async def bulk_confirmation(
     *,
     expired: bool = False,
 ) -> Response:
+    back = _bulk_return_to(site)
+    cancel = back or site.url(model, **site.state.query(done=""))
+    if _is_physical_bulk_delete(entry, selected_action, action):
+        blocked = await _physical_delete_blocked(
+            site, model, entry, rows, cancel=cancel
+        )
+        if blocked is not None:
+            return blocked
     pk_name = entry.model.__primary_key__
     ids = [str(getattr(row, pk_name)) for row in rows]
     deleted_view = bool(getattr(getattr(site, "state", None), "deleted", False))
@@ -788,9 +852,13 @@ async def bulk_confirmation(
     token = site.admin.csrf.confirm_token(
         site.principal.id, csrf_nonce(site.token), resolved_purpose
     )
+    return_input = (
+        f'<input type="hidden" name="return_to" value="{escape(back)}">' if back else ""
+    )
     hidden = Raw(
         f'<input type="hidden" name="{CONFIRMED_FIELD}" value="{escape(token)}">'
         f'<input type="hidden" name="action" value="{escape(selected_action)}">'
+        + return_input
         + "".join(
             f'<input type="hidden" name="ids" value="{escape(item)}">' for item in ids
         )
@@ -811,7 +879,7 @@ async def bulk_confirmation(
         message=message,
         button_class=button_class,
         button_label=button_label,
-        cancel=site.url(model, **site.state.query(done="")),
+        cancel=cancel,
     )
     notice = site.parts.toned_notice(Tone.WARN, CONFIRM_EXPIRED) if expired else Raw("")
     return await site.page(title, content, notice=notice, active=model)
@@ -895,23 +963,14 @@ async def bulk(
     )
 
 
-async def finish_bulk(
+async def _check_bulk_confirm(
     site: Site,
-    entry: ModelAdmin[Any],
     model: str,
-    chosen: list[str],
+    entry: ModelAdmin[Any],
+    rows: list[Any],
     selected_action: str,
     action: BulkAction[Any] | None,
-    is_delete: bool,
-) -> Response:
-    """Resolve, confirm and run one permission-checked bulk action."""
-    rows = await bulk_rows(site, entry, chosen, None if is_delete else selected_action)
-    if rows is None:
-        return await site.problem(404, "One or more selected rows are unavailable.")
-    if not rows:
-        return Response(
-            303, headers=[("location", site.url(model, **site.state.query()))]
-        )
+) -> Response | None:
     pk_name = entry.model.__primary_key__
     deleted_view = bool(getattr(getattr(site, "state", None), "deleted", False))
     purpose = bulk_purpose(
@@ -934,21 +993,68 @@ async def finish_bulk(
         return await bulk_confirmation(
             site, model, entry, rows, selected_action, action, expired=True
         )
+    return None
+
+
+def _bulk_done_code(
+    model: str,
+    selected_action: str,
+    action: BulkAction[Any] | None,
+    notice_out: list[str | None],
+    count: int,
+) -> str:
+    if selected_action in {"restore", "hard-delete"}:
+        return f"action:{model}:{selected_action}"
+    if action is None:
+        return "deleted"
+    if notice_out and notice_out[0] in action.notices:
+        return f"action:{model}:{action.name}:{notice_out[0]}:{count}"
+    return f"action:{model}:{action.name}"
+
+
+async def finish_bulk(
+    site: Site,
+    entry: ModelAdmin[Any],
+    model: str,
+    chosen: list[str],
+    selected_action: str,
+    action: BulkAction[Any] | None,
+    is_delete: bool,
+) -> Response:
+    """Resolve, confirm and run one permission-checked bulk action."""
+    rows = await bulk_rows(site, entry, chosen, None if is_delete else selected_action)
+    if rows is None:
+        return await site.problem(404, "One or more selected rows are unavailable.")
+    back = _bulk_return_to(site)
+    if not rows:
+        return Response(
+            303, headers=[("location", back or site.url(model, **site.state.query()))]
+        )
+    confirm_reply = await _check_bulk_confirm(
+        site, model, entry, rows, selected_action, action
+    )
+    if confirm_reply is not None:
+        return confirm_reply
+    if _is_physical_bulk_delete(entry, selected_action, action):
+        cancel = back or site.url(model, **site.state.query(done=""))
+        blocked = await _physical_delete_blocked(
+            site, model, entry, rows, cancel=cancel
+        )
+        if blocked is not None:
+            return blocked
     notice_out: list[str | None] = []
     failed = await run_bulk_action(
         entry, rows, site.principal, action, selected_action, notice_out, site, model
     )
     if failed:
         return await site.problem(409, failed)
-    done = "deleted" if action is None else f"action:{model}:{action.name}"
-    if selected_action in {"restore", "hard-delete"}:
-        done = f"action:{model}:{selected_action}"
-    elif action is not None and notice_out and notice_out[0] in action.notices:
-        done = f"action:{model}:{action.name}:{notice_out[0]}:{len(rows)}"
-    return Response(
-        303,
-        headers=[("location", site.url(model, **site.state.query(done=done)))],
+    done = _bulk_done_code(model, selected_action, action, notice_out, len(rows))
+    location = (
+        build_redirect_location(site.admin.base, back, done=done)
+        if back
+        else site.url(model, **site.state.query(done=done))
     )
+    return Response(303, headers=[("location", location)])
 
 
 VIEWS: dict[str, Callable[..., Any]] = {

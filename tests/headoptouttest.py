@@ -304,13 +304,54 @@ async def test_admin_implicit_head_true_beats_app_false(
     app = Hinoki(
         implicit_head=False,
         settings=AppSettings(allowed_hosts=(HOST,)),
-        include=[item],
+        include=[read, item],
         modules=[
             DatabaseModule(f"sqlite://{tmp_path / 'admin-on.sqlite3'}", max_size=1)
         ],
     )
     async with STARTERS[kind](app) as send:
         assert (await head(send, "/admin/login")).status == 200
+        # HEAD opt-in stays scoped to the admin and never enables HEAD elsewhere.
+        other = await head(send, "/read")
+        assert (other.status, other.body, other.headers["allow"]) == (405, b"", "GET")
+
+
+@pytest.mark.parametrize("kind", SERVERS)
+async def test_mounted_trailing_slash_admin_head_stays_scoped(
+    kind: str, tmp_path: Path
+) -> None:
+    site = Admin(secret=SECRET, implicit_head=True, trailing_slash=True)
+    app = Hinoki(
+        implicit_head=False,
+        settings=AppSettings(allowed_hosts=(HOST,)),
+        include=[read, Mount("/admin", site)],
+        modules=[
+            DatabaseModule(f"sqlite://{tmp_path / 'admin-ts-head.sqlite3'}", max_size=1)
+        ],
+    )
+    async with STARTERS[kind](app) as send:
+        login = await head(send, "/admin/login/")
+        assert (login.status, login.body) == (200, b"")
+        bare_login = await head(send, "/admin/login")
+        assert (bare_login.status, bare_login.body, bare_login.headers["location"]) == (
+            308,
+            b"",
+            "/admin/login/",
+        )
+        root = await head(send, "/admin/")
+        assert (root.status, root.body, root.headers["location"]) == (
+            303,
+            b"",
+            "/admin/login/",
+        )
+        bare_root = await head(send, "/admin")
+        assert (bare_root.status, bare_root.body, bare_root.headers["location"]) == (
+            308,
+            b"",
+            "/admin/",
+        )
+        other = await head(send, "/read")
+        assert (other.status, other.body, other.headers["allow"]) == (405, b"", "GET")
 
 
 @pytest.mark.parametrize("kind", SERVERS)

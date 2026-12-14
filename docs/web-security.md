@@ -234,24 +234,35 @@ def create_app() -> Hinoki:
 
 [`hinoki check`](inspect.md#check) and [`hinoki routes`](inspect.md#routes) list the actions that opt out.
 
-#### Leave headers out by scope: `excluded_headers`, `Mount` and status {#security-header-exclusions}
+#### Leave headers out by scope: `host_refusal_excluded_headers`, status, `Mount` and `excluded_headers` {#security-header-exclusions}
 
-Three scopes can name the policy headers an answer leaves out, by their lowercase wire names (`settings.SecurityHeader`: `x-frame-options`, `referrer-policy`, `x-content-type-options`, `strict-transport-security`). The nearest scope that names a set decides it, replacing the wider ones:
+Four scopes can name the policy headers an answer leaves out, by their lowercase wire names (`settings.SecurityHeader`: `x-frame-options`, `referrer-policy`, `x-content-type-options`, `strict-transport-security`). The nearest scope that names a set decides it, replacing the wider ones:
 
-1. a status listed in `security.status_exclusions`: the answer leaves out `security.status_excluded_headers`;
-2. otherwise, the innermost `Mount(..., excluded_security_headers=...)` that holds the action;
-3. otherwise, `security.excluded_headers`.
+1. `security.host_refusal_excluded_headers` on a `400 disallowed_host` answer only (when non-empty);
+2. a status listed in `security.status_exclusions`: the answer leaves out `security.status_excluded_headers`;
+3. otherwise, the innermost `Mount(..., excluded_security_headers=...)` that holds the action;
+4. otherwise, `security.excluded_headers`.
 
-Nothing is excluded by default. A status rule is the only scope that reaches answers given before an action is chosen, such as `400 disallowed_host`, `bad_host` or an unmatched `404` or `405`, because no `Mount` is known there yet. This keeps `X-Frame-Options` on normal answers while the rejected-host answer goes without it:
+Nothing is excluded by default. Use `host_refusal_excluded_headers` to leave headers such as `X-Frame-Options` out of `400 disallowed_host` refusals without removing them from `400` answers returned by your own actions (on both Kiso and ASGI):
 
 ```toml
 # settings.toml
 [security]
-status_exclusions = [400]
+host_refusal_excluded_headers = ["x-frame-options"]
+```
+
+In the environment: `NOTES_SECURITY__HOST_REFUSAL_EXCLUDED_HEADERS=x-frame-options`.
+
+A status rule reaches every answer with a listed status, including pre-routing answers such as `bad_host` or an unmatched `404` or `405` (where no `Mount` is known yet) as well as answers an action gives:
+
+```toml
+# settings.toml
+[security]
+status_exclusions = [404]
 status_excluded_headers = ["x-frame-options"]
 ```
 
-In the environment the lists are comma separated: `NOTES_SECURITY__STATUS_EXCLUSIONS=400,404` and `NOTES_SECURITY__STATUS_EXCLUDED_HEADERS=x-frame-options`. A status rule covers every answer with that status, also those an action gives. Listing statuses with an empty `status_excluded_headers` sends every configured header on them, even where a `Mount` or `excluded_headers` leaves some out.
+In the environment the lists are comma separated: `NOTES_SECURITY__STATUS_EXCLUSIONS=400,404` and `NOTES_SECURITY__STATUS_EXCLUDED_HEADERS=x-frame-options`. Listing statuses with an empty `status_excluded_headers` sends every configured header on them, even where a `Mount` or `excluded_headers` leaves some out.
 
 A `Mount` scopes the set for the actions it holds; an inner `Mount` that names its own replaces the outer one, and `()` sends every configured header again:
 

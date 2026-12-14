@@ -62,6 +62,7 @@ from hinoki.runtime.queryparams import (
     check_value,
     constraint_schema,
     field_marks,
+    lax_converter,
     optional_arm,
     refuse_field_default,
 )
@@ -79,6 +80,7 @@ from hinoki.runtime.responsecheck import (
 )
 from hinoki.runtime.responses import BODYLESS
 from hinoki.schema import Schema
+from hinoki.schemaconfig import Coerce
 from hinoki.sources import TextSource
 
 if typing.TYPE_CHECKING:
@@ -191,6 +193,7 @@ class Param:
     filters: type[FilterSet] | None = None
     resource_type: type[Resource] | None = None
     bound: type[Schema] | None = None  # checks the constraints of a query scalar
+    lax: bool = False  # a query scalar read with ``query_coerce=Coerce.LAX``
 
     def extract(self, request: RequestData) -> object:
         """Value for this parameter, from the part of the request it belongs to."""
@@ -438,7 +441,8 @@ class Binding:
             or self.needs_body
             or has_files
             or self.needs_session
-            or not self.default_json,
+            or not self.default_json
+            or self.route.on_not_acceptable is not None,
         )
         bodies = [p for p in self.params if p.source == "body"]
         only_body = len(bodies) == 1 and not has_files
@@ -1001,8 +1005,16 @@ def scalar_param(
             f"parameter is `{name}: str | None = None`). For a list or another "
             "shape, declare a field of a `Schema` and take it as `Query[Schema]`"
         )
+    lax = source == "query" and route.query_coerce is Coerce.LAX
+    if lax:
+        convert = lax_converter(annotation, convert)
     return Param(
-        name, source, convert, default=parameter.default, kind=KINDS[annotation]
+        name,
+        source,
+        convert,
+        default=parameter.default,
+        kind=KINDS[annotation],
+        lax=lax,
     )
 
 

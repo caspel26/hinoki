@@ -31,6 +31,25 @@ impl WireOptions {
     }
 }
 
+/// Optional per-Schema or per-field overrides for datetime wire formatting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct DatetimeWireOverride {
+    pub(crate) utc_z: Option<bool>,
+    pub(crate) millis: Option<bool>,
+}
+
+impl DatetimeWireOverride {
+    pub(crate) fn apply(self, mut base: WireOptions) -> WireOptions {
+        if let Some(utc_z) = self.utc_z {
+            base.utc_z = utc_z;
+        }
+        if let Some(millis) = self.millis {
+            base.millis = millis;
+        }
+        base
+    }
+}
+
 /// `core.JsonWire`: the options above, built once by the application and handed
 /// to `encode_json`.
 #[pyclass(name = "JsonWire", module = "hinoki.core", frozen)]
@@ -87,7 +106,7 @@ fn cut_to_millis(text: &str, seconds_end: usize) -> Option<String> {
 }
 
 /// The `isoformat()` text of a `datetime` in the requested wire form.
-fn shape_datetime(text: &str, wire: WireOptions) -> Cow<'_, str> {
+pub(crate) fn shape_datetime(text: &str, wire: WireOptions) -> Cow<'_, str> {
     let mut shaped = Cow::Borrowed(text);
     if wire.millis {
         if let Some(cut) = cut_to_millis(text, DATETIME_SECONDS_END) {
@@ -107,7 +126,7 @@ fn is_time(value: &Bound<'_, PyAny>) -> PyResult<bool> {
 }
 
 /// The `isoformat()` text of a `time` in the requested wire form.
-fn shape_time(text: &str, wire: WireOptions) -> Cow<'_, str> {
+pub(crate) fn shape_time(text: &str, wire: WireOptions) -> Cow<'_, str> {
     match wire.millis.then(|| cut_to_millis(text, TIME_SECONDS_END)) {
         Some(Some(cut)) => Cow::Owned(cut),
         _ => Cow::Borrowed(text),
@@ -1670,8 +1689,11 @@ impl<'py> Encoder<'py> {
             return self.replace(&dumped, depth);
         };
         self.schemas += 1;
+        let prev_wire = self.wire;
+        self.wire = plan.datetime_wire.apply(prev_wire);
         let result =
             Self::enter(depth).and_then(|()| self.schema_fields_staged(value, &plan, depth));
+        self.wire = prev_wire;
         self.schemas -= 1;
         result
     }
@@ -1695,7 +1717,10 @@ impl<'py> Encoder<'py> {
         depth: usize,
     ) -> PyResult<()> {
         self.schemas += 1;
+        let prev_wire = self.wire;
+        self.wire = plan.datetime_wire.apply(prev_wire);
         let result = self.schema_fields(value, plan, depth);
+        self.wire = prev_wire;
         self.schemas -= 1;
         result
     }
@@ -1737,7 +1762,11 @@ impl<'py> Encoder<'py> {
             self.newline(depth + 1);
             self.out.extend_from_slice(&entry.quoted_key);
             self.colon();
-            self.write(&item, depth + 1)?;
+            let prev_wire = self.wire;
+            self.wire = entry.datetime_wire.apply(prev_wire);
+            let outcome = self.write(&item, depth + 1);
+            self.wire = prev_wire;
+            outcome?;
             written = true;
         }
         self.close(b'}', depth, !written);
@@ -1773,7 +1802,11 @@ impl<'py> Encoder<'py> {
             self.newline(depth + 1);
             self.out.extend_from_slice(&entry.quoted_key);
             self.colon();
-            self.write(&item, depth + 1)?;
+            let prev_wire = self.wire;
+            self.wire = entry.datetime_wire.apply(prev_wire);
+            let outcome = self.write(&item, depth + 1);
+            self.wire = prev_wire;
+            outcome?;
         }
         self.close(b'}', depth, empty);
         Ok(())

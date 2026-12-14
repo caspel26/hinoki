@@ -231,6 +231,53 @@ def graph_is_stock(cls: type[Schema]) -> bool:
     return bool(cached)
 
 
+def _wire_pair(
+    datetime_utc: str | None, datetime_precision: str | None
+) -> tuple[bool | None, bool | None] | None:
+    if datetime_utc is None and datetime_precision is None:
+        return None
+    utc_z = None if datetime_utc is None else datetime_utc == "Z"
+    millis = None if datetime_precision is None else datetime_precision == "ms"
+    return (utc_z, millis)
+
+
+def _ftype_datetime_wire(ftype: FieldType) -> tuple[bool | None, bool | None] | None:
+    utc = ftype.info.datetime_utc
+    prec = ftype.info.datetime_precision
+    if (
+        (utc is None or prec is None)
+        and ftype.kind in {"list", "dict"}
+        and ftype.item is not None
+    ):
+        inner = _ftype_datetime_wire(ftype.item)
+        if inner is not None:
+            utc_z = inner[0] if utc is None else utc == "Z"
+            millis = inner[1] if prec is None else prec == "ms"
+            return (utc_z, millis)
+    return _wire_pair(utc, prec)
+
+
+def _collect_datetime_wire(
+    root: type[Schema],
+) -> (
+    tuple[
+        tuple[bool | None, bool | None] | None,
+        list[tuple[bool | None, bool | None] | None],
+    ]
+    | None
+):
+    cfg = root.__schema_config__
+    schema_wire = _wire_pair(cfg.datetime_utc, cfg.datetime_precision)
+    field_wires = [_ftype_datetime_wire(spec.ftype) for spec in root.specs().values()]
+    field_wires.extend(
+        _ftype_datetime_wire(spec.field_type(root))
+        for spec in root.__computed_specs__.values()
+    )
+    if schema_wire is None and not any(w is not None for w in field_wires):
+        return None
+    return (schema_wire, field_wires)
+
+
 def compile_native(root: type[Schema]) -> core.CompiledSchema:
     """Table of every schema reachable from ``root``, compiled by the Rust core."""
     index_of: dict[type[Schema], int] = {root: 0}
@@ -275,6 +322,7 @@ def compile_native(root: type[Schema]) -> core.CompiledSchema:
     lax = [
         at for at, cls in enumerate(queue) if cls.__schema_config__.coerce is Coerce.LAX
     ]
+    datetime_wire = _collect_datetime_wire(root)
     return core.compile_schemas(
         definitions,
         0,
@@ -284,6 +332,7 @@ def compile_native(root: type[Schema]) -> core.CompiledSchema:
         direct,
         computed,
         lax,
+        datetime_wire,
     )
 
 

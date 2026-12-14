@@ -69,10 +69,17 @@ class FieldInfo:
     description: str | None = None
     examples: tuple[Any, ...] | None = None
     deprecated: bool | None = None
+    datetime_utc: Literal["+00:00", "Z"] | None = None
+    datetime_precision: Literal["us", "ms"] | None = None
 
     def notes(self) -> dict[str, object]:
         """The documentation-only options that were set; they never validate."""
         names = ("description", "examples", "deprecated")
+        return {n: getattr(self, n) for n in names if getattr(self, n) is not None}
+
+    def wire_options(self) -> dict[str, object]:
+        """The serialization-only options that were set; they never validate."""
+        names = ("datetime_utc", "datetime_precision")
         return {n: getattr(self, n) for n in names if getattr(self, n) is not None}
 
     def constraints(self) -> dict[str, object]:
@@ -97,8 +104,9 @@ class FieldInfo:
 
 
 # A default (``name: T = Field(...)``) takes only what does not validate: the
-# wire name, a discriminator and the documentation notes. Constraints belong in
-# ``Annotated[T, Field(...)]``, where the third overload types them.
+# wire name, a discriminator, wire format options and the documentation notes.
+# Constraints belong in ``Annotated[T, Field(...)]``, where the third overload
+# types them.
 @overload
 def Field[T](
     *,
@@ -107,6 +115,8 @@ def Field[T](
     description: str | None = None,
     examples: Sequence[Any] | None = None,
     deprecated: bool | None = None,
+    datetime_utc: Literal["+00:00", "Z"] | None = None,
+    datetime_precision: Literal["us", "ms"] | None = None,
 ) -> T: ...
 @overload
 def Field(
@@ -116,6 +126,8 @@ def Field(
     description: str | None = None,
     examples: Sequence[Any] | None = None,
     deprecated: bool | None = None,
+    datetime_utc: Literal["+00:00", "Z"] | None = None,
+    datetime_precision: Literal["us", "ms"] | None = None,
 ) -> Any: ...
 @overload
 def Field(
@@ -140,6 +152,8 @@ def Field(
     description: str | None = None,
     examples: Sequence[Any] | None = None,
     deprecated: bool | None = None,
+    datetime_utc: Literal["+00:00", "Z"] | None = None,
+    datetime_precision: Literal["us", "ms"] | None = None,
 ) -> FieldInfo: ...
 def Field(**options: Any) -> Any:
     """Declare constraints (inside ``Annotated``) or a default factory.
@@ -154,6 +168,18 @@ def Field(**options: Any) -> Any:
         options["one_of"] = tuple(options["one_of"])
     if options.get("examples") is not None:
         options["examples"] = tuple(options["examples"])
+    datetime_utc = options.get("datetime_utc")
+    if datetime_utc is not None and datetime_utc not in ("+00:00", "Z"):
+        raise ValueError(
+            f"datetime_utc must be one of ('+00:00', 'Z'), got {datetime_utc!r}"
+        )
+    datetime_precision = options.get("datetime_precision")
+    if datetime_precision is not None and datetime_precision not in ("us", "ms"):
+        msg = (
+            "datetime_precision must be one of ('us', 'ms'), "
+            f"got {datetime_precision!r}"
+        )
+        raise ValueError(msg)
     return FieldInfo(**options)
 
 

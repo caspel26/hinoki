@@ -143,6 +143,14 @@ LANE_HINTS: dict[str, tuple[str, str | None]] = {
         "a query parameter has `Field(...)` constraints, which only Python checks",
         "drop `Field(...)` and check the bound in the handler, or keep the Python lane",
     ),
+    "lax_query_parameter": (
+        "`query_coerce=Coerce.LAX` reads a query parameter, which only Python does",
+        "keep the Python lane, or send the canonical spelling and drop the option",
+    ),
+    "on_not_acceptable": (
+        "`on_not_acceptable=` answers a redirect, which the Python pipeline builds",
+        "keep the Python lane, or drop the option and accept the 406",
+    ),
     "deprecated": (
         "the Python pipeline adds the `Deprecation` header",
         None,

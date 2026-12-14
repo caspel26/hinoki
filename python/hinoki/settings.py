@@ -1447,6 +1447,9 @@ class SecuritySettings(Settings):
     # instead, whatever the global or ``Mount`` exclusion.
     status_exclusions: tuple[int, ...] = ()
     status_excluded_headers: tuple[SecurityHeader, ...] = ()
+    # Left out of ``400 disallowed_host`` refusals only, instead of status or
+    # global exclusions; valid API ``400`` answers keep their configured headers.
+    host_refusal_excluded_headers: tuple[SecurityHeader, ...] = ()
 
     def validate(self) -> None:
         self._check_exclusions()
@@ -1471,7 +1474,11 @@ class SecuritySettings(Settings):
             )
 
     def _check_exclusions(self) -> None:
-        for name in ("excluded_headers", "status_excluded_headers"):
+        for name in (
+            "excluded_headers",
+            "status_excluded_headers",
+            "host_refusal_excluded_headers",
+        ):
             object.__setattr__(
                 self, name, security_headers_of(getattr(self, name), name)
             )

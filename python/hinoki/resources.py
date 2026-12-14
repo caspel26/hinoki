@@ -1202,8 +1202,17 @@ class _CrudConfig:
             and f.name not in covered
         ]
         if missing:
+            hint = ""
+            if self.model.__primary_key__ in missing:
+                pk_name = self.model.__primary_key__
+                hint = (
+                    f"; Hinoki does not auto-increment primary keys — give "
+                    f"{pk_name!r} a Python default such as `id: UUID = uuid_pk()` "
+                    "(or `uuid_pk(version=7)`, `UUIDModel`, or "
+                    "`pk(default_factory=...)`), or supply it in `create`/`assign`"
+                )
             raise RegistrationError(
-                f"{self.model.__name__}: no way to set required columns {missing}"
+                f"{self.model.__name__}: no way to set required columns {missing}{hint}"
             )
 
     def values(self, data: Schema) -> dict[str, Any]:
@@ -1366,6 +1375,7 @@ async def list_rows(
     )
     if (
         envelope is None
+        and not page.overflow
         and _row_plan is not None
         and _row_plan.armed_for(self)
         and _row_plan.valid_query(base)

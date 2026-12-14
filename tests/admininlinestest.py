@@ -513,3 +513,59 @@ async def test_a_row_that_vanishes_while_saving_keeps_the_form(database: str) ->
     assert "<form" in reply.raw.decode()
     assert await members() == BEFORE
     assert (await Team.aget(id=1)).title == "Core"
+
+
+async def test_readonly_inline_shows_bounded_rows_without_editing(
+    database: str,
+) -> None:
+    for key in range(10, 14):
+        await Member.acreate(id=str(key), team_id=1, person_id=1, role="dev")
+
+    class ReadonlyTeamAdmin(ModelAdmin[Team]):
+        slug = "teams"
+        columns = ("title",)
+        inlines = (
+            Inline(Member, fields=("person_id", "role"), readonly=True, limit=2),
+        )
+
+    site = Admin(access=Access(auth=Open(), permissions=[]), secret=SECRET)
+    site.register(Team, ReadonlyTeamAdmin, slug="teams")
+    site.register(Person, PersonAdmin, slug="people")
+    site.register(Member, MemberAdmin, slug="members")
+    app = Hinoki(include=[site], modules=[DatabaseModule(database)])
+
+    edit_html = await page(app)
+    assert "Only the first 2 are shown here." in edit_html
+    assert 'name="inline0-0-delete"' not in edit_html
+    assert 'name="inline0-0-key"' not in edit_html
+    assert 'name="inline0-2-role"' not in edit_html
+    assert 'name="inline0-0-role" disabled' in edit_html
+
+    add_html = await page(app, "/admin/teams/add")
+    assert "inline0-" not in add_html
+
+    before = await members()
+    # Submitting edited parent succeeds without mutating readonly inline rows
+    saved = await post(app, {"title": "Renamed"})
+    assert saved.status == 303, saved.raw
+    assert await members() == before
+
+    # Forged inline POST fields for a readonly inline are refused
+    forged = await post(app, {"title": "Renamed", **LEAD})
+    assert forged.status == 422
+    assert await members() == before
+
+
+def test_inline_limit_must_be_in_range() -> None:
+    site = Admin(access=Access(auth=Open(), permissions=[]), secret=SECRET)
+    for bad in (0, -1, 51):
+        bad_admin = type(
+            "BadLimit",
+            (ModelAdmin,),
+            {
+                "model": Team,
+                "inlines": (Inline(Member, fields=("role",), limit=bad),),
+            },
+        )
+        with pytest.raises(RegistrationError, match="inlines"):
+            site.register(Team, bad_admin)

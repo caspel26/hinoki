@@ -41,6 +41,7 @@ class RouteAnswer(NamedTuple):
     security_headers: bool
     request_id: bool
     excluded: frozenset[bytes] | None = None
+    host_refusal: bool = False
 
 
 def names_of(headers: tuple[SecurityHeader, ...]) -> frozenset[bytes]:
@@ -51,7 +52,8 @@ def names_of(headers: tuple[SecurityHeader, ...]) -> frozenset[bytes]:
 class HeaderScopes:
     """Which security headers each answer carries. The nearest scope that
     names an exclusion decides what the policy for the answer's scheme leaves
-    out: a ``security.status_exclusions`` status, else the route's ``Mount``,
+    out: ``security.host_refusal_excluded_headers`` on ``400 disallowed_host``,
+    else a ``security.status_exclusions`` status, else the route's ``Mount``,
     else ``security.excluded_headers``. A route with ``security_headers=False``
     also leaves out ``X-Frame-Options`` and ``Referrer-Policy``."""
 
@@ -63,17 +65,40 @@ class HeaderScopes:
         self.default = names_of(settings.excluded_headers)
         status_names = names_of(settings.status_excluded_headers)
         self.statuses = dict.fromkeys(settings.status_exclusions, status_names)
+        self.host_refusal: frozenset[bytes] | None = (
+            names_of(settings.host_refusal_excluded_headers)
+            if settings.host_refusal_excluded_headers
+            else None
+        )
         # At most two schemes times the subsets of four names.
         self._built: dict[tuple[bool, frozenset[bytes]], list[Header]] = {}
 
     def dropped(
-        self, keeps_policy: bool, excluded: frozenset[bytes] | None, status: int | None
+        self,
+        keeps_policy: bool,
+        excluded: frozenset[bytes] | None,
+        status: int | None,
+        *,
+        host_refusal: bool = False,
     ) -> frozenset[bytes]:
         """The names an answer leaves out."""
-        scope = None if status is None else self.statuses.get(status)
+        if host_refusal and self.host_refusal is not None:
+            scope: frozenset[bytes] | None = self.host_refusal
+        else:
+            scope = None if status is None else self.statuses.get(status)
         if scope is None:
             scope = self.default if excluded is None else excluded
         return scope if keeps_policy else scope | ROUTE_DROPPED
+
+    def host_refusal_headers(self) -> tuple[list[Header], list[Header]] | None:
+        """The ``(http, https)`` policy headers for ``400 disallowed_host``,
+        or ``None`` when ``security.host_refusal_excluded_headers`` is empty."""
+        if self.host_refusal is None:
+            return None
+        return (
+            self.headers(False, self.host_refusal),
+            self.headers(True, self.host_refusal),
+        )
 
     def headers(self, https: bool, dropped: frozenset[bytes]) -> list[Header]:
         """The policy for a scheme without the ``dropped`` names."""

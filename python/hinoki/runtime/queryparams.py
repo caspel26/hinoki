@@ -11,16 +11,68 @@ from __future__ import annotations
 import dataclasses
 import types
 import typing
+from collections.abc import Callable
 from typing import Annotated, Any, cast
 from uuid import UUID
 
 from hinoki.errors import ErrorDetail, RegistrationError, ValidationError
 from hinoki.fields import FieldInfo
 from hinoki.schema import Schema
+from hinoki.schemaconfig import Coerce, SchemaConfig
 
 VALUE = "value"
 OPTIONAL_ARMS = 2
 UNIONS = (typing.Union, types.UnionType)
+LAX = SchemaConfig(coerce=Coerce.LAX)
+MAX_LAX_TEXT = 128  # longer text is left to the strict converter to refuse
+
+
+class _LaxInt(Schema, config=LAX):
+    value: int
+
+
+class _LaxFloat(Schema, config=LAX):
+    value: float
+
+
+class _LaxBool(Schema, config=LAX):
+    value: bool
+
+
+class _LaxUUID(Schema, config=LAX):
+    value: UUID
+
+
+LAX_SCHEMAS: dict[object, type[Schema]] = {
+    int: _LaxInt,
+    float: _LaxFloat,
+    bool: _LaxBool,
+    UUID: _LaxUUID,
+}
+
+
+def lax_converter(
+    annotation: object, strict: Callable[[str], object]
+) -> Callable[[str], object]:
+    """``strict``, falling back to what a lax ``Schema`` field of
+    ``annotation`` reads (``" 5 "``, ``"+5"``, ``"TRUE"``, a UUID in any
+    form); text neither reads raises ``ValueError`` as ``strict`` does."""
+    schema = LAX_SCHEMAS.get(annotation)
+    if schema is None:
+        return strict
+
+    def convert(raw: str) -> object:
+        try:
+            return strict(raw)
+        except ValueError:
+            if len(raw) > MAX_LAX_TEXT:
+                raise
+        try:
+            return getattr(schema.validate({VALUE: raw}), VALUE)
+        except ValidationError:
+            raise ValueError(raw) from None
+
+    return convert
 
 
 def optional_arm(annotation: object) -> object | None:

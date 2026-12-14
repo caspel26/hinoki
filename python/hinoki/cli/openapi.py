@@ -10,6 +10,7 @@ from typing import Any
 from hinoki import jsontext
 from hinoki.ai.openapidiff import breaking_changes
 from hinoki.cli.check import USAGE_ERRORS, build_app
+from hinoki.cli.loaderror import format_load_error
 
 
 def add_arguments(
@@ -108,6 +109,9 @@ def run_openapi(args: argparse.Namespace) -> int:
     try:
         generated = document(args.target)
     except (*USAGE_ERRORS, SystemExit) as exc:
-        print(f"error: cannot load {args.target}: {exc}", file=sys.stderr)
+        print(
+            f"error: cannot load {args.target}: {format_load_error(exc)}",
+            file=sys.stderr,
+        )
         return 2
     return emit(args, generated)

@@ -4,12 +4,15 @@ import re
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
 from urllib.parse import urlencode
 
 import pytest
 
 from hinoki import Access, Hinoki, Mount
 from hinoki.admin import ActionRequest, Admin, Page, PageRequest, Redirect
+from hinoki.admin.core import slash_redirect_view
 from hinoki.admin.users import (
     AdminAccounts,
     AdminGrant,
@@ -581,8 +584,13 @@ async def test_trailing_slash_serves_every_admin_page_only_at_its_slash_path(
         login = await client.get("/admin/login/")
         assert login.status == 200
         assert 'action="/admin/login/"' in str(login.body)
-        assert (await client.get("/admin/login")).status == 404
-        assert (await client.get("/admin")).status == 404
+        bare_login = await client.get("/admin/login")
+        assert (bare_login.status, bare_login.headers["location"]) == (
+            308,
+            "/admin/login/",
+        )
+        bare_root = await client.get("/admin")
+        assert (bare_root.status, bare_root.headers["location"]) == (308, "/admin/")
         away = await client.get("/admin/")
         assert (away.status, away.headers["location"]) == (303, "/admin/login/")
 
@@ -592,7 +600,7 @@ async def test_trailing_slash_serves_every_admin_page_only_at_its_slash_path(
         slashless = await client.post(
             "/admin/login", body=sent.encode(), headers=cookie
         )
-        assert slashless.status == 404
+        assert slashless.status == 405
         signed = await client.post("/admin/login/", body=sent.encode(), headers=cookie)
         assert (signed.status, signed.headers["location"]) == (303, "/admin/")
         assert "Path=/admin;" in signed.headers["set-cookie"]
@@ -624,7 +632,11 @@ async def test_trailing_slash_serves_every_admin_page_only_at_its_slash_path(
             for link in links
             if not link.endswith("/") and not link.startswith("/admin/static/")
         ] == []
-        assert (await client.get("/admin/ui-notes", headers=root)).status == 404
+        bare_list = await client.get("/admin/ui-notes", headers=root)
+        assert (bare_list.status, bare_list.headers["location"]) == (
+            308,
+            "/admin/ui-notes/",
+        )
 
         home = str((await client.get("/admin/", headers=root)).body)
         css = re.search(r'href="(/admin/static/admin\.css\?v=[^"]+)"', home)
@@ -643,7 +655,12 @@ async def test_trailing_slash_serves_every_admin_page_only_at_its_slash_path(
             303,
             "/admin/ui-notes/?done=created",
         )
-        assert (await client.get("/admin/lookup", headers=root)).status == 404
+        bare_lookup = await client.get("/admin/lookup", headers=root)
+        assert (bare_lookup.status, bare_lookup.headers["location"]) == (
+            308,
+            "/admin/lookup/",
+        )
+        assert (await client.post("/admin/ping", headers=root)).status == 405
         pinged = await post(
             client, "/admin/ping/", root, "/admin/lookup/", ("return_to", "")
         )
@@ -655,11 +672,92 @@ async def test_trailing_slash_serves_every_admin_page_only_at_its_slash_path(
 async def test_trailing_slash_sign_in_and_routes_for_a_prefixless_admin() -> None:
     site = Admin(users=accounts(), secret="s" * 32, prefix="", trailing_slash=True)
     paths = {route.path for route in site.api().routes()}
-    assert {"/", "/login/", "/{model}/{key}/", "/static/assets/{*path}"} <= paths
-    assert "/login" not in paths
+    assert {
+        "/",
+        "/login/",
+        "/login",
+        "/{model}/{key}/",
+        "/{model}/{key}",
+        "/static/assets/{*path}",
+    } <= paths
 
 
-def test_trailing_slash_refuses_a_prefixless_admin_under_a_mount() -> None:
-    site = Admin(users=accounts(), secret="s" * 32, prefix="", trailing_slash=True)
-    with pytest.raises(RegistrationError, match="trailing_slash"):
-        Hinoki(include=[Mount("/office", site.api())])
+async def test_trailing_slash_under_mount_serves_slash_paths_and_redirects_slashless(
+    tmp_path: Path,
+) -> None:
+    url = f"sqlite://{tmp_path / 'mounted-slash.sqlite3'}"
+    database = await Database.connect(url, max_size=2)
+    await migrator.apply(database, migrations_path(), namespace="admin")
+    await database.aexecute(
+        "CREATE TABLE ui_notes (id integer PRIMARY KEY, title text NOT NULL)"
+    )
+    await database.aexecute("INSERT INTO ui_notes (id, title) VALUES (1, 'a')")
+    for prefix in (None, ""):
+        site = Admin(users=accounts(), prefix=prefix, trailing_slash=True)
+        site.register(UiNote)
+        lookup_page(site)
+        with pytest.raises(ValueError, match="does not end"):
+            Mount("/admin/", site)
+        app = Hinoki(
+            settings=AppSettings(admin=AdminSettings(secret=Secret("s" * 40))),
+            include=[Mount("/admin", site)],
+            modules=[DatabaseModule(url, max_size=2)],
+        )
+        with use_database(database):
+            async with ASGIClient(app) as client:
+                if prefix is None:
+                    await accounts().create_user("root", PASSWORD, superuser=True)
+                # Exact trailing-slash paths answer directly (no slash redirect).
+                login = await client.get("/admin/login/")
+                assert login.status == 200
+                away = await client.get("/admin/")
+                assert (away.status, away.headers["location"]) == (303, "/admin/login/")
+
+                # Slashless paths redirect coherently (308), preserving query string.
+                bare_root = await client.get("/admin")
+                assert (bare_root.status, bare_root.headers["location"]) == (
+                    308,
+                    "/admin/",
+                )
+                bare_login = await client.get(
+                    "/admin/login", query="next=/admin/ui-notes/"
+                )
+                assert (bare_login.status, bare_login.headers["location"]) == (
+                    308,
+                    "/admin/login/?next=%2Fadmin%2Fui-notes%2F",
+                )
+
+                root = await sign_in(client, "root", login="/admin/login/")
+                assert (await client.get("/admin/", headers=root)).status == 200
+                list_res = await client.get("/admin/ui-notes/", headers=root)
+                assert list_res.status == 200
+                bare_list = await client.get("/admin/ui-notes", headers=root)
+                assert (bare_list.status, bare_list.headers["location"]) == (
+                    308,
+                    "/admin/ui-notes/",
+                )
+                bare_page = await client.get("/admin/lookup", query="q=1", headers=root)
+                assert (bare_page.status, bare_page.headers["location"]) == (
+                    308,
+                    "/admin/lookup/?q=1",
+                )
+    database.close()
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("//evil.com", "/evil.com/"),
+        ("/\\evil.com", "/%5Cevil.com/"),
+        ("/notes/\u2713", "/notes/%E2%9C%93/"),
+        ("/notes/a?b", "/notes/a%3Fb/"),
+    ],
+)
+async def test_slash_redirect_never_leaves_the_site_or_breaks_the_header(
+    path: str, expected: str
+) -> None:
+    view = slash_redirect_view(())
+    request = SimpleNamespace(path=path, GET={})
+    response = await view(None, cast(Any, request))
+    assert response.status == 308
+    assert dict(response.headers)[b"location"] == expected.encode()

@@ -144,22 +144,31 @@ def test_security_header_exclusions_load_from_env_and_toml(tmp_path: Any) -> Non
             "APP_SECURITY__EXCLUDED_HEADERS": "referrer-policy",
             "APP_SECURITY__STATUS_EXCLUSIONS": "400,404",
             "APP_SECURITY__STATUS_EXCLUDED_HEADERS": "x-frame-options",
+            "APP_SECURITY__HOST_REFUSAL_EXCLUDED_HEADERS": "x-frame-options",
         },
     ).security
     assert from_env.excluded_headers == (SecurityHeader.REFERRER_POLICY,)
     assert from_env.status_exclusions == (400, 404)
     assert from_env.status_excluded_headers == (SecurityHeader.X_FRAME_OPTIONS,)
+    assert from_env.host_refusal_excluded_headers == (SecurityHeader.X_FRAME_OPTIONS,)
     config = tmp_path / "settings.toml"
     config.write_text(
         "[security]\nstatus_exclusions = [400]\n"
-        'status_excluded_headers = ["x-frame-options"]\n',
+        'status_excluded_headers = ["x-frame-options"]\n'
+        'host_refusal_excluded_headers = ["x-frame-options"]\n',
         encoding="utf-8",
     )
     from_toml = AppSettings.load(toml=config).security
     assert from_toml.status_exclusions == (400,)
     assert from_toml.status_excluded_headers == (SecurityHeader.X_FRAME_OPTIONS,)
+    assert from_toml.host_refusal_excluded_headers == (SecurityHeader.X_FRAME_OPTIONS,)
     default = SecuritySettings()
-    assert default.excluded_headers == default.status_excluded_headers == ()
+    assert (
+        default.excluded_headers
+        == default.status_excluded_headers
+        == default.host_refusal_excluded_headers
+        == ()
+    )
     assert default.status_exclusions == ()
 
 
@@ -174,6 +183,15 @@ def test_security_header_exclusions_load_from_env_and_toml(tmp_path: Any) -> Non
         ({"status_exclusions": (True,)}, "from 100 to 599"),
         ({"status_exclusions": (400, 400)}, "names a status twice"),
         ({"status_excluded_headers": ("x-frame-options",)}, "needs status_exclusions"),
+        (
+            {"host_refusal_excluded_headers": ("content-security-policy",)},
+            "accepts only",
+        ),
+        ({"host_refusal_excluded_headers": "x-frame-options"}, "must be a sequence"),
+        (
+            {"host_refusal_excluded_headers": ("x-frame-options",) * 2},
+            "names a header twice",
+        ),
     ],
 )
 def test_security_header_exclusions_are_validated(

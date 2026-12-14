@@ -390,6 +390,9 @@ class PageRenderer(Renderer):
             "text/css; charset=utf-8",
         )
 
+    def can_render(self, value: object) -> bool:
+        return isinstance(value, Page)
+
     def render(self, value: object, request: Request) -> bytes:  # noqa: ARG002
         if not isinstance(value, Page):
             raise TypeError(
