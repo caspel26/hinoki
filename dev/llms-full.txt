@@ -6759,7 +6759,7 @@ async def invoice_label(request: Request, invoice_id: UUID) -> InvoiceLabel:
     return InvoiceLabel(id=invoice_id, locale=locale)
 ```
 
-Request path, query and body values are validated before the handler runs; a `Schema` body uses `Schema.validate()` and reports nested field errors with its parameter prefix. Discriminated request variants belong in a wrapper `Schema` field (`Annotated[Cat | Dog, Field(discriminator="kind")]`); bare union body parameters are not supported. Hinoki does not coerce input values into different types, except in `Query[...]`, [`Form[...]`](https://hinoki.caspel.dev/dev/endpoints.md#form-bodies), [`XML[...]`](https://hinoki.caspel.dev/dev/endpoints.md#xml-bodies) and [lax query parameters](https://hinoki.caspel.dev/dev/endpoints.md#read-loose-query-parameters).
+Request path, query and body values are validated before the handler runs; a `Schema` body uses `Schema.validate()` and reports nested field errors with its parameter prefix. To look a row up first and judge the body afterwards, see [answer after your own lookup](https://hinoki.caspel.dev/dev/errors.md#answer-after-your-own-lookup). Discriminated request variants belong in a wrapper `Schema` field (`Annotated[Cat | Dog, Field(discriminator="kind")]`); bare union body parameters are not supported. Hinoki does not coerce input values into different types, except in `Query[...]`, [`Form[...]`](https://hinoki.caspel.dev/dev/endpoints.md#form-bodies), [`XML[...]`](https://hinoki.caspel.dev/dev/endpoints.md#xml-bodies) and [lax query parameters](https://hinoki.caspel.dev/dev/endpoints.md#read-loose-query-parameters).
 
 Return a `Schema` built from the row: `InvoiceOut.from_model(row)` or `InvoiceOut.from_models(rows)` ([model schemas](https://hinoki.caspel.dev/dev/model-schemas.md)). A returned `dict` or `Model` where a `Schema` is declared is a `500 internal_error` ([the response check](https://hinoki.caspel.dev/dev/endpoints.md#the-response-is-checked-against-the-annotation)). Use a wrapper `Schema` for a discriminated response union too; bare union return annotations are rejected by OpenAPI generation.
 
@@ -8714,6 +8714,36 @@ async def create_order(
 - The function sees every problem of the request, so it decides the precedence; branch on `source` and `type` rather than on the order. The `details` it passes are the answer's `details`.
 - A function that can return `None` keeps the default `422` in the OpenAPI document; pass `default=` too when it never falls back that far. `declares=` lists the classes it returns; the document shows them under their statuses, and `ASGIClient(..., strict_errors=True)` accepts their codes.
 - The same scopes apply as for the classes: route, `RouteGroup` or `API` class, `Mount`, application.
+
+### Answer after your own lookup
+
+A `Schema` body parameter is checked before the action runs, so a caller who sends an invalid body to a row that does not exist, or that is not theirs, gets the validation answer instead of `404` or `403`. Annotate the body `http.Deferred[Schema]` to check it yourself: [access](https://hinoki.caspel.dev/dev/authentication.md), the path and the query are handled as usual, and the body is neither parsed nor checked until the action calls `value()`.
+
+```python
+from hinoki import Schema, errors, http
+
+ROWS = {1: "first"}
+
+
+class Rename(Schema):
+    name: str
+
+
+@http.patch("/notes/{note_id}", input_errors=errors.InputErrors(body=errors.BadRequest))
+async def rename(note_id: int, body: http.Deferred[Rename]) -> dict[str, str]:
+    if note_id not in ROWS:
+        raise errors.NotFound()
+    ROWS[note_id] = body.value().name
+    return {"name": ROWS[note_id]}
+```
+
+`PATCH /notes/9` answers `404` whatever the body holds; `PATCH /notes/1` with `{"name": 3}` answers what an eager body does, `400` here, with the same `details`, because `value()` raises the answer the route's `input_errors=` choose (the default `422 validation_error` without them). Without a call to `value()` the body is never judged, so call it on every path that needs the data.
+
+- `value()` returns the same checked object each time it is called.
+- A malformed or unsupported body (invalid JSON, a wrong media type) also waits for `value()`; the body is still read, and `execution.max_body_bytes` still answers `413`, before the action runs.
+- Path and query problems are answered before the action, as for any action, and are not part of the problems `value()` raises.
+- It takes a JSON `Schema` of a `POST`, `PUT`, `PATCH` or `QUERY` action; anything else raises `RegistrationError` when the routes are bound. The OpenAPI document describes the body as it does a plain `Schema` parameter.
+- On [Kiso](https://hinoki.caspel.dev/dev/kiso.md#what-is-native-and-what-still-runs-in-python) such an action is served by the Python pipeline (`lane_reason` `deferred_body`).
 
 ## Database constraint errors on handwritten routes
 
@@ -17022,7 +17052,7 @@ Routes with a [many-to-many ids field](https://hinoki.caspel.dev/dev/crud.md#man
 
 ## Streamed responses
 
-An action that refuses [query keys](https://hinoki.caspel.dev/dev/endpoints.md#refuse-specific-query-keys) (`lane_reason` `forbidden_query`), one that reads [loose query parameters](https://hinoki.caspel.dev/dev/endpoints.md#read-loose-query-parameters) (`lane_reason` `lax_query_parameter`) or whose annotation names [`http.Answer`](https://hinoki.caspel.dev/dev/endpoints.md#answer-several-statuses) (`lane_reason` `typed_answers`) is served by the Python pipeline. An action that returns `Stream`, `EventStream` or `File` is never served by the native handler lane (`lane_reason` `streamed_response`): its handler and its iterator run in Python, and each piece crosses to Rust as a Python `bytes`. After that the server frames the body (`transfer-encoding: chunked` on HTTP/1.1), keeps a bounded queue of 8 pieces so a slow client slows the iterator down, checks a declared `content-length`, applies `execution.stream_idle_timeout` to a `Stream`, sends a keep-alive comment to an event stream every `execution.sse_keepalive` seconds, and ends an event stream normally on shutdown. A `File` is opened and sent by the server, and its bytes never enter Python.
+An action that refuses [query keys](https://hinoki.caspel.dev/dev/endpoints.md#refuse-specific-query-keys) (`lane_reason` `forbidden_query`), one that reads [loose query parameters](https://hinoki.caspel.dev/dev/endpoints.md#read-loose-query-parameters) (`lane_reason` `lax_query_parameter`) or whose annotation names [`http.Answer`](https://hinoki.caspel.dev/dev/endpoints.md#answer-several-statuses) (`lane_reason` `typed_answers`) is served by the Python pipeline. An action with a [`Deferred[...]` body](https://hinoki.caspel.dev/dev/errors.md#answer-after-your-own-lookup) is served by it too (`lane_reason` `deferred_body`). An action that returns `Stream`, `EventStream` or `File` is never served by the native handler lane (`lane_reason` `streamed_response`): its handler and its iterator run in Python, and each piece crosses to Rust as a Python `bytes`. After that the server frames the body (`transfer-encoding: chunked` on HTTP/1.1), keeps a bounded queue of 8 pieces so a slow client slows the iterator down, checks a declared `content-length`, applies `execution.stream_idle_timeout` to a `Stream`, sends a keep-alive comment to an event stream every `execution.sse_keepalive` seconds, and ends an event stream normally on shutdown. A `File` is opened and sent by the server, and its bytes never enter Python.
 
 A client that leaves is noticed when the server next writes to it, so a stream that keeps producing is closed at once, while a silent one is closed at its next keep-alive or idle timeout. A body that fails after the head is cut instead of ending as complete, and the access log keeps the status of the head. See [stream a response](https://hinoki.caspel.dev/dev/streaming.md).
 
@@ -21187,7 +21217,7 @@ The order matters: validation, access and transactions fail in different ways an
 1. **Accept.** Kiso accepts the connection, answers what needs no application code and hands the rest to the request pipeline ([Kiso](https://hinoki.caspel.dev/dev/kiso.md)). With `--server granian`, Granian calls the ASGI application, which reaches the same pipeline.
 2. **Route.** Hinoki matches the method and path.
 3. **Authenticate and authorize.** For an action with an access policy, the provider resolves a `Caller` and the policy checks permissions, then its `user=` resolver, if any, loads the application user ([details](https://hinoki.caspel.dev/dev/user-resolution.md)). A `rate_limit=` policy runs next. The body has not been read yet, so an unauthenticated or rate-limited client cannot make the server buffer it.
-4. **Bind.** Hinoki negotiates the response type from `Accept` (`406` when nothing fits), reads the body of `POST`, `PUT`, `PATCH` and `QUERY` requests, then binds and validates path, query, header and body values.
+4. **Bind.** Hinoki negotiates the response type from `Accept` (`406` when nothing fits), reads the body of `POST`, `PUT`, `PATCH` and `QUERY` requests, then binds and validates path, query, header and body values. A body annotated [`http.Deferred[...]`](https://hinoki.caspel.dev/dev/errors.md#answer-after-your-own-lookup) is checked later, when the action asks for it.
 5. **Open the transaction** for an `atomic=True` action.
 6. **Run the handler**, then check its value against the return annotation (a mismatch is `500 internal_error`, inside the transaction, unless the action sets `validate_response=False`) and render it. A returned `Response` is neither checked nor rendered.
 7. **Commit** after the response is prepared. An exception or cancellation rolls back before the HTTP error is produced.

@@ -570,8 +570,8 @@
           <h1 id="errors">Errors<a class="headerlink" href="#errors" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>29 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 10:01:19 UTC">December 14, 2026</span></span>
+            <span>31 min read</span>
           </p>
           
         </header>
@@ -1143,6 +1143,32 @@
 <li>A function that can return <code>None</code> keeps the default <code>422</code> in the OpenAPI document; pass <code>default=</code> too when it never falls back that far. <code>declares=</code> lists the classes it returns; the document shows them under their statuses, and <code>ASGIClient(..., strict_errors=True)</code> accepts their codes.</li>
 <li>The same scopes apply as for the classes: route, <code>RouteGroup</code> or <code>API</code> class, <code>Mount</code>, application.</li>
 </ul>
+<h3 id="answer-after-your-own-lookup">Answer after your own lookup<a class="headerlink" href="#answer-after-your-own-lookup" title="Permanent link">&para;</a></h3>
+<p>A <code>Schema</code> body parameter is checked before the action runs, so a caller who sends an invalid body to a row that does not exist, or that is not theirs, gets the validation answer instead of <code>404</code> or <code>403</code>. Annotate the body <code>http.Deferred[Schema]</code> to check it yourself: <a href="../authentication/">access</a>, the path and the query are handled as usual, and the body is neither parsed nor checked until the action calls <code>value()</code>.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">errors</span><span class="p">,</span> <span class="n">http</span>
+
+<span class="n">ROWS</span> <span class="o">=</span> <span class="p">{</span><span class="mi">1</span><span class="p">:</span> <span class="s2">"first"</span><span class="p">}</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Rename</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">patch</span><span class="p">(</span><span class="s2">"/notes/</span><span class="si">{note_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">input_errors</span><span class="o">=</span><span class="n">errors</span><span class="o">.</span><span class="n">InputErrors</span><span class="p">(</span><span class="n">body</span><span class="o">=</span><span class="n">errors</span><span class="o">.</span><span class="n">BadRequest</span><span class="p">))</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">rename</span><span class="p">(</span><span class="n">note_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">body</span><span class="p">:</span> <span class="n">http</span><span class="o">.</span><span class="n">Deferred</span><span class="p">[</span><span class="n">Rename</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+    <span class="k">if</span> <span class="n">note_id</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">ROWS</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">NotFound</span><span class="p">()</span>
+    <span class="n">ROWS</span><span class="p">[</span><span class="n">note_id</span><span class="p">]</span> <span class="o">=</span> <span class="n">body</span><span class="o">.</span><span class="n">value</span><span class="p">()</span><span class="o">.</span><span class="n">name</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="n">ROWS</span><span class="p">[</span><span class="n">note_id</span><span class="p">]}</span>
+</code></pre></div>
+<p><code>PATCH /notes/9</code> answers <code>404</code> whatever the body holds; <code>PATCH /notes/1</code> with <code>{"name": 3}</code> answers what an eager body does, <code>400</code> here, with the same <code>details</code>, because <code>value()</code> raises the answer the route's <code>input_errors=</code> choose (the default <code>422 validation_error</code> without them). Without a call to <code>value()</code> the body is never judged, so call it on every path that needs the data.</p>
+<ul>
+<li><code>value()</code> returns the same checked object each time it is called.</li>
+<li>A malformed or unsupported body (invalid JSON, a wrong media type) also waits for <code>value()</code>; the body is still read, and <code>execution.max_body_bytes</code> still answers <code>413</code>, before the action runs.</li>
+<li>Path and query problems are answered before the action, as for any action, and are not part of the problems <code>value()</code> raises.</li>
+<li>It takes a JSON <code>Schema</code> of a <code>POST</code>, <code>PUT</code>, <code>PATCH</code> or <code>QUERY</code> action; anything else raises <code>RegistrationError</code> when the routes are bound. The OpenAPI document describes the body as it does a plain <code>Schema</code> parameter.</li>
+<li>On <a href="../kiso/#what-is-native-and-what-still-runs-in-python">Kiso</a> such an action is served by the Python pipeline (<code>lane_reason</code> <code>deferred_body</code>).</li>
+</ul>
 <h2 id="database-constraint-errors-on-handwritten-routes">Database constraint errors on handwritten routes<a class="headerlink" href="#database-constraint-errors-on-handwritten-routes" title="Permanent link">&para;</a></h2>
 <p>By default, Hinoki translates <code>UniqueViolation</code> and <code>ProtectedError</code> to <code>409</code>, while <code>ForeignKeyViolation</code>, <code>CheckViolation</code> and <code>NotNullViolation</code> stay unhandled <code>500</code> server errors. Pass <code>db_errors=errors.DbErrors(...)</code> on an action (<code>@http.post(..., db_errors=...)</code>), a <code>RouteGroup</code>, an <code>API</code> class, a <code>Mount</code> or <code>Hinoki(...)</code> to map database constraint failures declaratively on handwritten routes:</p>
 <!-- doctest: skip reason="imports notes.apps.billing, a project module that is not in this repository" -->
@@ -1224,7 +1250,7 @@
           </li><li><a href="#exceptions-you-cannot-change">Exceptions you cannot change</a></li><li><a href="#customize-the-error-response-shape">Customize the error response shape</a>
             <ul><li><a href="#early-answers">Early answers and middleware</a></li><li><a href="#structured-validation-problems">Structured validation problems</a></li><li><a href="#describe-the-error-body-in-openapi">Describe the error body in OpenAPI</a></li></ul>
           </li><li><a href="#validation-and-binding-errors">Validation and binding errors</a>
-            <ul><li><a href="#answer-validation-failures-with-your-own-error">Answer validation failures with your own error</a></li><li><a href="#decide-the-answer-from-all-the-problems">Decide the answer from all the problems</a></li></ul>
+            <ul><li><a href="#answer-validation-failures-with-your-own-error">Answer validation failures with your own error</a></li><li><a href="#decide-the-answer-from-all-the-problems">Decide the answer from all the problems</a></li><li><a href="#answer-after-your-own-lookup">Answer after your own lookup</a></li></ul>
           </li><li><a href="#database-constraint-errors-on-handwritten-routes">Database constraint errors on handwritten routes</a>
             <ul><li><a href="#choose-the-duplicate-error-for-one-write">Choose the duplicate error for one write</a></li></ul>
           </li><li><a href="#check-the-contract">Check the contract</a></li></ul>
@@ -1233,7 +1259,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 10:01:19 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/errors.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

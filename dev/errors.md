@@ -552,6 +552,36 @@ async def create_order(
 - A function that can return `None` keeps the default `422` in the OpenAPI document; pass `default=` too when it never falls back that far. `declares=` lists the classes it returns; the document shows them under their statuses, and `ASGIClient(..., strict_errors=True)` accepts their codes.
 - The same scopes apply as for the classes: route, `RouteGroup` or `API` class, `Mount`, application.
 
+### Answer after your own lookup
+
+A `Schema` body parameter is checked before the action runs, so a caller who sends an invalid body to a row that does not exist, or that is not theirs, gets the validation answer instead of `404` or `403`. Annotate the body `http.Deferred[Schema]` to check it yourself: [access](https://hinoki.caspel.dev/dev/authentication.md), the path and the query are handled as usual, and the body is neither parsed nor checked until the action calls `value()`.
+
+```python
+from hinoki import Schema, errors, http
+
+ROWS = {1: "first"}
+
+
+class Rename(Schema):
+    name: str
+
+
+@http.patch("/notes/{note_id}", input_errors=errors.InputErrors(body=errors.BadRequest))
+async def rename(note_id: int, body: http.Deferred[Rename]) -> dict[str, str]:
+    if note_id not in ROWS:
+        raise errors.NotFound()
+    ROWS[note_id] = body.value().name
+    return {"name": ROWS[note_id]}
+```
+
+`PATCH /notes/9` answers `404` whatever the body holds; `PATCH /notes/1` with `{"name": 3}` answers what an eager body does, `400` here, with the same `details`, because `value()` raises the answer the route's `input_errors=` choose (the default `422 validation_error` without them). Without a call to `value()` the body is never judged, so call it on every path that needs the data.
+
+- `value()` returns the same checked object each time it is called.
+- A malformed or unsupported body (invalid JSON, a wrong media type) also waits for `value()`; the body is still read, and `execution.max_body_bytes` still answers `413`, before the action runs.
+- Path and query problems are answered before the action, as for any action, and are not part of the problems `value()` raises.
+- It takes a JSON `Schema` of a `POST`, `PUT`, `PATCH` or `QUERY` action; anything else raises `RegistrationError` when the routes are bound. The OpenAPI document describes the body as it does a plain `Schema` parameter.
+- On [Kiso](https://hinoki.caspel.dev/dev/kiso.md#what-is-native-and-what-still-runs-in-python) such an action is served by the Python pipeline (`lane_reason` `deferred_body`).
+
 ## Database constraint errors on handwritten routes
 
 By default, Hinoki translates `UniqueViolation` and `ProtectedError` to `409`, while `ForeignKeyViolation`, `CheckViolation` and `NotNullViolation` stay unhandled `500` server errors. Pass `db_errors=errors.DbErrors(...)` on an action (`@http.post(..., db_errors=...)`), a `RouteGroup`, an `API` class, a `Mount` or `Hinoki(...)` to map database constraint failures declaratively on handwritten routes:
