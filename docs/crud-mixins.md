@@ -114,6 +114,49 @@ class Notes(UserOwned, AuditMixin):
         await publish("notes", event.action, event.key)
 ```
 
+## Share the columns: abstract models
+
+A resource mixin states the rule; the model holds the column it reads. Put the column
+and the option in an [abstract model](models.md#share-fields-abstract-models-and-mixins)
+so every table gets them, then name the column in the mixin.
+
+| Resource mixin | Column it needs on the model |
+| --- | --- |
+| `OwnedMixin` | the `owner_column` (a `user_id` or a foreign key to the owner) |
+| `TenantMixin` | `tenant_id` (or the column you name in `owner_column`) |
+| `SoftDeleteMixin` | a nullable `datetime` marked with `@db.soft_delete()`; the option is inherited from an abstract base |
+| `AuditMixin` | none |
+
+<!-- doctest: skip reason="fragment: Model, field, db and the schemas are defined outside this block" -->
+```python
+class PrivateRow(Model, abstract=True):
+    user_id: UUID = field(index=True)
+
+
+@db.soft_delete()
+class Archivable(Model, abstract=True):
+    deleted_at: datetime | None = field(default=None)
+
+
+class Note(PrivateRow, Archivable):
+    title: str = field(max_length=120)
+
+
+class UserOwned(OwnedMixin):
+    owner_column = "user_id"
+    owner_key = from_user("id")
+
+
+@crud(Note, path="/notes", read=NoteOut, delete=True, access=signed_in)
+class Notes(UserOwned, SoftDeleteMixin): ...
+```
+
+Each new private model repeats only its own fields and one `@crud` class; the column,
+the index and the soft-delete option come from the bases. A model without the column,
+or a `SoftDeleteMixin` on a model that is not a soft-delete model, is a
+`RegistrationError` at startup. For a child resource whose owner is on the parent, name
+the relation path in `owner_column` instead (`"team__tenant_id"`).
+
 ## Write your own mixin
 
 An application mixin is a class that derives from `API` (or from a built-in mixin) and
