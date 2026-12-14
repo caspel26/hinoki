@@ -541,17 +541,23 @@ class Binding:
 def _resolve_envelope(
     route: Route, raw_envelope: object, handler_annotation: object
 ) -> tuple[Callable[[object], object], object]:
-    """Turn a pagination ``envelope=`` (callable or generic ``ItemsPage`` class)
-    into ``(callable, return_annotation)``."""
+    """Turn a pagination ``envelope=`` (callable, generic ``ItemsPage``, or
+    concrete ``Schema`` with ``from_page``) into ``(callable, return_annotation)``."""
     if isinstance(raw_envelope, type) and issubclass(raw_envelope, Schema):
-        args = typing.get_args(unwrap(handler_annotation))
-        if len(args) != 1:
-            raise RegistrationError(
-                f"{route.name}: generic pagination envelope "
-                f"{raw_envelope.__name__} requires a Page[T] or OffsetPage[T] "
-                "return annotation"
-            )
-        concrete = raw_envelope.__class_getitem__(args[0])
+        if raw_envelope.is_generic():
+            args = typing.get_args(unwrap(handler_annotation))
+            if len(args) != 1:
+                raise RegistrationError(
+                    f"{route.name}: generic pagination envelope "
+                    f"{raw_envelope.__name__} requires a Page[T] or OffsetPage[T] "
+                    "return annotation"
+                )
+            try:
+                concrete = raw_envelope.__class_getitem__(args[0])
+            except TypeError as exc:
+                raise RegistrationError(f"{route.name}: {exc}") from exc
+        else:
+            concrete = raw_envelope
         from_page = getattr(concrete, "from_page", None)
         if not callable(from_page):
             raise RegistrationError(

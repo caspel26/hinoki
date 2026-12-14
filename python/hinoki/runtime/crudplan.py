@@ -550,6 +550,20 @@ def assign_is_plain(resource: _CrudConfig) -> bool:
     return not resource.assign and not isinstance(resource.identity_key, UserAttr)
 
 
+def _list_pagination_is_plain(resource: _CrudConfig) -> bool:
+    return (
+        type(resource.pagination) is PageNumberPagination
+        and resource.pagination.envelope is None
+        and not resource.pagination.cap_page_size
+        and resource.pagination.max_number == pagination_module.MAX_NUMBER
+        and resource.pagination.on_overflow == "reject"
+        and resource.pagination.repeated == "reject"
+        and not resource.pagination.integral_decimal
+        and resource.pagination.coerce is Coerce.STRICT
+        and resource.pagination.stable
+    )
+
+
 def public_route_is_plain(
     binding: Binding, owner: type[CrudBase], resource: _CrudConfig, action: str
 ) -> bool:
@@ -557,13 +571,7 @@ def public_route_is_plain(
     return (
         resource.item_name == "item_id"
         and resource.detail is None
-        and type(resource.pagination) is PageNumberPagination
-        and resource.pagination.envelope is None
-        and not resource.pagination.cap_page_size
-        and resource.pagination.max_number == pagination_module.MAX_NUMBER
-        and resource.pagination.on_overflow == "reject"
-        and resource.pagination.repeated == "reject"
-        and not resource.pagination.integral_decimal
+        and (action != "list" or _list_pagination_is_plain(resource))
         and owner_is_plain(owner)
         and owner_scope_is_plain(resource)
         and scope_is_plain(resource)

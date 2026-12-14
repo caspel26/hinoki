@@ -40,19 +40,36 @@ def _strip_integral_decimal(text: str) -> str:
     return head if digits.isascii() and digits.isdigit() else text
 
 
+def _canonicalize_lax_int(text: str, *, lax: bool, integral_decimal: bool) -> str:
+    if (
+        (lax or integral_decimal)
+        and text.startswith("-")
+        and len(text) > 1
+        and all(ch == "0" for ch in text[1:])
+    ):
+        return "0"
+    if lax and text.isascii() and text.isdigit():
+        return text.lstrip("0") or "0"
+    return text
+
+
 def _normalize_query_int(raw: str, *, lax: bool, integral_decimal: bool) -> str:
     """Normalize bounded query integer text for ``Coerce.LAX`` and
     ``integral_decimal=True`` without evaluating arbitrary integers."""
     if len(raw) > MAX_LOOSE:
         return raw
-    text = raw
-    if lax:
-        text = text.strip()
-        if text.startswith("+") and len(text) > 1:
-            text = text[1:]
+    text = raw.strip() if lax else raw
+    if (
+        lax
+        and text.startswith("+")
+        and len(text) > 1
+        and text[1].isascii()
+        and text[1].isdigit()
+    ):
+        text = text[1:]
     if integral_decimal:
         text = _strip_integral_decimal(text)
-    return text
+    return _canonicalize_lax_int(text, lax=lax, integral_decimal=integral_decimal)
 
 
 def loose_integer(raw: str) -> str:
@@ -406,7 +423,16 @@ class CursorPagination:
         default_size, upper = self.limits
         size, token, errors = core.parse_cursor_params(query, default_size, upper)
         if errors:
-            raise ValidationError([ErrorDetail(*err) for err in errors])
+            raise ValidationError(
+                [
+                    query_problem(
+                        *err,
+                        minimum=1,
+                        upper=upper if err[0] == "limit" else MAX_TOKEN,
+                    )
+                    for err in errors
+                ]
+            )
         return CursorParams(size, token, self)
 
     @staticmethod
@@ -471,6 +497,19 @@ class OffsetParams:
         return self.limit
 
 
+def _eval_envelope(
+    envelope: Callable[[Any], object] | type[Schema],
+    page: Page[Any] | OffsetPage[Any],
+) -> object:
+    if isinstance(envelope, type) and issubclass(envelope, Schema):
+        if envelope.is_generic():
+            return {"items": page.items, "count": page.total}
+        from_page = getattr(envelope, "from_page", None)
+        if callable(from_page):
+            return from_page(page)
+    return cast("Callable[[Any], object]", envelope)(page)
+
+
 @dataclass(frozen=True, slots=True)
 class OffsetPage[T]:
     """One limit/offset slice of results plus the total row count."""
@@ -487,9 +526,7 @@ class OffsetPage[T]:
 
     def _build_envelope(self) -> object:
         assert self.envelope is not None  # noqa: S101 - caller checks
-        if isinstance(self.envelope, type) and issubclass(self.envelope, ItemsPage):
-            return self.envelope.from_page(self)
-        return cast("Callable[[OffsetPage[Any]], object]", self.envelope)(self)
+        return _eval_envelope(self.envelope, self)
 
     def dump(self) -> object:
         if self.envelope is not None:
@@ -749,9 +786,7 @@ class Page[T]:
 
     def _build_envelope(self) -> object:
         assert self.envelope is not None  # noqa: S101 - caller checks
-        if isinstance(self.envelope, type) and issubclass(self.envelope, ItemsPage):
-            return self.envelope.from_page(self)
-        return cast("Callable[[Page[Any]], object]", self.envelope)(self)
+        return _eval_envelope(self.envelope, self)
 
     def dump(self) -> object:
         if self.envelope is not None:
