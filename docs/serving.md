@@ -40,7 +40,7 @@ Both commands run on **Kiso**, Hinoki's own Rust server, unless you choose
 
 | | Kiso (default) | Granian |
 | --- | --- | --- |
-| What it is | Hinoki's HTTP server in the native extension (Rust: hyper, tokio, rustls) | A general-purpose ASGI server, installed with the `server` extra |
+| What it is | Hinoki's HTTP server in the native extension (Rust: hyper, tokio, rustls) | A general-purpose ASGI server, installed with the `granian` extra |
 | Runs on the native lane | Eligible routes skip Python routing and binding ([details](kiso.md#what-is-native-and-what-still-runs-in-python)) | Every request goes through the ASGI pipeline |
 | Access log | Kiso's own, with `access_log_format`, `access_log_skip`, `server_timing` | Granian's |
 | Hinoki [middleware](middleware.md) | Yes; the route runs in Python instead of the native lane | Yes, identical |
