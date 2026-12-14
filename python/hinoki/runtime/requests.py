@@ -24,6 +24,7 @@ from hinoki.parsers import (
 from hinoki.runtime.binding import (
     MISSING,
     Binding,
+    BodyFailure,
     RequestData,
     TypedBody,
     parse_query,
@@ -231,10 +232,21 @@ def build_request(
         body, files = upload_body(request, binding.takes_text)
         return request, RequestData(path, query, body, principal, files)
     if binding.needs_body:
-        body = typed_body(binding, request)
-        if body is None:
-            body = body_value(request, binding.takes_text)
+        body = bind_body(binding, request)
     return request, RequestData(path, query, body, principal, {})
+
+
+def bind_body(binding: Binding, request: Request) -> object:
+    """The body the parameters bind. A ``Deferred`` parameter keeps a failure
+    to read it, for the action to meet when it asks for the value."""
+    try:
+        typed = typed_body(binding, request)
+        body = body_value(request, binding.takes_text) if typed is None else typed
+    except InvalidBody as exc:
+        if not any(p.deferred for p in binding.params):
+            raise
+        return BodyFailure(exc)
+    return body
 
 
 def upload_body(
@@ -257,7 +269,7 @@ def typed_body(binding: Binding, request: Request) -> TypedBody | None:
     when the parser, the source or the input needs the parse-then-validate
     path (which then reports the same errors)."""
     param = binding.body_param
-    if param is None or param.schema is None or param.text:
+    if param is None or param.schema is None or param.text or param.deferred:
         return None
     parser = choose(request.parsers, request.content_type)
     if type(parser) is not JSONParser or not is_native_parser(parser):
