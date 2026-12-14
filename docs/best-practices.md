@@ -79,6 +79,7 @@ class ProjectSettings(
 
 Models describe tables; `Schema` classes describe the public wire contract. Never return a `Model` instance directly from an action. Define separate `Schema` classes by role:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/apps/billing/schemas.py
 from datetime import datetime
@@ -127,6 +128,7 @@ class InvoiceOut(Schema):
 
 Endpoints are public by default. Define authentication providers (`BearerAuth`, `JWTAuth`, `ClaimsJWTAuth`, `APIKeyAuth`, `HeaderAuth`) and `Permission` enums once, compose them into named `Access` policies, and attach them on the `RouteGroup` or action:
 
+<!-- doctest: skip reason="fragment: User is defined outside this block" -->
 ```python
 # notes/security.py
 from hinoki import Access, Caller
@@ -174,6 +176,7 @@ Hinoki never lazy-loads relations; accessing an unloaded relation raises `Relati
 
 For multi-row writes, prefer bulk methods over loops:
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 # Batch writes instead of awaiting inside a loop
 created = await Invoice.abulk_create(items, returning=False)
@@ -207,6 +210,7 @@ Never return an unbounded table scan; enforce `Actions.require_pagination` in yo
 
 When a read-only endpoint returns a list or page of a `Schema` without mutating the items in Python, use `aproject(Schema)` or `apaginate_as(Schema, page, concurrent=True)`:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/apps/billing/api.py
 from hinoki import RouteGroup
@@ -261,6 +265,7 @@ Keep `server.runtime_threads` (default `1`) small unless profiling shows the Rus
 
 Tests must never touch production data, real accounts or external mail servers. Point test settings at a throwaway database (an isolated per-test SQLite file migrated with `migrator.apply`, or disposable PostgreSQL/MySQL/MariaDB servers via `HINOKI_TEST_DATABASE_URL`, `HINOKI_TEST_MYSQL_URL` and `HINOKI_TEST_MARIADB_URL`) and drive requests in-process through `ASGIClient` (or `SyncClient` for synchronous tests) from `hinoki.testing`:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/billingtest.py
 from hinoki.testing import ASGIClient

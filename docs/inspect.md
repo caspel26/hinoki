@@ -88,6 +88,8 @@ uv run hinoki check --phase static
 | `--live` | also compare the models with the live database for rule `HNK-DB-003` (opens a read-only connection; enables the rule when the rule set does not list it) | off |
 | `--database URL` | database for `--live`; else `HINOKI_DATABASE_URL`, the application's database setting, then local SQLite | see [which database](migrations.md#which-database) |
 | `--lanes-against SNAPSHOT` | warn about a route that left the native lane since this [lane snapshot](#lane-snapshot) | off |
+| `--suggest` | print the [mechanical fixes](#check-fixes) as a unified diff and change nothing; the exit status is the one `check` would give | off |
+| `--fix` | apply the same fixes to the source files (cannot be combined with `--suggest`) | off |
 
 Before the rules run, `check` loads and checks the application's `ui.Component` classes and composes the templates as startup does: the configured theme (`[ui] theme`) and the app's templates directory (`[ui] templates` in `hinoki.toml`) with the built-in components, and each included admin and page renderer with its own theme and override directory. Every template problem found is an `error:` line with its file, line and column, followed by the source line and a caret, and the exit status is `2` ([page templates](templates.md#checked-at-startup)).
 
@@ -150,6 +152,38 @@ lane is printed under `Lane changes:` (the JSON key `lane_changes` appears only
 when there is a change). A lane change never changes the exit status, but an
 unreadable snapshot, or an application with no native lane, exits `2`; see
 [the lane snapshot](#lane-snapshot).
+
+### Mechanical fixes {#check-fixes}
+
+`check --suggest` prints the fixes that cannot change behaviour as a unified diff
+and writes nothing; `check --fix` applies them, and only with that flag. Today one
+rule has such a fix: [`HNK-DB-001`](rules.md) pins the model's current derived
+table name with a `table=` class keyword, so the physical table keeps its name.
+Every other rule asks for a decision (a policy, a transaction, a return type, an
+index that needs a migration), and waivers are never edited.
+
+```sh
+uv run hinoki check --suggest
+```
+
+```diff
+--- a/blog/models.py
++++ b/blog/models.py
+@@ -1,6 +1,6 @@
+ from hinoki.orm import Model, field
+
+
+-class Note(Model):
++class Note(Model, table="blog_notes"):
+     id: int = field(primary_key=True)
+     title: str = field(max_length=40)
+```
+
+A fix is refused, with a `not fixed:` line on standard error, when the class is not
+found exactly once, its header has a starred argument, or the file changed since the
+rules ran; the rest still apply, and the exit status stays `1` while a violation
+remains. A second `--fix` finds nothing to change. With `--format json` the diff goes
+to standard error so the report stays valid JSON.
 
 Exit status is `0` when no rule fails, `1` for violations and `2` when the target
 or the checks cannot run. An application with no rules passes with `0 rule(s)` and

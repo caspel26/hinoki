@@ -206,7 +206,11 @@ def read_bytes(path: Path) -> bytes:
 
 def load(path: Path) -> Spec:
     """Read, bound and parse ``path``; nothing in it is executed or fetched."""
-    raw = read_bytes(path)
+    return parse(read_bytes(path))
+
+
+def parse(raw: bytes) -> Spec:
+    """Bound and parse the bytes of a document (a file or a fetched response)."""
     check_depth(raw)
     try:
         doc = jsontext.loads(raw)

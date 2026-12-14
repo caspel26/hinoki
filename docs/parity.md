@@ -184,6 +184,7 @@ Without recorders outbound calls are not compared; there is no built-in recorder
 
 The engine is a library, so a reseeding fixture of your own can sit between write cases:
 
+<!-- doctest: skip reason="needs the parity.toml of a ported project" -->
 ```python
 from hinoki.parity import Catalogue, Runner
 

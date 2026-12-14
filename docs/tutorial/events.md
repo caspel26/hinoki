@@ -13,6 +13,7 @@ emits `Created[Task]`, and `complete_task` ([chapter 4](3-operations.md)) emits
 `Updated[Task]` itself because `aupdate_where` emits no model event. The
 `activity` app listens:
 
+<!-- doctest: skip reason="imports tracker, a module of the reader's own project or an optional dependency" -->
 ```python
 # tracker/apps/activity/events.py
 from hinoki import events

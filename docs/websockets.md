@@ -14,6 +14,7 @@ related:
 The handler is an `async def` that receives an `http.WebSocket` and exchanges whole
 messages with the client: text, binary or JSON checked against a `Schema`.
 
+<!-- doctest: skip reason="imports chat, a module of the reader's own project or an optional dependency" -->
 ```python
 # chat/echo.py
 from hinoki import http
@@ -123,6 +124,7 @@ class Tokens(BearerAuth[str]):
 READ = Access(Tokens(), permissions=["chat:read"])
 ```
 
+<!-- doctest: skip reason="imports chat, a module of the reader's own project or an optional dependency" -->
 ```python
 # chat/inbox.py
 from hinoki import Caller, http
@@ -165,6 +167,7 @@ first one the client offered and returns it in the `101` answer
 A mapping gives each subprotocol its own `Access`, which runs after the
 action's:
 
+<!-- doctest: skip reason="imports chat, a module of the reader's own project or an optional dependency" -->
 ```python
 # chat/feed.py
 from hinoki import http
@@ -193,6 +196,7 @@ Reading or sending on a closed connection raises `http.WebSocketClosed` (with `c
 `reason`); a handler may let it propagate, since it is not an error. Text that
 is not JSON closes with `1007`, JSON that fails validation with `1008`.
 
+<!-- doctest: skip reason="imports chat, a module of the reader's own project or an optional dependency" -->
 ```python
 from hinoki import Schema, http
 

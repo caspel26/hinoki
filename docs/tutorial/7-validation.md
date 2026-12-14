@@ -45,6 +45,7 @@ class Registration(Schema):
             )
 ```
 
+<!-- doctest: continue -->
 ```python
 # registration.py (continued)
 user = Registration.validate(

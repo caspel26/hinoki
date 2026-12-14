@@ -31,6 +31,7 @@ multiple of a positive step. It runs after the bounds and fails with
 `multiple_of`. A `float` field refuses `multiple_of` (float multiples are
 inexact): use `Decimal`.
 
+<!-- doctest: skip reason="the last line raises ValidationError on purpose" -->
 ```python
 from decimal import Decimal
 from typing import Annotated

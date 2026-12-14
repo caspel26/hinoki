@@ -12,6 +12,7 @@ A model can react to its own writes with `before_save`, `before_create`,
 `after_create` and `after_save`. Each is an ordinary method, `def` or
 `async def`, taking only `self`. A model without hooks pays nothing.
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 import logging
@@ -102,6 +103,7 @@ them; an exception in one is logged and does not undo the commit. See
 
 ## Where hooks run
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 class Invoice(Model):
     ...

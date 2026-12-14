@@ -143,6 +143,7 @@ A parameter is **optional** when every read of it is guarded by an `{% if %}` or
 
 ## From Python: `ui.use`
 
+<!-- doctest: skip reason="signature sketch, not code" -->
 ```python
 ui.use(name, /, **values) -> ui.Use
 ```
@@ -151,6 +152,7 @@ ui.use(name, /, **values) -> ui.Use
 * A value that is a `ui.Block`, or a non-empty list or tuple of blocks, is rendered by Hinoki and placed as HTML; for `children`, an empty list is an empty block too. Anything else is data: text, numbers, records, lists of records. A `Raw` string or any other `str` given to `ui.use` is text and is escaped.
 * The blocks inside a `ui.use` are rendered without the admin's own blocks (`Form`, `ActionButton`), as inside a `ui.Component`, and nest at most 16 levels.
 
+<!-- doctest: skip reason="fragment: ui is defined outside this block" -->
 ```python
 ui.use(
     "Orders",
