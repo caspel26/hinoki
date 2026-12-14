@@ -702,6 +702,19 @@ def render_blocks(view: View, blocks: Sequence[object]) -> Raw:
     return ui_render.render_blocks(context_of(view), blocks)
 
 
+def render_confirm_blocks(site: Site, owner: str, blocks: Sequence[Block]) -> Raw:
+    """Render read-only preview blocks for a confirmation page."""
+    if not blocks:
+        return Raw("")
+    ctx = Context(
+        templates=site.admin.templates,
+        fragments=site.parts,
+        owner=owner,
+        extra={Chart: lambda _ctx, block: chart_html(block)},
+    )
+    return ui_render.render_blocks(ctx, blocks)
+
+
 def count_forms(blocks: Sequence[object]) -> int:
     return sum(
         count_forms(block.blocks)

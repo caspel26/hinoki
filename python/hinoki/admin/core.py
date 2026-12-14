@@ -33,6 +33,7 @@ from hinoki.admin.modeladmin import ModelAdmin
 from hinoki.admin.pages import PageSpec, build_spec, check_permission, page_view
 from hinoki.admin.parts import Event, Link
 from hinoki.admin.site import DASHBOARD_STATS, SECURITY_HEADERS, find_registration
+from hinoki.admin.staging import ActionStageStore
 from hinoki.admin.templates import Templates, TemplatesDirectory, placeholders
 from hinoki.admin.themes import Theme
 from hinoki.admin.users.auth import (
@@ -264,6 +265,7 @@ class Admin:
         self.models: dict[str, ModelAdmin[Any]] = {}
         self.pages: dict[str, PageSpec] = {}
         self.actions: dict[str, ActionSpec] = {}
+        self.staging = ActionStageStore()
         self._custom_shapes: set[tuple[str, tuple[str, ...]]] = set()
         self._param_names: dict[tuple[str, ...], str] = {}
         self.manage_users = manage_users

@@ -34,6 +34,7 @@ CONFIRM_FIELD = "_confirmed"
 CONFIRM_TTL = 600
 CONFIRM_INVALID = "The confirmation is invalid. Reload and try again."
 CONFIRM_EXPIRED = "The confirmation expired; confirm again."
+CONFIRM_USED = "This confirmation has already been used. Submit the form again."
 MIN_SECRET = 32
 _CONFIRM_PARTS = 3
 
