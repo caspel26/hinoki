@@ -161,6 +161,7 @@ rules = ["notes.rules:project_rules"]
 
 `notes/main.py` declares the application:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py
 from hinoki import Hinoki
@@ -235,6 +236,7 @@ requires = []
 After adding an endpoint or a group to the app's own route list, mount that list
 in the project's route map:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/routes.py
 from hinoki import Includable, Mount
@@ -397,6 +399,7 @@ class Member(Model):
 
 The tasks app belongs to a member through a foreign key:
 
+<!-- doctest: skip reason="imports tracker, a module of the reader's own project or an optional dependency" -->
 ```python
 # tracker/apps/tasks/models.py
 from datetime import datetime
@@ -504,6 +507,7 @@ Source: https://hinoki.caspel.dev/dev/tutorial/2-schemas.md
 A model describes a table; a `Schema` describes what crosses the API. A column
 reaches a client only when a schema names it.
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # tracker/apps/tasks/schemas.py
 from typing import Annotated
@@ -561,6 +565,7 @@ First, who may call. A bearer token resolves to a `Member` through its SHA-256 d
 names the permission that every task action requires. The policy lives in the
 members app, so every app reuses it:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # tracker/apps/members/security.py
 """Authentication: an opaque bearer token resolved to a ``Member``."""
@@ -618,6 +623,7 @@ Then the actions. List, retrieve, create and delete are generated from the
 model by `@crud`; the one action it cannot know, `complete`, is handwritten in
 the same class:
 
+<!-- doctest: skip reason="imports tracker, a module of the reader's own project or an optional dependency" -->
 ```python
 # tracker/apps/tasks/api.py
 """HTTP layer of the tasks app: generated CRUD plus one handwritten action."""
@@ -684,6 +690,7 @@ that mixes public and protected actions, annotate `Caller[Member] | None`. See
 The project's `tracker/routes.py` defines the public `GET /health` check and
 mounts each exposed app explicitly with `Mount(...)`:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # tracker/routes.py
 from hinoki import Includable, Mount, Schema, http
@@ -744,6 +751,7 @@ The two smaller apps follow the same shape. `members` has one handwritten
 action, `GET /members/me`, and `activity` has a read-only generated list scoped
 to the caller:
 
+<!-- doctest: skip reason="imports tracker, a module of the reader's own project or an optional dependency" -->
 ```python
 # tracker/apps/activity/api.py
 """HTTP layer of the activity app, mounted at ``/activity`` by hinoki.toml."""
@@ -809,6 +817,7 @@ HTTP handler:
 
 It starts with one scoped query that every action reuses:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # tracker/apps/tasks/operations.py
 from uuid import UUID
@@ -828,6 +837,7 @@ def mine(owner_id: UUID) -> QuerySet[Task]:
 
 Writes put the owner in the statement itself:
 
+<!-- doctest: skip reason="fragment: UUID is defined outside this block" -->
 ```python
 # tracker/apps/tasks/operations.py (continued)
 async def complete_task(owner_id: UUID, task_id: UUID) -> Task:
@@ -893,6 +903,7 @@ emits `Created[Task]`, and `complete_task` ([chapter 4](https://hinoki.caspel.de
 `Updated[Task]` itself because `aupdate_where` emits no model event. The
 `activity` app listens:
 
+<!-- doctest: skip reason="imports tracker, a module of the reader's own project or an optional dependency" -->
 ```python
 # tracker/apps/activity/events.py
 from hinoki import events
@@ -1075,6 +1086,7 @@ class TrackerSettings(settings.AppSettings, prefix="TRACKER_"):
 `main.py` declares the application at module level. It names no route, event
 handler, middleware or rule, because `Hinoki()` reads them from `hinoki.toml`:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # tracker/main.py
 from hinoki import Hinoki
@@ -1193,6 +1205,7 @@ The tests of the Tracker need no environment variable: the fixture in
 into a SQLite file in a temporary directory, creates the members Ann and Ben and
 builds the application with `create_app(settings)` around that file:
 
+<!-- doctest: skip reason="fragment: pytest is defined outside this block" -->
 ```python
 # tracker_tests/conftest.py (excerpt)
 @pytest.fixture
@@ -1213,6 +1226,7 @@ async def world(tmp_path: Path) -> AsyncIterator[World]:
 Operations need no HTTP, so test them directly. Then drive the whole stack with
 the in-process client:
 
+<!-- doctest: skip reason="fragment: World is defined outside this block" -->
 ```python
 # tracker_tests/trackerapitest.py (excerpt)
 async def test_completing_twice_is_a_conflict_and_done_tasks_are_kept(
@@ -1292,6 +1306,7 @@ class Registration(Schema):
             )
 ```
 
+<!-- doctest: continue -->
 ```python
 # registration.py (continued)
 user = Registration.validate(
@@ -1550,6 +1565,7 @@ mounting them in `notes/routes.py` with `Mount("/billing", billing_routes)`, so
 paths inside the app never repeat the prefix, and `notes/main.py` loads
 `notes/routes.py` from `hinoki.toml` automatically:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py (as hinoki new wrote it)
 from hinoki import Hinoki
@@ -1629,6 +1645,8 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [OpenAPI document](https://hinoki.caspel.dev/dev/openapi.md): the OpenAPI 3.2 document (3.1 on request) generated from routes, signatures and `Schema` declarations, with tag descriptions and per-action or per-group `deprecated`.
 - [Import an OpenAPI document](https://hinoki.caspel.dev/dev/import-openapi.md): `hinoki import openapi` turns a JSON document into schemas, errors, access stubs and routes whose handlers raise `NotImplementedError`.
 - [Compare two servers](https://hinoki.caspel.dev/dev/parity.md): `hinoki parity` sends one request catalogue to a reference and a candidate server and compares status, headers and JSON by structure, type and key order, with strict known divergences.
+- [Diff two contracts](https://hinoki.caspel.dev/dev/diff-contract.md): `hinoki diff-contract` compares two OpenAPI documents and optionally live GET answers, with an allowlist and a nonzero exit on unapproved differences.
+- [Explain and replay a request](https://hinoki.caspel.dev/dev/explain.md): `hinoki explain` shows what a recorded request did and writes it as a pytest case.
 
 ## Security and checks
 
@@ -1705,6 +1723,7 @@ SQL features overlap. With nothing configured, the database is local SQLite at
    otherwise add the field to your settings class. Name a TOML file only if
    you will use one (step 2): the file named by `toml=` must exist.
 
+    <!-- doctest: skip reason="fragment: settings is defined outside this block" -->
     ```python
     # notes/settings.py
     class ProjectSettings(settings.AppSettings, prefix="NOTES_", dotenv=".env"):
@@ -1977,6 +1996,7 @@ A script, a one-off task or a test fixture opens its own pool with
 find it. Run it from the project root so a relative SQLite path and `.env`
 match the server's:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # scripts/unpaid.py
 import asyncio
@@ -2034,6 +2054,7 @@ A `DatabaseModule` in `modules=`, or installed with `app.install(...)`, replaces
 the one Hinoki builds from the settings, for example to use a URL chosen at
 runtime:
 
+<!-- doctest: skip reason="fragment: app is defined outside this block" -->
 ```python
 # notes/main.py (excerpt)
 from hinoki.db import DatabaseModule
@@ -2181,6 +2202,7 @@ one makes every create pass the value. Opt in to
   `remember`, `concrete` or `write_update`. Both raise `RegistrationError` when
   the class is defined; rename yours:
 
+    <!-- doctest: continue -->
     ```python
     class Session(Model):
         id: int = pk()
@@ -2309,6 +2331,7 @@ SQLite converts a number stored alone in it, so a large integer loses digits and
 | MySQL, MariaDB | `decimal(65,30)` | the same; read back with scale 30 (`Decimal("1.5")` returns as `Decimal("1.500…0")`, equal in value) |
 | SQLite | `text` (its exact spelling) | `=`, `ne`, `in`, `isnull` only; `12.3` and `12.30` differ; range filters and `order_by` raise `FieldError` |
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 from decimal import Decimal
@@ -2319,6 +2342,7 @@ class Price(Model):
     amount: Decimal
 ```
 
+<!-- doctest: skip reason="fragment: Price is defined outside this block" -->
 ```python
 # inside an async operation
 # every backend
@@ -2381,6 +2405,7 @@ migration plan, project or admin registration, or a foreign key to it).
 `constraints=Field(...)` for built-in checks and `validators=(...)` for
 synchronous application rules:
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 from hinoki import Field
@@ -2426,6 +2451,7 @@ constraints remain authoritative.
 An abstract model has no table: it is not migrated, cannot be queried and only
 exists to be subclassed.
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 class Keyed(Model, abstract=True):
@@ -2547,6 +2573,7 @@ partial unique index for live rows needs a custom SQL migration.
 
 `many_to_many(...)` is a class attribute, not a column: the model keeps its own columns and Hinoki generates (or adopts) a bridge model that holds the links.
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 class Label(Model):
@@ -2576,6 +2603,7 @@ Options that describe a model beyond its columns are decorators, read top to
 bottom like action decorators. There is no nested `class Meta`; only names stay
 class keywords.
 
+<!-- doctest: skip reason="fragment: Customer is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py
 from datetime import datetime
@@ -2624,6 +2652,7 @@ as `from hinoki.orm import unique, timestamps` working.
 `@db.unique("a", "b")` adds `UNIQUE (a, b)` to the table; it needs two or more
 distinct columns. A single column uses `field(unique=True)`.
 
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 ```python
 @db.unique("customer_id", "reference", name="uq_quotes_customer_reference")
 class Quote(Model):
@@ -2763,6 +2792,7 @@ first, or register an error handler for it.
 Text such as `on_delete="cascade"`, and `SET_NULL` on a non-nullable field, are
 refused with `RegistrationError` at import:
 
+<!-- doctest: continue -->
 ```python
 # notes/apps/billing/models.py (continued)
 @db.indexed("invoice_id")
@@ -2780,6 +2810,7 @@ database enforces it.
 
 A schema created by another framework (a Django PostgreSQL database, for example) often holds foreign keys with no `ON DELETE` rule, so the database refuses to delete a parent that still has children. `foreign_key(..., enforce="python")` keeps the rule in Python instead:
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 class Device(Model, table="devices"):
@@ -2805,6 +2836,7 @@ async def remove_user(user_id: int) -> None:
 
 ## Load related rows
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 # inside an async operation
 invoices = await Invoice.all().select_related("customer")
@@ -2834,6 +2866,7 @@ query again.
 
 A one-to-one relation is a foreign key with `unique=True`:
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 class BillingProfile(Model):
@@ -2861,6 +2894,7 @@ migration on PostgreSQL, MySQL and MariaDB.
 Declare the relation on a model; Hinoki generates and migrates the bridge table
 (`<owner table>_<name>`, one column per side, a composite unique constraint).
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 class Tag(Model):
     id: UUID = pk(default_factory=uuid4)
@@ -2875,6 +2909,7 @@ class Post(Model):
     )
 ```
 
+<!-- doctest: skip reason="fragment: post is defined outside this block" -->
 ```python
 # inside an async operation
 await post.tags.aadd(red, blue)  # idempotent
@@ -2935,6 +2970,7 @@ association model with extra columns stays available as in earlier releases
 
 ### An association model with its own columns
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 class Tag(Model):
@@ -2958,6 +2994,7 @@ class InvoiceTag(Model):
 The composite unique constraint stops duplicate pairs and indexes `invoice_id`;
 `@db.indexed("tag_id")` indexes the other side. Link and read:
 
+<!-- doctest: skip reason="fragment: Tag is defined outside this block" -->
 ```python
 # inside an async operation
 tag = await Tag.acreate(name="priority")
@@ -2977,6 +3014,7 @@ A foreign key in an [abstract model or mixin](https://hinoki.caspel.dev/dev/mode
 is registered once per table model that inherits it. Give the reverse relation
 a per-model name with the `{model}` placeholder (the class name in lower case):
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 class CustomerOwned(Model, abstract=True):
@@ -3015,6 +3053,7 @@ models from [Define models](https://hinoki.caspel.dev/dev/models.md).
 
 === "Async"
 
+    <!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
     ```python
     # inside an async operation or handler
     invoice = await Invoice.aget(id=invoice_id)
@@ -3030,6 +3069,7 @@ models from [Define models](https://hinoki.caspel.dev/dev/models.md).
 
 === "Sync"
 
+    <!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
     ```python
     # inside a sync handler (runs in the bounded worker pool)
     invoice = Invoice.get(id=invoice_id)
@@ -3167,6 +3207,7 @@ metadata.
 * **Forward foreign keys**: traverse a foreign-key relation with `__` and any
   operator above:
 
+  <!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
   ```python
   invoices = await Invoice.filter(customer__name__contains="acme", paid=False)
   ```
@@ -3176,6 +3217,7 @@ metadata.
 * **Many-to-many links**: filter on a target field (`tags__slug="rust"`) or
   test whether any live link exists (`tags__isnull=True` / `False`):
 
+  <!-- doctest: skip reason="fragment: Post is defined outside this block" -->
   ```python
   rust_posts = await Post.filter(tags__slug="rust")
   untagged = await Post.filter(tags__isnull=True)
@@ -3213,6 +3255,7 @@ A reusable query is a typed class method returning a `QuerySet`. There is no
 hidden manager: `Model.all()` means every live row on a soft-delete model and
 every row on an ordinary model.
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 from typing import Self
@@ -3232,6 +3275,7 @@ class Invoice(Model):
 Pass it where the framework asks for a base query, so every operation sees the
 same rows:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/api.py
 from typing import Any
@@ -3284,6 +3328,7 @@ same query, every row is returned by one of the two and never by both. Rows for
 which the condition is unknown, because the column is `NULL` or the related row
 is missing, are therefore kept by `exclude`:
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 # inside an async operation
 others = await Invoice.exclude(reference="INV-7")
@@ -3317,6 +3362,7 @@ each = await Invoice.exclude(paid=True).exclude(reference="INV-7")  # NOT a AND 
 `for_update()` locks the rows a query returns until the transaction ends, so a
 read-modify-write cannot lose another writer's change:
 
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 ```python
 # inside an async operation
 async with db.atomic():
@@ -3332,6 +3378,7 @@ out, which suits a queue of workers, and `nowait=True` raises
 aborts the whole transaction after that error, so take the lock in a nested
 `db.atomic()` when the transaction should go on:
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 # notes/apps/billing/operations.py (PostgreSQL, MySQL or MariaDB)
 from uuid import UUID
@@ -3456,6 +3503,7 @@ condition instead (`Product.filter(id=pid, stock__gte=n)`), which updates no row
 
 ## Create and update
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 # inside an async operation
 invoice = await Invoice.acreate(InvoiceIn(reference="INV-8"), customer_id=customer.id)
@@ -3494,6 +3542,7 @@ when it equals the stored value.
 `abulk_create`, `abulk_update` and `abulk_delete` (sync `bulk_*`) each run in
 one transaction, or a savepoint inside an open one:
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 # inside an async operation
 rows = await Invoice.abulk_create(
@@ -3523,6 +3572,7 @@ By default a write returns the stored row (`RETURNING` on PostgreSQL and SQLite,
 a follow-up `SELECT` in the same transaction on MySQL and MariaDB).
 `returning=False` skips that:
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 # inside an async operation
 draft = await Invoice.acreate(reference="D-1", customer_id=customer.id, returning=False)
@@ -3549,6 +3599,7 @@ declare a field named `returning`.
 Combine conditions with `&` (AND), `|` (OR) and `~` (NOT) using `Q` from
 `hinoki.orm`:
 
+<!-- doctest: skip reason="fragment: Item is defined outside this block" -->
 ```python
 from hinoki.orm import Q
 
@@ -3565,6 +3616,7 @@ refused so outer rows never multiply. Nesting is bounded to 16 levels.
 `Model.aupsert(...)` (and sync `upsert(...)`) inserts a row or updates it on
 conflict:
 
+<!-- doctest: skip reason="fragment: Item is defined outside this block" -->
 ```python
 item = await Item.aupsert(
     conflict_target="sku",
@@ -3584,6 +3636,7 @@ write validated rows in bounded batches inside a single transaction.
 `QuerySet` provides `asum`, `aavg`, `amin`, `amax`, `aaggregate` and
 `group_by(...)` (with sync twins `sum`, `avg`, `min`, `max`, `aggregate`):
 
+<!-- doctest: skip reason="fragment: Item is defined outside this block" -->
 ```python
 from hinoki.orm import Count, Max, Sum
 
@@ -3606,6 +3659,7 @@ still apply.
 key can also be a column across one forward relation, `TruncDay(column, tz=None)`,
 or `TruncHour(column, tz=None)` on a `datetime` column:
 
+<!-- doctest: skip reason="fragment: Rating is defined outside this block" -->
 ```python
 from zoneinfo import ZoneInfo
 
@@ -3656,6 +3710,7 @@ per_hour = await (
 column by the calendar day or the hour in a named IANA zone. Pass a
 `ZoneInfo` from the standard library:
 
+<!-- doctest: skip reason="needs PostgreSQL, run by tests/docsgroupbylocaltest.py" -->
 ```python
 from datetime import datetime
 from uuid import UUID
@@ -3733,6 +3788,7 @@ A model can react to its own writes with `before_save`, `before_create`,
 `after_create` and `after_save`. Each is an ordinary method, `def` or
 `async def`, taking only `self`. A model without hooks pays nothing.
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 import logging
@@ -3823,6 +3879,7 @@ them; an exception in one is logged and does not undo the commit. See
 
 ## Where hooks run
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 class Invoice(Model):
     ...
@@ -3932,6 +3989,7 @@ An `in_transaction` failure or timeout propagates to the writer, which rolls bac
 
 A plain `def` `after_commit` handler does not run on the sync handler threads. A sync handler waits while its `save()`, `with db.atomic():` or `run_sync(events.emit(...))` delivers the event, and a request of an `atomic=True` route holds a database connection while it waits for a thread, so a `def` handler queued behind them could never start. It runs on a second set of threads, opened on first use, with the same `execution.sync_workers` and `execution.sync_queue` limits; beyond both, the handler is not run and the failure is logged and counted. A `def` handler that itself writes or emits to another `def` handler uses a further set, so a worker can hold up to `sync_workers` additional threads for each level of nesting in use, bounded by `events.max_depth`.
 
+<!-- doctest: continue -->
 ```python
 from hinoki.blocking import run_sync
 
@@ -3969,6 +4027,7 @@ Events stay per app because a handler belongs to the models and behaviour of one
 
 ## Testing
 
+<!-- doctest: skip reason="fragment: app is defined outside this block" -->
 ```python
 with app.events.capture() as seen:
     ...  # code under test emits events
@@ -4517,6 +4576,7 @@ Validation, construction and JSON serialization run in Rust.
 
 ## Validate input
 
+<!-- doctest: continue -->
 ```python
 data = InvoiceIn.validate({"reference": "INV-1"})
 ```
@@ -4543,6 +4603,7 @@ provided and narrows `X | Unset` to `X` for type checkers.
 
 ## Convert to and from rows
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 # inside an async operation
 invoice = await Invoice.acreate(data, customer_id=customer.id)
@@ -4570,6 +4631,7 @@ return.
 An instance is frozen. `replace(**changes)` returns a validated copy; an
 unknown name raises `TypeError`:
 
+<!-- doctest: skip reason="fragment: InvoiceOut is defined outside this block" -->
 ```python
 card = InvoiceOut.validate(payload)
 paid = card.replace(paid=True)
@@ -4577,6 +4639,7 @@ paid = card.replace(paid=True)
 
 `dump()` projects to JSON-compatible data:
 
+<!-- doctest: skip reason="fragment: out is defined outside this block" -->
 ```python
 out.dump(exclude_unset=True)
 out.dump(include={"id", "reference"})
@@ -4624,6 +4687,7 @@ A strict type checker reports such a field as an incompatible override of the
 base method, and then reads `Report.fields` as the field, hence the comments
 above. An alias keeps the same wire name without them:
 
+<!-- doctest: continue -->
 ```python
 class Report(Schema):
     columns: list[str] = Field(default_factory=list, alias="fields")
@@ -4636,6 +4700,7 @@ write.
 
 ## Wire aliases
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 # notes/apps/billing/schemas.py (continued)
 class CustomerOut(Schema):
@@ -4655,6 +4720,7 @@ contain `.`, `[` or `]`. Models take no aliases.
 
 ## Document a field
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 class TagOut(Schema):
     name: Annotated[
@@ -4672,6 +4738,7 @@ to the property and change nothing about validation.
 
 ## Computed fields
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 from hinoki.schema import computed_field
 
@@ -4695,6 +4762,7 @@ annotation; a name clash with a field is a `RegistrationError`.
 
 ## Class configuration
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 from hinoki.schema import SchemaConfig, SchemaExtra
 
@@ -4738,6 +4806,7 @@ container/nested `Schema` refuse these options with `RegistrationError`.
 
 ## Generic schemas
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 from hinoki import http
 
@@ -4814,6 +4883,7 @@ multiple of a positive step. It runs after the bounds and fails with
 `multiple_of`. A `float` field refuses `multiple_of` (float multiples are
 inexact): use `Decimal`.
 
+<!-- doctest: skip reason="the last line raises ValidationError on purpose" -->
 ```python
 from decimal import Decimal
 from typing import Annotated
@@ -5336,6 +5406,7 @@ class Registration(Schema):
 
 ## Normalize text
 
+<!-- doctest: continue -->
 ```python
 class Signup(Schema):
     handle: Annotated[str, Field(strip=True, lower=True, min_length=3, max_length=32)]
@@ -5354,6 +5425,7 @@ normalization.
 
 ## Reshape input with `@before_validate`
 
+<!-- doctest: continue -->
 ```python
 from typing import Any
 
@@ -5508,6 +5580,7 @@ lookup per field. Consequences: field values are not in `vars(instance)`. A clas
 combine only one base that declares fields with slots; declare the others with
 `slots=False`:
 
+<!-- doctest: continue -->
 ```python
 class Audited(Schema, slots=False):
     created_by: str
@@ -5549,6 +5622,7 @@ A `Schema` can take its fields and constraints from a `Model` with
 `@derive(Model, ...)`. Response handlers convert rows explicitly with
 `from_model`.
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/apps/billing/schemas.py
 from hinoki import Schema
@@ -5597,6 +5671,7 @@ second `@derive`. (`exclude=()` selects every column.)
 A subclass inherits its base's fields; `only` and `exclude` cannot remove them.
 A derivation that would leave out a column the base declares fails closed:
 
+<!-- doctest: skip reason="fragment: derive is defined outside this block" -->
 ```python
 @derive(Invoice, only=("reference",))  # RegistrationError: inherited field 'id'
 class ReferenceOnly(InvoiceOut): ...
@@ -5609,6 +5684,7 @@ widens the inherited columns is allowed.
 
 Return a `Schema`, never a `Model`:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/api.py
 from uuid import UUID
@@ -5818,6 +5894,7 @@ process can use different timezones; there is no `Hinoki(timezone=...)`.
 
 ## Model update timestamps
 
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 @db.timestamps()
@@ -5902,6 +5979,7 @@ The Billing app of the Notes project serves invoices. `hinoki app create billing
 
 === "api.py"
 
+    <!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
     ```python
     # notes/apps/billing/api.py
     from uuid import UUID
@@ -5935,6 +6013,7 @@ The Billing app of the Notes project serves invoices. `hinoki app create billing
 
 === "routes.py"
 
+    <!-- doctest: skip reason="relative import inside the reader's project package" -->
     ```python
     # notes/apps/billing/routes.py
     from hinoki import Includable
@@ -5977,6 +6056,7 @@ The Billing app of the Notes project serves invoices. `hinoki app create billing
 
 === "schemas.py"
 
+    <!-- doctest: skip reason="relative import inside the reader's project package" -->
     ```python
     # notes/apps/billing/schemas.py
     from typing import Annotated
@@ -6022,6 +6102,7 @@ GET     /billing/invoices/{invoice_id}  StaffTokens[billing:manage] notes.apps.b
 
 An action inherits the group's options and may override them. `InvoiceSummary` is a `Schema` with one field, `open: int`:
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 @invoices.get("/summary", access=None)  # public on purpose
@@ -6048,6 +6129,7 @@ A public action must also be listed in `except_` of `Actions.require_access` in 
 
 Put the HTTP decorator outermost. The group records the function it receives when `@invoices.get(...)` runs, so a decorator above it would not be served. Both sync and async decorators written with `functools.wraps` preserve their signature and run when placed underneath `@invoices.<method>(...)`:
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 @invoices.get("/export")
@@ -6061,6 +6143,7 @@ A wrapped function runs in an asyncio task. The [native handler lane](https://hi
 
 A test builds its own application from the same `routes` list, so it needs neither the manifest nor a server. Mount the list at the manifest prefix to check the final paths, and pass the project's settings when the test sends requests: `atomic=True` needs the database they declare.
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/billingroutestest.py
 from hinoki import Hinoki, Mount
@@ -6120,6 +6203,7 @@ A class that only puts three functions under a prefix gains nothing over a `Rout
 
 ## A plain class
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/reports.py
 from hinoki import API, Schema, http
@@ -6147,6 +6231,7 @@ class Reports(API, path="/reports"):
 
 An action whose path is `""` (or `"/"`) takes the class prefix exactly, so a single-endpoint class maps to its own path:
 
+<!-- doctest: skip reason="fragment: API is defined outside this block" -->
 ```python
 class Logout(API, path="/auth/logout"):
     @http.post("")  # served at POST /auth/logout
@@ -6159,6 +6244,7 @@ Outside a class or `RouteGroup`, an empty path is refused when the route is incl
 
 A subclass inherits every routed method. Members are resolved by name, most derived first:
 
+<!-- doctest: skip reason="fragment: Reports is defined outside this block" -->
 ```python
 # notes/apps/billing/reports.py (continued)
 class ArchiveReports(Reports, path="/archive"):  # /archive/counts, own prefix
@@ -6182,6 +6268,7 @@ Include only the classes you serve. A base and a subclass with the same prefix a
 
 `@crud(...)` generates list and retrieve, plus the writes you give a `Schema` for, on a class whose only base is `API`. Hooks change what the generated actions do; any other decorated method is a handwritten action:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/api.py
 from typing import Any
@@ -6224,6 +6311,7 @@ class Invoices(API):
         return InvoiceOut.from_model(changed[0])
 ```
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/apps/billing/routes.py
 from hinoki import Includable
@@ -6244,6 +6332,7 @@ The `access=` of `crud(...)` covers generated actions only; a handwritten method
 
 When a resource needs no code, `crud(...)` is a value, not a class:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/routes.py
 from hinoki import Includable, crud
@@ -6280,6 +6369,7 @@ A class that keeps the stock constructor and sets no `response_headers` is eligi
 
 A class takes the same defaults as a [`RouteGroup`](https://hinoki.caspel.dev/dev/function-endpoints.md#group-defaults-and-overrides), as keywords next to `path=`:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/invoices.py
 from hinoki import API, Public, Schema, errors, http
@@ -6361,6 +6451,7 @@ Rules:
 
 ## Test it
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/invoicestest.py
 from notes.apps.billing.api import Invoices
@@ -6411,6 +6502,7 @@ migrations = "notes.apps.billing.migrations"
 requires = []
 ```
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/routes.py
 from hinoki import Includable, Mount
@@ -6424,6 +6516,7 @@ routes: list[Includable] = [
 ]
 ```
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py
 from hinoki import Hinoki
@@ -6456,6 +6549,7 @@ Write each segment once. Paths inside an app stay relative to the app, so the sa
 
 `Mount(prefix, *items)` prepends its prefix to everything it holds. Use it inside `routes.py` when one app serves several versions:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/apps/billing/routes.py
 from hinoki import Includable, Mount
@@ -6494,6 +6588,7 @@ Declare `app` once, at module level, in the module that `project.application` na
 
 To serve a subset, or the same routes with other settings, build another `Hinoki` with an explicit `include=`:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/billingroutestest.py
 from hinoki import Hinoki, Mount
@@ -6505,6 +6600,7 @@ app = Hinoki(include=[Mount("/billing", routes)])
 
 `include=[]` is an empty application. To add routes that exist only when a setting is on, call `app.include(...)` in the application module before it serves:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py (continued)
 from hinoki import Mount
@@ -6620,6 +6716,7 @@ from hinoki.schema import Coerce
 
 `QUERY` is the HTTP method for a read whose input does not fit a query string: it is safe and idempotent like `GET`, and carries a body like `POST`.
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 class InvoiceSearch(Schema):
@@ -6647,6 +6744,7 @@ curl -X QUERY http://127.0.0.1:8000/billing/invoices/search -H 'content-type: ap
 
 Typed path parameters come from the path, query parameters from the query string, and a body parameter from the request body. Declare `request: Request` as the first parameter when you need headers, cookies or raw request data; it is injected only when that parameter is annotated.
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 class InvoiceLabel(Schema):
@@ -6668,6 +6766,7 @@ Return a `Schema` built from the row: `InvoiceOut.from_model(row)` or `InvoiceOu
 
 `Query[...]` reads a whole query string into a `Schema`, for any method:
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 class InvoiceFilter(Schema):
@@ -6687,6 +6786,7 @@ Text is converted to the `int`, `float` and `bool` the `Schema` declares before 
 
 A query parameter is `str`, `int`, `float`, `bool` or `UUID`. A default makes it optional, and `| None = None` says that it may be absent. `Field(...)` in `Annotated` adds constraints and documentation:
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 @invoices.get("/lookup")
@@ -6717,6 +6817,7 @@ async def lookup_invoices(
 
 Query parameters are strict by default: `?limit=+5` and `?paid=yes` are `422`. `query_coerce=Coerce.LAX` (`from hinoki.schema import Coerce`) reads the bare `int`, `float`, `bool` and `UUID` query parameters of an action with the rules of a [lax `Schema`](https://hinoki.caspel.dev/dev/schema-validation.md#read-loose-input-coercelax). A `RouteGroup`, an `API` class and `Hinoki(...)` take the option too; the nearest scope wins (route, then group or class, then application), and `query_coerce=Coerce.STRICT` on an action keeps it strict inside a lax group.
 
+<!-- doctest: skip reason="fragment: continues notes/apps/billing/api.py, where invoices is defined" -->
 ```python
 # notes/apps/billing/api.py (continued)
 @invoices.get("/legacy", query_coerce=Coerce.LAX)
@@ -6740,6 +6841,7 @@ Anything else is refused as in strict mode, with the same problem: `5.0`, `1_000
 
 Unknown query keys are ignored, except the ones named in `forbidden_query=`: each one present answers `422 validation_error` with an `extra_forbidden` problem under its name. A `RouteGroup` or an `API` class takes the option too, and an action adds its own names to theirs.
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 @invoices.get("/open", forbidden_query=("page",))
@@ -6753,6 +6855,7 @@ async def open_invoices(limit: int = 20) -> list[InvoiceOut]:
 
 A plain `Schema` parameter is a strict JSON body. Wrap it in `Form[...]` to read the same `Schema` from a form, whose values are all text:
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 @invoices.post("/import", status=201)
@@ -6766,6 +6869,7 @@ Before validation, text is converted to the `int`, `float` and `bool` the `Schem
 
 `XML[...]` reads a `Schema` from an `application/xml` body: the elements under the root become the fields, text is converted to the declared `int`, `float` and `bool`, and the strict validation follows.
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 class Line(Schema):
@@ -6790,6 +6894,7 @@ A repeated element is a list (a single one still fills a `list` field), nested e
 
 Bind a file by the multipart field name. An action that declares a file parameter and no `parsers=` gets `MultiPartParser()` automatically, with its default limits, unless the application's `parsers=` include one; pass `parsers=[MultiPartParser(...)]` to change them. `UploadedFile` contains the client filename, claimed content type and in-memory `bytes`; it does not save files or validate their content.
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 @invoices.post(
@@ -6811,6 +6916,7 @@ async def attach_scans(invoice_id: UUID, scans: list[UploadedFile]) -> Attached:
 
 `UploadedFile` requires exactly one part with that name. `list[UploadedFile]` requires at least one and keeps repeated parts in order. To make a single file optional, write `file: UploadedFile | None = None`. Declare the text fields next to the files as a `Form[Schema]` parameter; they are converted and validated like any form body (a failure is `422` with the parameter's path, such as `meta.pages`). A plain JSON `Schema` body cannot be combined with files and is refused at registration. Use `request.POST` for undeclared text fields or `request.FILES` when names or repetitions are dynamic.
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 class ScanMeta(Schema):
     title: str
@@ -6838,6 +6944,7 @@ Return a value matching the declared response type, or return `Response` (`from 
 
 `RateLimit(limit, window)` admits `limit` requests per `window` seconds for one key. Its counters live in a database table that every worker and host shares, so the limit holds across workers and after a restart. A route names it with `rate_limit=`:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/apps/accounts/api.py
 from hinoki import http
@@ -6875,6 +6982,7 @@ The algorithm is a cell rate (GCRA): a burst of `limit` is admitted at once, the
 
 Any object with a `check` method is a policy too, when the application needs another store or rule:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/apps/accounts/api.py
 from hinoki import errors, http
@@ -6912,6 +7020,7 @@ A refusal emits a `RateLimited` [event](https://hinoki.caspel.dev/dev/events.md#
 
 Every action's return value is checked against its return annotation, and the annotation itself is checked when the app starts. There is nothing to switch on.
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 @invoices.get("/{invoice_id}/raw")
@@ -6929,6 +7038,7 @@ async def raw_invoice(invoice_id: UUID) -> InvoiceOut:
 
 An action that answers more than one status declares the other statuses in `responses=`, each with its body `Schema` (or `None` for no body), and returns an `http.Answer` for them. `ResponseSpec` adds the headers a status sends and a description; on the declared status it may only add those, because its body is the return annotation. The annotation names `http.Answer` beside the typed result:
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 from hinoki.http import ResponseSpec
@@ -7150,6 +7260,7 @@ Source: https://hinoki.caspel.dev/dev/crud.md
 
 `crud(...)` generates model-backed routes: list and retrieve always, create, update and delete when you ask for them. Use it as a value in `routes.py` for plain CRUD, or apply it to an `API` class to add hooks and handwritten actions ([class-based APIs](https://hinoki.caspel.dev/dev/class-endpoints.md)). For public signatures and option details, see the [generated CRUD API reference](https://hinoki.caspel.dev/dev/reference/crud.md).
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/routes.py
 from hinoki import Includable, crud
@@ -7172,6 +7283,7 @@ routes: list[Includable] = [
 ]
 ```
 
+<!-- doctest: skip reason="fragment: derive is defined outside this block" -->
 ```python
 # notes/apps/billing/schemas.py (continued)
 @derive(Invoice, only=("reference", "paid"), partial=True)
@@ -7194,6 +7306,7 @@ Writes run in a transaction. `pagination=` selects the pagination policy of the 
 
 `access=` takes one `Access`, which protects **every** generated action including reads, or `CrudAccess` to set actions apart. An action without its own entry uses `default`; `None` means public:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/routes.py (variant)
 from hinoki.resources import CrudAccess
@@ -7209,6 +7322,7 @@ Here list and retrieve are public, create and update need `billing_staff`, delet
 
 Rules see a generated action under the module that declares the `crud(...)` value: the value in `notes/apps/billing/routes.py` produces `notes.apps.billing.routes.InvoiceCrud.list`, `.retrieve`, `.create`, `.update` and `.delete`, and the class form uses its class (`notes.apps.billing.api.Invoices.list`). So the scaffold's `match="notes.*"` rules check them, and a public list goes in `except_` like any other action:
 
+<!-- doctest: skip reason="fragment: Actions is defined outside this block" -->
 ```python
 Actions.require_access(
     match="notes.*",
@@ -7245,6 +7359,7 @@ class InvoiceFilters(FilterSet):
     ordering = ("issued", "reference")
 ```
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/routes.py
 from hinoki import crud
@@ -7283,6 +7398,7 @@ The list applies, in this order: `get_queryset(principal)` (tenant and visibilit
 
 `filter_queryset(self, query, params, principal)` is an optional hook of the class form; `params` is the `InvoiceFilters` instance (`params.paid`, `params.status` as a list, `params.issued` as `Bounds(from_, to)`, `params.search_term`, `params.is_null("discount")`, each `None` when the client did not send it):
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py
 from typing import Any
@@ -7333,6 +7449,7 @@ A custom `to_schema` hook may supply fields that are not model columns.
 | `change(item, scoped_queryset, values, principal)` | update | Updates the row |
 | `remove(item, scoped_queryset, principal)` | delete | Deletes the row |
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/api.py
 from typing import Any
@@ -7362,6 +7479,7 @@ Each hook may be `def` or `async def`. Sync hooks run on Hinoki's bounded execut
 
 When reads are public, `principal` is `None`; when the action has an access policy, it is the authenticated `Caller`. When every generated action that calls a hook has an access policy, you can annotate the parameter with a non-optional `Caller[User]` (no `| None` guard needed). At class declaration Hinoki checks that no public generated action can call a hook expecting a non-optional `Caller[...]`, and that `Caller[User]` matches the user type of a parameterized `BaseAuth[User]` provider; any mismatch raises `RegistrationError`. For mixed public/protected resources, annotate `Caller[User] | None` (or `Caller[Any] | None`).
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/api.py (protected CRUD with typed Caller)
 from hinoki import API, Caller, crud
@@ -7387,6 +7505,7 @@ With `owner=` and generated reads, Hinoki issues a `UserWarning` when neither `s
 
 The decorated class may derive from `API` subclasses that hold helpers and extra routes shared by several resources. The generated actions come first in the method resolution order, so hooks are declared on the decorated class itself. A base that is itself a `crud(...)` resource, or that declares `list`, `retrieve`, `create`, `update` or `delete` while `crud(...)` generates it, raises `RegistrationError`. Routes of the base are mounted under the CRUD path.
 
+<!-- doctest: skip reason="fragment: API is defined outside this block" -->
 ```python
 class UserOwned(API):
     def owner_label(self) -> str:
@@ -7411,6 +7530,7 @@ Use `RowScope` (`from hinoki.resources import RowScope`) to declare a reusable r
 * `RowScope.by_claim(Invoice, "tenant_id", "tenant_id")`: reads a verified JWT claim from `Caller.claims` (compatible with [`ClaimsJWTAuth`](https://hinoki.caspel.dev/dev/authentication.md#claims-only-tokens-on-the-native-lane)).
 * `RowScope.by_caller(Invoice, "account_id")`: matches a text column against `Caller.id`.
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 from hinoki import API, Caller, crud
 from hinoki.resources import RowScope, from_user
@@ -7453,6 +7573,7 @@ With a [user resolver](https://hinoki.caspel.dev/dev/user-resolution.md) on the 
 
 For a resource whose rows belong to the calling principal (notes, drafts, saved searches), `owned_by(Model, column)` names the row scope that limits every generated action to the caller's rows. It returns a plain `RowScope`, so it adds no enforcement of its own and keeps every guarantee above.
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/notes/routes.py
 from hinoki import API, crud
@@ -7515,6 +7636,7 @@ Things the scope does not check:
 
 When ownership or tenant membership lives on a related model, `RowScope.by`, `RowScope.by_claim`, `RowScope.by_caller` and `owned_by` accept a `__`-separated forward relation path of one or two hops (foreign key or one-to-one) ending in a column on the target model:
 
+<!-- doctest: skip reason="fragment: Card is defined outside this block" -->
 ```python
 from hinoki import API, crud
 from hinoki.resources import from_user, owned_by
@@ -7549,6 +7671,7 @@ Every mandatory boundary guarantee holds for relation-path scopes:
 
 Each action is generated **or** handwritten, never both. Omit any action via `omit=` (or leave `create=`, `update=`, or `delete=True` out) and declare an explicit method on the class:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 from uuid import UUID
 
@@ -7594,6 +7717,7 @@ When `omit=("update",)` (or any other subset) drops a generated action, the rema
 
 CRUD configuration is plain Python values. Share one `Access` or `CrudAccess`, or bind your defaults once:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/resources.py
 from functools import partial
@@ -7611,6 +7735,7 @@ staff_crud = partial(crud, access=billing_staff)
 
 A model with `many_to_many(...)` ([relations](https://hinoki.caspel.dev/dev/relations.md#many-to-many)) exposes an ids field named `<field>_ids` by default: `tags` gives `tags_ids`. `ids_name=` overrides the default. The examples below declare `tags: ClassVar[ManyToMany[Tag]] = many_to_many(Tag, ids_name="tag_ids")`, so their schemas say `tag_ids`; without `ids_name` they would say `tags_ids`. The field is a bounded set of the target's keys. Declare it in the schemas and give the targets a scope with `links=`; `all_rows(Tag)` is the explicit way to allow every row:
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 class PostOut(Schema):
     id: UUID
@@ -7649,6 +7774,7 @@ A route with `scope=` or an ids field runs on the [native lane](https://hinoki.c
 
 Set `owner="author_id"` to assign that column from the authenticated caller on create and constrain update and delete. `identity_key` extracts the owner value from `Caller.user`; its default reads `.id`. `assign` maps additional server-owned columns to functions of the caller's user object. Use `from_user("publication_id")` (from `hinoki`) to declare an attribute (or dotted attribute path such as `from_user("org.id")`) read from `Caller.user`; any callable such as `operator.attrgetter` also works:
 
+<!-- doctest: skip reason="fragment: Post is defined outside this block" -->
 ```python
 from hinoki import crud
 from hinoki.resources import from_user
@@ -7705,6 +7831,7 @@ UnknownCustomer = errors.define(
 )
 ```
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/routes.py
 from hinoki import Includable, crud
@@ -7744,6 +7871,7 @@ A field left out keeps today's answer. `errors=` takes `CrudErrors`, never a tup
 | `not_found` | this model's `NotFound`, for a missing row and a row outside `scope=` or `get_queryset` alike | `retrieve`, `update`, `delete` | `404 not_found` |
 | `reference` | a `ForeignKeyViolation`, and a `ProtectedError` on delete | `create`, `update`, `delete` | the application's handler, else `500` |
 
+<!-- doctest: skip reason="fragment: ReferenceTaken is defined outside this block" -->
 ```python
 from hinoki import errors
 from hinoki.resources import CrudErrors, CrudFailure
@@ -7851,6 +7979,7 @@ Every `APIError` subclass answers by itself with its `status`, `code` and `messa
 | `errors.TooManyRequests` | 429 | a route's [rate limit policy](https://hinoki.caspel.dev/dev/endpoints.md#rate-limit-an-action) refused the request; `retry_after` seconds are sent as `Retry-After` |
 | `errors.APIError` | the `status` you set | anything else |
 
+<!-- doctest: continue -->
 ```python
 class PaymentDeclined(errors.BadRequest):  # answers 400 on its own
     code = "payment_declined"
@@ -7883,6 +8012,7 @@ IdpNotFound = errors.define(
 )
 ```
 
+<!-- doctest: skip reason="fragment: http is defined outside this block" -->
 ```python
 @http.get("/idp/{idp_id}", errors=(IdpNotFound,))
 async def read_idp(idp_id: int) -> IdpOut:
@@ -8006,6 +8136,7 @@ The OpenAPI document lists the typed details only for the actions that declare t
 
 A library or the database raises its own exception, which is not an HTTP error, and the client would receive `500 internal_error`. Answer it with a function on the app. The function receives the exception and returns the `APIError` to send; an instance can set its own `status`:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py (continued)
 from hinoki import errors
@@ -8107,6 +8238,7 @@ app = Hinoki(error_formatter=format_error)
 
   To give one feature its own error shape, pass the formatter to its `Mount`. It answers every error under the prefix, an unmatched path there included, before the application's formatter; a formatter that returns `None`, or a status outside `error_statuses`, leaves the answer to the application's:
 
+  <!-- doctest: skip reason="fragment: v2_routes is defined outside this block" -->
   ```python
   from hinoki import Hinoki
   from hinoki.routing import Mount
@@ -8196,6 +8328,7 @@ A body `{"count": "x"}` for `count: int` becomes `{"type": "int_parsing", "loc":
 
 The OpenAPI document describes Hinoki's default error bodies (a formatter that answers invalid input with another status than `422` also sets `ErrorContract(validation_status=400)`). When a formatter changes the shape, declare it with an `ErrorContract` so the document matches:
 
+<!-- doctest: continue -->
 ```python
 from typing import Annotated
 
@@ -8355,6 +8488,7 @@ async def create_order(
 
 By default, Hinoki translates `UniqueViolation` and `ProtectedError` to `409`, while `ForeignKeyViolation`, `CheckViolation` and `NotNullViolation` stay unhandled `500` server errors. Pass `db_errors=errors.DbErrors(...)` on an action (`@http.post(..., db_errors=...)`), a `RouteGroup`, an `API` class, a `Mount` or `Hinoki(...)` to map database constraint failures declaratively on handwritten routes:
 
+<!-- doctest: skip reason="imports notes.apps.billing, a project module that is not in this repository" -->
 ```python
 from hinoki import Schema, errors, http
 from notes.apps.billing.models import Invoice
@@ -8396,6 +8530,7 @@ async def create_invoice(payload: InvoiceIn) -> dict[str, str]:
 
 Use `errors.on_duplicate(...)` around a single insert or update when one action needs a specific status (`400` or `409`) and error code for a `UniqueViolation`:
 
+<!-- doctest: skip reason="fragment: Invoice and InvoiceIn come from the earlier examples" -->
 ```python
 @http.post("/invoices/import", atomic=True)
 async def import_invoice(payload: InvoiceIn) -> dict[str, str]:
@@ -8432,6 +8567,7 @@ disk. The handler returns the object; the status, the headers and the source of
 the body are fixed at that point, so access, validation, rate limits, errors and
 the request timeout all happen before the first byte.
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/exports.py
 from collections.abc import AsyncIterator
@@ -8482,6 +8618,7 @@ annotation that allows it answers `500`, and the stream is closed.
 
 ## `EventStream` and `Event`
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/events.py
 from collections.abc import AsyncIterator
@@ -8525,6 +8662,7 @@ proxies do not close the connection; the default is `execution.sse_keepalive`
 
 ## `File`
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/downloads.py
 from pathlib import Path
@@ -8687,6 +8825,7 @@ when asked; see [compress responses](https://hinoki.caspel.dev/dev/compression.m
 `ASGIClient.stream()` gives the head and the pieces as they are sent, and leaving
 the block simulates a disconnect:
 
+<!-- doctest: skip reason="fragment: ASGIClient is defined outside this block" -->
 ```python
 async with ASGIClient(app) as client:
     async with client.stream("GET", "/notes/events", token="t") as reply:
@@ -8710,6 +8849,7 @@ Source: https://hinoki.caspel.dev/dev/static-files.md
 
 `http.Static` serves the files of a directory under a URL prefix: stylesheets, scripts, images, fonts or the build of a frontend. It answers `GET` and `HEAD` only, never lists a directory and never follows a request path into the file system.
 
+<!-- doctest: skip reason="uses __file__, which the example runner does not point at a project" -->
 ```python
 # portal/main.py
 from pathlib import Path
@@ -8749,6 +8889,7 @@ A `Static` is an ordinary route (`GET {prefix}/{*path}`, with `HEAD`), so the ho
 
 ## Declare a mount
 
+<!-- doctest: skip reason="signature sketch, not code" -->
 ```python
 http.Static(prefix, directory, *, access=None)
 ```
@@ -8782,6 +8923,7 @@ directory = "portal/static"
 
 `Hinoki()` adds each `[[static]]` mount to the routes it loads from `[project] routes`. Like `routes`, the manifest mounts are used only when `include=` is left out; with an explicit `include=` (even `include=[]`) pass them by hand:
 
+<!-- doctest: skip reason="needs a hinoki.toml project" -->
 ```python
 from hinoki import Hinoki
 from hinoki.project import manifest_static
@@ -8877,6 +9019,7 @@ Two facts limit the damage of a mistake, and neither replaces the rule. An `.svg
 
 ## Protect a mount
 
+<!-- doctest: skip reason="uses __file__, which the example runner does not point at a project" -->
 ```python
 # portal/reports.py
 from pathlib import Path
@@ -8933,6 +9076,7 @@ WSGIAdapter cannot serve streamed responses (Stream, EventStream, File); serve w
 
 `http.Static` has no `index.html` and no fallback route, so a frontend's entry point is a route you write. Mount the build's asset directory and answer the page with [`http.File`](https://hinoki.caspel.dev/dev/streaming.md):
 
+<!-- doctest: skip reason="uses __file__, which the example runner does not point at a project" -->
 ```python
 # portal/main.py
 from pathlib import Path
@@ -9008,6 +9152,7 @@ async def order(order_id: int) -> ui.Page | http.HTML:
     )
 ```
 
+<!-- doctest: skip reason="imports shop, a module of the reader's own project or an optional dependency" -->
 ```python
 # shop/main.py
 from hinoki import Hinoki
@@ -9042,6 +9187,7 @@ The `UiDocument` component uses the shared `Document` skeleton for the page head
 
 ## `ui.Page`
 
+<!-- doctest: skip reason="fragment: ui is defined outside this block" -->
 ```python
 ui.Page(*blocks, title, subtitle="", stylesheets=(), scripts=())
 ```
@@ -9061,6 +9207,7 @@ TypeError: a ui.Page cannot hold ActionButton: it is an admin block; ui pages ar
 
 ## `ui.PageRenderer`
 
+<!-- doctest: skip reason="signature sketch, not code" -->
 ```python
 ui.PageRenderer(*, assets="/_ui", theme=None, site="", stylesheets=(), scripts=(), lang="en", templates=None)
 ```
@@ -9271,6 +9418,7 @@ A parameter is **optional** when every read of it is guarded by an `{% if %}` or
 
 ## From Python: `ui.use`
 
+<!-- doctest: skip reason="signature sketch, not code" -->
 ```python
 ui.use(name, /, **values) -> ui.Use
 ```
@@ -9279,6 +9427,7 @@ ui.use(name, /, **values) -> ui.Use
 * A value that is a `ui.Block`, or a non-empty list or tuple of blocks, is rendered by Hinoki and placed as HTML; for `children`, an empty list is an empty block too. Anything else is data: text, numbers, records, lists of records. A `Raw` string or any other `str` given to `ui.use` is text and is escaped.
 * The blocks inside a `ui.use` are rendered without the admin's own blocks (`Form`, `ActionButton`), as inside a `ui.Component`, and nest at most 16 levels.
 
+<!-- doctest: skip reason="fragment: ui is defined outside this block" -->
 ```python
 ui.use(
     "Orders",
@@ -9398,6 +9547,7 @@ class Card(ui.Component):
 </article>
 ```
 
+<!-- doctest: skip reason="fragment: ui is defined outside this block" -->
 ```python
 # in a handler that returns a ui.Page
 ui.Page(
@@ -9425,6 +9575,7 @@ Assign `template` as a class attribute without an annotation. Use inline text, a
 
 A class template can branch on its field values, for example:
 
+<!-- doctest: skip reason="fragment: ui is defined outside this block" -->
 ```python
 class Status(ui.Component):
     template = (
@@ -9446,6 +9597,7 @@ the class. For example, put `<b>{{ label }}</b>` in
 `templates/components/LedgerValue.html` and use this component with
 `ui.PageRenderer(templates="templates")`:
 
+<!-- doctest: skip reason="fragment: ui is defined outside this block" -->
 ```python
 class LedgerValue(ui.Component):
     label: str
@@ -9471,6 +9623,7 @@ A value is rendered as text this way: `None` (an optional field) is empty, a `bo
 
 A value whose type does not match its field is a `ValidationError` when the component is built, with the field's path, as for any `Schema`; in a handler that is a `500`:
 
+<!-- doctest: skip reason="fragment: Progress is defined outside this block" -->
 ```python
 Progress(label="Packed", value="sixty")
 # ValidationError: details=[ErrorDetail(path='value', code='type', message=...)]
@@ -9494,6 +9647,7 @@ A subclass of `ui.Component` without a `template` is an abstract base: it is nev
 
 A component class needs no decorator. It is a `Schema`, so it is keyword-only and frozen, validated when it is built, understood by mypy and the IDE, and it has the `Schema` methods. A subclass adds fields to its base.
 
+<!-- doctest: skip reason="fragment: Progress is defined outside this block" -->
 ```python
 Progress(label="Packed", value=60)  # a block
 Progress("Packed", 60)  # TypeError: ... takes 1 positional argument but 3 were given
@@ -9881,6 +10035,7 @@ Source: https://hinoki.caspel.dev/dev/websockets.md
 The handler is an `async def` that receives an `http.WebSocket` and exchanges whole
 messages with the client: text, binary or JSON checked against a `Schema`.
 
+<!-- doctest: skip reason="imports chat, a module of the reader's own project or an optional dependency" -->
 ```python
 # chat/echo.py
 from hinoki import http
@@ -9990,6 +10145,7 @@ class Tokens(BearerAuth[str]):
 READ = Access(Tokens(), permissions=["chat:read"])
 ```
 
+<!-- doctest: skip reason="imports chat, a module of the reader's own project or an optional dependency" -->
 ```python
 # chat/inbox.py
 from hinoki import Caller, http
@@ -10032,6 +10188,7 @@ first one the client offered and returns it in the `101` answer
 A mapping gives each subprotocol its own `Access`, which runs after the
 action's:
 
+<!-- doctest: skip reason="imports chat, a module of the reader's own project or an optional dependency" -->
 ```python
 # chat/feed.py
 from hinoki import http
@@ -10060,6 +10217,7 @@ Reading or sending on a closed connection raises `http.WebSocketClosed` (with `c
 `reason`); a handler may let it propagate, since it is not an error. Text that
 is not JSON closes with `1007`, JSON that fails validation with `1008`.
 
+<!-- doctest: skip reason="imports chat, a module of the reader's own project or an optional dependency" -->
 ```python
 from hinoki import Schema, http
 
@@ -10635,6 +10793,7 @@ The code on this page is the code of [`examples/mailroom`](https://github.com/ca
 
 A template file is TOML with a `subject`, a `template` (the HTML) and, optionally, a `text` and a `description`. The context it reads is a `Schema`:
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 # mailroom/messages.py
 class Account(Schema):
@@ -10675,6 +10834,7 @@ template = '''
 
 `mail.Template.file(path, context=Welcome)` names the file and its context. Nothing is read when the module is imported; the name defaults to the file's stem (`welcome`):
 
+<!-- doctest: skip reason="fragment: mail is defined outside this block" -->
 ```python
 # mailroom/messages.py
 WELCOME = mail.Template.file(HERE / "welcome.toml", context=Welcome)
@@ -10689,6 +10849,7 @@ A template built in code takes the same parts: `mail.Template(name="x", subject=
 
 List the templates when you create the application. Nothing registers by import:
 
+<!-- doctest: skip reason="fragment: MailroomSettings is defined outside this block" -->
 ```python
 # mailroom/main.py
 def build_app(settings: MailroomSettings) -> Hinoki:
@@ -10705,6 +10866,7 @@ The auto-installed `EmailModule` receives the list. If you declare the module yo
 
 A route builds the context, renders it with `Template.message(context, to=...)` and sends the message:
 
+<!-- doctest: skip reason="quoted from examples/mailroom, checked by tests/mailtemplatesdoctest.py" -->
 ```python
 # mailroom/routes.py
     @group.post("/signup", status=202)
@@ -10720,6 +10882,7 @@ A route builds the context, renders it with `Template.message(context, to=...)` 
 
 `message` takes the other `Message` options (`cc`, `bcc`, `reply_to`, `headers`, `attachments`, `inline_images`, `sender`) as keywords. A test sends through the `memory` backend, which keeps the message in the mailer's outbox:
 
+<!-- doctest: skip reason="fragment: mail is defined outside this block" -->
 ```python
 # mailroom_tests/mailroomsendtest.py
 def messages() -> list[mail.Message]:
@@ -10947,6 +11110,7 @@ template = "<p>Ciao {{ name }}</p>"
 
 Every locale variant is compiled and verified against the same `Schema` (errors report `name[locale]`). Pass `locale=` to `render(...)` or `message(...)` — Hinoki normalizes `_` to `-`, matches case-insensitively, falls back to the language prefix (e.g. `it-CH` → `it`), and otherwise falls back to `default_locale`:
 
+<!-- doctest: skip reason="fragment: WELCOME is defined outside this block" -->
 ```python
 msg = WELCOME.message(ctx, to=("ada@example.com",), locale="it-CH")
 ```
@@ -10957,6 +11121,7 @@ Preview a specific locale from the CLI with `hinoki mail preview welcome --local
 
 Some templates live in a database table, not in a file. `examples/mailroom/mailroom/notices.py` builds one from strings, without a `Schema`:
 
+<!-- doctest: skip reason="fragment: mail is defined outside this block" -->
 ```python
 # mailroom/notices.py
 def notice_template(slug: str) -> mail.Template[mail.Context]:
@@ -11020,6 +11185,7 @@ Declare it on an action, or for the whole application. `middleware=` on
 `Hinoki(...)` is the explicit form; a project lists it in `hinoki.toml`
 instead ([below](https://hinoki.caspel.dev/dev/middleware.md#declaring-middleware-in-hinokitoml)):
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/main.py
 from hinoki import Hinoki, Schema, http
@@ -11052,6 +11218,7 @@ Tracker example does this with one middleware that adds a version header
 listed on line 4 of its
 [`hinoki.toml`](https://github.com/caspel26/hinoki/blob/main/examples/tracker/hinoki.toml)).
 
+<!-- doctest: skip reason="fragment: Tenant is defined outside this block" -->
 ```python
 # shop/middleware.py
 tenant = Tenant()
@@ -11092,6 +11259,7 @@ metrics label), lower-case `headers`, the raw `query` string, `client`,
 `headers` is a read-only mapping, so authentication and the action see the
 headers the client sent.
 
+<!-- doctest: skip reason="fragment: Middleware is defined outside this block" -->
 ```python
 class Forge(Middleware):
     async def __call__(self, request: MiddlewareRequest, call_next: Next) -> Response:
@@ -11169,6 +11337,7 @@ An action opts into page-number pagination with `pagination=PageNumberPagination
 
 The Billing app lists invoices a page at a time. The handler asks the model for one page, and `Page.map()` turns its rows into `Schema` instances:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/api.py
 from hinoki import RouteGroup
@@ -11219,6 +11388,7 @@ Use the queryset's `apaginate`/`paginate` methods for database rows. They append
 
 Pass `concurrent=True` to run the `COUNT(*)` and page-row queries together on PostgreSQL or MySQL pools with `max_size >= 2`:
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 @invoices.get("/fast", pagination=PageNumberPagination(), atomic=False)
 async def list_invoices_fast(page: PageParams) -> Page[InvoiceOut]:
@@ -11233,6 +11403,7 @@ Because the two queries check out separate pool connections, they may observe sl
 
 Use `apaginate_as` (or `paginate_as` in sync handlers) to project rows directly to a `Schema` in Rust without constructing intermediate Python `Model` or `Schema` objects on the response path:
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 @invoices.get("/projected", pagination=PageNumberPagination())
 async def list_invoices_projected(page: PageParams) -> Page[InvoiceOut]:
@@ -11245,6 +11416,7 @@ The returned `Page[InvoiceOut]` carries the pre-encoded JSON bytes and owned row
 
 `pagination=CursorPagination(...)` pages by position instead of by offset. A response carries `next` and `previous` cursors that clients should treat as opaque; the database starts each page at the cursor's row through the sort index, so a page costs the same at any depth, and no `COUNT` runs. Use it for long, growing lists or feeds; keep page numbers when users jump to page *n* or need a total.
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py
 from hinoki.pagination import CursorPage, CursorPagination, CursorParams
@@ -11276,6 +11448,7 @@ The `pagination` settings group also takes `cursor_secret` and `cursor_ttl_secon
 
 Use `LimitOffsetPagination` with `OffsetParams` and `OffsetPage[T]` when an endpoint takes `?limit=N&offset=M`. With response validation enabled, the return annotation must match the page type so the response and OpenAPI document describe the same fields.
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 from typing import Any
 
@@ -11322,6 +11495,7 @@ The envelope callable receives the page and must have a concrete return annotati
   * A `page_size` above `max_page_size` or a `limit` above `max_limit` is clamped to the maximum instead of answering `422`. Non-integer values and values below `1` (or below `0` for `offset`) still answer `422`.
   * Works on handwritten routes and on `crud(..., pagination=PageNumberPagination(on_overflow="clamp"))` alike.
 
+<!-- doctest: skip reason="imports notes.apps.notes, a project module that is not in this repository" -->
 ```python
 from hinoki import http
 from hinoki.pagination import Page, PageNumberPagination, PageParams
@@ -11342,6 +11516,7 @@ async def list_notes_clamped(page: PageParams) -> Page[NoteOut]:
 
 ### Ordering modes example
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 from hinoki import http
 from hinoki.pagination import (
@@ -11426,6 +11601,7 @@ The complete request body and every part are buffered in memory. The default bod
 
 Per action, or for the whole application (an action's own choice wins):
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py
 from hinoki import Hinoki
@@ -11442,6 +11618,7 @@ app = Hinoki(
 )
 ```
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 from hinoki.http import Request
@@ -11515,6 +11692,7 @@ async def image_link(image_id: str) -> ImageLink:
 
 `XMLRenderer` renders the handler's result as `application/xml; charset=utf-8` with an XML declaration. It is written by the Rust encoder, which accepts what the JSON encoder accepts: `dict`, `list`, `tuple`, `str`, `int`, `float`, `bool`, `None`, `Schema` instances, UUIDs, datetimes and `dump()` objects, at any depth. `date`, `time`, `timedelta`, `Decimal`, `bytes`, sets and frozensets, IP addresses and networks, `PurePath`, `Secret` (written masked) and enum members are written in their wire form at any depth, as in `JSONRenderer`: a `Decimal` as its text, `bytes` as base64, a set as a sorted list, an enum member as its value. A `JSONRenderer`'s own options (`default`, `prepare`, `sort_keys`) do not apply to it:
 
+<!-- doctest: continue -->
 ```python
 from hinoki.renderers import JSONRenderer, XMLRenderer
 
@@ -11544,6 +11722,7 @@ Attributes and namespace prefixes are ignored on reading, and mixed text and ele
 
 ## Configure the Rust JSON encoder
 
+<!-- doctest: continue -->
 ```python
 JSONRenderer(indent=2, sort_keys=True)  # pretty, stable output
 JSONRenderer(default=str)  # values outside a Schema the hook sees first
@@ -11623,6 +11802,7 @@ hinoki openapi --breaking-against openapi-baseline.json
 
 All three URLs are disabled by default. Set `openapi_url` to serve JSON; add `docs_url` for the bundled Swagger UI or `redoc_url` for ReDoc. A project created with `hinoki new` already sets the first two:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py
 from hinoki import Hinoki
@@ -11795,6 +11975,7 @@ An action annotated `-> Stream` or `-> File` documents its `200` response as `ap
 
 Add a useful docstring to each handler because it is the source for operation text:
 
+<!-- doctest: skip reason="fragment: http is defined outside this block" -->
 ```python
 @http.get("/tasks/{task_id}")
 async def get_task(task_id: UUID) -> TaskOutput:
@@ -11809,6 +11990,7 @@ async def get_task(task_id: UUID) -> TaskOutput:
 
 `include_in_schema`, `tags`, `deprecated` and `operation_id` are options of `@http.get`, `post`, `put`, `patch`, `delete` and `query`:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 from hinoki import Access, Hinoki, Schema, http
 
@@ -11945,6 +12127,7 @@ legacy_api/hinoki-import.json manifest: spec hash, file hashes, names, renames, 
 
 For `GET /idps/{idp-id}` (`operationId: get_idp`, tag `identity`, a bearer scheme at the root, a `page` query parameter and a 404 that shares the `Error` component) it writes:
 
+<!-- doctest: skip reason="fragment: RouteGroup is defined outside this block" -->
 ```python
 # legacy_api/api/identity.py
 identity = RouteGroup(tags=("identity",), access=security.bearer_access)
@@ -11960,6 +12143,7 @@ async def get_idp(idp_id: UUID, query: http.Query[schemas.GetIdpQuery]) -> schem
     raise NotImplementedError("get_idp")
 ```
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 # legacy_api/schemas.py
 class Idp(Schema):
@@ -11975,6 +12159,7 @@ class GetIdpQuery(Schema):
     page: Annotated[int, Field(ge=1)] | Unset = UNSET
 ```
 
+<!-- doctest: skip reason="fragment: define is defined outside this block" -->
 ```python
 # legacy_api/errors.py
 Http404 = define(
@@ -11985,6 +12170,7 @@ contract = ErrorContract(body=schemas.Error, code_field="code")
 
 Every operation keeps its `operation_id=` exactly as written in the document (a string literal, never an identifier), so `operationId` survives even when the Python function had to be renamed. Write methods (`post`, `put`, `patch`, `delete`) get `atomic=True`. Wire it up like any route list:
 
+<!-- doctest: skip reason="imports legacy_api, a module of the reader's own project or an optional dependency" -->
 ```python
 from hinoki import Hinoki
 from legacy_api import errors
@@ -12254,6 +12440,7 @@ Without recorders outbound calls are not compared; there is no built-in recorder
 
 The engine is a library, so a reseeding fixture of your own can sit between write cases:
 
+<!-- doctest: skip reason="needs the parity.toml of a ported project" -->
 ```python
 from hinoki.parity import Catalogue, Runner
 
@@ -12277,6 +12464,177 @@ async def test_same_answer(case, reseeded):
 - [Import an OpenAPI document](https://hinoki.caspel.dev/dev/import-openapi.md)
 - [Command line](https://hinoki.caspel.dev/dev/cli.md)
 
+# Diff two contracts
+
+Source: https://hinoki.caspel.dev/dev/diff-contract.md
+
+`hinoki diff-contract` compares the OpenAPI documents of two APIs and exits nonzero when they differ in a way nobody approved. It is for porting an API or refactoring one: the document comparison needs no running server, and `--sample` adds the answers of the two live apps. [`hinoki parity`](https://hinoki.caspel.dev/dev/parity.md) stays the tool for a hand-written request catalogue; this command is the quick check built from the documents.
+
+```sh
+hinoki diff-contract http://127.0.0.1:8000 http://127.0.0.1:8100 \
+       --sample --allowlist diff-allow.toml --report diff.json
+hinoki diff-contract openapi-old.json myproject.app:app --key-order
+```
+
+Each side is an OpenAPI JSON file (YAML is refused), the base URL of a running app (`/openapi.json` is fetched; a URL ending in `.json` is fetched as given) or a `module:app` target, built without serving it as in [`hinoki openapi`](https://hinoki.caspel.dev/dev/cli.md). A URL carries no userinfo, query or fragment, and a reference is followed only inside its document.
+
+## What is compared
+
+| Aspect | Reported when |
+| --- | --- |
+| `path`, `operation` | a path or a method exists on one side only |
+| `status` | a response status is declared on one side only |
+| `header:NAME` | a declared response header, its type or its optionality differs; `header:content-type` covers the declared media types |
+| `body` | a property of the response JSON schema is missing, or has another type, format or optionality (`string?` is optional); `anyOf` and `oneOf` compare as a type union and `allOf` is merged |
+| `body-key-order` | with `--key-order`: the same properties in another order |
+
+With `--sample`, every `GET` operation of the reference document that can be called without unknown parameters is sent to both apps through the parity runner (the cases `hinoki parity init --from-openapi` would write). Its live differences (`status`, `header:NAME`, `body`, and so on) join the report with origin `live`. When a side is not a URL, give `--ref-base` or `--cand-base`. Other methods are never sent.
+
+## Allowlist
+
+```toml
+version = 1
+
+[[divergence]]
+id = "GAP-12"
+reason = "ids are strings in the new API"
+operation = "GET /pets"        # optional glob over "METHOD /path"; default "*"
+aspects = ["body"]             # optional prefixes such as "header" or "header:x-rate"; default any
+```
+
+Every entry needs `id` and `reason`; unknown keys and duplicate ids are errors (exit 2). An entry that approves no difference is listed as unused and fails the run, so a fixed difference gets removed; `--allow-unused` keeps the run green.
+
+## Output and exit codes
+
+A table goes to standard output and `--report FILE` writes the JSON report (`differences` with status `different` or `approved`, `unused_allowlist`, `incomplete`, `totals`). Live values go through the parity redaction (`--redact-header` and `--redact-query` add names), and the report states URLs without credentials.
+
+Exit `0` no unapproved difference, `1` differences or unused entries, `2` usage error, `3` a live sample failed or timed out (`--deadline` and `--concurrency` work as in parity).
+
+# Explain and replay a request
+
+Source: https://hinoki.caspel.dev/dev/explain.md
+
+`hinoki explain` answers two questions: what does this error code mean and where
+does it come from, and what did this request do. It can also turn a recorded
+request into a pytest case.
+
+```sh
+hinoki explain name_taken --source notes          # an error code
+hinoki explain 5c1e0a2f --journal .hinoki/journal.jsonl   # a request
+hinoki explain 5c1e0a2f --as-test --app notes.main:app    # a replay test
+```
+
+Nothing is served, no database is opened and an existing file is never
+overwritten.
+
+## An error code
+
+The meaning and the fix come from the same catalogue as the `explain_error`
+tool of [`hinoki mcp`](https://hinoki.caspel.dev/dev/dev-mcp.md). `raised at` lists the Python lines that
+quote the code, searched in the Hinoki package and in every `--source DIR`
+(repeat the option for your own code; code that is not in the catalogue is
+still reported if a source quotes it). At most eight sites are shown, the lines
+that mention `code` first. `--json` prints the same data.
+
+## The journal
+
+The journal records what each request did. It is **off by default** and nothing
+in the server enables it: you give a `Journal` to a test client.
+
+```python
+from hinoki import Hinoki, http
+from hinoki.journal import Journal
+from hinoki.testing import SyncClient
+
+
+@http.get("/ping")
+def ping() -> dict[str, bool]:
+    return {"ok": True}
+
+
+log = Journal()  # or Journal(path=".hinoki/journal.jsonl") to also dump to a file
+with SyncClient(Hinoki(include=[ping]), journal=log) as client:
+    reply = client.get("/ping")
+entry = log.get(reply.headers["x-request-id"])
+assert entry is not None and entry.status == 200
+```
+
+`ASGIClient` takes the same `journal=` argument. The journal keeps the newest
+`max_entries` requests in memory (default 200); each request keeps at most 200
+events, and the number left out is in `dropped`. With `path`, each finished
+request is also appended as one JSON line to a file that rotates at about 1 MiB
+(one older generation is kept), so the file holds at most about 2 MiB.
+
+Per request an entry holds:
+
+| Field | Content |
+| --- | --- |
+| `request_id`, `method`, `path`, `query`, `route`, `status`, `duration_ms` | The request line, the matched route (path and handler name) and the answer. The id is the one in the response header. |
+| `error` | The error `code` and message of an error answer. |
+| `validation` | For a `422`, each problem as `source` (`body`, `query`, `path`, `header`), `loc` and `kind` (the validation code, such as `type` or `required`). The source of a field is taken from the OpenAPI document and is best effort: an unknown one is reported as `body`. |
+| `events` | In order, with milliseconds since the request began: `sql` (the statement text with quoted literals masked, the number of parameters and whether it is a write) and `tx` (`begin`, `savepoint`, `release`, `rollback_to`, `commit`, `rollback`, with the exception class that rolled back). |
+| `sql_statements`, `writes`, `transaction` | Counts, and `committed`, `rolled_back` or `none` for the last outermost transaction. |
+| `request` | The sanitized headers and JSON body, and `body_state`: `captured`, `none`, `too_large` (over 16 KiB), `not_json`. |
+
+### What is sanitized
+
+Secrets never reach the journal. A header whose name or value is sensitive
+(`authorization`, cookies, tokens, API keys) keeps only its name. Body and query
+keys that look like secrets (password, token, secret, API key, credential,
+signature, card number and similar) become `synthetic-secret`. In every string,
+emails become `user@example.test`, runs of nine or more digits become zeros and
+token-like strings of 32 or more characters become `synthetic-token`. Text is cut at 200
+characters and containers at 50 items and six levels. SQL parameter **values**
+are never stored.
+
+Other free text a client sent (a name, say) is kept as it is, because the replay
+needs it. Use the journal in tests and development, never in production.
+
+## A request
+
+`hinoki explain ID` prints the request, its route, the transaction outcome, a
+timeline of the SQL statements and transaction events, the validation problems
+and, for an error, the catalogue meaning and fix. `ID` is the request id or any
+part of at least eight characters that matches one request (ids of one worker
+share their start, so use the end). `--json` prints the entry. The file is
+`--journal PATH` (default `.hinoki/journal.jsonl`).
+
+## Replay as a test
+
+`--as-test` writes a pytest module with one case. It builds the application
+with `--app module:app` (or the project's application), sends the recorded
+method, path, query, sanitized headers and body with `SyncClient`, and asserts
+the recorded status and error code. `--output` names the file (default
+`tests/test_replay_<id>.py`); the command refuses to overwrite an existing file,
+and warns when the project's pytest `python_files` would not collect the name.
+
+Redacted values are replaced by synthetic ones (`Bearer synthetic-token`,
+`synthetic-<header>`). When the journal has no body (`too_large`, `not_json`),
+the case sends a minimal valid body derived from the operation's OpenAPI schema
+and says so in its docstring; when the schema gives none, it sends no body.
+
+The case is a starting point, not a recording: it replays against whatever data
+your test database holds. Seed the rows the original request met (a `409` needs
+the existing row, a `404` needs its absence). A derived body is valid, so it may
+not reproduce a recorded `422`.
+
+## Limits
+
+* Only a journaled client records. The development server (Kiso) does not: its
+  `server.recent_requests` file has no request id, so a request there cannot be
+  explained by id; match it by `trace_id` when [tracing](https://hinoki.caspel.dev/dev/tracing.md) is on.
+* SQL is seen where Python issues it (`afetch`, `aexecute`, model and page
+  fetches, `db.atomic` scopes). SQL that Rust runs without Python, as the
+  native CRUD lanes do, is not seen; neither are the statements of the
+  transaction commands themselves.
+* Cache and Redis calls are not recorded: the cache has no single entry point.
+* Statement timings are not recorded, only the offset at which each started.
+* Streamed responses (`client.stream`) and requests that fail before an answer
+  exists are not journaled.
+* A plain `def` handler runs on a worker thread that copies the request's
+  context, so its events reach the entry too; the tests cover this with a
+  note, and the end-to-end cases use `async` handlers.
+
 # Authentication and access
 
 Source: https://hinoki.caspel.dev/dev/authentication.md
@@ -12285,6 +12643,7 @@ Every endpoint is public until you attach an `Access` policy. A policy pairs an
 authentication provider (how a request proves who it is) with the permissions an
 action needs. Write both once and name the policy on each private action.
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # blog/apps/blog/security.py
 import hashlib
@@ -12352,6 +12711,7 @@ limits listed under [guards that need a task](https://hinoki.caspel.dev/dev/kiso
 Name the policy with `access=` on the HTTP decorator and annotate a
 `Caller[User]` parameter to receive the authenticated caller:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # blog/apps/blog/drafts.py
 from hinoki import Caller, http
@@ -12467,6 +12827,7 @@ class Passwords(Module):
 
 Inject `PasswordService` into handlers (see [Application modules](https://hinoki.caspel.dev/dev/modules.md)):
 
+<!-- doctest: continue -->
 ```python
 async def change_password(new_password: str, passwords: PasswordService) -> str:
     return await passwords.hasher.ahash(new_password)
@@ -12720,6 +13081,7 @@ Replace the source with one that uses `HTTPClient.fake`, and sign test tokens
 with an `EdDSA` key whose public JWK the fake publishes. Replacing the client in
 `ClientsModule` alone is not enough: the source holds its own reference.
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes_tests/sso_test.py
 import pytest
@@ -12859,6 +13221,7 @@ When an application accepts several credential types in priority order (for exam
 
 `AnyOf` composes providers for one action without writing the loop yourself:
 
+<!-- doctest: skip reason="fragment: HeaderToken is defined outside this block" -->
 ```python
 from hinoki import Access
 from hinoki.auth import AnyOf
@@ -12869,6 +13232,7 @@ user_access = Access(auth=user_auth, permissions=["posts:read"])
 
 A list (or tuple) of providers as `auth` is shorthand for `AnyOf` with its default options. Write `AnyOf` when you need `challenge` or `on_invalid`, or want to name the combination and reuse it:
 
+<!-- doctest: skip reason="fragment: Access is defined outside this block" -->
 ```python
 user_access = Access(auth=[HeaderToken(), AccessToken(), CookieSession()])
 ```
@@ -12915,6 +13279,7 @@ verifies the token.
 `lookup_user(model, column)` is the declarative form. It selects the row of `model`
 whose unique `column` equals `Caller.id`:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/security.py
 from collections.abc import Sequence
@@ -12950,6 +13315,7 @@ writer = Access(
 )
 ```
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/accounts.py
 from hinoki import Caller, http
@@ -12980,6 +13346,7 @@ read.
 A function works for any lookup the declarative form cannot express. It takes the
 verified `Caller` and returns the user, or `None`:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 from hinoki import Access, Caller
 
@@ -13052,6 +13419,7 @@ policy, and hooks annotated `Caller[Account]` pass the registration check. The u
 type is the resolver's: the model of a `lookup_user`, or the return annotation of a
 function.
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 from hinoki import API, Caller, crud
 from hinoki.orm import QuerySet
@@ -13081,6 +13449,7 @@ For rows that belong to the caller, `owned_by(Note, "account_id", key=from_user(
 
 By default (`user_timing="before_binding"`), `Access(user=...)` resolves the user before path, query, and body parameters are bound. When you want malformed UUIDs or invalid `Schema` payloads to return `422` before looking up the application user (while still enforcing `401` authentication and `403` permission checks first), pass `user_timing="after_binding"`:
 
+<!-- doctest: skip reason="fragment: Access is defined outside this block" -->
 ```python
 member = Access(
     auth=tokens,
@@ -13140,6 +13509,7 @@ Configure a store explicitly. The CSRF key must be at least 32 bytes; keep it in
 a secret setting or environment variable, and configure the same value on every
 worker:
 
+<!-- doctest: skip reason="fragment: secret_from_environment is defined outside this block" -->
 ```python
 from collections.abc import Mapping
 
@@ -13249,6 +13619,7 @@ the store is down.
 
 The bootstrap action must establish a token before asking for the CSRF value:
 
+<!-- doctest: skip reason="fragment: http is defined outside this block" -->
 ```python
 @http.get("/csrf")
 async def csrf_bootstrap(session: Session) -> dict[str, str]:
@@ -13382,6 +13753,7 @@ Parsing rules, the same on every server: the header is split at `;`; each part i
 
 By default the target must be a relative reference (`/path`, `path`, `?query`, `#fragment`). A scheme, a host, `//host`, a backslash, a space or a control character (including CR and LF) raises `ValueError`, so a target built from user input cannot send the browser to another site or inject a header. Percent-encode what you put into the URL. Pass `allow_external=True` only for a URL you chose yourself, such as the authorization endpoint of an identity provider: it then accepts `http://`, `https://` and `//host` URLs (still refusing spaces and control characters and any other scheme). A same-host absolute URL needs `allow_external=True` too, because the check has no request to compare against.
 
+<!-- doctest: skip reason="fragment: http is defined outside this block" -->
 ```python
 @http.get("/auth/idp")
 async def idp() -> http.Redirect:
@@ -13549,6 +13921,7 @@ The application policy applies to every route that does not declare its own, inc
 
 An action can carry its own policy with `cors=http.Cors(...)`, for a public feed, a partner endpoint or a route that must not be readable from the origins the rest of the application allows. `http.Cors` takes the fields of `settings.CorsSettings` (`origins`, `methods`, `headers`, `expose_headers`, `credentials`, `max_age`) and requires at least one origin:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/feed/api.py
 from hinoki import Schema, http
@@ -13660,6 +14033,7 @@ In the environment the lists are comma separated: `NOTES_SECURITY__STATUS_EXCLUS
 
 A `Mount` scopes the set for the actions it holds; an inner `Mount` that names its own replaces the outer one, and `()` sends every configured header again:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/routes.py
 from hinoki import Includable, Mount
@@ -14137,6 +14511,7 @@ could not do its job" cannot be waived. An invalid or unreadable file makes
    from a subdirectory of the project finds the same file.
 3. Without a `hinoki.toml`, `hinoki-rules.toml` in the working directory.
 
+<!-- doctest: skip reason="fragment: Hinoki is defined outside this block" -->
 ```python
 app = Hinoki(rules=rules, waivers="config/hinoki-rules.toml")
 ```
@@ -14280,6 +14655,7 @@ class Passwords(Module):
 Install it on the application. The rules come from `hinoki.toml`, so the call
 names only what is specific to this app:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py
 from hinoki import Hinoki
@@ -14310,6 +14686,7 @@ The value is reachable from:
 | A management command | `context.get(PasswordHasher)`, with `requires = (Passwords,)` |
 | A rate-limit policy | `context.resource(PasswordHasher)` |
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/commands.py
 from argparse import ArgumentParser, Namespace
@@ -14426,6 +14803,7 @@ warming a cache, logging the build or flushing a counter, list functions on the
 application instead of writing a module (`ProjectSettings` here declares a
 `database` field, so the database module is installed):
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py
 import logging
@@ -14500,6 +14878,7 @@ retries, per-job timeouts, dead-letter state and a `hinoki worker` CLI runner.
 Subclass `Job[PayloadSchema]` and implement either `async def arun(...)` or
 sync `def run(...)` (which runs on the worker's bounded thread pool):
 
+<!-- doctest: skip reason="needs the hinoki_jobs table migrated" -->
 ```python
 from hinoki import Schema, db
 from hinoki.jobs import Job, JobContext, JobsModule
@@ -14543,6 +14922,7 @@ database. When several requested queues have ready jobs, the backend claims the
 highest-priority job first. It breaks ties by earliest availability, then by job
 ID.
 
+<!-- doctest: skip reason="fragment: SendInvoiceEmail is defined outside this block" -->
 ```python
 from hinoki.jobs import JobsModule, MemoryJobBackend
 
@@ -14611,6 +14991,7 @@ Hinoki sync context:
 `ValueRecord.get` needs a Hinoki sync context (a sync handler, hook, command or `with app.blocking():`); in async code await `ValueRecord.aget`
 ```
 
+<!-- doctest: continue -->
 ```python
 class Visits(Schema):
     count: int
@@ -14640,6 +15021,7 @@ records without raising the backend-wide default, pass `max_value_bytes=` to
 `cache.namespace(...)` or to an individual byte, JSON, schema or `aupdate_bytes`
 call:
 
+<!-- doctest: skip reason="fragment: cache is defined outside this block" -->
 ```python
 exports = cache.namespace("exports", max_value_bytes=2 * 1024 * 1024)
 await exports.aset_bytes("report", payload, ttl=300)
@@ -14735,6 +15117,7 @@ atomic read-and-delete. Following Hinoki's `a`-prefix convention, awaitable
 methods start with `a` and their blocking twins (for sync handlers) use the
 unprefixed name:
 
+<!-- doctest: skip reason="fragment: start is defined outside this block" -->
 ```python
 import secrets
 
@@ -15082,6 +15465,7 @@ Handler parameters are resolved by type, so a client that handlers should
 receive needs a class of its own. This keeps handlers free of globals, lets each
 application build the client from its settings, and lets tests install a fake:
 
+<!-- doctest: continue -->
 ```python
 class Billing(HTTPClient):
     pass
@@ -15119,6 +15503,7 @@ Give a client an `error=` to turn both kinds of failure into one application
 exception, as an argument (`HTTPClient(base_url=..., error=BillingUnavailable)`)
 or as a class keyword, and map single statuses per call:
 
+<!-- doctest: continue -->
 ```python
 class BillingUnavailable(Exception):
     pass
@@ -15230,6 +15615,7 @@ resolve URLs and validate headers exactly as real ones do.
 
 `ClientResponse.headers` keeps the last value of a repeated header. `ClientResponse.header_items` lists every header in wire order with repeats kept, so several `Set-Cookie` headers are all there:
 
+<!-- doctest: skip reason="fragment: client is defined outside this block" -->
 ```python
 res = await client.aget("https://api.example.com/login", host="tenant.example.test")
 cookies = [value for name, value in res.header_items if name == "set-cookie"]
@@ -15243,6 +15629,7 @@ A fake client accepts the same `host=` (recorded as a `host` header and passed t
 no socket: it answers from registered routes or an in-memory `Hinoki` app. Give it
 to `ClientsModule` in place of the real one:
 
+<!-- doctest: skip reason="fragment: Billing is defined outside this block" -->
 ```python
 from hinoki.http.clients import ClientsModule, FakeReply
 
@@ -15298,13 +15685,13 @@ tracing = TracingModule(
 )
 
 
-@http.get("/ping", access=Public("health"))
+@http.get("/ping", access=Public("liveness probe"))
 async def ping() -> dict[str, str]:
     trace = current_trace()
     return {"trace_id": trace.trace_id if trace else ""}
 
 
-app = Hinoki(routes=[ping], modules=[tracing])
+app = Hinoki(include=[ping], modules=[tracing])
 ```
 
 * **Server spans**: recorded by the request pipeline with method, route, status
@@ -15326,6 +15713,7 @@ opens for the request and commits only after the handler returns and the
 response body is encoded and rendered. Set it once on a `RouteGroup` and every
 write method of the group is atomic:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/api.py
 from uuid import UUID
@@ -15407,6 +15795,7 @@ A temporary exception goes in `hinoki-rules.toml` instead ([waivers](https://hin
 
 `db.atomic` (`from hinoki import db`) opens the same kind of scope in your own code, on the database that is current for the task: the one a request makes active, or the one set with `hinoki.orm.use_database(...)`. Use it as a block:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/apps/billing/operations.py
 from hinoki import db
@@ -15423,6 +15812,7 @@ async def mark_paid(invoice: Invoice) -> None:
 
 or as a decorator on an `async def`, with or without parentheses:
 
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 ```python
 # notes/apps/billing/operations.py
 @db.atomic
@@ -15439,6 +15829,7 @@ Each call of a decorated function opens its own scope: returning commits, an exc
 
 In a sync handler, hook or helper, use the same API without `await`: `with db.atomic():` as a block, or `@db.atomic` on a plain `def`. The sync model methods (`create`, `update`, `bulk_create`, ...) inside it run in the same transaction:
 
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 ```python
 # notes/apps/billing/operations.py
 @db.atomic
@@ -15460,6 +15851,7 @@ The sync forms work on a worker thread served by Hinoki or inside [`app.blocking
 
 A scope opened while another scope of the same task is already open becomes a savepoint, whether it comes from `atomic=True`, `async with`, or a decorated function. An exception inside the inner scope rolls back only that savepoint; the outer transaction continues and commits when it ends. A decorated function called from an `atomic=True` action therefore joins the request's transaction as a savepoint rather than committing on its own.
 
+<!-- doctest: skip reason="fragment: InvoiceIn is defined outside this block" -->
 ```python
 # notes/apps/billing/operations.py
 async def create_with_discount(data: InvoiceIn, coupon_id: UUID) -> Invoice:
@@ -15487,6 +15879,7 @@ On the native server lane, a handler is still Python code: Rust calls the Python
 Inside a transaction, `QuerySet.for_update()` locks the rows a read returns until
 it ends, and `F` expressions update a column without reading it first:
 
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 ```python
 # inside an async operation
 async with db.atomic():
@@ -15502,6 +15895,7 @@ on. See [lock rows](https://hinoki.caspel.dev/dev/queries.md#lock-rows) and
 
 A raised `APIError` rolls the transaction back. When some writes must survive the error, such as deleting an expired session and then answering `401`, raise the error with `commit=True`. The transaction commits, the `after_commit` callbacks run, and the error is answered as usual (and sent to `error_formatter`):
 
+<!-- doctest: skip reason="fragment: VerifyIn is defined outside this block" -->
 ```python
 # notes/apps/auth/api.py
 from hinoki import errors, http
@@ -15536,6 +15930,7 @@ Set `commit = True` on the class to always commit. Rules:
 
 `Database.after_commit(callback)` (for example `current_database().after_commit(...)`) registers a sync or async callable without arguments to run after the outermost transaction commits, which is where email, queue publishing and cache invalidation belong. Callbacks run in registration order; a rollback of the transaction, or of the savepoint scope that registered them, drops them, and an exception in one is logged without undoing the commit. Calling it outside a transaction raises `DatabaseError`. Model hooks register through `self.after_commit(callback)`; see [lifecycle hooks](https://hinoki.caspel.dev/dev/model-hooks.md).
 
+<!-- doctest: skip reason="fragment: InvoiceIn is defined outside this block" -->
 ```python
 # notes/apps/billing/operations.py
 from hinoki.orm import current_database
@@ -15554,6 +15949,7 @@ A callback failure is logged and never reported to the client: the commit has al
 
 Pass `on_error=` (a sync or async callable taking `BaseException`) to observe or record a post-commit failure — for example incrementing a metric or alerting — in addition to logging it:
 
+<!-- doctest: skip reason="fragment: current_database is defined outside this block" -->
 ```python
 current_database().after_commit(
     lambda: publish("invoice.issued", invoice.id),
@@ -15763,6 +16159,7 @@ resolve from the current directory, so start the server from the project root.
 Load the class yourself when module code needs a typed value before the
 application exists:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py
 from hinoki import Hinoki
@@ -16057,6 +16454,7 @@ granian --interface asgi notes.main:app
 
 Kiso exports Prometheus metrics (off by default; see [export Prometheus metrics](https://hinoki.caspel.dev/dev/metrics.md)). Hinoki ships no tracing integration and no health route besides the optional [startup probe](https://hinoki.caspel.dev/dev/serving.md#optional-startup-probe). On an ASGI server such as Granian there is no built-in exporter, and the application is a plain ASGI callable, so wrap it with the instrumentation you already use, or with a few lines of your own:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/metrics.py
 import time
@@ -16105,6 +16503,7 @@ Actions that return `Stream`, `EventStream` or `File` work on both servers. Kiso
 ASGI is the intended way to serve Hinoki. When a deployment can only run WSGI,
 wrap the application:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # wsgi.py
 from hinoki.wsgi import WSGIAdapter
@@ -16263,6 +16662,7 @@ These keep a route in an asyncio task: `async with`, `async for`, `yield`, async
 * **Invalid requests.** A request Rust already finds invalid (a bad path encoding, an invalid path or query parameter, an unacceptable `Accept`) stays on the asyncio path.
 * **Guards that need a task.** The `async def` hooks Hinoki calls on a custom provider (`authenticate`, `resolve`, `resolve_token`, `resolve_claims`, `keys_for` and the private methods `JWTAuth` awaits on itself, in an `AnyOf` too), on a custom rate limit policy (`check`, `acheck` and `adecide`) and the `Access(user=...)` [resolver](https://hinoki.caspel.dev/dev/user-resolution.md) are read at startup by the rules above, whether the class defines them or the instance holds them (`SessionAuth(resolve)`, a policy that sets `self.check`). When one of them uses anything else (`async with asyncio.timeout(...)`, `asyncio.wait_for`, a `TaskGroup`, an HTTP client, another coroutine), the route still takes the lane but starts each request in an asyncio task, with the whole timeout, so code that needs the current task works and a context variable such as `request_id` holds the request's value. Hinoki's own providers and the built-in `RateLimit` are not affected, a plain `def` hook runs on the executor as everywhere else (except `acheck`, `adecide`, the private ones and the `resolve_token` of a `JWTAuth` with a `cookie`, which Hinoki awaits directly: a plain `def` there returns an awaitable and counts as unproven), and a provider whose hooks only compute or await ORM reads stays without a task:
 
+    <!-- doctest: skip reason="fragment: JWTAuth is defined outside this block" -->
     ```python
     class Tokens(JWTAuth[User]):
         keys = [JWTKey("2026-11", "HS256", settings.jwt_secret)]
@@ -16428,6 +16828,7 @@ Source: https://hinoki.caspel.dev/dev/testing.md
 A project created with `hinoki new` already has a test that runs a request
 through the whole stack, without a network socket:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/healthtest.py
 from hinoki.testing import ASGIClient
@@ -16454,6 +16855,7 @@ bytes.
 `token=` sends `Authorization: Bearer <token>`, so a test exercises the real
 provider and policy:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/billingtest.py
 from hinoki.testing import ASGIClient
@@ -16517,6 +16919,7 @@ middleware and rules from the manifest. This example only calls `/health`, so
 its new database needs no tables; to give a test migrated tables, copy them as
 [below](https://hinoki.caspel.dev/dev/testing.md#give-each-test-its-own-database):
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/settingstest.py
 from hinoki.testing import ASGIClient
@@ -16549,6 +16952,7 @@ test's temporary directory with the app's own migrations and build the
 application on it, as
 [`examples/notes/notes_tests/conftest.py`](https://github.com/caspel26/hinoki/blob/main/examples/notes/notes_tests/conftest.py) does:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/conftest.py
 from collections.abc import AsyncIterator
@@ -16608,6 +17012,7 @@ export NOTES_TEST_DATABASE_URL=postgres://postgres:hinoki@127.0.0.1:54399/notes_
 NOTES_DATABASE__URL="$NOTES_TEST_DATABASE_URL" uv run hinoki migrations apply
 ```
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/conftest.py
 import os
@@ -16669,6 +17074,7 @@ document cannot drift from what the action really does.
 
 The path is only the path: a `?` or `#` in it raises `ValueError` instead of being routed as part of the path (which would answer a 404 for the wrong reason). Send the query string with `query=`:
 
+<!-- doctest: skip reason="fragment: client is defined outside this block" -->
 ```python
 reply = await client.get("/items", query="limit=10&offset=20")
 ```
@@ -16677,6 +17083,7 @@ reply = await client.get("/items", query="limit=10&offset=20")
 
 `ASGIClient` and `SyncClient` accept `data=` and `files=` and build the multipart boundary and `Content-Type` header for you. Use a sequence of file tuples to send repeated field names in order:
 
+<!-- doctest: skip reason="fragment: ASGIClient is defined outside this block" -->
 ```python
 # tests/uploadtest.py
 async with ASGIClient(app) as client:
@@ -16694,6 +17101,7 @@ Each file tuple is `(field_name, filename, content_bytes, content_type)`. Form d
 
 `headers=` accepts a mapping or a sequence of `(name, value)` pairs. Use pairs to send a repeated header; Hinoki's request header mapping joins repeated values with `", "`. A client can add a default `Host` header to each request:
 
+<!-- doctest: skip reason="fragment: ASGIClient is defined outside this block" -->
 ```python
 # tests/headerstest.py
 async with ASGIClient(app, host="api.example.com") as client:
@@ -16708,6 +17116,7 @@ The default remains no `Host` header. Set `headers={"host": "other.example.com"}
 
 `client.get()` waits for the end of a streamed response and returns the whole body. To see the head and the pieces as they are sent, use `client.stream()`; leaving the block tells the application that the client disconnected, so the source of the stream is closed:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/eventstest.py
 from hinoki.testing import ASGIClient
@@ -16753,6 +17162,17 @@ uv run --locked --group docs mkdocs build --strict
 
 PostgreSQL-dependent Python and Rust tests require `HINOKI_TEST_DATABASE_URL`; without it those tests are skipped. Migration conformance tests for MySQL and MariaDB also require `HINOKI_TEST_MYSQL_URL` and `HINOKI_TEST_MARIADB_URL`, respectively. CI provides disposable real-server services. See [toolchain and CI](https://hinoki.caspel.dev/dev/toolchain.md) for the Rust complexity check, the pre-commit hooks and the packaging checks.
 
+## Documentation examples are tests
+
+`tests/docsexamplestest.py` runs every fenced `python` block of `docs/` as part of `pytest`. Each page runs in its own child process (10 seconds per block, network connections refused); each block gets a fresh namespace and a disposable SQLite database, and top-level `await` works. An unmarked block that raises fails the test: the example has drifted from the implementation. Blocks that cannot run are marked on the line before the fence:
+
+```markdown
+<!-- doctest: skip reason="needs Redis" -->
+<!-- doctest: continue -->
+```
+
+`skip` needs a reason of at least 8 characters. `continue` runs the block in the namespace of the previous block of the page, for a snippet that builds on it. Run one page with `uv run --locked python -m tests.docexamples docs/<page>.md`; the child prints a JSON list of results. The local `docs/*-DESIGN.md` notes are not run.
+
 ## See also
 
 - [Create a project](https://hinoki.caspel.dev/dev/new-project.md): what the generated tests and settings contain.
@@ -16784,10 +17204,11 @@ uv run hinoki migrations apply
 | | `hinoki dev` / `serve` | Run with reload / run for production, on Kiso or Granian; `--interface wsgi` serves a WSGI callable. | [Serve](https://hinoki.caspel.dev/dev/serving.md) |
 | | `hinoki worker` | Run the persistent background job worker sharing the application's `Module` lifespan (`--queues`, `--concurrency`). | [Jobs](https://hinoki.caspel.dev/dev/jobs.md) |
 | | `hinoki shell` | Python shell with the app, its settings and models, top-level `await`. | [Shell](https://hinoki.caspel.dev/dev/shell.md) |
-| Inspect | `hinoki check` | Run the architecture rules and report public, host-exempt, header opt-out, untransacted and atomic-GET-with-`head=True` actions (`atomic_get_head` in JSON); `--theme PATH` checks one theme directory without a project. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#check) |
+| Inspect | `hinoki check` | Run the architecture rules and report public, host-exempt, header opt-out, untransacted and atomic-GET-with-`head=True` actions (`atomic_get_head` in JSON); `--theme PATH` checks one theme directory without a project; `--suggest` prints the mechanical fixes as a diff and `--fix` applies them. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#check) |
 | | `hinoki doctor` | Environment, manifest and app diagnostics. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#doctor) |
 | | `hinoki routes` | Every route with its access policy and server lane, why and how to change it; writes or checks a lane snapshot. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#routes) |
 | | `hinoki events` | Every event handler in execution order, the event limits and the apps' `events` targets. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#events) |
+| | `hinoki explain ID\|CODE` | An error code's meaning, fix and where it is raised, or a journaled request as a timeline; `--as-test` writes a pytest replay with synthetic values. | [Explain](https://hinoki.caspel.dev/dev/explain.md) |
 | | `hinoki mail check` | Read and check every registered email template against its context. | [Email templates](https://hinoki.caspel.dev/dev/email-templates.md#checked-at-startup) |
 | | `hinoki mail preview NAME` | Render one registered email template from a sample or a JSON context, without sending. | [Email templates](https://hinoki.caspel.dev/dev/email-templates.md#preview) |
 | | `hinoki settings` | Effective settings and their sources, secrets redacted. | [Inspect](https://hinoki.caspel.dev/dev/inspect.md#settings) |
@@ -16800,6 +17221,7 @@ uv run hinoki migrations apply
 | | `hinoki admin create-superuser\|set-password` | Manage admin users from the terminal. | [below](https://hinoki.caspel.dev/dev/cli.md#admin) |
 | Integrate | `hinoki import openapi SPEC` | Generate a route package from an OpenAPI JSON document; handlers raise `NotImplementedError`. | [Import an OpenAPI document](https://hinoki.caspel.dev/dev/import-openapi.md) |
 | | `hinoki parity run\|init` | Send one request catalogue to two servers and compare status, headers and body; write a starter catalogue from OpenAPI. | [Compare two servers](https://hinoki.caspel.dev/dev/parity.md) |
+| | `hinoki diff-contract REF CAND` | Compare two OpenAPI documents (file, URL or `module:app`) and optionally live GET answers; exit 1 on unapproved differences. | [Diff two contracts](https://hinoki.caspel.dev/dev/diff-contract.md) |
 | | `hinoki mcp` | Serve project context to an AI agent over MCP. | [below](https://hinoki.caspel.dev/dev/cli.md#mcp) |
 | | `hinoki skills list\|install` | Write the optional agent skills. | [below](https://hinoki.caspel.dev/dev/cli.md#skills) |
 | | `hinoki manage [COMMAND]` | Run a command your application defines. | [below](https://hinoki.caspel.dev/dev/cli.md#manage) |
@@ -17034,6 +17456,7 @@ hinoki db introspect --database sqlite://demo.db
 hinoki db introspect --database "sqlite:///$(pwd)/demo.db"
 ```
 
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 ```python
 @db.table("orgs")
 class Org(Model):
@@ -17102,7 +17525,7 @@ what the server supports), SQLite generated columns from 3.26. See
 uv run hinoki mcp
 ```
 
-The development server uses MCP over stdio. It accepts `--rules`, repeatable `--package`, repeatable `--models`, and `--waivers` with the same target meanings as `check`. `--rules` defaults to the application's rules and `--package` to the package that contains it, as for [`hinoki check`](https://hinoki.caspel.dev/dev/inspect.md#check). `--requests PATH` names the file the `recent_requests` tool reads (default `.hinoki/requests.jsonl`; see `server.recent_requests`). `--scenarios off|read|write` controls whether `run_scenario` is registered: `read` allows GET, HEAD, OPTIONS and QUERY; `write` allows every supported method. Scenarios start the real app, run handlers and lifespan hooks, and may write data even for a GET. Keep the tool server owner-controlled and point the app at a disposable database.
+The development server uses MCP over stdio. It accepts `--rules`, repeatable `--package`, repeatable `--models`, and `--waivers` with the same target meanings as `check`. `--rules` defaults to the application's rules and `--package` to the package that contains it, as for [`hinoki check`](https://hinoki.caspel.dev/dev/inspect.md#check). `--requests PATH` names the file the `recent_requests` tool reads (default `.hinoki/requests.jsonl`; see `server.recent_requests`). `--scenarios off|read|write` controls whether `run_scenario` is registered: `read` allows GET, HEAD, OPTIONS and QUERY; `write` allows every supported method. Scenarios start the real app, run handlers and lifespan hooks, and may write data even for a GET. Keep the tool server owner-controlled and point the app at a disposable database. `--tests` registers `run_tests`, which runs pytest in a child process and returns only the failures; it executes your test code, so enable it only yourself.
 
 The development MCP is separate from application MCP, which is mounted with `expose_as_mcp` and an explicit action allowlist. See the [development MCP guide](https://hinoki.caspel.dev/dev/dev-mcp.md) for tool inputs and results.
 
@@ -17296,6 +17719,7 @@ on <http://127.0.0.1:8000/health>, with its documentation at `/docs`.
 
 `sqlite` and `postgresql` add one field to `notes/settings.py`:
 
+<!-- doctest: skip reason="fragment: settings is defined outside this block" -->
 ```python
 class ProjectSettings(settings.AppSettings, prefix="NOTES_", dotenv=".env"):
     database: settings.DatabaseSettings
@@ -17452,6 +17876,8 @@ uv run hinoki check --phase static
 | `--live` | also compare the models with the live database for rule `HNK-DB-003` (opens a read-only connection; enables the rule when the rule set does not list it) | off |
 | `--database URL` | database for `--live`; else `HINOKI_DATABASE_URL`, the application's database setting, then local SQLite | see [which database](https://hinoki.caspel.dev/dev/migrations.md#which-database) |
 | `--lanes-against SNAPSHOT` | warn about a route that left the native lane since this [lane snapshot](https://hinoki.caspel.dev/dev/inspect.md#lane-snapshot) | off |
+| `--suggest` | print the [mechanical fixes](https://hinoki.caspel.dev/dev/inspect.md#check-fixes) as a unified diff and change nothing; the exit status is the one `check` would give | off |
+| `--fix` | apply the same fixes to the source files (cannot be combined with `--suggest`) | off |
 
 Before the rules run, `check` loads and checks the application's `ui.Component` classes and composes the templates as startup does: the configured theme (`[ui] theme`) and the app's templates directory (`[ui] templates` in `hinoki.toml`) with the built-in components, and each included admin and page renderer with its own theme and override directory. Every template problem found is an `error:` line with its file, line and column, followed by the source line and a caret, and the exit status is `2` ([page templates](https://hinoki.caspel.dev/dev/templates.md#checked-at-startup)).
 
@@ -17514,6 +17940,38 @@ lane is printed under `Lane changes:` (the JSON key `lane_changes` appears only
 when there is a change). A lane change never changes the exit status, but an
 unreadable snapshot, or an application with no native lane, exits `2`; see
 [the lane snapshot](https://hinoki.caspel.dev/dev/inspect.md#lane-snapshot).
+
+### Mechanical fixes {#check-fixes}
+
+`check --suggest` prints the fixes that cannot change behaviour as a unified diff
+and writes nothing; `check --fix` applies them, and only with that flag. Today one
+rule has such a fix: [`HNK-DB-001`](https://hinoki.caspel.dev/dev/rules.md) pins the model's current derived
+table name with a `table=` class keyword, so the physical table keeps its name.
+Every other rule asks for a decision (a policy, a transaction, a return type, an
+index that needs a migration), and waivers are never edited.
+
+```sh
+uv run hinoki check --suggest
+```
+
+```diff
+--- a/blog/models.py
++++ b/blog/models.py
+@@ -1,6 +1,6 @@
+ from hinoki.orm import Model, field
+
+
+-class Note(Model):
++class Note(Model, table="blog_notes"):
+     id: int = field(primary_key=True)
+     title: str = field(max_length=40)
+```
+
+A fix is refused, with a `not fixed:` line on standard error, when the class is not
+found exactly once, its header has a starred argument, or the file changed since the
+rules ran; the rest still apply, and the exit status stays `1` while a violation
+remains. A second `--fix` finds nothing to change. With `--format json` the diff goes
+to standard error so the report stays valid JSON.
 
 Exit status is `0` when no rule fails, `1` for violations and `2` when the target
 or the checks cannot run. An application with no rules passes with `0 rule(s)` and
@@ -17908,6 +18366,7 @@ Or in `mypy.ini`:
 plugins = hinoki.mypy_plugin
 ```
 
+<!-- doctest: skip reason="fragment: Task is defined outside this block" -->
 ```python
 from hinoki.orm import Model, field, pk
 
@@ -18003,6 +18462,7 @@ Source: https://hinoki.caspel.dev/dev/admin.md
 
 `hinoki.admin` gives staff a list, search, create, edit, bulk actions and a dashboard for your models, behind its own sign-in page, users and per-model permissions. It ships in `hinoki-api` (no extra to install); nothing is served until you mount it with `Mount("/admin", site)`, its migrations are applied explicitly, and importing it never touches a database.
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # blog/apps/blog/adminsite.py
 from hinoki import admin
@@ -18027,6 +18487,7 @@ class PostAdmin(admin.ModelAdmin[Post]):
 site.register(User)  # a model with the default admin
 ```
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # blog/routes.py
 from hinoki import Includable, Mount
@@ -18111,6 +18572,7 @@ Usernames are stored in lower case: 1 to 150 letters, digits and `. _ @ + -`, st
 
 The sidebar and the sign-in card show a bookmark icon by default. `logo=` replaces it with another built-in icon or with an image you serve yourself:
 
+<!-- doctest: skip reason="fragment: Admin is defined outside this block" -->
 ```python
 Admin(site="Blog Studio", logo="layers")  # a built-in icon
 Admin(site="Blog Studio", logo="/static/logo.svg")  # an image from your app
@@ -18207,6 +18669,7 @@ class LegacyPasswordHasher(PasswordHasher):
         return stored.startswith(LEGACY) or super().needs_rehash(stored)
 ```
 
+<!-- doctest: skip reason="imports myproject, a module of the reader's own project or an optional dependency" -->
 ```python
 from hinoki import admin
 from hinoki.admin.users import AdminAccounts
@@ -18251,6 +18714,7 @@ The `Mount` prefix decides where the admin lives; links, assets and the cookie p
 
 `Admin(trailing_slash=True)` serves every admin page at its path with a trailing slash instead: the sign-in page at `/admin/login/`, the overview at `/admin/`, a list at `/admin/posts/`, a row at `/admin/posts/7/`, and pages and actions you add the same way. Canonical trailing-slash paths answer directly with no redirect. A `GET` (or `HEAD` when enabled) to a slashless admin path such as `/admin` or `/admin/login` answers `308 Permanent Redirect` to the matching trailing-slash URL, preserving query parameters; `POST` to a slashless path answers `405`. This works both standalone and under `Mount("/admin", site)` (a `Mount` prefix itself never ends with `/`). Links, form targets, `Location` headers and `site.url(...)` end with `/`; the stylesheet and other files under `/admin/static/` keep their file paths, and the cookie path stays `/admin`. The option is off by default:
 
+<!-- doctest: skip reason="needs admin.secret in the settings" -->
 ```python
 from hinoki import Hinoki, Mount, admin
 
@@ -18260,6 +18724,7 @@ app = Hinoki(include=[Mount("/admin", site)])
 
 By default `Admin(implicit_head=None)` inherits implicit `HEAD` from any enclosing `Mount` and from `Hinoki`. When an application sets `Hinoki(implicit_head=False)`, `HEAD /admin/login` answers `405` unless you opt the admin back in; opting the admin in stays scoped to the admin and does not enable implicit `HEAD` for other routes on the app:
 
+<!-- doctest: skip reason="needs admin.secret in the settings" -->
 ```python
 from hinoki import Hinoki, Mount, admin
 
@@ -18306,6 +18771,7 @@ Source: https://hinoki.caspel.dev/dev/admin-customize.md
 
 A `ModelAdmin` states only what the model does not already say. Class attributes shape the list and the form; methods change behaviour; templates and themes change the look.
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # blog/apps/blog/adminsite.py
 from typing import Any
@@ -18392,6 +18858,7 @@ purging is hidden and refused unless the model admin opts in with
 
 Each method below is called by the framework; override what you need and call `super()` for the rest.
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # blog/apps/blog/adminsite.py
 from typing import Any
@@ -18447,6 +18914,7 @@ class PostAdmin(admin.ModelAdmin[Post]):
 
 To mask a value by permission:
 
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 ```python
 # blog/admin.py (continued)
 from hinoki.admin.users import AdminUser
@@ -18467,6 +18935,7 @@ class StaffAdmin(admin.ModelAdmin[AdminUser]):
 
 Name `relation__column` in `columns` or `search` to read through a foreign key:
 
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 ```python
 class ResellerAdmin(admin.ModelAdmin[Reseller]):
     columns = ("name",)
@@ -18487,6 +18956,7 @@ The related row is read through the admin registered for its model, so that admi
 
 ## Save empty text, edit JSON, add buttons to a row
 
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 ```python
 # blog/admin.py (continued)
 class ArticleAdmin(admin.ModelAdmin[Article]):
@@ -18523,6 +18993,7 @@ When the options are truncated the form says so; narrow them with `?link_q_<ids_
 
 Mark an async method with `@action`. The list shows the button once rows are selected:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # blog/apps/blog/adminsite.py
 from typing import Any
@@ -18551,6 +19022,7 @@ class PostAdmin(admin.ModelAdmin[Post]):
 
 `confirm=` on `@admin.action` (and on `BulkAction`) also takes a function of an `admin.ConfirmContext` that returns an `admin.Confirmation(title, body)`, sync or async. Override `delete_confirmation(context)` the same way for the delete page and for a bulk delete; returning `None` keeps the built-in text:
 
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 ```python
 # blog/apps/blog/adminsite.py (continued)
 def publish_text(context: admin.ConfirmContext[Post]) -> admin.Confirmation:
@@ -18591,6 +19063,7 @@ Before showing a delete confirmation or running a physical delete (single-row de
 
 `@site.page` adds a page of your own inside the admin: a support lookup, a report, a one-field action. It inherits the sign-in, the permission check, the CSRF check, the security headers, the layout, the theme and the sidebar, so it looks and behaves like the model pages.
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 from collections.abc import Sequence
 from typing import Annotated
@@ -18705,6 +19178,7 @@ The handler takes a `PageRequest` (followed by any typed path parameters declare
 
 ### Charts
 
+<!-- doctest: skip reason="fragment: site is defined outside this block" -->
 ```python
 @site.page("/ratings-per-day", title="Ratings per day", permission="ratings:view")
 async def ratings_per_day(page: admin.PageRequest[None]) -> admin.Page:
@@ -18749,6 +19223,7 @@ The card below is a sparkline of the last 14 local days in Rome, and the page
 plots the last 24 local hours. Both read the rows of one scope function, so
 neither counts a row the caller may not see:
 
+<!-- doctest: skip reason="fragment: Order is defined outside this block" -->
 ```python
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -18805,6 +19280,7 @@ async def orders_per_hour(page: admin.PageRequest[None]) -> admin.Page:
 
 `page.row` and `page.rows` read the way the model pages do. They start from the registered `ModelAdmin.queryset` for the caller, leave out soft-deleted rows, and ask `can` (with the admin's own users, that includes the model grants).
 
+<!-- doctest: skip reason="fragment: page is defined outside this block" -->
 ```python
 post = await page.row(Post, post_id)  # a Post, or a 404
 drafts = await page.rows(Post, lambda posts: posts.filter(published=False).limit(20))
@@ -18820,6 +19296,7 @@ drafts = await page.rows(Post, lambda posts: posts.filter(published=False).limit
 
 A block function is a plain, typed function that takes values and returns blocks. There is nothing to register. Return one block when you can, usually a `Section` or a `Table`, as `results` above does. This second block function shows one record, on the page the finder links to. (A [`ui.Component`](https://hinoki.caspel.dev/dev/ui-components.md) is something else: a block with a checked template, below.)
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 from uuid import UUID
 
@@ -18888,6 +19365,7 @@ These mistakes are a logged `TypeError` and a `500`, and on a `POST` the handler
 
 A block function can also be a class, when you want to subclass it and change one part. It is plain Python, with no base class to inherit:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 from collections.abc import Mapping
 
@@ -18931,6 +19409,7 @@ class Meter(ui.Component):
     value: int
 ```
 
+<!-- doctest: skip reason="imports blog, a module of the reader's own project or an optional dependency" -->
 ```python
 # blog/apps/blog/adminsite.py (continued)
 from blog.components import Meter
@@ -18950,6 +19429,7 @@ The page shows `<span class="meter">Used: <b>40</b>%</span>` and a link under th
 
 A page that shows one row needs no handler. Decorate a `DetailPage` subclass with `@site.detail(Model)` and say which fields to show; Hinoki reads the row with [`page.row`](https://hinoki.caspel.dev/dev/admin-customize.md#read-rows-on-a-page) and builds the page.
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 from collections.abc import Mapping, Sequence
 
@@ -19015,6 +19495,7 @@ Fields come from the `Schema`: `str` is a text input (a textarea above 200 chara
 
 `@site.action` declares a POST-only mutation on a top-level or nested path, with separate permissions, CSRF protection, typed path parameters, an optional `form=` schema, an atomic transaction, and transactional audit logging via `Admin(audit=...)`.
 
+<!-- doctest: skip reason="fragment: Team is defined outside this block" -->
 ```python
 from uuid import UUID
 
@@ -19099,6 +19580,7 @@ async def remove_member(
 
 Combine a dynamic `confirm=` callback with `page.button(..., return_to=...)` and `action.return_to(fallback)` so the confirmation page names the exact record, the **Cancel** link returns to `return_to`, and confirming lands back on `return_to` with the action's notice:
 
+<!-- doctest: skip reason="fragment: site and purge are defined in earlier admin examples" -->
 ```python
 @site.page("/dashboard", title="Dashboard")
 async def dashboard(page: admin.PageRequest[None]) -> admin.Page:
@@ -19138,6 +19620,7 @@ The first `POST` without `_confirmed` runs `confirm_purge`, renders the confirma
 
 `Admin(history=read)` adds a **History** link to each row's edit page and a page at `/<model>/<key>/history`. `read` is an `async` function `(target_type, target_id, limit)` returning the newest [`AuditEntry`](https://hinoki.caspel.dev/dev/admin-customize.md#add-a-mutating-action) records of that row first, from wherever your `audit=` sink stores them. Hinoki shows the time, actor, action and summary of at most 50 entries, escaped. The page needs the `view` grant on the row and answers `404` otherwise, or when no `history=` is set:
 
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 ```python
 async def read_history(
     target_type: str, target_id: str, limit: int
@@ -19169,6 +19652,7 @@ Hinoki stores nothing itself: a sink that keeps no records has no history to sho
 
 A page declares one `form=` of its own. `page.action_form` adds more, each posting to an `@site.action` that declares `form=`:
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 class ChangePlan(Schema):
     plan_id: Annotated[UUID, admin.Choices(load_plans)]
@@ -19197,6 +19681,7 @@ async def change_plan(
 
 `admin.Choices(loader)` turns a `str`, `int` or `UUID` field of a form schema into a select. `async loader(principal)` returns `(value, label)` pairs:
 
+<!-- doctest: skip reason="fragment: Caller is defined outside this block" -->
 ```python
 async def load_plans(principal: Caller[Any]) -> list[tuple[UUID, str]]:
     return [(plan.id, plan.name) for plan in await Plan.filter(active=True)]
@@ -19208,6 +19693,7 @@ The loader runs each time the form is shown and again when it is submitted: a va
 
 An action takes a file as a parameter of its handler, annotated `Annotated[UploadedFile, admin.File(...)]`. The parameter's name is the name of the form field:
 
+<!-- doctest: skip reason="fragment: site is defined outside this block" -->
 ```python
 from typing import Annotated
 
@@ -19252,6 +19738,7 @@ async def import_vouchers(
 
 A `GET` (or `POST`) page can return `Download(content, filename, media_type="text/csv; charset=utf-8")` to serve an attachment behind the same admin session, multi-permission checks, and security headers:
 
+<!-- doctest: skip reason="fragment: site is defined outside this block" -->
 ```python
 import csv
 import io
@@ -19286,6 +19773,7 @@ For larger exports, return `admin.StreamDownload(chunks, filename, media_type="t
 
 `inlines` puts a model's child rows inside its form, saved in the same transaction:
 
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 ```python
 class MembershipAdmin(admin.ModelAdmin[Membership]):
     columns = ("role",)
@@ -19305,12 +19793,14 @@ The child model needs its own registered admin, and everything goes through it:
 
 The foreign key to the parent is set by the admin and is never read from the form; a row that `assign` or `save` would put under another parent is refused. On the add page, `check` runs for the new rows once the parent has its key, still in the same transaction. Pass `fk="column"` when the child has several foreign keys to the parent:
 
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 ```python
 admin.Inline(Review, fields=("body",), fk="author_id")
 ```
 
 One invalid or refused row saves nothing, the parent included. An inline shows and saves at most 50 rows (`limit=50`, configurable from `1` to `50`); edit the others on the child model's own list. Pass `readonly=True` to view child rows on the parent's edit page without edit inputs, blank add rows, delete checkboxes or hidden row keys (forged inline fields on a `POST` are refused, and a read-only inline is omitted on the add page):
 
+<!-- doctest: skip reason="fragment: AccessLog is a child model defined in the project" -->
 ```python
 admin.Inline(AccessLog, fields=("ip_address", "created_at"), readonly=True, limit=10)
 ```
@@ -19476,6 +19966,7 @@ Source: https://hinoki.caspel.dev/dev/app-mcp.md
 
 `expose_as_mcp` publishes selected HTTP actions as tools for a remote MCP client. Each tool call is dispatched through the app like an HTTP request, so the action's authentication, access policy, validation and transaction still apply.
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py
 from hinoki import Hinoki
@@ -19540,7 +20031,7 @@ The endpoint does not provide MCP resources, prompts, sessions or OAuth discover
 
 Source: https://hinoki.caspel.dev/dev/dev-mcp.md
 
-`hinoki mcp` starts an MCP server on stdio that describes your app, its rules and its models to a coding agent. It never writes source code, rules or waivers. The one exception to reading only is `run_scenario`, which you enable with `--scenarios`: it runs real handlers and can change data ([below](https://hinoki.caspel.dev/dev/dev-mcp.md#run-requests-against-the-app)).
+`hinoki mcp` starts an MCP server on stdio that describes your app, its rules and its models to a coding agent. It never writes source code, rules or waivers. Two tools go beyond reading and are off by default: `run_scenario` (`--scenarios`) runs real handlers and can change data ([below](https://hinoki.caspel.dev/dev/dev-mcp.md#run-requests-against-the-app)), and `run_tests` (`--tests`) runs your test suite ([below](https://hinoki.caspel.dev/dev/dev-mcp.md#run-tests-and-read-only-the-failures)).
 
 ```sh
 hinoki mcp
@@ -19559,6 +20050,7 @@ The application defaults to `project.application` in `hinoki.toml`, the rules to
 | `--waivers PATH` | as for `hinoki check` ([which file](https://hinoki.caspel.dev/dev/rules.md#which-waiver-file)) | The owner's waiver file, read only; must exist. `run_scenario` starts the app with it too |
 | `--requests PATH` | `.hinoki/requests.jsonl` | Where `recent_requests` reads |
 | `--scenarios off\|read\|write` | `off` | Registers `run_scenario` (see below) |
+| `--tests` | off | Registers `run_tests` (see below) |
 
 ## Tools
 
@@ -19573,6 +20065,9 @@ Each result is JSON in `structuredContent` and in a text block, with a `tool_ver
 | `check_project` | `{}` or `{"phase": "static"}` | Rule diagnostics with waivers applied, plus `ok` and `failing`; `phase` is `startup` or `static`. Effectful checks are not run |
 | `propose_model` | `{"name": "Article", "fields": [...]}`; optional `table`, `owner`, `path`, `unique_together` | Source text for a model, its input, patch and output `Schema` classes and CRUD actions. Returned, never written. Field types: `str`, `int`, `float`, `bool`, `uuid`, `datetime`, with `nullable`, `unique`, `max_length` |
 | `recent_requests` | `{}` or `{"limit": 20, "status_min": 400, "path_contains": "/invoices"}` | The newest requests the development server answered (`method`, `path`, `query`, `status`, `duration_ms`, `lane`), oldest first; `limit` is 1 to 200 |
+| `run_check` | `{}` or `{"phase": "static"}` | Only the failing diagnostics of `hinoki check` (`rule`, `subject`, `location`, `message`, `fix`), with `ok`, `failing` and `truncated`; waived and warning diagnostics are left out |
+| `run_doctor` | `{}` | Only the failed `hinoki doctor` checks (`id`, `message`, `fix`), with `ok`, `failed` and the number of `warnings` |
+| `run_tests` | `{"selectors": [...], "keyword": "...", "timeout": 120}`, all optional; needs `--tests` | Only the failing tests and counts ([below](https://hinoki.caspel.dev/dev/dev-mcp.md#run-tests-and-read-only-the-failures)) |
 
 `recent_requests` reads the file Kiso writes when `server.recent_requests` is set; it keeps about the last 1 to 2 MiB, and without it the result is empty with a note. The `query` field is the raw query string and is not redacted: keep tokens out of query strings and treat the file as sensitive.
 
@@ -19594,6 +20089,50 @@ The action objects from `inspect_project` and `explain_action` include
 
 !!! warning "Scenarios run your real handlers"
     The app's lifespan and handlers run in-process, so even `read` can change data (a `GET` handler may write). Each request has a 15-second limit. Enable scenarios only yourself, never on an agent's request, and only against a disposable database.
+
+## Run tests and read only the failures
+
+`--tests` adds `run_tests`. It starts `python -m pytest` in the server's working directory as a child process (no shell) and returns only what failed, so a passing run costs a few dozen bytes and a failing one a few hundred, instead of the whole pytest report.
+
+| Input | Meaning |
+| --- | --- |
+| `selectors` | Up to 20 test paths or node ids (`tests/orders_test.py::test_total`) inside the project; nothing starting with `-` is accepted |
+| `keyword` | A plain `-k` expression |
+| `timeout` | Seconds, 1 to 600, default 120. The child and its process group are killed when it passes |
+
+No other pytest option can be passed. The result:
+
+```json
+{
+  "tool_version": 1,
+  "ok": false,
+  "timed_out": false,
+  "counts": {"passed": 41, "failed": 1, "skipped": 2},
+  "failures": [
+    {
+      "id": "tests/orders_test.py::test_total",
+      "kind": "failure",
+      "message": "AssertionError: total must include tax",
+      "file": "tests/orders_test.py",
+      "line": 12,
+      "request_id": null
+    }
+  ],
+  "truncated": false
+}
+```
+
+* `message` is one line of at most 300 characters. `file` and `line` come from the last traceback frame; `request_id` is the last `request_id=...` value in that test's report or captured output, else `null`.
+* At most 50 failures and about 16,000 bytes are returned; `truncated` is `true` when some were left out. Output of passing tests is never returned. When pytest dies without writing its report, or times out, the result has an `error` and the last 2,000 bytes of output.
+
+!!! warning "`--tests` executes your project's code"
+    Test files, fixtures and `conftest.py` run with your permissions and your environment. Enable it only yourself, against a disposable database, and never on an agent's request.
+
+An agent loop: call `run_tests`; for each failure read the code with `explain_error` when the message names an error code or rule id (and `recent_requests` for the `request_id`); change the code; call `run_tests` again with the failing `selectors` until `ok` is `true`; then call `run_check` and `run_doctor` and fix whatever they list.
+
+```sh
+hinoki mcp --tests
+```
 
 ## Errors and edge cases
 
@@ -19715,6 +20254,7 @@ Take the baseline from the released version. The second command exits `1` and li
 
 `request_cases` reads an OpenAPI document and returns one `RequestCase` per operation with a JSON body: `method`, `path`, a valid `body`, and `invalid`, a list of `(description, body)` pairs that each break one constraint.
 
+<!-- doctest: skip reason="imports shop, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/bodiestest.py
 from hinoki.ai.samples import request_cases
@@ -19828,6 +20368,7 @@ class ProjectSettings(
 
 Models describe tables; `Schema` classes describe the public wire contract. Never return a `Model` instance directly from an action. Define separate `Schema` classes by role:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/apps/billing/schemas.py
 from datetime import datetime
@@ -19876,6 +20417,7 @@ class InvoiceOut(Schema):
 
 Endpoints are public by default. Define authentication providers (`BearerAuth`, `JWTAuth`, `ClaimsJWTAuth`, `APIKeyAuth`, `HeaderAuth`) and `Permission` enums once, compose them into named `Access` policies, and attach them on the `RouteGroup` or action:
 
+<!-- doctest: skip reason="fragment: User is defined outside this block" -->
 ```python
 # notes/security.py
 from hinoki import Access, Caller
@@ -19923,6 +20465,7 @@ Hinoki never lazy-loads relations; accessing an unloaded relation raises `Relati
 
 For multi-row writes, prefer bulk methods over loops:
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 # Batch writes instead of awaiting inside a loop
 created = await Invoice.abulk_create(items, returning=False)
@@ -19956,6 +20499,7 @@ Never return an unbounded table scan; enforce `Actions.require_pagination` in yo
 
 When a read-only endpoint returns a list or page of a `Schema` without mutating the items in Python, use `aproject(Schema)` or `apaginate_as(Schema, page, concurrent=True)`:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/apps/billing/api.py
 from hinoki import RouteGroup
@@ -20010,6 +20554,7 @@ Keep `server.runtime_threads` (default `1`) small unless profiling shows the Rus
 
 Tests must never touch production data, real accounts or external mail servers. Point test settings at a throwaway database (an isolated per-test SQLite file migrated with `migrator.apply`, or disposable PostgreSQL/MySQL/MariaDB servers via `HINOKI_TEST_DATABASE_URL`, `HINOKI_TEST_MYSQL_URL` and `HINOKI_TEST_MARIADB_URL`) and drive requests in-process through `ASGIClient` (or `SyncClient` for synchronous tests) from `hinoki.testing`:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/billingtest.py
 from hinoki.testing import ASGIClient
@@ -20100,6 +20645,7 @@ Each worker runs one event loop. `async def` is the native style; a plain `def` 
 
 Two actions added to the `invoices` group of [function endpoints](https://hinoki.caspel.dev/dev/function-endpoints.md), answering with a one-field `Schema`:
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py  (in the invoices group's module)
 from hinoki import Schema
@@ -20160,6 +20706,7 @@ A name with the `a` prefix awaits the database (`aget`, `acreate`, `acount`); th
 
 Raw SQL (`Database.afetch`, `afetch_one`, `aexecute`) and typed cache helpers (`Cache.aget_schema`, `aset_schema`, `aget_or_set`) are async-only and have no blocking twin. From a sync handler, hook, command or `with app.blocking():`, hand the coroutine to `run_sync(...)`:
 
+<!-- doctest: skip reason="fragment: Summary is defined outside this block" -->
 ```python
 from hinoki.blocking import run_sync
 from hinoki.cache import Cache
@@ -20182,6 +20729,7 @@ A script has no Hinoki loop. `app.blocking()` opens the application's modules on
 a private loop for the calling thread, and the blocking model, transaction,
 cache, mail and HTTP client calls work inside it:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 from notes.main import create_app
 from notes.apps.notes.models import Note
@@ -20240,6 +20788,7 @@ An action's signature and decorator options state its route, inputs, access poli
 
 A server process serves one `Hinoki` object: the one `project.application` in `hinoki.toml` names, or the target given to `hinoki serve`. Declare it at module level:
 
+<!-- doctest: skip reason="imports stripe, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py
 import stripe
@@ -20507,6 +21056,7 @@ Hinoki has its own `Schema` and `Model` classes. It does not accept Pydantic, SQ
 
 Anything that works on plain Python data works with Hinoki. `Schema.to_dict()` and `Schema.dump()` return plain data, and a `Schema` is built from plain values:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/quotes/api.py
 from hinoki import Schema, http
@@ -20900,6 +21450,7 @@ The `note:` and `database:` lines are on standard error. `adopt` changed no tabl
 
 The files below are the project's, run in this order by the page's test. The first line of each names the file.
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/security.py
 from hinoki import Access
@@ -20923,6 +21474,7 @@ member = Access(
 
 `hinoki new` wrote a `notes/api.py` with a `health` route; replace the file. The `/health` probe and `/whoami-ip` are used in step 4.
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/api.py
 from datetime import datetime
@@ -20998,6 +21550,7 @@ def whoami_ip(request: http.Request) -> Peer:
     return Peer(scheme=request.scheme, client=client, host=request.host)
 ```
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/routes.py
 from hinoki import Includable
