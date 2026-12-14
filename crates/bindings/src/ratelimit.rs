@@ -60,6 +60,12 @@ redis.call('SET', KEYS[1], string.format('%.0f', nxt), 'PX', math.floor((nxt - n
 return {1, nxt} end \
 return {0, tat}";
 
+/// The store's state packs the decision into the lowest bit of the next arrival
+/// time; a value that does not fit an `i64` is a store failure, not a wrapped number.
+fn encode_state(allowed: i64, tat: i64) -> Option<i64> {
+    tat.checked_mul(2)?.checked_add(allowed)
+}
+
 /// One bucket per key in Redis, advanced by a script so that concurrent workers
 /// count atomically.
 struct RedisStore {
@@ -82,7 +88,7 @@ impl RedisStore {
         match reply {
             RespValue::Array(items) => match items.as_slice() {
                 [RespValue::Integer(allowed @ (0 | 1)), RespValue::Integer(tat)] if *tat >= 0 => {
-                    Some(2 * tat + allowed)
+                    encode_state(*allowed, *tat)
                 }
                 _ => None,
             },
@@ -401,5 +407,14 @@ mod tests {
         assert!(limits_of(10, 5_001, 100).is_err());
         assert!(limits_of(0, 500, 100).is_err());
         assert!(limits_of(10, 500, 0).is_err());
+    }
+
+    #[test]
+    fn a_state_that_overflows_is_a_store_failure() {
+        assert_eq!(encode_state(1, 5), Some(11));
+        assert_eq!(encode_state(0, i64::MAX / 2), Some(i64::MAX - 1));
+        assert_eq!(encode_state(1, i64::MAX / 2), Some(i64::MAX));
+        assert_eq!(encode_state(0, i64::MAX / 2 + 1), None);
+        assert_eq!(encode_state(1, i64::MAX), None);
     }
 }
