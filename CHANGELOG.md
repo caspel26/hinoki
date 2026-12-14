@@ -268,7 +268,7 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 #### 🔁 Porting and import tools
 
 - **Porting profiles**: `Hinoki(profile=...)` with `hinoki.porting.fastapi`, `hinoki.porting.django_rest_framework`, `hinoki.porting.litestar` or `hinoki.porting.django_ninja` answers errors and invalid input in the shapes those frameworks write (the django-ninja profile also matches its JSON bytes, datetimes and cookies); `Profile.replace` and `without` change one effect, and `hinoki check` lists every effect. The django-ninja helpers (`Schema`, `FilterSet`, `LimitOffset`, `crud`) are opt-in per declaration.
-> `python/hinoki/profiles.py`, `python/hinoki/porting/`, `docs/porting-profiles.md`, `docs/migrating-from-django-ninja.md`
+> `python/hinoki/profiles.py`, `python/hinoki/porting/`, `docs/porting-profiles.md`, `docs/migrating-from-django-ninja.md`, `docs/migrating-from-fastapi.md`
 
 - **`hinoki import openapi`**: turns an OpenAPI 3.x JSON document into a package of schemas, errors, access stubs and routes whose handlers raise `NotImplementedError`; output is deterministic, a re-run never overwrites an edited file, nothing in the document is executed or fetched, and `--verify` compares the regenerated document with the input.
 > `python/hinoki/openapiimport/`, `docs/import-openapi.md`
