@@ -361,61 +361,72 @@ async def test_credential_fixes_and_apresign_and_profile_percent(
     assert seen_paths[-1].endswith("role%2Fwith%20space")
 
 
-async def test_multipart_concurrency_create_bucket_region_and_delete_idempotency() -> (
-    None
-):
-    in_flight = 0
-    max_in_flight = 0
-    seen_create_bodies: list[bytes] = []
-    delete_calls = 0
+class _ConcurrencyFakeApp:
+    def __init__(self) -> None:
+        self.in_flight = 0
+        self.max_in_flight = 0
+        self.seen_create_bodies: list[bytes] = []
+        self.delete_calls = 0
 
-    async def app(
+    async def __call__(
+        self,
         scope: Mapping[str, object],
         receive: Callable[[], Awaitable[Mapping[str, object]]],
         send: Callable[[Mapping[str, object]], Awaitable[None]],
     ) -> None:
-        nonlocal in_flight, max_in_flight, delete_calls
-        chunks: list[bytes] = []
-        while True:
-            msg = await receive()
-            c = msg.get("body", b"")
-            if isinstance(c, (bytes, bytearray)):
-                chunks.append(bytes(c))
-            if not msg.get("more_body"):
-                break
-        body = b"".join(chunks)
+        body = await self._read_body(receive)
         raw_qs = scope.get("query_string")
         qs = raw_qs.decode() if isinstance(raw_qs, bytes) else ""
-        method = str(scope["method"])
-        if "uploads" in qs:
-            status, headers, resp = (
-                200,
-                [],
-                b"<InitiateMultipartUploadResult><UploadId>u1</UploadId></InitiateMultipartUploadResult>",
-            )
-        elif method == "PUT" and "partNumber=" in qs:
-            in_flight += 1
-            max_in_flight = max(max_in_flight, in_flight)
-            await asyncio.sleep(0.02)
-            in_flight -= 1
-            status, headers, resp = 200, [(b"etag", b'"e"')], b""
-        elif method == "POST" and "uploadId=" in qs:
-            status, headers, resp = (
-                200,
-                [],
-                b'<CompleteMultipartUploadResult><ETag>"c"</ETag></CompleteMultipartUploadResult>',
-            )
-        elif method == "POST" and "delete" in qs:
-            delete_calls += 1
-            status, headers, resp = 503, [], b"<Error><Code>SlowDown</Code></Error>"
-        else:
-            seen_create_bodies.append(body)
-            status, headers, resp = 200, [], b""
+        status, headers, resp = await self._dispatch(str(scope["method"]), qs, body)
         await send(
             {"type": "http.response.start", "status": status, "headers": headers}
         )
         await send({"type": "http.response.body", "body": resp})
 
+    async def _read_body(
+        self, receive: Callable[[], Awaitable[Mapping[str, object]]]
+    ) -> bytes:
+        chunks: list[bytes] = []
+        while True:
+            msg = await receive()
+            chunk = msg.get("body", b"")
+            if isinstance(chunk, (bytes, bytearray)):
+                chunks.append(bytes(chunk))
+            if not msg.get("more_body"):
+                return b"".join(chunks)
+
+    async def _dispatch(
+        self, method: str, qs: str, body: bytes
+    ) -> tuple[int, list[tuple[bytes, bytes]], bytes]:
+        if "uploads" in qs:
+            return (
+                200,
+                [],
+                b"<InitiateMultipartUploadResult><UploadId>u1</UploadId></InitiateMultipartUploadResult>",
+            )
+        if method == "PUT" and "partNumber=" in qs:
+            self.in_flight += 1
+            self.max_in_flight = max(self.max_in_flight, self.in_flight)
+            await asyncio.sleep(0.02)
+            self.in_flight -= 1
+            return 200, [(b"etag", b'"e"')], b""
+        if method == "POST" and "uploadId=" in qs:
+            return (
+                200,
+                [],
+                b'<CompleteMultipartUploadResult><ETag>"c"</ETag></CompleteMultipartUploadResult>',
+            )
+        if method == "POST" and "delete" in qs:
+            self.delete_calls += 1
+            return 503, [], b"<Error><Code>SlowDown</Code></Error>"
+        self.seen_create_bodies.append(body)
+        return 200, [], b""
+
+
+async def test_multipart_concurrency_create_bucket_region_and_delete_idempotency() -> (
+    None
+):
+    app = _ConcurrencyFakeApp()
     part_size = 5 * 1024 * 1024
     storage = S3FileStorage(
         S3Settings(
@@ -440,18 +451,19 @@ async def test_multipart_concurrency_create_bucket_region_and_delete_idempotency
 
     saved = await storage.asave_stream(chunks())
     assert saved.size == 3 * part_size
-    assert max_in_flight == 2
+    assert app.max_in_flight == 2
 
     # acreate_bucket uses settings.region when region is omitted
     await storage.acreate_bucket("new-bucket")
     assert (
-        b"<LocationConstraint>eu-west-1</LocationConstraint>" in seen_create_bodies[0]
+        b"<LocationConstraint>eu-west-1</LocationConstraint>"
+        in app.seen_create_bodies[0]
     )
 
     # unversioned adelete_objects is NOT retried
     with pytest.raises(StorageUnavailable):
         await storage.adelete_objects(["a"])
-    assert delete_calls == 1
+    assert app.delete_calls == 1
 
     # asave above multipart_threshold_bytes works when max_multipart_bytes allows it
     assert await storage.asave_stream(BytesIO(b"hello")) is not None

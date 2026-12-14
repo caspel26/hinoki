@@ -488,11 +488,34 @@ async def test_imds_and_chain_edge_cases(tmp_path: Path) -> None:
     assert ok_chain.resolve_sync().access_key_id.reveal() == ACCESS
 
 
-def _sync_twins_handler(
-    objects: dict[str, bytes], buckets: set[str], versioning: str
-) -> Callable[[str, str, dict[str, str], bytes], tuple[int, dict[str, str], bytes]]:
+class _SyncTwinsFake:
+    def __init__(
+        self, objects: dict[str, bytes], buckets: set[str], versioning: str
+    ) -> None:
+        self.objects = objects
+        self.buckets = buckets
+        self.versioning = versioning
+
+    def __call__(
+        self, method: str, path: str, _headers: dict[str, str], body: bytes
+    ) -> tuple[int, dict[str, str], bytes]:
+        if path == "/" and method == "GET":
+            return (
+                200,
+                {},
+                b"<ListAllMyBucketsResult><Buckets><Bucket><Name>photos</Name></Bucket></Buckets></ListAllMyBucketsResult>",
+            )
+        for sub in (
+            self._admin_sub(method, path, body),
+            self._query_sub(method, path),
+            self._bucket_sub(method, path),
+        ):
+            if sub is not None:
+                return sub
+        return self._object_sub(method, path, body)
+
     def _admin_sub(
-        method: str, path: str, body: bytes
+        self, method: str, path: str, body: bytes
     ) -> tuple[int, dict[str, str], bytes] | None:
         if "uploads" in path:
             if b"empty-id" in body or path.startswith("/photos/emptyid"):
@@ -503,32 +526,36 @@ def _sync_twins_handler(
                 b"<InitiateMultipartUploadResult><UploadId>u1</UploadId></InitiateMultipartUploadResult>",
             )
         if "uploadId=u1" in path:
-            if method == "PUT":
-                return 200, {"etag": '"e1"'}, b""
-            if method == "GET":
-                return (
-                    200,
-                    {},
-                    b'<ListPartsResult><IsTruncated>false</IsTruncated><Part><PartNumber>1</PartNumber><ETag>"e1"</ETag><Size>3</Size></Part></ListPartsResult>',
-                )
-            if method == "POST":
-                return (
-                    200,
-                    {},
-                    b'<CompleteMultipartUploadResult><ETag>"c1"</ETag></CompleteMultipartUploadResult>',
-                )
-            return 204, {}, b""
+            return self._upload_sub(method)
         if "versioning" in path:
             if method == "GET":
                 return (
                     200,
                     {},
-                    f"<VersioningConfiguration><Status>{versioning}</Status></VersioningConfiguration>".encode(),
+                    f"<VersioningConfiguration><Status>{self.versioning}</Status></VersioningConfiguration>".encode(),
                 )
             return 200, {}, b""
         return None
 
-    def _query_sub(method: str, path: str) -> tuple[int, dict[str, str], bytes] | None:
+    def _upload_sub(self, method: str) -> tuple[int, dict[str, str], bytes]:
+        table: dict[str, tuple[int, dict[str, str], bytes]] = {
+            "PUT": (200, {"etag": '"e1"'}, b""),
+            "GET": (
+                200,
+                {},
+                b'<ListPartsResult><IsTruncated>false</IsTruncated><Part><PartNumber>1</PartNumber><ETag>"e1"</ETag><Size>3</Size></Part></ListPartsResult>',
+            ),
+            "POST": (
+                200,
+                {},
+                b'<CompleteMultipartUploadResult><ETag>"c1"</ETag></CompleteMultipartUploadResult>',
+            ),
+        }
+        return table.get(method, (204, {}, b""))
+
+    def _query_sub(
+        self, method: str, path: str
+    ) -> tuple[int, dict[str, str], bytes] | None:
         if "versions" in path:
             return (
                 200,
@@ -542,7 +569,7 @@ def _sync_twins_handler(
                     {},
                     b"<Tagging><TagSet><Tag><Key>a</Key><Value>b</Value></Tag></TagSet></Tagging>",
                 )
-            return 200 if method == "PUT" else 204, {}, b""
+            return (200 if method == "PUT" else 204), {}, b""
         if "list-type=2" in path:
             if "continuation-token=p2" in path:
                 return (
@@ -563,47 +590,47 @@ def _sync_twins_handler(
             )
         return None
 
-    def handler(
-        method: str, path: str, headers: dict[str, str], body: bytes
+    def _bucket_sub(
+        self, method: str, path: str
+    ) -> tuple[int, dict[str, str], bytes] | None:
+        if path not in {"/photos/", "/other/"}:
+            return None
+        bname = path.strip("/")
+        if method == "HEAD":
+            return (200 if bname in self.buckets else 404), {}, b""
+        if method == "PUT":
+            self.buckets.add(bname)
+            return 200, {}, b""
+        if method == "DELETE":
+            self.buckets.discard(bname)
+            return 204, {}, b""
+        return None
+
+    def _object_sub(
+        self, method: str, path: str, body: bytes
     ) -> tuple[int, dict[str, str], bytes]:
-        if path == "/" and method == "GET":
-            return (
-                200,
-                {},
-                b"<ListAllMyBucketsResult><Buckets><Bucket><Name>photos</Name></Bucket></Buckets></ListAllMyBucketsResult>",
-            )
-        if (res := _admin_sub(method, path, body)) is not None:
-            return res
-        if (res := _query_sub(method, path)) is not None:
-            return res
-        if path in {"/photos/", "/other/"}:
-            bname = path.strip("/")
-            if method == "HEAD":
-                return (200 if bname in buckets else 404), {}, b""
-            if method == "PUT":
-                buckets.add(bname)
-                return 200, {}, b""
-            if method == "DELETE":
-                buckets.discard(bname)
-                return 204, {}, b""
         key = path.split("?", maxsplit=1)[0].removeprefix("/photos/")
         if method == "PUT":
-            objects[key] = body
+            self.objects[key] = body
             return 200, {}, b'<CopyObjectResult><ETag>"cp"</ETag></CopyObjectResult>'
         if method == "HEAD":
             return (
-                (200, {"content-length": str(len(objects[key]))}, b"")
-                if key in objects
+                (200, {"content-length": str(len(self.objects[key]))}, b"")
+                if key in self.objects
                 else (404, {}, b"")
             )
         if method == "DELETE":
             if "versionId=missing" in path:
                 return 404, {}, b""
-            objects.pop(key, None)
+            self.objects.pop(key, None)
             return 204, {}, b""
         return 404, {}, b""
 
-    return handler
+
+def _sync_twins_handler(
+    objects: dict[str, bytes], buckets: set[str], versioning: str
+) -> Callable[[str, str, dict[str, str], bytes], tuple[int, dict[str, str], bytes]]:
+    return _SyncTwinsFake(objects, buckets, versioning)
 
 
 def test_all_sync_twins_and_remaining_branches() -> None:
@@ -778,13 +805,14 @@ async def test_remaining_s3_and_credential_branches(tmp_path: Path) -> None:
     await prof_r.aresolve(sts_assume)
     assert prof_r.resolve_sync().access_key_id.reveal() == "AKIAASS0000000000000"
 
-    # Multi-page versions + abort failure + BinaryIO async stream + empty chunks
-    page_calls = 0
 
-    def mp_handler(
-        method: str, path: str, headers: dict[str, str], body: bytes
+class _MpVersionsFake:
+    def __init__(self) -> None:
+        self.page_calls = 0
+
+    def __call__(
+        self, method: str, path: str, _headers: dict[str, str], _body: bytes
     ) -> tuple[int, dict[str, str], bytes]:
-        nonlocal page_calls
         if "uploads" in path:
             return (
                 200,
@@ -800,8 +828,8 @@ async def test_remaining_s3_and_credential_branches(tmp_path: Path) -> None:
         if "uploadId=u2" in path and method == "DELETE":
             return 500, {}, b""
         if "versions" in path:
-            page_calls += 1
-            if page_calls == 1:
+            self.page_calls += 1
+            if self.page_calls == 1:
                 return (
                     200,
                     {},
@@ -818,6 +846,8 @@ async def test_remaining_s3_and_credential_branches(tmp_path: Path) -> None:
             return 206, {"content-range": "bytes 0-2/3"}, b"abc"
         return 200, {"etag": '"e"'}, b""
 
+
+async def test_remaining_versions_and_stream_branches() -> None:
     st = S3FileStorage(
         S3Settings(
             bucket="photos",
@@ -828,7 +858,7 @@ async def test_remaining_s3_and_credential_branches(tmp_path: Path) -> None:
             multipart_concurrency=1,
             retries=1,
         ),
-        client=_fake_client(mp_handler),
+        client=_fake_client(_MpVersionsFake()),
         clock=FixedClock,
     )
     await st.close()  # _owns_client is False
@@ -987,34 +1017,42 @@ async def test_remaining_credential_and_stream_edge_cases(tmp_path: Path) -> Non
     await prof_r.aresolve(sts_assume)  # second call hits self._assumed is not None
 
 
+def _two_chunk_no_etag(
+    _method: str, _path: str, headers: dict[str, str], _body: bytes
+) -> tuple[int, dict[str, str], bytes]:
+    if headers.get("range") == "bytes=0-2":
+        return 206, {"content-range": "bytes 0-2/5"}, b"abc"
+    return 206, {"content-range": "bytes 3-4/5"}, b"de"
+
+
+def _mp_ok_handler(
+    method: str, path: str, _headers: dict[str, str], _body: bytes
+) -> tuple[int, dict[str, str], bytes]:
+    if "uploads" in path:
+        return (
+            200,
+            {},
+            b"<InitiateMultipartUploadResult><UploadId>u2</UploadId></InitiateMultipartUploadResult>",
+        )
+    if "uploadId=u2" in path and method == "PUT":
+        return (500, {}, b"") if "partNumber=4" in path else (200, {"etag": '"e"'}, b"")
+    if "uploadId=u2" in path and method == "DELETE":
+        return 500, {}, b""
+    if "uploadId=u2" in path and method == "POST":
+        return (
+            200,
+            {},
+            b'<CompleteMultipartUploadResult><ETag>"c"</ETag></CompleteMultipartUploadResult>',
+        )
+    return 200, {"etag": '"e"'}, b""
+
+
 async def test_sync_versions_and_multipart_exact(tmp_path: Path) -> None:
     creds_f = tmp_path / "creds"
     creds_f.write_text(
         f"[default]\naws_access_key_id={ACCESS}\naws_secret_access_key={SECRET}\n"
     )
     sts_ok = _fake_client(lambda *_: (200, {}, b""))
-
-    # Sync list_object_versions multi-page
-    page_calls = 0
-
-    def sync_ver_handler(
-        method: str, path: str, headers: dict[str, str], body: bytes
-    ) -> tuple[int, dict[str, str], bytes]:
-        nonlocal page_calls
-        page_calls += 1
-        if page_calls == 1:
-            return (
-                200,
-                {},
-                b'<ListVersionsResult><IsTruncated>true</IsTruncated><NextKeyMarker>k1</NextKeyMarker><NextVersionIdMarker>v1</NextVersionIdMarker><Version><Key>k1</Key><VersionId>v1</VersionId><IsLatest>true</IsLatest><Size>1</Size><ETag>"e"</ETag></Version></ListVersionsResult>',
-            )
-        return (
-            200,
-            {},
-            b'<ListVersionsResult><IsTruncated>false</IsTruncated><Version><Key>k2</Key><VersionId>v2</VersionId><IsLatest>true</IsLatest><Size>1</Size><ETag>"e"</ETag></Version></ListVersionsResult>',
-        )
-
-    # Run multi-page sync list_object_versions in a thread
     ver_list = await asyncio.to_thread(
         lambda: list(
             S3FileStorage(
@@ -1024,14 +1062,13 @@ async def test_sync_versions_and_multipart_exact(tmp_path: Path) -> None:
                     access_key_id=Secret(ACCESS),
                     secret_access_key=Secret(SECRET),
                 ),
-                client=_fake_client(sync_ver_handler),
+                client=_fake_client(_MpVersionsFake()),
                 clock=FixedClock,
             ).list_object_versions()
         )
     )
     assert len(ver_list) == 2
 
-    # __repr__, _iter_sync_source empty chunk, unstarted sync call, no-static provider
     unstarted = S3FileStorage(S3Settings(bucket="photos"))
     assert "photos" in repr(unstarted)
     with pytest.raises(StorageUnavailable):
@@ -1051,12 +1088,9 @@ async def test_sync_versions_and_multipart_exact(tmp_path: Path) -> None:
     )
     assert saved_sync_empty.size == 2
 
-    # _sleep_backoff with delay == 0
     await _sleep_backoff(
         RetryPolicy(base_delay=0.0, max_delay=0.0), 0, time.monotonic() + 10.0
     )
-
-    # presign_get with version_id
     st_pre = S3FileStorage(
         S3Settings(
             bucket="photos",
@@ -1068,11 +1102,9 @@ async def test_sync_versions_and_multipart_exact(tmp_path: Path) -> None:
     )
     assert "versionId=v1" in st_pre.presign_get("k", version_id="v1").url
 
-    # _CachedProvider._fetch NotImplementedError
     with pytest.raises(NotImplementedError):
         await _CachedProvider().aresolve(sts_ok)
 
-    # ProfileCredentialProvider when config_file does NOT exist, only credentials_file
     prof_no_cfg = ProfileCredentialProvider(
         profile="default",
         credentials_file=creds_f,
@@ -1080,14 +1112,8 @@ async def test_sync_versions_and_multipart_exact(tmp_path: Path) -> None:
     )
     assert prof_no_cfg.resolve_sync().access_key_id.reveal() == ACCESS
 
-    # _rest 2-chunk download with empty etag
-    def two_chunk_no_etag(
-        method: str, path: str, headers: dict[str, str], body: bytes
-    ) -> tuple[int, dict[str, str], bytes]:
-        if headers.get("range") == "bytes=0-2":
-            return 206, {"content-range": "bytes 0-2/5"}, b"abc"
-        return 206, {"content-range": "bytes 3-4/5"}, b"de"
 
+async def test_multipart_exact_and_abort_done() -> None:
     st_no_etag = S3FileStorage(
         S3Settings(
             bucket="photos",
@@ -1096,36 +1122,10 @@ async def test_sync_versions_and_multipart_exact(tmp_path: Path) -> None:
             secret_access_key=Secret(SECRET),
             chunk_bytes=64 * 1024,
         ),
-        client=_fake_client(two_chunk_no_etag),
+        client=_fake_client(_two_chunk_no_etag),
         clock=FixedClock,
     )
     assert [p async for p in st_no_etag.astream("k", chunk_bytes=3)] == [b"abc", b"de"]
-
-    # _stream_multipart exact multiple of part_size and _abort_quietly
-    def _mp_ok(
-        method: str, path: str, headers: dict[str, str], body: bytes
-    ) -> tuple[int, dict[str, str], bytes]:
-        if "uploads" in path:
-            return (
-                200,
-                {},
-                b"<InitiateMultipartUploadResult><UploadId>u2</UploadId></InitiateMultipartUploadResult>",
-            )
-        if "uploadId=u2" in path and method == "PUT":
-            return (
-                (500, {}, b"")
-                if "partNumber=4" in path
-                else (200, {"etag": '"e"'}, b"")
-            )
-        if "uploadId=u2" in path and method == "DELETE":
-            return 500, {}, b""
-        if "uploadId=u2" in path and method == "POST":
-            return (
-                200,
-                {},
-                b'<CompleteMultipartUploadResult><ETag>"c"</ETag></CompleteMultipartUploadResult>',
-            )
-        return 200, {"etag": '"e"'}, b""
 
     st_mp = S3FileStorage(
         S3Settings(
@@ -1137,7 +1137,7 @@ async def test_sync_versions_and_multipart_exact(tmp_path: Path) -> None:
             multipart_concurrency=1,
             retries=1,
         ),
-        client=_fake_client(_mp_ok),
+        client=_fake_client(_mp_ok_handler),
         clock=FixedClock,
     )
     exact_saved = await st_mp.asave_stream(
@@ -1145,7 +1145,6 @@ async def test_sync_versions_and_multipart_exact(tmp_path: Path) -> None:
     )
     assert exact_saved.size == 10 * 1024 * 1024
 
-    # _abort_quietly with empty tasks (FileTooLarge after part 1) and pending task
     st_lim = S3FileStorage(
         S3Settings(
             bucket="photos",
@@ -1157,7 +1156,7 @@ async def test_sync_versions_and_multipart_exact(tmp_path: Path) -> None:
             multipart_concurrency=2,
             retries=1,
         ),
-        client=_fake_client(_mp_ok),
+        client=_fake_client(_mp_ok_handler),
         clock=FixedClock,
     )
     with pytest.raises(FileTooLarge):
@@ -1165,7 +1164,6 @@ async def test_sync_versions_and_multipart_exact(tmp_path: Path) -> None:
             _async_bytes([b"a" * (5 * 1024 * 1024), b"b" * (20 * 1024)])
         )
 
-    # _abort_quietly with empty tasks and with an already-done task
     await st_mp._abort_quietly([], "k", None)
 
     async def _done_part() -> CompletedPart:
