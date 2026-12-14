@@ -5235,9 +5235,14 @@ except ValidationError as error:
 
 ### `JsonObject`
 
-`hinoki.schema.JsonObject` (`dict[str, JsonValue]`) types a JSON object whose
+`hinoki.schema.JsonObject` (`dict[str, JsonSerializable]`) types a JSON object whose
 keys are decided at runtime, such as sparse `?fields=` selection, per-row JSON
-keys, `/user/me` payloads or dynamic settings.
+keys, `/user/me` payloads or dynamic settings, and whose values are any type
+`JSONRenderer` serializes natively (`UUID`, `datetime`, `date`, `time`,
+`timedelta`, `Decimal`, `bytes`, `memoryview`, `Schema`, sets, enums, IP
+addresses, paths, `Secret`, as well as plain JSON primitives). Use
+`dict[str, JsonValue]` when only strict JSON primitives (`dict`, `list`, `str`,
+`int`, `float`, `bool`, `None`) are allowed.
 
 ```python
 from hinoki import Hinoki, http
@@ -5257,9 +5262,10 @@ app = Hinoki(include=[read_settings])
 ```
 
 * Response checking verifies in Rust that the returned value is a `dict` with
-  valid string keys (no NUL or lone surrogates) and `JsonValue` values (finite
-  numbers, no NUL, nested at most 127 containers), and rejects non-JSON values
-  and non-dict results with `500 internal_error`.
+  valid string keys (no NUL or lone surrogates) and `JSONRenderer`-serializable
+  values (finite numbers and `Decimal`s, no NUL, no ORM `Model` instances,
+  nested at most 127 containers), and rejects unsupported values and non-dict
+  results with `500 internal_error`.
 * Encoded natively as compact UTF-8 JSON on both ASGI and Kiso.
 * Accepted by `HNK-API-002` (`require_return_type`) and `HNK-SCH-001`
   (`forbid_exposure`), unlike an arbitrary `dict`.
@@ -6425,6 +6431,7 @@ class Invoices(
 | `include_in_schema=False` | Leaves every action out of the OpenAPI document | `include_in_schema=True` puts one back |
 | `deprecated=` | `True`, `False` or a `datetime.date`: the default for every action ([deprecate an action](https://hinoki.caspel.dev/dev/openapi.md#deprecate-an-action)) | Replaces it; `deprecated=False` takes one out |
 | `head=False` | No `GET` action answers `HEAD` ([turn off `HEAD`](https://hinoki.caspel.dev/dev/endpoints.md#turn-off-head)) | `head=True` puts one back |
+| `renderers=` | Default response renderers for every action | `renderers=[...]` replaces them for that action |
 
 `operation_id=` is refused on a class (`ValueError`): one value cannot name several actions, so each action declares its own.
 
@@ -7788,9 +7795,17 @@ field the schema leaves out. Without `?fields=` the answer is unchanged.
 class Docs(UserOwned): ...
 ```
 
-The projection runs after the row scope and the filters, on the Python lane. It
-does not combine with a custom pagination envelope, and it selects top-level names
+The projection runs after the row scope and the filters, on the Python lane, and
+flows through the route's negotiated `JSONRenderer`. It composes with
+`ItemsPage` pagination envelopes (returning `{"items": [...], "count": N}`),
+while opaque callable envelopes remain disallowed. It selects top-level names
 only (no `author.name`).
+
+To compute expensive or permission-gated fields only when requested in
+`?fields=`, declare them with a default (such as `UNSET` or `None`) on the
+`read`/`detail` schema and override `resolve_fields(self, item, fields,
+principal)` on the `@crud` class; the hook runs only when `?fields=` is sent,
+and any keys it returns outside `fields` are ignored.
 
 ## Domain actions and child resources
 
@@ -12507,7 +12522,7 @@ JSONRenderer(indent=2, sort_keys=True)  # pretty, stable output
 JSONRenderer(default=str)  # values outside a Schema the hook sees first
 ```
 
-`default` is a Python callback for a value the encoder does not know and must return something that is JSON (returning the same object is an error). It does not override what the encoder always handles (UUID, datetime, `Schema`, anything with `dump()`). Without `default`, `date`, `time`, `timedelta`, `Decimal`, `bytes`, sets, IP addresses, paths, `Secret` and enum members are written in their wire form anywhere, including at the top level; with `default`, such a value outside a `Schema` instance is passed to the hook first, and inside a `Schema` the wire form always applies. A `Secret` is the exception: it is always written as `"**********"` and never passed to `default`. With `sort_keys=True` object keys are ordered by their encoded text (quotes and escapes included), which is deterministic but not always `json.dumps` order for unusual keys, and integer keys sort as text. The public renderer accepts `indent` from 0 to 16, or `None` for compact output.
+`default` is a Python fallback callback invoked only for a value the Rust encoder does not handle natively, and must return something that is JSON (returning the same object is an error). Built-in types (`UUID`, `datetime`, `date`, `time`, `timedelta`, `Decimal`, `bytes`, `memoryview`, sets, IP addresses, paths, `Secret`, enum members, `Schema` instances and objects with `dump()`) always take their native wire form and are never passed to `default`. A `Secret` is always written as `"**********"`. With `sort_keys=True` object keys are ordered by their encoded text (quotes and escapes included), which is deterministic but not always `json.dumps` order for unusual keys, and integer keys sort as text. The public renderer accepts `indent` from 0 to 16, or `None` for compact output.
 
 ## Match another stack's JSON bytes
 
@@ -12529,7 +12544,7 @@ class Settings(AppSettings):
 
 With these settings `{"at": datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC), "name": "café"}` is written `{"at": "2026-01-02T03:04:05.678Z", "name": "caf\u00e9"}` with `Content-Type: application/json; charset=utf-8`. They are `RESPONSE__DATETIME_UTC`, `RESPONSE__DATETIME_PRECISION`, `RESPONSE__JSON_SEPARATORS`, `RESPONSE__ENSURE_ASCII` and `RESPONSE__JSON_CHARSET` in the environment; an unknown value is refused when the settings load.
 
-* `datetime_utc="Z"` changes only an offset of zero; other offsets keep their text (`+02:00`) and naive datetimes have none. `datetime_precision="ms"` truncates, it does not round, and writes three digits whenever the value has a fraction (`.000123` becomes `.000`), as Django's `DjangoJSONEncoder` does; it applies to datetimes and to `time` values. A datetime without a fraction is unchanged.
+* `datetime_utc="Z"` changes only an offset of zero; by default (`datetime_normalize_utc=False`) other offsets keep their text (`+02:00`) and naive datetimes have none. Set `datetime_normalize_utc=True` to convert timezone-aware non-UTC datetimes to UTC before formatting (naive datetimes are never assumed to be UTC and keep no offset). `datetime_precision="ms"` truncates, it does not round, and writes three digits whenever the value has a fraction (`.000123` becomes `.000`), as Django's `DjangoJSONEncoder` does; it applies to datetimes and to `time` values. A datetime without a fraction is unchanged.
 * `json_separators="spaced"` writes `, ` between items and `: ` after keys. With `indent` the items stay on their own lines, as in `json.dumps`.
 * `ensure_ascii=True` escapes every non-ASCII character, as `json.dumps` does by default.
 * `json_charset=True` changes only the `Content-Type` header of JSON answers. Content negotiation, the OpenAPI document and `204` answers (which have no content type) are unchanged.
@@ -16940,6 +16955,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `response` | `cookie_format` | `standard` | `settings.CookieFormat.STANDARD` or `.DJANGO`: the `Set-Cookie` form `Response.set_cookie` and `delete_cookie` write ([cookies](https://hinoki.caspel.dev/dev/cookies.md#header-form)) |
 | `response` | `datetime_utc` | `+00:00` | `+00:00` or `Z`: how JSON writes a datetime whose offset is zero ([JSON bytes](https://hinoki.caspel.dev/dev/codecs.md#match-another-stacks-json-bytes)) |
 | `response` | `datetime_precision` | `us` | `us` or `ms`: keep a datetime's or time's fraction of a second, or cut it to three digits |
+| `response` | `datetime_normalize_utc` | `false` | Convert timezone-aware non-UTC datetimes to UTC before formatting; naive datetimes are left unchanged |
 | `response` | `json_separators` | `compact` | `compact` (`,` and `:`) or `spaced` (`, ` and `: `, as `json.dumps`) |
 | `response` | `ensure_ascii` | `false` | Write non-ASCII text in JSON as `\uXXXX` escapes |
 | `response` | `json_charset` | `false` | Send JSON answers as `application/json; charset=utf-8` |
@@ -21909,7 +21925,7 @@ Actions are [functions](https://hinoki.caspel.dev/dev/function-endpoints.md) by 
 
 ## 3. `Schema` classes and models
 
-* Models describe tables; `Schema` classes describe the API. **Never return a model**: respond with `InvoiceOut.from_model(row)`. Name classes by role: `InvoiceIn` (what a client may set), `InvoicePatch` (every field `UNSET` by default), `InvoiceOut` (what a client may see, often `@derive(Invoice)`). **Rules:** `Actions.forbid_model_responses()` refuses a `Model` return type, also inside `list`, `Page` and unions; `Schemas.forbid_exposure("password_hash", …)` keeps columns out of responses through nesting and subclasses. When an action genuinely returns a JSON object whose keys are decided at runtime (for example `?fields=` sparse selection, per-row keys, `/user/me` or dynamic settings), annotate it with `hinoki.schema.JsonObject` (`dict[str, JsonValue]`) instead of an untyped `dict`.
+* Models describe tables; `Schema` classes describe the API. **Never return a model**: respond with `InvoiceOut.from_model(row)`. Name classes by role: `InvoiceIn` (what a client may set), `InvoicePatch` (every field `UNSET` by default), `InvoiceOut` (what a client may see, often `@derive(Invoice)`). **Rules:** `Actions.forbid_model_responses()` refuses a `Model` return type, also inside `list`, `Page` and unions; `Schemas.forbid_exposure("password_hash", …)` keeps columns out of responses through nesting and subclasses. When an action genuinely returns a JSON object whose keys are decided at runtime (for example `?fields=` sparse selection, per-row keys, `/user/me` or dynamic settings), annotate it with `hinoki.schema.JsonObject` (`dict[str, JsonSerializable]`) instead of an untyped `dict`.
 * Create from a `Schema` and add what only the server knows: `await Post.acreate(data, author_id=principal.user.id)`; server values win. Update with `await row.aupdate_from(patch)`, which writes only what was sent.
 * A server-assigned field does not exist in the input `Schema` at all; the keyword override is a second line of defence.
 * Constraints and patterns belong on the `Schema`, in the Rust pattern syntax (whole value, no look-around).
