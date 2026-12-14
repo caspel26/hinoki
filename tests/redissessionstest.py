@@ -166,6 +166,47 @@ async def test_a_store_serves_one_worker_at_a_time(server: DisposableRedis) -> N
             assert store.redis is second.get(Redis)
 
 
+async def test_a_store_with_its_own_redis_needs_no_redis_module(
+    redis: Redis,
+) -> None:
+    store = RedisSessionStore(redis)
+    context = ModuleContext()
+    async with SessionModule(store, SETTINGS).lifespan(context):
+        assert store.redis is redis
+    assert store.redis is redis
+
+
+async def test_a_pool_bound_to_another_loop_runs_nothing(redis: Redis) -> None:
+    store = RedisSessionStore(redis)
+    await store.save("a" * 64, record("user-1"))
+
+    def other_loop() -> None:
+        async def use() -> None:
+            await store.delete("a" * 64)
+
+        asyncio.run(use())
+
+    with pytest.raises(RuntimeError, match="across event loops"):
+        await asyncio.to_thread(other_loop)
+    assert await store.load("a" * 64) is not None
+
+
+@pytest.mark.parametrize("stored", [b"[1]", b'"text"', b"null"])
+async def test_a_stored_session_that_is_not_an_object_is_unavailable(
+    redis: Redis, stored: bytes
+) -> None:
+    store = RedisSessionStore(redis)
+    await store.save("a" * 64, record())
+    await store._script(
+        b"redis.call('HSET', KEYS[1], 'd', ARGV[1]) return 1",
+        "test_corrupt",
+        (store._session_key("a" * 64),),
+        stored,
+    )
+    with pytest.raises(SessionUnavailable, match="stored session data is invalid"):
+        await store.load("a" * 64)
+
+
 async def test_an_unreachable_redis_is_session_unavailable_never_anonymous(
     server: DisposableRedis, caplog: pytest.LogCaptureFixture
 ) -> None:

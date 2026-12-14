@@ -482,7 +482,9 @@ class RedisSessionStore(SessionStore):
     async def _script(
         self, script: bytes, op: str, keys: Sequence[str], *args: str | int | bytes
     ) -> object:
-        native = self.redis.cache._native
+        redis = self.redis
+        redis.bind_loop()
+        native = redis.cache._native
         return await self._call(
             native.eval_script(
                 script,
@@ -493,7 +495,9 @@ class RedisSessionStore(SessionStore):
         )
 
     async def load(self, token_hash: str) -> SessionRecord | None:
-        native = self.redis.cache._native
+        redis = self.redis
+        redis.bind_loop()
+        native = redis.cache._native
         flat = await self._call(
             native.get_hash(self._session_key(token_hash)), "session_load"
         )
@@ -502,8 +506,11 @@ class RedisSessionStore(SessionStore):
         fields = dict(zip(flat[::2], flat[1::2], strict=False))
         try:
             subject = fields.get(b"u")
+            data = core.decode_json(fields[b"d"])
+            if not isinstance(data, dict):
+                raise TypeError("session data is not an object")
             return SessionRecord(
-                core.decode_json(fields[b"d"]),
+                data,
                 _from_us(int(fields[b"c"])),
                 _from_us(int(fields[b"e"])),
                 _from_us(int(fields[b"i"])),
@@ -821,7 +828,8 @@ class SessionModule(Module):
         if database_store is not None and bound:
             database_store.bind(ctx.get(Database))
         redis_store = self.store if isinstance(self.store, RedisSessionStore) else None
-        if redis_store is not None:
+        redis_bound = redis_store is not None and not redis_store._configured_redis
+        if redis_store is not None and redis_bound:
             redis_store.bind(ctx.get(Redis))
         try:
             ctx.provide(SessionStore, self.store)
@@ -832,7 +840,7 @@ class SessionModule(Module):
         finally:
             if bound and database_store is not None:
                 database_store.unbind()
-            if redis_store is not None:
+            if redis_bound and redis_store is not None:
                 redis_store.unbind()
 
 
