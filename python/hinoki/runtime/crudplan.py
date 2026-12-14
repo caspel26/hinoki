@@ -368,6 +368,7 @@ def select_crud_plan(
     model = resource.model
     checks = (
         (resource.stable_order, "unordered"),
+        (resource.item_filters is None, "field_selection"),
         (
             action != "delete" or not resource.model.__referrers__,
             "python_on_delete",

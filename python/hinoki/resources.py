@@ -9,6 +9,7 @@ import dataclasses
 import enum
 import functools
 import inspect
+import json
 import operator
 import os
 import sys
@@ -30,13 +31,14 @@ from hinoki.errors import (
     ErrorDetail,
     FieldError,
     Forbidden,
+    InputErrors,
     OwnerOutOfScope,
     RegistrationError,
     ValidationError,
 )
 from hinoki.fields import UNSET, Unset
 from hinoki.fieldtypes import FieldType
-from hinoki.filters import FilterSet
+from hinoki.filters import FilterSet, Select
 from hinoki.handlerhints import hints_of, signature_of
 from hinoki.http.cors import Cors
 from hinoki.http.request import Request
@@ -72,22 +74,31 @@ from hinoki.routing import (
     RouteDeclaration,
     check_deprecated,
     check_flag,
+    check_input_errors,
     check_tags,
     route_of,
 )
 from hinoki.schema import Schema
+from hinoki.schema.base import schema_computed_fields, schema_fields
+from hinoki.schema.encoding import encode
+from hinoki.sources import Deferred
 from hinoki.websocket import WebSocketRoute, websocket_of
 
 if typing.TYPE_CHECKING:
     from hinoki.runtime.rowplan import RowWireSelection
 
 __all__ = [
+    "AuditEvent",
+    "AuditMixin",
     "Crud",
     "CrudAccess",
     "CrudDeclaration",
     "CrudErrors",
     "CrudFailure",
+    "OwnedMixin",
     "RowScope",
+    "SoftDeleteMixin",
+    "TenantMixin",
     "UserLookup",
     "all_rows",
     "crud",
@@ -611,6 +622,151 @@ def owned_by[M: Model](
     return RowScope.by_caller(model, column)
 
 
+OWNER_ATTRS = ("owner_column", "owner_claim", "owner_key")
+
+
+class OwnedMixin(API):
+    """Rows owned by the caller: a mixin that states the row scope of a
+    ``@crud`` class by attributes instead of ``crud(scope=...)``.
+
+    ``owner_column`` names the column (or forward relation path); ``owner_claim``
+    or ``owner_key`` pick the owner as :func:`owned_by` does. The scope is the
+    one ``owned_by`` builds, so reads, writes and deletes follow the single
+    :class:`RowScope` implementation; the mixin adds no hook. A project mixin
+    that sets these attributes shares its convention between resources, and a
+    class overrides them by declaring them again. ``crud(scope=...)`` next to
+    this mixin is a ``RegistrationError``: a resource has one scope.
+    """
+
+    owner_column: ClassVar[str]
+    owner_claim: ClassVar[str | None] = None
+    owner_key: ClassVar[UserAttr | Callable[[Any], Any] | None] = None
+
+    @classmethod
+    def owner_scope(cls, model: type[Model]) -> RowScope[Any, Any]:
+        column = getattr(cls, "owner_column", None)
+        if not isinstance(column, str) or not column:
+            raise RegistrationError(
+                f"{cls.__name__}: OwnedMixin needs owner_column = '<column>'"
+            )
+        return owned_by(model, column, claim=cls.owner_claim, key=cls.owner_key)
+
+
+class TenantMixin(OwnedMixin):
+    """Rows of the caller's tenant: :class:`OwnedMixin` whose owner is a verified
+    claim, ``tenant`` by default, compared with ``owner_column`` (``tenant_id``
+    by default). It is the same row scope, so reads, writes and deletes of other
+    tenants answer 404; redeclare ``owner_column`` or ``owner_claim`` to name
+    another column or claim."""
+
+    owner_column: ClassVar[str] = "tenant_id"
+    owner_claim: ClassVar[str | None] = "tenant"
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class AuditEvent:
+    """One mutation: its ``action`` (``create``, ``update``, ``delete`` or
+    ``restore``), the ``model`` name, the row ``key``, the ``actor`` (the
+    caller's id) and the ``phase`` it is reported in: ``in_transaction`` (it
+    rolls back with the write) or ``after_commit`` (the write is durable)."""
+
+    action: str
+    model: str
+    key: Any
+    actor: str | None
+    phase: str
+
+
+class AuditMixin(API):
+    """Mutation audit for a ``@crud`` class, with the transaction semantics in
+    the method name.
+
+    ``audit`` runs inside the write's transaction after the write: if it raises,
+    the write rolls back, so use it for records that must exist with the data.
+    ``audit_after_commit`` runs once the transaction commits and cannot undo
+    it: use it for notifications; a failure is logged. Neither runs when the
+    write fails. Both default to doing nothing; override the one you need.
+    """
+
+    async def audit(self, event: AuditEvent) -> None:
+        """Called inside the transaction; raising rolls the write back."""
+
+    async def audit_after_commit(self, event: AuditEvent) -> None:
+        """Called after the commit; the write is already durable."""
+
+
+async def record_audit(self: Any, action: str, item: Any, principal: Any) -> None:
+    if not isinstance(self, AuditMixin):
+        return
+    model = cast(Any, self).resource.model
+    key = getattr(item, model.__primary_key__)
+    actor = getattr(principal, "id", None)
+    await self.audit(AuditEvent(action, model.__name__, key, actor, "in_transaction"))
+    after = AuditEvent(action, model.__name__, key, actor, "after_commit")
+    current_database().after_commit(lambda: self.audit_after_commit(after))
+
+
+def audit_providers(cls: type) -> dict[str, type] | None:
+    """The class that supplies ``audit`` and ``audit_after_commit`` (the mixin
+    itself when the method is not overridden), or None without the mixin."""
+    if not issubclass(cls, AuditMixin):
+        return None
+    return {
+        name: next(c for c in cls.__mro__ if name in vars(c))
+        for name in ("audit", "audit_after_commit")
+    }
+
+
+class SoftDeleteMixin(API):
+    """Restore for a soft-delete model: a mixin that adds the ``restore`` action
+    (``POST /{item_id}/restore``) to a ``@crud`` class.
+
+    The model (``@db.soft_delete()``) already hides deleted rows and the
+    generated ``delete`` marks them. ``restore`` reads
+    ``Model.only_deleted()`` narrowed by the resource's row scope, so another
+    owner's deleted row answers 404, then calls ``arestore()`` in the route's
+    transaction and answers the ``read`` schema through ``to_schema``. It needs
+    the ``update`` access (restoring is a change); a class that declares its own
+    ``restore`` replaces it. A model that is not a soft-delete model is a
+    ``RegistrationError``.
+    """
+
+
+def check_soft_delete(cls: type, config: _CrudConfig) -> None:
+    if not issubclass(cls, SoftDeleteMixin):
+        return
+    if config.model.__soft_delete__ is None:
+        raise RegistrationError(
+            f"{cls.__name__}: SoftDeleteMixin needs a soft-delete model; "
+            f"{config.model.__name__} is not declared with @db.soft_delete()"
+        )
+
+
+def apply_ownership(config: _CrudConfig, cls: type) -> _CrudConfig:
+    """``config`` with the row scope an :class:`OwnedMixin` base declares."""
+    if not issubclass(cls, OwnedMixin):
+        return config
+    check_declaration_conflicts(cls, OWNER_ATTRS, "owner attribute")
+    if config.row_scope is not None:
+        raise RegistrationError(
+            f"{cls.__name__}: crud(scope=...) and OwnedMixin both set the row "
+            "scope; keep one"
+        )
+    return dataclasses.replace(config, row_scope=cls.owner_scope(config.model))
+
+
+def owner_providers(cls: type) -> dict[str, type]:
+    """The class that supplies each owner attribute of an ``OwnedMixin`` class."""
+    if not issubclass(cls, OwnedMixin):
+        return {}
+    found: dict[str, type] = {}
+    for attr in OWNER_ATTRS:
+        declared = hook_declarations(cls, attr)  # type: ignore[arg-type]
+        if declared:
+            found[attr] = declared[0]
+    return found
+
+
 HOOK_CALLER_INDEX: dict[str, int] = {
     "get_queryset": 0,
     "filter_queryset": 2,
@@ -757,6 +913,45 @@ def _check_hook_caller(
     )
 
 
+def hook_declarations(cls: type[CrudBase], name: str) -> list[type]:
+    """The classes of ``cls``'s MRO that declare hook ``name``, winner first."""
+    return [
+        base
+        for base in cls.__mro__
+        if name in vars(base) and not issubclass(CrudBase, base)
+    ]
+
+
+def hook_providers(cls: type[CrudBase]) -> dict[str, type | None]:
+    """The class that supplies each hook (``None``: Hinoki's default)."""
+    found: dict[str, type | None] = {}
+    for name in HOOKS:
+        declared = hook_declarations(cls, name)
+        found[name] = declared[0] if declared else None
+    return found
+
+
+def check_declaration_conflicts(cls: type, names: Sequence[str], kind: str) -> None:
+    """Two unrelated bases declaring one name would leave the winner to the MRO;
+    the decorated class must then declare the name itself."""
+    for name in names:
+        declared = hook_declarations(cls, name)
+        if not declared:
+            continue
+        winner = declared[0]
+        rivals = [base for base in declared[1:] if not issubclass(winner, base)]
+        if rivals:
+            listed = ", ".join(base.__qualname__ for base in (winner, *rivals))
+            raise RegistrationError(
+                f"{cls.__name__}: {kind} {name!r} is declared by {listed}; declare "
+                f"{name!r} on {cls.__name__} (call super() to keep one of them)"
+            )
+
+
+def check_hook_conflicts(cls: type[CrudBase]) -> None:
+    check_declaration_conflicts(cls, HOOKS, "hook")
+
+
 def check_hook_callers(cls: type[CrudBase], config: _CrudConfig) -> None:
     """Validate overridden hook ``Caller`` annotations against generated actions."""
     for hook_name, param_index in HOOK_CALLER_INDEX.items():
@@ -823,6 +1018,7 @@ class _CrudConfig:
     assign: Mapping[str, Callable[[Any], Any]] = dataclasses.field(default_factory=dict)
     pagination: Pagination = PageNumberPagination()  # noqa: RUF009
     filters: type[FilterSet] | None = None
+    item_filters: type[FilterSet] | None = None
     actions: Mapping[str, Access | None] | None = None
     public_reasons: Mapping[str, str | None] = dataclasses.field(default_factory=dict)
     omit: frozenset[str] = frozenset()
@@ -831,6 +1027,7 @@ class _CrudConfig:
     tags: tuple[str, ...] = ()
     deprecated: bool | date = False
     item_name: str = "item_id"
+    update_method: Literal["PATCH", "PUT"] = "PATCH"
     operation_ids: Mapping[str, str] = dataclasses.field(default_factory=dict)
     stable_order: bool = True
     row_scope: RowScope[Any, Any] | None = None
@@ -841,6 +1038,12 @@ class _CrudConfig:
         default_factory=dict
     )
     errors: CrudErrors | None = None
+    input_errors: InputErrors | None = None
+
+    @functools.cached_property
+    def deferred_update(self) -> bool:
+        """Whether the generated update checks its body after the row lookup."""
+        return self.input_errors is not None and bool(self.input_errors.defer)
 
     @functools.cached_property
     def link_ids(self) -> dict[str, LinkEnd]:
@@ -1355,6 +1558,47 @@ def check_crud_bases(cls: type, generated: Sequence[str]) -> None:
             )
 
 
+def chosen_fields(self: CrudBase, filters: Any) -> tuple[str, ...] | None:
+    """The ``?fields=`` the client sent, checked against the allowlist of the
+    action's FilterSet (the public schema, or the names ``crud(fields=...)``
+    listed); a name outside it is a 422 that does not echo the value."""
+    selected: tuple[str, ...] | None = getattr(filters, "selected", None)
+    if not selected:
+        return None
+    select = type(filters).select
+    allowed = select.names if select is not None else ()
+    if any(name not in allowed for name in selected):
+        raise ValidationError(
+            [
+                ErrorDetail(
+                    "fields",
+                    "choice",
+                    "fields takes names of the public schema: " + ", ".join(allowed),
+                )
+            ]
+        )
+    return selected
+
+
+def project_item(item: Any, names: tuple[str, ...]) -> dict[str, Any]:
+    data = encode(item)
+    return {key: value for key, value in data.items() if key in names}
+
+
+def projected(body: Any) -> Response:
+    text = json.dumps(body, separators=(",", ":"), ensure_ascii=False)
+    return Response(200, text, content_type="application/json")
+
+
+def project_page(page: Any, names: tuple[str, ...]) -> Response:
+    body = cast("dict[str, Any]", page.dump())
+    body["items"] = [
+        {key: value for key, value in item.items() if key in names}
+        for item in body["items"]
+    ]
+    return projected(body)
+
+
 async def list_rows(
     self: CrudBase,
     request: Request,
@@ -1363,6 +1607,9 @@ async def list_rows(
     principal: Any = None,
     _row_plan: RowWireSelection | None = None,
 ) -> Any:
+    names = chosen_fields(self, filters)
+    if names:
+        _row_plan = None
     base = _scoped_query(
         self,
         await self.call_hook("get_queryset", principal),
@@ -1387,7 +1634,8 @@ async def list_rows(
         and _row_plan.valid_query(base)
     ):
         return await wire_list_rows(self, query, page, _row_plan)
-    return await python_list_rows(self, query, page)
+    result = await python_list_rows(self, query, page)
+    return project_page(result, names) if names else result
 
 
 async def python_list_rows(
@@ -1411,6 +1659,7 @@ async def list_offset_rows(
     principal: Any = None,
     _row_plan: RowWireSelection | None = None,
 ) -> Any:
+    names = chosen_fields(self, filters)
     base = _scoped_query(
         self,
         await self.call_hook("get_queryset", principal),
@@ -1431,7 +1680,8 @@ async def list_offset_rows(
         page, envelope=envelope, stable=effective_stable
     )
     items = await schema_items(self, result.items)
-    return OffsetPage(list(items), result.limit, result.offset, result.total, envelope)
+    found = OffsetPage(list(items), result.limit, result.offset, result.total, envelope)
+    return project_page(found, names) if names else found
 
 
 async def wire_list_rows(
@@ -1475,6 +1725,9 @@ async def list_cursor_rows(
     """The keyset list: the same ``get_queryset`` (ownership, tenant) as the
     offset list, the client's filters on top of it, and the cursor bound to
     those filters and to the ordering."""
+    names = chosen_fields(self, filters)
+    if names:
+        _row_plan = None
     base = _scoped_query(
         self,
         await self.call_hook("get_queryset", principal),
@@ -1495,7 +1748,8 @@ async def list_cursor_rows(
         return await wire_cursor_rows(self, cursor, _row_plan)
     result = await fetch_request(cursor)
     items = await schema_items(self, result.items)
-    return CursorPage(list(items), result.next, result.previous, result.page_size)
+    found = CursorPage(list(items), result.next, result.previous, result.page_size)
+    return project_page(found, names) if names else found
 
 
 async def wire_cursor_rows(
@@ -1605,8 +1859,13 @@ async def write_links(
 
 
 async def retrieve_row(
-    self: CrudBase, request: Request, item_id: Any, principal: Any = None
+    self: CrudBase,
+    request: Request,
+    item_id: Any,
+    principal: Any = None,
+    filters: Any = None,
 ) -> Any:
+    names = chosen_fields(self, filters)
     resource = self.resource
     query = _scoped_query(
         self,
@@ -1617,8 +1876,10 @@ async def retrieve_row(
     query = await with_links(self, query, principal, resource.retrieve_schema)
     item = await query.filter(**{resource.model.__primary_key__: item_id}).aget()
     if resource.detail is not None and type(self).to_schema is CrudBase.to_schema:
-        return self._serialize_schema(item, resource.detail)
-    return await self.call_hook("to_schema", item)
+        shown = self._serialize_schema(item, resource.detail)
+    else:
+        shown = await self.call_hook("to_schema", item)
+    return projected(project_item(shown, names)) if names else shown
 
 
 async def _check_scope_target(
@@ -1658,6 +1919,7 @@ async def create_row(
     item = await self.reload_written(key, principal)
     if any(getattr(item, name) != value for name, value in assigned_values.items()):
         raise RegistrationError("store changed a server-assigned field")
+    await record_audit(self, "create", item, principal)
     return await self.call_hook("to_schema", item)
 
 
@@ -1679,6 +1941,7 @@ async def update_row(
         principal
     ):
         raise Forbidden("You cannot change this item.")
+    data = data.value() if isinstance(data, Deferred) else data
     values = resource.values(data)
     row_scope = resource.row_scope
     if row_scope is not None and row_scope.is_relation_path:
@@ -1703,6 +1966,7 @@ async def update_row(
         getattr(persisted, name) != value for name, value in assigned_before.items()
     ):
         raise RegistrationError("change changed a server-assigned field")
+    await record_audit(self, "update", persisted, principal)
     return await self.call_hook("to_schema", persisted)
 
 
@@ -1727,6 +1991,7 @@ async def delete_row(
     item = visible
     if not await self.call_hook("remove", item, scoped, principal):
         raise await self.refuse(item_id, principal)
+    await record_audit(self, "delete", item, principal)
 
 
 def specialize(
@@ -1848,6 +2113,7 @@ class CrudBase(API):
             custom_output=custom_output,
             custom_links=cls.link_queryset is not CrudBase.link_queryset,
         )
+        check_hook_conflicts(cls)
         check_hook_callers(cls, config)
         warn_unscoped_owner_reads(cls, config)
         cls.resource = config
@@ -1861,6 +2127,11 @@ class CrudBase(API):
             # access, schemas and owner); a resource that does not declare them
             # must not keep them running against the new one.
             setattr(cls, name, generated.get(name))
+        check_soft_delete(cls, config)
+        if issubclass(cls, SoftDeleteMixin):
+            existing = inspect.getattr_static(cls, "restore", None)
+            if existing is None or getattr(existing, GENERATED, False):
+                cls.restore = restore_route(config)  # type: ignore[attr-defined]
         check_handwritten_access(cls, config)
 
     @classmethod
@@ -2132,6 +2403,7 @@ def read_routes(resource: _CrudConfig, key: Any) -> dict[str, Callable[..., Any]
             {
                 "request": Request,
                 resource.item_name: key,
+                **({"filters": resource.item_filters} if resource.item_filters else {}),
                 **caller_hint(resource, "retrieve"),
                 "return": resource.retrieve_schema,
             },
@@ -2155,6 +2427,7 @@ def write_routes(resource: _CrudConfig, key: Any) -> dict[str, Callable[..., Any
             cors=resource.cors,
             errors=declared_errors(resource.errors, action),
             validation_mapped=maps_validation_class(resource.errors, action),
+            input_errors=resource.input_errors,
             **resource.documentation(action),
         )
         return dataclasses.replace(options, status=status) if status else options
@@ -2167,13 +2440,18 @@ def write_routes(resource: _CrudConfig, key: Any) -> dict[str, Callable[..., Any
         route = ("POST", "/", writes("create", 201))
         found["create"] = declare(create_row, "create", hints, route)
     if resource.update:
-        hints = {"request": Request, resource.item_name: key, "data": resource.update}
+        body = (
+            cast(Any, Deferred)[resource.update]
+            if resource.deferred_update
+            else resource.update
+        )
+        hints = {"request": Request, resource.item_name: key, "data": body}
         hints |= caller_hint(resource, "update") | {"return": resource.read}
         found["update"] = declare(
             update_row,
             "update",
             hints,
-            ("PATCH", item_path, writes("update")),
+            (resource.update_method, item_path, writes("update")),
             resource.item_name,
         )
     if resource.deletable:
@@ -2184,6 +2462,37 @@ def write_routes(resource: _CrudConfig, key: Any) -> dict[str, Callable[..., Any
             delete_row, "delete", hints, route, resource.item_name
         )
     return found
+
+
+async def restore_row(
+    self: CrudBase, request: Request, item_id: Any, principal: Any = None
+) -> Any:
+    resource = self.resource
+    query = _scoped_query(
+        self, resource.model.only_deleted(), principal, hook="restore"
+    )
+    row = await query.filter(**{resource.model.__primary_key__: item_id}).aget()
+    restored = await row.arestore()
+    await record_audit(self, "restore", restored, principal)
+    return await self.call_hook("to_schema", restored)
+
+
+def restore_route(resource: _CrudConfig) -> Callable[..., Any]:
+    key = item_type(resource.model)
+    options = Options(
+        access=resource.access_for("update"),
+        access_explicit=resource.access_explicit_for("update"),
+        public_reason=resource.public_reason_for("update"),
+        atomic=True,
+        cors=resource.cors,
+        errors=declared_errors(resource.errors, "update"),
+        validation_mapped=maps_validation_class(resource.errors, "update"),
+        **resource.documentation("update"),
+    )
+    hints = {"request": Request, resource.item_name: key}
+    hints |= caller_hint(resource, "update") | {"return": resource.read}
+    route = ("POST", f"/{{{resource.item_name}}}/restore", options)
+    return declare(restore_row, "restore", hints, route, resource.item_name)
 
 
 def generate(resource: _CrudConfig) -> dict[str, Callable[..., Any]]:
@@ -2348,6 +2657,31 @@ def check_error_choice(kind: str, choice: object) -> None:
         )
 
 
+def check_crud_input_errors(
+    value: object, errors: CrudErrors | None, active: set[str]
+) -> InputErrors | None:
+    """The ``input_errors=`` of ``crud(...)``, refused when it would compete
+    with ``errors=CrudErrors(validation=...)`` or has no action to answer for."""
+    if value is None:
+        return None
+    if not isinstance(value, InputErrors):
+        raise RegistrationError("crud(...) input_errors= takes errors.InputErrors(...)")
+    if not active.intersection(ERROR_KIND_ACTIONS["validation"]):
+        raise RegistrationError(
+            "crud(...) input_errors= needs a generated create or update action"
+        )
+    if errors is not None and errors.validation is not None:
+        raise RegistrationError(
+            "crud(...) input_errors= and errors=CrudErrors(validation=...) both "
+            "answer invalid input; keep one"
+        )
+    if value.defer and "update" not in active:
+        raise RegistrationError(
+            "crud(...) input_errors=InputErrors(defer=...) needs a generated update"
+        )
+    return check_input_errors(value)
+
+
 def check_crud_errors(errors: object, active: set[str]) -> CrudErrors | None:
     """The ``errors=`` of ``crud(...)``, refused at declaration when it cannot work."""
     if errors is None:
@@ -2491,6 +2825,7 @@ class CrudDeclaration:
                 f"{cls.__name__}: {extra} are internal helpers, not hooks; "
                 f"the hooks are {', '.join(HOOKS)}"
             )
+        self.config = apply_ownership(self.config, cls)
         skip = {"__dict__", "__weakref__"}
         self.bases = cast(tuple[type[API], ...], cls.__bases__)
         built = self.build(
@@ -2517,6 +2852,14 @@ class CrudDeclaration:
 RESERVED_ITEM_NAMES = frozenset(
     {"self", "request", "data", "principal", "page", "filters"}
 )
+
+
+def check_update_method(method: str) -> Literal["PATCH", "PUT"]:
+    if method not in ("PATCH", "PUT"):
+        raise RegistrationError(
+            f"crud(...) update_method must be 'PATCH' or 'PUT', got {method!r}"
+        )
+    return cast(Literal["PATCH", "PUT"], method)
 
 
 def check_item_name(item_name: str) -> str:
@@ -2558,6 +2901,53 @@ def resolve_crud_access(
     return dict.fromkeys(ACTIONS, access), dict.fromkeys(ACTIONS, None)
 
 
+def public_names(schema: type[Any]) -> tuple[str, ...]:
+    """The wire names a schema shows, computed fields included."""
+    names = [spec.wire_name for spec in schema_fields(schema).values()]
+    names += [spec.wire_name for spec in schema_computed_fields(schema).values()]
+    return tuple(names)
+
+
+def selection_filters(
+    model: type[Model],
+    read: type[Any],
+    detail: type[Any] | None,
+    filters: type[FilterSet] | None,
+    fields: bool | Sequence[str],
+    pagination: Pagination,
+) -> tuple[type[FilterSet] | None, type[FilterSet] | None]:
+    """The list and detail ``FilterSet`` that carry ``?fields=``: the declared
+    filters plus a ``Select`` over the public schema (or the names given)."""
+    if not fields:
+        return filters, None
+    if getattr(pagination, "envelope", None) is not None:
+        raise RegistrationError(
+            f"{model.__name__}: fields=... cannot be combined with a custom "
+            "pagination envelope"
+        )
+    if isinstance(fields, str):
+        raise RegistrationError("crud(...) fields= takes True or a sequence of names")
+
+    def build(schema: type[Any], base: type[FilterSet] | None) -> type[FilterSet]:
+        shown = public_names(schema)
+        wanted = tuple(fields) if isinstance(fields, Sequence) else shown
+        unknown = [name for name in wanted if name not in shown]
+        if unknown:
+            raise RegistrationError(
+                f"{model.__name__}: fields={unknown} are not in the public schema "
+                f"{schema.__name__}"
+            )
+        members: dict[str, Any] = {
+            "select": Select(*wanted),
+            "__module__": model.__module__,
+        }
+        if base is None:
+            members["extra"] = "ignore"
+        return type(f"{model.__name__}Select", (base or FilterSet,), members)
+
+    return build(read, filters), build(detail or read, None)
+
+
 def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     model: type[Model],
     *,
@@ -2584,9 +2974,12 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     links: Mapping[str, Callable[[Any], QuerySet[Any]] | RowScope[Any, Any]]
     | None = None,
     item_name: str = "item_id",
+    update_method: Literal["PATCH", "PUT"] = "PATCH",
     operation_ids: Mapping[str, str] | None = None,
     stable_order: bool = True,
     errors: CrudErrors | None = None,
+    input_errors: InputErrors | None = None,
+    fields: bool | Sequence[str] = False,
 ) -> CrudDeclaration:
     """Declare generated CRUD for ``model``.
 
@@ -2614,6 +3007,14 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     needs an order and refuses it); pages are then not stable under writes.
     ``errors=CrudErrors(...)`` gives this resource its own answers to duplicate,
     validation, not-found and foreign-key failures.
+    ``input_errors=InputErrors(...)`` answers invalid input of the generated
+    create and update like the route decorators do. With ``defer=`` the update
+    checks those constraints after the access policy and the row lookup, so a
+    missing user, a foreign row or an unknown id answers before them.
+    ``fields=True`` lets the list and the detail take ``?fields=id,title`` and answer
+    only those fields of the public schema; ``fields=("id", "title")`` narrows the
+    allowlist. Names outside it are a 422, so a request never shows a field the
+    schema leaves out. Not combined with a custom pagination envelope.
     """
     if isinstance(omit, str | bytes):
         raise RegistrationError(
@@ -2650,6 +3051,9 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         for key, value in (links or {}).items()
         if isinstance(value, RowScope)
     }
+    filters, item_filters = selection_filters(
+        model, read, detail, filters, fields, pagination
+    )
     checked_item_name = check_item_name(item_name)
     checked_op_ids = check_operation_ids(operation_ids)
     active = {
@@ -2659,6 +3063,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         and {"create": create, "update": update, "delete": delete}.get(action, True)
     }
     checked_errors = check_crud_errors(errors, active)
+    checked_inputs = check_crud_input_errors(input_errors, checked_errors, active)
     effective_stable = stable_order and getattr(pagination, "stable", True)
     config = _CrudConfig(
         model=model,
@@ -2675,6 +3080,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         assign=assign or {},
         pagination=pagination,
         filters=filters,
+        item_filters=item_filters,
         actions=actions,
         public_reasons=public_reasons,
         omit=frozenset(omitted),
@@ -2686,9 +3092,11 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         links=callable_links,
         link_scopes=row_link_scopes,
         item_name=checked_item_name,
+        update_method=check_update_method(update_method),
         operation_ids=checked_op_ids,
         stable_order=effective_stable,
         errors=checked_errors,
+        input_errors=checked_inputs,
     )
     return CrudDeclaration(config, path, declaring_module(), name or "")
 

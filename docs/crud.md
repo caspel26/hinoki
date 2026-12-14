@@ -255,7 +255,7 @@ With `owner=` and generated reads, Hinoki issues a `UserWarning` when neither `s
 
 ### Share helpers through a base class
 
-The decorated class may derive from `API` subclasses that hold helpers and extra routes shared by several resources. The generated actions come first in the method resolution order, so hooks are declared on the decorated class itself. A base that is itself a `crud(...)` resource, or that declares `list`, `retrieve`, `create`, `update` or `delete` while `crud(...)` generates it, raises `RegistrationError`. Routes of the base are mounted under the CRUD path.
+The decorated class may derive from `API` subclasses that hold helpers and extra routes shared by several resources. The generated actions come first in the method resolution order. A base may supply a hook (a `get_queryset` that builds the owner-scoped query, say), and the decorated class overrides it by declaring it. Two unrelated bases that declare the same hook are a `RegistrationError` naming both, because the method resolution order would pick one silently: declare the hook on the decorated class and call `super()` or the base you want. [`hinoki doctor --action`](#inspect-the-generated-routes) names the class that supplied each hook. A base that is itself a `crud(...)` resource, or that declares `list`, `retrieve`, `create`, `update` or `delete` while `crud(...)` generates it, raises `RegistrationError`. Routes of the base are mounted under the CRUD path.
 
 <!-- doctest: skip reason="fragment: API is defined outside this block" -->
 ```python
@@ -273,6 +273,121 @@ class Devices(UserOwned):
     async def get_queryset(self, principal: Any) -> Any:
         return Device.filter(label=self.owner_label())
 ```
+
+### Rows owned by a base class: `OwnedMixin`
+
+Use a mixin when several resources of one project share the same owner
+criterion; use `scope=owned_by(...)` when one resource needs it. `OwnedMixin`
+is plain Python inheritance: it declares `owner_column`, optionally
+`owner_claim` and `owner_key`, and builds the same `owned_by(...)` row scope,
+so lookups, updates and deletes follow the single scope implementation. It adds
+no hook, so it composes with a base that supplies `get_queryset`.
+
+<!-- doctest: skip reason="fragment: Note and NoteOut are defined outside this block" -->
+```python
+from hinoki.resources import OwnedMixin, from_user
+
+
+class UserOwned(OwnedMixin):  # application mixin: one project convention
+    owner_column = "user_id"
+    owner_key = from_user("id")
+
+
+@crud(Note, path="/notes", read=NoteOut, delete=True, access=signed_in)
+class Notes(UserOwned): ...
+```
+
+Redeclaring an owner attribute on the decorated class is the override. Passing
+`crud(scope=...)` next to the mixin, or two unrelated bases supplying the same
+owner attribute, is a `RegistrationError` naming both declarations. The
+function form of `crud(...)` does not take mixins. `hinoki doctor --action`
+and its JSON show `scope from:` with the class that supplied each attribute.
+
+Naming: a *mixin* is Python inheritance, a *scope* or *policy* is behaviour
+Hinoki composes from a declaration, and a *hook* is one visible phase of a
+route. ### Soft delete and restore: `SoftDeleteMixin`
+
+For a `@db.soft_delete()` model the list, retrieve and update already hide
+deleted rows and the generated `delete` marks them. `SoftDeleteMixin` shares
+the one remaining part, `POST /{item_id}/restore`, across resources: it reads
+`Model.only_deleted()` narrowed by the row scope (another owner's deleted row
+is a 404, a live row is a 404), calls `arestore()` in the route's transaction
+and answers the `read` schema through `to_schema`. Restoring needs the
+`update` access. Declare your own `restore` to replace it; a model that is not
+a soft-delete model is a `RegistrationError`.
+
+<!-- doctest: skip reason="fragment: Note and NoteOut are defined outside this block" -->
+```python
+@crud(Note, path="/notes", read=NoteOut, delete=True, access=signed_in)
+class Notes(UserOwned, SoftDeleteMixin): ...
+```
+
+The handwritten equivalent is a `@http.post("/{item_id}/restore", access=...,
+atomic=True, errors=(NotFound,))` method of about nine lines plus its imports,
+repeated per resource. A value held by a soft-deleted row stays reserved for a
+unique column. `hinoki doctor --action` shows `restore: ...SoftDeleteMixin`.
+
+### Tenant scope: `TenantMixin`
+
+`TenantMixin` is `OwnedMixin` whose owner is the verified `tenant` claim
+compared with `tenant_id`. It is the same row scope, so another tenant's row is
+a 404 on read, update, delete and restore. Redeclare `owner_column` or
+`owner_claim` to name other ones; the second resource below keeps the mixin and
+changes only the column.
+
+<!-- doctest: skip reason="fragment: models and schemas are defined outside this block" -->
+```python
+@crud(Doc, path="/docs", read=DocOut, access=signed_in)
+class Docs(TenantMixin): ...
+
+
+class OrgScoped(TenantMixin):
+    owner_column = "org_id"
+
+
+@crud(Invoice, path="/invoices", read=InvoiceOut, access=signed_in)
+class Invoices(OrgScoped): ...
+```
+
+### Mutation audit: `AuditMixin`
+
+`AuditMixin` calls one of two methods per generated `create`, `update`,
+`delete` (and `restore`) with an `AuditEvent(action, model, key, actor, phase)`:
+
+| Method | Runs | If it raises |
+| --- | --- | --- |
+| `audit(event)` | inside the write's transaction | the write rolls back |
+| `audit_after_commit(event)` | after the commit | logged; the write stays |
+
+Neither runs when the write fails or the row is outside the scope. Both do
+nothing by default; override the one you need.
+`hinoki doctor --action` shows `audit: audit from ..., audit_after_commit from ...`.
+
+### Filterable lists need no mixin
+
+`crud(filters=..., pagination=...)` with a `FilterSet` already composes
+filters, allowed orderings, pagination and the typed envelope declaratively
+(see [Filter, order and search the list](#filter-order-and-search-the-list)),
+and mixins combine with it: `class Notes(UserOwned, SoftDeleteMixin)` plus
+`filters=NoteFilters` narrows only what the scope returned.
+
+## Field selection: `fields=`
+
+`crud(fields=True)` lets the list and the detail take `?fields=id,title` and answer
+only those fields. The allowlist is the public `read` schema (the detail schema for
+the detail); `fields=("id", "title")` narrows it. A name outside the allowlist, a
+repeated `fields` or more than 64 names is a `422`, so a request can never show a
+field the schema leaves out. Without `?fields=` the answer is unchanged.
+
+<!-- doctest: skip reason="fragment: Doc, DocOut and access are defined outside this block" -->
+```python
+@crud(Doc, path="/docs", read=DocOut, access=access, fields=True)
+class Docs(UserOwned): ...
+```
+
+The projection runs after the row scope and the filters, on the Python lane. It
+does not combine with a custom pagination envelope, and it selects top-level names
+only (no `author.name`).
 
 ## Mandatory row scope
 
@@ -648,6 +763,52 @@ invoice_errors = CrudErrors(duplicate=duplicate, declares=(ReferenceTaken,))
 * **Formatters.** An [`error_formatter`](errors.md#customize-the-error-response-shape) receives the mapped `status`, `code` and `message`, `event.exc` is the original exception and `event.problems` holds the validation problems. Branch on `event.problems`, not on `event.status == 422`.
 * **Lanes.** Mapping `duplicate`, `not_found` or `reference` leaves the action on the [native lane](kiso.md#generated-crud): a failure that comes back from Rust is translated in Python. Mapping `validation` moves `create` and `update` to the Python lane (reason `crud_validation_errors`, shown by `hinoki routes --lanes`), because Rust renders its `422` from a fixed template; `list`, `retrieve` and `delete` stay native.
 
+### Check the body after the lookup
+
+`input_errors=errors.InputErrors(...)` answers invalid input of the generated `create` and `update` like it does on a handwritten route. With `defer=`, the generated `update` checks those constraints after the access policy and the row lookup, so a missing user, a foreign row or an unknown id answers before them, while a wrong type or a value over the schema's own limit still answers `422` first. The `change` hook then receives the checked values, which is where a domain rule and field encryption live:
+
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
+```python
+# notes/apps/archives/api.py
+from typing import Any
+
+from hinoki import API, crud, errors
+from hinoki.orm import QuerySet
+from hinoki.resources import from_user, owned_by
+
+from notes.security import domain_user_access
+
+from .models import Archive
+from .schemas import ArchiveOut, ArchivePatch
+from .services import apply_archive_rules
+
+
+@crud(
+    Archive,
+    path="/archives",
+    read=ArchiveOut,
+    update=ArchivePatch,
+    access=domain_user_access,
+    scope=owned_by(Archive, "user_id", key=from_user("id")),
+    input_errors=errors.InputErrors(
+        defer=(errors.ValidationType.MIN_LENGTH,), deferred=BadPayload
+    ),
+)
+class Archives(API):
+    async def change(
+        self,
+        item: Archive,
+        scoped: QuerySet[Archive],
+        values: dict[str, Any],
+        principal: Any,
+    ) -> Archive:
+        return await super().change(
+            item, scoped, await apply_archive_rules(values), principal
+        )
+```
+
+The default keeps the eager `422`. A semantic limit that shares a constraint family with a structural one (`max_length=10000` in the schema and 255 in the domain) stays in the hook: `defer=` takes a constraint type, not a threshold. `input_errors=` together with `errors=CrudErrors(validation=...)` is a `RegistrationError`, because both would answer invalid input. A resource with `input_errors=` runs `create` and `update` on the Python lane (reason `input_errors`).
+
 ## Model hooks and Kiso
 
 Generated create and PATCH update write through the model, so its [lifecycle hooks](model-hooks.md) run: create calls `acreate`, and update saves the item with the scoped query's conditions in its UPDATE, so a row that left the caller's scope since it was read is refused (`403`/`404`). A model that defines any of `before_save`, `before_create`, `after_create` or `after_save` is not eligible for the native create and update routes; they use the Python lane, while its list, retrieve and delete routes stay native. Deleting does not run hooks. A handler registered for the model's `Created`, `Updated` or `Deleted` [event](events.md#model-events) likewise moves only the matching action (`create`, `update`, `delete`) to the Python lane, where the event is emitted; update then saves the instance with the scoped UPDATE, as it does for hooks.
@@ -674,6 +835,7 @@ Generated routes appear in the OpenAPI document with their schemas, access polic
 
 * `detail=DetailSchema` gives `retrieve` its own output schema while `read=` stays on `list`, `create` and `update`.
 * `item_name="id"` renames the `{item_id}` path parameter on `retrieve`, `update` and `delete`.
+* `update_method="PUT"` serves the generated `update` on `PUT` instead of the default `PATCH`; the body stays a partial update, so choose it only to keep an existing wire contract.
 * `operation_ids={"list": "list_items", ...}` sets explicit OpenAPI `operationId` values per action.
 * On `FilterSet`, set `extra = "ignore"` to ignore undeclared query keys instead of returning `422`, and use `Annotated[..., FilterParam(alias=..., from_name=..., to_name=...)]` to expose query parameter names that differ from the model column.
 * `errors=CrudErrors(...)` chooses the status and code of the duplicate, validation, not-found and foreign-key answers of one resource; see [Choose the error answers](#choose-the-error-answers).

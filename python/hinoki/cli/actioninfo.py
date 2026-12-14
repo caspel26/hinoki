@@ -16,9 +16,13 @@ from hinoki.resources import (
     CrudBase,
     CrudErrors,
     RowScope,
+    SoftDeleteMixin,
     UserAttr,
     UserLookup,
     _CrudConfig,
+    audit_providers,
+    hook_providers,
+    owner_providers,
 )
 from hinoki.routing import Route
 from hinoki.rules import qualified
@@ -102,6 +106,54 @@ def _describe_crud_errors(crud_errors: CrudErrors | None) -> dict[str, str] | No
     return mapped
 
 
+def _schema_names(resource: _CrudConfig) -> dict[str, str]:
+    schemas = {
+        "read": resource.read,
+        "detail": resource.detail,
+        "create": resource.create,
+        "update": resource.update,
+    }
+    return {kind: schema.__name__ for kind, schema in schemas.items() if schema}
+
+
+def _describe_providers(owner: type[CrudBase], resource: _CrudConfig) -> dict[str, Any]:
+    """Which class supplied the schemas, access, query and each hook."""
+    declared = qualified_class(owner)
+    hooks = {
+        name: qualified_class(provider) if provider else "default"
+        for name, provider in hook_providers(owner).items()
+    }
+    return {
+        "declared_by": declared,
+        "schemas": {"from": declared, **_schema_names(resource)},
+        "access": {"from": declared},
+        "query": {
+            "get_queryset": hooks["get_queryset"],
+            "row_scope": _describe_row_scope(resource.row_scope),
+            "row_scope_from": {
+                attr: qualified_class(provider)
+                for attr, provider in owner_providers(owner).items()
+            }
+            or "crud(scope=...)"
+            if resource.row_scope is not None
+            else None,
+        },
+        "hooks": hooks,
+        "audit_from": {
+            name: qualified_class(provider)
+            for name, provider in (audit_providers(owner) or {}).items()
+        }
+        or None,
+        "restore_from": qualified_class(SoftDeleteMixin)
+        if issubclass(owner, SoftDeleteMixin)
+        else None,
+    }
+
+
+def qualified_class(cls: type) -> str:
+    return f"{cls.__module__}.{cls.__qualname__}"
+
+
 def _crud_info(route: Route) -> dict[str, Any] | None:
     owner = route.owner
     if not (isinstance(owner, type) and issubclass(owner, CrudBase)):
@@ -117,6 +169,7 @@ def _crud_info(route: Route) -> dict[str, Any] | None:
         "row_scope": _describe_row_scope(resource.row_scope),
         "owner": resource.owner or None,
         "crud_errors": _describe_crud_errors(resource.errors),
+        "providers": _describe_providers(owner, resource),
     }
 
 
@@ -264,6 +317,34 @@ def _append_crud_lines(lines: list[str], crud: dict[str, Any] | None) -> None:
     if crud["crud_errors"]:
         mapped = ", ".join(f"{k}={v}" for k, v in crud["crud_errors"].items())
         lines.append(f"  crud_errors:      {mapped}")
+    providers = crud["providers"]
+    schemas = {k: v for k, v in providers["schemas"].items() if k != "from"}
+    lines.append(
+        f"  schemas:          {', '.join(f'{k}={v}' for k, v in schemas.items())} "
+        f"(crud(...) on {providers['declared_by']})"
+    )
+    lines.append(f"  access from:      crud(...) on {providers['declared_by']}")
+    lines.append(
+        f"  query:            get_queryset from {providers['query']['get_queryset']}"
+    )
+    origin = providers["query"]["row_scope_from"]
+    if isinstance(origin, dict):
+        lines.append(
+            "  scope from:       "
+            + ", ".join(f"{attr} from {cls}" for attr, cls in origin.items())
+        )
+    if providers["restore_from"]:
+        lines.append(f"  restore:          {providers['restore_from']} (update access)")
+    if providers["audit_from"]:
+        lines.append(
+            "  audit:            "
+            + ", ".join(f"{k} from {v}" for k, v in providers["audit_from"].items())
+        )
+    customised = {k: v for k, v in providers["hooks"].items() if v != "default"}
+    lines.append(
+        "  hooks:            "
+        + (", ".join(f"{k} from {v}" for k, v in customised.items()) or "all default")
+    )
 
 
 def _append_policy_lines(lines: list[str], info: dict[str, Any]) -> None:

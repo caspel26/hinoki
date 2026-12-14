@@ -83,6 +83,18 @@ class Search:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class Select:
+    """``?fields=id,title``: the client names the output fields it wants. With no
+    names the allowlist is the public read schema; ``Select("id", "title")``
+    narrows it to those fields. ``crud(fields=...)`` builds the declaration."""
+
+    names: tuple[str, ...]
+
+    def __init__(self, *names: str) -> None:
+        object.__setattr__(self, "names", names)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class FilterParam:
     """Custom query parameter names for a ``FilterSet`` field."""
 
@@ -176,8 +188,9 @@ def declared_field(
 
 # Attributes of an instance; a filter cannot take one of these names.
 INSTANCE_NAMES = frozenset(
-    {"conditions", "order", "search_term", "scope", "arranged", "nulls"}
+    {"conditions", "order", "search_term", "scope", "arranged", "nulls", "selected"}
 )
+MAX_FIELDS = 64
 
 
 def is_class_variable(annotation: object) -> bool:
@@ -198,6 +211,7 @@ class FilterSet:
 
     search: ClassVar[Search | None] = None
     ordering: ClassVar[tuple[str, ...]] = ()
+    select: ClassVar[Select | None] = None
     extra: ClassVar[Literal["forbid", "ignore"]] = "forbid"
     fields: ClassVar[tuple[FilterField, ...]] = ()
     plan: ClassVar[core._FilterPlan]
@@ -206,7 +220,7 @@ class FilterSet:
         super().__init_subclass__(**kwargs)
         found = cls.collect()
         search = cls.search.columns if isinstance(cls.search, Search) else ()
-        if not (found or search or cls.ordering):
+        if not (found or search or cls.ordering or cls.select):
             raise RegistrationError(f"{cls.__name__} declares no filter")
         cls.fields = found
         cls.plan = cls.build(found, search)
@@ -316,6 +330,8 @@ class FilterSet:
             names.add("search")
         if cls.ordering:
             names.add("ordering")
+        if cls.select is not None:
+            names.add("fields")
         return frozenset(names)
 
     @classmethod
@@ -373,10 +389,31 @@ class FilterSet:
         """The filters of a parsed query string; names in ``reserved`` (the
         pagination parameters) are left alone. A parameter that is not
         declared, is repeated or has a wrong value raises ``ValidationError``."""
+        selected = None
+        if cls.select is not None and "fields" in query:
+            selected = cls.parse_fields(query["fields"])
+            query = {k: v for k, v in query.items() if k != "fields"}
         problems, parsed = cls.plan.parse(query, list(reserved))
         if parsed is None:
             raise ValidationError([ErrorDetail(*item) for item in problems])
-        return cls(parsed)
+        found = cls(parsed)
+        found.selected = selected
+        return found
+
+    @staticmethod
+    def parse_fields(values: list[str]) -> tuple[str, ...] | None:
+        """The names of ``?fields=a,b``; an empty value selects nothing in
+        particular, a repeated parameter or too many names is a 422."""
+        if len(values) != 1:
+            raise ValidationError(
+                [ErrorDetail("fields", "duplicate", "fields is sent once")]
+            )
+        names = tuple(part.strip() for part in values[0].split(",") if part.strip())
+        if len(names) > MAX_FIELDS:
+            raise ValidationError(
+                [ErrorDetail("fields", "too_many", f"at most {MAX_FIELDS} fields")]
+            )
+        return names or None
 
     def __init__(self, parsed: core.FilterParsed) -> None:
         entries, conditions, order, term, scope = parsed
@@ -388,6 +425,7 @@ class FilterSet:
         self.scope = scope
         self.arranged = order
         self.nulls: dict[str, bool] = {}
+        self.selected: tuple[str, ...] | None = None
         for item in self.fields:
             setattr(self, item.name, None)
         for name, eq, many, low, high, null in entries:

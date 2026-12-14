@@ -54,6 +54,11 @@ TOP_LEVEL_EXPORTS = {
     "settings",
 }
 RESOURCES_EXPORTS = {
+    "AuditEvent",
+    "AuditMixin",
+    "OwnedMixin",
+    "SoftDeleteMixin",
+    "TenantMixin",
     "Crud",
     "CrudAccess",
     "CrudErrors",

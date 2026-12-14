@@ -1041,6 +1041,15 @@ def filter_parameters(filters: type[FilterSet]) -> list[dict[str, Any]]:
                 f"Case-insensitive text contained in any of: {columns}.",
             )
         )
+    if filters.select is not None and filters.select.names:
+        found.append(
+            list_parameter(
+                "fields",
+                {"type": "string", "enum": list(filters.select.names)},
+                "Comma-separated output fields; the rest of the schema is left out.",
+                len(filters.select.names),
+            )
+        )
     if filters.ordering:
         names = [*filters.ordering, *(f"-{name}" for name in filters.ordering)]
         found.append(
