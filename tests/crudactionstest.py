@@ -172,6 +172,32 @@ async def test_the_action_closes_inside_the_scope_and_is_atomic(
     assert again.status == 409
 
 
+async def test_aupdate_within_narrows_to_instance_pk_with_same_owner_rows(
+    client: ASGIClient,
+) -> None:
+    t_a2 = UUID(int=3)
+    await Ticket.acreate(id=t_a2, tenant_id="t-a")
+    res = await client.post(f"/tickets/{T_A}/close", headers=bearer("t-a"))
+    assert res.status == 200
+    assert (await Ticket.filter(id=T_A).aget()).status == "closed"
+    assert (await Ticket.filter(id=t_a2).aget()).status == "open"
+
+    # Direct ORM call with multi-row scope updates only the target row.
+    row1 = await Ticket.filter(id=T_A).aget()
+    row2 = await Ticket.filter(id=t_a2).aget()
+    owner_rows = Ticket.filter(tenant_id="t-a")
+    await row2.aupdate_within(owner_rows, status="pending")
+    assert (await Ticket.filter(id=t_a2).aget()).status == "pending"
+    assert (await Ticket.filter(id=T_A).aget()).status == "closed"
+
+    # Out-of-scope update raises NotFound, leaves DB and in-memory field unchanged.
+    with pytest.raises(Ticket.NotFound):
+        await row1.aupdate_within(Ticket.filter(tenant_id="t-b"), status="hijacked")
+    assert row1.status == "closed"
+    assert (await Ticket.filter(id=T_A).aget()).status == "closed"
+    assert (await Ticket.filter(id=T_B).aget()).status == "open"
+
+
 async def test_another_tenant_sees_a_404_and_nothing_is_written(
     client: ASGIClient,
 ) -> None:

@@ -472,11 +472,67 @@ def test_encode_survives_a_hook_that_mutates_the_containers_being_written() -> N
         (datetime.date(2026, 1, 2), b'"2026-01-02"'),
         (datetime.timedelta(hours=1), b'"PT1H"'),
         (b"\x00", b'"AA=="'),
+        (memoryview(b"\x00"), b'"AA=="'),
+        (memoryview(b"abcdef")[1:4], b'"YmNk"'),
         (frozenset({2, 1}), b"[1,2]"),
     ],
 )
 def test_encode_writes_wire_forms_at_the_top_level(value: Any, expected: bytes) -> None:
     assert core.encode_json(value) == expected
+
+
+def test_default_hook_is_only_called_for_unsupported_types() -> None:
+    class Opaque:
+        def __init__(self, label: str) -> None:
+            self.label = label
+
+    seen: list[object] = []
+
+    def hook(value: object) -> object:
+        seen.append(value)
+        if isinstance(value, Opaque):
+            return value.label
+        raise TypeError(type(value).__name__)
+
+    payload = {
+        "raw": b"\x00\x01",
+        "view": memoryview(b"hi"),
+        "dec": Decimal("1.50"),
+        "day": datetime.date(2026, 1, 2),
+        "tags": {2, 1},
+        "custom": Opaque("ok"),
+    }
+    encoded = core.encode_json(payload, default=hook)
+    assert json.loads(encoded) == {
+        "raw": "AAE=",
+        "view": "aGk=",
+        "dec": "1.50",
+        "day": "2026-01-02",
+        "tags": [1, 2],
+        "custom": "ok",
+    }
+    assert len(seen) == 1
+    assert isinstance(seen[0], Opaque)
+
+
+def test_normalize_utc_converts_aware_non_utc_datetimes_only() -> None:
+    plus_two = datetime.timezone(datetime.timedelta(hours=2))
+    aware = datetime.datetime(2026, 1, 2, 5, 4, 5, tzinfo=plus_two)
+    naive = datetime.datetime(2026, 1, 2, 5, 4, 5)
+    payload = {"aware": aware, "naive": naive}
+
+    assert json.loads(
+        core.encode_json(payload, wire=core.JsonWire(utc_z=False, normalize_utc=False))
+    ) == {"aware": "2026-01-02T05:04:05+02:00", "naive": "2026-01-02T05:04:05"}
+    assert json.loads(
+        core.encode_json(payload, wire=core.JsonWire(utc_z=True, normalize_utc=False))
+    ) == {"aware": "2026-01-02T05:04:05+02:00", "naive": "2026-01-02T05:04:05"}
+    assert json.loads(
+        core.encode_json(payload, wire=core.JsonWire(utc_z=False, normalize_utc=True))
+    ) == {"aware": "2026-01-02T03:04:05+00:00", "naive": "2026-01-02T05:04:05"}
+    assert json.loads(
+        core.encode_json(payload, wire=core.JsonWire(utc_z=True, normalize_utc=True))
+    ) == {"aware": "2026-01-02T03:04:05Z", "naive": "2026-01-02T05:04:05"}
 
 
 def test_a_secret_is_masked_and_never_given_to_the_default_hook() -> None:

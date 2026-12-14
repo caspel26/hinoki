@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 import pytest
 
@@ -11,7 +13,10 @@ import hinoki.jsonvalue as jsonvalue_mod
 import hinoki.schema as schema_mod
 from hinoki import Hinoki, Schema, http
 from hinoki.http.response import Response
+from hinoki.jsonvalue import JsonSerializable
+from hinoki.orm import Model, field
 from hinoki.pagination import Page
+from hinoki.renderers import JSONRenderer
 from hinoki.rules import Actions, Project, RuleSet, Schemas, Status
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.runtime.nativelane import lane_refusal
@@ -32,7 +37,7 @@ SETTINGS: JsonObject = {
 
 def nested_object(containers: int) -> JsonObject:
     """``containers`` nested dicts: 127 fits ``JsonValue``; 128 does not."""
-    value: JsonValue = 1
+    value: JsonSerializable = 1
     for _ in range(containers - 1):
         value = {"a": value}
     return {"root": value}
@@ -124,8 +129,8 @@ async def test_asgi_sparse_fields_and_dynamic_json_object_responses() -> None:
         {"bad": float("inf")},
         {"bad": float("-inf")},
         {"nested": {"bad": float("nan")}},
-        {"bad": {1, 2}},
-        {"bad": date(2026, 1, 1)},
+        {"bad": Decimal("NaN")},
+        {"bad": Decimal("Infinity")},
         {"nested": [object()]},
         nested_object(128),
     ],
@@ -145,6 +150,77 @@ async def test_response_check_rejects_invalid_json_objects(bad_value: Any) -> No
             res = await client.get(path)
             assert res.status == 500
             assert res.body["error"] == "internal_error"
+
+
+@pytest.mark.parametrize(
+    "strict_only_bad",
+    [
+        {"bad": {1, 2}},
+        {"bad": date(2026, 1, 1)},
+    ],
+)
+async def test_strict_json_value_dict_still_rejects_non_primitives(
+    strict_only_bad: Any,
+) -> None:
+    @http.get("/strict-bad")
+    async def strict_bad() -> dict[str, JsonValue]:
+        return strict_only_bad  # type: ignore[no-any-return]
+
+    app = Hinoki(include=[strict_bad])
+    async with ASGIClient(app) as client:
+        res = await client.get("/strict-bad")
+        assert res.status == 500
+        assert res.body["error"] == "internal_error"
+
+
+async def test_json_object_rejects_orm_model_instances() -> None:
+    class Row(Model, table="json_obj_row"):
+        id: int = field(primary_key=True, default=1)
+        name: str = "x"
+
+    @http.get("/bad-model")
+    async def bad_model() -> JsonObject:
+        return {"row": Row(id=1, name="x")}  # type: ignore[dict-item]
+
+    app = Hinoki(include=[bad_model])
+    async with ASGIClient(app) as client:
+        res = await client.get("/bad-model")
+        assert res.status == 500
+        assert res.body["error"] == "internal_error"
+
+
+async def test_json_object_supports_renderer_native_types_with_utc_z() -> None:
+    row_id = UUID("12345678-1234-5678-1234-567812345678")
+    created_at = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+
+    @http.get("/rich", renderers=[JSONRenderer(datetime_utc="Z")])
+    async def rich() -> JsonObject:
+        return {
+            "id": row_id,
+            "created_at": created_at,
+            "day": date(2026, 1, 2),
+            "amount": Decimal("12.34"),
+            "blob": b"abc",
+            "nested": [{"view": memoryview(b"xyz")}],
+        }
+
+    app = Hinoki(include=[rich], openapi_url="/openapi.json")
+    document = app.openapi()
+    assert document["paths"]["/rich"]["get"]["responses"]["200"]["content"][
+        "application/json"
+    ]["schema"] == {"type": "object", "additionalProperties": True}
+
+    async with ASGIClient(app) as client:
+        res = await client.get("/rich")
+        assert res.status == 200
+        assert res.body == {
+            "id": "12345678-1234-5678-1234-567812345678",
+            "created_at": "2026-01-02T03:04:05Z",
+            "day": "2026-01-02",
+            "amount": "12.34",
+            "blob": "YWJj",
+            "nested": [{"view": "eHl6"}],
+        }
 
 
 async def test_response_check_accepts_max_depth_json_object() -> None:

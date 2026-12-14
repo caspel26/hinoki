@@ -4,6 +4,7 @@ import asyncio
 import dataclasses
 import inspect
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -12,9 +13,11 @@ import pytest
 from hinoki import API, Access, Hinoki, Public, RouteGroup, crud, errors, http
 from hinoki.__main__ import main
 from hinoki.admin import Admin
+from hinoki.cli.actioninfo import describe_action_detail, render_action_text
 from hinoki.cli.routes import lanes_of
 from hinoki.db import DatabaseModule
 from hinoki.errors import RegistrationError
+from hinoki.renderers import JSONRenderer
 from hinoki.resources import CrudAccess
 from hinoki.routing import ActionDefaults, Route, route_of
 from hinoki.rules import Actions, Project, RuleSet, Transactions
@@ -613,3 +616,53 @@ def test_routes_text_output_names_no_new_columns(
     out = capsys.readouterr().out
     assert "inherited" not in out
     assert "/invoices" in out
+
+
+async def test_api_class_renderers_inherit_override_and_conflict() -> None:
+    z_renderer = JSONRenderer(datetime_utc="Z")
+    plain_renderer = JSONRenderer()
+
+    class BaseItems(API, renderers=[z_renderer]):
+        @http.get("/inherited")
+        async def inherited(self) -> dict[str, datetime]:
+            return {"at": datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)}
+
+        @http.get("/overridden", renderers=[plain_renderer])
+        async def overridden(self) -> dict[str, datetime]:
+            return {"at": datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)}
+
+    class ChildItems(BaseItems, path="/items"): ...
+
+    # App-level renderers do not overwrite class-level renderers.
+    app = Hinoki(include=[ChildItems], renderers=[plain_renderer])
+    async with ASGIClient(app) as client:
+        assert (await client.get("/items/inherited")).body == {
+            "at": "2026-01-02T03:04:05Z"
+        }
+        assert (await client.get("/items/overridden")).body == {
+            "at": "2026-01-02T03:04:05+00:00"
+        }
+
+    by_path = {r.path: r for r in app.routes}
+    inherited_route = by_path["/items/inherited"]
+    overridden_route = by_path["/items/overridden"]
+    assert "renderers" in inherited_route.inherited
+    assert "renderers" in overridden_route.overrode
+
+    inherited_info = describe_action_detail(app, inherited_route)
+    assert inherited_info["renderers_inherited"] is True
+    assert inherited_info["renderers_from"] == "BaseItems"
+    inherited_text = render_action_text(inherited_info)
+    assert "JSONRenderer (application/json) (inherited)" in inherited_text
+    assert "renderers from:   BaseItems" in inherited_text
+
+    overridden_info = describe_action_detail(app, overridden_route)
+    assert overridden_info["renderers_inherited"] is False
+    assert overridden_info["renderers_from"] is None
+    assert "overrode:         renderers" in render_action_text(overridden_info)
+
+    class OtherBase(API, renderers=[JSONRenderer(indent=2)]): ...
+
+    with pytest.raises(RegistrationError, match="renderers="):
+
+        class Conflict(BaseItems, OtherBase, path="/conflict"): ...
