@@ -17,6 +17,7 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 - **`TenantMixin`**: `OwnedMixin` over the `tenant` claim and `tenant_id` column, with `owner_column` and `owner_claim` to redeclare; the same row scope for read, write and delete.
 - **`AuditMixin`**: `audit(event)` runs inside the write's transaction and rolls it back on failure, `audit_after_commit(event)` runs after the commit; `hinoki doctor --action` shows which class supplies each.
 - **Field selection**: `crud(fields=True)` (or a tuple of names) lets the list and the detail take `?fields=id,title`; the allowlist is the public schema, any other name is a `422` without echoing it, and OpenAPI declares the `fields` parameter. Selecting fields runs on the Python lane.
+- **Domain actions**: `scoped_rows(principal)` and `scoped_row(item_id, principal)` give a handwritten action of a `@crud` class the generated detail's `get_queryset` and row scope, so the action keeps the same `404` and writes inside the boundary.
 
 #### 📦 Installation and applications
 
