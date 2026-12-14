@@ -202,6 +202,7 @@ class Param:
     bound: type[Schema] | None = None  # checks the constraints of a query scalar
     lax: bool = False  # a query scalar read with ``query_coerce=Coerce.LAX``
     deferred: bool = False  # a ``Deferred[Schema]`` body the action checks itself
+    defer_codes: frozenset[str] = frozenset()  # two-phase: codes deferred to value()
 
     def extract(self, request: RequestData) -> object:
         """Value for this parameter, from the part of the request it belongs to."""
@@ -266,10 +267,29 @@ class Param:
 
     def from_body(self, request: RequestData) -> object:
         if self.deferred:
+            if self.defer_codes:
+                return self.checked_two_phase(request.body)
             return Deferred(lambda: self.checked_later(request.body))
         if type(request.body) is TypedBody:
             return request.body.value
         return self.checked(request.body, "body")
+
+    def checked_two_phase(self, data: object) -> Deferred[object]:
+        """Phase 1: validate structure/types eagerly; defer ``defer_codes`` to
+        ``Deferred.value()`` (Phase 2)."""
+        try:
+            value = self.checked(data, "body")
+        except ValidationError as exc:
+            eager = [d for d in exc.details if d.code not in self.defer_codes]
+            if eager:
+                raise ValidationError(eager) from None
+            later = list(exc.details)
+
+            def _raise_deferred() -> object:
+                raise ValidationError(later)
+
+            return Deferred(_raise_deferred)
+        return Deferred(lambda: value)
 
     def checked_later(self, data: object) -> object:
         """The body of a ``Deferred`` parameter, or what reading it raised."""
@@ -748,7 +768,12 @@ def deferred_param(route: Route, name: str, annotation: object) -> Param:
             "class and be the body of a POST/PUT/PATCH/QUERY action"
         )
     schema.specs()  # unresolvable annotations fail now, not per request
-    return Param(name, "body", schema=schema, deferred=True)
+    defer_codes = (
+        route.input_errors.defer_codes
+        if route.input_errors is not None
+        else frozenset()
+    )
+    return Param(name, "body", schema=schema, deferred=True, defer_codes=defer_codes)
 
 
 def session_param(
