@@ -237,7 +237,7 @@ async def list_notes_raw(page: OffsetParams) -> OffsetPage[NoteOut]:
 
 ### Built-in `ItemsPage` envelope and `Query[Filters]` composition
 
-Pass `envelope=ItemsPage` on `PageNumberPagination(...)` or `LimitOffsetPagination(...)` when a list returns `{"items": [...], "count": N}` without writing a per-resource wrapper function; Hinoki specializes `ItemsPage[T]` from the route's `Page[T]` or `OffsetPage[T]` return annotation for both runtime narrowing and OpenAPI.
+Pass `envelope=ItemsPage` on `PageNumberPagination(...)` or `LimitOffsetPagination(...)` when a list returns `{"items": [...], "count": N}` without writing a per-resource wrapper function; Hinoki specializes `ItemsPage[T]` from the route's `Page[T]` or `OffsetPage[T]` return annotation for both runtime narrowing and OpenAPI. When every item is exactly the declared schema, the envelope is built from the items as they are and its own compiled check accepts them; an item that needs narrowing is still narrowed to the declared fields, and an item of another type is refused as an invalid response. A dictionary callback and `ItemsPage` answer the same bytes; `ItemsPage` adds one schema construction per page, which `benchmarks/envelopebench.py` measures against a callback.
 
 Manual `@http.get` actions can also combine `Query[Filters]` with `page: OffsetParams` (or `PageParams`) as long as the schema's field names and wire aliases are disjoint from the strategy's pagination parameters (otherwise route binding raises `RegistrationError` naming the conflicting keys):
 
@@ -272,3 +272,32 @@ async def list_notes_filtered(
         qs = qs.filter(archived=filters.archived)
     return (await qs.apaginate_offset(page)).map(NoteOut.from_model)
 ```
+
+### Adopting a legacy input policy
+
+A service that already answers a fixed set of query shapes (`limit=2.0`, repeated keys, values beyond `1e9`) keeps them by declaring one policy and reusing it on every route, rather than hand-parsing `limit` and `offset`:
+
+```python
+from hinoki.pagination import ItemsPage, LimitOffsetPagination
+from hinoki.schema import Coerce
+
+LEGACY = LimitOffsetPagination(
+    coerce=Coerce.LAX,
+    integral_decimal=True,
+    repeated="last",
+    on_overflow="clamp",
+    stable=False,
+    envelope=ItemsPage,
+)
+```
+
+| Input | Default | `LEGACY` above |
+|---|---|---|
+| `limit=2.0` | `422` | `200`, limit 2 |
+| `limit=1&limit=2` | `422` `duplicate` | `200`, limit 2 |
+| `offset=1000000001` | `422` | `200`, empty page, real `count` |
+| `offset` beyond `2**63 - 1` | `422` | `200`, empty page, no giant `OFFSET` sent to the database |
+
+Input acceptance is independent of the envelope: the policy decides which values parse, `ItemsPage` decides the response shape. A route whose item fields are chosen at run time returns `OffsetPage[JsonObject]` and maps or `dataclasses.replace`s the items, keeping the page metadata.
+
+Forms Hinoki does not accept even with the policy, because they are quirks of other validation libraries rather than part of Hinoki's contract: digit-group underscores (`2_0` read as 20). Beyond-SQL-range values answer an empty `200` instead of a server error.

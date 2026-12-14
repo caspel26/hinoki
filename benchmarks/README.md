@@ -559,3 +559,24 @@ Both pages render faster, although a table link and the table head and rows are 
 
 - `admin_navitem` (+41 ns): the legacy `navitem` name renders the `AdminNavItem` component, so its values go through the generic component path (the legacy name's plan, the parameter scope and the check of the `href` address) where the old engine filled a fixed template.
 - `legacy_component_build` (+36 ns): a decorated component is still a `ui.Component`, and `Component` is a `Schema` (§5 of the templating design), so its class has a metaclass and a deeper class chain. CPython does not specialize the construction of a class with a metaclass; the same frozen dataclass with an empty metaclass already costs about 16 ns more on this machine. Construction itself runs no Hinoki code: a class is prepared by the `__init__` it first reaches, not by a metaclass `__call__`.
+
+## `envelopebench.py` — `ItemsPage` against a dictionary envelope
+
+Question: what does a typed `ItemsPage` envelope cost per page compared with a callback returning a dictionary, on a generated list of two rows and six fields? `envelopeapp.py` is the workload (Postgres), `envelopebench.py` starts one Kiso worker per variant and alternates `oha` samples (rotating the order each round). A variant may name another copy of the Python sources, so one run compares a change with its baseline over the same native extension.
+
+```sh
+uv run --no-sync python benchmarks/envelopebench.py \
+    before:typed:/path/to/baseline after:typed dict:dict --samples 7 --seconds 3
+```
+
+One observation (2026-12-14, macOS arm64, release extension of the 0.0.1 wheel, 7 alternating samples of 3 s, concurrency 10, one worker, disposable Postgres 17): before the change `ItemsPage` 7,184 req/s (CV 3.8 %, p95 1.77 ms), after 8,966 req/s (CV 4.4 %, p95 1.42 ms), dictionary callback 9,533 req/s (CV 3.2 %, p95 1.25 ms). The profile showed the envelope receiving its items as `core.Narrowed` views, which its compiled check cannot vouch for, so every page ran the Python validation walk over the items (about 50 µs of 220 µs per page). Passing exact items as they are removes that walk; the remaining gap is the one extra `ItemsPage` construction per page.
+
+## `paginationparsebench.py` — accepting `limit` and `offset` per policy
+
+Question: what does the opt-in legacy policy cost to accept an input, apart from the response? It parses synthetic query strings (plain, defaults, decimal, repeated, overflow) with the default strict policy and with the legacy policy of `docs/pagination.md`, 7 alternating samples of 20,000 parses each; the printed p95 of 7 samples is the slowest one.
+
+```sh
+.venv/bin/python benchmarks/paginationparsebench.py
+```
+
+One observation (2026-12-14, macOS arm64, Python 3.13): `limit=20&offset=40` 2.76 µs strict (CV 2.2 %) and 3.68 µs legacy (CV 6.1 %); no query strings 2.20 and 2.31 µs; decimal values 3.82 and 3.96 µs; a repeated key 3.29 and 3.92 µs; overflowing values 4.29 µs (rejected with an error) and 3.58 µs (clamped). The policy changes acceptance by under 1 µs per request, which is small next to the 220 µs of a page, and the envelope cost is measured separately by `envelopebench.py`.
