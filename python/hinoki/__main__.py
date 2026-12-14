@@ -12,8 +12,10 @@ from hinoki.cli import (
     adopt,
     completion,
     db,
+    diffcontract,
     doctor,
     events,
+    explain,
     importer,
     llms,
     openapi,
@@ -83,6 +85,7 @@ def parser() -> argparse.ArgumentParser:
     settings.add_arguments(commands)
     routes.add_arguments(commands)
     events.add_arguments(commands)
+    explain.add_arguments(commands)
     mailcli.add_arguments(commands)
     openapi.add_arguments(commands)
     llms.add_arguments(commands)
@@ -92,6 +95,7 @@ def parser() -> argparse.ArgumentParser:
     db.add_arguments(commands)
     importer.add_arguments(commands)
     parity.add_arguments(commands)
+    diffcontract.add_arguments(commands)
     doctor.add_arguments(commands)
     shell.add_arguments(commands)
     skills.add_arguments(commands)
@@ -453,9 +457,11 @@ def main(argv: list[str] | None = None) -> int:
         "db": db.run,
         "import": importer.run,
         "parity": parity.run,
+        "diff-contract": diffcontract.run,
         "app": project.run,
         "doctor": doctor.run_doctor,
         "events": events.run_events,
+        "explain": explain.run_explain,
         "llms": llms.run_llms,
         "mail": mailcli.run,
         "mcp": run_mcp_command,
