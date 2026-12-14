@@ -7,7 +7,7 @@ from typing import Any
 
 from hinoki.app import Hinoki
 from hinoki.cli.lanesnapshot import decisions_of
-from hinoki.cli.routes import access_of, lane_fields
+from hinoki.cli.routes import access_of, describe_validation, lane_fields
 from hinoki.http.cors import Cors
 from hinoki.idempotency import Idempotency
 from hinoki.ratelimit import RateLimit, RateLimitPolicy
@@ -22,6 +22,7 @@ from hinoki.resources import (
 )
 from hinoki.routing import Route
 from hinoki.rules import qualified
+from hinoki.runtime.binding import Binding
 from hinoki.runtime.laneplan import LaneDecision, explain
 from hinoki.sourcenames import visible
 
@@ -183,7 +184,9 @@ def _user_timing(route: Route) -> str | None:
     return route.access.user_timing
 
 
-def action_policy_fields(route: Route, decision: LaneDecision | None) -> dict[str, Any]:
+def action_policy_fields(
+    route: Route, decision: LaneDecision | None, binding: Binding | None = None
+) -> dict[str, Any]:
     """Effective policy, CRUD metadata, and plain-language lane summary."""
     return {
         "access_inherited": "access" in route.inherited,
@@ -207,6 +210,7 @@ def action_policy_fields(route: Route, decision: LaneDecision | None) -> dict[st
         "inherited": list(route.inherited),
         "overrode": list(route.overrode),
         "crud": _crud_info(route),
+        "validation": describe_validation(route, binding),
         "lane_summary": _lane_summary(decision),
     }
 
@@ -216,6 +220,7 @@ def describe_action_detail(
 ) -> dict[str, Any]:
     """Complete structured summary of one action for CLI and tooling."""
     resolved = decisions_of(app).get(id(route)) if decision is None else decision
+    binding = next((b for b in app.bindings if b.route is route), None)
     return {
         "method": route.method,
         "path": route.path,
@@ -224,7 +229,7 @@ def describe_action_detail(
         "access": access_of(route),
         "atomic": route.atomic,
         "renderers": [r.media_type for r in route.renderers],
-        **action_policy_fields(route, resolved),
+        **action_policy_fields(route, resolved, binding),
         **lane_fields(resolved),
     }
 
@@ -322,6 +327,16 @@ def render_action_text(info: dict[str, Any]) -> str:
     if info["overrode"]:
         lines.append(f"  overrode:         {', '.join(info['overrode'])}")
     _append_crud_lines(lines, info["crud"])
+    validation = info["validation"]
+    if validation["body_mode"] != "none":
+        lines.append(f"  validation:       {validation['body_mode']}")
+        if validation["deferred_types"]:
+            lines.append(
+                f"  deferred_types:   {', '.join(validation['deferred_types'])}"
+            )
+        if validation["deferred_error"]:
+            lines.append(f"  deferred_error:   {validation['deferred_error']}")
+        lines.append(f"  precedence:       {' -> '.join(validation['precedence'])}")
     lines.append(f"  lane:             {info['lane_summary']}")
     for blocker in info["lane_blockers"]:
         at = f"{visible(blocker['location'])}: " if blocker["location"] else ""

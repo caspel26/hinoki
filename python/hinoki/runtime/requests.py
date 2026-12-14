@@ -237,13 +237,14 @@ def build_request(
 
 
 def bind_body(binding: Binding, request: Request) -> object:
-    """The body the parameters bind. A ``Deferred`` parameter keeps a failure
-    to read it, for the action to meet when it asks for the value."""
+    """The body the parameters bind. A full ``Deferred`` parameter keeps a
+    failure to read it for the action to meet; two-phase ``Deferred`` fails
+    parse/framing errors eagerly in Phase 1."""
     try:
         typed = typed_body(binding, request)
         body = body_value(request, binding.takes_text) if typed is None else typed
     except InvalidBody as exc:
-        if not any(p.deferred for p in binding.params):
+        if not any(p.deferred and not p.defer_codes for p in binding.params):
             raise
         return BodyFailure(exc)
     return body

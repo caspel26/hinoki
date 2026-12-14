@@ -1345,17 +1345,23 @@ class Pipeline:
         for param in binding.params:
             if param.deferred:
                 cast("Deferred[Any]", args[param.name]).translate_with(
-                    lambda exc: self._input_error(binding, exc)
+                    lambda exc: self._input_error(binding, exc, deferred=True)
                 )
         return args
 
-    def _input_error(self, binding: Binding, error: ValidationError) -> Exception:
+    def _input_error(
+        self, binding: Binding, error: ValidationError, *, deferred: bool = False
+    ) -> Exception:
         """The answer of a binding failure: a generated CRUD action's mapping
         first, then the route's ``input_errors``, else ``error`` itself."""
         if binding.route.input_errors is None:
             return error
         mapped = self._crud_error(binding, error)
-        return mapped if mapped is not error else input_answer(binding, error)
+        return (
+            mapped
+            if mapped is not error
+            else input_answer(binding, error, deferred=deferred)
+        )
 
     def _db_error(self, binding: Binding, error: Exception) -> Exception:
         """The route's declarative ``db_errors`` mapping, else ``error``."""
@@ -2738,7 +2744,12 @@ def shape_result(
     if isinstance(result, (ResultPage, OffsetPage)):
         envelope = binding.page_envelope
         attached = getattr(result, "envelope", None)
-        if attached is not None and attached is not envelope:
+        raw_declared = (
+            getattr(binding.route.pagination, "envelope", None)
+            if binding.route.pagination is not None
+            else None
+        )
+        if attached is not None and attached not in {envelope, raw_declared}:
             raise ResponseContractError(
                 f"{binding.route.name} returned a page with an undeclared envelope"
             )

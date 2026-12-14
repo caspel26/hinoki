@@ -202,6 +202,7 @@ class Param:
     bound: type[Schema] | None = None  # checks the constraints of a query scalar
     lax: bool = False  # a query scalar read with ``query_coerce=Coerce.LAX``
     deferred: bool = False  # a ``Deferred[Schema]`` body the action checks itself
+    defer_codes: frozenset[str] = frozenset()  # two-phase: codes deferred to value()
 
     def extract(self, request: RequestData) -> object:
         """Value for this parameter, from the part of the request it belongs to."""
@@ -266,10 +267,29 @@ class Param:
 
     def from_body(self, request: RequestData) -> object:
         if self.deferred:
+            if self.defer_codes:
+                return self.checked_two_phase(request.body)
             return Deferred(lambda: self.checked_later(request.body))
         if type(request.body) is TypedBody:
             return request.body.value
         return self.checked(request.body, "body")
+
+    def checked_two_phase(self, data: object) -> Deferred[object]:
+        """Phase 1: validate structure/types eagerly; defer ``defer_codes`` to
+        ``Deferred.value()`` (Phase 2)."""
+        try:
+            value = self.checked(data, "body")
+        except ValidationError as exc:
+            eager = [d for d in exc.details if d.code not in self.defer_codes]
+            if eager:
+                raise ValidationError(eager) from None
+            later = list(exc.details)
+
+            def _raise_deferred() -> object:
+                raise ValidationError(later)
+
+            return Deferred(_raise_deferred)
+        return Deferred(lambda: value)
 
     def checked_later(self, data: object) -> object:
         """The body of a ``Deferred`` parameter, or what reading it raised."""
@@ -278,7 +298,11 @@ class Param:
         return self.checked(data, "body")
 
     def from_queryschema(self, request: RequestData) -> object:
-        return self.checked(request.query, "query")
+        query = request.query
+        if self.strategy is not None:
+            reserved = self.strategy.names
+            query = {k: v for k, v in query.items() if k not in reserved}
+        return self.checked(query, "query")
 
     def checked(self, data: object, source: str) -> object:
         assert self.schema is not None  # noqa: S101 - set for Schema params
@@ -359,6 +383,7 @@ class Binding:
     page_envelope: Callable[[object], object] | None = field(
         init=False, repr=False, compare=False
     )
+    page_envelope_return: object = field(init=False, repr=False, compare=False)
     page_envelope_check: Check | None = field(init=False, repr=False, compare=False)
     page_envelope_annotation: str = field(init=False, repr=False, compare=False)
     page_envelope_schema: type[Schema] | None = field(
@@ -432,12 +457,14 @@ class Binding:
         )
         (
             envelope,
+            envelope_return,
             envelope_check,
             envelope_annotation,
             envelope_schema,
             envelope_guide,
         ) = page_envelope_contract(self.route)
         object.__setattr__(self, "page_envelope", envelope)
+        object.__setattr__(self, "page_envelope_return", envelope_return)
         object.__setattr__(self, "page_envelope_check", envelope_check)
         object.__setattr__(self, "page_envelope_annotation", envelope_annotation)
         object.__setattr__(self, "page_envelope_schema", envelope_schema)
@@ -531,33 +558,62 @@ class Binding:
         return values
 
 
+def _resolve_envelope(
+    route: Route, raw_envelope: object, handler_annotation: object
+) -> tuple[Callable[[object], object], object]:
+    """Turn a pagination ``envelope=`` (callable, generic ``ItemsPage``, or
+    concrete ``Schema`` with ``from_page``) into ``(callable, return_annotation)``."""
+    if isinstance(raw_envelope, type) and issubclass(raw_envelope, Schema):
+        if raw_envelope.is_generic():
+            args = typing.get_args(unwrap(handler_annotation))
+            if len(args) != 1:
+                raise RegistrationError(
+                    f"{route.name}: generic pagination envelope "
+                    f"{raw_envelope.__name__} requires a Page[T] or OffsetPage[T] "
+                    "return annotation"
+                )
+            try:
+                concrete = raw_envelope.__class_getitem__(args[0])
+            except TypeError as exc:
+                raise RegistrationError(f"{route.name}: {exc}") from exc
+        else:
+            concrete = raw_envelope
+        from_page = getattr(concrete, "from_page", None)
+        if not callable(from_page):
+            raise RegistrationError(
+                f"{route.name}: envelope class {raw_envelope.__name__} must "
+                "define from_page(cls, page)"
+            )
+        return typing.cast("Callable[[object], object]", from_page), concrete
+    envelope_fn = typing.cast("Callable[[object], object]", raw_envelope)
+    return envelope_fn, hints_of(envelope_fn).get("return", NO_ANNOTATION)
+
+
 def page_envelope_contract(
     route: Route,
 ) -> tuple[
     Callable[[object], object] | None,
+    object,
     Check | None,
     str,
     type[Schema] | None,
     core._ReturnGuide | None,
 ]:
     """Compile an optional pagination envelope's declared response contract."""
-    envelope = (
-        typing.cast(
-            "Callable[[object], object] | None",
-            getattr(route.pagination, "envelope", None),
-        )
+    raw_envelope = (
+        getattr(route.pagination, "envelope", None)
         if route.pagination is not None
         else None
     )
-    if envelope is None:
-        return None, None, describe_annotation(NO_ANNOTATION), None, None
+    if raw_envelope is None:
+        return None, NO_ANNOTATION, None, describe_annotation(NO_ANNOTATION), None, None
     handler_annotation = hints_of(route.handler).get("return", NO_ANNOTATION)
     if typing.get_origin(unwrap(handler_annotation)) not in {Page, OffsetPage}:
         raise RegistrationError(
             f"{route.name}: pagination envelopes require a direct "
             "Page[T] or OffsetPage[T] handler return annotation"
         )
-    annotation = hints_of(envelope).get("return", NO_ANNOTATION)
+    envelope, annotation = _resolve_envelope(route, raw_envelope, handler_annotation)
     check, arms = compile_response_check_arms(
         f"{route.name} pagination envelope", annotation
     )
@@ -572,7 +628,7 @@ def page_envelope_contract(
         schema, guide = annotation, None
     else:
         schema, guide = response_narrowing(annotation, None, arms)
-    return envelope, check, describe_annotation(annotation), schema, guide
+    return envelope, annotation, check, describe_annotation(annotation), schema, guide
 
 
 def handler_parameters(route: Route) -> list[inspect.Parameter]:
@@ -712,7 +768,12 @@ def deferred_param(route: Route, name: str, annotation: object) -> Param:
             "class and be the body of a POST/PUT/PATCH/QUERY action"
         )
     schema.specs()  # unresolvable annotations fail now, not per request
-    return Param(name, "body", schema=schema, deferred=True)
+    defer_codes = (
+        route.input_errors.defer_codes
+        if route.input_errors is not None
+        else frozenset()
+    )
+    return Param(name, "body", schema=schema, deferred=True, defer_codes=defer_codes)
 
 
 def session_param(
@@ -784,7 +845,13 @@ def text_body_param(
         )
     annotation.specs()  # unresolvable annotations fail now, not per request
     if source.kind == "query":
-        return Param(name, "queryschema", schema=annotation, text=True)
+        return Param(
+            name,
+            "queryschema",
+            schema=annotation,
+            text=True,
+            strategy=route.pagination,
+        )
     if route.method not in BODY_METHODS:
         raise RegistrationError(
             f"{where}: {source.kind}[...] parameter {name!r} must be the body of a "
@@ -800,15 +867,29 @@ def text_body_param(
 
 
 def check_query_schema(route: Route, params: tuple[Param, ...]) -> None:
-    """``Query[...]`` owns the whole query string: one per action, and no other
-    query or page parameters beside it."""
+    """``Query[...]`` owns the query string (apart from disjoint pagination
+    parameters): one per action, and no other scalar query parameters beside it."""
     whole = [p for p in params if p.source == "queryschema"]
     if len(whole) > 1:
         raise RegistrationError(f"{route.name}: at most one Query[...] parameter")
-    if whole and any(p.source in {"query", "page"} for p in params):
+    if not whole:
+        return
+    if any(p.source == "query" for p in params):
         raise RegistrationError(
             f"{route.name}: Query[...] reads the whole query string; declare the "
             "other query values as fields of its Schema"
+        )
+    page_param = next((p for p in params if p.source == "page"), None)
+    if page_param is None or page_param.strategy is None or whole[0].schema is None:
+        return
+    specs = whole[0].schema.specs()
+    query_keys = set(specs) | {spec.wire_name for spec in specs.values()}
+    overlap = sorted(query_keys & set(page_param.strategy.names))
+    if overlap:
+        raise RegistrationError(
+            f"{route.name}: Query[{whole[0].schema.__name__}] conflicts with "
+            f"pagination parameter(s) {overlap}; rename the conflicting field or "
+            "remove it from the query schema"
         )
 
 

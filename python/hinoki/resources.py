@@ -1303,7 +1303,12 @@ def _scoped_query(self: Any, query: Any, principal: Any, *, hook: str) -> Any:
 
 
 async def narrowed(
-    self: CrudBase, query: QuerySet[Any], filters: FilterSet | None, principal: Any
+    self: CrudBase,
+    query: QuerySet[Any],
+    filters: FilterSet | None,
+    principal: Any,
+    *,
+    stable: bool = True,
 ) -> QuerySet[Any]:
     """What the client asked for, on top of ``get_queryset``: its filters (ANDed,
     never wider), then ``filter_queryset``, then its ordering."""
@@ -1316,13 +1321,13 @@ async def narrowed(
         "filter_queryset", filters.apply(query), filters, principal
     )
     narrower = _scoped_query(self, narrower, principal, hook="filter_queryset")
-    return filters.arrange(narrower, stable=self.resource.stable_order)
+    return filters.arrange(narrower, stable=self.resource.stable_order and stable)
 
 
 async def paginate(self: CrudBase, query: QuerySet[Any], page: PageParams) -> Page[Any]:
     """One page of ``query``; ``stable=False`` is passed only when asked for, so a
     queryset that overrides ``apaginate`` keeps its signature."""
-    if self.resource.stable_order:
+    if self.resource.stable_order and page.stable:
         return await query.apaginate(page)
     return await query.apaginate(page, stable=False)
 
@@ -1364,8 +1369,9 @@ async def list_rows(
         principal,
         hook="get_queryset",
     )
-    query = await narrowed(self, base, filters, principal)
-    if not query.order and self.resource.stable_order:
+    query = await narrowed(self, base, filters, principal, stable=page.stable)
+    effective_stable = self.resource.stable_order and page.stable
+    if not query.order and effective_stable:
         query = query.order_by(self.resource.model.__primary_key__)
     query = await with_links(self, query, principal)
     envelope = (
@@ -1411,8 +1417,9 @@ async def list_offset_rows(
         principal,
         hook="get_queryset",
     )
-    query = await narrowed(self, base, filters, principal)
-    if not query.order and self.resource.stable_order:
+    query = await narrowed(self, base, filters, principal, stable=page.stable)
+    effective_stable = self.resource.stable_order and page.stable
+    if not query.order and effective_stable:
         query = query.order_by(self.resource.model.__primary_key__)
     query = await with_links(self, query, principal)
     envelope = (
@@ -1421,7 +1428,7 @@ async def list_offset_rows(
         else None
     )
     result = await query.apaginate_offset(
-        page, envelope=envelope, stable=self.resource.stable_order
+        page, envelope=envelope, stable=effective_stable
     )
     items = await schema_items(self, result.items)
     return OffsetPage(list(items), result.limit, result.offset, result.total, envelope)

@@ -1099,6 +1099,26 @@ class ValidationType(StrEnum):
 
 VALIDATION_TYPES = {member.value: member for member in ValidationType}
 
+NON_DEFERABLE_VALIDATION_TYPES: frozenset[str] = frozenset(
+    {
+        ValidationType.REQUIRED,
+        ValidationType.TYPE,
+        ValidationType.NULL,
+        ValidationType.NUL,
+        "key_nul",
+        "too_many_errors",
+        ValidationType.EXTRA_FORBIDDEN,
+        ValidationType.UNION,
+        ValidationType.DISCRIMINATOR_REQUIRED,
+        ValidationType.DISCRIMINATOR_TYPE,
+        ValidationType.DISCRIMINATOR_UNKNOWN,
+        ValidationType.DEPTH,
+        ValidationType.TOO_DEEP,
+        ValidationType.INVALID_INPUT,
+        ValidationType.DUPLICATE_FIELD,
+    }
+)
+
 
 @dataclass(frozen=True, slots=True)
 class InputProblem:
@@ -1159,10 +1179,13 @@ class InputErrors:
     default: type[APIError] | None = None
     answer: InputAnswer | None = field(default=None, kw_only=True)
     declares: Sequence[type[APIError]] = field(default=(), kw_only=True)
+    defer: Sequence[ValidationType | str] = field(default=(), kw_only=True)
+    deferred: type[APIError] | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         for name in (*INPUT_SOURCES, "default"):
             checked_input_error(name, getattr(self, name))
+        checked_input_error("deferred", self.deferred)
         checked_answer_function(self.answer)
         if isinstance(self.declares, (str, bytes)) or not isinstance(
             self.declares, Iterable
@@ -1171,6 +1194,7 @@ class InputErrors:
         object.__setattr__(self, "declares", tuple(self.declares))
         for cls in self.declares:
             checked_input_error("declares", cls)
+        object.__setattr__(self, "defer", checked_defer_types(self.defer))
 
     def answer_for(self, source: str | None) -> type[APIError] | None:
         """The class that answers a failure of ``source`` (``None``: unknown)."""
@@ -1178,11 +1202,37 @@ class InputErrors:
         return own if own is not None else self.default
 
     @property
+    def defer_codes(self) -> frozenset[str]:
+        """The validation error codes deferred to ``Deferred.value()``."""
+        return frozenset(str(item) for item in self.defer)
+
+    @property
     def classes(self) -> tuple[type[APIError], ...]:
         """The distinct classes, declared ones first, then in field order."""
         found = (getattr(self, n) for n in (*INPUT_SOURCES, "default"))
-        named = (*self.declares, *found)
+        named = (*self.declares, *found, self.deferred)
         return tuple(dict.fromkeys(c for c in named if c is not None))
+
+
+def checked_defer_types(defer: object) -> tuple[ValidationType | str, ...]:
+    """Validate ``InputErrors(defer=...)``: semantic constraints only, never
+    structural or type errors."""
+    if isinstance(defer, (str, bytes)) or not isinstance(defer, Iterable):
+        raise TypeError(
+            "InputErrors(defer=...) takes a sequence of ValidationType or str"
+        )
+    items = tuple(defer)
+    for item in items:
+        if not isinstance(item, str) or not item:
+            raise TypeError(
+                "InputErrors(defer=...) items must be ValidationType or non-empty str"
+            )
+        code = str(item)
+        if code in NON_DEFERABLE_VALIDATION_TYPES:
+            raise ValueError(
+                f"InputErrors(defer=...): {code!r} is structural and cannot be deferred"
+            )
+    return items
 
 
 def checked_answer_function(answer: object) -> None:
